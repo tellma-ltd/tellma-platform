@@ -150,6 +150,8 @@ export type { TmShellComponents as ɵTmShellComponents } from './src/routes/tm-r
 export { TmPageSkeleton as ɵTmPageSkeleton } from './src/routes/tm-page-skeleton';
 // The arrival focus, which a family's host holds while its own page loads; not for app code.
 export { TmPageFocus as ɵTmPageFocus } from './src/routes/tm-page-focus';
+// Where the shown page's route started and whether its entry was cold, which a host's render timing reads; not for app code.
+export { TmLaunchTimer as ɵTmLaunchTimer } from './src/routes/tm-route-host';
 
 // The entity registry: summaries, descriptors and paths, display names, permissions.
 export { TmEntities } from './src/entity/tm-entities';
@@ -405,6 +407,15 @@ export {
   type TmWorkerUpdates as ɵTmWorkerUpdates,
 } from './src/api/tm-api-seams';
 export { tmRoutedTenant as ɵtmRoutedTenant } from './src/launch/tm-routed-tenant';
+// The inline view a lazy body shows when its chunk does not load
+// (client-outdated or offline, after the worker's update check), which the
+// entry points' shells share with the route host; not for app code.
+export {
+  TM_ROUTE_ERROR_VIEWS as ɵTM_ROUTE_ERROR_VIEWS,
+  TmRouteError as ɵTmRouteError,
+  type TmRouteErrorKind as ɵTmRouteErrorKind,
+  type TmRouteErrorView as ɵTmRouteErrorView,
+} from './src/routes/tm-route-error';
 export type { TmRouteDataInternal as ɵTmRouteDataInternal } from './src/routes/tm-routes';
 export {
   TM_DRAFT_KEY_PREFIX as ɵTM_DRAFT_KEY_PREFIX,
