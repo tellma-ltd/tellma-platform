@@ -8,8 +8,11 @@ import { expectNoAxeViolations, signInAs, warmUp } from '@tellma/core-testing/e2
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
+  AA_TEXT_CONTRAST,
   SHELL_TEXT,
+  type StoredPin,
   closeHeld,
+  contrastOf,
   launcherField,
   openSessionMenu,
   pinnedBar,
@@ -21,12 +24,60 @@ import {
 // and the dark theme, and in each project's direction, the page passes with
 // the launcher open, the session menu, the sandbox marker's popover, the pin
 // popover, and each of the shell's dialogs: About, the keyboard shortcuts,
-// Report a problem and Manage pins. The sync serves no pins, and the pin
-// popover pins the page on the device; its write to the server is held
-// unanswered, so the user's stored pins never change.
+// Report a problem and Manage pins; and at a phone's width, the launcher's
+// sheet, the session menu and the pinned bar's More menu. The sync serves a
+// pin to a page the tenant no longer has, locked in Manage pins, and at the
+// phone's width a dozen more, so the locked one goes into More. The pin
+// popover pins the routed page
+// on the device; its write to the server is held unanswered, and the flow
+// ends by deleting the user's pins, so the user's stored pins never change.
+// The secondary texts an axe scan leaves unrated, the session menu's email
+// and the locked row's reason, are measured from their computed colors.
 
 /** The themes. */
 const THEMES = ['light', 'dark'] as const;
+
+/** A pin to a page the tenant does not have, which shows locked. */
+const LOCKED: StoredPin = {
+  id: 'retired1',
+  url: 'retired-report',
+  title: 'Retired report',
+};
+
+/** A dozen searches of Centers, then the locked pin, which goes into More at a phone's width. */
+const MANY: readonly StoredPin[] = [
+  ...Array.from({ length: 12 }, (_, index) => ({
+    id: `axepins${'abcdefghijkl'[index]}`,
+    url: `centers#d=${Buffer.from(JSON.stringify({ filter: `Id = ${index + 1}` })).toString('base64url')}`,
+    title: `Centers of the northern region, desk ${index + 1}`,
+  })),
+  LOCKED,
+];
+
+/**
+ * Serves the pins, then stores both tenants' documents on the device.
+ *
+ * @param page - The signed-in page.
+ * @param pins - The served pins.
+ */
+async function start(page: Page, pins: readonly StoredPin[]): Promise<void> {
+  await servePins(page, pins);
+  await warmUp(page, '/2');
+  await warmUp(page, '/1');
+}
+
+/** A phone's width, below sm. */
+const PHONE = { width: 390, height: 800 } as const;
+
+/**
+ * Checks that a secondary text reads at AA contrast against what is drawn behind it.
+ *
+ * @param text - The text's element.
+ */
+async function expectReadable(text: Locator): Promise<void> {
+  await expect(text).toBeVisible();
+  expect(await contrastOf(text)).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+}
 
 /**
  * Scans the page with an overlay open, then closes it with Escape.
@@ -68,10 +119,6 @@ test.describe('the shell under axe', () => {
 
       test.beforeEach(async ({ page, cast }) => {
         await signInAs(page, cast.user);
-        // No pins, on the device and from the server, so the customers' page pins anew.
-        await servePins(page, []);
-        await warmUp(page, '/2');
-        await warmUp(page, '/1');
       });
 
       // The page closes while its writes are still held, so the writes it
@@ -85,6 +132,8 @@ test.describe('the shell under axe', () => {
         lang,
       }) => {
         const text = SHELL_TEXT[lang];
+        // The locked pin alone: the customers' page pins anew, and its chip shows with its popover.
+        await start(page, [LOCKED]);
         // --- The tenant's overlays ---
         await page.goto('/1/customers');
         await expect(sessionButton(page, lang)).toBeVisible();
@@ -92,8 +141,9 @@ test.describe('the shell under axe', () => {
         await expect(launcherField(page)).toBeFocused();
         await scanThenClose(page, page.getByRole('listbox'));
 
-        await openSessionMenu(page, lang);
-        await scanThenClose(page, page.getByRole('menu', { name: text.menu }));
+        const menu = await openSessionMenu(page, lang);
+        await expectReadable(page.locator('.tm-session-menu .tm-session-menu__email'));
+        await scanThenClose(page, menu);
 
         for (const row of [text.about, text.shortcuts, text.reportProblem]) {
           await scanThenClose(page, await openDialog(page, lang, row));
@@ -103,7 +153,9 @@ test.describe('the shell under axe', () => {
         await scanThenClose(page, page.locator('.tm-pin-overlays__popover'));
 
         await pinnedBar(page).getByRole('button', { name: text.managePins }).click();
-        await scanThenClose(page, page.getByRole('dialog', { name: text.managePins }));
+        const manage = page.getByRole('dialog', { name: text.managePins });
+        await expectReadable(manage.locator('.tm-manage-pins__revoked').first());
+        await scanThenClose(page, manage);
 
         // --- The sandbox's marker ---
         await page.goto('/2');
@@ -111,6 +163,28 @@ test.describe('the shell under axe', () => {
         await marker.click();
         await expect(marker).toHaveAttribute('aria-expanded', 'true');
         await scanThenClose(page, page.getByRole('dialog'));
+      });
+
+      test("at a phone's width, the launcher's sheet, the session menu and More pass axe", async ({
+        page,
+        lang,
+      }) => {
+        await start(page, MANY);
+        await page.setViewportSize(PHONE);
+        await page.goto('/1/customers');
+        await expect(sessionButton(page, lang)).toBeVisible();
+
+        await page.locator('tm-app-bar .tm-app-bar__narrow-search').click();
+        await expect(page.locator('.tm-launcher__sheet')).toBeVisible();
+        await scanThenClose(page, page.getByRole('listbox'));
+
+        const menu = await openSessionMenu(page, lang);
+        await expectReadable(page.locator('.tm-session-menu .tm-session-menu__email'));
+        await scanThenClose(page, menu);
+
+        // --- The pinned bar's More menu, holding the locked pin ---
+        await pinnedBar(page).locator('[data-tm-pin="more"]').click();
+        await scanThenClose(page, page.getByRole('menu').filter({ hasText: LOCKED.title }));
       });
     });
   }

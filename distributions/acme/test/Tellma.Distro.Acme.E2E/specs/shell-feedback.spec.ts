@@ -13,6 +13,7 @@ import {
   pinnedBar,
   servePins,
   sessionButton,
+  shellOverlaysLanded,
   shownFrame,
   watchFrame,
 } from '../support/shell';
@@ -53,7 +54,8 @@ test.describe('shell feedback', () => {
     await page.goto('/1/customers');
     await expect(sessionButton(page, lang)).toBeVisible();
 
-    // --- The session menu, from a click on the session button ---
+    // --- The session menu, from a click on the session button, once the overlays' chunk has landed ---
+    await shellOverlaysLanded(page);
     await watchFrame(page, 'click', '[role="menu"]');
     await sessionButton(page, lang).click();
     frames['session menu'] = await shownFrame(page, 'the session menu');
@@ -66,7 +68,7 @@ test.describe('shell feedback', () => {
 
     // --- The launcher, from Mod+K, once its prefetched panel has landed ---
     await launcherLanded(page);
-    await watchFrame(page, 'keydown', '[role="listbox"]');
+    await watchFrame(page, 'keydown', '[role="listbox"]', { key: 'k' });
     await page.keyboard.press('ControlOrMeta+K');
     frames['launcher'] = await shownFrame(page, 'the launcher');
     await page.keyboard.press('Escape');
@@ -81,6 +83,7 @@ test.describe('shell feedback', () => {
     await page.goto('/2');
     const marker = page.locator('tm-app-bar .tm-app-bar__marker[data-tm-marker="sandbox"]');
     await expect(marker).toBeVisible();
+    await shellOverlaysLanded(page);
     await watchFrame(page, 'click', '.tm-popover__panel');
     await marker.click();
     frames['marker popover'] = await shownFrame(page, "the marker's popover");

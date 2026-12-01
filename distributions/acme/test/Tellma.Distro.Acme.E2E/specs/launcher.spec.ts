@@ -12,8 +12,8 @@ import { SHELL_TEXT, activeOption, launcherField } from '../support/shell';
 // The launcher (spec 0027 §9, §13) against the real distribution: Mod+K
 // opens it on the app bar's field, from the page, a grid cell or a text
 // field; typing "cent" lists Centers first (in Arabic, by its English
-// label), and Enter opens it; a synonym in the project's language finds
-// Customers; the arrows move across the sections, mapped to the reading
+// label), and Enter opens it; a synonym in the project's language, and the
+// English one in every language, finds Customers; the arrows move across the sections, mapped to the reading
 // direction; Escape closes it and keeps the text; and Acme's own entries,
 // the Sales and Financials sections, the credit-review page and the
 // sales-invoice bucket, are where Acme declares them. The launcher's panel
@@ -117,6 +117,13 @@ test.describe('the launcher', () => {
 
     await page.keyboard.type(SHELL_TEXT[lang].clients);
     await expect(activeOption(page)).toHaveAttribute('href', '/1/customers');
+
+    // The English term finds it in every language too.
+    if (lang !== 'en') {
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.type(SHELL_TEXT.en.clients);
+      await expect(activeOption(page)).toHaveAttribute('href', '/1/customers');
+    }
   });
 
   test('the arrows move across the sections in the reading direction', async ({ page }) => {

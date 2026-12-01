@@ -201,9 +201,7 @@ let nextPanel = 0;
               <input #ownField type="text" class="tm-launcher__own-input" autocomplete="off" spellcheck="false" dir="auto" [placeholder]="searchLabel()" [attr.aria-label]="searchLabel()" [value]="query()" [attr.aria-activedescendant]="activeId()" [attr.aria-controls]="listboxId" [attr.aria-describedby]="hintId" aria-autocomplete="list" aria-expanded="true" role="combobox" [attr.aria-keyshortcuts]="keyShortcuts" (input)="typed($event)" (keydown)="keydown($event)" (keyup)="keyup()" (compositionstart)="composing.set(true)" (compositionend)="compositionEnd()" />
             </label>
           }
-          <div class="tm-launcher__scroll">
-            <ng-container [ngTemplateOutlet]="body" />
-          </div>
+          <ng-container [ngTemplateOutlet]="body" />
           <!-- The keys, from md up; the hidden instructions say them to assistive technology. -->
           <p class="tm-launcher__footer" aria-hidden="true">{{ text('footer') }}</p>
         </div>
@@ -211,58 +209,62 @@ let nextPanel = 0;
     </div>
     <!--
       The listbox: a group per band, section and bucket, each labelled by its
-      heading. Below md, the Menu modal's content renders it.
+      heading. Below md, the Menu modal's content renders it. The listbox is
+      the surface's scroller, so the scrolled region is the combobox's own
+      popup; its groups run in columns inside it.
     -->
     <ng-template #body>
       <div role="listbox" class="tm-launcher__list" [id]="listboxId" [attr.aria-label]="text('results')" [class.tm-launcher__list--typed]="state() === 'typed'">
-        @for (group of groups(); track group.id) {
-          <div role="group" [class]="'tm-launcher__group tm-launcher__group--' + group.kind" [attr.aria-labelledby]="group.id + '-h'">
-            <div class="tm-launcher__heading" [id]="group.id + '-h'">
-              @if (group.icon; as icon) {
-                <tm-icon [name]="icon" />
-              }
-              <span>{{ group.label }}</span>
-            </div>
-            <!-- A page's option is a router link; a command's is a link with no href, which a click or Enter runs. -->
-            @for (option of group.options; track option.id) {
-              <a
-                role="option"
-                tabindex="-1"
-                class="tm-launcher__option"
-                [id]="option.id"
-                [routerLink]="option.link"
-                [class.tm-launcher__option--current]="option.current"
-                [attr.aria-selected]="option.id === activeId()"
-                [attr.aria-label]="option.name"
-                (mousedown)="$event.preventDefault()"
-                (pointermove)="hover(option)"
-                (click)="clicked($event, option)"
-                (auxclick)="clicked($event, option)"
-              >
-                <tm-icon [name]="option.icon" />
-                <!-- The label's runs, each in an element of its own so no white space comes between them. -->
-                <span class="tm-launcher__label">
-                  @for (segment of option.segments; track $index) {
-                    @if (segment.mark) {
-                      <mark>{{ segment.text }}</mark>
-                    } @else {
-                      <span>{{ segment.text }}</span>
+        <div class="tm-launcher__groups">
+          @for (group of groups(); track group.id) {
+            <div role="group" [class]="'tm-launcher__group tm-launcher__group--' + group.kind" [attr.aria-labelledby]="group.id + '-h'">
+              <div class="tm-launcher__heading" [id]="group.id + '-h'">
+                @if (group.icon; as icon) {
+                  <tm-icon [name]="icon" />
+                }
+                <span>{{ group.label }}</span>
+              </div>
+              <!-- A page's option is a router link; a command's is a link with no href, which a click or Enter runs. -->
+              @for (option of group.options; track option.id) {
+                <a
+                  role="option"
+                  tabindex="-1"
+                  class="tm-launcher__option"
+                  [id]="option.id"
+                  [routerLink]="option.link"
+                  [class.tm-launcher__option--current]="option.current"
+                  [attr.aria-selected]="option.id === activeId()"
+                  [attr.aria-label]="option.name"
+                  (mousedown)="$event.preventDefault()"
+                  (pointermove)="hover(option)"
+                  (click)="clicked($event, option)"
+                  (auxclick)="clicked($event, option)"
+                >
+                  <tm-icon [name]="option.icon" />
+                  <!-- The label's runs, each in an element of its own so no white space comes between them. -->
+                  <span class="tm-launcher__label">
+                    @for (segment of option.segments; track $index) {
+                      @if (segment.mark) {
+                        <mark>{{ segment.text }}</mark>
+                      } @else {
+                        <span>{{ segment.text }}</span>
+                      }
                     }
+                  </span>
+                  @if (option.description; as description) {
+                    <span class="tm-launcher__description">{{ description }}</span>
                   }
-                </span>
-                @if (option.description; as description) {
-                  <span class="tm-launcher__description">{{ description }}</span>
-                }
-                @if (option.pinned) {
-                  <tm-icon class="tm-launcher__pin" name="pin" />
-                }
-              </a>
-            }
-            @if (group.empty; as empty) {
-              <p class="tm-launcher__empty">{{ empty }}</p>
-            }
-          </div>
-        }
+                  @if (option.pinned) {
+                    <tm-icon class="tm-launcher__pin" name="pin" />
+                  }
+                </a>
+              }
+              @if (group.empty; as empty) {
+                <p class="tm-launcher__empty">{{ empty }}</p>
+              }
+            </div>
+          }
+        </div>
       </div>
     </ng-template>
   `,
@@ -296,7 +298,7 @@ let nextPanel = 0;
       box-shadow: var(--shadow-lg);
     }
 
-    .tm-launcher__scroll {
+    .tm-launcher__list {
       flex: 1 1 auto;
       min-block-size: 0;
       overflow: auto;
@@ -354,7 +356,7 @@ let nextPanel = 0;
     }
 
     /* The sections: one column below md, three to xl, four from it. */
-    .tm-launcher__list:not(.tm-launcher__list--typed) {
+    .tm-launcher__list:not(.tm-launcher__list--typed) > .tm-launcher__groups {
       columns: 1;
       column-gap: var(--space-6);
     }
@@ -464,7 +466,7 @@ let nextPanel = 0;
     }
 
     @media (width >= 768px) {
-      .tm-launcher__list:not(.tm-launcher__list--typed) {
+      .tm-launcher__list:not(.tm-launcher__list--typed) > .tm-launcher__groups {
         columns: 3;
       }
 
@@ -474,7 +476,7 @@ let nextPanel = 0;
     }
 
     @media (width >= 1200px) {
-      .tm-launcher__list:not(.tm-launcher__list--typed) {
+      .tm-launcher__list:not(.tm-launcher__list--typed) > .tm-launcher__groups {
         columns: 4;
       }
     }

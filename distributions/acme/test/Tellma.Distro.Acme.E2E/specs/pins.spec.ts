@@ -41,14 +41,20 @@ const FOLDER = 'Desk';
 const NATIVE_NAMES: Readonly<Record<AcmeLanguage, string>> = { en: 'English', ar: 'العربية' };
 
 /**
- * Waits for the next accepted write of the user's preferences.
+ * Waits for the next accepted write of the user's preferences, or, given a
+ * text, for the next one whose body carries it: a write sent earlier, such
+ * as a new pin's own, can still be answered after the wait starts.
  *
  * @param page - The page.
+ * @param carrying - A text the write's body must carry, if any.
  * @returns The response, once it arrived.
  */
-function preferencesWritten(page: Page): Promise<Response> {
+function preferencesWritten(page: Page, carrying?: string): Promise<Response> {
   return page.waitForResponse(
-    (response) => response.url().includes('/users/me/preferences/') && response.ok(),
+    (response) =>
+      response.url().includes('/users/me/preferences/') &&
+      response.ok() &&
+      (carrying === undefined || (response.request().postData() ?? '').includes(carrying)),
   );
 }
 
@@ -95,7 +101,8 @@ test.describe('pins and the account', () => {
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await popover.getByRole('textbox', { name: shell.folderName }).fill(FOLDER);
-    const written = preferencesWritten(page);
+    // The folder's own write, not the pin's, which may still be on its way.
+    const written = preferencesWritten(page, FOLDER);
     await popover.getByRole('button', { name: shell.done }).click();
     await written;
     const folder = pinnedBar(page).getByRole('button', { name: FOLDER });
@@ -115,9 +122,6 @@ test.describe('pins and the account', () => {
     lang,
     text,
   }) => {
-    // A known gap: a click on the Folder select's option closes the pin popover with the select's
-    // list, as an outside click would, so the Folder name field never shows; the keyboard works.
-    test.fail();
     const shell = SHELL_TEXT[lang];
     await page.goto('/1/customers');
     await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
@@ -125,9 +129,7 @@ test.describe('pins and the account', () => {
     const popover = page.locator('.tm-pin-overlays__popover');
     await popover.getByRole('combobox', { name: shell.folder }).click();
     await page.getByRole('option', { name: shell.newFolder }).click();
-    await expect(popover.getByRole('textbox', { name: shell.folderName })).toBeVisible({
-      timeout: 2_000,
-    });
+    await expect(popover.getByRole('textbox', { name: shell.folderName })).toBeVisible();
   });
 
   test("a pin to a page the user's role does not grant is locked, says so and unpins", async ({
@@ -212,6 +214,25 @@ test.describe('pins and the account', () => {
 
   test('a language switch writes the locale once and reads no sync', async ({ page, lang }) => {
     const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
+    // What could start a sync, so a sync the flow sees names its cause: each realtime event the
+    // page received, and each sync's trigger, as the telemetry the page sends reports it.
+    const received: string[] = [];
+    page.on('websocket', (socket) =>
+      socket.on('framereceived', ({ payload }) => {
+        if (typeof payload === 'string' && payload.includes('"target":"event"')) {
+          received.push(payload.replaceAll('\u001e', ''));
+        }
+      }),
+    );
+    const triggers: string[] = [];
+    page.context().on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/api/client-telemetry')) {
+        const body = request.postData() ?? '';
+        for (const match of body.matchAll(/"tm\.sync\.completed"[^}]*"trigger":"([a-z]+)"/g)) {
+          triggers.push(match[1]!);
+        }
+      }
+    });
     // The launch's own sync, and whatever else the launch reads, end before the switch.
     const launched = page.waitForResponse((response) =>
       new URL(response.url()).pathname.endsWith('/client/sync'),
@@ -243,6 +264,20 @@ test.describe('pins and the account', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', other);
     await expect(sessionButton(page, other)).toBeVisible();
     expect(paths.filter((path) => path.endsWith('/users/me/locale'))).toHaveLength(1);
-    expect(paths.filter((path) => path.includes('client/sync'))).toEqual([]);
+    const syncs = paths.filter((path) => path.includes('client/sync'));
+    if (syncs.length > 0) {
+      // Leaving the page sends the telemetry it holds, which names each sync's trigger.
+      const sent = page
+        .waitForRequest((request) => request.url().endsWith('/api/client-telemetry'), {
+          timeout: 5_000,
+        })
+        .catch(() => undefined);
+      await page.goto('about:blank');
+      await sent;
+    }
+    expect(
+      syncs,
+      `the syncs' triggers: ${JSON.stringify(triggers)}; the realtime events: ${JSON.stringify(received)}`,
+    ).toEqual([]);
   });
 });

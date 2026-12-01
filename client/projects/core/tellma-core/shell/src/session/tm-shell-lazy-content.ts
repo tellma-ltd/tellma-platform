@@ -50,7 +50,7 @@ export interface TmShellLazyContentData {
 
     .tm-shell-lazy-content__failed {
       margin: 0;
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
   `,
 })

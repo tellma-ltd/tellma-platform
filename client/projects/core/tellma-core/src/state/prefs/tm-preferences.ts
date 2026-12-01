@@ -551,6 +551,8 @@ export class TmPreferences {
     sent: ReadonlyMap<string, TmStoredText>,
   ): Promise<void> {
     const started = performance.now();
+    // A sync the write's own hub event starts waits for its result.
+    const end = this.#refresher.ɵwriting(tenant.t);
     try {
       const result = await this.#api.write<TmPreferencesResult>(route, body, { tenantId: tenant.t });
       // --- Adopted (spec 0025 §9.5): a key whose value is still the one sent is saved ---
@@ -568,6 +570,8 @@ export class TmPreferences {
       this.#telemetry.timing('tm.prefs.flush', performance.now() - started, { kind, keys: bucket(keys.length) });
     } catch (error) {
       this.#failed(tenant, keys, sent, error);
+    } finally {
+      end();
     }
     this.#schedule(tenant.t);
   }

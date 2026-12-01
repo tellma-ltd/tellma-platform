@@ -112,13 +112,16 @@ the development host on `ACME_WEB` or with another worktree.
   keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs in as the
   project's keeper, runs serially, and clears both pin preferences before each test. Every other
   flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes
-  (`holdPreferenceWrites`), so the shared principals' stored preferences never change. A held
-  write stays pending, and the page sends it again as it closes, so such a flow ends with
-  `closeHeld`, which closes the page before it drops the routes.
+  (`holdPreferenceWrites`). A held write stays pending, a pending write goes on to the server when
+  its page closes, and the page sends it again as it goes, so such a flow ends with `closeHeld`: it
+  aborts the held writes and any the page sends as it leaves, leaves the page, deletes the
+  principal's two pin preferences through the server and checks they are gone, then closes the
+  page and drops the routes, so the shared principals end every flow with no stored pins.
 - `support/shell.ts` holds the shell's texts in both languages (`SHELL_TEXT`), its parts, the calls
   that set the pin keeper's state through the context's own session, the frame probe
-  (`watchFrame`, `shownFrame`), the wait for the launcher's prefetched panel (`launcherLanded`)
-  and the box reader (`boxes`); `support/layout.ts` records layout
+  (`watchFrame`, `shownFrame`), the waits for the launcher's prefetched panel (`launcherLanded`)
+  and the shell's overlays (`shellOverlaysLanded`), the contrast reader (`contrastOf`) and the
+  box reader (`boxes`); `support/layout.ts` records layout
   shifts.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.

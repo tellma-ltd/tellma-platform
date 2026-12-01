@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Page, Route } from '@playwright/test';
+import type { Page, Route, WebSocketRoute } from '@playwright/test';
 import { goOffline, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
@@ -22,7 +22,8 @@ import {
 
 // The shell's stable layout (spec 0027 §14): a warm launch shifts nothing;
 // the app bar's boxes are the same with the bell's count at 9 and at 10,
-// and hold while a banner opens; the pinned bar's boxes hold while a pin goes into
+// the 10 arriving live with the server's inbox event, and hold while a
+// banner opens; the pinned bar's boxes hold while a pin goes into
 // More and while the pointer moves along the bar; and the launcher's rows
 // hold while a provider's bucket arrives below them. The pins are served in
 // the sync's answer and their writes held, so the user's stored pins never
@@ -45,6 +46,9 @@ const MANY_PINS: readonly StoredPin[] = Array.from({ length: 12 }, (_, index) =>
 
 /** A launcher query that finds Customers in each language. */
 const CUSTOMERS_QUERY: Readonly<Record<AcmeLanguage, string>> = { en: 'cust', ar: 'عمل' };
+
+/** The character that ends each message of the realtime connection's JSON protocol. */
+const RECORD_SEPARATOR = String.fromCharCode(0x1e);
 
 /** The bell's counter at 9 and at 10, in either digit set the tenant's region writes. */
 const NINE = /^(?:9|٩)$/;
@@ -117,24 +121,41 @@ test.describe('the stable shell', () => {
     page,
     lang,
   }) => {
-    // The inbox reads 9 on the first launch and 10 on the next.
+    // The inbox reads 9, then 10 once the server says it changed.
     let unseen = 9;
     await page.context().route(
       (url) => url.pathname === '/1/api/web/inbox/summary',
       (route: Route) => route.fulfill({ json: inboxSummary(unseen) }),
     );
+    // The tenant's realtime connection, passed through to the server, with the server's
+    // handshake answer noted: the flow pushes its own event once the connection is up.
+    let connected!: (socket: WebSocketRoute) => void;
+    const hub = new Promise<WebSocketRoute>((resolve) => (connected = resolve));
+    await page.routeWebSocket(/\/1\/hub/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (typeof message === 'string' && message.startsWith('{}')) {
+          connected(socket);
+        }
+        socket.send(message);
+      });
+    });
     await page.goto('/1');
     await expect(sessionButton(page, lang)).toBeVisible();
     const counter = page.locator('tm-app-bar [data-tm-slot="bell"] tm-counter');
     await expect(counter).toHaveText(NINE);
     const before = await boxes(page, APP_BAR_PARTS);
 
-    // The next launch reads the inbox again once its tab leads, which may take a while.
+    // --- The server's inbox event, as the hub sends it: the bell re-reads, live ---
+    const socket = await hub;
     unseen = 10;
     const read = page.waitForResponse(
       (response) => new URL(response.url()).pathname === '/1/api/web/inbox/summary',
     );
-    await page.reload();
+    const event = { name: 'inbox.changed', tenantId: 1, payload: null };
+    socket.send(
+      `${JSON.stringify({ type: 1, target: 'event', arguments: [event] })}${RECORD_SEPARATOR}`,
+    );
     await read;
     await expect(counter).toHaveText(TEN);
     expect(await boxes(page, APP_BAR_PARTS)).toEqual(before);

@@ -3,7 +3,14 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type APIResponse, type Locator, type Page, expect } from '@playwright/test';
+import {
+  type APIResponse,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Route,
+  expect,
+} from '@playwright/test';
 
 import type { AcmeLanguage } from './acme';
 
@@ -302,7 +309,10 @@ const CLIENT_HEADER = 'web/e2e';
  */
 async function post(page: Page, route: string, body: unknown): Promise<APIResponse> {
   const response = await page.request.post(`/1/api/web/${route}`, {
-    headers: { 'Content-Type': 'application/json', 'Tellma-Client': CLIENT_HEADER },
+    headers: {
+      'Content-Type': 'application/json',
+      'Tellma-Client': CLIENT_HEADER,
+    },
     data: JSON.stringify(body),
   });
   expect(response.ok(), `${route} is accepted: ${response.status()} ${await response.text()}`).toBe(
@@ -318,8 +328,11 @@ async function post(page: Page, route: string, body: unknown): Promise<APIRespon
  * @param page - A page of the signed-in context.
  */
 export async function resetPins(page: Page): Promise<void> {
-  await post(page, 'users/me/preferences/delete', { keys: ['nav.pinned', 'nav.pinnedBarVisible'] });
+  await post(page, 'users/me/preferences/delete', { keys: PIN_KEYS });
 }
+
+/** The user's two pin preferences: the pins, and whether the pinned bar shows. */
+const PIN_KEYS: readonly string[] = ['nav.pinned', 'nav.pinnedBarVisible'];
 
 /**
  * Stores the user's pins in tenant 1.
@@ -359,22 +372,24 @@ export async function storeLanguage(page: Page, lang: AcmeLanguage): Promise<voi
 }
 
 /**
- * Serves the context's pages a set of pins in tenant 1 in every sync's
+ * Serves the context's pages a set of pins in a tenant in every sync's
  * answer, as though the user had stored them, without writing the user's
  * stored preferences, and holds every write of them unanswered: a flow that
- * signs in as a principal other flows share sees the pins, and leaves the
- * server as it found it.
+ * signs in as a principal other flows share sees the pins. Such a flow ends
+ * with {@link closeHeld}, which leaves the server as the flow found it.
  *
  * @param page - A page of the context.
  * @param items - The top-level items, in the bar's order.
+ * @param tenant - The tenant, 1 when omitted.
  */
 export async function servePins(
   page: Page,
   items: readonly (StoredPin | StoredPinFolder)[],
+  tenant = 1,
 ): Promise<void> {
   const value = JSON.stringify({ v: 1, items });
   await page.context().route(
-    (url) => url.pathname === '/1/api/web/client/sync',
+    (url) => url.pathname === `/${tenant}/api/web/client/sync`,
     async (route) => {
       const response = await route.fetch();
       const body = (await response.json()) as {
@@ -385,37 +400,101 @@ export async function servePins(
           ? body
           : {
               ...body,
-              me: { ...body.me, preferences: { ...body.me.preferences, 'nav.pinned': value } },
+              me: {
+                ...body.me,
+                preferences: { ...body.me.preferences, 'nav.pinned': value },
+              },
             };
       await route.fulfill({ response, json });
     },
   );
-  await holdPreferenceWrites(page);
+  await holdPreferenceWrites(page, tenant);
 }
 
 /**
- * Holds every write of the user's preferences the context's pages send,
- * unanswered, so a flow that pins or hides the bar changes the device alone.
+ * Holds every write of the user's preferences in a tenant the context's
+ * pages send, unanswered, so a flow that pins or hides the bar changes the
+ * device alone.
  *
  * @param page - A page of the context.
+ * @param tenant - The tenant, 1 when omitted.
  */
-export async function holdPreferenceWrites(page: Page): Promise<void> {
-  await page.context().route(
-    (url) => url.pathname.startsWith('/1/api/web/users/me/preferences/'),
-    () => undefined,
-  );
+export async function holdPreferenceWrites(page: Page, tenant = 1): Promise<void> {
+  const context = page.context();
+  const held = HELD_WRITES.get(context) ?? [];
+  HELD_WRITES.set(context, held);
+  await context.route(preferenceWrites(tenant), (route) => {
+    held.push(route);
+  });
 }
 
 /**
- * Ends a flow whose preference writes were held: closes the page while the
- * routes still hold the writes it flushes as it goes, then drops the routes
- * still running, such as a sync's answer rewritten in flight.
+ * The preference writes each context holds, unanswered, until its flow's
+ * end aborts them: a request left paused when its page closes goes on to the
+ * server.
+ */
+const HELD_WRITES = new WeakMap<BrowserContext, Route[]>();
+
+/**
+ * Matches the writes of the user's preferences in a tenant.
+ *
+ * @param tenant - The tenant.
+ * @returns The matcher, for a route.
+ */
+function preferenceWrites(tenant: number): (url: URL) => boolean {
+  return (url) => url.pathname.startsWith(`/${tenant}/api/web/users/me/preferences/`);
+}
+
+/**
+ * Ends a flow whose preference writes were held: aborts the writes held and
+ * any the app sends as it goes, leaves the app's page, deletes the user's two
+ * pin preferences in the tenant through the server, checking that they are
+ * gone, then closes the page and drops the routes still running, such as a
+ * sync's answer rewritten in flight. A write that got past the routes is
+ * undone, and a flow whose pins outlive it fails.
  *
  * @param page - The flow's page.
+ * @param tenant - The tenant whose pins the flow served, 1 when omitted.
  */
-export async function closeHeld(page: Page): Promise<void> {
+export async function closeHeld(page: Page, tenant = 1): Promise<void> {
+  // --- No held write reaches the server ---
+  // A write still paused when the page closes is let through, so the writes
+  // held so far are aborted, and a later route, which runs first, aborts the
+  // ones the app sends as it leaves.
+  const context = page.context();
+  await context.route(preferenceWrites(tenant), (route) => route.abort().catch(() => undefined));
+  const held = HELD_WRITES.get(context)?.splice(0) ?? [];
+  await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
+  await page.goto('about:blank');
+
+  // --- Nothing the flow pinned stays with the user ---
+  const response = await context.request.post(`/${tenant}/api/web/users/me/preferences/delete`, {
+    headers: {
+      'Content-Type': 'application/json',
+      'Tellma-Client': CLIENT_HEADER,
+    },
+    data: JSON.stringify({ keys: PIN_KEYS }),
+  });
+  expect(response.ok(), `the pins are deleted: ${response.status()}`).toBe(true);
+  const { preferences } = (await response.json()) as {
+    readonly preferences: Readonly<Record<string, string>>;
+  };
+  expect(Object.keys(preferences).filter((key) => PIN_KEYS.includes(key))).toEqual([]);
+
+  // --- The page goes, and with it the routes still running ---
   await page.close();
-  await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+}
+
+/**
+ * Waits until the shell's overlays, the session menu's and the marker's
+ * popovers among them, whose chunk the shell loads at idle, have landed: the
+ * state in which they show in their click's frame.
+ *
+ * @param page - The page.
+ */
+export async function shellOverlaysLanded(page: Page): Promise<void> {
+  await expect(page.locator('tm-app-bar tm-session-panels')).toBeAttached();
 }
 
 /**
@@ -445,21 +524,25 @@ const WATCHED_FRAMES = 10;
  * element matching a selector is visible, and, when a text is given, reads
  * that text. Each frame's animation frame callback runs before that frame
  * paints; a message it posts runs after the paint, before any later frame,
- * so the DOM it reads is the one that frame painted.
+ * so the DOM it reads is the one that frame painted. A key press counts from
+ * its own key, never from the modifiers pressed before it: a chord's keys
+ * arrive one by one, and a frame painted between them is not the product's.
  *
  * @param page - The page.
  * @param input - The input that starts the count: a click, a key press, or a field's text changing.
  * @param selector - The element the input shows.
- * @param text - The text the element shows, ignoring case; any when omitted.
+ * @param options - What else the count waits for.
+ * @param options.text - The text the element shows, ignoring case; any when omitted.
+ * @param options.key - The key whose press starts the count, ignoring case; the first key that is not a modifier when omitted.
  */
 export async function watchFrame(
   page: Page,
   input: 'click' | 'keydown' | 'input',
   selector: string,
-  text?: string,
+  options: { readonly text?: string; readonly key?: string } = {},
 ): Promise<void> {
   await page.evaluate(
-    ({ input, selector, text, watched }) => {
+    ({ input, selector, text, key, watched }) => {
       const probe = window as ShellFrameWindow;
       delete probe.__acmeShownFrame;
       let frame = 0;
@@ -485,9 +568,28 @@ export async function watchFrame(
           channel.port2.postMessage(null);
         });
       };
-      document.addEventListener(input, next, { capture: true, once: true });
+      // The count starts at the input itself: a modifier's press, or another key's, waits.
+      const modifiers = ['Control', 'Meta', 'Shift', 'Alt'];
+      const start = (event: Event): void => {
+        if (
+          event instanceof KeyboardEvent &&
+          (modifiers.includes(event.key) ||
+            (key !== null && event.key.toLowerCase() !== key.toLowerCase()))
+        ) {
+          return;
+        }
+        document.removeEventListener(input, start, { capture: true });
+        next();
+      };
+      document.addEventListener(input, start, { capture: true });
     },
-    { input, selector, text: text ?? null, watched: WATCHED_FRAMES },
+    {
+      input,
+      selector,
+      text: options.text ?? null,
+      key: options.key ?? null,
+      watched: WATCHED_FRAMES,
+    },
   );
 }
 
@@ -505,6 +607,56 @@ export async function shownFrame(page: Page, what: string): Promise<number> {
   const shown = (await frame())!;
   expect.soft(shown, `${what} showed within the watched frames`).not.toBe(Infinity);
   return shown;
+}
+
+// --- Contrast ---
+
+/** The least contrast WCAG AA's 1.4.3 admits for text of a normal size. */
+export const AA_TEXT_CONTRAST = 4.5;
+
+/**
+ * The contrast of an element's text against the first background drawn
+ * behind it, as WCAG computes it from relative luminance. The colors are
+ * read through a canvas, so any CSS color space comes out as sRGB. It checks
+ * texts an accessibility scan leaves unrated, such as text over a
+ * translucent or layered background.
+ *
+ * @param locator - The element whose text is read.
+ * @returns The contrast ratio, from 1 to 21.
+ */
+export function contrastOf(locator: Locator): Promise<number> {
+  return locator.evaluate((element) => {
+    // --- Any CSS color, as the sRGB pixel a canvas paints it ---
+    const context = document.createElement('canvas').getContext('2d', {
+      willReadFrequently: true,
+    })!;
+    const pixel = (color: string): readonly number[] => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    };
+    const luminance = (rgba: readonly number[]): number => {
+      const [r, g, b] = rgba.slice(0, 3).map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+
+    // --- The text's color, and the first opaque background at or above it ---
+    const text = pixel(getComputedStyle(element).color);
+    let background = pixel('white');
+    for (let node: Element | null = element; node !== null; node = node.parentElement) {
+      const drawn = pixel(getComputedStyle(node).backgroundColor);
+      if (drawn[3]! === 255) {
+        background = drawn;
+        break;
+      }
+    }
+    const [light, dark] = [luminance(text), luminance(background)].sort((a, b) => b - a);
+    return (light! + 0.05) / (dark! + 0.05);
+  });
 }
 
 // --- Boxes ---

@@ -46,7 +46,7 @@ test.describe('launcher performance', () => {
 
     // --- The panel, from Mod+K, once the chunk the shell prefetches at idle has landed ---
     await launcherLanded(page);
-    await watchFrame(page, 'keydown', '[role="listbox"]');
+    await watchFrame(page, 'keydown', '[role="listbox"]', { key: 'k' });
     await page.keyboard.press('ControlOrMeta+K');
     frames.push(await shownFrame(page, 'the panel'));
     await expect(launcherField(page)).toBeFocused();
@@ -55,7 +55,7 @@ test.describe('launcher performance', () => {
     const query = CUSTOMERS_QUERY[lang];
     for (let length = 1; length <= query.length; length++) {
       const typed = query.slice(0, length);
-      await watchFrame(page, 'input', CUSTOMERS_MARK, typed);
+      await watchFrame(page, 'input', CUSTOMERS_MARK, { text: typed });
       await page.keyboard.type(query[length - 1]!);
       frames.push(await shownFrame(page, `the results of "${typed}"`));
     }

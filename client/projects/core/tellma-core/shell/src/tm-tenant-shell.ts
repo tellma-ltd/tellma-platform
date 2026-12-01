@@ -107,7 +107,7 @@ const ELSEWHERE: ReadonlySet<TmApiErrorKind> = new Set(['cancelled', 'unauthenti
       justify-content: center;
       gap: var(--space-2);
       margin: var(--space-6) var(--space-4);
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
     }
   `,

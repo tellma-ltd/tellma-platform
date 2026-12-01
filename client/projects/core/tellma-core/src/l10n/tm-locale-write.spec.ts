@@ -47,6 +47,7 @@ function rig(): Rig {
       return tenantId === null ? null : { kind: 'tenant', sub: 'u1', tenantId };
     },
     adopt,
+    ɵwriting: () => () => undefined,
   };
   TestBed.configureTestingModule({
     providers: [TmFakeApi, { provide: TmApi, useExisting: TmFakeApi }, { provide: TmCacheRefresher, useValue: refresher }],

@@ -9,9 +9,13 @@ import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
   SHELL_TEXT,
+  type StoredPin,
+  closeHeld,
   launcherField,
   openSessionMenu,
+  pinChips,
   pinnedBar,
+  servePins,
   sessionButton,
 } from '../support/shell';
 
@@ -21,11 +25,21 @@ import {
 // grouped with its word, search as an icon after the spacer, in the group,
 // or as a field of at most 280, 440 or 560 px with its keycap from xl, the
 // 30 px bell and tray, the marker as a circle or a chip, and the session
-// button's avatar, tenant name and user name. The pinned bar shows at every
-// width, the launcher opens as the sheet below md and as the panel from md,
-// the session menu opens inside the viewport, and the page never scrolls
-// sideways. A phone width and a desktop width run on each pull request; the
-// rest run nightly.
+// button's avatar, tenant name and user name, with 30 px icon buttons and
+// gaps of 6 px below md and 8 px from md. The pinned bar shows at every
+// width, as pills with the current one first below md; the launcher opens as
+// the sheet, full screen below sm and with the pinned band, below md, and as
+// the panel from md; the session menu opens inside the viewport, and the
+// page never scrolls sideways. The sandbox serves three pins, the routed
+// page's last. A phone width and a desktop width run on each pull request;
+// the rest run nightly.
+
+/** The sandbox's pins: the routed page, Customers, is the last. */
+const PINS: readonly StoredPin[] = [
+  { id: 'centersx', url: 'centers', title: 'Centers' },
+  { id: 'invoices', url: 'sales-invoices', title: 'Sales invoices' },
+  { id: 'customer', url: 'customers', title: 'Customers' },
+];
 
 /** The widths, each with whether it runs on pull requests. */
 const WIDTHS = [
@@ -79,7 +93,8 @@ async function insideViewport(overlay: Locator, width: number): Promise<void> {
 }
 
 /**
- * Checks the app bar's items at a width against §7.1's row for it.
+ * Checks the app bar's items at a width against the app bar's composition at
+ * that width.
  *
  * @param page - The page, on the sandbox.
  * @param lang - The project's language.
@@ -94,18 +109,34 @@ async function checkAppBar(page: Page, lang: AcmeLanguage, width: number): Promi
   // --- The wordmark: the 18 px mark below md, the 14 px wordmark from md ---
   expect((await size(bar.locator('.tm-app-bar__wordmark img'))).height).toBe(md ? 14 : 18);
 
-  // --- Menu: an icon button below md, grouped with its word from md ---
+  // --- The gaps: 6 px below md, 8 px from md ---
+  expect(await bar.evaluate((element) => getComputedStyle(element).columnGap)).toBe(
+    md ? '8px' : '6px',
+  );
+
+  // --- Menu: a 30 px icon button below md, grouped with its word from md ---
   await expect(bar.locator('.tm-app-bar__menu')).toBeVisible();
   expect(await drawn(bar.locator('.tm-app-bar__menu .tm-app-bar__wide'))).toBe(md);
+  if (!md) {
+    for (const button of ['.tm-app-bar__menu', '.tm-app-bar__narrow-search']) {
+      expect(await size(bar.locator(button)), button).toEqual({
+        width: 30,
+        height: 30,
+      });
+    }
+  }
 
   // --- Search: after the spacer below md, the group's icon at md, the field from lg ---
   expect(await drawn(bar.locator('.tm-app-bar__narrow-search'))).toBe(!md);
   expect(await drawn(bar.locator('.tm-app-bar__group-search'))).toBe(md && !lg);
   expect(await drawn(bar.locator('.tm-app-bar__field'))).toBe(lg);
   expect(await drawn(bar.locator('.tm-app-bar__keycap'))).toBe(xl);
+  if (md && !lg) {
+    expect((await size(bar.locator('.tm-app-bar__group'))).height).toBe(30);
+  }
   if (lg) {
     const most = width >= 1440 ? 560 : xl ? 440 : 280;
-    expect((await size(bar.locator('.tm-app-bar__group'))).width).toBeLessThanOrEqual(most);
+    expect((await size(bar.locator('.tm-app-bar__field'))).width).toBeLessThanOrEqual(most);
   }
 
   // --- Back and forward show in installed mode alone ---
@@ -145,7 +176,13 @@ async function checkAppBar(page: Page, lang: AcmeLanguage, width: number): Promi
 test.describe('the shell at every width', () => {
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
+    await servePins(page, PINS, 2);
     await warmUp(page, '/2');
+  });
+
+  // The pins were served, and nothing the flow sends reaches the user's stored ones.
+  test.afterEach(async ({ page }) => {
+    await closeHeld(page, 2);
   });
 
   for (const { width, pr } of WIDTHS) {
@@ -153,12 +190,23 @@ test.describe('the shell at every width', () => {
       page,
       lang,
     }) => {
+      const text = SHELL_TEXT[lang];
+      const md = width >= 768;
       await page.setViewportSize({ width, height: HEIGHT });
-      await page.goto('/2');
+      await page.goto('/2/customers');
       await expect(sessionButton(page, lang)).toBeVisible();
 
       await checkAppBar(page, lang, width);
+
+      // --- The pinned bar: in the stored order from md; 24 px pills, the current one first, below md ---
       await expect(pinnedBar(page)).toBeVisible();
+      const chips = pinChips(page);
+      await expect(chips).toHaveCount(PINS.length);
+      const current = md ? chips.last() : chips.first();
+      await expect(current).toHaveClass(/tm-pinned-bar__chip--current/);
+      if (!md) {
+        expect((await size(current)).height).toBe(24);
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
         'the page never scrolls sideways',
@@ -167,7 +215,17 @@ test.describe('the shell at every width', () => {
       // --- The launcher: the sheet below md, the panel from md ---
       if (width < 768) {
         await page.locator('tm-app-bar .tm-app-bar__narrow-search').click();
-        await expect(page.locator('.tm-launcher__sheet')).toBeVisible();
+        const sheet = page.locator('.tm-launcher__sheet');
+        await expect(sheet).toBeVisible();
+        // Full screen below sm, by its layout box, which the modal's entrance motion leaves alone.
+        if (width < 576) {
+          expect(
+            await sheet.evaluate((element: HTMLElement) => [
+              element.offsetWidth,
+              element.offsetHeight,
+            ]),
+          ).toEqual([width, HEIGHT]);
+        }
       } else if (width < 992) {
         await page.locator('tm-app-bar .tm-app-bar__group-search').click();
       } else {
@@ -177,6 +235,10 @@ test.describe('the shell at every width', () => {
       const listbox = page.getByRole('listbox');
       await expect(listbox).toBeVisible();
       await insideViewport(listbox, width);
+      // The pinned band shows below md alone, where the bar is pills.
+      await expect(
+        listbox.getByRole('group', { name: text.launcherPinned, exact: true }),
+      ).toHaveCount(md ? 0 : 1);
       await page.keyboard.press('Escape');
       await expect(listbox).toHaveCount(0);
 

@@ -292,6 +292,77 @@ describe('TmCacheRefresher', () => {
       expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
     });
 
+    it("never syncs for an own write's event observed before its result, when the result lands during the throttle", async () => {
+      // The last sync was 500 ms ago, so the event's run waits out the throttle inside the lock.
+      const rig = await setUp({ at: NOW - 500 });
+      rig.api.respond('client/sync', answer());
+      rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+      await vi.advanceTimersByTimeAsync(1_000);
+      rig.refresher.adopt(17, { preferences: { preferences: { 'nav.pinned': '[2]' }, preferencesTag: 'P2' } });
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flush();
+
+      expect(rig.syncs()).toEqual([]);
+      expect(rig.locks.held()).toEqual([]);
+      expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+    });
+
+    it("never syncs for an own write's event observed before its result, outside the throttle, when the result lands within 2 s", async () => {
+      // The last sync was a minute ago, so no throttle holds the event's run; the write in flight does.
+      const rig = await setUp();
+      rig.api.respond('client/sync', answer());
+      const end = rig.refresher.ɵwriting(17);
+      rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(rig.syncs()).toEqual([]);
+      rig.refresher.adopt(17, { preferences: { preferences: { 'nav.pinned': '[2]' }, preferencesTag: 'P2' } });
+      end();
+      await flush();
+
+      expect(rig.syncs()).toEqual([]);
+      expect(rig.locks.held()).toEqual([]);
+      expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+    });
+
+    it("never syncs for another response's header reporting an own write's tag before the write's result", async () => {
+      const rig = await setUp();
+      rig.api.respond('client/sync', answer());
+      const end = rig.refresher.ɵwriting(17);
+      rig.refresher.observe(17, { preferences: 'P2' }, 'header');
+      await vi.advanceTimersByTimeAsync(300);
+      expect(rig.syncs()).toEqual([]);
+      rig.refresher.adopt(17, { preferences: { preferences: { 'nav.pinned': '[2]' }, preferencesTag: 'P2' } });
+      end();
+      await flush();
+
+      expect(rig.syncs()).toEqual([]);
+      expect(rig.locks.held()).toEqual([]);
+    });
+
+    it("syncs at once for a leader's refresh while an own write is in flight", async () => {
+      const rig = await setUp();
+      rig.api.respond('client/sync', answer());
+      rig.refresher.ɵwriting(17);
+      void rig.refresher.refresh(17, ['tenant'], 'leader');
+      await flush();
+
+      expect(rig.syncs()).toHaveLength(1);
+    });
+
+    it('syncs for an event once an own write in flight has gone 2 s without its result', async () => {
+      const rig = await setUp();
+      rig.api.respond('client/sync', answer());
+      rig.refresher.ɵwriting(17);
+      rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(rig.syncs()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await flush();
+
+      expect(rig.syncs()).toHaveLength(1);
+      expect(rig.locks.held()).toEqual([]);
+    });
+
     it('marks a held list stale from an event carrying its tag, with no sync', async () => {
       const rig = await setUp();
       rig.refresher.observe(17, { 'entity:acme.Currency': 'C2' }, 'event');

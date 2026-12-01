@@ -11,7 +11,7 @@ import { type Page, chromium } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
-import { SHELL_TEXT, activeOption, sessionButton } from '../support/shell';
+import { SHELL_TEXT, activeOption, launcherField, sessionButton } from '../support/shell';
 
 // Installed mode (spec 0027 §7.1, §7.3, §13): run as an installed app, the
 // app bar shows Back and Forward from md, which move through the app's own
@@ -19,7 +19,8 @@ import { SHELL_TEXT, activeOption, sessionButton } from '../support/shell';
 // whose display mode is standalone; an app window is headed, so the flow
 // needs a display and skips on a Linux machine without one. The second runs
 // in the suite's own headless browser with the flag iOS sets on a
-// home-screen app, the other signal the shell follows.
+// home-screen app, the other signal the shell follows, and checks that the
+// buttons hide below md.
 
 /**
  * Moves from the tenant home to the customers through the launcher, then
@@ -37,7 +38,9 @@ async function backAndForward(page: Page, lang: AcmeLanguage): Promise<void> {
   await expect(back).toBeVisible();
   await expect(forward).toBeVisible();
 
+  // The field takes the typing once it holds focus, as a user sees it do.
   await page.keyboard.press('ControlOrMeta+K');
+  await expect(launcherField(page)).toBeFocused();
   await page.keyboard.type(lang === 'ar' ? 'عمل' : 'cust');
   await expect(activeOption(page)).toHaveAttribute('href', '/1/customers');
   await page.keyboard.press('Enter');
@@ -94,11 +97,18 @@ test.describe('installed mode', () => {
 
   test("back and forward with iOS's home-screen flag", async ({ page, lang, cast }) => {
     await page.context().addInitScript(() => {
-      Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+      Object.defineProperty(navigator, 'standalone', {
+        value: true,
+        configurable: true,
+      });
     });
     await signInAs(page, cast.user);
     await page.goto('/1');
     await expect(sessionButton(page, lang)).toBeVisible();
     await backAndForward(page, lang);
+
+    // Below md, the buttons hide.
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect(page.locator('tm-app-bar .tm-app-bar__history')).toBeHidden();
   });
 });
