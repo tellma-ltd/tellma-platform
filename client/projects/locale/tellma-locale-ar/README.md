@@ -101,8 +101,8 @@ Copy this package's structure:
    `home` and `dashboard` scopes the home page and the dashboard grid register in English,
    with the home page's `title` from the `tm` table; `queryex-strings/strings-queryex-xx.ts` — the `queryex`
    and `pathPicker` scopes the expression editor and the path picker register in
-   English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`
-   and `searchTiles` scopes the search page and its chunks register in English;
+   English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`,
+   `searchTiles` and `searchTree` scopes the search page and its chunks register in English;
    `support-strings/strings-support-xx.ts` — the `supportHost` and
    `support` scopes the support dialog and the Diagnostics panel register in
    English; `attention-strings/strings-attention-xx.ts` — the `attentionPanels`,

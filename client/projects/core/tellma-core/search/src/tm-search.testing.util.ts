@@ -120,18 +120,10 @@ export function tmSearchTestPayload(payload: TmListPayload): string {
 
 /**
  * Waits until the code a search page remembers itself and returns with has
- * loaded: the page loads it when the browser is idle after its first
- * result, and remembers nothing while it has not.
+ * loaded: the page loads it beside its first read, and remembers nothing
+ * while it has not.
  */
 export async function tmSearchTestReturnLoads(): Promise<void> {
-  // An idle callback asked for now runs after the page's own, which its first result asked for earlier.
-  await new Promise<void>((resolve) => {
-    if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback(() => resolve());
-    } else {
-      setTimeout(resolve);
-    }
-  });
   // The page's own import was asked for first, so it settles first.
   await import('./tm-search-return');
   await Promise.resolve();

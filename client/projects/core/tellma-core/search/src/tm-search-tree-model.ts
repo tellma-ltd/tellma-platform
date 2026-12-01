@@ -3,13 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, type Signal } from '@angular/core';
-import { TmApi, TmApiError, TmDisplayNames, TmTelemetry, type TmEntityDescriptor, type TmId, type TmJson, type TmPlanRow, type TmQueryRowSet } from '@tellma/core';
+import { computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, type Signal, type Type } from '@angular/core';
+import { TmApi, TmApiError, TmDisplayNames, TmLocalization, TmTelemetry, type TmEntityDescriptor, type TmId, type TmJson, type TmPlanRow, type TmQueryRowSet } from '@tellma/core';
 import { TmTreeExpansion, type TmPageStateKey } from '@tellma/core/memory';
 
 import { tmSearchUpdate, type TmSearchHistory, type TmSearchTransition } from './tm-search-change';
 import type { TmSearchShown, ɵTmSearchTreeView } from './tm-search-grid-page';
-import { tmSearchIsActivatable, type TmSearchMode, type TmSearchSetting, type TmSearchState, type TmSearchView } from './tm-search-model';
+import { tmSearchEffective, tmSearchIsActivatable, type TmSearchMode, type TmSearchSetting, type TmSearchState, type TmSearchView } from './tm-search-model';
 import type { TmSearchFailure, TmSearchReadSource, TmSearchResult, TmSearchWire } from './tm-search-read';
 import type { TmSearchRequest } from './tm-search-request';
 import {
@@ -24,26 +24,30 @@ import {
   tmSearchTreeRows,
   tmSearchVisibleIds,
 } from './tm-search-tree';
+import { ɵTmSearchTreePart } from './tm-search-tree-part';
+import { ɵTM_SEARCH_TREE_STRINGS_EN } from './tm-search-tree-strings';
 
 // A tree entity's rows on the search page (spec 0030 §16), in a chunk the
 // page loads beside its first read when the entity is a tree, so a flat
 // entity's page never downloads it: the rows a browse tree keeps and a
 // search tree's context rows, the children loaded on expand in batches, the
 // expansion with its memory, the list a tree too large to load at once
-// shows instead, and the Tree or List toggle's change. The page hands it
-// what it reads and the one change it applies; the tree views bind what it
-// derives.
+// shows instead, and the Tree or List toggle with the notes beside the
+// rows, with their strings. The page hands itself as the model's host; the
+// tree views bind what the model derives.
 
-/** What the search page hands its tree model: what the model reads, and the change it applies. Internal to the search page. */
+/**
+ * What the search page is to its tree model, which it hands itself as: the
+ * members the model reads, and the change it applies. Internal to the
+ * search page.
+ */
 export interface ɵTmSearchTreeHost {
   /** The page's mode: a picker remembers no expansion. */
   readonly mode: TmSearchMode;
   /** The page's key, which keys its remembered expansion. */
-  readonly page: TmPageStateKey;
-  /** The result on screen; `null` for none. */
-  readonly result: Signal<TmSearchResult | null>;
-  /** The last read's failure; `null` after a read that answered. */
-  readonly failure: Signal<TmSearchFailure | null>;
+  readonly from: TmPageStateKey;
+  /** What the page holds of the reads: the result on screen, `null` for none, and the last read's failure, `null` after a read that answered. */
+  readonly held: Signal<{ readonly result: TmSearchResult | null; readonly failure: TmSearchFailure | null }>;
   /** The rows request, whose form shows while no result is held; `null` for none. */
   readonly request: Signal<TmSearchRequest | null>;
   /** The entity's descriptor. */
@@ -56,12 +60,8 @@ export interface ɵTmSearchTreeHost {
   readonly view: Signal<TmSearchView>;
   /** Each row set's planned rows, built once per set while the plan stays. */
   readonly rowsOf: Signal<(set: TmQueryRowSet) => readonly TmPlanRow[]>;
-  /**
-   * The result a return restored from the page state, if any.
-   *
-   * @returns The result, or `null` for none.
-   */
-  restored(): TmSearchResult | null;
+  /** The result a return restored from the page state; `null` for none. */
+  readonly restored: TmSearchResult | null;
   /**
    * The page's remembered expansion, oldest first, untracked; a picker's own expansion.
    *
@@ -104,6 +104,9 @@ export class ɵTmSearchTreeModel {
   readonly #telemetry = inject(TmTelemetry);
   readonly #trees = inject(TmTreeExpansion);
 
+  /** The result on screen; `null` for none. */
+  readonly #result = computed(() => this.#host.held().result);
+
   /** Aborts the children's loads in flight when the page goes. */
   readonly #loads = new AbortController();
 
@@ -123,12 +126,12 @@ export class ɵTmSearchTreeModel {
    * it holds, so a parent remembered without its children loads them again.
    */
   readonly #appended = linkedSignal<TmSearchResult | null, TmSearchAppended>({
-    source: () => this.#host.result(),
+    source: () => this.#result(),
     computation: (result) => {
       if (result === null || result.key.request.tree !== 'browse') {
         return { sets: [], loaded: NO_IDS };
       }
-      if (result === this.#host.restored()) {
+      if (result === this.#host.restored) {
         return { sets: [], loaded: tmSearchParents(untracked(this.#host.rowsOf)(result.set)) };
       }
       const parents = result.key.request.body['parentIds'];
@@ -143,7 +146,7 @@ export class ɵTmSearchTreeModel {
    * the tiles.
    */
   readonly shown: Signal<TmSearchShown> = computed<TmSearchShown>(() => {
-    const result = this.#host.result();
+    const result = this.#result();
     const form = result?.key.request.tree ?? null;
     if (result === null || form === null) {
       return NOTHING_SHOWN;
@@ -174,7 +177,7 @@ export class ɵTmSearchTreeModel {
    * remembered expansion, read as the result lands.
    */
   readonly #expanded = linkedSignal<TmSearchResult | null, ReadonlySet<TmId>>({
-    source: () => this.#host.result(),
+    source: () => this.#result(),
     computation: (result, previous) => {
       if (result === null) {
         return previous?.value ?? NO_IDS;
@@ -204,7 +207,7 @@ export class ɵTmSearchTreeModel {
 
   /** Which browse rows may load children on expand: by their subtree counts, until their children are loaded. */
   readonly #hasChildren = computed(() => {
-    const result = this.#host.result();
+    const result = this.#result();
     const loaded = this.#appended().loaded;
     const activeOnly = tmSearchIsActivatable(this.#host.descriptor()) && result?.key.request.body['includeInactive'] !== true;
     return (row: TmPlanRow): boolean => tmSearchHasChildren(row, loaded, activeOnly);
@@ -216,7 +219,7 @@ export class ɵTmSearchTreeModel {
    * the tree's place; `null` while the rows show as a list.
    */
   readonly view: Signal<ɵTmSearchTreeView | null> = computed<ɵTmSearchTreeView | null>(() => {
-    const result = this.#host.result();
+    const result = this.#result();
     const form = result !== null ? result.key.request.tree : (this.#host.request()?.tree ?? null);
     if (form === null) {
       return null;
@@ -239,6 +242,15 @@ export class ɵTmSearchTreeModel {
   /** Whether the notice of a tree too large to load at once shows: while the list it fell back to does. */
   readonly notice: Signal<boolean> = computed(() => this.#fallback() && this.#host.state().query.list === true);
 
+  /** Whether a search tree's legend shows: while context rows do. */
+  readonly legend: Signal<boolean> = computed(() => this.shown().context.size > 0);
+
+  /** The Tree/List toggle's value. */
+  readonly listChoice: Signal<'tree' | 'list'> = computed(() => (tmSearchEffective(this.#host.setting(), this.#host.state().query).tree ? 'tree' : 'list'));
+
+  /** The component the page renders the tree's parts with: the Tree/List toggle, the too-large notice and the legend. */
+  readonly part: Type<unknown> = ɵTmSearchTreePart;
+
   /**
    * Makes the tree model, in the page's injection context.
    *
@@ -246,11 +258,13 @@ export class ɵTmSearchTreeModel {
    */
   constructor(host: ɵTmSearchTreeHost) {
     this.#host = host;
+    // The tree's own strings ship with its chunk.
+    inject(TmLocalization).ɵregisterStrings('searchTree', ɵTM_SEARCH_TREE_STRINGS_EN);
 
     // --- A tree too large to load at once shows as a list this visit, says so, and writes no preference (spec 0030
     // §16.2) ---
     effect(() => {
-      const failure = host.failure();
+      const failure = host.held().failure;
       if (failure?.error.kind === 'limit' && failure.key.request.tree === 'browse') {
         untracked(() => {
           this.#fallback.set(true);
@@ -328,7 +342,7 @@ export class ɵTmSearchTreeModel {
    * @param rows - The expanded rows.
    */
   readonly #loadChildren = async (rows: readonly TmPlanRow[]): Promise<void> => {
-    const result = untracked(this.#host.result);
+    const result = untracked(this.#result);
     if (result === null || result.key.request.tree !== 'browse' || rows.length === 0) {
       return;
     }
@@ -353,7 +367,7 @@ export class ɵTmSearchTreeModel {
     }
     this.#telemetry.timing('tm.search.tree-load', performance.now() - started, { ids: tmSearchIdsBucket(ids.length), kind: 'expand' });
     // Children of rows a newer result replaced have nowhere to go.
-    if (untracked(this.#host.result) === result) {
+    if (untracked(this.#result) === result) {
       this.#appended.update(({ sets: before, loaded }) => ({ sets: [...before, ...sets], loaded: new Set([...loaded, ...ids]) }));
     }
   };
@@ -369,7 +383,7 @@ export class ɵTmSearchTreeModel {
    */
   #expand(ids: ReadonlySet<TmId>): void {
     const before = untracked(this.#expanded);
-    const result = untracked(this.#host.result);
+    const result = untracked(this.#result);
     if (result?.key.request.tree !== 'browse') {
       this.#expanded.set(ids);
       return;
@@ -388,10 +402,10 @@ export class ɵTmSearchTreeModel {
     }
     // --- The memory: a collapse replaces it, an expand toggles one id ---
     if (collapsed.length > 0) {
-      this.#trees.replace(this.#host.page, tmSearchRemaining(this.#host.remembered(), collapsed, loaded));
+      this.#trees.replace(this.#host.from, tmSearchRemaining(this.#host.remembered(), collapsed, loaded));
     }
     for (const id of added) {
-      this.#trees.toggle(this.#host.page, id, true);
+      this.#trees.toggle(this.#host.from, id, true);
     }
   }
 }

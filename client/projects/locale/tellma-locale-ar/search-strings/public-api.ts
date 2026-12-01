@@ -1,8 +1,8 @@
 /**
  * The Arabic of the search page, of @tellma/locale-ar: the page's toolbar,
- * result count, states, trees and row menu under `tm.search`, its Filters
- * popup under `tm.searchFilters` and its tiles' badges under
- * `tm.searchTiles`. A Tellma app's `tmArabic()` loads this entry point on
+ * result count, states and row menu under `tm.search`, its Filters popup
+ * under `tm.searchFilters`, its tiles' badges under `tm.searchTiles` and a
+ * tree entity's toggle, notice and context rows under `tm.searchTree`. A Tellma app's `tmArabic()` loads this entry point on
  * the first switch to Arabic, beside the other tables, and merges it into
  * the platform's table.
  *

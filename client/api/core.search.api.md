@@ -111,8 +111,6 @@ export class TmSearchHost implements OnInit {
     };
     protected invoke(id: string): Promise<TmActionResult>;
     protected readonly keys: TmSearchKeys;
-    protected readonly legend: Signal<boolean>;
-    protected readonly listChoice: Signal<"list" | "tree">;
     protected readonly loading: Signal<boolean>;
     protected readonly maxLength: Signal<number | null>;
     protected readonly menuActions: Signal<readonly TmMenuItem[]>;
@@ -146,7 +144,6 @@ export class TmSearchHost implements OnInit {
     protected selected(ids: ReadonlySet<number | string>): void;
     protected readonly selection: WritableSignal<ReadonlySet<TmId>>;
     protected selectTab(key: string | null): void;
-    protected setList(choice: string | null): void;
     protected setSize(size: number): void;
     protected readonly setting: Signal<TmSearchSetting>;
     protected setView(view: TmSearchView | null): void;
@@ -171,16 +168,10 @@ export class TmSearchHost implements OnInit {
         viewGrid: Signal<string>;
         viewTiles: Signal<string>;
         filters: Signal<string>;
-        treeOrList: Signal<string>;
-        tree: Signal<string>;
-        list: Signal<string>;
-        treeTooLarge: Signal<string>;
-        contextLegend: Signal<string>;
     };
     protected readonly title: Signal<string>;
     protected readonly total: Signal<number | null>;
-    protected readonly treeEntity: Signal<boolean>;
-    protected readonly treeNotice: Signal<boolean>;
+    protected readonly treeModel: Signal<ɵTmSearchTreeModel | null>;
     protected readonly treeView: Signal<ɵTmSearchTreeView | null>;
     protected typed(text: string): void;
     protected readonly view: Signal<TmSearchView>;

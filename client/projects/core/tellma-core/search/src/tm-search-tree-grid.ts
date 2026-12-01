@@ -294,7 +294,7 @@ export class ɵTmSearchTreeGrid {
   protected readonly glyphs = { funnel: Funnel, columns: Columns3 };
 
   /** What a context row's display-name cell says, hidden. */
-  protected readonly ancestorText = inject(TmLocalization).ɵtext('tm.search.ancestorOfMatch');
+  protected readonly ancestorText = inject(TmLocalization).ɵtext('tm.searchTree.ancestorOfMatch');
 
   /** The Columns button's name. */
   protected readonly chooseColumns = inject(TmLocalization).ɵtext('tm.search.chooseColumns');

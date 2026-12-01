@@ -3,17 +3,17 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmId, TmJsonObject, TmPlanRow, TmQueryRowSet, TmSearchQuery } from '@tellma/core';
+import type { TmId, TmJsonObject, TmPlanRow, TmQueryRowSet, TmSearchQuery, TmTelemetry } from '@tellma/core';
 
 import type { TmSearchShown } from './tm-search-grid-page';
 import type { TmSearchResult } from './tm-search-read';
 import type { TmSearchRequest } from './tm-search-request';
-import { tmSearchCovers, ɵtmSearchRemembered, ɵtmSearchSnapshot, type ɵTmSearchPage } from './tm-search-return';
+import { tmSearchCovers, ɵtmSearchRemembered, ɵtmSearchRestore, ɵtmSearchSnapshot, type ɵTmSearchPage } from './tm-search-return';
 import type { ɵTmSearchTreeModel } from './tm-search-tree-model';
 
 // The return's pure rules: whether remembered rows carry a select's terms,
-// when a snapshot's rows answer the query a page returns to, and what a
-// page remembers of itself.
+// when a snapshot's rows answer the query a page returns to, the result a
+// return restores, and what a page remembers of itself.
 
 /** The canonical URL the snapshots below were written under. */
 const CANONICAL = '/app/101/centers?q=jed';
@@ -153,6 +153,14 @@ describe('ɵtmSearchRemembered', () => {
     expect(ɵtmSearchRemembered(snapshot, now({}, request({ orderBy: 'Name' }, 'browse')))?.reordered).toBe(false);
     expect(ɵtmSearchRemembered(snapshot, now({}, request({ orderBy: 'Name2' }, 'browse')))?.reordered).toBe(true);
   });
+
+  it("keeps a browse tree's order through a rewrite of the snapshot that keeps its rows", () => {
+    const browse = request({ orderBy: 'Name' }, 'browse');
+    const snapshot = ɵtmSearchSnapshot(page({ query: {}, request: browse, result: result(browse), tree: treeOf([12]) }));
+    // A details page stepping to a neighbour rewrites the highlight alone.
+    const stepped = { ...snapshot, highlight: 2 };
+    expect(ɵtmSearchRemembered(stepped, now({}, request({ orderBy: 'Name2' }, 'browse')))?.reordered).toBe(true);
+  });
 });
 
 describe('ɵtmSearchSnapshot', () => {
@@ -176,5 +184,26 @@ describe('ɵtmSearchSnapshot', () => {
     const snapshot = ɵtmSearchSnapshot(page({ key: { ...result(request()).key, canonical: '/app/101/centers?q=riy' } }));
     expect(snapshot.result).toBeNull();
     expect(snapshot.ids).toEqual([]);
+  });
+});
+
+describe('ɵtmSearchRestore', () => {
+  it('restores the rows as the result of a read keyed by the page, reports it, and reads again when stale', () => {
+    const reported: unknown[] = [];
+    const telemetry = { event: (name: string, props: unknown) => reported.push([name, props]) } as unknown as TmTelemetry;
+    const snapshot = ɵtmSearchSnapshot(page());
+    const restored = ɵtmSearchRestore(snapshot, { canonical: CANONICAL, query: { q: 'jed' }, list: null, request: request(), identity: 'rows', generation: 3, stale: true }, telemetry);
+    expect(restored?.stale).toBe(true);
+    expect(restored?.result.key).toEqual(expect.objectContaining({ canonical: 'rows', generation: 3, source: 'restore' }));
+    expect(reported).toEqual([['tm.search.restored', { stale: true, rows: 0 }]]);
+  });
+
+  it('restores nothing, and reports nothing, for rows that do not answer', () => {
+    const reported: unknown[] = [];
+    const telemetry = { event: (name: string, props: unknown) => reported.push([name, props]) } as unknown as TmTelemetry;
+    const snapshot = ɵtmSearchSnapshot(page());
+    const now = { canonical: CANONICAL, query: { q: 'jed', order: 'Name' }, list: null, request: request({ orderBy: 'Name' }), identity: 'rows', generation: 0, stale: false };
+    expect(ɵtmSearchRestore(snapshot, now, telemetry)).toBeNull();
+    expect(reported).toEqual([]);
   });
 });

@@ -29,7 +29,8 @@ const PARENT = 'ParentId';
  */
 export function tmSearchParentOf(row: TmPlanRow): TmId | null {
   const parent = row.get(PARENT);
-  return typeof parent === 'number' || typeof parent === 'string' ? parent : null;
+  // A text id is a decimal's text, which the wire carries as a string.
+  return typeof parent === 'number' || typeof parent === 'string' ? (parent as TmId) : null;
 }
 
 /**

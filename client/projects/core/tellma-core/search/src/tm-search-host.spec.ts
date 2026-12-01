@@ -33,6 +33,7 @@ import { ɵTM_SEARCH_ERROR_VIEWS } from './tm-search-state';
 import { ɵTM_SEARCH_FILTERS_STRINGS_EN } from './tm-search-filters-strings';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
+import { ɵTM_SEARCH_TREE_STRINGS_EN } from './tm-search-tree-strings';
 import { TM_TEST_CUSTOMERS, tmSearchTestHash, tmSearchTestReturnLoads } from './tm-search.testing.util';
 
 // The search host over the entity rig's customers, routed at
@@ -1887,6 +1888,33 @@ describe('TmSearchHost', () => {
       expect(events(rig, 'tm.search.restored')).toHaveLength(0);
     });
 
+    it('remembers a row opened as soon as the first result lands, so Back reads nothing', async () => {
+      // The first read is held while the return's code, which the read started loading, lands.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const rig = await tmEntityRig({ access: { isSystem: true }, customer: CUSTOMER, providers: WIDE });
+      const respond = answer(customers(3));
+      rig.api.respond('customers/query', async (call: TmFakeApiCall) => {
+        await held;
+        return respond(call);
+      });
+      await rig.router.navigateByUrl('/17/customers');
+      await tmSettleUntil(() => host()?.querySelector('[data-tm-skeleton]') != null, 'the skeleton shows');
+      await tmSearchTestReturnLoads();
+      release();
+      await resettle('the first result lands');
+      // The row opens at once, with no idle period between.
+      await contexts().invoke('search.open', { id: 2 });
+      await tmSettleUntil(() => address() === '/17/customers/2', 'the row opens');
+      const location = TestBed.inject(Location) as SpyLocation;
+      // The app's bootstrap listens for Back and Forward; the test bed's router starts without it.
+      TestBed.inject(Router).setUpLocationChangeListener();
+      location.back();
+      await resettle('Back returns to the list');
+      expect(reads(rig.api)).toHaveLength(1);
+      expect(events(rig, 'tm.search.restored').at(-1)).toEqual({ stale: false, rows: 3 });
+    });
+
     it("takes back the tiles' offset when Back returns from a row it opened", async () => {
       // Every page takes a fixed height, the returning one too, so the tiles scroll their rows.
       const sized = document.head.appendChild(document.createElement('style'));
@@ -2214,6 +2242,7 @@ describe('the search strings', () => {
     ['search', ɵTM_SEARCH_STRINGS_EN],
     ['searchFilters', ɵTM_SEARCH_FILTERS_STRINGS_EN],
     ['searchTiles', ɵTM_SEARCH_TILES_STRINGS_EN],
+    ['searchTree', ɵTM_SEARCH_TREE_STRINGS_EN],
   ] as const;
 
   it.each(tables)('have an Arabic for every English key under %s, and no other', (scope, english) => {

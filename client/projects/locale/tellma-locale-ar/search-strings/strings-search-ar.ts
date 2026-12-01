@@ -6,16 +6,17 @@
 import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the search page, which it reads under `tm.search`, its
-// Filters popup under `tm.searchFilters` and its tiles under
-// `tm.searchTiles`. It is a table of its own beside the platform's main one
+// Filters popup under `tm.searchFilters`, its tiles under `tm.searchTiles`
+// and a tree entity's parts under `tm.searchTree`. It is a table of its own beside the platform's main one
 // and the Queryex tools', so each table's ceiling holds; `tmArabic()`
 // merges them under `tm` on the first switch to Arabic. Code stays left to
 // right; only the words around it are Arabic.
 
 /**
  * The Arabic of the search page, under `tm`: its toolbar, result count, the
- * states of its results, its trees and its row menu; its Filters popup; and
- * its tiles' badges. The same shape as their English.
+ * states of its results and its row menu; its Filters popup; its tiles'
+ * badges; and a tree entity's toggle, notice and context rows. The same
+ * shape as their English.
  */
 export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   search: {
@@ -51,12 +52,6 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     viewGrid: 'جدول',
     viewTiles: 'بطاقات',
     tabs: 'علامات التبويب',
-    treeOrList: 'شجرة أو قائمة',
-    tree: 'شجرة',
-    list: 'قائمة',
-    treeTooLarge: 'هذه الشجرة أكبر من أن تُعرض دفعة واحدة، لذا تُعرض قائمةً.',
-    ancestorOfMatch: '(أصل لنتيجة مطابقة)',
-    contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
     filters: 'عوامل التصفية',
     filtersName: 'عوامل التصفية{count, plural, =0 {} one {، عامل واحد نشط} two {، عاملان نشطان} few {، # عوامل نشطة} many {، # عاملًا نشطًا} other {، # عامل نشط}}',
     filtersInvalid: '{name}، تعبير التصفية غير صالح',
@@ -78,5 +73,13 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   searchTiles: {
     active: 'نشط',
     inactive: 'غير نشط',
+  },
+  searchTree: {
+    treeOrList: 'شجرة أو قائمة',
+    tree: 'شجرة',
+    list: 'قائمة',
+    treeTooLarge: 'هذه الشجرة أكبر من أن تُعرض دفعة واحدة، لذا تُعرض قائمةً.',
+    ancestorOfMatch: '(أصل لنتيجة مطابقة)',
+    contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
   },
 };

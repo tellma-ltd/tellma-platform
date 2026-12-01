@@ -15,9 +15,9 @@ import { TmPageContextHarness, TmSearchPageHarness, type TmFakeApi, type TmFakeA
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { tmSearchViewKey } from './tm-search-preferences';
-import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
+import { ɵTM_SEARCH_TREE_STRINGS_EN } from './tm-search-tree-strings';
 import { tmSearchTestReturnLoads } from './tm-search.testing.util';
 
 // The search host over the entity rig's centers, a tree entity routed at
@@ -26,6 +26,7 @@ import { tmSearchTestReturnLoads } from './tm-search.testing.util';
 // expanded at once in one read, the expansion remembered for a later
 // visit, the page state that returns the page with no request, re-reads it
 // when a write made it stale and is forgotten when that read is refused,
+// the header over skeleton rows while a tree's first load brings its code,
 // the list a tree too large to load shows instead, an expand whose read
 // fails, a search tree with its context rows, the row opened from the page
 // highlighted on Back, and the tree of tiles a narrow page shows.
@@ -237,14 +238,12 @@ function tiles(): HTMLElement[] {
 }
 
 /**
- * Opens the centers' search page, wide at `xl` where the tree grid shows
- * unless a width is named, and waits for it to settle on its rows.
+ * The entity rig over the centers, at a width, its reads answered.
  *
- * @param url - The URL.
- * @param options - The answer to a read by parent, what to wait for and the width.
- * @returns What the spec drives.
+ * @param options - The answer to a read by parent, and the width.
+ * @returns The rig.
  */
-async function openCenters(url = '/17/centers', options: TmTreeOpenOptions = {}): Promise<TmTreeOpened> {
+async function centersRig(options: TmTreeOpenOptions = {}): Promise<TmEntityRig> {
   const width = signal<TmBreakpoint>(options.width ?? 'xl');
   const order: readonly TmBreakpoint[] = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl'];
   const breakpoints: Partial<TmBreakpoints> = {
@@ -254,6 +253,19 @@ async function openCenters(url = '/17/centers', options: TmTreeOpenOptions = {})
   const rig = await tmEntityRig({ access: { isSystem: true }, providers: [{ provide: TmBreakpoints, useValue: breakpoints }] });
   rig.api.respond('centers/get-by-parent-ids', options.parents ?? byParents(CENTERS));
   rig.api.respond('centers/query', searched(CENTERS));
+  return rig;
+}
+
+/**
+ * Opens the centers' search page, wide at `xl` where the tree grid shows
+ * unless a width is named, and waits for it to settle on its rows.
+ *
+ * @param url - The URL.
+ * @param options - The answer to a read by parent, what to wait for and the width.
+ * @returns What the spec drives.
+ */
+async function openCenters(url = '/17/centers', options: TmTreeOpenOptions = {}): Promise<TmTreeOpened> {
+  const rig = await centersRig(options);
   await rig.router.navigateByUrl(url);
   if (options.shows === 'list') {
     await tmSettleUntil(() => settled() && host()?.querySelector('tm-grid [role="row"][aria-rowindex="2"]') != null, 'the list shows');
@@ -288,6 +300,32 @@ describe('tm-search-host, a tree entity', () => {
       expect(await page.getGrid()).toBeNull();
       expect(await page.getList()).toBe('Tree');
       expect(treeRows()).toBe(2);
+    });
+
+    it('keeps a header over skeleton rows through a first load, while the tree loads its code, until the rows arrive', async () => {
+      // The read is held, so the tree's chunks land while the rows wait.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const centers = byParents(CENTERS);
+      const rig = await centersRig({
+        parents: async (call) => {
+          await held;
+          return centers(call);
+        },
+      });
+      const header = (): boolean => host()?.querySelector('[role="columnheader"]') != null;
+      await rig.router.navigateByUrl('/17/centers');
+      await tmSettleUntil(header, 'the first frame draws the header');
+      await import('./tm-search-tree-model');
+      await import('./tm-search-tree-grid');
+      for (let step = 0; step < 5; step++) {
+        await tmSettle();
+        expect(header()).toBe(true);
+      }
+      release();
+      await treeShows(2, 'the roots arrive');
+      expect(header()).toBe(true);
+      expect(parentReads(rig.api)).toHaveLength(1);
     });
 
     it('loads the children of the rows expanded at once in one read, without the roots', async () => {
@@ -338,7 +376,7 @@ describe('tm-search-host, a tree entity', () => {
         },
         shows: 'list',
       });
-      expect(await page.getTreeNotice()).toBe(ɵTM_SEARCH_STRINGS_EN.treeTooLarge);
+      expect(await page.getTreeNotice()).toBe(ɵTM_SEARCH_TREE_STRINGS_EN.treeTooLarge);
       expect(await page.getTreeGrid()).toBeNull();
       expect(await page.getGrid()).not.toBeNull();
       expect(await page.getStateHeading()).toBeNull();
@@ -438,9 +476,9 @@ describe('tm-search-host, a tree entity', () => {
       // West, an ancestor that did not match, then Jeddah under it.
       expect(treeRows()).toBe(2);
       expect(await page.getContextRowIndexes()).toEqual([0]);
-      expect(await page.getLegend()).toBe(ɵTM_SEARCH_STRINGS_EN.contextLegend);
+      expect(await page.getLegend()).toBe(ɵTM_SEARCH_TREE_STRINGS_EN.contextLegend);
       const context = host()!.querySelector('tm-tree-grid [role="row"].tm-grid__row--muted');
-      expect(context?.textContent).toContain(ɵTM_SEARCH_STRINGS_EN.ancestorOfMatch);
+      expect(context?.textContent).toContain(ɵTM_SEARCH_TREE_STRINGS_EN.ancestorOfMatch);
     });
   });
 
@@ -463,8 +501,8 @@ describe('tm-search-host, a tree entity', () => {
       // West, an ancestor that did not match, then Jeddah under it.
       expect(tiles()).toHaveLength(2);
       expect(tiles().map((tile) => tile.classList.contains('tm-tiles__item--context'))).toEqual([true, false]);
-      expect(tiles()[0]!.textContent).toContain(ɵTM_SEARCH_STRINGS_EN.ancestorOfMatch);
-      expect(tiles()[1]!.textContent).not.toContain(ɵTM_SEARCH_STRINGS_EN.ancestorOfMatch);
+      expect(tiles()[0]!.textContent).toContain(ɵTM_SEARCH_TREE_STRINGS_EN.ancestorOfMatch);
+      expect(tiles()[1]!.textContent).not.toContain(ɵTM_SEARCH_TREE_STRINGS_EN.ancestorOfMatch);
     });
   });
 });

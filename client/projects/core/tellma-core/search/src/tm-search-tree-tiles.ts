@@ -5,7 +5,8 @@
 
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, viewChild, type InputSignal, type Signal } from '@angular/core';
-import { TmLocalization, type TmPlanRow } from '@tellma/core';
+import { TmLocalization, type TmId, type TmPlanRow } from '@tellma/core';
+import type { TmRowId } from '@tellma/core-ui/contracts';
 import { TmTileContent, TmTiles, TmTilesEmpty, type TmTileLayout } from '@tellma/core-ui/tiles';
 import { TmTilesTree } from '@tellma/core-ui/tiles-tree';
 
@@ -49,7 +50,7 @@ const CONTEXT_CLASS = 'tm-tiles__item--context';
       [selectedIds]="page.selectedIds()"
       (selectedIdsChange)="page.selectedIdsChange.emit($event)"
       [activeRowId]="page.activeRowId()"
-      (activeRowIdChange)="page.activeRowId.set($event)"
+      (activeRowIdChange)="active($event)"
       (rowActivate)="page.rowActivate.emit($event)"
       [parentId]="shape.parentId"
       [hasChildren]="shape.hasChildren"
@@ -112,7 +113,7 @@ export class ɵTmSearchTreeTiles {
   readonly tiles: Signal<TmTiles<TmPlanRow> | undefined> = viewChild<TmTiles<TmPlanRow>>(TmTiles);
 
   /** The words a search tree's context row carries. */
-  protected readonly ancestorText: Signal<string> = inject(TmLocalization).ɵtext('tm.search.ancestorOfMatch');
+  protected readonly ancestorText: Signal<string> = inject(TmLocalization).ɵtext('tm.searchTree.ancestorOfMatch');
 
   /**
    * The tiles view's layout; for a search tree, a context row's bottom-start
@@ -153,5 +154,14 @@ export class ɵTmSearchTreeTiles {
   protected isContext(row: unknown): boolean {
     const tree = this.tree();
     return tree.form === 'search' && tree.context(row as TmPlanRow);
+  }
+
+  /**
+   * Writes the tiles' active row to the tiles view's highlight.
+   *
+   * @param id - The active row's id; `null` for none.
+   */
+  protected active(id: TmRowId | null): void {
+    this.view().activeRowId.set(id as TmId | null);
   }
 }

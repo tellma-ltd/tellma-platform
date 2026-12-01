@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmId, TmJson, TmQueryRowSet, TmSearchQuery, TmSearchSnapshot } from '@tellma/core';
+import type { TmId, TmJson, TmQueryRowSet, TmSearchQuery, TmSearchSnapshot, TmTelemetry } from '@tellma/core';
 
 import type { TmSearchShown } from './tm-search-grid-page';
 import { tmSearchRereads, tmSearchTerms, type TmSearchReadKey, type TmSearchResult } from './tm-search-read';
@@ -12,10 +12,11 @@ import type { ɵTmSearchTreeModel } from './tm-search-tree-model';
 
 // A search page's return (spec 0030 §15): the snapshot the page remembers
 // of itself as it is left and before it opens a row, and the rule that
-// decides whether a snapshot's rows answer the query the page returns to.
-// It loads in a chunk of its own when the browser is idle after the page's
-// first result: the tab's page state lives in memory, so a snapshot exists
-// only once this code has written one, and a return finds it loaded.
+// decides whether a snapshot's rows answer the query the page returns to,
+// with the result a return restores. It loads in a chunk of its own beside
+// the page's first read: the tab's page state lives in memory, so a
+// snapshot exists only once this code has written one, and a return finds
+// it loaded.
 
 /** What a returning page asks of its snapshot: the query it resolved, and the request that query reads with. */
 export interface ɵTmSearchNow {
@@ -27,6 +28,16 @@ export interface ɵTmSearchNow {
   readonly list: string | null;
   /** The request the resolved query reads with. */
   readonly request: TmSearchRequest;
+}
+
+/** What a returning page restores its rows under: the query it resolved and its request, the read's key, and the page state's stale mark. */
+export interface ɵTmSearchReturning extends ɵTmSearchNow {
+  /** The identity of the rows the resolved query reads, which keys the read. */
+  readonly identity: string;
+  /** The refresh generation the page is at. */
+  readonly generation: number;
+  /** Whether the page state marked the snapshot stale. */
+  readonly stale: boolean;
 }
 
 /** A snapshot's rows that answer a returning page's query, and whether they must be read again regardless. */
@@ -66,11 +77,13 @@ export interface ɵTmSearchPage {
 }
 
 /**
- * The order each browse tree's snapshot was read in. A browse snapshot
- * keeps no request, so its order is kept here, by the snapshot itself,
- * which the page state holds as written.
+ * The order each browse tree's remembered rows were read in. A browse
+ * snapshot keeps no request, so its order is kept here, by the snapshot's
+ * rows object, which a rewrite of the snapshot that keeps its rows (a
+ * details page stepping to a neighbour rewrites its highlight) carries over
+ * by reference.
  */
-const BROWSE_ORDERS = new WeakMap<TmSearchSnapshot, string>();
+const BROWSE_ORDERS = new WeakMap<object, string>();
 
 /**
  * A request's order, as text that compares.
@@ -153,7 +166,7 @@ export function ɵtmSearchRemembered(snapshot: TmSearchSnapshot, now: ɵTmSearch
   ) {
     return null;
   }
-  const order = BROWSE_ORDERS.get(snapshot);
+  const order = BROWSE_ORDERS.get(remembered);
   return { result: remembered, reordered: browse && order !== undefined && order !== orderOf(now.request) };
 }
 
@@ -199,8 +212,40 @@ export function ɵtmSearchSnapshot(page: ɵTmSearchPage): TmSearchSnapshot {
     ...(shown.form === 'browse' && tree !== null && { expanded: [...tree.expanded()] }),
     ...(page.scroll !== undefined && { scroll: page.scroll }),
   };
-  if (browse && answers) {
-    BROWSE_ORDERS.set(snapshot, orderOf(result.key.request));
+  if (browse && snapshot.result !== null) {
+    BROWSE_ORDERS.set(snapshot.result, orderOf(result!.key.request));
   }
   return snapshot;
+}
+
+/**
+ * A return's rows: the snapshot's rows as the result of the resolved
+ * request's read, when they answer it, and whether they show under a read
+ * that refreshes them, as stale rows or rows read in another order do. The
+ * restore is reported.
+ *
+ * @param snapshot - The page's snapshot.
+ * @param now - The query the page returns to, its request and the read's key.
+ * @param telemetry - Where the restore is reported.
+ * @returns The result and whether it is read again; `null` when the rows do not answer.
+ *
+ * @example
+ * ```ts
+ * ɵtmSearchRestore(snapshot, { canonical, query, list: null, request, identity, generation: 0, stale: false }, telemetry);
+ * ```
+ */
+export function ɵtmSearchRestore(
+  snapshot: TmSearchSnapshot,
+  now: ɵTmSearchReturning,
+  telemetry: TmTelemetry,
+): { readonly result: TmSearchResult; readonly stale: boolean } | null {
+  const remembered = ɵtmSearchRemembered(snapshot, now);
+  if (remembered === null) {
+    return null;
+  }
+  const { set, ancestors, total, capped } = remembered.result;
+  const key: TmSearchReadKey = { canonical: now.identity, cols: JSON.stringify(now.query.cols ?? null), request: now.request, generation: now.generation, source: 'restore' };
+  const stale = remembered.reordered || now.stale;
+  telemetry.event('tm.search.restored', { stale, rows: set.rows.length });
+  return { result: { ok: true, key, set, ancestors: ancestors ?? null, total, capped }, stale };
 }
