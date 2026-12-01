@@ -384,9 +384,96 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-428 — PC-131's detailsRoute growth is a chunk-split cost, raised to 80.5 as a deviation (2026-12-01)
+
+PC-131's integrate CI (46742561827) measures Acme detailsRoute at 80.12 KB over 19 files, against 78.66 over 18 on platform-core (CI 46114155565) and the 80 KB error line, which is spec 0024 §12's figure (0031 says the whole route fits in 80 KB). The checkpoint changes no module the details route reaches: outside search/ it touches only tm-tiles.ts, the ar queryex strings, styles and test utilities, and nothing under details/, entity-editing/, grid/ or grid-editing/ imports tiles or segmented. esbuild puts a module into a chunk only when every entry point of that chunk reaches it, so the details route still loads the same modules. The 1.46 KB comes from the new search lazy entry points (filters, tiles, tabs-menu, segmented) splitting chunks the details route shares, and from the cross-chunk imports and lost gzip context that the split adds. The TmImage defer in tm-tiles (6feae46f) moved 0.02 KB and is reverted. Without a local build (D-424) and without the build artifacts (gh api is forbidden), a further hunt would cost more than it can find. Ruling: this is growth the checkpoint causes, not a leak, so D-031's ban on absorbing accidental growth does not apply. detailsRoute's error line goes to 80.5: the measured 80.12 rounded up to the next 0.5 (D-031), within D-414's 1.25 × 80. This is a listed deviation against 0024 §12 and 0031, for Ahmad. PC-133, which adds about 0.85 KB on its own base, raises the line again for its own addition, if it needs to.
+
+### D-427 — PC-190 R1: MCP write-tool ratifications (2026-12-01)
+
+- Ratified as PC-190 deviations:
+  - the new problem codes agent-read-only (403) and confirmation-invalid (409, with arguments.reason malformed, mismatch, expired, used or unavailable);
+  - the tenant-state verdict applied up front in every write tool, API actions included;
+  - the §13.2 fixture reductions, apart from the missing Save-without-Delete member, which fix1 adds;
+  - action tokens hashing the canonical input as well as the sorted ids.
+- Not ratified:
+  - The Live scope: the Live cases must exercise Tellma's own 401 challenge.
+  - Leaving the new suite out of the Windows nightly list: §13.4 requires it.
+- Kept and flagged:
+  - Deviation 4: a confirmed-warning token presented with changed input runs unseeded, and is refused with a fresh warning only if the warning comes back. Input that no longer warns simply saves.
+  - For Ahmad: spec 0016 §13.3 says such a token "is refused". Say which behaviour is wanted.
+
+### D-426 — PC-169 R2: PC-133 and PC-169 both claimed dev subject …0005 and sample-data step version 2 (2026-12-01)
+
+PC-169 R2-2: PC-133's editor@localhost and PC-169's new principals both use development subject …0005 and both raise the Acme sample-data step to version 2. A merge that keeps both sides would give two development users one subject, and a database already at version 2 would never receive the second item's principals. CI stays green because it builds a fresh database each run. PC-133 integrates first, so PC-169's fix2 moves its principals to the next free subjects and raises the step to version 3. Both items' integration notes record it.
+- PC-169 R1-9 stays a listed deviation: the installed-mode --app flow runs only in the nightly Windows job, and CI workflows are unchanged.
+  - For Ahmad: xvfb-run exists on ubuntu-latest, so the Ubuntu leg could run it if the workflow ran under xvfb.
+
+### D-425 — PC-133 R2: an outcome-unknown save is never retried; the validateAsync leak becomes PC-F118 (2026-12-01)
+
+- PC-133 R2-6: for an outcome-unknown save, spec 0031 §8.6 says retry, 0024 §11 says Close, and 0016 §2.2 says a save is never retried. A retried create that had in fact committed would create a duplicate record. The orchestrator follows 0016 §2.2 and 0024 §11: no retry, Close only. PC-133 lists this as a deviation against 0031 §8.6.
+  - For Ahmad: spec misalignment. 0031 §8.6's outcome-unknown row should say Close.
+- PC-133 R2-4 (a create's remembered snapshot outlives newer data in the same tab) is carried to PC-135, with the draft writes and the §8.1 savingAt flush that R2 found PC-135 owns.
+- The pre-existing leak that R2 confirmed in tm-details-schema.ts (the image field's validateAsync over a resource that never settles, because Angular's resource skips the abort when its params turn undefined) keeps the app unstable until the form is destroyed. It reaches tests (whenStable hangs) and in production only delays the service-worker registration, by at most its 30 s cap. It becomes fix row PC-F118, which is non-blocking and waits under D-424.
+
+### D-424 — Ahmad: the gates run on GitHub only; non-blocking fixes wait until T1/T2 is complete (2026-12-01)
+
+The weekly limit ran out on 2026-11-27 with four agents mid-step: the PC-131 integrate, the PC-169 fix1, the PC-133 R2 and the PC-190 impl. After the reset, Ahmad ruled: "the gates run on GitHub only, and all non-blocking fixes wait until T1/T2 is completed."
+- Gates:
+  - No agent runs a gate locally. That covers the dotnet build and tests, dotnet format, the client gates, the unit projects, the e2e and axe specs, the size builds and the Acme builds.
+  - The gate is the GitHub CI run on the ": integrate" commit (D-144). A red integrate CI is fixed as "<PC>: integrate (CI fixes)" under §4.3, and that is not a round.
+  - Implementers still write the tests the checkpoint names. Reviewers review by reading the diff, the tests and the spec, and do not run suites.
+  - Sizes and budgets are measured by CI's size:check; a red size gate is fixed like any other red gate.
+  - The pc-4 e2e database's leaked pins (PC-169 R1-5) no longer need cleaning, because no local e2e runs. The e2e fix itself, isolating each pinning flow, still lands.
+- Fixes:
+  - Every non-blocking fix row waits until every T1/T2 checkpoint is done. That covers starting, fix rounds and integration.
+  - This replaces D-413's "until no T1/T2 item is ready to start or integrate".
+  - PC-F114 (held at 5349472c) and PC-F116 (todo) wait. Blocking fixes still go first.
+  - T3 items keep their place after T1/T2 (D-229) and integrate ahead of the waiting fixes.
+
+### D-423 — PC-183: viewer-dependent permission filters are left out of audience counts; spec 0033 §6.2's round-trip count cannot be met (2026-11-27)
+
+- PC-183 R1-1: a permission filter that calls me() was compiled once, in the caller's batch, and its result applied to every holder of the role. Under spec 0033 §5.2's own example (Publish filtered by OwnerId = me()), the owner then saw every member of the role counted as a reader, and an administrator saw the grant dropped. It is a correctness problem, not a disclosure: nothing is granted, and the caller learns only how the filter evaluates for themselves. The orchestrator rules that such filters are left out of every count and reach, and the grant is marked as depending on the viewer. Evaluating per holder would cost one statement per holder and is not done.
+  - For Ahmad: spec gap. 0033 §6.2's "one count per distinct filter text" does not hold for filters that depend on the caller; the spec should say how such grants are counted and shown.
+- PC-183 R1 ruling 1: spec 0033 §6.2 step 2's single round trip cannot be met when a permission carries a filter. Filters are Queryex text compiled in C#, and they are read in the same trip that would need them compiled. The resolver takes 1 trip, or 2 with a filtered permission, with Through folded into the first. That is never worse than the spec's 2 with Through.
+  - For Ahmad: 0033 §6.2 step 2 should say so.
+
+**Addendum (PC-183 fix1, 2026-11-27).** The contract had no place for the mark (Filtered sits on AudienceReason), so fix1 adds AudienceGrant.DependsOnViewer, listed as PC-183 deviation 10. A permission whose filter calls me() (a lexical check that ignores me inside string literals, bracketed identifiers, @parameters and x.me paths) is listed in Grants with DependsOnViewer = true and Members 0, and adds to no count or reach. For Ahmad: 0033 §6.1/§6.2 should name the field.
+
+### D-422 — PC-133 R1: an Arabic-reading Acme principal for the save e2e; spec 0031 §8.3 wins over 0024 §4.4 for a create's landing only (2026-11-27)
+
+- The save e2e was skipped on chromium-ar because no Acme principal both reads Arabic and may save customers. The skip is in scope: PLAN §6 runs the PR-tier e2e in en and ar, and spec 0031 §18 asks for every e2e in ar. Granting Sales customer Save would break the specs that depend on Sales' read-only customers (cold-deep-link in ar, SampleDataTests). So PC-133 adds a fifth development principal, seed only, that reads Arabic and holds customer Read and Save.
+  - For Ahmad: this adds a principal to spec 0018 §6.3's development list, which does not fix their number.
+- After a create is saved, spec 0031 §8.3 sends focus to Edit, which differs from spec 0024 §4.4's move to the title. The orchestrator reads §8.3 as the specific rule. It applies only to the imperative navigation that adopts the create, never to a later Back or Forward to that entry; PC-133 R1-1 had applied it there too.
+  - For Ahmad: 0024 §4.4 should name the exception.
+- The failed-upload reading for 0031 §8.1 step 2 (refuse the write, keep the working copy, point at the failed upload) is supported by R1 through §6.3's "Save waits on uploads". It stays with Ahmad as PC-130 Deviation 13 and PC-133 Deviation 1.
+
+### D-421 — PC-169 R1: the shell's muted texts move to an AA-passing token; spec 0025 §5.3's sync check should repeat after the throttle (2026-11-27)
+
+- The shell e2e battery found launcher headings, descriptions, footer and shortcut headers on --text-muted, which measures 3.41:1 and fails AA. PC-169 moves them to --text-secondary, and its fix1 moves the remaining shell texts on --text-muted as well (the session-menu email, About's copyright and status, Manage pins' "No access" and empty state, the picker). The orchestrator accepts this: spec 0027 §9's "muted description" describes a look, not a token, and WCAG AA is a platform requirement.
+  - For Ahmad: 0027 §9 could say "secondary text" so that the word does not read as the --text-muted token.
+- PC-169 R1-3: the server publishes cache.changed when a write commits, and that can reach the tab before the write's own response. TmCacheRefresher checked whether a sync was needed only before its 2 s throttle, so a sync the response had made unnecessary still went out. PC-169's fix1 checks again after the throttle.
+  - For Ahmad: spec gap. 0025 §5.3 should say that the need for a sync is re-checked when the throttle expires.
+
+### D-420 — PC-157: spec 0028 §1's 10 KB for /attention-pages is measured on the entry point alone (2026-11-27)
+
+PC-157 R2 asked whether spec 0028 §1's 10 KB for the /attention-pages entry point includes its lazy chunks. The orchestrator reads it as the entry point alone, the code a list page's cells download. Each page body (the settings body now, TmJobDetails and the open page later) sits in its own lazy chunk with its own budget line, as D-254 did for the primary's lazy chunks. Today the entry is 1.47 KB and the settings body chunk 7.71 KB; together they are 9.18 KB, and with later bodies the members would total about 17 KB, so the other reading would already fail.
+- For Ahmad: a reading of the spec, not a departure. 0028 §1 should say whether its 10 KB covers the entry point only and what budget a lazy page body gets.
+
+### D-419 — Ahmad: raise the ./search budget for PC-131 (2026-11-27)
+
+Ahmad, in chat, answering D-418: "Raise the ./search budget" (option A). PC-131 raises the ./search ceiling from 23.5 to its final measured figure, after the two further cuts, rounded up to the next 0.5 KB. It records a budgetNotes entry with the bytes' cause and the savings taken, and lists the figure as a deviation against spec 0030 §1's 16 KB. The ruling covers this raise only. A later item that grows ./search takes savings first and, if it still needs a raise, stops and reports again.
+
+**Addendum (PC-131 fix1, 2026-11-27).** ./search closes at 26.49 of 26.5. To stay within it, the view toggle's stand-in rules moved into a new global stylesheet, @tellma/core/styles/tm-search.css, so they count in Acme's initialCss (9.02 KB) and not in ./search. The orchestrator accepts this because the stand-in has to paint in the first frame, before any chunk arrives. For Ahmad: listed with the ./search deviation.
+
+### D-418 — PC-131 parks on the ./search budget; Ahmad asked to rule (2026-11-27)
+
+PC-131 (0030-d) puts its tiles and Filters-popup code in two lazy chunks, each budgeted on its own line within the spec's 6 KB: tiles 2.58, filters 5.50. Even so, ./search's own measure is 27.03 KB after about 0.42 KB of savings, and two more cuts of about 0.4 KB each are being taken. The growth is the host's new view toggle, tabs, column-filter buttons and Filters button. The ceiling is 23.5, Ahmad's explicit D-394 figure for PC-128. D-414's base is the spec's stated number (0030 §1: 16 KB), which allows at most 20, so D-394 already sits above it. The implementer's reading of 1.25 × 23.5 = 29.375 is rejected, because D-414 scales the spec's number, not an earlier exception. A raise past 23.5 is therefore Ahmad's call. PC-131 commits its work to pc/PC-131 and keeps pc-3 while parked (D-255). Ahmad was notified with three options: A, raise to about 26.5 as a deviation; B, re-split more host UI behind @defer; C, set a ./search-specific headroom. The locale-ar queryex-strings raise from 1.5 to 2 has no spec number, so it is a plain D-031 raise.
+
 ### D-417 — PC-163's integrate moves the initialJs warn lines above spec 0024 §12's 230 KB, a D-414 deviation (2026-11-27)
 
 On the merged tree, Acme's initialJs measures 236.87 KB and the fixture's 236.14 KB, up from 227.80 after PC-128. The growth is the pinned bar's eager code (PC-163) together with the bell, tray and dashboards already on platform-core. Under D-403/D-412 the warn lines follow the measurement: Acme goes from 228 to 237 and the fixture from 227.5 to 236.5. The error line stays at 260. Both warn lines are now above spec 0024 §12's stated 230 KB but within D-414's 1.25 × ceiling of 287.5, so they are accepted and listed for Ahmad as a deviation. ./shell, at 19.35 of its 19.5 ceiling, is likewise above spec 0027's 16 KB but within 1.25 × 16 = 20 (the D-403 raise, now also covered by D-414). No other ceiling was raised.
+
+**Addendum (PC-167 integrate, 2026-11-27).** The /attention split from /shell into its own modulepreloaded chunk moves the initialJs warn lines again: Acme 237 -> 238.5 (measured 238.37), fixture 236.5 -> 238 (measured 237.65). Still above spec 0024 §12's 230 and within the D-414 ceiling of 287.5; recorded as a deviation for Ahmad together with D-417.
 
 ### D-416 — PC-128 lands on green; the chromium-ar layout shift becomes PC-F116, non-blocking until it recurs (2026-11-27)
 

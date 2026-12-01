@@ -25,6 +25,8 @@ export const ACME_PRINCIPALS = {
   sales: 'sales@localhost',
   /** A center reader in every development tenant. */
   centers: 'centers@localhost',
+  /** A customer editor in every development tenant, who reads and saves customers. */
+  editor: 'editor@localhost',
   /** A tester of the sandbox (2) alone, with no live tenant. */
   sandbox: 'sandbox@localhost',
   /** A sales representative in every development tenant whose pins only the English pin flows write. */
@@ -37,16 +39,18 @@ export const ACME_PRINCIPALS = {
 export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
- * The principals whose accounts read Arabic, the Arabic project's user, other
- * user and pin keeper: the run's global setup sets their language, since the
- * development seed creates every account in English. The English project's
- * casts never sign them in; the flows that choose their own language (the
- * responsive checks, the right-to-left boot) sign in as the sales
- * representative and set the language they assert in the boot record.
+ * The principals whose accounts read Arabic, the Arabic project's user,
+ * other user, editor and pin keeper: the run's global setup sets their
+ * language, since the development seed creates every account in English.
+ * The English project's casts never sign them in; the flows that choose
+ * their own language (the responsive checks, the right-to-left boot) sign in
+ * as the sales representative and set the language they assert in the boot
+ * record.
  */
 export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.sales,
   ACME_PRINCIPALS.centers,
+  ACME_PRINCIPALS.editor,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
@@ -63,6 +67,8 @@ export interface AcmeCast {
   readonly other: string;
   /** The sandbox tester, a member of the sandbox (2) alone. Its account reads English in every project. */
   readonly sandbox: string;
+  /** A user who reads and saves customers, whose account reads the project's language. */
+  readonly editor: string;
   /**
    * The pin keeper, a sales representative of tenants 1 and 2 whose account reads the project's
    * language: the one principal whose pins a flow writes, so the flows that write them run serially
@@ -72,22 +78,25 @@ export interface AcmeCast {
 }
 
 /**
- * Each project's cast. The Arabic project's user and other user are the
- * accounts that read Arabic. The English project's other user is the sandbox
- * tester, the one other account that keeps English; the sandbox tester reads
- * English in both projects, since the seed holds one.
+ * Each project's cast. The Arabic project's user, other user, editor and
+ * pin keeper are the accounts that read Arabic. The English project's other user is the
+ * sandbox tester, the one other account that keeps English, and its editor
+ * is the administrator; the sandbox tester reads English in both projects,
+ * since the seed holds one.
  */
 const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
   en: {
     user: ACME_PRINCIPALS.admin,
     other: ACME_PRINCIPALS.sandbox,
     sandbox: ACME_PRINCIPALS.sandbox,
+    editor: ACME_PRINCIPALS.admin,
     pins: ACME_PRINCIPALS.pinsEn,
   },
   ar: {
     user: ACME_ARABIC_READERS[0],
     other: ACME_ARABIC_READERS[1],
     sandbox: ACME_PRINCIPALS.sandbox,
+    editor: ACME_ARABIC_READERS[2],
     pins: ACME_PRINCIPALS.pinsAr,
   },
 };
@@ -100,6 +109,10 @@ export interface AcmeText {
   readonly yourWork: string | RegExp;
   /** The recently visited pages' tile. */
   readonly recents: string | RegExp;
+  /** The tile of the open assignments waiting on the user. */
+  readonly toMe: string | RegExp;
+  /** The tile of the open assignments the user handed to others. */
+  readonly byMe: string | RegExp;
   /** The customers pages' heading. */
   readonly customers: string | RegExp;
   /** The tenant picker's heading. */
@@ -118,6 +131,16 @@ export interface AcmeText {
   readonly save: string;
   /** A details page's Cancel button. */
   readonly cancel: string;
+  /** What a details page says once a Save lands. */
+  readonly saved: string;
+  /** The concurrency dialog's title. */
+  readonly conflictTitle: string;
+  /** The start of the concurrency dialog's message when the current user saved the newer version. */
+  readonly conflictSelf: string;
+  /** The concurrency dialog's button that reloads the user's own saved version. */
+  readonly reloadSaved: string;
+  /** The concurrency dialog's Overwrite button. */
+  readonly overwrite: string;
 }
 
 /** The texts in each language, as the app's string packs word them; an Arabic imperative takes either gender's form. */
@@ -126,6 +149,8 @@ export const ACME_TEXT: Readonly<Record<AcmeLanguage, AcmeText>> = {
     home: /^Good (?:morning|afternoon|evening), \S/,
     yourWork: 'Your work',
     recents: 'Recently visited',
+    toMe: 'My assignments',
+    byMe: 'Assigned by me',
     customers: 'Customers',
     chooseTenant: 'Choose a tenant',
     sessionEnded: 'Your session ended',
@@ -135,11 +160,18 @@ export const ACME_TEXT: Readonly<Record<AcmeLanguage, AcmeText>> = {
     edit: 'Edit',
     save: 'Save',
     cancel: 'Cancel',
+    saved: 'Saved',
+    conflictTitle: 'This record changed while you were editing',
+    conflictSelf: 'You saved this record in another tab or window',
+    reloadSaved: 'Reload saved version',
+    overwrite: 'Overwrite',
   },
   ar: {
     home: /^(?:صباح|مساء) الخير، \S/,
     yourWork: 'عملك',
     recents: 'الصفحات الأخيرة',
+    toMe: 'مهامي',
+    byMe: 'ما أسندتُه',
     customers: 'العملاء',
     chooseTenant: /^(?:اختر|اختاري) شركة$/,
     sessionEnded: 'انتهت جلستك',
@@ -149,6 +181,11 @@ export const ACME_TEXT: Readonly<Record<AcmeLanguage, AcmeText>> = {
     edit: 'تعديل',
     save: 'حفظ',
     cancel: 'إلغاء',
+    saved: 'تم الحفظ',
+    conflictTitle: 'تغيّر هذا السجل أثناء تعديلك',
+    conflictSelf: 'حفظتَ هذا السجل في علامة تبويب أو نافذة أخرى',
+    reloadSaved: 'تحميل النسخة المحفوظة',
+    overwrite: 'استبدال',
   },
 };
 
@@ -249,25 +286,29 @@ export async function comeIntoViewUntil(page: Page, shown: Locator): Promise<voi
   }).toPass({ timeout: 30_000 });
 }
 
-/** A hold on the script files that carry the select component. */
-export interface SelectChunksHold {
+/** A hold on the script files that carry one component. */
+export interface ChunksHold {
   /** Answers the held files and every later one. */
   release(): Promise<void>;
 }
 
+/** A hold on the script files that carry the select component. */
+export type SelectChunksHold = ChunksHold;
+
 /**
- * Holds every script file of the page that carries the select component (its
- * trigger's class names it), so the pager's size select cannot land until
- * the flow lets it. The context must block the service worker
+ * Holds every script file of the page whose text carries a marker (a class
+ * name only that component's template writes), so the component cannot
+ * land until the flow lets it. The context must block the service worker
  * (`serviceWorkers: 'block'`), which would answer the files from its own
  * cache once it claims the page. The test must end the hold's route with
  * `page.unrouteAll({ behavior: 'ignoreErrors' })` before it ends, since a
  * file still being fetched then would fail the worker.
  *
  * @param page - The page.
+ * @param marker - The text that marks a held file.
  * @returns The hold.
  */
-export async function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
+export async function holdChunks(page: Page, marker: string): Promise<ChunksHold> {
   const held: (() => Promise<void>)[] = [];
   let holding = true;
   await page.route('**/*.js', async (route) => {
@@ -275,7 +316,7 @@ export async function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
       const response = await route.fetch();
       const body = await response.text();
       const answer = () => route.fulfill({ response, body });
-      if (holding && body.includes('tm-select__trigger')) {
+      if (holding && body.includes(marker)) {
         held.push(answer);
       } else {
         await answer();
@@ -295,6 +336,30 @@ export async function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
       await Promise.all(held.splice(0).map((answer) => answer()));
     },
   };
+}
+
+/**
+ * Holds every script file of the page that carries the select component (its
+ * trigger's class names it), so the pager's size select cannot land until
+ * the flow lets it, under {@link holdChunks}' terms.
+ *
+ * @param page - The page.
+ * @returns The hold.
+ */
+export function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
+  return holdChunks(page, 'tm-select__trigger');
+}
+
+/**
+ * Holds every script file of the page that carries the segmented control
+ * (its track's class names it), so the search page's view toggle cannot
+ * land until the flow lets it, under {@link holdChunks}' terms.
+ *
+ * @param page - The page.
+ * @returns The hold.
+ */
+export function holdSegmentedChunks(page: Page): Promise<ChunksHold> {
+  return holdChunks(page, 'tm-segmented__track');
 }
 
 /** What the document looked like when its first frame was about to paint. */

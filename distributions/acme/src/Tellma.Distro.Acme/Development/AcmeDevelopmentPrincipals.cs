@@ -38,8 +38,13 @@ namespace Tellma.Distro.Acme.Development
         public static readonly AcmeDevelopmentPrincipal SandboxOnly = new(
             "sandbox@localhost", "00000000-0000-0000-0000-000000000004", "Sandbox Tester", "مختبر البيئة التجريبية");
 
-        // Subject ...0005 belongs to the customer editor, which lands separately, so the pin
-        // keepers take ...0006 and ...0007 and the two sets of principals never share a subject.
+        /// <summary>
+        ///     A user whose one role reads and saves the customers, in every development tenant: the
+        ///     Arabic project's editor, whose account the end-to-end setup sets to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal CustomerEditor = new(
+            "editor@localhost", "00000000-0000-0000-0000-000000000005", "Customer Editor", "محرر العملاء");
+
         /// <summary>
         ///     A member of the <c>Sales</c> role in every development tenant whose pins only the English
         ///     end-to-end flows of the pinned bar write, so no other flow sees its pins change.
@@ -55,7 +60,7 @@ namespace Tellma.Distro.Acme.Development
             "pins-ar@localhost", "00000000-0000-0000-0000-000000000007", "Arabic Pins Tester", "مختبرة التثبيت");
 
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
-        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly, PinsEnglish, PinsArabic];
+        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic];
     }
 
     /// <summary>An individual of Acme's development tenants, bound to the subject the development identity server seeds for its address.</summary>

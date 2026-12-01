@@ -74,7 +74,15 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   { name: 'initialJs', label: 'Initial JavaScript, with the modulepreloaded /shell and /attention', warn: 230, error: 260 },
   { name: 'initialCss', label: 'Initial CSS, fonts excluded', warn: null, error: 40 },
   { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 110 },
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 80 },
+  // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
+  // lazy entry points (filters, tiles, the tabs menu and the segmented
+  // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
+  // route loads no new modules; the shared chunks it loads now come in more
+  // pieces, with their cross-chunk imports and less shared gzip context.
+  // Raised from 80.5 KB to 81.5 KB for the details page's save flow (the
+  // error summary, the error dialog paths and the save controller's on-use
+  // code): measured 80.12 before and 81.09 after (+0.97 KB).
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 81.5 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.

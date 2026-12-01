@@ -23,6 +23,7 @@ import { provideTellma } from '../app/provide-tellma';
 import type { TmCalendarDefinition, TmLanguageDefinition, TmStringTree } from '../app/tm-app-config';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
 import { tmFeature } from '../declarations/tm-feature';
+import type { TmPageDeclaration } from '../declarations/tm-page';
 import { tmEnglish } from '../l10n/tm-english';
 import { TmLocalization } from '../l10n/tm-localization';
 import type { TmEntitiesChunk } from '../metadata/tm-client-metadata';
@@ -88,6 +89,14 @@ const ENGLISH: Readonly<Record<string, string>> = {
   Acme_Customer_New: 'New customer',
   Acme_Customer_Currency: 'Currency',
   Acme_Customer_Image: 'Image',
+  Acme_Customer_CreatedByMe: 'Created by me',
+  Acme_Customer_Credit: 'Credit',
+  Acme_Customer_Credit_None: 'No credit',
+  Acme_Customer_Credit_High: 'High credit',
+  Acme_Customer_Shared: 'Shared with me',
+  Acme_Customer_TabAll: 'All',
+  Acme_Customer_TabOpen: 'Open',
+  Acme_Customer_TabStarred: 'Starred',
   Acme_Currency: 'Currency',
   Action_Read: 'Read',
   Action_Save: 'Create and edit',
@@ -156,6 +165,8 @@ export interface TmEntityRigOptions {
   readonly calendars?: readonly string[];
   /** The app's own calendars beside the platform's, such as a test calendar; none when omitted. */
   readonly calendarDefinitions?: readonly TmCalendarDefinition[];
+  /** The pages the feature declares beside its entities, such as a studio over a customer; none when omitted. */
+  readonly pages?: readonly TmPageDeclaration[];
 }
 
 /** What an entity registry spec drives and inspects. */
@@ -246,10 +257,11 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
         features: [
           tmFeature({
             key: 'acme',
+            ...(options.pages && { pages: options.pages }),
             entities: [
               tmEntity('acme.Customer', {
                 ...options.customer,
-                details: tmLoadTestPage,
+                details: options.customer?.details ?? tmLoadTestPage,
                 actions: options.actions ?? [{ name: 'set-credit-limit', button: true }],
                 ...(pickers['acme.Customer'] && { picker: pickers['acme.Customer'] as never }),
               }),
@@ -276,7 +288,8 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
   const api = TestBed.inject(TmFakeApi);
   api.respond('client/sync', { tenant: docs.tenant, tags: docs.me.tags, settings: docs.settings, me: docs.me, staleEntities: [] });
   api.respond('/bff/user', { tenants: [] });
-  api.respond('/api/distribution-info', {});
+  // The distribution document carries the support block the server always sends, which the 5xx dialog reads.
+  api.respond('/api/distribution-info', { support: { enabled: false, providerAccess: false } });
   const router = await tmNavigate('/17');
   await TestBed.inject(TmLocalization).ɵready();
   const entities = TestBed.inject(TmEntities);
