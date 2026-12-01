@@ -24,7 +24,7 @@ import {
 import { TmFakeApi, TmFakeDiscover, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TM_DEVICE_TIME_ZONE, TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { TmMenuHarness } from '@tellma/core-ui-testing';
-import { TM_QUERYEX_STRINGS_AR } from '@tellma/locale-ar/queryex-strings';
+import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 
 import { tmEntityDocs, tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil, tmWaitUntil } from '../../src/routes/tm-app.testing.util';
@@ -33,7 +33,7 @@ import { ɵTM_SEARCH_ERROR_VIEWS } from './tm-search-state';
 import { ɵTM_SEARCH_FILTERS_STRINGS_EN } from './tm-search-filters-strings';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
-import { TM_TEST_CUSTOMERS, tmSearchTestHash } from './tm-search.testing.util';
+import { TM_TEST_CUSTOMERS, tmSearchTestHash, tmSearchTestReturnLoads } from './tm-search.testing.util';
 
 // The search host over the entity rig's customers, routed at
 // /17/customers and read through the fake API: the first load's skeleton
@@ -43,8 +43,9 @@ import { TM_TEST_CUSTOMERS, tmSearchTestHash } from './tm-search.testing.util';
 // switch, the search field (its burst timing, the pending Enter, type-to-
 // search, the undo anchor and the paused announcements), the row menu,
 // Create, Refresh, the page's context and its page actions, the tiles and
-// the view toggle, the tabs in their three forms, the column filters, the
-// Filters popup, and the strings' Arabic. The page opens at `xl` unless a
+// the view toggle, the page state a return restores from, the tabs in their
+// three forms, the column filters, the Filters popup, and the strings'
+// Arabic. The page opens at `xl` unless a
 // spec names a width, which it can change as a resize would.
 
 /** One customer as the fake server holds it, by select term. */
@@ -1835,6 +1836,85 @@ describe('TmSearchHost', () => {
     });
   });
 
+  describe('the page state', () => {
+    /**
+     * Leaves the page for a customer's details page, which remembers the
+     * page's state as it goes, once the code it remembers itself with loads.
+     *
+     * @param rig - The rig.
+     */
+    async function leave(rig: TmEntityRig): Promise<void> {
+      await tmSearchTestReturnLoads();
+      await rig.router.navigateByUrl('/17/customers/1');
+      await tmSettleUntil(() => host() === null, 'the search page leaves');
+    }
+
+    it('returns the list it left with no request', async () => {
+      const { api, rig } = await open();
+      await leave(rig);
+      await rig.router.navigateByUrl('/17/customers');
+      await resettle('the page returns');
+      expect(reads(api)).toHaveLength(1);
+      expect(rowTexts()).toHaveLength(3);
+      expect(events(rig, 'tm.search.restored').at(-1)).toEqual({ stale: false, rows: 3 });
+    });
+
+    it('returns with no request when a column is removed, since the remembered rows still carry the rest', async () => {
+      const { api, rig } = await open();
+      await leave(rig);
+      await rig.router.navigateByUrl('/17/customers?cols=Code,Name');
+      await resettle('the page returns with fewer columns');
+      expect(reads(api)).toHaveLength(1);
+      expect(rowTexts()).toHaveLength(3);
+      expect(events(rig, 'tm.search.restored')).toHaveLength(1);
+    });
+
+    it('reads once when a column is added that the remembered rows do not carry', async () => {
+      const { api, rig } = await open();
+      await leave(rig);
+      await rig.router.navigateByUrl('/17/customers?cols=Code,Name,Currency,CreditLimit');
+      await tmSettleUntil(() => settled() && reads(api).length === 2, 'the page reads the added column');
+      expect(String(reads(api)[1]!['select'])).toContain('CreditLimit');
+      expect(events(rig, 'tm.search.restored')).toHaveLength(0);
+    });
+
+    it('reads once when it returns in another order, whose rows it did not remember', async () => {
+      const { api, rig } = await open();
+      await leave(rig);
+      await rig.router.navigateByUrl('/17/customers?order=Name');
+      await tmSettleUntil(() => settled() && reads(api).length === 2, 'the page reads the other order');
+      expect(reads(api)[1]).toEqual(expect.objectContaining({ orderBy: 'Name' }));
+      expect(events(rig, 'tm.search.restored')).toHaveLength(0);
+    });
+
+    it("takes back the tiles' offset when Back returns from a row it opened", async () => {
+      // Every page takes a fixed height, the returning one too, so the tiles scroll their rows.
+      const sized = document.head.appendChild(document.createElement('style'));
+      sized.textContent = 'tm-search-host { block-size: 400px; }';
+      try {
+        const { location } = await open('/17/customers', { width: 'xs', rows: customers(60) });
+        const scroller = (): HTMLElement | null => host()?.querySelector<HTMLElement>('.tm-tiles__scroller') ?? null;
+        await tmSettleUntil(() => host()?.querySelector('tm-tiles .tm-tiles__item[data-index]') != null, 'the tiles show');
+        scroller()!.scrollTop = 300;
+        scroller()!.dispatchEvent(new Event('scroll'));
+        await tmSettle();
+        const offset = scroller()!.scrollTop;
+        expect(offset).toBeGreaterThan(0);
+
+        await tmSearchTestReturnLoads();
+        await contexts().invoke('search.open', { id: 5 });
+        await tmSettleUntil(() => address() === '/17/customers/5', 'the row opens');
+        // The app's bootstrap listens for Back and Forward; the test bed's router starts without it.
+        TestBed.inject(Router).setUpLocationChangeListener();
+        location.back();
+        await tmSettleUntil(() => settled() && scroller() !== null, 'Back returns to the tiles');
+        await tmSettleUntil(() => scroller()!.scrollTop === offset, 'the tiles take back their offset');
+      } finally {
+        sized.remove();
+      }
+    });
+  });
+
   describe('the tabs', () => {
     it('show as a segmented control from lg: a leaf tab filters the read and a named tab names its filter', async () => {
       const { api, page, rig } = await open('/17/customers', { customer: DECLARED });
@@ -2137,12 +2217,12 @@ describe('the search strings', () => {
   ] as const;
 
   it.each(tables)('have an Arabic for every English key under %s, and no other', (scope, english) => {
-    expect(keyPaths(TM_QUERYEX_STRINGS_AR[scope] as Record<string, unknown>)).toEqual(keyPaths(english));
+    expect(keyPaths(TM_SEARCH_STRINGS_AR[scope] as Record<string, unknown>)).toEqual(keyPaths(english));
   });
 
   it.each(tables)("take the English messages' arguments in Arabic under %s", (scope, english) => {
     const argumentsOf = (message: string): string[] => [...new Set([...message.matchAll(/\{(\w+)/g)].map((match) => match[1]!))].sort();
-    const arabic = TM_QUERYEX_STRINGS_AR[scope] as Record<string, string>;
+    const arabic = TM_SEARCH_STRINGS_AR[scope] as Record<string, string>;
     for (const [key, message] of Object.entries(english)) {
       expect([key, argumentsOf(arabic[key]!)]).toEqual([key, argumentsOf(message)]);
     }

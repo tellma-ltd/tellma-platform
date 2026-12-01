@@ -108,27 +108,8 @@ export function tmSearchRereads(held: TmSearchRequest, next: TmSearchRequest): b
   if (COMPARED.some((member) => !same(held.body[member], next.body[member]))) {
     return true;
   }
-  const had = new Set(terms(held.body['select']));
-  return terms(next.body['select']).some((term) => !had.has(term));
-}
-
-/**
- * Whether rows read earlier carry every term a select names: each of its
- * terms is one of their columns, by the same folding as the re-read rule.
- * A returning page restores remembered rows only when they do.
- *
- * @param set - The rows.
- * @param select - The select.
- * @returns Whether they do.
- *
- * @example
- * ```ts
- * tmSearchCovers(set, 'Id,Code'); // true for rows read under `Id,Code,Name`
- * ```
- */
-export function tmSearchCovers(set: TmQueryRowSet, select: TmJson | undefined): boolean {
-  const had = new Set(set.columns.map((column) => foldOutsideQuotes(column.name.trim())));
-  return terms(select).every((term) => had.has(term));
+  const had = new Set(tmSearchTerms(held.body['select']));
+  return tmSearchTerms(next.body['select']).some((term) => !had.has(term));
 }
 
 /**
@@ -204,8 +185,13 @@ export function tmSearchArithmetic(error: TmApiError): 'divide-by-zero' | 'overf
  *
  * @param select - The select.
  * @returns The terms.
+ *
+ * @example
+ * ```ts
+ * tmSearchTerms("Code,Concat(Name, ', ')"); // ['code', "concat(name, ', ')"]
+ * ```
  */
-function terms(select: TmJson | undefined): readonly string[] {
+export function tmSearchTerms(select: TmJson | undefined): readonly string[] {
   if (typeof select !== 'string') {
     return [];
   }

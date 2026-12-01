@@ -101,9 +101,8 @@ export class TmSearchHost implements OnInit {
     protected goTo(page: number): void;
     protected readonly gridColumns: Signal<readonly TmSearchGridColumn[]>;
     protected readonly gridId: Signal<string>;
-    protected readonly gridPage: ɵTmSearchGridPage;
     protected readonly hatched: Signal<boolean>;
-    protected readonly heldSet: Signal<_tellma_core.TmQueryRowSet | null>;
+    protected readonly heldSet: Signal<TmQueryRowSet | null>;
     protected readonly highlight: WritableSignal<TmId | null>;
     protected hover(event: PointerEvent): void;
     protected readonly ids: {

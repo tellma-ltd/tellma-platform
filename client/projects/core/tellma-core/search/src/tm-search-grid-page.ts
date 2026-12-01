@@ -3,8 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Signal, Type, WritableSignal } from '@angular/core';
-import type { TmColumnPlan, TmId, TmLazyComponent, TmPlanRow } from '@tellma/core';
+import { InjectionToken, type Signal, type Type, type WritableSignal } from '@angular/core';
+import type { TmColumnPlan, TmId, TmLazyComponent, TmPlanRow, TmQueryRowSet } from '@tellma/core';
 import type { TmGridColumnConfig } from '@tellma/core/entity';
 import type { TmRowId } from '@tellma/core-ui/contracts';
 import type { TmGridRowActivation, TmGridSort } from '@tellma/core-ui/grid';
@@ -13,11 +13,12 @@ import type { TmMenuItem } from '@tellma/core-ui/menu';
 import type { TmSearchKeys } from './tm-search-keys';
 import type { TmSearchRegionState } from './tm-search-state';
 
-// What the search page hands the views that load apart from it (spec 0030
-// §7.1, §8, §16): the grid's binding, which the tree grid repeats over the
-// same columns and handlers, and a tree's own binding, which the tree grid
-// and the tree of tiles share. Types only, so the page's chunk carries none
-// of it.
+// What the search page hands the views and the model that load apart from
+// it (spec 0030 §7.1, §8, §16): the rows on screen and the tree they form;
+// the page's members the tree grid reads, through a token the page provides
+// as itself, so the page builds no binding for it; and a tree's own
+// binding, which the tree grid and the tree of tiles share. Types and the
+// token alone, so the page's chunk carries next to none of it.
 
 /** One column as the grid and the tree grid bind it. */
 export interface TmSearchGridColumn {
@@ -45,10 +46,25 @@ export interface TmSearchGridColumn {
   readonly filterable: boolean;
 }
 
+/** The rows on screen and the tree they form. Internal to the search page. */
+export interface TmSearchShown {
+  /** The tree's form: a browse tree, a search tree, or `null` for a flat list. */
+  readonly form: 'browse' | 'search' | null;
+  /** The rows the view binds: a list's rows, a browse tree's kept rows, a search tree's matches and then its context rows. */
+  readonly rows: readonly TmPlanRow[];
+  /** The rows the query matched: the rows but a search tree's context rows. */
+  readonly matches: readonly TmPlanRow[];
+  /** A search tree's context rows' ids. */
+  readonly context: ReadonlySet<TmId>;
+  /** The rows' wire cells, aligned with them, which the tiles name the rows by. */
+  readonly set: TmQueryRowSet | null;
+}
+
 /**
- * The search page's grid binding, as a view that loads apart from the page
- * reads it: the rows, the columns, the selection and the highlight, the
- * region's state, and the page's handlers. Internal to the search page.
+ * The search page's members the tree grid reads, by the names the page
+ * gives them: the rows, the columns, the selection and the highlight, the
+ * region's state, the tree, and the page's handlers. Internal to the search
+ * page, which provides itself under {@link ɵTM_SEARCH_GRID_PAGE}.
  */
 export interface ɵTmSearchGridPage {
   /** The grid's identity, which keys its remembered widths. */
@@ -58,7 +74,7 @@ export interface ɵTmSearchGridPage {
   /** The rows the grid binds. */
   readonly rows: Signal<readonly TmPlanRow[]>;
   /** Whether the first load's skeleton shows. */
-  readonly loading: Signal<boolean>;
+  readonly firstLoad: Signal<boolean>;
   /** Whether rows open. */
   readonly activation: Signal<'row' | 'none'>;
   /** The selected rows' ids. */
@@ -68,9 +84,9 @@ export interface ɵTmSearchGridPage {
   /** The grid's order. */
   readonly sort: Signal<TmGridSort | null>;
   /** The row menu's own items. */
-  readonly menu: Signal<readonly TmMenuItem[]>;
+  readonly rowMenu: Signal<readonly TmMenuItem[]>;
   /** The columns. */
-  readonly columns: Signal<readonly TmSearchGridColumn[]>;
+  readonly gridColumns: Signal<readonly TmSearchGridColumn[]>;
   /** The region's state in place of rows; `null` while rows show. */
   readonly region: Signal<TmSearchRegionState | null>;
   /** The page's keys, whose live region a state speaks through. */
@@ -81,8 +97,8 @@ export interface ɵTmSearchGridPage {
   readonly openState: Signal<{ readonly tmFrom: string; readonly tmPage: number }>;
   /** The first load's skeleton rows. */
   readonly skeletonRows: readonly number[];
-  /** The Columns button's name. */
-  readonly chooseColumns: Signal<string>;
+  /** The tree the rows show as; `null` while they show as a list. */
+  readonly treeView: Signal<ɵTmSearchTreeView | null>;
   /**
    * A row's target, for its link.
    *
@@ -131,13 +147,13 @@ export interface ɵTmSearchGridPage {
    *
    * @param ids - The checked ids.
    */
-  select(ids: ReadonlySet<string | number>): void;
+  selected(ids: ReadonlySet<string | number>): void;
   /**
    * Orders by a header the user clicked.
    *
    * @param sort - The grid's new order.
    */
-  order(sort: TmGridSort | null): void;
+  orderBy(sort: TmGridSort | null): void;
   /**
    * Opens a row the grid activated.
    *
@@ -153,8 +169,14 @@ export interface ɵTmSearchGridPage {
   /** Reads the query again: the error view's Try again. */
   retry(): void;
   /** Opens the filter expression's editor: a state's Edit filter. */
-  edit(): void;
+  editFilter(): void;
 }
+
+/**
+ * The search page as the tree grid reads it, which the page provides as
+ * itself. Internal to the search page.
+ */
+export const ɵTM_SEARCH_GRID_PAGE: InjectionToken<ɵTmSearchGridPage> = new InjectionToken<ɵTmSearchGridPage>('ɵTM_SEARCH_GRID_PAGE');
 
 /**
  * A tree's binding, which the tree grid and the tree of tiles share: who

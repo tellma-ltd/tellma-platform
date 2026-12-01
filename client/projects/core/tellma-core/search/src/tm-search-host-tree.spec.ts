@@ -10,7 +10,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TmApiError, TmPreferences, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
-import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
+import { TmPageState, tmPageStateKey, TmTreeExpansion } from '@tellma/core/memory';
 import { TmPageContextHarness, TmSearchPageHarness, type TmFakeApi, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 
@@ -18,6 +18,7 @@ import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testin
 import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { tmSearchViewKey } from './tm-search-preferences';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
+import { tmSearchTestReturnLoads } from './tm-search.testing.util';
 
 // The search host over the entity rig's centers, a tree entity routed at
 // /17/centers and read through the fake API: the browse tree's first read
@@ -25,8 +26,9 @@ import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 // expanded at once in one read, the expansion remembered for a later
 // visit, the page state that returns the page with no request, re-reads it
 // when a write made it stale and is forgotten when that read is refused,
-// the list a tree too large to load shows instead, a search tree with its
-// context rows, and the row opened from the page highlighted on Back.
+// the list a tree too large to load shows instead, an expand whose read
+// fails, a search tree with its context rows, the row opened from the page
+// highlighted on Back, and the tree of tiles a narrow page shows.
 
 /** One center as the fake server holds it, by select term. */
 type TmCenterRow = Readonly<Record<string, TmJson>>;
@@ -127,8 +129,10 @@ function searched(all: readonly TmCenterRow[]): (call: TmFakeApiCall) => TmJsonO
 interface TmTreeOpenOptions {
   /** The server's answer to a read by parent; the centers' when omitted. */
   readonly parents?: (call: TmFakeApiCall) => unknown;
-  /** What the spec waits for once the page opens: the tree grid's rows, or the list's; the tree's when omitted. */
-  readonly shows?: 'tree' | 'list';
+  /** What the spec waits for once the page opens: the tree grid's rows, the list's or the tree of tiles'; the tree grid's when omitted. */
+  readonly shows?: 'tree' | 'list' | 'tiles';
+  /** The width the page opens at; `xl`, where the tree grid shows, when omitted. */
+  readonly width?: TmBreakpoint;
 }
 
 /** What a spec drives. */
@@ -224,15 +228,24 @@ function events(rig: TmEntityRig, name: string): unknown[] {
 const CENTERS_PAGE = tmPageStateKey('/17/centers');
 
 /**
- * Opens the centers' search page, wide at `xl` where the tree grid shows,
- * and waits for it to settle on its rows.
+ * The tree of tiles' rendered tiles.
+ *
+ * @returns Their elements, in order.
+ */
+function tiles(): HTMLElement[] {
+  return [...(host()?.querySelectorAll<HTMLElement>('tm-search-tree-tiles .tm-tiles__item[data-index]') ?? [])];
+}
+
+/**
+ * Opens the centers' search page, wide at `xl` where the tree grid shows
+ * unless a width is named, and waits for it to settle on its rows.
  *
  * @param url - The URL.
- * @param options - The answer to a read by parent, and what to wait for.
+ * @param options - The answer to a read by parent, what to wait for and the width.
  * @returns What the spec drives.
  */
 async function openCenters(url = '/17/centers', options: TmTreeOpenOptions = {}): Promise<TmTreeOpened> {
-  const width = signal<TmBreakpoint>('xl');
+  const width = signal<TmBreakpoint>(options.width ?? 'xl');
   const order: readonly TmBreakpoint[] = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl'];
   const breakpoints: Partial<TmBreakpoints> = {
     current: width.asReadonly(),
@@ -244,6 +257,8 @@ async function openCenters(url = '/17/centers', options: TmTreeOpenOptions = {})
   await rig.router.navigateByUrl(url);
   if (options.shows === 'list') {
     await tmSettleUntil(() => settled() && host()?.querySelector('tm-grid [role="row"][aria-rowindex="2"]') != null, 'the list shows');
+  } else if (options.shows === 'tiles') {
+    await tmSettleUntil(() => settled() && tiles().length > 0, 'the tree of tiles shows');
   } else {
     await tmSettleUntil(() => settled() && treeRows() > 0, 'the tree shows');
   }
@@ -253,11 +268,12 @@ async function openCenters(url = '/17/centers', options: TmTreeOpenOptions = {})
 
 /**
  * Leaves the search page for a center's details page, which remembers the
- * page's state as it goes.
+ * page's state as it goes, once the code it remembers itself with loads.
  *
  * @param rig - The rig.
  */
 async function leave(rig: TmEntityRig): Promise<void> {
+  await tmSearchTestReturnLoads();
   await rig.router.navigateByUrl('/17/centers/1');
   await tmSettleUntil(() => host() === null, 'the search page leaves');
 }
@@ -332,6 +348,24 @@ describe('tm-search-host, a tree entity', () => {
       const entity = rig.entities.get('gl.Center').name;
       expect(TestBed.inject(TmPreferences).get(tmSearchViewKey(entity))()).toEqual({});
     });
+
+    it('collapses a row whose children fail to load, and leaves it out of the remembered expansion', async () => {
+      const centers = byParents(CENTERS);
+      const { api, page } = await openCenters('/17/centers', {
+        parents: (call) => {
+          if ((call.body as TmJsonObject)['includeRoots'] === false) {
+            throw new TmApiError({ kind: 'server', status: 500, code: 'server' });
+          }
+          return centers(call);
+        },
+      });
+      const tree = (await page.getTreeGrid())!;
+      await tree.expand(0);
+      await tmSettleUntil(() => settled() && parentReads(api).length === 2, "West's children fail to load");
+      await treeShows(2, 'West collapses again');
+      expect(await tree.isExpanded(0)).toBe(false);
+      expect([...TestBed.inject(TmTreeExpansion).expanded(CENTERS_PAGE)()]).not.toContain(1);
+    });
   });
 
   describe('the page state', () => {
@@ -346,12 +380,22 @@ describe('tm-search-host, a tree entity', () => {
       expect(events(rig, 'tm.search.restored').at(-1)).toEqual({ stale: false, rows: 4 });
     });
 
-    it('shows the page it left and reads it again when a write made it stale', async () => {
+    it('shows the page it left while it reads it again, when a write made it stale', async () => {
       const { api, rig } = await openCenters();
       await leave(rig);
       TestBed.inject(TmPageState).markStale({ tenantId: 17, entity: 'gl.Center' });
+      // The re-read is held, so the remembered rows must show while it runs.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const centers = byParents(CENTERS);
+      api.respond('centers/get-by-parent-ids', async (call) => {
+        await held;
+        return centers(call);
+      });
       await rig.router.navigateByUrl('/17/centers');
-      await tmSettleUntil(() => settled() && parentReads(api).length === 2, 'the stale page reads again');
+      await tmSettleUntil(() => parentReads(api).length === 2 && treeRows() === 2, 'the remembered rows show while the read runs');
+      release();
+      await tmSettleUntil(settled, 'the stale page reads again');
       expect(treeRows()).toBe(2);
       expect(events(rig, 'tm.search.restored').at(-1)).toEqual({ stale: true, rows: 2 });
       expect(TestBed.inject(TmPageState).isStale(CENTERS_PAGE)).toBe(false);
@@ -372,6 +416,7 @@ describe('tm-search-host, a tree entity', () => {
 
     it('highlights the row it opened when Back returns to it', async () => {
       const { api, page, rig } = await openCenters();
+      await tmSearchTestReturnLoads();
       const location = TestBed.inject(Location) as SpyLocation;
       await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 });
       await tmSettleUntil(() => location.path() === '/17/centers/2', 'East opens');
@@ -396,6 +441,30 @@ describe('tm-search-host, a tree entity', () => {
       expect(await page.getLegend()).toBe(ɵTM_SEARCH_STRINGS_EN.contextLegend);
       const context = host()!.querySelector('tm-tree-grid [role="row"].tm-grid__row--muted');
       expect(context?.textContent).toContain(ɵTM_SEARCH_STRINGS_EN.ancestorOfMatch);
+    });
+  });
+
+  describe('the tree of tiles', () => {
+    it('loads the children of the rows expanded at once in one read, without the roots', async () => {
+      const { api } = await openCenters('/17/centers', { width: 'xs', shows: 'tiles' });
+      expect(tiles()).toHaveLength(2);
+      const twisties = tiles().map((tile) => tile.querySelector<HTMLElement>('[data-tm-twisty]')!);
+      // Both expands in one task, so the tiles hand their rows over in one batch.
+      for (const twisty of twisties) {
+        twisty.click();
+      }
+      await tmSettleUntil(() => settled() && tiles().length === 5, 'both roots show their children');
+      expect(parentReads(api)).toHaveLength(2);
+      expect(parentReads(api)[1]).toEqual(expect.objectContaining({ parentIds: [1, 2], includeRoots: false }));
+    });
+
+    it("marks a search tree's context tiles muted and says in words what they are", async () => {
+      await openCenters('/17/centers?q=jed', { width: 'xs', shows: 'tiles' });
+      // West, an ancestor that did not match, then Jeddah under it.
+      expect(tiles()).toHaveLength(2);
+      expect(tiles().map((tile) => tile.classList.contains('tm-tiles__item--context'))).toEqual([true, false]);
+      expect(tiles()[0]!.textContent).toContain(ɵTM_SEARCH_STRINGS_EN.ancestorOfMatch);
+      expect(tiles()[1]!.textContent).not.toContain(ɵTM_SEARCH_STRINGS_EN.ancestorOfMatch);
     });
   });
 });

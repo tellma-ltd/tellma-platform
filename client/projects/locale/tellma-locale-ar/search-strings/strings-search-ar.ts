@@ -1,0 +1,82 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import type { TmStringTree } from '@tellma/core';
+
+// The Arabic of the search page, which it reads under `tm.search`, its
+// Filters popup under `tm.searchFilters` and its tiles under
+// `tm.searchTiles`. It is a table of its own beside the platform's main one
+// and the Queryex tools', so each table's ceiling holds; `tmArabic()`
+// merges them under `tm` on the first switch to Arabic. Code stays left to
+// right; only the words around it are Arabic.
+
+/**
+ * The Arabic of the search page, under `tm`: its toolbar, result count, the
+ * states of its results, its trees and its row menu; its Filters popup; and
+ * its tiles' badges. The same shape as their English.
+ */
+export const TM_SEARCH_STRINGS_AR: TmStringTree = {
+  search: {
+    expressionColumn: 'تعبير',
+    refresh: 'تحديث',
+    more: 'المزيد',
+    moreActions: 'إجراءات أخرى',
+    chooseColumns: 'اختيار الأعمدة',
+    loading: 'جارٍ تحميل النتائج',
+    search: 'بحث',
+    searchHint: 'تنقّل بين النتائج بمفاتيح الأسهم، واضغط Enter لفتح إحداها.',
+    openInNewTab: 'فتح في علامة تبويب جديدة',
+    copyLink: 'نسخ الرابط',
+    linkCopied: 'تم نسخ الرابط',
+    linkCopyFailed: 'تعذّر نسخ الرابط',
+    results: '{count, plural, one {نتيجة واحدة} two {نتيجتان} few {# نتائج} other {# نتيجة}}',
+    resultsAtLeast: '{count}+ نتيجة',
+    offline: 'أنت غير متصل',
+    noData: 'لا يوجد شيء هنا بعد',
+    noDataMessage: 'أضف واحدًا للبدء.',
+    noMatches: 'لا توجد نتائج مطابقة',
+    noMatchesMessage: 'امسح عوامل التصفية أو وسّع البحث.',
+    clearFilters: 'مسح عوامل التصفية',
+    clearSearch: 'مسح البحث',
+    invalidFilter: 'تعبير التصفية هذا غير صالح',
+    invalidLink: 'عامل تصفية هذا الرابط غير صالح',
+    calculation: 'يتعذّر حساب عمود أو عامل تصفية لبعض الصفوف',
+    divideByZero: 'فيه قسمة على صفر.',
+    overflow: 'إحدى النتائج كبيرة جدًا.',
+    failed: 'تعذّر تحميل النتائج.',
+    editFilter: 'تعديل عامل التصفية',
+    view: 'طريقة العرض',
+    viewGrid: 'جدول',
+    viewTiles: 'بطاقات',
+    tabs: 'علامات التبويب',
+    treeOrList: 'شجرة أو قائمة',
+    tree: 'شجرة',
+    list: 'قائمة',
+    treeTooLarge: 'هذه الشجرة أكبر من أن تُعرض دفعة واحدة، لذا تُعرض قائمةً.',
+    ancestorOfMatch: '(أصل لنتيجة مطابقة)',
+    contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
+    filters: 'عوامل التصفية',
+    filtersName: 'عوامل التصفية{count, plural, =0 {} one {، عامل واحد نشط} two {، عاملان نشطان} few {، # عوامل نشطة} many {، # عاملًا نشطًا} other {، # عامل نشط}}',
+    filtersInvalid: '{name}، تعبير التصفية غير صالح',
+    filterButton: 'تصفية {label}{active, select, true {، نشطة} other {}}',
+    query: 'بحث',
+    open: 'فتح',
+  },
+  searchFilters: {
+    filterExpression: 'تعبير التصفية',
+    activeOnly: 'النشطة فقط',
+    any: 'الكل',
+    appliedFilters: 'عوامل التصفية المطبّقة',
+    addColumnFilter: 'إضافة تصفية عمود',
+    orderedBy: 'مرتّبة حسب {label}،{direction, select, asc { تصاعديًا} other { تنازليًا}}',
+    back: 'رجوع',
+    clearAll: 'مسح الكل',
+    apply: 'تطبيق',
+  },
+  searchTiles: {
+    active: 'نشط',
+    inactive: 'غير نشط',
+  },
+};

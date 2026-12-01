@@ -1,0 +1,157 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { NgComponentOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, input, viewChild, type InputSignal, type Signal } from '@angular/core';
+import { TmLocalization, type TmPlanRow } from '@tellma/core';
+import { TmTileContent, TmTiles, TmTilesEmpty, type TmTileLayout } from '@tellma/core-ui/tiles';
+import { TmTilesTree } from '@tellma/core-ui/tiles-tree';
+
+import type { ɵTmSearchTreeView } from './tm-search-grid-page';
+import { TmSearchState as TmSearchStateView } from './tm-search-state';
+import type { ɵTmSearchTiles } from './tm-search-tiles';
+
+// A tree entity's rows as a tree of tiles (spec 0030 §8, §16): the tiles
+// view's rows, layout, selection and states over the tree's parents, its
+// batched loads of children and its expansion. It loads in a chunk of its
+// own the first time the tiles show a tree, so flat tiles never download it
+// or the tiles' tree. A search tree's context rows are drawn muted and say
+// in words that they are an ancestor of a match, so colour is not the only
+// cue (spec 0030 §19).
+
+/** The class that draws a search tree's context row muted. */
+const CONTEXT_CLASS = 'tm-tiles__item--context';
+
+/**
+ * The search page's tree of tiles. Internal to the tiles view, which
+ * renders it in place of flat tiles while the rows form a tree; it reads
+ * the tiles view for all but the tree.
+ */
+@Component({
+  selector: 'tm-search-tree-tiles',
+  imports: [NgComponentOutlet, TmSearchStateView, TmTileContent, TmTiles, TmTilesEmpty, TmTilesTree],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @let page = view();
+    @let shape = tree();
+    <!-- The tiles view's binding over the tree's: its content repeats the flat tiles', since the tiles query their
+         templates among their own children. -->
+    <tm-tiles
+      class="tm-search-tree-tiles__tiles"
+      [data]="page.rows()"
+      [rowId]="page.rowId"
+      [layout]="layout()"
+      [ariaLabel]="page.label()"
+      [loading]="page.loading()"
+      selectable
+      [selectedIds]="page.selectedIds()"
+      (selectedIdsChange)="page.selectedIdsChange.emit($event)"
+      [activeRowId]="page.activeRowId()"
+      (activeRowIdChange)="page.activeRowId.set($event)"
+      (rowActivate)="page.rowActivate.emit($event)"
+      [parentId]="shape.parentId"
+      [hasChildren]="shape.hasChildren"
+      [loadChildren]="shape.loadChildren"
+      [expandedIds]="shape.expanded()"
+      (expandedIdsChange)="shape.expand($event)"
+      [rowClass]="rowClass()"
+    >
+      <!-- A declared tile component draws the body, once loaded, with a context row's words under it. -->
+      @if (page.body(); as component) {
+        <ng-template tmTileContent let-row let-id="rowId">
+          <ng-container *ngComponentOutlet="component; inputs: { value: id, row }" />
+          @if (isContext(row)) {
+            <span class="tm-search-tree-tiles__context">{{ ancestorText() }}</span>
+          }
+        </ng-template>
+      }
+
+      <!-- No rows: the region's state in their place. -->
+      <div *tmTilesEmpty class="tm-search-tiles__state">
+        @if (page.state(); as shown) {
+          <tm-search-state
+            [state]="shown"
+            [speaker]="page.keys()"
+            [editable]="page.editable()"
+            (clear)="page.clear.emit($event)"
+            (retry)="page.retry.emit()"
+            (edit)="page.edit.emit()"
+          />
+        }
+      </div>
+    </tm-tiles>
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      min-block-size: 0;
+    }
+
+    .tm-search-tree-tiles__tiles {
+      flex: 1 1 auto;
+      min-block-size: 0;
+    }
+
+    .tm-search-tree-tiles__context {
+      display: block;
+    }
+  `,
+})
+export class ɵTmSearchTreeTiles {
+  /** The tiles view this tree draws for: its rows, layout, selection, states and outputs. */
+  readonly view: InputSignal<ɵTmSearchTiles> = input.required<ɵTmSearchTiles>();
+
+  /** The tree the rows form. */
+  readonly tree: InputSignal<ɵTmSearchTreeView> = input.required<ɵTmSearchTreeView>();
+
+  /** The tiles, which the search field drives through the tiles view. */
+  readonly tiles: Signal<TmTiles<TmPlanRow> | undefined> = viewChild<TmTiles<TmPlanRow>>(TmTiles);
+
+  /** The words a search tree's context row carries. */
+  protected readonly ancestorText: Signal<string> = inject(TmLocalization).ɵtext('tm.search.ancestorOfMatch');
+
+  /**
+   * The tiles view's layout; for a search tree, a context row's bottom-start
+   * corner adds the words that say it is an ancestor of a match.
+   */
+  protected readonly layout = computed<TmTileLayout<TmPlanRow>>(() => {
+    const layout = this.view().layout();
+    const tree = this.tree();
+    if (tree.form !== 'search') {
+      return layout;
+    }
+    return {
+      ...layout,
+      bottomStart: (row: TmPlanRow) => {
+        const own = layout.bottomStart?.(row) ?? null;
+        if (!tree.context(row)) {
+          return own;
+        }
+        // The row's own subtitle stays, followed by the words.
+        const words = typeof own === 'string' ? own : (own?.text ?? '');
+        return words === '' ? this.ancestorText() : `${words} ${this.ancestorText()}`;
+      },
+    };
+  });
+
+  /** A search tree's context rows are drawn muted; a browse tree's rows have no class of their own. */
+  protected readonly rowClass = computed(() => {
+    const tree = this.tree();
+    return tree.form === 'search' ? (row: TmPlanRow): string | null => (tree.context(row) ? CONTEXT_CLASS : null) : undefined;
+  });
+
+  /**
+   * Whether a row is a search tree's context row.
+   *
+   * @param row - The row, as the tiles pass it.
+   * @returns Whether it is.
+   */
+  protected isContext(row: unknown): boolean {
+    const tree = this.tree();
+    return tree.form === 'search' && tree.context(row as TmPlanRow);
+  }
+}
