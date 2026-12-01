@@ -384,9 +384,38 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-423 — PC-183: viewer-dependent permission filters are left out of audience counts; spec 0033 §6.2's round-trip count cannot be met (2026-11-27)
+
+- PC-183 R1-1: a permission filter that calls me() was compiled once, in the caller's batch, and its result applied to every holder of the role. Under spec 0033 §5.2's own example (Publish filtered by OwnerId = me()), the owner then saw every member of the role counted as a reader, and an administrator saw the grant dropped. It is a correctness problem, not a disclosure: nothing is granted, and the caller learns only how the filter evaluates for themselves. The orchestrator rules that such filters are left out of every count and reach, and the grant is marked as depending on the viewer. Evaluating per holder would cost one statement per holder and is not done.
+  - For Ahmad: spec gap. 0033 §6.2's "one count per distinct filter text" does not hold for filters that depend on the caller; the spec should say how such grants are counted and shown.
+- PC-183 R1 ruling 1: spec 0033 §6.2 step 2's single round trip cannot be met when a permission carries a filter. Filters are Queryex text compiled in C#, and they are read in the same trip that would need them compiled. The resolver takes 1 trip, or 2 with a filtered permission, with Through folded into the first. That is never worse than the spec's 2 with Through.
+  - For Ahmad: 0033 §6.2 step 2 should say so.
+
+### D-422 — PC-133 R1: an Arabic-reading Acme principal for the save e2e; spec 0031 §8.3 wins over 0024 §4.4 for a create's landing only (2026-11-27)
+
+- The save e2e was skipped on chromium-ar because no Acme principal both reads Arabic and may save customers. The skip is in scope: PLAN §6 runs the PR-tier e2e in en and ar, and spec 0031 §18 asks for every e2e in ar. Granting Sales customer Save would break the specs that depend on Sales' read-only customers (cold-deep-link in ar, SampleDataTests). So PC-133 adds a fifth development principal, seed only, that reads Arabic and holds customer Read and Save.
+  - For Ahmad: this adds a principal to spec 0018 §6.3's development list, which does not fix their number.
+- After a create is saved, spec 0031 §8.3 sends focus to Edit, which differs from spec 0024 §4.4's move to the title. The orchestrator reads §8.3 as the specific rule. It applies only to the imperative navigation that adopts the create, never to a later Back or Forward to that entry; PC-133 R1-1 had applied it there too.
+  - For Ahmad: 0024 §4.4 should name the exception.
+- The failed-upload reading for 0031 §8.1 step 2 (refuse the write, keep the working copy, point at the failed upload) is supported by R1 through §6.3's "Save waits on uploads". It stays with Ahmad as PC-130 Deviation 13 and PC-133 Deviation 1.
+
+### D-421 — PC-169 R1: the shell's muted texts move to an AA-passing token; spec 0025 §5.3's sync check should repeat after the throttle (2026-11-27)
+
+- The shell e2e battery found launcher headings, descriptions, footer and shortcut headers on --text-muted, which measures 3.41:1 and fails AA. PC-169 moves them to --text-secondary, and its fix1 moves the remaining shell texts on --text-muted as well (the session-menu email, About's copyright and status, Manage pins' "No access" and empty state, the picker). The orchestrator accepts this: spec 0027 §9's "muted description" describes a look, not a token, and WCAG AA is a platform requirement.
+  - For Ahmad: 0027 §9 could say "secondary text" so that the word does not read as the --text-muted token.
+- PC-169 R1-3: the server publishes cache.changed when a write commits, and that can reach the tab before the write's own response. TmCacheRefresher checked whether a sync was needed only before its 2 s throttle, so a sync the response had made unnecessary still went out. PC-169's fix1 checks again after the throttle.
+  - For Ahmad: spec gap. 0025 §5.3 should say that the need for a sync is re-checked when the throttle expires.
+
+### D-420 — PC-157: spec 0028 §1's 10 KB for /attention-pages is measured on the entry point alone (2026-11-27)
+
+PC-157 R2 asked whether spec 0028 §1's 10 KB for the /attention-pages entry point includes its lazy chunks. The orchestrator reads it as the entry point alone, the code a list page's cells download. Each page body (the settings body now, TmJobDetails and the open page later) sits in its own lazy chunk with its own budget line, as D-254 did for the primary's lazy chunks. Today the entry is 1.47 KB and the settings body chunk 7.71 KB; together they are 9.18 KB, and with later bodies the members would total about 17 KB, so the other reading would already fail.
+- For Ahmad: a reading of the spec, not a departure. 0028 §1 should say whether its 10 KB covers the entry point only and what budget a lazy page body gets.
+
 ### D-419 — Ahmad: raise the ./search budget for PC-131 (2026-11-27)
 
 Ahmad, in chat, answering D-418: "Raise the ./search budget" (option A). PC-131 raises the ./search ceiling from 23.5 to its final measured figure, after the two further cuts, rounded up to the next 0.5 KB. It records a budgetNotes entry with the bytes' cause and the savings taken, and lists the figure as a deviation against spec 0030 §1's 16 KB. The ruling covers this raise only. A later item that grows ./search takes savings first and, if it still needs a raise, stops and reports again.
+
+**Addendum (PC-131 fix1, 2026-11-27).** ./search closes at 26.49 of 26.5. To stay within it, the view toggle's stand-in rules moved into a new global stylesheet, @tellma/core/styles/tm-search.css, so they count in Acme's initialCss (9.02 KB) and not in ./search. The orchestrator accepts this because the stand-in has to paint in the first frame, before any chunk arrives. For Ahmad: listed with the ./search deviation.
 
 ### D-418 — PC-131 parks on the ./search budget; Ahmad asked to rule (2026-11-27)
 
@@ -395,6 +424,8 @@ PC-131 (0030-d) puts its tiles and Filters-popup code in two lazy chunks, each b
 ### D-417 — PC-163's integrate moves the initialJs warn lines above spec 0024 §12's 230 KB, a D-414 deviation (2026-11-27)
 
 On the merged tree, Acme's initialJs measures 236.87 KB and the fixture's 236.14 KB, up from 227.80 after PC-128. The growth is the pinned bar's eager code (PC-163) together with the bell, tray and dashboards already on platform-core. Under D-403/D-412 the warn lines follow the measurement: Acme goes from 228 to 237 and the fixture from 227.5 to 236.5. The error line stays at 260. Both warn lines are now above spec 0024 §12's stated 230 KB but within D-414's 1.25 × ceiling of 287.5, so they are accepted and listed for Ahmad as a deviation. ./shell, at 19.35 of its 19.5 ceiling, is likewise above spec 0027's 16 KB but within 1.25 × 16 = 20 (the D-403 raise, now also covered by D-414). No other ceiling was raised.
+
+**Addendum (PC-167 integrate, 2026-11-27).** The /attention split from /shell into its own modulepreloaded chunk moves the initialJs warn lines again: Acme 237 -> 238.5 (measured 238.37), fixture 236.5 -> 238 (measured 237.65). Still above spec 0024 §12's 230 and within the D-414 ceiling of 287.5; recorded as a deviation for Ahmad together with D-417.
 
 ### D-416 — PC-128 lands on green; the chromium-ar layout shift becomes PC-F116, non-blocking until it recurs (2026-11-27)
 

@@ -58,6 +58,12 @@ export {
   type TmLauncherSurfaceKind,
 } from './src/tm-launcher-harness';
 export { TmHomePageHarness, type TmHomePageView } from './src/tm-home-page-harness';
+export {
+  type TmNotificationCellKind,
+  type TmNotificationCellState,
+  TmNotificationSettingsHarness,
+  type TmNotificationTestRowState,
+} from './src/tm-notification-settings-harness';
 export { TmPageContextHarness } from './src/tm-page-context-harness';
 export { TmPathPickerHarness } from './src/tm-path-picker-harness';
 export {
@@ -67,6 +73,7 @@ export {
   type TmPinnedBarControl,
   TmPinnedBarHarness,
 } from './src/tm-pinned-bar-harness';
+export { TmSearchFiltersHarness } from './src/tm-search-filters-harness';
 export { TmSearchPageHarness, type TmSearchPageCreate } from './src/tm-search-page-harness';
 export { TmSessionMenuHarness, type TmSessionMenuTenantCard } from './src/tm-session-menu-harness';
 export { TmTenantPickerHarness, type TmTenantPickerName, TmTenantPickerRowHarness } from './src/tm-tenant-picker-harness';
