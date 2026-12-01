@@ -323,20 +323,26 @@ function pxToken(style: CSSStyleDeclaration, name: string, fallback: number): nu
                            so tm-image's own viewport deferral is off. The
                            image is keyed by its source: a re-bound tile never
                            shows its previous row's image. -->
+                      <!-- tm-image's code loads apart, right after the first
+                           render, as the other pages' images do, so the tiles
+                           pull it into no chunk those pages share; the image
+                           column's fixed box holds its place meanwhile. -->
                       @for (src of tile.images; track src) {
-                        <tm-image
-                          [src]="src"
-                          [etag]="image.etag ?? null"
-                          [alt]="image.alt"
-                          [width]="imageSize"
-                          [height]="imageSize"
-                          [defer]="false"
-                          placeholderOnError
-                        >
-                          <span *tmImagePlaceholder class="tm-tiles__placeholder">
-                            <tm-icon [svg]="placeholderGlyph" />
-                          </span>
-                        </tm-image>
+                        @defer (on immediate) {
+                          <tm-image
+                            [src]="src"
+                            [etag]="image.etag ?? null"
+                            [alt]="image.alt"
+                            [width]="imageSize"
+                            [height]="imageSize"
+                            [defer]="false"
+                            placeholderOnError
+                          >
+                            <span *tmImagePlaceholder class="tm-tiles__placeholder">
+                              <tm-icon [svg]="placeholderGlyph" />
+                            </span>
+                          </tm-image>
+                        }
                       } @empty {
                         <span class="tm-tiles__placeholder">
                           <tm-icon [svg]="placeholderGlyph" />
