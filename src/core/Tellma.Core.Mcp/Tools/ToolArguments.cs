@@ -157,6 +157,28 @@ namespace Tellma.Core.Mcp.Tools
             return ids;
         }
 
+        /// <summary>One record id: an integer, or a string of digits.</summary>
+        /// <param name="name">The argument.</param>
+        /// <returns>The id, or null when absent.</returns>
+        /// <exception cref="BadRequestException">The value is not a positive whole number.</exception>
+        public long? Id(string name)
+        {
+            if (Value(name) is not JsonElement item)
+            {
+                return null;
+            }
+
+            long id = item.ValueKind switch
+            {
+                JsonValueKind.Number when item.TryGetInt64(out long number) => number,
+                JsonValueKind.String when long.TryParse(item.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out long parsed) => parsed,
+                JsonValueKind.Undefined or JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.String or JsonValueKind.Number
+                    or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null => 0,
+                _ => 0,
+            };
+            return id > 0 ? id : throw Invalid(name, $"The argument '{name}' must be a positive whole number.");
+        }
+
         /// <summary>A list of strings.</summary>
         /// <param name="name">The argument.</param>
         /// <returns>The strings, or null when absent or empty.</returns>
@@ -218,6 +240,67 @@ namespace Tellma.Core.Mcp.Tools
             }
 
             return scalars.Count == 0 ? null : scalars;
+        }
+
+        /// <summary>A JSON object argument.</summary>
+        /// <param name="name">The argument.</param>
+        /// <returns>Its value, or null when absent.</returns>
+        /// <exception cref="BadRequestException">The value is not an object.</exception>
+        public JsonElement? Object(string name)
+        {
+            return Value(name) is not JsonElement value
+                ? null
+                : value.ValueKind == JsonValueKind.Object
+                ? value
+                : throw Invalid(name, $"The argument '{name}' must be a JSON object.");
+        }
+
+        /// <summary>A list of JSON objects.</summary>
+        /// <param name="name">The argument.</param>
+        /// <param name="minimum">The fewest objects accepted.</param>
+        /// <param name="maximum">The most objects accepted.</param>
+        /// <returns>The objects, in order.</returns>
+        /// <exception cref="BadRequestException">The argument is absent, not such a list, or its length is out of range.</exception>
+        public IReadOnlyList<JsonElement> Objects(string name, int minimum, int maximum)
+        {
+            string rule = string.Create(CultureInfo.InvariantCulture, $"The argument '{name}' must be a list of {minimum} to {maximum} JSON objects.");
+            if (Value(name) is not JsonElement value)
+            {
+                throw Invalid(name, $"The argument '{name}' is required.");
+            }
+
+            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() < minimum || value.GetArrayLength() > maximum)
+            {
+                throw Invalid(name, rule);
+            }
+
+            // --- Each item an object, named by its index when it is not ---
+            List<JsonElement> items = new(value.GetArrayLength());
+            int index = 0;
+            foreach (JsonElement item in value.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    string path = string.Create(CultureInfo.InvariantCulture, $"{name}[{index}]");
+                    throw Invalid(path, $"The item at '{path}' must be a JSON object.");
+                }
+
+                items.Add(item);
+                index++;
+            }
+
+            return items;
+        }
+
+        /// <summary>The arguments the call sent, null aside, less some by name: what a confirmation binds a call by.</summary>
+        /// <param name="excluded">The arguments to leave out.</param>
+        /// <returns>The arguments by name, in ordinal order of their names.</returns>
+        public IReadOnlyList<KeyValuePair<string, JsonElement>> Except(params IReadOnlyCollection<string> excluded)
+        {
+            ArgumentNullException.ThrowIfNull(excluded);
+            return [.. _values
+                .Where(pair => pair.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) && !excluded.Contains(pair.Key, StringComparer.Ordinal))
+                .OrderBy(static pair => pair.Key, StringComparer.Ordinal)];
         }
 
         /// <summary>Whether the call sent an argument, null aside.</summary>

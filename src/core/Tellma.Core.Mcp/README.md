@@ -2,7 +2,7 @@
 
 The Tellma Tenant MCP server: one stateless Streamable HTTP MCP endpoint per tenant at
 `/{tenantId}/mcp`, built on the official MCP C# SDK, through which an agent (Claude, ChatGPT, Cursor,
-Codex) reads a tenant's data under the signed-in user's own permissions. A distribution's web host
+Codex) reads and changes a tenant's data under the signed-in user's own permissions. A distribution's web host
 composes it from its `composeWeb` delegate; the migrator never does, because the server adds no
 entity, securable or table.
 
@@ -55,9 +55,33 @@ reported by `tellma_whoami`, never by hiding tools. Every input schema is a clos
 | `tellma_aggregate` | Grouped totals computed in the database. |
 | `tellma_get` | Whole records by id, each child collection cut to a window at every depth before any JSON is written, or one window of one record's collection. Each piece is written bounded by the room left, so the work follows what the result shows, never what was loaded, and the trailing lines always fit under `MaxToolResultChars`. |
 
-`tellma_save`, `tellma_delete` and `tellma_action`, and the reserved names of `McpToolNames`, are not
-served yet. A distribution's tool may not take the `tellma_` prefix; a startup check refuses one that
-does.
+| `tellma_save` | Inserts and updates records of one stack, sent as JSON objects as `tellma_get` returns them, through the stack's save with its stamps always compared (`Concurrency=Check`, `Source=Agent`). A stale record is a `concurrency-conflict` the agent resolves by reading again. |
+| `tellma_delete` | Deletes records by id, all or nothing, or a tree's records with their descendants, only with a confirmation from a preview. |
+| `tellma_action` | Runs one of a stack's actions: `activate`, `deactivate`, an entity action (single-target by `id`, otherwise by `ids`), or an API action with its body in `input`. A destructive action is confirmed as a delete is. |
+
+The reserved names of `McpToolNames` are not served yet. A distribution's tool may not take the
+`tellma_` prefix; a startup check refuses one that does.
+
+## Write safety
+
+- **Refusals before any service call.** A stack whose agent exposure is read-only, or an action
+  whose own exposure is, answers `agent-read-only`; a hidden stack or action is answered as an
+  unknown one. A sensitive operation (a user's save, invite or credentials, a role's save, the
+  general settings, a schedule's save) answers `sensitive-operation`: it is the web app's alone,
+  whatever the caller's grants. A read-only or frozen tenant refuses every write but an action
+  allowed there, as the web surface does.
+- **Confirmations.** A delete, a destructive action, or a call that raises a warning returns a
+  `confirmation` token, valid for `ConfirmationLifetime`, with a preview (the records' names and
+  count, and the descendants a tree delete takes) or the warnings. The token is protected by the
+  host's data-protection ring and bound to the subject, the tenant, the tool, the entity, the
+  action, a SHA-256 of the ids and the call's canonical input, and `withDescendants`. It is
+  single-use per process: a bounded in-memory set of consumed tokens refuses a replay, while
+  another instance over the same ring accepts it once within its lifetime. A token for
+  another call, or one used or expired, answers `confirmation-invalid` with a fresh preview. A
+  valid token confirms the warnings it was issued for, and only those.
+- **Asking within the call.** A client that declares form elicitation and supports multi-round-trip
+  requests is asked to confirm a delete or destructive action within the call; the token travels
+  as the request's state, and a refusal deletes nothing.
 
 The resource `tellma://queryex/syntax` is the Queryex reference in Markdown
 ([Resources/queryex-syntax.md](Resources/queryex-syntax.md)).
@@ -68,10 +92,11 @@ The resource `tellma://queryex/syntax` is the Queryex reference in Markdown
 |---|---|
 | `Hosting/` | The route and its origin check, the server's identity and instructions, the front door's per-request decision, the request filters and the tool-name check. |
 | `Authentication/` | The bearer events that check the tenant audience (exactly one `aud` value, the tenant's resource) and write the MCP challenges. |
-| `Tools/` | The tools, their argument reader and schema builder, and the entities they reach. |
+| `Tools/` | The tools, their argument reader and schema builder, the entities they reach, the write gates and the confirmation flow the write tools share. |
 | `Describe/` | The catalogue and entity descriptions, and their cache. |
 | `Rendering/` | The row and record renderings under the character cap, the record shapes that name each collection to window, and the bounded JSON writer that stops once its room is spent. |
 | `Observability/` | The `Tellma.Core.Mcp` meter (`tellma.mcp.tool.calls`, `tellma.mcp.tool.duration`, `tellma.mcp.result.chars`) and the log messages. |
+| `Confirmations/` | The confirmation tokens: issued, bound to a call, honoured once, and the canonical hash of a call's ids and input. |
 | `Resources/` | The Queryex syntax resource. |
 
 ## Options (`Tellma:Mcp`)

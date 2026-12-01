@@ -48,9 +48,10 @@ namespace Tellma.Core.Mcp.Tools
         internal static JsonElement OutputSchema { get; } = BuildOutputSchema();
 
         /// <inheritdoc />
-        protected override async Task<CallToolResult> InvokeAsync(ToolArguments arguments, IServiceProvider services, CancellationToken cancellationToken)
+        protected override async Task<CallToolResult> InvokeAsync(ToolCall call, CancellationToken cancellationToken)
         {
-            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(call);
+            IServiceProvider services = call.Services;
 
             // --- One read round trip: the caller connected afresh, and the tags it read ---
             (ConnectedUser user, BatchOutcome outcome) = await services.GetRequiredService<IGuardedBatchRunner>().RunAsync(
