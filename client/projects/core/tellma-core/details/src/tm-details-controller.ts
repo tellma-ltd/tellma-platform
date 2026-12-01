@@ -41,6 +41,7 @@ import {
   TmUrls,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
+import { ɵtmLoad } from '@tellma/core/entity';
 
 import type { TmDetailsMode, TmDetailsStatus } from './tm-details-context';
 import { tmDetailsCloneStrip, tmDetailsCreateModel } from './tm-details-model';
@@ -118,6 +119,12 @@ const LAYOUT_FAILED = (): TmApiError => new TmApiError({ kind: 'offline', code: 
 /** The save chunk's snapshot recall, once the chunk has loaded; `null` before. */
 let recallSnapshot: typeof import('./tm-details-save').ɵtmRecallDetailsSnapshot | null = null;
 
+/** The save flow's chunk loader, which a test may replace to fail the load. Internal. */
+export const ɵtmDetailsSaveLoader: {
+  /** Loads the save flow's chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-details-save')>;
+} = { load: () => import('./tm-details-save') };
+
 /**
  * Loads the save flow's chunk, which a record prefetches as it enters edit or
  * create mode, and takes its snapshot recall.
@@ -125,7 +132,7 @@ let recallSnapshot: typeof import('./tm-details-save').ɵtmRecallDetailsSnapshot
  * @returns The chunk's exports.
  */
 const loadSave = (): Promise<typeof import('./tm-details-save')> =>
-  import('./tm-details-save').then((chunk) => {
+  ɵtmDetailsSaveLoader.load().then((chunk) => {
     recallSnapshot = chunk.ɵtmRecallDetailsSnapshot;
     return chunk;
   });
@@ -187,19 +194,19 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** The refresh generation, and whether the refresh that set it is quiet, for the record it asked about. */
   readonly #generation = signal<{ readonly count: number; readonly quiet: boolean; readonly key: string }>({ count: 0, quiet: false, key: '' });
 
-  // Spec 0031 §8.3, §13: the routed page of a record the tab remembers, such
-  // as a create's saved copy, renders it with no request; a stale one, and
-  // every refresh, reads it.
-  /** The routed record's remembered snapshot, with the generation it stands for; `null` when there is none. */
+  // Spec 0031 §8.3, §13: the page of a record the tab remembers, such as a
+  // create's saved copy, renders it with no request; a stale one, and every
+  // refresh, reads it. The snapshot sits under the page's own route, so a
+  // create that lands on another route, such as a studio's, finds its own.
+  /** The record's remembered snapshot, with the generation it stands for; `null` when there is none. */
   readonly #snapshot = computed(() => {
     const routed = this.#routed();
-    const id = routed.id;
     const recall = recallSnapshot;
-    if (!this.routed || id === null || recall === null) {
+    if (routed.id === null || recall === null) {
       return null;
     }
     return untracked(() => {
-      const snapshot = recall(this.#environment, this.#urls.details(routed.source.entity, id));
+      const snapshot = recall(this.#environment);
       return snapshot === undefined ? null : { key: routed.key, generation: this.#generation().count, snapshot };
     });
   });
@@ -602,7 +609,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     }
     this.#busy.set(true);
     try {
-      return await (await loadSave()).ɵtmDetailsSave(this.#saveHost(), record);
+      let chunk: typeof import('./tm-details-save');
+      try {
+        chunk = await ɵtmLoad(loadSave);
+      } catch (error) {
+        // The save flow did not load, as when the network dropped: the edit stays, and the presenter says so.
+        void this.#present(error as TmApiError, 'save');
+        return false;
+      }
+      return await chunk.ɵtmDetailsSave(this.#saveHost(), record);
     } finally {
       if (!this.#destroyed) {
         this.#busy.set(false);

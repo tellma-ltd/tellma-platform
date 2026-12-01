@@ -5,6 +5,7 @@
 
 import { afterNextRender, computed, DestroyRef, DOCUMENT, effect, type Injector, type Signal, signal, untracked, type Type } from '@angular/core';
 import { type FieldTree, submit, type ValidationError } from '@angular/forms/signals';
+import { Router } from '@angular/router';
 import { TM_UI_TRANSLATE, tmResolveFieldErrors } from '@tellma/core-ui';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import {
@@ -115,21 +116,29 @@ interface TmSaveProblem {
   readonly fixed: Signal<boolean>;
 }
 
-/** The kinds a 5xx dialog offers Try again for, which re-runs the save. */
+/**
+ * The kinds a 5xx dialog offers Try again for, which re-runs the save. An
+ * outcome the client never heard is not one of them: a save is never sent
+ * twice blindly, and the presenter offers Close alone there.
+ */
 const RETRIED: ReadonlySet<string> = new Set(['unavailable', 'server']);
 
 /**
- * Recalls the tab's fresh snapshot of a record's details page. Internal: the
- * details host reads it through this chunk because only a Save remembers a
- * snapshot, so the page state stays off the route until one has run.
+ * Recalls the tab's fresh snapshot of the page being opened, under its own
+ * route's key, as a create's Save remembers it for the URL it lands on.
+ * Internal: the details host reads it through this chunk because only a
+ * Save remembers a snapshot, so the page state stays off the route until
+ * one has run.
  *
- * @param injector - An injector reaching the app's page state.
- * @param path - The record's details path.
+ * @param injector - An injector reaching the app's router and page state.
  * @returns The snapshot, or `undefined` when the tab holds none or a stale one.
  */
-export function ɵtmRecallDetailsSnapshot(injector: Injector, path: string): TmDetailsSnapshot | undefined {
+export function ɵtmRecallDetailsSnapshot(injector: Injector): TmDetailsSnapshot | undefined {
+  const router = injector.get(Router);
   const pageState = injector.get(TmPageState);
-  const key = tmPageStateKey(path);
+  // The navigation that opens the page is still current while its route activates; the router's URL is the page's after.
+  const target = router.currentNavigation()?.finalUrl;
+  const key = tmPageStateKey(target === undefined ? router.url : router.serializeUrl(target));
   return pageState.isStale(key) ? undefined : pageState.recall<TmDetailsSnapshot>(key);
 }
 
@@ -249,7 +258,8 @@ class TmDetailsSaveRun<T> {
     const placed = this.#place(problems.map((problem) => ({ ...problem, message: '' }) as TmProblemError));
     let valid = false;
     await submit(record.form as FieldTree<unknown>, { action: () => ((valid = true), Promise.resolve(undefined)) });
-    if (!valid) {
+    // A source problem on the record itself sits on no field, so the form alone cannot refuse it.
+    if (!valid || placed.length > 0) {
       const found = [...placed, ...this.#clientProblems()];
       // The summary opens on a live page: the run that spanned the upload wait ends first.
       this.#release();
@@ -281,17 +291,20 @@ class TmDetailsSaveRun<T> {
     const base = this.#mode === 'create' ? null : untracked(record.base);
     // The keys of the attempt that ended the loop: a conflict's Overwrite resends them (spec 0031 §9.3).
     let keys = confirmed;
+    // Spec 0031 §8.7: the browser asks before leaving only while an attempt's request is in flight, never while a
+    // warning waits for the user between two attempts.
+    const view = this.#injector.get(DOCUMENT).defaultView;
+    const unload = (event: BeforeUnloadEvent): void => event.preventDefault();
     const send = this.#injector.get(TmConfirmations).run(
       (attempt) => {
         keys = attempt.confirmations;
-        return source.write({ model: body, base, concurrency, confirmations: attempt.confirmations });
+        view?.addEventListener('beforeunload', unload);
+        return source
+          .write({ model: body, base, concurrency, confirmations: attempt.confirmations })
+          .finally(() => view?.removeEventListener('beforeunload', unload));
       },
       { entity: source.entity, confirmations: confirmed },
     );
-    // Spec 0031 §8.7: the browser asks before leaving only while the write is in flight.
-    const view = this.#injector.get(DOCUMENT).defaultView;
-    const unload = (event: BeforeUnloadEvent): void => event.preventDefault();
-    view?.addEventListener('beforeunload', unload);
     let saved: TmDetailsRecord<T> | null;
     try {
       const blocked = this.#overlay.run(send, { label: this.#text('saving'), immediate });
@@ -303,8 +316,6 @@ class TmDetailsSaveRun<T> {
         throw error;
       }
       return this.#failed(error, body, keys);
-    } finally {
-      view?.removeEventListener('beforeunload', unload);
     }
     if (saved === null) {
       // Cancel in the confirmation dialog: edit mode stays, and nothing more is sent.
@@ -323,15 +334,24 @@ class TmDetailsSaveRun<T> {
    */
   async #failed(error: TmApiError, body: T, keys: readonly string[]): Promise<boolean> {
     const host = this.#host;
-    if (error.kind === 'conflict' && error.code === 'concurrency-conflict') {
-      return this.#conflict(error, body, keys);
-    }
-    if (error.kind === 'not-found' && this.#mode === 'edit') {
-      const choice = await this.#injector.get(TmDetailsDialogs).deleted();
-      if (choice === 'discard' && this.#live()) {
-        await this.#discard();
+    try {
+      if (error.kind === 'conflict' && error.code === 'concurrency-conflict') {
+        return await this.#conflict(error, body, keys);
       }
-      return this.#done('deleted');
+      if (error.kind === 'not-found' && this.#mode === 'edit') {
+        const choice = await this.#injector.get(TmDetailsDialogs).deleted();
+        if (choice === 'discard' && this.#live()) {
+          await this.#discard();
+        }
+        return this.#done('deleted');
+      }
+    } catch (failure) {
+      // The dialog's code did not load: the edit stays, and the presenter says the page is offline.
+      if (!(failure instanceof TmApiError)) {
+        throw failure;
+      }
+      host.present(failure);
+      return this.#done('error');
     }
     if (error.kind === 'validation') {
       const items = error.problem?.['errors'];
@@ -339,9 +359,9 @@ class TmDetailsSaveRun<T> {
       await this.#open(found);
       return this.#done('validation', found.length);
     }
-    // Spec 0031 §8.6: an outcome the server may have committed offers Try again, which saves again and meets its own stamp.
-    const retry = RETRIED.has(error.kind) || (error.kind === 'offline' && error.code === 'outcome-unknown') ? () => void host.save() : undefined;
-    host.present(error, retry);
+    // Spec 0016 §2.2 never resends a save, and spec 0024 §11 offers Close alone for an outcome the client never heard,
+    // which a retried create could insert twice: only the 5xx kinds offer Try again here.
+    host.present(error, RETRIED.has(error.kind) ? () => void host.save() : undefined);
     return this.#done(error.kind === 'step-up' ? 'step-up' : 'error');
   }
 

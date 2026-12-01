@@ -71,7 +71,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     four inactive, two currencies, sixty customers with pictures and contacts, the roles,
         ///     the principals bound to their seeded subjects with their catalog hints, and twenty
         ///     invoices, six of them closed; running the step again inserts nothing and records a hint
-        ///     the catalog lost.
+        ///     the catalog lost; and a tenant provisioned at the step's first version, which has no
+        ///     customer editors, gains their role, its editor and the editor's hint on the next run,
+        ///     every other row kept.
         /// </summary>
         /// <returns>A task that completes when the data is checked.</returns>
         [Fact]
@@ -184,6 +186,44 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
             Assert.Equal(before, await ScalarAsync<int>(acme.TenantConnectionString(Live), Census));
             Assert.Equal(1, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {salesHint} AND [IsActive] = 1;"));
+
+            // --- A tenant at the step's first version: the customer editors' role, its editor and the editor's hint removed ---
+            string liveDb = acme.TenantConnectionString(Live);
+            AcmeDevelopmentPrincipal editor = AcmeDevelopmentPrincipals.CustomerEditor;
+            string editorHint = string.Create(
+                CultureInfo.InvariantCulture,
+                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] = '{editor.Subject}'");
+            await SqlServerFixture.ExecuteAsync(liveDb, $"""
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId] WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}';
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] WHERE U.[Email] = N'{editor.Email}';
+                DELETE P FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId] WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}';
+                DELETE FROM [core].[Roles] WHERE [Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}';
+                DELETE FROM [core].[Users] WHERE [Email] = N'{editor.Email}';
+                """);
+            await SqlServerFixture.ExecuteAsync(acme.CatalogConnectionString, $"DELETE {editorHint};");
+            Assert.Equal(before - 2, await ScalarAsync<int>(liveDb, Census));
+
+            // --- The step at its second version adds them back, and nothing else ---
+            await using (TenantScope scope = await SystemScopeAsync(development.Host, Live))
+            {
+                TenantDescriptor tenant = scope.Services.GetRequiredService<IRequestContextAccessor>().Current.RequireTenant();
+                TenantProvisioningContext context = new(tenant, scope.Services, IsNew: false, AdminSubject: null, AdminEmail: null);
+                await new AcmeSampleDataStep(new DeploymentIdentity(AcmeComposition.Slug, "Development"), TimeProvider.System, NullLogger<AcmeSampleDataStep>.Instance).RunAsync(context);
+            }
+
+            Assert.Equal(before, await ScalarAsync<int>(liveDb, Census));
+            Assert.Equal(
+                ["acme.Currency|Read", "acme.Customer|Read", "acme.Customer|Save"],
+                await ColumnAsync(liveDb, $"""
+                    SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
+                    WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
+                    """));
+            Assert.Equal(editor.Subject, await ScalarAsync<string>(liveDb, $"SELECT [Subject] FROM [core].[Users] WHERE [Email] = N'{editor.Email}' AND [Kind] = 'Individual';"));
+            Assert.Equal(1, await ScalarAsync<int>(liveDb, $"""
+                SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
+                WHERE U.[Email] = N'{editor.Email}' AND R.[Code] = N'{RoleOf(editor)}';
+                """));
+            Assert.Equal(1, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {editorHint} AND [IsActive] = 1;"));
         }
 
         /// <summary>

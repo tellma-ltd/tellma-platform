@@ -23,6 +23,7 @@ import { provideTellma } from '../app/provide-tellma';
 import type { TmCalendarDefinition, TmLanguageDefinition, TmStringTree } from '../app/tm-app-config';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
 import { tmFeature } from '../declarations/tm-feature';
+import type { TmPageDeclaration } from '../declarations/tm-page';
 import { tmEnglish } from '../l10n/tm-english';
 import { TmLocalization } from '../l10n/tm-localization';
 import type { TmEntitiesChunk } from '../metadata/tm-client-metadata';
@@ -156,6 +157,8 @@ export interface TmEntityRigOptions {
   readonly calendars?: readonly string[];
   /** The app's own calendars beside the platform's, such as a test calendar; none when omitted. */
   readonly calendarDefinitions?: readonly TmCalendarDefinition[];
+  /** The pages the feature declares beside its entities, such as a studio over a customer; none when omitted. */
+  readonly pages?: readonly TmPageDeclaration[];
 }
 
 /** What an entity registry spec drives and inspects. */
@@ -246,6 +249,7 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
         features: [
           tmFeature({
             key: 'acme',
+            ...(options.pages && { pages: options.pages }),
             entities: [
               tmEntity('acme.Customer', {
                 ...options.customer,

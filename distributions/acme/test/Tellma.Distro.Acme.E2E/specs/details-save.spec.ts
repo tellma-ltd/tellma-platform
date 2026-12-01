@@ -6,15 +6,22 @@
 import { type Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { type AcmeLanguage, expect, test } from '../support/acme';
 
 // Saving a customer on its details page (spec 0031 §8, §9.1) against the
 // real server: an edit's Save writes the record and shows the saved copy in
 // view mode with focus on Edit; and two contexts editing the same customer
 // meet the concurrency check, where Overwrite writes the second edit over
-// the first. Each flow edits a customer of its own, so the flows run in
-// parallel and again on a database a previous run kept. Each project signs
-// in as its editor, who reads and saves customers in its language.
+// the first. Each flow edits a customer of its own in each language, so the
+// flows and the projects run in parallel and again on a database a previous
+// run kept. Each project signs in as its editor, who reads and saves
+// customers in its language.
+
+/** The customers each flow edits, by the project's language, so no two parallel runs edit one customer. */
+const CUSTOMERS: Readonly<Record<AcmeLanguage, { readonly save: string; readonly conflict: string }>> = {
+  en: { save: 'C-011', conflict: 'C-012' },
+  ar: { save: 'C-013', conflict: 'C-014' },
+};
 
 /** A customer as the tenant's query returns it: the id and the credit limit. */
 interface AcmeCustomerLimit {
@@ -114,9 +121,11 @@ test.describe('details save', () => {
     page,
     text,
     cast,
+    lang,
   }) => {
+    const code = CUSTOMERS[lang].save;
     const client = await openTenant(page, cast.editor);
-    const { id } = await customerByCode(page, client, 'C-011');
+    const { id } = await customerByCode(page, client, code);
     const limit = freshLimit();
 
     await editLimit(page, id, limit, text);
@@ -129,17 +138,19 @@ test.describe('details save', () => {
     const edit = page.getByRole('button', { name: text.edit, exact: true });
     await expect(edit).toBeFocused();
     await expect(page.locator('.tm-details__live')).toHaveText(text.saved);
-    expect((await customerByCode(page, client, 'C-011')).creditLimit).toBe(limit);
+    expect((await customerByCode(page, client, code)).creditLimit).toBe(limit);
   });
 
   test('meets a newer version saved in another context, and Overwrite writes over it', async ({
     page,
     text,
     cast,
+    lang,
     newContext,
   }) => {
+    const code = CUSTOMERS[lang].conflict;
     const client = await openTenant(page, cast.editor);
-    const { id } = await customerByCode(page, client, 'C-012');
+    const { id } = await customerByCode(page, client, code);
     const other = await (await newContext()).newPage();
     await openTenant(other, cast.editor);
     const first = freshLimit();
@@ -166,6 +177,6 @@ test.describe('details save', () => {
     await dialog.getByRole('button', { name: text.overwrite }).click();
     expect((await overwrite).status()).toBe(200);
     await expect(page.getByRole('button', { name: text.edit, exact: true })).toBeFocused();
-    expect((await customerByCode(page, client, 'C-012')).creditLimit).toBe(second);
+    expect((await customerByCode(page, client, code)).creditLimit).toBe(second);
   });
 });

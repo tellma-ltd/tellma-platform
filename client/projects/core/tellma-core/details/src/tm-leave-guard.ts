@@ -3,8 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DestroyRef, inject, type Signal, untracked } from '@angular/core';
-import { TmTelemetry, ɵTmLeaveChecks } from '@tellma/core';
+import { DestroyRef, inject, Injector, type Signal, untracked } from '@angular/core';
+import { type TmApiError, TmTelemetry, ɵTmLeaveChecks } from '@tellma/core';
 
 import { TmDetailsDialogs } from './tm-details-dialogs';
 
@@ -49,6 +49,7 @@ export function tmLeaveGuard(check: TmLeaveGuardCheck, destroyRef: DestroyRef = 
   }
   const dialogs = inject(TmDetailsDialogs);
   const telemetry = inject(TmTelemetry);
+  const injector = inject(Injector);
   checks.add(() => {
     // --- A write in flight refuses; a clean page leaves silently ---
     if (check.busy !== undefined && untracked(check.busy)) {
@@ -58,12 +59,19 @@ export function tmLeaveGuard(check: TmLeaveGuardCheck, destroyRef: DestroyRef = 
       return true;
     }
     // --- A dirty one asks ---
-    return dialogs.leave().then((choice) => {
-      telemetry.event('tm.details.leave-guard', { choice });
-      if (choice === 'discard') {
-        check.discard?.();
-      }
-      return choice === 'discard';
-    });
+    return dialogs.leave().then(
+      (choice) => {
+        telemetry.event('tm.details.leave-guard', { choice });
+        if (choice === 'discard') {
+          check.discard?.();
+        }
+        return choice === 'discard';
+      },
+      (error: TmApiError) => {
+        // The question could not load, as when the network dropped: the page stays, and the presenter says why.
+        void import('@tellma/core/errors').then(({ TmErrorPresenter }) => injector.get(TmErrorPresenter).present(error, { kind: 'action' }));
+        return false;
+      },
+    );
   }, destroyRef);
 }

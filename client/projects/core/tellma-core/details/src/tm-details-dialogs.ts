@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { inject, Injectable, Injector } from '@angular/core';
+import { ɵtmLoad } from '@tellma/core/entity';
 
 // The editor's dialogs (spec 0031 §9.1, §9.2, §11.3): a save that met a
 // newer version, a save that met a deleted record, and a dirty page being
@@ -23,6 +24,12 @@ export interface TmConflictInfo {
 
 /** The dialogs' implementations, as their chunk exports them. */
 type TmDetailsDialogsBody = typeof import('./tm-details-dialogs-body');
+
+/** The dialogs' chunk loader, which a test may replace to fail the load. Internal. */
+export const ɵtmDetailsDialogsLoader: {
+  /** Loads the dialogs' chunk and resolves its exports. */
+  load: () => Promise<TmDetailsDialogsBody>;
+} = { load: () => import('./tm-details-dialogs-body') };
 
 /**
  * The editor's dialogs: the concurrency dialog, the deletion dialog and the
@@ -49,6 +56,7 @@ export class TmDetailsDialogs {
    *
    * @param conflict - Who saved the newer version, and when; `null` when unknown.
    * @returns `reload`, `overwrite`, or `null` when the dialog was dismissed.
+   * @throws TmApiError of kind `offline` when the dialog's code cannot load.
    */
   async conflict(conflict: TmConflictInfo | null): Promise<'reload' | 'overwrite' | null> {
     return (await this.#body()).ɵtmConflictDialog(this.#injector, conflict);
@@ -58,6 +66,7 @@ export class TmDetailsDialogs {
    * Says that the record was deleted while it was edited, so the changes cannot be saved.
    *
    * @returns `discard`, or `null` when the user kept editing to copy values out.
+   * @throws TmApiError of kind `offline` when the dialog's code cannot load.
    */
   async deleted(): Promise<'discard' | null> {
     return (await this.#body()).ɵtmDeletedDialog(this.#injector);
@@ -67,6 +76,7 @@ export class TmDetailsDialogs {
    * Asks whether to leave a page with unsaved changes.
    *
    * @returns `discard` to leave without saving, or `stay`, which Escape also answers.
+   * @throws TmApiError of kind `offline` when the dialog's code cannot load.
    */
   async leave(): Promise<'discard' | 'stay'> {
     return (await this.#body()).ɵtmLeaveDialog(this.#injector);
@@ -76,8 +86,9 @@ export class TmDetailsDialogs {
    * Loads the dialogs' chunk.
    *
    * @returns Its exports.
+   * @throws TmApiError of kind `offline` when the chunk cannot load.
    */
   #body(): Promise<TmDetailsDialogsBody> {
-    return import('./tm-details-dialogs-body');
+    return ɵtmLoad(() => ɵtmDetailsDialogsLoader.load());
   }
 }

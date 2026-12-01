@@ -4,14 +4,14 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject, input, type InputSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { FieldTree } from '@angular/forms/signals';
 import { manualChangeDetection } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmUrls } from '@tellma/core';
+import { TmApiError, type TmBlobDescriptor, TmEntities, type TmJsonObject, tmPage, TmUrls } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmDetailsPageHarness, type TmDetailsSummaryHarness, type TmFakeApiCall, TmFieldHarness } from '@tellma/core-testing';
@@ -21,8 +21,12 @@ import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { injectTmDetails, type TmDetailsContext } from './tm-details-context';
+import { ɵtmDetailsSaveLoader } from './tm-details-controller';
+import { ɵtmDetailsDialogsLoader } from './tm-details-dialogs';
 import { TmDetailsKit } from './tm-details-kit';
+import { TmDetailsPage } from './tm-details-page';
 import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-record';
+import { type TmDetailsSource, tmEntitySource, type TmValidationProblem } from './tm-details-source';
 
 // The save flow on the routed details host over the recorded customer
 // model, in a kit layout whose contacts sit on a tab not yet visited: the
@@ -30,12 +34,18 @@ import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-recor
 // (and landing on a declared URL) with the saved copy and no read, the
 // error summary over a 422 and over the client's own errors (an unvisited
 // tab rendering for them, ten items listed, the half-band cap, Tab past its
-// end, Fixed), a 422's blob-rejected items, the concurrency dialog's choices,
-// copy and telemetry, a cancelled warning, the deletion dialog, the error
-// presenter's calls, a conflict and a warning in one Save, the busy
-// overlay's start and its one run over an upload wait, a failed upload, the
-// next Save clearing what the last one found, Cancel clearing the summary,
-// Back and Forward to a saved create's page, and the leave guard.
+// end, Fixed), the source's own checks on a field and on the record, the
+// body beforeSave returns, a 422's blob-rejected items, the concurrency
+// dialog's choices, copy and telemetry (Reload clearing the draft, a
+// dismissed dialog's next Save checking again), a cancelled warning, the
+// deletion dialog (Discard clearing the draft and the snapshot), the error
+// presenter's calls and the real presenter's Close alone where the outcome
+// is unknown, a conflict and a warning in one Save, the busy overlay's start
+// and its one run over an upload wait, the browser's unload question only
+// while a request is in flight, a failed upload, the next Save clearing what
+// the last one found, Cancel clearing the summary, Back and Forward to a
+// saved create's page, a create landing on another route's page, a save
+// flow or a dialog whose code cannot load, and the leave guard.
 
 /** A kit layout: five fields in a card; a tab holding Rank, then the contacts' tab, which is not visited. */
 @Component({
@@ -73,6 +83,26 @@ class TmTestSaveLayout {
   constructor() {
     TmTestSaveLayout.latest = this;
   }
+}
+
+/** A page on a route of its own over a customer, as a studio is: the source page with the save layout. */
+@Component({
+  selector: 'tm-test-studio-page',
+  imports: [TmDetailsPage],
+  template: `<tm-details-page [source]="source" [layout]="layout" />`,
+})
+class TmTestStudioPage {
+  /** The customer's id, from the route. */
+  readonly id: InputSignal<string> = input.required<string>();
+
+  /** The customer, read and written as its routed page does. */
+  readonly source: TmDetailsSource<unknown> = tmEntitySource(
+    inject(TmEntities).get('acme.Customer'),
+    computed(() => Number(this.id())),
+  ) as TmDetailsSource<unknown>;
+
+  /** The layout. */
+  readonly layout: typeof TmTestSaveLayout = TmTestSaveLayout;
 }
 
 /** The stamp the server sent with customer 5. */
@@ -257,9 +287,10 @@ describe('the details save flow', () => {
    * Starts the app with Read and Save on customers.
    *
    * @param declaration - More of the customer's declaration.
+   * @param options - More of the rig's options, such as the feature's pages.
    */
-  async function start(declaration: TmEntityRigOptions['customer'] = {}): Promise<void> {
-    rig = await tmEntityRig({ access: { securables: [grant('Read'), grant('Save')] }, customer: declaration });
+  async function start(declaration: TmEntityRigOptions['customer'] = {}, options: TmEntityRigOptions = {}): Promise<void> {
+    rig = await tmEntityRig({ ...options, access: { securables: [grant('Read'), grant('Save')] }, customer: declaration });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => customer((call.body as { readonly id: number }).id));
     router = rig.router;
   }
@@ -319,6 +350,22 @@ describe('the details save flow', () => {
   async function summary(): Promise<TmDetailsSummaryHarness> {
     await tmSettleUntil(() => document.querySelector('tm-details-summary') !== null, 'the summary opens');
     return (await (await page()).getErrorSummary())!;
+  }
+
+  /**
+   * Gives the record's source its own checks, as a source page's source may declare them.
+   *
+   * @param problems - What the checks find.
+   */
+  function checks(problems: readonly TmValidationProblem[]): void {
+    (layout().record.source as { validate?: (model: TmJsonObject) => readonly TmValidationProblem[] }).validate = () => problems;
+  }
+
+  /** Whether the browser would ask before unloading the page: a listener cancelled its `beforeunload`. */
+  function asksBeforeUnload(): boolean {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
   }
 
   /** What the page's polite status region says. */
@@ -494,6 +541,32 @@ describe('the details save flow', () => {
     expect([layout().details.mode(), layout().details.entity()?.['name']]).toEqual(['view', 'Customer 9']);
   });
 
+  it("lands a create on another route's page with the saved copy and no read, saying Saved and focusing Edit", async () => {
+    await start(
+      { details: { page: tmLoadTestPage, createdUrl: (entity) => `/17/customer-studio/${entity['id'] as number}` } },
+      { pages: [tmPage('customer-studio/:id', { component: () => Promise.resolve(TmTestStudioPage), titleKey: 'Name' })] },
+    );
+    await router.navigateByUrl('/17/customers/new');
+    await tmSettleUntil(() => document.querySelector('[data-tm-field="Code"] tm-form-field') !== null, 'the controls load');
+    const fields = form();
+    fields['code']!().value.set('C-009');
+    fields['name']!().value.set('Customer 9');
+    fields['customerType']!().value.set('Retail');
+    fields['creditLimit']!().value.set('0');
+    rig.api.respond('customers/save', () => customer(9));
+    const created = layout();
+
+    await (await page()).click('save');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/customer-studio/9', "the studio's page opens");
+    await tmSettleUntil(() => layout() !== created && layout().details.status() === 'ready', 'the saved copy lands');
+
+    // The studio's page finds the copy the save remembered under its own route.
+    expect(reads()).toEqual([]);
+    expect([layout().details.mode(), layout().details.entity()?.['name']]).toEqual(['view', 'Customer 9']);
+    expect(live()).toBe('Saved');
+    expect(await (await (await page()).getButton('edit'))!.isFocused()).toBe(true);
+  });
+
   // --- The error summary ---
 
   it("lists a 422's field, child-row, unregistered and root errors, rendering the unvisited tab, and marks each Fixed in place", async () => {
@@ -662,6 +735,57 @@ describe('the details save flow', () => {
     expect(await Promise.all(items.map((item) => item.isFixed()))).toEqual([true, false]);
   });
 
+  it('sends nothing on a problem the source finds on a field, listing it on the field', async () => {
+    await start();
+    const harness = await editCustomer();
+    form()['name']!().value.set('Renamed');
+    checks([{ path: 'entities[0].code', code: 'Test_SourceCode' }]);
+
+    await harness.click('save');
+    const errors = await summary();
+
+    expect(writes()).toEqual([]);
+    const texts = await errors.getItemTexts();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]!.startsWith(`${label('acme.Customer', 'Code')}:`)).toBe(true);
+    expect(await Promise.all((await errors.getItems()).map((item) => item.isLink()))).toEqual([true]);
+    expect(telemetry('tm.details.save')).toEqual([{ mode: 'edit', outcome: 'client-invalid', errors: '1-3' }]);
+  });
+
+  it('sends nothing on a problem the source finds on the record itself, which no field shows', async () => {
+    await start();
+    const harness = await editCustomer();
+    form()['name']!().value.set('Renamed');
+    checks([{ path: '', code: 'Test_SourceRecord' }]);
+
+    await harness.click('save');
+    const errors = await summary();
+
+    expect(writes()).toEqual([]);
+    const texts = await errors.getItemTexts();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]!.startsWith(`${rig.entities.get('acme.Customer').label()}:`)).toBe(true);
+    expect(await Promise.all((await errors.getItems()).map((item) => item.isLink()))).toEqual([false]);
+    expect([layout().details.mode(), telemetry('tm.details.save')]).toEqual(['edit', [{ mode: 'edit', outcome: 'client-invalid', errors: '1-3' }]]);
+  });
+
+  it('sends the record beforeSave returns, leaving the edit as it was', async () => {
+    await start({ beforeSave: (entity) => ({ ...entity, name: 'Before save' }) });
+    await editCustomer();
+    form()['name']!().value.set('Renamed');
+    const answers: ((value: unknown) => void)[] = [];
+    rig.api.respond('customers/save', () => new Promise((resolve) => answers.push(resolve)));
+
+    document.querySelector<HTMLButtonElement>('.tm-details__save')!.click();
+    await tmSettleUntil(() => answers.length === 1, 'the write is sent');
+
+    expect(sent(writes()[0]!)['name']).toBe('Before save');
+    expect(layout().details.model()['name']).toBe('Renamed');
+    answers[0]!(customer(5, 'Before save'));
+    await tmSettleUntil(() => layout().details.mode() === 'view', 'the save lands');
+    expect(layout().details.entity()?.['name']).toBe('Before save');
+  });
+
   it('closes the list on Escape, focusing its toggle', async () => {
     await start();
     const harness = await editCustomer();
@@ -785,10 +909,13 @@ describe('the details save flow', () => {
     expect(telemetry('tm.details.save').map((props) => props['outcome'])).toEqual(['ok']);
   });
 
-  it('reloads the saved version on Reload, in view mode, sending no second write', async () => {
+  it('reloads the saved version on Reload, in view mode, sending no second write and clearing the draft', async () => {
     await start();
     const harness = await editCustomer();
     form()['name']!().value.set('Renamed');
+    const drafts = TestBed.inject(TmDrafts);
+    const key = draftKey();
+    drafts.save(key, { name: 'Renamed' });
     rig.api.respond('customers/save', () => {
       throw conflict();
     });
@@ -802,13 +929,17 @@ describe('the details save flow', () => {
 
     expect([writes().length, reads().length]).toEqual([1, 2]);
     expect(layout().details.entity()?.['name']).toBe('Customer 5');
+    expect(drafts.load(key)).toBeUndefined();
     expect(telemetry('tm.details.conflict')).toEqual([{ choice: 'reload', self: false }]);
   });
 
-  it("says the current user saved it elsewhere, and keeps the edit when the dialog is dismissed", async () => {
+  it("says the current user saved it elsewhere, keeps the edit and its draft when the dialog is dismissed, and checks again on the next Save", async () => {
     await start();
     const harness = await editCustomer();
     form()['name']!().value.set('Renamed');
+    const drafts = TestBed.inject(TmDrafts);
+    const key = draftKey();
+    drafts.save(key, { name: 'Renamed' });
     const at = new Date(Date.now() - 5 * 60_000).toISOString();
     rig.api.respond('customers/save', () => {
       throw conflict({ modifiedById: 42, modifiedByName: 'Farah', modifiedAt: at });
@@ -821,7 +952,17 @@ describe('the details save flow', () => {
     await escape();
 
     expect([writes().length, layout().details.mode(), layout().details.model()['name']]).toEqual([1, 'edit', 'Renamed']);
+    expect(drafts.load(key)).toEqual({ name: 'Renamed' });
     expect(telemetry('tm.details.conflict')).toEqual([{ choice: 'dismiss', self: true }]);
+
+    // --- The next Save sends the edit under Check again, with no key confirmed ---
+    rig.api.respond('customers/save', () => customer(5, 'Renamed'));
+    await harness.click('save');
+    await tmSettleUntil(() => layout().details.mode() === 'view', 'the save lands');
+    expect(writes().map((call) => [concurrency(call), confirmed(call)])).toEqual([
+      ['Check', []],
+      ['Check', []],
+    ]);
   });
 
   it('records a conflict of the current user with no time as the dialog words it, naming no one', async () => {
@@ -936,10 +1077,18 @@ describe('the details save flow', () => {
 
   // --- The deletion dialog ---
 
-  it("goes to the list on Discard changes once the record was deleted, and keeps the edit on Escape", async () => {
+  it("goes to the list on Discard changes once the record was deleted, clearing the draft and the snapshot, and keeps the edit on Escape", async () => {
     await start();
+    const location = TestBed.inject(Location);
+    await router.navigateByUrl('/17');
     const harness = await editCustomer();
     form()['name']!().value.set('Renamed');
+    const drafts = TestBed.inject(TmDrafts);
+    const key = draftKey();
+    drafts.save(key, { name: 'Renamed' });
+    const pageState = TestBed.inject(TmPageState);
+    const snapshot = tmPageStateKey('/17/customers/5');
+    pageState.remember(snapshot, { entity: { id: 5 }, related: {}, extras: {} });
     rig.api.respond('customers/save', () => {
       throw new TmApiError({ kind: 'not-found', status: 404, code: 'not-found' });
     });
@@ -956,13 +1105,18 @@ describe('the details save flow', () => {
     await harness.click('save');
     await tmSettleUntil(() => modals().length === 1, 'the deletion dialog opens again');
     await choose('Discard changes');
-    await tmSettleUntil(() => TestBed.inject(Location).path() === TestBed.inject(TmUrls).search('acme.Customer'), 'the list opens');
+    await tmSettleUntil(() => location.path() === TestBed.inject(TmUrls).search('acme.Customer'), 'the list opens');
     expect(modals()).toEqual([]);
+    expect([drafts.load(key), pageState.recall(snapshot)]).toEqual([undefined, undefined]);
+
+    // --- The list replaced the record's entry: Back goes to the page before it ---
+    location.back();
+    expect(location.path()).toBe('/17');
   });
 
   // --- The error presenter ---
 
-  describe("hands other failures to the error presenter, keeping the edit; Try again re-runs Save where the write may have committed", () => {
+  describe('hands other failures to the error presenter, keeping the edit; Try again re-runs Save after a server error alone', () => {
     const cases: readonly (readonly [string, TmApiError, boolean])[] = [
       ['bad-request', new TmApiError({ kind: 'bad-request', status: 400, code: 'bad-request' }), false],
       ['limit', new TmApiError({ kind: 'limit', status: 413, code: 'too-many' }), false],
@@ -971,7 +1125,7 @@ describe('the details save flow', () => {
       ['step-up', new TmApiError({ kind: 'step-up', status: 401, code: 'step-up-required' }), false],
       ['client-outdated', new TmApiError({ kind: 'client-outdated', status: 426, code: 'client-outdated' }), false],
       ['offline, not sent', new TmApiError({ kind: 'offline', code: 'not-sent' }), false],
-      ['offline, outcome unknown', new TmApiError({ kind: 'offline', code: 'outcome-unknown' }), true],
+      ['offline, outcome unknown', new TmApiError({ kind: 'offline', code: 'outcome-unknown' }), false],
       ['unavailable', new TmApiError({ kind: 'unavailable', status: 503, code: 'unavailable' }), true],
       ['server', new TmApiError({ kind: 'server', status: 500, code: 'internal-error' }), true],
     ];
@@ -1004,6 +1158,96 @@ describe('the details save flow', () => {
         expect(writes()).toHaveLength(2);
       }
     });
+  });
+
+  it("offers Close alone, never Try again, where the write may have committed but its answer was lost", async () => {
+    await start();
+    const harness = await editCustomer();
+    form()['name']!().value.set('Renamed');
+    rig.api.respond('customers/save', () => {
+      throw new TmApiError({ kind: 'offline', code: 'outcome-unknown' });
+    });
+
+    // The real presenter shows its dialog.
+    await harness.click('save');
+    await tmSettleUntil(() => modals().length === 1, 'the error dialog opens');
+    expect(top().textContent).toContain("We couldn't confirm this");
+    expect(choices()).toContain('Close');
+    expect(choices()).not.toContain('Try again');
+
+    await choose('Close');
+    await tmSettleUntil(() => modals().length === 0, 'the error dialog closes');
+    expect([writes().length, layout().details.mode(), layout().details.model()['name']]).toEqual([1, 'edit', 'Renamed']);
+  });
+
+  // --- Code that cannot load ---
+
+  it('says the page is offline when the save flow cannot load, keeping the edit and sending nothing', async () => {
+    await start();
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+    const harness = await editCustomer();
+    form()['name']!().value.set('Renamed');
+    const load = ɵtmDetailsSaveLoader.load;
+    ɵtmDetailsSaveLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
+    try {
+      await harness.click('save');
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
+    } finally {
+      ɵtmDetailsSaveLoader.load = load;
+    }
+
+    const [shown, context] = present.mock.calls[0]!;
+    expect([shown.kind, shown.code]).toEqual(['offline', 'network']);
+    expect(context).toEqual(expect.objectContaining({ kind: 'save', entity: 'acme.Customer' }));
+    expect([writes(), layout().details.mode(), layout().details.model()['name']]).toEqual([[], 'edit', 'Renamed']);
+  });
+
+  it("says the page is offline when the concurrency dialog's code cannot load, keeping the edit", async () => {
+    await start();
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+    const harness = await editCustomer();
+    form()['name']!().value.set('Renamed');
+    rig.api.respond('customers/save', () => {
+      throw conflict();
+    });
+    const load = ɵtmDetailsDialogsLoader.load;
+    ɵtmDetailsDialogsLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
+    try {
+      await harness.click('save');
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
+    } finally {
+      ɵtmDetailsDialogsLoader.load = load;
+    }
+
+    const [shown, context] = present.mock.calls[0]!;
+    expect([shown.kind, shown.code]).toEqual(['offline', 'network']);
+    expect(context).toEqual(expect.objectContaining({ kind: 'save' }));
+    expect([modals(), writes().length, layout().details.mode()]).toEqual([[], 1, 'edit']);
+    expect(telemetry('tm.details.save')).toEqual([{ mode: 'edit', outcome: 'error', errors: '0' }]);
+  });
+
+  it("keeps the page and says it is offline when the leave question's code cannot load", async () => {
+    await start();
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+    await editCustomer();
+    form()['name']!().value.set('Renamed');
+    const load = ɵtmDetailsDialogsLoader.load;
+    ɵtmDetailsDialogsLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
+    let left: boolean | undefined;
+    try {
+      left = await TestBed.inject(Router).navigateByUrl('/17');
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
+    } finally {
+      ɵtmDetailsDialogsLoader.load = load;
+    }
+
+    expect(left).toBe(false);
+    const [shown, context] = present.mock.calls[0]!;
+    expect([shown.kind, shown.code, context]).toEqual(['offline', 'network', { kind: 'action' }]);
+    expect([TestBed.inject(Location).path(), layout().details.mode(), layout().details.model()['name']]).toEqual(['/17/customers/5', 'edit', 'Renamed']);
   });
 
   // --- The busy overlay ---
@@ -1080,6 +1324,36 @@ describe('the details save flow', () => {
     // The page is back to view mode with no run left. Nothing here waits on the app's stability: the
     // image field's upload check keeps a pending task past an upload that spanned a render.
     expect([layout().details.mode(), blocked(), scrim()]).toEqual(['view', false, false]);
+  });
+
+  it('asks the browser before unloading only while a request is in flight, never while a warning waits', async () => {
+    await start();
+    await editCustomer();
+    form()['name']!().value.set('Renamed');
+    const answers: ((value: unknown) => void)[] = [];
+    const failures: ((error: unknown) => void)[] = [];
+    rig.api.respond('customers/save', () => new Promise((resolve, reject) => (answers.push(resolve), failures.push(reject))));
+
+    // --- An unsaved edit alone does not ask: the drafts keep it ---
+    expect(asksBeforeUnload()).toBe(false);
+
+    // --- The first attempt in flight asks ---
+    document.querySelector<HTMLButtonElement>('.tm-details__save')!.click();
+    await tmSettleUntil(() => answers.length === 1, 'the write is sent');
+    expect(asksBeforeUnload()).toBe(true);
+
+    // --- The warning waiting for the user does not ---
+    failures[0]!(warning('Acme.CreditAboveThreshold'));
+    await tmSettleUntil(() => modals().length === 1 && top().textContent!.includes('Confirm to continue'), 'the warning opens');
+    expect(asksBeforeUnload()).toBe(false);
+
+    // --- The resend in flight asks again, and the saved record no longer does ---
+    await choose('Continue');
+    await tmSettleUntil(() => answers.length === 2, 'the write is sent again');
+    expect(asksBeforeUnload()).toBe(true);
+    answers[1]!(customer(5, 'Renamed'));
+    await tmSettleUntil(() => layout().details.mode() === 'view', 'the save lands');
+    expect(asksBeforeUnload()).toBe(false);
   });
 
   // --- The leave guard ---
