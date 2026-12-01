@@ -25,7 +25,8 @@ import {
 // the launcher open, the session menu, the sandbox marker's popover, the pin
 // popover, and each of the shell's dialogs: About, the keyboard shortcuts,
 // Report a problem and Manage pins; and at a phone's width, the launcher's
-// sheet, the session menu and the pinned bar's More menu. The sync serves a
+// sheet, the session menu, the pinned bar's More menu, and the sandbox
+// marker's circle and its popover. The sync serves a
 // pin to a page the tenant no longer has, locked in Manage pins, and at the
 // phone's width a dozen more, so the locked one goes into More. The pin
 // popover pins the routed page
@@ -165,7 +166,7 @@ test.describe('the shell under axe', () => {
         await scanThenClose(page, page.getByRole('dialog'));
       });
 
-      test("at a phone's width, the launcher's sheet, the session menu and More pass axe", async ({
+      test("at a phone's width, the launcher's sheet, the session menu, More and the marker pass axe", async ({
         page,
         lang,
       }) => {
@@ -185,6 +186,15 @@ test.describe('the shell under axe', () => {
         // --- The pinned bar's More menu, holding the locked pin ---
         await pinnedBar(page).locator('[data-tm-pin="more"]').click();
         await scanThenClose(page, page.getByRole('menu').filter({ hasText: LOCKED.title }));
+
+        // --- The sandbox's marker, a circle below md, then its popover ---
+        await page.goto('/2');
+        const marker = page.locator('tm-app-bar .tm-app-bar__marker[data-tm-marker="sandbox"]');
+        await expect(marker).toBeVisible();
+        await expectNoAxeViolations(page);
+        await marker.click();
+        await expect(marker).toHaveAttribute('aria-expanded', 'true');
+        await scanThenClose(page, page.getByRole('dialog'));
       });
     });
   }

@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Injector, signal } from '@angular/core';
-import { type TmJson, type TmLauncherSearchContext, TmApi, TmLocalization, TmUrls } from '@tellma/core';
+import { type TmJson, type TmLauncherSearchContext, TmApi, TmLocalization, TmPermissions, TmUrls } from '@tellma/core';
 
 import { AcmeInvoiceSearch } from './acme-invoice-search';
 import { acmeSearchInvoices } from './invoice-search';
@@ -14,7 +14,8 @@ import { acmeSearchInvoices } from './invoice-search';
 // its serial number; other text finds the invoices of the customers whose
 // name, in the content language and the first, holds it as typed, quoted;
 // and each row opens the invoices' search filtered to it, described by the
-// customer's name in the content language when it has one.
+// customer's name in the content language when it has one. The provider asks
+// nothing of a user who may not query the invoices.
 
 /** One read the stand-in API was asked for. */
 interface AcmeRead {
@@ -27,17 +28,18 @@ interface AcmeRead {
 }
 
 /**
- * Runs one search over stand-ins that answer the given rows.
+ * The stand-ins of the API, the localization, the URLs and the permissions.
  *
- * @param query - The query as typed.
  * @param slot - The content language's slot.
  * @param rows - The rows the read answers, by the select's positions.
- * @returns The read the search sent and the items it returned.
+ * @param reads - Where each read the API is asked for is recorded.
+ * @param queries - Whether the user may query the invoices.
+ * @returns The injector.
  */
-async function search(query: string, slot: number, rows: readonly (readonly TmJson[])[] = []) {
-  const reads: AcmeRead[] = [];
-  const injector = Injector.create({
+function standIns(slot: number, rows: readonly (readonly TmJson[])[], reads: AcmeRead[], queries = true): Injector {
+  return Injector.create({
     providers: [
+      { provide: AcmeInvoiceSearch },
       {
         provide: TmApi,
         useValue: {
@@ -56,19 +58,59 @@ async function search(query: string, slot: number, rows: readonly (readonly TmJs
           }),
         },
       },
+      {
+        provide: TmPermissions,
+        useValue: {
+          allows: (entity: string, operation: string) => signal(queries && entity === 'acme.SalesInvoice' && operation === 'query'),
+        },
+      },
     ],
   });
-  const context: TmLauncherSearchContext = { tenantId: 7, language: 'en', limit: 5, signal: new AbortController().signal };
+}
+
+/** A search's context in tenant 7. */
+function searchContext(): TmLauncherSearchContext {
+  return { tenantId: 7, language: 'en', limit: 5, signal: new AbortController().signal };
+}
+
+/**
+ * Runs one search over stand-ins that answer the given rows.
+ *
+ * @param query - The query as typed.
+ * @param slot - The content language's slot.
+ * @param rows - The rows the read answers, by the select's positions.
+ * @returns The read the search sent and the items it returned.
+ */
+async function search(query: string, slot: number, rows: readonly (readonly TmJson[])[] = []) {
+  const reads: AcmeRead[] = [];
+  const injector = standIns(slot, rows, reads);
+  const context = searchContext();
   const items = await acmeSearchInvoices(injector, query, context);
   return { read: reads[0]!, items, context };
 }
 
 describe("Acme's sales-invoice launcher bucket", () => {
   it('declares its bucket under the invoices heading, asked from one character', () => {
-    const provider = Injector.create({ providers: [{ provide: AcmeInvoiceSearch }] }).get(AcmeInvoiceSearch);
+    const provider = standIns(1, [], []).get(AcmeInvoiceSearch);
     expect(provider.id).toBe('acme-invoices');
     expect(provider.labelKey).toBe('Acme_SalesInvoice_Plural');
     expect(provider.minLength).toBe(1);
+  });
+
+  it('sends no read for a user who may not query the invoices', async () => {
+    const reads: AcmeRead[] = [];
+    const provider = standIns(1, [], reads, false).get(AcmeInvoiceSearch);
+    expect(await provider.search('12', searchContext())).toEqual([]);
+    expect(reads).toEqual([]);
+  });
+
+  it('reads the invoices through the provider for a user who may query them', async () => {
+    const reads: AcmeRead[] = [];
+    const provider = standIns(1, [[41, 1007, 'Al Noor Trading']], reads).get(AcmeInvoiceSearch);
+    expect(await provider.search('1007', searchContext())).toEqual([
+      { id: '41', icon: 'file-text', href: '/7/acme.SalesInvoice?SerialNumber = 1007', label: '1007', description: 'Al Noor Trading' },
+    ]);
+    expect(reads.map((read) => read.route)).toEqual(['sales-invoices/query']);
   });
 
   it('finds an invoice by its serial number, newest first, in the background of the tenant', async () => {

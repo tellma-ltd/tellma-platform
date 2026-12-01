@@ -71,7 +71,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     four inactive, two currencies, sixty customers with pictures and contacts, the roles,
         ///     the principals bound to their seeded subjects with their catalog hints, and twenty
         ///     invoices, six of them closed; running the step again inserts nothing and records a hint
-        ///     the catalog lost.
+        ///     the catalog lost; and a tenant provisioned before the pin keepers gains them, their
+        ///     memberships and their hints on the next run, every other row kept.
         /// </summary>
         /// <returns>A task that completes when the data is checked.</returns>
         [Fact]
@@ -184,6 +185,40 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
             Assert.Equal(before, await ScalarAsync<int>(acme.TenantConnectionString(Live), Census));
             Assert.Equal(1, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {salesHint} AND [IsActive] = 1;"));
+
+            // --- A tenant provisioned before the pin keepers: their users, memberships and hints removed ---
+            string keepersDb = acme.TenantConnectionString(Live);
+            AcmeDevelopmentPrincipal[] keepers = [AcmeDevelopmentPrincipals.PinsEnglish, AcmeDevelopmentPrincipals.PinsArabic];
+            string keeperEmails = $"N'{keepers[0].Email}', N'{keepers[1].Email}'";
+            string keeperHints = string.Create(
+                CultureInfo.InvariantCulture,
+                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] IN ('{keepers[0].Subject}', '{keepers[1].Subject}')");
+            await SqlServerFixture.ExecuteAsync(keepersDb, $"""
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] WHERE U.[Email] IN ({keeperEmails});
+                DELETE FROM [core].[Users] WHERE [Email] IN ({keeperEmails});
+                """);
+            await SqlServerFixture.ExecuteAsync(acme.CatalogConnectionString, $"DELETE {keeperHints};");
+            Assert.Equal(before - keepers.Length, await ScalarAsync<int>(keepersDb, Census));
+
+            // --- The step at its current version adds them back, and nothing else ---
+            await using (TenantScope scope = await SystemScopeAsync(development.Host, Live))
+            {
+                TenantDescriptor tenant = scope.Services.GetRequiredService<IRequestContextAccessor>().Current.RequireTenant();
+                TenantProvisioningContext context = new(tenant, scope.Services, IsNew: false, AdminSubject: null, AdminEmail: null);
+                await new AcmeSampleDataStep(new DeploymentIdentity(AcmeComposition.Slug, "Development"), TimeProvider.System, NullLogger<AcmeSampleDataStep>.Instance).RunAsync(context);
+            }
+
+            Assert.Equal(before, await ScalarAsync<int>(keepersDb, Census));
+            foreach (AcmeDevelopmentPrincipal keeper in keepers)
+            {
+                Assert.Equal(keeper.Subject, await ScalarAsync<string>(keepersDb, $"SELECT [Subject] FROM [core].[Users] WHERE [Email] = N'{keeper.Email}' AND [Kind] = 'Individual';"));
+                Assert.Equal(1, await ScalarAsync<int>(keepersDb, $"""
+                    SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
+                    WHERE U.[Email] = N'{keeper.Email}' AND R.[Code] = N'{AcmeSampleData.SalesRoleCode}';
+                    """));
+            }
+
+            Assert.Equal(keepers.Length, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {keeperHints} AND [IsActive] = 1;"));
         }
 
         /// <summary>

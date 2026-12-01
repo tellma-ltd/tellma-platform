@@ -47,6 +47,8 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.sales,
   ACME_PRINCIPALS.centers,
+  // The pin keeper stays last, after every reader a cast names by position, so
+  // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
 ] as const;
 

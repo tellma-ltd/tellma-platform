@@ -430,9 +430,10 @@ export class TmCacheRefresher {
    * Notes one of this tab's own writes to a tenant whose result the writer
    * adopts. The write's hub event, or another response's header reporting
    * the tag the write moved, can arrive before its result, so a sync either
-   * starts waits for the write, up to the 2 s throttle, before it goes: the
-   * adopted result usually makes it needless. Internal: the writers that
-   * adopt their results call it as they send.
+   * starts waits for the write, up to 2 s and as well as for the throttle,
+   * before it goes: the adopted result usually makes it needless. Only this
+   * tab's writes are known, so another tab's write still syncs here.
+   * Internal: the writers that adopt their results call it as they send.
    *
    * @param tenantId - The tenant.
    * @returns Ends the write; the writer calls it once, after adopting the
@@ -641,28 +642,53 @@ export class TmCacheRefresher {
         }
         // --- Step 4: at most one sync every 2 s; calls arriving meanwhile join this run ---
         // A stamp ahead of the clock waits 2 s at most, so a clock set back
-        // never holds the lock for longer. Outside the throttle a run a hub
-        // event or a response header started still waits, as long at most,
-        // for this tab's own writes in flight: the tag a write moves can be
-        // reported before the write's result.
+        // never holds the lock for longer. A run a hub event or a response
+        // header started also waits for this tab's own writes in flight, up
+        // to 2 s from here, since the tag a write moves can be reported
+        // before the write's result: the run goes once both the throttle
+        // has ended and the writes have settled or run out of time.
         const throttle = Math.min(THROTTLE_MS, this.#syncAt(partition) + THROTTLE_MS - this.#now());
         const reported = run.trigger === 'event' || run.trigger === 'header';
         const writes = reported ? this.#writes.get(tenantId) : undefined;
-        const settled = throttle <= 0 && writes !== undefined ? Promise.all(writes) : undefined;
-        if (throttle > 0 || settled !== undefined) {
+        if (throttle > 0 || writes !== undefined) {
           await new Promise<void>((resolve, reject) => {
-            const done = (): void => {
-              clearTimeout(timer);
-              signal.removeEventListener('abort', cancel);
-              resolve();
+            const timers: ReturnType<typeof setTimeout>[] = [];
+            let throttled = throttle <= 0;
+            let written = writes === undefined;
+            let over = false;
+            // Resolves once both halves of the wait are over, exactly once.
+            const check = (): void => {
+              if (throttled && written && !over) {
+                over = true;
+                timers.forEach((timer) => clearTimeout(timer));
+                signal.removeEventListener('abort', cancel);
+                resolve();
+              }
             };
             const cancel = (): void => {
-              clearTimeout(timer);
+              over = true;
+              timers.forEach((timer) => clearTimeout(timer));
               reject(new TmApiError({ kind: 'cancelled' }));
             };
-            const timer = setTimeout(done, throttle > 0 ? throttle : THROTTLE_MS);
+            // The throttle's remainder.
+            if (!throttled) {
+              timers.push(
+                setTimeout(() => {
+                  throttled = true;
+                  check();
+                }, throttle),
+              );
+            }
+            // The writes in flight now, or 2 s, whichever comes first.
+            if (!written) {
+              const wrote = (): void => {
+                written = true;
+                check();
+              };
+              timers.push(setTimeout(wrote, THROTTLE_MS));
+              void Promise.all(writes ?? []).then(wrote);
+            }
             signal.addEventListener('abort', cancel, { once: true });
-            void settled?.then(done);
           });
           // A write's result adopted during the wait, such as the one whose
           // event or header started the run, may have made every call needless.

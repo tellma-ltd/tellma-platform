@@ -18,10 +18,12 @@ import {
   watchFrame,
 } from '../support/shell';
 
-// The shell's instant feedback (spec 0027 §14): the session menu, the
-// launcher, the sandbox marker's popover, a new pin and a theme change each
-// show in the first frame painted after the click or the key that asked for
-// them, with nothing awaited from the server. A frame probe per input
+// The shell's instant feedback (spec 0027 §11, §14): the session menu, the
+// About and the keyboard shortcuts dialogs, the launcher, Manage pins, the
+// sandbox marker's popover, a new pin with its popover and a theme change
+// each show in the first frame painted after the click or the key that asked
+// for them, with nothing awaited from the server; a dialog whose chunk is
+// still on its way shows its placeholder in that frame. A frame probe per input
 // records the frame, which is a timing gate parallel workers on one machine
 // cannot hold, so the flow runs in the nightly tier's performance gates;
 // the report records each frame. The sync serves no pins, and the pin's and
@@ -45,7 +47,7 @@ test.describe('shell feedback', () => {
     await closeHeld(page);
   });
 
-  test('the overlays, a new pin and a theme change show in the frame after their input @perf', async ({
+  test('the overlays, the dialogs, a new pin and a theme change show in the frame after their input @perf', async ({
     page,
     lang,
   }) => {
@@ -65,6 +67,24 @@ test.describe('shell feedback', () => {
     await page.getByRole('menuitemradio', { name: text.dark }).click();
     frames['theme'] = await shownFrame(page, 'the dark theme');
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
+
+    // --- About, from a click on the session menu's row ---
+    await sessionButton(page, lang).click();
+    const about = page.getByRole('menuitem', { name: new RegExp(`^${text.about}`) });
+    await expect(about).toBeVisible();
+    await watchFrame(page, 'click', '[role="dialog"]');
+    await about.click();
+    frames['about'] = await shownFrame(page, 'the About dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // --- The keyboard shortcuts, from Mod+/ ---
+    await watchFrame(page, 'keydown', '[role="dialog"]', { key: '/' });
+    await page.keyboard.press('ControlOrMeta+/');
+    frames['shortcuts'] = await shownFrame(page, 'the keyboard shortcuts dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
 
     // --- The launcher, from Mod+K, once its prefetched panel has landed ---
     await launcherLanded(page);
@@ -73,11 +93,22 @@ test.describe('shell feedback', () => {
     frames['launcher'] = await shownFrame(page, 'the launcher');
     await page.keyboard.press('Escape');
 
-    // --- A new pin, from a click on the pin control ---
-    await watchFrame(page, 'click', 'nav.tm-pinned-bar .tm-pinned-bar__chip--current');
+    // --- A new pin and the popover it opens, from a click on the pin control ---
+    await watchFrame(page, 'click', [
+      'nav.tm-pinned-bar .tm-pinned-bar__chip--current',
+      '.tm-pin-overlays__popover',
+    ]);
     await pinnedBar(page).getByRole('button', { name: text.pinThisPage }).click();
-    frames['pin'] = await shownFrame(page, 'the new pin');
+    frames['pin'] = await shownFrame(page, 'the new pin and its popover');
     await page.keyboard.press('Escape');
+    await expect(page.locator('.tm-pin-overlays__popover')).toBeHidden();
+
+    // --- Manage pins, from a click on the pinned bar's control ---
+    await watchFrame(page, 'click', '[role="dialog"]');
+    await pinnedBar(page).getByRole('button', { name: text.managePins }).click();
+    frames['manage pins'] = await shownFrame(page, 'the Manage pins dialog');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
 
     // --- The sandbox marker's popover, from a click on the marker ---
     await page.goto('/2');

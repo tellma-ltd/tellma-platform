@@ -41,6 +41,35 @@ const FOLDER = 'Desk';
 const NATIVE_NAMES: Readonly<Record<AcmeLanguage, string>> = { en: 'English', ar: 'العربية' };
 
 /**
+ * Waits until a tenant's cache refresher has nothing left to send: no sync
+ * lock for the tenant is held or queued, and then 2.5 s pass with no new
+ * request, longer than the refresher waits before a sync goes.
+ *
+ * @param page - The page.
+ * @param tenantId - The tenant.
+ * @param paths - The paths of the requests the page sent, as they are sent.
+ */
+async function refresherSettled(
+  page: Page,
+  tenantId: number,
+  paths: readonly string[],
+): Promise<void> {
+  // The refresher syncs a tenant under a Web Lock whose name ends `:<tenant>:sync`.
+  const suffix = `:${tenantId}:sync`;
+  const syncing = async (): Promise<boolean> => {
+    const { held = [], pending = [] } = await page.evaluate(() => navigator.locks.query());
+    return [...held, ...pending].some((lock) => lock.name?.endsWith(suffix) === true);
+  };
+  await expect.poll(syncing, { timeout: 10_000 }).toBe(false);
+  // A quiet window: a sync deferred past the lock check shows up in it.
+  let seen = -1;
+  while (seen !== paths.length) {
+    seen = paths.length;
+    await page.waitForTimeout(2_500);
+  }
+}
+
+/**
  * Waits for the next accepted write of the user's preferences, or, given a
  * text, for the next one whose body carries it: a write sent earlier, such
  * as a new pin's own, can still be answered after the wait starts.
@@ -263,6 +292,8 @@ test.describe('pins and the account', () => {
     // The page reads the other language at once, from the device.
     await expect(page.locator('html')).toHaveAttribute('lang', other);
     await expect(sessionButton(page, other)).toBeVisible();
+    // A sync the refresher defers would go out after these checks, so they wait it out.
+    await refresherSettled(page, 1, paths);
     expect(paths.filter((path) => path.endsWith('/users/me/locale'))).toHaveLength(1);
     const syncs = paths.filter((path) => path.includes('client/sync'));
     if (syncs.length > 0) {

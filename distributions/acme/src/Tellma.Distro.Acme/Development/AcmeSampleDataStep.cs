@@ -61,11 +61,13 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The step's order: after GL's sample centers.</summary>
         public const int StepOrder = 200;
 
+        // Version 2 belongs to the customer editors' role and its editor, which land separately;
+        // the pin keepers take 3, so a tenant already at 2 still runs the step again and gains them.
         /// <summary>
-        ///     The step's version: 2 added the pinned bar's end-to-end principals, which a re-run at
-        ///     this version inserts into a tenant provisioned at version 1.
+        ///     The step's version: 3 added the pinned bar's end-to-end principals, which a re-run at
+        ///     this version inserts into a tenant provisioned at an earlier version.
         /// </summary>
-        public const int StepVersion = 2;
+        public const int StepVersion = 3;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;

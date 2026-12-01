@@ -324,6 +324,23 @@ describe('TmCacheRefresher', () => {
       expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
     });
 
+    it("never syncs for an own write's event when the throttle ends with the write still in flight", async () => {
+      // The last sync was 1.9 s ago, so the throttle ends 100 ms in, before the write's result.
+      const rig = await setUp({ at: NOW - 1_900 });
+      rig.api.respond('client/sync', answer());
+      const end = rig.refresher.ɵwriting(17);
+      rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+      await vi.advanceTimersByTimeAsync(200);
+      expect(rig.syncs()).toEqual([]);
+      rig.refresher.adopt(17, { preferences: { preferences: { 'nav.pinned': '[2]' }, preferencesTag: 'P2' } });
+      end();
+      await flush();
+
+      expect(rig.syncs()).toEqual([]);
+      expect(rig.locks.held()).toEqual([]);
+      expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+    });
+
     it("never syncs for another response's header reporting an own write's tag before the write's result", async () => {
       const rig = await setUp();
       rig.api.respond('client/sync', answer());

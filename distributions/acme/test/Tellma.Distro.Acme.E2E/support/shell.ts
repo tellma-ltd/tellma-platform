@@ -375,8 +375,10 @@ export async function storeLanguage(page: Page, lang: AcmeLanguage): Promise<voi
  * Serves the context's pages a set of pins in a tenant in every sync's
  * answer, as though the user had stored them, without writing the user's
  * stored preferences, and holds every write of them unanswered: a flow that
- * signs in as a principal other flows share sees the pins. Such a flow ends
- * with {@link closeHeld}, which leaves the server as the flow found it.
+ * signs in as a principal other flows share sees the pins. It first checks
+ * that the signed-in user has no pins stored in the tenant, so a write an
+ * earlier flow leaked fails the next flow that serves pins to that user.
+ * Such a flow ends with {@link closeHeld}.
  *
  * @param page - A page of the context.
  * @param items - The top-level items, in the bar's order.
@@ -387,6 +389,24 @@ export async function servePins(
   items: readonly (StoredPin | StoredPinFolder)[],
   tenant = 1,
 ): Promise<void> {
+  // --- The flow starts from no stored pins ---
+  const response = await page.context().request.post(`/${tenant}/api/web/users/me`, {
+    headers: {
+      'Content-Type': 'application/json',
+      'Tellma-Client': CLIENT_HEADER,
+    },
+    data: '{}',
+  });
+  expect(response.ok(), `the user is read: ${response.status()}`).toBe(true);
+  const { preferences } = (await response.json()) as {
+    readonly preferences?: Readonly<Record<string, string>>;
+  };
+  expect(
+    Object.keys(preferences ?? {}).filter((key) => PIN_KEYS.includes(key)),
+    'the user holds no stored pins; a pin here was left by an earlier flow',
+  ).toEqual([]);
+
+  // --- Every sync's answer carries the pins, and the writes are held ---
   const value = JSON.stringify({ v: 1, items });
   await page.context().route(
     (url) => url.pathname === `/${tenant}/api/web/client/sync`,
@@ -448,10 +468,12 @@ function preferenceWrites(tenant: number): (url: URL) => boolean {
 /**
  * Ends a flow whose preference writes were held: aborts the writes held and
  * any the app sends as it goes, leaves the app's page, deletes the user's two
- * pin preferences in the tenant through the server, checking that they are
- * gone, then closes the page and drops the routes still running, such as a
- * sync's answer rewritten in flight. A write that got past the routes is
- * undone, and a flow whose pins outlive it fails.
+ * pin preferences in the tenant through the server, checking that the
+ * delete's answer holds neither, then closes the page and drops the routes
+ * still running, such as a sync's answer rewritten in flight. A write that
+ * got past the routes before the delete is undone by it; one that reaches the
+ * server after it is caught by {@link servePins} at the start of the user's
+ * next flow that serves pins.
  *
  * @param page - The flow's page.
  * @param tenant - The tenant whose pins the flow served, 1 when omitted.
@@ -521,16 +543,17 @@ const WATCHED_FRAMES = 10;
 
 /**
  * Records the first frame painted after the next input of a kind in which an
- * element matching a selector is visible, and, when a text is given, reads
- * that text. Each frame's animation frame callback runs before that frame
- * paints; a message it posts runs after the paint, before any later frame,
- * so the DOM it reads is the one that frame painted. A key press counts from
+ * element matching a selector is visible, or one matching each of several
+ * selectors, and, when a text is given, reads that text. Each frame's
+ * animation frame callback runs before that frame paints; a message it posts
+ * runs after the paint, before any later frame, so the DOM it reads is the
+ * one that frame painted. A key press counts from
  * its own key, never from the modifiers pressed before it: a chord's keys
  * arrive one by one, and a frame painted between them is not the product's.
  *
  * @param page - The page.
  * @param input - The input that starts the count: a click, a key press, or a field's text changing.
- * @param selector - The element the input shows.
+ * @param selector - The element the input shows, or the elements, all of which it shows.
  * @param options - What else the count waits for.
  * @param options.text - The text the element shows, ignoring case; any when omitted.
  * @param options.key - The key whose press starts the count, ignoring case; the first key that is not a modifier when omitted.
@@ -538,20 +561,20 @@ const WATCHED_FRAMES = 10;
 export async function watchFrame(
   page: Page,
   input: 'click' | 'keydown' | 'input',
-  selector: string,
+  selector: string | readonly string[],
   options: { readonly text?: string; readonly key?: string } = {},
 ): Promise<void> {
   await page.evaluate(
-    ({ input, selector, text, key, watched }) => {
+    ({ input, selectors, text, key, watched }) => {
       const probe = window as ShellFrameWindow;
       delete probe.__acmeShownFrame;
       let frame = 0;
+      // Every selector has a visible match, with the text when one is given.
+      const matches = (element: Element): boolean =>
+        element.checkVisibility() &&
+        (text === null || element.textContent?.trim().toLowerCase() === text.toLowerCase());
       const shows = (): boolean =>
-        [...document.querySelectorAll(selector)].some(
-          (element) =>
-            element.checkVisibility() &&
-            (text === null || element.textContent?.trim().toLowerCase() === text.toLowerCase()),
-        );
+        selectors.every((selector) => [...document.querySelectorAll(selector)].some(matches));
       const next = (): void => {
         requestAnimationFrame(() => {
           frame++;
@@ -585,7 +608,7 @@ export async function watchFrame(
     },
     {
       input,
-      selector,
+      selectors: typeof selector === 'string' ? [selector] : [...selector],
       text: options.text ?? null,
       key: options.key ?? null,
       watched: WATCHED_FRAMES,

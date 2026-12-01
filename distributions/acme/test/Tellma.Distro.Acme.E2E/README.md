@@ -115,8 +115,10 @@ the development host on `ACME_WEB` or with another worktree.
   (`holdPreferenceWrites`). A held write stays pending, a pending write goes on to the server when
   its page closes, and the page sends it again as it goes, so such a flow ends with `closeHeld`: it
   aborts the held writes and any the page sends as it leaves, leaves the page, deletes the
-  principal's two pin preferences through the server and checks they are gone, then closes the
-  page and drops the routes, so the shared principals end every flow with no stored pins.
+  principal's two pin preferences through the server and checks that the delete's answer holds
+  neither, then closes the page and drops the routes. A write that reaches the server after that
+  delete is not caught there: `servePins` first reads the principal's stored preferences and fails
+  the flow if a pin is stored, so a leak fails the principal's next flow that serves pins.
 - `support/shell.ts` holds the shell's texts in both languages (`SHELL_TEXT`), its parts, the calls
   that set the pin keeper's state through the context's own session, the frame probe
   (`watchFrame`, `shownFrame`), the waits for the launcher's prefetched panel (`launcherLanded`)
@@ -148,6 +150,9 @@ on the release candidate:
   the tenant home and back.
 - `Mod+K` opens the launcher, not the browser's own binding, in Chrome, Edge, Firefox and Safari.
 - Every reserved shortcut (`Mod+K`, `Mod+/`, `Alt+Shift+P`, `Alt+Shift+J`, `Alt+Shift+U`,
-  `Alt+Shift+Q`, `Mod+Alt+Shift+D`) in Chrome and Edge on Windows with Arabic and English input
-  languages installed, where the page wins `P` and `I` and the input language never switches, and on
-  ChromeOS.
+  `Alt+Shift+Q`, `Alt+Shift+H`, `Alt+Shift+I`, `Mod+Alt+Shift+D`) in Chrome and Edge on Windows
+  with Arabic and English input languages installed, where the page wins `P` and `I` and the input
+  language never switches, and on ChromeOS. `Alt+Shift+H` (help) and `Alt+Shift+I` (the
+  assistant) are reserved with no handler yet: until their owners register them, Chrome's own
+  `Alt+Shift+I` feedback form opens, so "the page wins `I`" cannot pass, and the check for `H`
+  and `I` waits for those handlers.

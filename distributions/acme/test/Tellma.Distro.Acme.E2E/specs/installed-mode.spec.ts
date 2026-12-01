@@ -3,10 +3,6 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { type Page, chromium } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
@@ -25,7 +21,7 @@ import { SHELL_TEXT, activeOption, launcherField, sessionButton } from '../suppo
 /**
  * Moves from the tenant home to the customers through the launcher, then
  * back and forward with the app bar's buttons, each enabled only when it
- * can move.
+ * can move and disabled when it cannot.
  *
  * @param page - The page, on the tenant home in installed mode.
  * @param lang - The project's language.
@@ -46,12 +42,17 @@ async function backAndForward(page: Page, lang: AcmeLanguage): Promise<void> {
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/1\/customers$/);
   await expect(back).toBeEnabled();
+  // A new entry leaves nothing ahead of it.
+  await expect(forward).toBeDisabled();
 
   await back.click();
   await expect(page).toHaveURL(/\/1$/);
   await expect(forward).toBeEnabled();
   await forward.click();
   await expect(page).toHaveURL(/\/1\/customers$/);
+  // Back at the newest entry, Forward has nowhere to go again.
+  await expect(forward).toBeDisabled();
+  await expect(back).toBeEnabled();
 }
 
 test.describe('installed mode', () => {
@@ -69,8 +70,9 @@ test.describe('installed mode', () => {
     // The session, signed in through the suite's own context and carried into the app window.
     await signInAs(page, cast.user);
     const cookies = await page.context().cookies();
-    const profile = mkdtempSync(join(tmpdir(), 'acme-installed-'));
-    const app = await chromium.launchPersistentContext(profile, {
+    // For an empty profile path Playwright creates a temporary profile and removes it
+    // itself, so no cleanup here can fail while Windows still holds the profile's files.
+    const app = await chromium.launchPersistentContext('', {
       headless: false,
       ignoreHTTPSErrors: true,
       locale,
@@ -83,6 +85,8 @@ test.describe('installed mode', () => {
       const window = app.pages()[0] ?? (await app.waitForEvent('page'));
       await window.waitForLoadState();
       await window.goto(`${baseURL}/1`);
+      // A headed window without the system's focus can hold back focus events.
+      await window.bringToFront();
       expect(
         await window.evaluate(() => matchMedia('(display-mode: standalone)').matches),
         'the app window runs standalone',
@@ -91,7 +95,6 @@ test.describe('installed mode', () => {
       await backAndForward(window, lang);
     } finally {
       await app.close();
-      rmSync(profile, { recursive: true, force: true });
     }
   });
 
