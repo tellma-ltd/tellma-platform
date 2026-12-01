@@ -45,7 +45,7 @@ namespace Tellma.Core.Mcp.Tools
             // A read-shaped action stays open on a read-only stack: only a mutation is a write.
             bool readOnly = action is null
                 ? stack.Mcp == McpExposure.ReadOnly
-                : action.Mutation && (stack.Mcp == McpExposure.ReadOnly || action.Mcp == McpExposure.ReadOnly);
+                : IsReadOnlyForAgents(stack.Mcp, action);
             if (readOnly)
             {
                 throw new McpProblemException(
@@ -55,6 +55,20 @@ namespace Tellma.Core.Mcp.Tools
                     },
                     outcome: McpToolOutcome.Denied);
             }
+        }
+
+        /// <summary>
+        ///     Whether agents may only read through an action: a mutation, on a stack or of an action
+        ///     that agents may only read. The action tool refuses such an action, and the describer
+        ///     flags it as not served, by this one rule.
+        /// </summary>
+        /// <param name="stack">The exposure of the stack the action belongs to.</param>
+        /// <param name="action">The action.</param>
+        /// <returns>Whether the action tool refuses it.</returns>
+        public static bool IsReadOnlyForAgents(McpExposure stack, ActionDescriptor action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            return action.Mutation && (stack == McpExposure.ReadOnly || action.Mcp == McpExposure.ReadOnly);
         }
 
         /// <summary>Refuses an operation whose securable is sensitive, which the web app alone serves.</summary>

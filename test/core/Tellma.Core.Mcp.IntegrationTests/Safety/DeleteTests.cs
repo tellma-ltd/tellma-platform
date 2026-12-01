@@ -12,8 +12,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
     /// <summary>
     ///     The confirmed delete: a call without a confirmation previews and deletes nothing; a
     ///     confirmation issued for other records is refused with a fresh preview; the right one
-    ///     deletes; spent, it confirms nothing again; a tree's descendants are counted in the preview
-    ///     and go with it; and a member who may not delete is refused before any preview.
+    ///     deletes; spent, it confirms nothing again; a hand-made one is refused as malformed with a
+    ///     fresh preview; a tree's descendants are counted in the preview and go with it; and a member
+    ///     who may not delete, whether or not they may save, is refused before any preview.
     /// </summary>
     /// <param name="deployment">The deployment.</param>
     [Collection(McpSuite.Name)]
@@ -95,6 +96,40 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
 
             Assert.Equal(403, refused["status"]!.GetValue<int>());
             Assert.False(refused.ContainsKey("confirmation"));
+        }
+
+        [Fact]
+        public async Task A_member_who_may_save_but_not_delete_saves_and_is_refused_a_delete_before_any_preview()
+        {
+            await using McpClient editor = await deployment.ConnectAsync(subject: McpDeployment.EditorSubject);
+
+            // --- The editor's save runs ---
+            long center = (await CentersAsync(editor, "MCP-DEL-E", 1, deployment.RootCenter))[0];
+
+            // --- The editor's delete: refused for the missing grant, with no preview, token or form ---
+            JsonObject refused = await McpCalls.RefusedAsync(editor, McpToolNames.Delete, $$"""{"entity":"gl.Center","ids":[{{center}}]}""");
+            Assert.Equal(403, refused["status"]!.GetValue<int>());
+            Assert.False(refused.ContainsKey("confirmation"));
+            Assert.False(refused.ContainsKey("preview"));
+
+            await using McpClient admin = await deployment.ConnectAsync();
+            Assert.Equal(1, await CountAsync(admin, center));
+        }
+
+        [Fact]
+        public async Task A_hand_made_confirmation_confirms_nothing_and_is_refused_as_malformed_with_a_fresh_preview()
+        {
+            await using McpClient client = await deployment.ConnectAsync();
+            long center = (await CentersAsync(client, "MCP-DEL-H", 1, deployment.RootCenter))[0];
+
+            JsonObject refused = await McpCalls.RefusedAsync(client, McpToolNames.Delete, Delete(center, "not-a-token"));
+
+            Assert.Equal(409, refused["status"]!.GetValue<int>());
+            Assert.Equal("confirmation-invalid", McpCalls.Code(refused));
+            Assert.Equal("malformed", refused["arguments"]!["reason"]!.GetValue<string>());
+            Assert.Equal(center, McpCalls.Id(refused["preview"]!["records"]![0]!["id"]));
+            Assert.NotNull(refused["preview"]!["confirmation"]);
+            Assert.Equal(1, await CountAsync(client, center));
         }
 
         /// <summary>Saves new sale centers under a parent.</summary>

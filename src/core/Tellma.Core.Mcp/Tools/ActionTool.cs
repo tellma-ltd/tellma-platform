@@ -313,10 +313,16 @@ namespace Tellma.Core.Mcp.Tools
                 ["action"] = action.Name,
             };
 
-            // --- An entity action's targets, once the caller is known to hold the action ---
-            if (action is EntityActionDescriptor entity)
+            // --- The grant first, as every preview checks it: a caller without it gets no preview,
+            // token or form; a member-only API action has no securable to hold ---
+            if (Securable(stack, action) is SecurableRef securable)
             {
-                _ = await services.GetRequiredService<IAccessEvaluator>().RequireAsync(stack.Resource, entity.Action, cancellationToken).ConfigureAwait(false);
+                _ = await services.GetRequiredService<IAccessEvaluator>().RequireAsync(securable.Resource, securable.Action, cancellationToken).ConfigureAwait(false);
+            }
+
+            // --- An entity action's targets ---
+            if (action is EntityActionDescriptor)
+            {
                 JsonArray records = await WriteRecords.ReadAsync(services, stack, ids, cancellationToken).ConfigureAwait(false);
                 preview["count"] = records.Count;
                 preview["records"] = records;

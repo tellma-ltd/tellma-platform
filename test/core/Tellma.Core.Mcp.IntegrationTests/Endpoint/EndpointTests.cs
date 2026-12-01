@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tellma.Core.Mcp.IntegrationTests.Infrastructure;
+using Tellma.Distro.Acme.Development;
 using Tellma.Distro.Acme.TestSupport;
 
 namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
@@ -18,9 +19,10 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
     /// <summary>
     ///     The endpoint's bearer rules and the request filter over Acme's composed host: a token for
     ///     another audience or another tenant, one naming a second audience, an expired one, one
-    ///     without the API scope, an unlisted browser origin and a GET are refused; and a valid token
-    ///     of a service account, a non-member or a deactivated member learns no tenant and has every
-    ///     call, the write tools' included, refused.
+    ///     without the API scope, an unlisted browser origin and a GET are refused; a valid token of a
+    ///     service account or a non-member learns no tenant and has every call refused; and a member
+    ///     deactivated while connected is refused by the next call, the write tools' included, while
+    ///     the token is still valid.
     /// </summary>
     /// <param name="deployment">The deployment.</param>
     [Collection(McpSuite.Name)]
@@ -128,13 +130,26 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
         }
 
         [Fact]
-        public async Task A_deactivated_member_with_a_valid_token_is_denied_every_read_and_write()
+        public async Task A_member_deactivated_while_connected_is_refused_by_the_next_call_though_the_token_is_still_valid()
         {
-            await using McpClient client = await deployment.ConnectAsync(subject: McpDeployment.DeactivatedSubject);
+            const string Read = """{"entity":"gl.Center","select":"Id","top":1}""";
+            string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: McpDeployment.DeactivationSubject);
+            await using McpClient member = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
 
-            await AssertRefusedAsync(client, expectedCode: null);
+            // --- Active: the member's read runs, and the host now holds the member's connection ---
+            string before = await McpCalls.CallAsync(member, McpToolNames.Query, Read);
+            Assert.Contains("returned: 1 rows from skip 0", before, StringComparison.Ordinal);
+
+            // --- Deactivated in the tenant's database while the host runs: the same client's next call, same token, is refused ---
+            await deployment.DeactivateAsync(AcmeDevelopmentPrincipals.SalesMember.Email);
+            JsonObject next = await McpCalls.RefusedAsync(member, McpToolNames.Query, Read);
+            Assert.Equal(404, next["status"]!.GetValue<int>());
+
+            // --- A fresh connection with the same token learns no tenant, and is refused every read and write ---
+            await using McpClient again = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
+            await AssertRefusedAsync(again, expectedCode: null);
             JsonObject save = await McpCalls.RefusedAsync(
-                client,
+                again,
                 McpToolNames.Save,
                 $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}""");
             Assert.Equal(404, save["status"]!.GetValue<int>());

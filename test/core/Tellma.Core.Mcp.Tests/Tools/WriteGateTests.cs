@@ -12,9 +12,10 @@ namespace Tellma.Core.Mcp.Tests.Tools
 {
     /// <summary>
     ///     The write tools' refusals, each made before any service call, so no database is reached: a
-    ///     sensitive operation stays in the web app, a stack read-only for agents refuses every write, a
-    ///     hidden action is answered as an unknown one, an action's targets follow its kind, a hand-made
-    ///     confirmation confirms nothing, and a read-only tenant refuses a save its reads still serve.
+    ///     sensitive operation stays in the web app; a stack read-only for agents refuses every write,
+    ///     its mutating actions included, and describe flags exactly those actions as not served; a
+    ///     hidden action is answered as an unknown one; an action's targets follow its kind; and a
+    ///     read-only tenant refuses a save its reads still serve.
     /// </summary>
     /// <param name="fixture">The host.</param>
     public sealed class WriteGateTests(McpHost fixture) : IClassFixture<McpHost>
@@ -55,12 +56,29 @@ namespace Tellma.Core.Mcp.Tests.Tools
         [Theory]
         [InlineData(McpToolNames.Save, """{"entity":"core.OutgoingEmail","entities":[{"id":0}]}""")]
         [InlineData(McpToolNames.Delete, """{"entity":"core.OutgoingEmail","ids":[1]}""")]
+        [InlineData(McpToolNames.Action, """{"entity":"core.OutgoingEmail","action":"retry","ids":[1]}""")]
+        [InlineData(McpToolNames.Action, """{"entity":"core.OutgoingEmail","action":"cancel","ids":[1]}""")]
         public async Task A_stack_read_only_for_agents_refuses_every_write(string tool, string arguments)
         {
             string refused = await RefusedAsync(1, tool, arguments);
 
             Assert.Contains("\"code\":\"agent-read-only\"", refused, StringComparison.Ordinal);
             Assert.Contains("core.OutgoingEmail", refused, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task Describe_flags_as_not_served_the_mutating_actions_the_action_tool_refuses_on_a_stack_read_only_for_agents()
+        {
+            await using McpClient client = await fixture.ConnectAsync(1, McpHost.Token(McpHost.Resource(1)));
+            CallToolResult describe = await client.CallToolAsync(McpToolNames.Describe, Arguments("""{"entity":"core.OutgoingEmail"}"""), cancellationToken: Token);
+            string text = Text(describe);
+            Assert.True(describe.IsError != true, text);
+
+            // Each mutating action's own section carries the flag, as the action tool refuses each.
+            foreach (string action in (string[])["retry", "cancel"])
+            {
+                Assert.Contains("not served over MCP", Section(text, action), StringComparison.Ordinal);
+            }
         }
 
         [Fact]
@@ -122,6 +140,19 @@ namespace Tellma.Core.Mcp.Tests.Tools
 
             Assert.True(result.IsError, Text(result));
             return Text(result);
+        }
+
+        /// <summary>One action's section of a describe text: from its heading to the next heading.</summary>
+        /// <param name="text">The describe text.</param>
+        /// <param name="action">The action.</param>
+        /// <returns>The section.</returns>
+        private static string Section(string text, string action)
+        {
+            string heading = "\n### " + action + "\n";
+            int start = text.IndexOf(heading, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"The describe text has no section for {action}.");
+            int end = text.IndexOf("\n#", start + heading.Length, StringComparison.Ordinal);
+            return end < 0 ? text[start..] : text[start..end];
         }
 
         /// <summary>A tool call's arguments, read from a JSON object.</summary>

@@ -464,7 +464,8 @@ namespace Tellma.Core.Mcp.Describe
                     flags.Add("singleTarget");
                 }
 
-                if (action.Mcp == McpExposure.ReadOnly && action.Mutation)
+                // The action tool's own rule, so a flagged action is exactly one it refuses.
+                if (WriteGates.IsReadOnlyForAgents(entity.Stack?.Mcp ?? McpExposure.Full, action))
                 {
                     flags.Add("not served over MCP");
                 }

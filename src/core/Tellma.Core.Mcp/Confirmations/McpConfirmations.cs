@@ -81,8 +81,10 @@ namespace Tellma.Core.Mcp.Confirmations
     ///     Singleton.
     /// </summary>
     /// <remarks>
-    ///     The clock is the server's own seam rather than the host's, so a test can move a token past
-    ///     its lifetime without moving the clock every other timer of the host reads.
+    ///     The server registers it over the host's <see cref="TimeProvider" />, the system clock when
+    ///     the host registers none, so a host that replaces its clock moves token expiry with it. A
+    ///     test that moves token expiry alone replaces this singleton with one over its own clock,
+    ///     leaving every other timer of the host on the host's.
     /// </remarks>
     internal sealed class McpConfirmations
     {

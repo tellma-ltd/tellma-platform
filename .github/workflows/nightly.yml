@@ -193,11 +193,13 @@ jobs:
         run: |
           set -euo pipefail
           : "${TELLMA_MCP_LIVE_AUTHORITY:?MCP_LIVE_AUTHORITY is not set on the live-mcp-tests environment}"
-      - name: Tenant MCP server live suite (JWKS discovery and issuer validation against the identity server)
+      - name: Tenant MCP server live suite (discovery, and the tenant endpoint's challenge against the identity server)
         env:
           TELLMA_MCP_LIVE_AUTHORITY: ${{ vars.MCP_LIVE_AUTHORITY }}
         # Solution-wide and filtered by trait, for the same reason the suites above are; the name
-        # filter is the MCP server's integration project, which holds the live issuer cases.
+        # filter is the MCP server's integration project, which holds the live issuer cases. The
+        # challenge case migrates an Acme deployment on a Testcontainers SQL Server, which the
+        # runner's Docker serves, and points the host's bearer at the identity server.
         run: >
           dotnet test Tellma.slnx -c Release
           --filter "Live=true&FullyQualifiedName~Tellma.Core.Mcp.IntegrationTests"

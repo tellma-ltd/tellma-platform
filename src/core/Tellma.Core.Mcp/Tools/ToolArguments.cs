@@ -292,17 +292,6 @@ namespace Tellma.Core.Mcp.Tools
             return items;
         }
 
-        /// <summary>The arguments the call sent, null aside, less some by name: what a confirmation binds a call by.</summary>
-        /// <param name="excluded">The arguments to leave out.</param>
-        /// <returns>The arguments by name, in ordinal order of their names.</returns>
-        public IReadOnlyList<KeyValuePair<string, JsonElement>> Except(params IReadOnlyCollection<string> excluded)
-        {
-            ArgumentNullException.ThrowIfNull(excluded);
-            return [.. _values
-                .Where(pair => pair.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) && !excluded.Contains(pair.Key, StringComparer.Ordinal))
-                .OrderBy(static pair => pair.Key, StringComparer.Ordinal)];
-        }
-
         /// <summary>Whether the call sent an argument, null aside.</summary>
         /// <param name="name">The argument.</param>
         /// <returns>True when it did.</returns>

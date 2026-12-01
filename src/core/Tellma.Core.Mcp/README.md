@@ -65,14 +65,17 @@ The reserved names of `McpToolNames` are not served yet. A distribution's tool m
 ## Write safety
 
 - **Refusals before any service call.** A stack whose agent exposure is read-only, or an action
-  whose own exposure is, answers `agent-read-only`; a hidden stack or action is answered as an
-  unknown one. A sensitive operation (a user's save, invite or credentials, a role's save, the
+  whose own exposure is, answers `agent-read-only` for a save, a delete and every mutating action,
+  and `tellma_describe` flags exactly those actions as not served over MCP; a hidden stack or
+  action is answered as an unknown one. A sensitive operation (a user's save, invite or credentials, a role's save, the
   general settings, a schedule's save) answers `sensitive-operation`: it is the web app's alone,
   whatever the caller's grants. A read-only or frozen tenant refuses every write but an action
   allowed there, as the web surface does.
 - **Confirmations.** A delete, a destructive action, or a call that raises a warning returns a
   `confirmation` token, valid for `ConfirmationLifetime`, with a preview (the records' names and
-  count, and the descendants a tree delete takes) or the warnings. The token is protected by the
+  count, and the descendants a tree delete takes) or the warnings; a preview is issued only to a
+  caller holding the operation's grant, so one without it is refused before any token or form. The
+  token is protected by the
   host's data-protection ring and bound to the subject, the tenant, the tool, the entity, the
   action, a SHA-256 of the ids and the call's canonical input, and `withDescendants`. It is
   single-use per process: a bounded in-memory set of consumed tokens refuses a replay, while

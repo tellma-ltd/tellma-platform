@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Validation;
@@ -13,9 +14,10 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
 {
     /// <summary>
     ///     The suite's own feature, composed into the host beside Acme's: one confirmation, raised by
-    ///     a center rule for a center whose code begins <see cref="FlaggedPrefix" />, and a
-    ///     destructive API action on the centers that changes no record and counts its runs. It adds
-    ///     no entity, column or securable, so the model the migrator made is the host's.
+    ///     a center rule for a center whose code begins <see cref="FlaggedPrefix" />, and two
+    ///     destructive API actions on the centers that change no record: one any member may run,
+    ///     which counts its runs, and one secured by the centers' delete. It adds no entity, column
+    ///     or securable, so the model the migrator made is the host's.
     /// </summary>
     internal sealed class McpSuiteFeature : ITellmaFeature
     {
@@ -59,6 +61,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
         /// <summary>The action's name.</summary>
         public const string Action = "drill";
 
+        /// <summary>The name of the drill secured by the centers' delete.</summary>
+        public const string GuardedAction = "guarded-drill";
+
         /// <summary>The runs so far.</summary>
         private static int _count;
 
@@ -89,6 +94,16 @@ namespace Tellma.Core.Mcp.IntegrationTests.Infrastructure
         {
             ArgumentNullException.ThrowIfNull(request);
             return Task.FromResult(new DrillResult(request.Label, DrillRuns.Next()));
+        }
+
+        /// <summary>Runs a drill only a member who may delete centers may run; it counts nothing.</summary>
+        /// <param name="request">The drill.</param>
+        /// <returns>The drill's label and the runs so far.</returns>
+        [ApiAction(DrillRuns.GuardedAction, Action = AccessActions.Delete, Destructive = true, Description = "Runs a drill that changes nothing, for members who may delete centers.")]
+        public Task<DrillResult> GuardedDrillAsync(DrillRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return Task.FromResult(new DrillResult(request.Label, DrillRuns.Count));
         }
     }
 

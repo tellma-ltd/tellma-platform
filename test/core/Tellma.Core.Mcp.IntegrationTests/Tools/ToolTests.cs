@@ -5,10 +5,12 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using System.Diagnostics.Metrics;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Mcp.IntegrationTests.Infrastructure;
@@ -18,9 +20,12 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
     /// <summary>
     ///     The eight tools end to end against the live tenant, as an SDK client holding the
     ///     administrator's token drives them: the list in its fixed order with each tool's hints; each
-    ///     read tool; a center inserted, read, updated, refused as stale, deactivated and activated
-    ///     again, previewed and deleted; an API action with its body; and the characters each tool's
-    ///     result carried, recorded on the server's meter and written to the test's output.
+    ///     read tool; a center inserted, read, updated, refused as stale, deactivated (and then left out
+    ///     of a query unless inactive rows are asked for) and activated again, previewed and deleted;
+    ///     an API action with its body; the characters each tool's result carried, recorded on the
+    ///     server's meter and written to the test's output; the read tools' shapes (whoami's structured
+    ///     content alone, describe's search, a child entity, absent ids, an unknown entity, the Queryex
+    ///     reference); a result cut at the character cap; and a child collection's window.
     /// </summary>
     /// <param name="deployment">The deployment.</param>
     [Collection(McpSuite.Name)]
@@ -94,6 +99,14 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             Assert.Contains("Renamed by an agent", deactivated, StringComparison.Ordinal);
             string inactive = await McpCalls.CallAsync(client, McpToolNames.Aggregate, $$"""{"entity":"gl.Center","select":"count()","filter":"Code = '{{code}}'"}""");
             Assert.Contains("| 0 |", inactive, StringComparison.Ordinal);
+
+            // --- The deactivated center: left out of a query, returned only with includeInactive ---
+            string hidden = await McpCalls.CallAsync(client, McpToolNames.Query, $$"""{"entity":"gl.Center","select":"Id, Code","filter":"Code = '{{code}}'"}""");
+            Assert.Contains("returned: 0 rows from skip 0", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain(code, hidden, StringComparison.Ordinal);
+            string shown = await McpCalls.CallAsync(client, McpToolNames.Query, $$"""{"entity":"gl.Center","select":"Id, Code","filter":"Code = '{{code}}'","includeInactive":true}""");
+            Assert.Contains("returned: 1 rows from skip 0", shown, StringComparison.Ordinal);
+            Assert.Contains(code, shown, StringComparison.Ordinal);
             _ = await McpCalls.CallAsync(client, McpToolNames.Action, $$"""{"entity":"gl.Center","action":"ACTIVATE","ids":[{{id}}]}""");
 
             // --- an API action: its body in input, its own result returned ---
@@ -121,6 +134,98 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
                     CultureInfo.InvariantCulture,
                     $"{McpTelemetryNames.ResultChars} {tool}: calls={recorded.Length} max={recorded.Max()} total={recorded.Sum()}"));
             }
+        }
+
+        [Fact]
+        public async Task The_read_tools_answer_in_their_documented_shapes_and_only_whoami_carries_structured_content()
+        {
+            await using McpClient client = await deployment.ConnectAsync();
+
+            // --- whoami: structured content, the same JSON as its text, naming the tenant and the grants ---
+            CallToolResult whoami = await McpCalls.RawAsync(client, McpToolNames.Whoami);
+            Assert.True(whoami.IsError != true, McpCalls.Text(whoami));
+            JsonElement structured = whoami.StructuredContent!.Value;
+            Assert.Equal(structured.GetRawText(), McpCalls.Text(whoami));
+            JsonElement tenant = structured.GetProperty("tenant");
+            Assert.Equal((McpDeployment.LiveTenant, "Live"), (tenant.GetProperty("id").GetInt32(), tenant.GetProperty("category").GetString()));
+            Assert.Contains(structured.GetProperty("access").EnumerateArray(), static entry => entry.GetProperty("entity").GetString() == "gl.Center");
+
+            // --- describe narrowed by search: the invoices listed, the centers not ---
+            CallToolResult catalogue = await McpCalls.RawAsync(client, McpToolNames.Describe, """{"search":"invoice"}""");
+            Assert.Contains("acme.SalesInvoice", McpCalls.Text(catalogue), StringComparison.Ordinal);
+            Assert.DoesNotContain("gl.Center ", McpCalls.Text(catalogue), StringComparison.Ordinal);
+
+            // --- a child entity, queried under its owner's read ---
+            CallToolResult lines = await McpCalls.RawAsync(client, McpToolNames.Query, """{"entity":"acme.SalesInvoiceLine","top":1}""");
+            Assert.Contains("returned: 1 rows from skip 0", McpCalls.Text(lines), StringComparison.Ordinal);
+
+            // --- aggregate over the centers ---
+            CallToolResult count = await McpCalls.RawAsync(client, McpToolNames.Aggregate, """{"entity":"gl.Center","select":"count()"}""");
+            Assert.True(count.IsError != true, McpCalls.Text(count));
+
+            // --- get: the record as JSON, and an id that names none reported as absent ---
+            CallToolResult get = await McpCalls.RawAsync(client, McpToolNames.Get, $$"""{"entity":"gl.Center","ids":[{{deployment.RootCenter}},999999999]}""");
+            Assert.StartsWith("{\"entities\":[{", McpCalls.Text(get), StringComparison.Ordinal);
+            Assert.Contains("absent: 999999999", McpCalls.Text(get), StringComparison.Ordinal);
+
+            // --- No tool but whoami carries structured content ---
+            Assert.All((CallToolResult[])[catalogue, lines, count, get], static result => Assert.Null(result.StructuredContent));
+
+            // --- An unknown entity: an error result with the web surface's code ---
+            JsonObject unknown = await McpCalls.RefusedAsync(client, McpToolNames.Query, """{"entity":"nope.Nothing"}""");
+            Assert.Equal("bad-request", McpCalls.Code(unknown));
+
+            // --- The Queryex reference, read over the wire ---
+            ReadResourceResult syntax = await client.ReadResourceAsync("tellma://queryex/syntax", cancellationToken: Token);
+            TextResourceContents text = Assert.IsType<TextResourceContents>(Assert.Single(syntax.Contents));
+            Assert.Equal("text/markdown", text.MimeType);
+            Assert.StartsWith("# Queryex syntax", text.Text, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task A_result_past_the_character_cap_is_cut_at_a_row_boundary_and_says_how_to_go_on()
+        {
+            // The second host caps a result far below a page of every center's names.
+            await using McpClient client = await deployment.ConnectAsync(host: deployment.Second);
+
+            string text = await McpCalls.CallAsync(client, McpToolNames.Query, """{"entity":"gl.Center","select":"Id, Code, Name, Name2","orderBy":"Code","top":200,"includeInactive":true}""");
+
+            Assert.True(text.Length <= McpDeployment.SecondMaxToolResultChars, $"The result has {text.Length} characters.");
+            Assert.Contains("truncated: true", text, StringComparison.Ordinal);
+            Assert.Contains("narrow the select or filter, or page with skip=", text, StringComparison.Ordinal);
+
+            // Every line of the table above the footer is a whole row.
+            string table = text[..text.IndexOf("returned: ", StringComparison.Ordinal)].TrimEnd('\n');
+            Assert.All(table.Split('\n'), static line => Assert.True(line.StartsWith('|') && line.EndsWith('|'), line));
+        }
+
+        [Fact]
+        public async Task A_role_s_permissions_come_back_in_a_window_with_their_total_and_the_rest_pages_by_skip()
+        {
+            await using McpClient client = await deployment.ConnectAsync();
+            int window = deployment.Host.Services.GetRequiredService<IOptions<McpOptions>>().Value.DefaultChildTop;
+            Assert.True(McpDeployment.WindowPermissions > window, "The role must hold more permissions than a window shows.");
+
+            // --- The role: its header, the first window of permissions, their total and truncated ---
+            string get = await McpCalls.CallAsync(client, McpToolNames.Get, $$"""{"entity":"core.Role","ids":[{{deployment.WindowRole}}]}""");
+            JsonObject role = Assert.IsType<JsonObject>(Assert.Single(McpCalls.Json(get)["entities"]!.AsArray()));
+            Assert.Equal("MCP Window", role["name"]!.GetValue<string>());
+            JsonObject permissions = role["$collections"]!["permissions"]!.AsObject();
+            Assert.Equal(McpDeployment.WindowPermissions, permissions["total"]!.GetValue<int>());
+            Assert.Equal(window, permissions["returned"]!.GetValue<int>());
+            Assert.True(permissions["truncated"]!.GetValue<bool>());
+            Assert.Equal(window, role["permissions"]!.AsArray().Count);
+
+            // --- The rest, paged by skip within the collection ---
+            string rest = await McpCalls.CallAsync(
+                client, McpToolNames.Get, $$"""{"entity":"core.Role","ids":[{{deployment.WindowRole}}],"collection":"permissions","skip":{{window}}}""");
+            JsonObject page = McpCalls.Json(rest);
+            Assert.Equal(McpDeployment.WindowPermissions, page["total"]!.GetValue<int>());
+            Assert.Equal(McpDeployment.WindowPermissions - window, page["rows"]!.AsArray().Count);
+            Assert.Contains(
+                string.Create(CultureInfo.InvariantCulture, $"returned: {McpDeployment.WindowPermissions - window} rows from skip {window} of {McpDeployment.WindowPermissions}"),
+                rest,
+                StringComparison.Ordinal);
         }
 
         /// <summary>A center as the save tool takes it.</summary>

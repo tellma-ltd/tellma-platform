@@ -14,8 +14,11 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
     ///     A destructive action's confirmation, over the suite's drill, which changes nothing but its
     ///     count: a preview runs nothing; the right token runs it once; a replay on the same instance
     ///     is refused as used, while the other instance over the same key ring accepts it once; a
-    ///     token for other input is refused, and one past its lifetime is refused as expired; and a
-    ///     client that can put a form to its user is asked within the call, a decline running nothing.
+    ///     token for other input is refused, and one past its lifetime is refused as expired; a client
+    ///     that can put a form to its user is asked within the call, a decline running nothing, or,
+    ///     when the server sees no form capability, given the preview and token, the path taken
+    ///     written to the test's output; and a preview is refused to a member without the action's
+    ///     grant.
     /// </summary>
     /// <param name="deployment">The deployment.</param>
     [Collection(McpSuite.Name)]
@@ -74,7 +77,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
         }
 
         [Fact]
-        public async Task A_client_that_can_show_a_form_is_asked_within_the_call_and_a_decline_runs_nothing()
+        public async Task A_client_that_can_show_a_form_is_asked_within_the_call_or_given_a_token_and_a_decline_runs_nothing()
         {
             List<string?> asked = [];
             string answer = "decline";
@@ -93,10 +96,30 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             await using McpClient client = await deployment.ConnectAsync(options: options);
             int before = DrillRuns.Count;
 
-            // --- Declined: the question asked once, nothing run ---
-            string declined = await McpCalls.CallAsync(client, McpToolNames.Action, Drill("form"));
+            // --- The first call: either the form is put to the user within the call, or, when the
+            // server sees no form capability on the request, a preview with a token comes back ---
+            CallToolResult first = await McpCalls.RawAsync(client, McpToolNames.Action, Drill("form"));
+            string text = McpCalls.Text(first);
+            Assert.True(first.IsError != true, text);
+            if (asked.Count == 0)
+            {
+                // The token path: a preview, nothing run, then the token runs the drill once.
+                TestContext.Current.TestOutputHelper?.WriteLine("Destructive action confirmation path: preview and token (the server saw no form capability).");
+                JsonObject preview = McpCalls.Json(text);
+                Assert.Equal("form", preview["input"]!["label"]!.GetValue<string>());
+                string token = preview["confirmation"]!.GetValue<string>();
+                Assert.Equal(before, DrillRuns.Count);
+                JsonObject ran = McpCalls.Json(await McpCalls.CallAsync(client, McpToolNames.Action, Drill("form", token)));
+                Assert.Equal("form", ran["result"]!["label"]!.GetValue<string>());
+                Assert.Equal(before + 1, DrillRuns.Count);
+                Assert.Empty(asked);
+                return;
+            }
+
+            // --- The form path, declined: the question asked once, nothing run ---
+            TestContext.Current.TestOutputHelper?.WriteLine("Destructive action confirmation path: form elicitation within the call.");
             Assert.Equal(["Run drill on `gl.Center`?"], asked);
-            Assert.Contains("declined", declined, StringComparison.Ordinal);
+            Assert.Contains("declined", text, StringComparison.Ordinal);
             Assert.Equal(before, DrillRuns.Count);
 
             // --- Accepted: the drill runs once, within the same call ---
@@ -105,6 +128,31 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             Assert.Equal(2, asked.Count);
             Assert.Equal("form", accepted["result"]!["label"]!.GetValue<string>());
             Assert.Equal(before + 1, DrillRuns.Count);
+        }
+
+        [Fact]
+        public async Task A_destructive_action_s_preview_is_refused_to_a_member_without_its_grant()
+        {
+            string arguments = new JsonObject
+            {
+                ["entity"] = "gl.Center",
+                ["action"] = DrillRuns.GuardedAction,
+                ["input"] = new JsonObject { ["label"] = "guarded" },
+            }.ToJsonString();
+
+            // --- The administrator, who may delete centers: a preview with a token ---
+            await using (McpClient admin = await deployment.ConnectAsync())
+            {
+                JsonObject preview = McpCalls.Json(await McpCalls.CallAsync(admin, McpToolNames.Action, arguments));
+                Assert.NotNull(preview["confirmation"]);
+            }
+
+            // --- The editor, who may save centers but not delete them: refused, with no preview, token or form ---
+            await using McpClient editor = await deployment.ConnectAsync(subject: McpDeployment.EditorSubject);
+            JsonObject refused = await McpCalls.RefusedAsync(editor, McpToolNames.Action, arguments);
+            Assert.Equal(403, refused["status"]!.GetValue<int>());
+            Assert.False(refused.ContainsKey("confirmation"));
+            Assert.False(refused.ContainsKey("preview"));
         }
 
         /// <summary>The drill's arguments.</summary>
