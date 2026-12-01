@@ -17,8 +17,16 @@ import { type AcmeLanguage, expect, test } from '../support/acme';
 // run kept. Each project signs in as its editor, who reads and saves
 // customers in its language.
 
+/** The codes of the customers a project's flows edit. */
+interface AcmeEditedCustomers {
+  /** The customer the save flow edits. */
+  readonly save: string;
+  /** The customer the conflict flow edits. */
+  readonly conflict: string;
+}
+
 /** The customers each flow edits, by the project's language, so no two parallel runs edit one customer. */
-const CUSTOMERS: Readonly<Record<AcmeLanguage, { readonly save: string; readonly conflict: string }>> = {
+const CUSTOMERS: Readonly<Record<AcmeLanguage, AcmeEditedCustomers>> = {
   en: { save: 'C-011', conflict: 'C-012' },
   ar: { save: 'C-013', conflict: 'C-014' },
 };

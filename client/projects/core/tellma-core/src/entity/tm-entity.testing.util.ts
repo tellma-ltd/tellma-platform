@@ -288,7 +288,8 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
   const api = TestBed.inject(TmFakeApi);
   api.respond('client/sync', { tenant: docs.tenant, tags: docs.me.tags, settings: docs.settings, me: docs.me, staleEntities: [] });
   api.respond('/bff/user', { tenants: [] });
-  api.respond('/api/distribution-info', {});
+  // The distribution document carries the support block the server always sends, which the 5xx dialog reads.
+  api.respond('/api/distribution-info', { support: { enabled: false, providerAccess: false } });
   const router = await tmNavigate('/17');
   await TestBed.inject(TmLocalization).ɵready();
   const entities = TestBed.inject(TmEntities);
