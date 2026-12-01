@@ -75,15 +75,22 @@ export interface TmSearchFailure {
 /** How a read ended. */
 export type TmSearchOutcome = TmSearchResult | TmSearchFailure;
 
-/** The flags and the clauses a re-read compares; every body member but the select. */
-const COMPARED = ['search', 'filters', 'namedFilters', 'orderBy', 'skip', 'take', 'includeCount', 'includeInactive', 'includeAncestors', 'parentIds', 'includeRoots'] as const;
+/**
+ * The flags and the clauses a re-read compares: every body member but the
+ * select, and but a browse tree's parents, which the remembered expansion
+ * names as it stands when the request is built: the rows
+ * on screen grow with each expand, so a rebuilt request naming other
+ * parents reads nothing.
+ */
+const COMPARED = ['search', 'filters', 'namedFilters', 'orderBy', 'skip', 'take', 'includeCount', 'includeInactive', 'includeAncestors', 'includeRoots'] as const;
 
 /**
  * Whether a request rebuilt over the same canonical query, after a language
  * switch or a permissions or settings move, needs a read of its own: its
  * route, order, filters, search, paging or flags differ from the held
  * result's request, or its select gained a term. A select that only lost
- * terms reads nothing, since the held rows carry every term it still names.
+ * terms reads nothing, since the held rows carry every term it still names,
+ * and neither does a browse tree's request that names other parents.
  *
  * @param held - The held result's request.
  * @param next - The rebuilt request.
@@ -103,6 +110,25 @@ export function tmSearchRereads(held: TmSearchRequest, next: TmSearchRequest): b
   }
   const had = new Set(terms(held.body['select']));
   return terms(next.body['select']).some((term) => !had.has(term));
+}
+
+/**
+ * Whether rows read earlier carry every term a select names: each of its
+ * terms is one of their columns, by the same folding as the re-read rule.
+ * A returning page restores remembered rows only when they do.
+ *
+ * @param set - The rows.
+ * @param select - The select.
+ * @returns Whether they do.
+ *
+ * @example
+ * ```ts
+ * tmSearchCovers(set, 'Id,Code'); // true for rows read under `Id,Code,Name`
+ * ```
+ */
+export function tmSearchCovers(set: TmQueryRowSet, select: TmJson | undefined): boolean {
+  const had = new Set(set.columns.map((column) => foldOutsideQuotes(column.name.trim())));
+  return terms(select).every((term) => had.has(term));
 }
 
 /**

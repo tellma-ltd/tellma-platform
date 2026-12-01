@@ -56,6 +56,14 @@ export const ɵTM_SEARCH_STRINGS_EN = {
   viewGrid: 'Grid',
   viewTiles: 'Tiles',
   tabs: 'Tabs',
+  // A tree entity's toggle between its tree and its list, the notice of a tree too large to load at once, and a
+  // search tree's context rows: their hidden words and the legend under the rows.
+  treeOrList: 'Tree or list',
+  tree: 'Tree',
+  list: 'List',
+  treeTooLarge: "This tree is too large to show at once, so it's shown as a list.",
+  ancestorOfMatch: '(ancestor of a match)',
+  contextLegend: 'Grey rows are ancestors of matches.',
   // The Filters button: its label, its name with the count, and its name while the expression is not valid.
   filters: 'Filters',
   filtersName: 'Filters{count, plural, =0 {} other {, # active}}',

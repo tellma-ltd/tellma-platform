@@ -5,7 +5,7 @@
 
 import { TmApiError, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 
-import { tmSearchApiError, tmSearchArithmetic, tmSearchRereads, tmSearchTotal } from './tm-search-read';
+import { tmSearchApiError, tmSearchArithmetic, tmSearchCovers, tmSearchRereads, tmSearchTotal } from './tm-search-read';
 import type { TmSearchRequest } from './tm-search-request';
 
 // The read's pure rules: when a request rebuilt over the same query needs
@@ -66,6 +66,12 @@ describe('tmSearchRereads', () => {
     expect(tmSearchRereads(request(), request({}, 'browse'))).toBe(true);
   });
 
+  it('reads nothing for a browse tree whose remembered expansion names other parents', () => {
+    const browse = (parentIds: readonly number[], includeRoots = true): TmSearchRequest => request({ parentIds: [...parentIds], includeRoots }, 'browse');
+    expect(tmSearchRereads(browse([12]), browse([12, 40]))).toBe(false);
+    expect(tmSearchRereads(browse([12]), browse([12], false))).toBe(true);
+  });
+
   it("splits an expression's term on its top-level commas only", () => {
     const held = request({ select: "Id,coalesce(Name2, 'a,b')" });
     expect(tmSearchRereads(held, request({ select: "Id,coalesce(Name2, 'a,b')" }))).toBe(false);
@@ -77,6 +83,27 @@ describe('tmSearchRereads', () => {
     expect(tmSearchRereads(held, request({ select: "Id,IIF(Name = 'ACME', 1, 0)" }))).toBe(true);
     expect(tmSearchRereads(held, request({ select: "Id,iif(NAME = 'Acme', 1, 0)" }))).toBe(false);
     expect(tmSearchRereads(request({ select: "Id,IIF(Name = 'it''s', 1, 0)" }), request({ select: "Id,IIF(Name = 'IT''S', 1, 0)" }))).toBe(true);
+  });
+});
+
+describe('tmSearchCovers', () => {
+  /**
+   * Rows read under columns of these names.
+   *
+   * @param names - The columns' names.
+   * @returns The rows.
+   */
+  function read(...names: string[]): TmQueryRowSet {
+    return { columns: names.map((name) => ({ name, type: 'String', nullable: true, groupingKey: false })), rows: [] };
+  }
+
+  it('holds when the rows carry every term of the select, in any case', () => {
+    expect(tmSearchCovers(read('Id', 'Code', 'Name'), 'id,Code')).toBe(true);
+    expect(tmSearchCovers(read('Id', "coalesce(Name2, 'a,b')"), "Id,COALESCE(name2, 'a,b')")).toBe(true);
+  });
+
+  it('fails for a term the rows lack', () => {
+    expect(tmSearchCovers(read('Id', 'Code'), 'Id,Code,CreditLimit')).toBe(false);
   });
 });
 
