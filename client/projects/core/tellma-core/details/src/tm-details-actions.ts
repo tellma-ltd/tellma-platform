@@ -1,0 +1,603 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+/// <reference types="@tellma/core-tools/lucide-icons" />
+
+import { LocationStrategy } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  type DestroyableInjector,
+  DestroyRef,
+  effect,
+  EnvironmentInjector,
+  inject,
+  Injector,
+  input,
+  type InputSignal,
+  type Signal,
+  signal,
+  untracked,
+} from '@angular/core';
+import { Router } from '@angular/router';
+import { TM_BREAKPOINTS } from '@tellma/core-ui';
+import { TmButton } from '@tellma/core-ui/button';
+import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
+import { TmMenu, type TmMenuGroup, type TmMenuItem, type TmMenuLink, TmMenuTrigger } from '@tellma/core-ui/menu';
+import { TmTooltip } from '@tellma/core-ui/tooltip';
+import {
+  type TmActionOrigin,
+  type TmActionResult,
+  type TmApiError,
+  type TmEntityActionDescriptor,
+  type TmJson,
+  type TmJsonObject,
+  TmLaunchCache,
+  TmLocalization,
+  type TmPageAction,
+  type TmPageActionInput,
+  TmPageActions,
+  type TmPermissionOperation,
+  TmPermissions,
+  type TmSecurableRef,
+  type TmStringTree,
+  TmTelemetry,
+  TmUrls,
+} from '@tellma/core';
+import { TmEntityActions, ɵtmLoad } from '@tellma/core/entity';
+import CircleCheck from 'lucide/dist/esm/icons/circle-check.mjs';
+import CircleOff from 'lucide/dist/esm/icons/circle-off.mjs';
+import Copy from 'lucide/dist/esm/icons/copy.mjs';
+import Trash from 'lucide/dist/esm/icons/trash.mjs';
+
+import type { TmDetailsActionHost } from './tm-details-action-run';
+import { TmDetailsController } from './tm-details-controller';
+import type { TmDetailsRecordState } from './tm-details-record';
+
+// The record's actions on the details page (spec 0031 §5.2, §10.1), which
+// the frame loads in a deferred block just after its first frame, so the
+// route's first load carries none of them. It registers the record's page
+// actions (Clone; Activate or Deactivate by the record's state; Delete, and
+// Delete with descendants on a tree; the entity's own actions as
+// `<schema>.<entity-kebab>.<action>`), each enabled in view mode over the
+// routed record, with the reason a permission, the tenant's state or the
+// record's own refusal gives. It renders the promoted and other primary
+// actions on the toolbar from lg, and the Actions menu in its groups: below
+// lg, New and those actions move into its first group. What the actions do
+// when they run loads on first use.
+
+/** The record actions' English strings, merged under `tm.detailsActions` when they load; a language pack carries the same tree. */
+export const TM_DETAILS_ACTIONS_STRINGS_EN = {
+  clone: 'Clone',
+  activate: 'Activate',
+  deactivate: 'Deactivate',
+  delete: 'Delete',
+  deleteTree: 'Delete with descendants',
+  confirmDelete: 'Delete this record?',
+  confirmDeleteMessage: "{name} will be deleted. This can't be undone.",
+  confirmDeleteTree: 'Delete {name} and everything under it?',
+  confirmDeleteTreeMessage: "This can't be undone.",
+  deleting: 'Deleting…',
+  deleted: '{entity} deleted.',
+} as const satisfies TmStringTree;
+
+/** The icons the record's actions draw, registered when they first load. */
+const ICONS = { 'circle-check': CircleCheck, 'circle-off': CircleOff, copy: Copy, trash: Trash };
+
+/** The actions the frame shows itself, by the part after the page kind: they never move into the Actions menu. */
+const FRAME_ACTIONS: readonly string[] = ['edit', 'create', 'save', 'cancel', 'refresh', 'previous', 'next'];
+
+/** The securable a refused activation names: the built-in actions' own. */
+const ACTIVATE = 'Activate';
+
+/** The securable a refused delete names. */
+const DELETE = 'Delete';
+
+/** A primary page action as the toolbar draws it. */
+interface TmToolbarAction {
+  /** The page action's id. */
+  readonly id: string;
+  /** Its label, in the active language. */
+  readonly label: string;
+  /** Its icon's registered name, if any. */
+  readonly icon: string | undefined;
+  /** Whether it may run now. */
+  readonly enabled: boolean;
+  /** Why it is disabled, for a fact the user can act on; `null` otherwise. */
+  readonly reason: string | null;
+}
+
+/**
+ * The page action id prefix of an entity's own actions: the schema, then the
+ * entity's name in kebab case, such as `acme.sales-invoice`.
+ *
+ * @param entity - The entity's name, such as `acme.SalesInvoice`.
+ * @returns The prefix.
+ */
+export function ɵtmEntityActionPrefix(entity: string): string {
+  const dot = entity.indexOf('.');
+  const kebab = entity
+    .slice(dot + 1)
+    // An acronym's run ends before the next word's capital: HTMLTemplate is html-template.
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .toLowerCase();
+  return `${entity.slice(0, dot).toLowerCase()}.${kebab}`;
+}
+
+/**
+ * The record's actions on the details page: their registrations, the
+ * toolbar's promoted buttons and the Actions menu. Internal: the details
+ * frame renders it in a deferred block.
+ */
+@Component({
+  selector: 'tm-details-actions',
+  imports: [TmButton, TmIcon, TmMenu, TmMenuTrigger, TmTooltip],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    /* The buttons are items of the toolbar's own row. */
+    :host {
+      display: contents;
+    }
+  `,
+  template: `
+    @if (viewing()) {
+      <!-- From lg: the promoted and other primary actions, after New; labelled at xl, icon-only with a tooltip below it. -->
+      @if (lg()) {
+        @for (action of toolbar(); track action.id) {
+          @if (action.reason; as reason) {
+            <!-- A refused action says why, as its tooltip. -->
+            <button
+              tmButton
+              class="tm-details__promoted"
+              type="button"
+              [attr.data-tm-action]="action.id"
+              [disabledReason]="reason"
+              [attr.aria-label]="labelled(action) ? null : action.label"
+            >
+              @if (action.icon) {
+                <tm-icon [name]="action.icon" />
+              }
+              @if (labelled(action)) {
+                {{ action.label }}
+              }
+            </button>
+          } @else if (labelled(action)) {
+            <button
+              tmButton
+              class="tm-details__promoted"
+              type="button"
+              [attr.data-tm-action]="action.id"
+              [disabled]="!action.enabled"
+              [pending]="running().has(action.id)"
+              (click)="invoke(action.id)"
+            >
+              @if (action.icon) {
+                <tm-icon [name]="action.icon" />
+              }
+              {{ action.label }}
+            </button>
+          } @else {
+            <button
+              tmButton
+              class="tm-details__promoted"
+              type="button"
+              [attr.data-tm-action]="action.id"
+              [disabled]="!action.enabled"
+              [pending]="running().has(action.id)"
+              [attr.aria-label]="action.label"
+              [tmTooltip]="action.label"
+              (click)="invoke(action.id)"
+            >
+              <tm-icon [name]="action.icon!" />
+            </button>
+          }
+        }
+      }
+      <!-- The Actions menu, in the placeholder's place: natively disabled while none of its items can run or say why it cannot. -->
+      <button tmButton class="tm-details__actions" type="button" [disabled]="!openable()" [tmMenuTriggerFor]="actionsMenu">
+        {{ text('tm.details.actions') }}<tm-icon name="chevron-down" />
+      </button>
+      <tm-menu #actionsMenu [items]="menu()" [aria-label]="text('tm.details.actions')" />
+    }
+  `,
+})
+export class TmDetailsActions {
+  readonly #injector = inject(Injector);
+  readonly #l10n = inject(TmLocalization);
+  readonly #urls = inject(TmUrls);
+  readonly #actions = inject(TmPageActions);
+  readonly #permissions = inject(TmPermissions);
+  readonly #destroyRef = inject(DestroyRef);
+
+  /** Whether the actions are gone, with the page. */
+  #destroyed = false;
+
+  /** The host's state. */
+  readonly #controller: TmDetailsController<TmJsonObject> = inject(TmDetailsController);
+
+  /** The header's width, which lays the buttons out. */
+  readonly width: InputSignal<number> = input.required<number>();
+
+  /** Whether the promoted and other primary actions show on the toolbar: the header reaches `lg`. */
+  protected readonly lg = computed(() => this.width() >= TM_BREAKPOINTS.lg);
+
+  /** Whether every toolbar button is labelled: the header reaches `xl`. */
+  protected readonly wide = computed(() => this.width() >= TM_BREAKPOINTS.xl);
+
+  /** Whether the record is in view mode, where the toolbar shows its buttons and the menu. */
+  protected readonly viewing = computed(() => this.#controller.mode() === 'view');
+
+  /** The ids being invoked, which the buttons show busy. */
+  protected readonly running = this.#actions.running;
+
+  /** The prefix of the page's action ids: `details`, or `settings` on a settings page. */
+  readonly #kind = untracked(this.#controller.source).kind;
+
+  /** The ids of the actions the frame shows itself. */
+  readonly #frame = new Set(FRAME_ACTIONS.map((name) => `${this.#kind}.${name}`));
+
+  /** The labels of the entity's own actions, by page action id, which follow the metadata's fallbacks. */
+  readonly #labels = new Map<string, Signal<string>>();
+
+  /** The ids of the record actions in the menu's record group, in order. */
+  readonly #record = ['clone', 'activate', 'deactivate'].map((name) => `${this.#kind}.${name}`);
+
+  /** The ids of the menu's last group, the deletes, in order. */
+  readonly #deletes = ['delete', 'delete-with-descendants'].map((name) => `${this.#kind}.${name}`);
+
+  /** The ids of the entity's own actions, in their offered order. */
+  readonly #offered = signal<readonly string[]>([]);
+
+  /** The page's other primary actions, which the toolbar draws from lg and the menu's first group holds below it. */
+  protected readonly toolbar = computed<readonly TmToolbarAction[]>(() =>
+    this.#controller
+      .actions()
+      .filter((action) => action.group === 'primary' && !this.#frame.has(action.id))
+      .map((action) => {
+        const enabled = action.enabled();
+        return { id: action.id, label: this.#label(action), icon: action.icon, enabled, reason: enabled ? null : action.disabledReason() };
+      }),
+  );
+
+  /** The Actions menu's groups: the page's (below lg), the record's, the entity's own and the others, then the deletes. */
+  protected readonly menu = computed<readonly TmMenuGroup[]>(() => {
+    const actions = this.#controller.actions();
+    const byId = new Map(actions.map((action) => [action.id, action]));
+    const item = (action: TmPageAction): TmMenuItem => this.#item(action);
+    const pick = (ids: readonly string[]): TmMenuItem[] => ids.flatMap((id) => (byId.has(id) ? [item(byId.get(id)!)] : []));
+    // --- Below lg, New and the other primary actions are the first group ---
+    const page: (TmMenuItem | TmMenuLink)[] = [];
+    if (!this.lg()) {
+      const create = byId.get(`${this.#kind}.create`);
+      if (create !== undefined) {
+        page.push(this.#createLink(create));
+      }
+      page.push(...actions.filter((action) => action.group === 'primary' && !this.#frame.has(action.id)).map(item));
+    }
+    // --- The entity's own actions in their offered order, then any other menu action the page registers ---
+    const offered = this.#offered();
+    const placed = new Set([...this.#record, ...this.#deletes, ...offered]);
+    const others = [
+      ...pick(offered.filter((id) => byId.get(id)?.group === 'menu')),
+      ...actions.filter((action) => action.group === 'menu' && !placed.has(action.id)).map(item),
+    ];
+    return [page, pick(this.#record), others, pick(this.#deletes)].filter((items) => items.length > 0).map((items): TmMenuGroup => ({ group: true, items }));
+  });
+
+  /** Whether the menu has an item that can run or says why it cannot, so it opens. */
+  protected readonly openable = computed(() => this.menu().some((group) => group.items.some((entry) => entry.disabled !== true)));
+
+  /**
+   * A string in the active language.
+   *
+   * @param key - Its full key.
+   * @returns The string.
+   */
+  protected readonly text: (key: string) => string = (key) => this.#l10n.ɵtext(key)();
+
+  /** Registers the strings, the icons and the record's page actions. */
+  constructor() {
+    this.#destroyRef.onDestroy(() => (this.#destroyed = true));
+    this.#l10n.ɵregisterStrings('detailsActions', TM_DETAILS_ACTIONS_STRINGS_EN);
+    const icons = inject(TmIconRegistry);
+    const missing = Object.entries(ICONS).filter(([name]) => icons.get(name) === undefined);
+    if (missing.length > 0) {
+      icons.register(Object.fromEntries(missing));
+    }
+    // A settings page's record has none of an entity's actions.
+    if (untracked(this.#controller.source).kind === 'details') {
+      this.#registerRecordActions();
+    }
+  }
+
+  /**
+   * Invokes a page action, as every view of one does.
+   *
+   * @param id - The action's id.
+   */
+  protected invoke(id: string): void {
+    void this.#actions.invoke(id, {}, 'user');
+  }
+
+  /**
+   * Whether a toolbar button shows its label: at xl, or when it has no icon to stand for it.
+   *
+   * @param action - The button's action.
+   * @returns Whether it is labelled.
+   */
+  protected labelled(action: TmToolbarAction): boolean {
+    return this.wide() || action.icon === undefined;
+  }
+
+  /**
+   * Registers the record's page actions, each enabled in
+   * view mode over the routed record, with its reason while a permission,
+   * the tenant's state or the record's own refusal disables it. An
+   * operation the entity lacks registers nothing.
+   */
+  #registerRecordActions(): void {
+    const controller = this.#controller;
+    const descriptor = untracked(controller.descriptor);
+    const { name: entity, operations, capabilities } = descriptor;
+    // In edit and create mode, and while the routed record is not the one shown, every record action is disabled with no reason.
+    const live = computed(() => this.viewing() && controller.shown());
+    const reason = (operation: TmPermissionOperation, securable: TmSecurableRef): Signal<string | null> =>
+      computed(() => (live() ? controller.ɵreason(operation, securable) : null));
+    const can = (ability: 'create' | 'delete' | 'activate'): Signal<boolean> => computed(() => live() && (controller.record()?.can[ability]() ?? false));
+    const register = (action: TmPageActionInput, destroyRef: DestroyRef = this.#destroyRef): void => this.#actions.register(action, destroyRef);
+
+    // --- Clone, beside New on the routed page: the create page over a copy of the record ---
+    if (controller.routed && operations.has('save')) {
+      register({
+        id: `${this.#kind}.clone`,
+        labelKey: 'tm.detailsActions.clone',
+        icon: 'copy',
+        order: 10,
+        enabled: can('create'),
+        disabledReason: computed(() => (live() ? controller.createReason() : null)),
+        invoke: () => this.#clone(),
+      });
+    }
+
+    // --- Activate or Deactivate, by the record's state, unless the declaration's visible hides it ---
+    if (capabilities.has('activatable') && operations.has('save')) {
+      const json = descriptor.property('IsActive')?.json ?? 'isActive';
+      const launch = this.#injector.get(TmLaunchCache);
+      const which = computed<'activate' | 'deactivate' | null>(() => {
+        const record = controller.record()?.entity();
+        const name = record?.[json] === false ? 'activate' : 'deactivate';
+        const visible = descriptor.actions.find((action) => action.name === name)?.declaration?.visible;
+        const userId = launch.docs.me()?.user.id;
+        return visible === undefined || record === undefined || (userId !== undefined && visible(record as never, { userId })) ? name : null;
+      });
+      this.#follow(which, (name, destroyRef) =>
+        register(
+          {
+            id: `${this.#kind}.${name}`,
+            labelKey: `tm.detailsActions.${name}`,
+            icon: name === 'activate' ? 'circle-check' : 'circle-off',
+            order: 20,
+            enabled: can('activate'),
+            disabledReason: reason('activate', [entity, ACTIVATE]),
+            invoke: () => this.#run((chunk, host, record) => chunk.ɵtmDetailsActivate(host, record, name === 'activate', `${this.#kind}.${name}`)),
+          },
+          destroyRef,
+        ),
+      );
+    }
+
+    // --- Delete, and on a tree Delete with descendants, last in the menu, on the routed page ---
+    if (controller.routed && operations.has('delete')) {
+      const name = computed(() => this.#controller.title().text);
+      for (const tree of capabilities.has('tree') ? [false, true] : [false]) {
+        const id = `${this.#kind}.${tree ? 'delete-with-descendants' : 'delete'}`;
+        register({
+          id,
+          labelKey: tree ? 'tm.detailsActions.deleteTree' : 'tm.detailsActions.delete',
+          icon: 'trash',
+          order: 90,
+          destructive: true,
+          confirm: tree
+            ? { titleKey: 'tm.detailsActions.confirmDeleteTree', messageKey: 'tm.detailsActions.confirmDeleteTreeMessage', args: computed(() => ({ name: name() })) }
+            : { titleKey: 'tm.detailsActions.confirmDelete', messageKey: 'tm.detailsActions.confirmDeleteMessage', args: computed(() => ({ name: name() })) },
+          enabled: can('delete'),
+          disabledReason: reason('delete', [entity, DELETE]),
+          invoke: () => this.#run((chunk, host, record) => chunk.ɵtmDetailsDelete(host, record, tree, id)),
+        });
+      }
+    }
+
+    // --- The entity's own actions, as offered for the record, re-registered when that list changes ---
+    const entityActions = this.#injector.get(TmEntityActions);
+    const prefix = ɵtmEntityActionPrefix(entity);
+    const offered = computed(
+      () => {
+        const record = controller.record()?.entity();
+        return entityActions.offered(entity, record === undefined ? {} : { record });
+      },
+      { equal: (a, b) => a.length === b.length && a.every((action, index) => action === b[index]) },
+    );
+    this.#follow(offered, (actions, destroyRef) => {
+      this.#offered.set(actions.map((action) => `${prefix}.${action.name.replaceAll('/', '.')}`));
+      actions.forEach((action, index) => {
+        const id = `${prefix}.${action.name.replaceAll('/', '.')}`;
+        const operation = `action:${action.name}` as const;
+        this.#labels.set(id, action.label);
+        register(
+          {
+            id,
+            labelKey: action.labelKey,
+            ...(action.declaration?.icon !== undefined && { icon: action.declaration.icon }),
+            // Spec 0031 §10.1: a declaration's button promotes the action to the toolbar.
+            group: action.declaration?.button === true ? 'primary' : 'menu',
+            order: 100 + index,
+            destructive: action.destructive,
+            ...(action.destructive && { confirm: entityActions.confirmation(entity, action.name, 1) }),
+            ...(action.arguments !== undefined && { params: action.arguments }),
+            enabled: computed(() => live() && this.#permissions.allows(entity, operation)() && controller.record()?.refused()[operation] === undefined),
+            disabledReason: reason(operation, [entity, action.action ?? '']),
+            invoke: (args, origin) => this.#entityAction(action, id, args, origin),
+          },
+          destroyRef,
+        );
+      });
+    });
+  }
+
+  /**
+   * Keeps registrations in step with a value: each new value ends the
+   * registrations made for the one before and makes its own, until the
+   * actions end; `null` makes none.
+   *
+   * @param value - The value.
+   * @param make - Makes the value's registrations, ended by the lifetime it is given.
+   */
+  #follow<V>(value: Signal<V | null>, make: (value: V, destroyRef: DestroyRef) => void): void {
+    let lifetime: DestroyableInjector | null = null;
+    this.#destroyRef.onDestroy(() => lifetime?.destroy());
+    effect(
+      () => {
+        const current = value();
+        untracked(() => {
+          lifetime?.destroy();
+          lifetime = null;
+          if (current !== null) {
+            lifetime = Injector.create({ providers: [], parent: this.#injector });
+            make(current, lifetime.get(DestroyRef));
+          }
+        });
+      },
+      { injector: this.#injector },
+    );
+  }
+
+  /**
+   * Clone: the create page over a copy of the record.
+   *
+   * @returns How it ended.
+   */
+  async #clone(): Promise<TmActionResult> {
+    const record = untracked(this.#controller.record);
+    const id = record === null ? null : untracked(record.id);
+    if (record === null || id === null) {
+      return { outcome: 'refused', reason: 'disabled' };
+    }
+    const url = this.#urls.create(record.source.entity, { clone: id });
+    const moved = await this.#injector.get(Router).navigateByUrl(url);
+    this.#injector.get(TmTelemetry).event('tm.details.action', { action: `${this.#kind}.clone`, outcome: moved ? 'ok' : 'dismissed' });
+    return moved ? { outcome: 'done' } : { outcome: 'cancelled' };
+  }
+
+  /**
+   * Runs one of the entity's own actions on the record. Its overlay shows at
+   * once unless the user clicked its button on the toolbar, which stays on
+   * screen and shows itself busy.
+   *
+   * @param action - The action.
+   * @param id - Its page action's id.
+   * @param args - The invocation's arguments.
+   * @param origin - Who invoked it.
+   * @returns How it ended.
+   */
+  #entityAction(action: TmEntityActionDescriptor, id: string, args: TmJson, origin: TmActionOrigin): Promise<TmActionResult> {
+    // Spec 0031 §10.1: a menu item, a shortcut, the assistant and a destructive action's confirmation have all closed.
+    const onToolbar = origin === 'user' && !action.destructive && untracked(this.lg) && action.declaration?.button === true;
+    return this.#run((chunk, host, record) => chunk.ɵtmDetailsEntityAction(host, record, action, { id, args, origin, immediate: !onToolbar }));
+  }
+
+  /**
+   * Runs a record action from the chunk that holds them, loaded on first
+   * use, over the record on screen. A chunk that cannot load is presented
+   * as the offline failure it is.
+   *
+   * @param work - The action's run.
+   * @returns How it ended.
+   */
+  async #run(
+    work: (
+      chunk: typeof import('./tm-details-action-run'),
+      host: TmDetailsActionHost<TmJsonObject>,
+      record: TmDetailsRecordState<TmJsonObject>,
+    ) => Promise<TmActionResult>,
+  ): Promise<TmActionResult> {
+    const controller = this.#controller;
+    const record = untracked(controller.record);
+    if (record === null) {
+      return { outcome: 'refused', reason: 'disabled' };
+    }
+    const environment = this.#injector.get(EnvironmentInjector);
+    let chunk: typeof import('./tm-details-action-run');
+    try {
+      chunk = await ɵtmLoad(() => import('./tm-details-action-run'));
+    } catch (error) {
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      void environment.get(TmErrorPresenter).present(error as TmApiError, { kind: 'action', entity: record.descriptor.name });
+      return { outcome: 'failed', error };
+    }
+    // --- The host the run reads and drives: the app's injector, the record on screen and the busy state ---
+    const host: TmDetailsActionHost<TmJsonObject> = {
+      injector: environment,
+      routed: controller.routed,
+      destroyed: () => this.#destroyed,
+      current: () => untracked(controller.record),
+      busy: (busy) => controller.ɵbusy.set(busy),
+      refresh: () => controller.refresh(),
+    };
+    return work(chunk, host, record);
+  }
+
+  /**
+   * A page action as a menu item: disabled with its reason, or natively
+   * disabled for a transient cause or while it runs.
+   *
+   * @param action - The action.
+   * @returns The item.
+   */
+  #item(action: TmPageAction): TmMenuItem {
+    const enabled = action.enabled();
+    const reason = enabled ? null : action.disabledReason();
+    return {
+      id: action.id,
+      label: this.#label(action),
+      ...(action.icon !== undefined && { icon: action.icon }),
+      ...(reason === null ? { disabled: !enabled || this.running().has(action.id) } : { disabledReason: reason }),
+      action: () => this.invoke(action.id),
+    };
+  }
+
+  /**
+   * New as the menu's link below lg: the browser's own new-tab behaviours
+   * keep working, and a plain activation runs the action.
+   *
+   * @param create - New's page action.
+   * @returns The link.
+   */
+  #createLink(create: TmPageAction): TmMenuLink {
+    const enabled = create.enabled();
+    const reason = enabled ? null : create.disabledReason();
+    const href = this.#injector.get(LocationStrategy).prepareExternalUrl(this.#urls.create(untracked(this.#controller.source).entity));
+    return {
+      id: create.id,
+      label: this.#label(create),
+      icon: 'plus',
+      href,
+      ...(reason === null ? { disabled: !enabled } : { disabledReason: reason }),
+      action: () => this.invoke(create.id),
+    };
+  }
+
+  /**
+   * A page action's label in the active language: an entity action's from
+   * its metadata, with its fallback; any other's from its key.
+   *
+   * @param action - The action.
+   * @returns The label.
+   */
+  #label(action: TmPageAction): string {
+    return this.#labels.get(action.id)?.() ?? this.#l10n.ɵtext(action.labelKey)();
+  }
+}

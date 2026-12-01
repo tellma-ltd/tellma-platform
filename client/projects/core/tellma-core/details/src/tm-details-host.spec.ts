@@ -15,6 +15,7 @@ import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions } from '@tellma/core';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
+import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
@@ -340,8 +341,21 @@ describe('the details host', () => {
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestDetailsLayout));
   });
 
-  afterEach(() => {
+  /** The viewport a test widened from, restored after it; `null` while none did. */
+  let widened: readonly [number, number] | null = null;
+
+  /** Widens the viewport past the large breakpoint, where New is on the toolbar rather than in the Actions menu. */
+  async function widen(): Promise<void> {
+    widened ??= [window.innerWidth, window.innerHeight];
+    await browser.viewport(1280, 900);
+  }
+
+  afterEach(async () => {
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPage));
+    if (widened !== null) {
+      await browser.viewport(...widened);
+      widened = null;
+    }
   });
 
   it('loads the record with every extra and shows the crumb, its name, its badge and the layout over it', async () => {
@@ -514,6 +528,7 @@ describe('the details host', () => {
   });
 
   it('disables Edit and New without the Save permission, saying why', async () => {
+    await widen();
     await start(['Read']);
     const page = await openCustomer(5);
     const reason = rig.permissions.disabledReason('acme.Customer', 'save')();
@@ -529,6 +544,7 @@ describe('the details host', () => {
   });
 
   it('replaces the body with the error state on a missing record, with a way out to the list', async () => {
+    await widen();
     await start();
     rig.api.respond('customers/get', () => {
       throw new TmApiError({ kind: 'not-found', status: 404, code: 'not-found' });

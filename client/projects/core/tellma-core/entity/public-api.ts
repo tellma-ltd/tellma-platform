@@ -55,7 +55,7 @@ export {
   type TmOfferedActionsOptions,
   ɵtmLoad,
 } from './src/tm-entity-actions';
-export { TmConfirmations, type TmConfirmationAttempt, type TmConfirmationContext } from './src/tm-confirmations';
+export { TmConfirmations, type TmConfirmationAttempt, type TmConfirmationChoice, type TmConfirmationContext } from './src/tm-confirmations';
 
 // Queryex: the lexer, and the builder and printer of the Queryex the client writes.
 export {

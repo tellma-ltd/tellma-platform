@@ -24,6 +24,14 @@ export interface TmConfirmationAttempt {
   readonly skip: readonly TmId[];
 }
 
+/** One answer the user gave the confirmation dialog, and how many warnings it listed. */
+export interface TmConfirmationChoice {
+  /** `continue` confirmed every warning, `skip` left out the rows they name, and `cancel` declined. */
+  readonly choice: 'continue' | 'skip' | 'cancel';
+  /** How many warnings the dialog listed. */
+  readonly warnings: number;
+}
+
 /** What a confirmation loop's dialog needs to know of the write it confirms. */
 export interface TmConfirmationContext {
   /** The entity the write's rows belong to, such as `acme.Customer`, which names the rows the warnings list. */
@@ -32,6 +40,8 @@ export interface TmConfirmationContext {
   readonly ids?: readonly TmId[];
   /** The warning keys already confirmed, sent from the first try. */
   readonly confirmations?: readonly string[];
+  /** Told each answer the user gives the dialog, such as for the caller's telemetry. */
+  readonly answered?: (answer: TmConfirmationChoice) => void;
 }
 
 /**

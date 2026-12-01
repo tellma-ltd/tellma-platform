@@ -17,7 +17,8 @@ import type { TmStringTree } from '@tellma/core';
  * Discard changes question, the notice of a refresh that failed under an edit, Edit's reason for a record outside the
  * user's permission, and the layout kit's read-only lock, error names, audit card, aside and failed editor load, and
  * its child grids' totals and failed load and its child files' list; under `detailsSave`, the save's overlay labels and
- * error summary, and under `detailsDialogs`, the concurrency, deletion and leave dialogs. The same shape as its English.
+ * error summary, under `detailsDialogs`, the concurrency, deletion and leave dialogs, and under `detailsActions`, the
+ * record's actions, the delete questions and what a delete says. The same shape as its English.
  */
 export const TM_DETAILS_STRINGS_AR: TmStringTree = {
   details: {
@@ -91,5 +92,18 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
       discard: 'تجاهل التغييرات',
       stay: 'البقاء',
     },
+  },
+  detailsActions: {
+    clone: 'استنساخ',
+    activate: 'تفعيل',
+    deactivate: 'إلغاء التفعيل',
+    delete: 'حذف',
+    deleteTree: 'حذف مع ما تحته',
+    confirmDelete: 'حذف هذا السجل؟',
+    confirmDeleteMessage: 'سيُحذف {name}. لا يمكن التراجع عن ذلك.',
+    confirmDeleteTree: 'حذف {name} وكل ما تحته؟',
+    confirmDeleteTreeMessage: 'لا يمكن التراجع عن ذلك.',
+    deleting: 'جارٍ الحذف…',
+    deleted: 'تم حذف {entity}.',
   },
 };

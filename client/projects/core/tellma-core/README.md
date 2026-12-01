@@ -1150,7 +1150,9 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   and Continue, which resends with the confirmed keys as `Tellma-Confirm`. When the warnings name
   fewer rows than `ids` holds, "Continue without these {n}" resends the others through the
   attempt's `skip`. Cancel resolves `null`; a fifth warning in one run, or more than 16 keys,
-  fails as a `server` error. Every action runs through it.
+  fails as a `server` error. Every action runs through it. `answered` hears each answer to the
+  dialog (`continue`, `skip` or `cancel`, with how many warnings it listed), such as for a page's
+  telemetry; `TmEntityActions.run` and `dialog` pass it on from their options.
 - **Error paths** (`@tellma/core/error-paths`). `tmSplitErrorPath('entities[0].lines[1].amount')` splits a server path into
   `['entities', 0, 'lines', 1, 'amount']`; `tmWalkErrorPath(form, segments, { entity, entities })`
   follows the segments through a Signal Forms tree by the wire's names, each child collection
@@ -1164,7 +1166,7 @@ the first details route and renders `TmDetailsHost` with the entity, the route's
 `new`) and `?clone=`; the host loads the entity's declared `details` layout and renders it in the
 page's band, under a header the host owns: the crumb back to the entity's search page, the
 record's display name (the entity's singular while it loads, "New {entity}" in create mode), the
-Active or Inactive badge of an activatable entity, Edit, New, Refresh and the actions menu, and
+Active or Inactive badge of an activatable entity, Edit, New, Refresh and the Actions menu, and
 Save and Cancel in edit mode. Edit and New are disabled with `TmPermissions.disabledReason` when the
 user lacks Save, and Edit is disabled again by the record's own refusals in the `permissions` extra.
 
@@ -1243,6 +1245,22 @@ export default class CustomerDetails {
   so far); a 404 on an update asks through `deleted()`, whose Discard changes goes to the search
   page; every other failure goes to `TmErrorPresenter` with the edit kept, Try again saving again
   where the write may have committed. Cancel clears the server errors and the summary.
+- **The record's actions.** Every action the metadata offers on the record is a page action, so
+  the toolbar, the Actions menu, the shortcuts and the assistant are views of the same ones:
+  Clone; Activate or Deactivate by the record's state on an activatable entity; Delete, and Delete
+  with descendants on a tree; and the entity's own actions as `<schema>.<entity-kebab>.<action>`,
+  in the declaration's order, where `button: true` promotes one to the toolbar and `visible`
+  hides it. Each is enabled in view mode over the routed record once it shows, and disabled while a
+  step loads another; a disabled one says why, the first that applies: the tenant's read-only or
+  frozen state, the missing grant, then the record's own refusal in the `permissions` extra
+  (`outside-filter` names the permission, any other key is the server's text). The menu groups
+  them (the record's, the entity's own, then the deletes); below `lg`, New and the promoted
+  actions move into its first group. Delete asks first, then writes under the busy overlay at
+  once, marks the lists stale, forgets the record's snapshot, replaces the page with the list's
+  and says "{Entity} deleted."; Activate and Deactivate take the write's read-back as the server
+  copy; an entity action runs at once or in its dialog (generated, or declared), then takes its
+  read-back or reads the record again, and a background job it starts toasts. Their code loads
+  just after the first frame, and what they run loads on first use.
 - **Leaving.** `tmLeaveGuard({ dirty, busy, discard })` asks "Leave without saving?" through
   `TmDetailsDialogs.leave()` on a router navigation away from a dirty page (Discard changes clears
   the draft and leaves; Stay keeps the page and the history), refuses while a write runs, and
@@ -1252,7 +1270,8 @@ export default class CustomerDetails {
 - **Other sources.** A settings page renders `<tm-details-page [source]="source" [layout]="layout" />`
   over a `TmDetailsSource` of its own, with the same lifecycle and header, unrouted.
 - **Testing.** `TmDetailsPageHarness` in `@tellma/core-testing` reads and drives the header, the
-  mode, the progress bar and the error state, and hands out the error summary
+  mode, the progress bar and the error state, opens the Actions menu (`openActions()`), finds a
+  promoted action's button (`getActionButton(id)`), and hands out the error summary
   (`TmDetailsSummaryHarness`); `TmChildGridHarness` reads a child grid's frame,
   state, height and totals and hands out its grid; `tmFakeDetails()` gives a layout test a real record
   state over a fake host, with `providers` to give the layout and `rules` for the form's own rules.

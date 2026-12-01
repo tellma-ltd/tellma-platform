@@ -199,6 +199,7 @@ export type TmDetailsPageButton = 'actions' | 'cancel' | 'create' | 'edit' | 're
 // @public
 export class TmDetailsPageHarness extends ComponentHarness {
     click(button: TmDetailsPageButton): Promise<void>;
+    getActionButton(id: string): Promise<TmButtonHarness | null>;
     getBadges(): Promise<string[]>;
     getButton(button: TmDetailsPageButton): Promise<TmButtonHarness | null>;
     getCrumb(): Promise<string | null>;
@@ -215,6 +216,7 @@ export class TmDetailsPageHarness extends ComponentHarness {
     isEnabled(button: TmDetailsPageButton): Promise<boolean>;
     isProgressShown(): Promise<boolean>;
     isTitleLoading(): Promise<boolean>;
+    openActions(): Promise<TmMenuHarness>;
 }
 
 // @public

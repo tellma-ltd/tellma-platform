@@ -53,7 +53,14 @@ export interface TmConfirmationAttempt {
 }
 
 // @public
+export interface TmConfirmationChoice {
+    readonly choice: 'cancel' | 'continue' | 'skip';
+    readonly warnings: number;
+}
+
+// @public
 export interface TmConfirmationContext {
+    readonly answered?: (answer: TmConfirmationChoice) => void;
     readonly confirmations?: readonly string[];
     readonly entity?: string;
     readonly ids?: readonly TmId[];
@@ -84,6 +91,7 @@ export interface TmEntitiesResult<T = TmJsonObject> {
 
 // @public
 export interface TmEntityActionOptions {
+    readonly answered?: (answer: TmConfirmationChoice) => void;
     readonly arguments?: TmJsonObject;
     readonly include?: readonly string[];
     readonly returnEntities?: boolean;

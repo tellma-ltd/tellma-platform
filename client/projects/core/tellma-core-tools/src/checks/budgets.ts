@@ -82,7 +82,14 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // Raised from 80.5 KB to 81.5 KB for the details page's save flow (the
   // error summary, the error dialog paths and the save controller's on-use
   // code): measured 80.12 before and 81.09 after (+0.97 KB).
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 81.5 },
+  // Raised from 81.5 KB to 82 KB for the details page's record actions'
+  // part on the route: the frame's deferred block that loads them with its
+  // placeholder, New's move into the Actions menu below lg, and the
+  // controller's shown-record signal and per-operation reasons. An estimate
+  // of about +0.45 KB over 81.09, since no local build ran and the gate
+  // measures on CI; the actions themselves, the menu and their runs are
+  // lazy chunks the route never loads statically.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 82 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.

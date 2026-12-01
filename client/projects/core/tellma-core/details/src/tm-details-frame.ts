@@ -52,13 +52,16 @@ import Plus from 'lucide/dist/esm/icons/plus.mjs';
 import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
 import X from 'lucide/dist/esm/icons/x.mjs';
 
+import { TmDetailsActions } from './tm-details-actions';
 import { TmDetailsController } from './tm-details-controller';
 
 // The details page's frame (spec 0031 §5.1–§5.3, §10.1): the header's two
 // rows (the crumb, the title and the badges; the toolbar), the body band
 // with its progress bar and status strip, the layout in the record's own
 // injector or the read's error state, and the one polite status region. It
-// registers the page actions the toolbar's buttons are views of. The band
+// registers the page actions the toolbar's buttons are views of; the
+// record's own actions, their promoted buttons and the Actions menu load in
+// a deferred block just after the first frame. The band
 // lays the layout's cards out (half cards pair from md) beside the layout's
 // aside, a sticky column from lg; its rules reach the layout's own
 // elements, so the frame is not encapsulated and every selector is
@@ -88,6 +91,7 @@ let nextFrame = 0;
     TmBadge,
     TmButton,
     TmCard,
+    TmDetailsActions,
     TmDisplayName,
     TmIcon,
     TmPageHeader,
@@ -154,7 +158,8 @@ let nextFrame = 0;
             >
               <tm-icon name="pencil" />{{ text('edit') }}
             </button>
-            @if (creates()) {
+            <!-- Below lg, New moves into the Actions menu's first group (spec 0031 §5.2). -->
+            @if (creates() && lg()) {
               @if (controller.createReason(); as reason) {
                 <!-- A refused New is a button that says why: a link cannot be disabled. -->
                 <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
@@ -202,9 +207,14 @@ let nextFrame = 0;
             }
           }
         }
-        @if (mode() === 'view') {
-          <!-- The Actions menu's place; its items arrive with the record's actions. -->
-          <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+        <!-- The record's actions, the promoted buttons and the Actions menu: their code loads just after the first
+             frame, which holds the menu's place with a disabled button of the same geometry. -->
+        @defer (on immediate) {
+          <tm-details-actions [width]="width()" />
+        } @placeholder {
+          @if (mode() === 'view') {
+            <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+          }
         }
       </div>
       <!-- Row 2, trailing: Refresh in view mode, then the pager's place, packed to the inline end. -->
@@ -478,8 +488,14 @@ export class TmDetailsFrame implements OnInit {
   /** The header's width, which labels the buttons; wide until measured. */
   readonly #width = signal(Number.POSITIVE_INFINITY);
 
+  /** The header's width, which the record's actions lay their buttons out by. */
+  protected readonly width = this.#width.asReadonly();
+
   /** Whether every button is labelled: the header reaches `xl`. */
   protected readonly wide = computed(() => this.#width() >= TM_BREAKPOINTS.xl);
+
+  /** Whether New stays on the toolbar: the header reaches `lg`; below it, New is in the Actions menu. */
+  protected readonly lg = computed(() => this.#width() >= TM_BREAKPOINTS.lg);
 
   /** The layout's title extras, which follow the badges. */
   protected readonly titleExtras = computed(() => this.controller.record()?.titleExtras() ?? []);
