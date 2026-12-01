@@ -306,9 +306,10 @@ test.describe('pins and the account', () => {
       await page.goto('about:blank');
       await sent;
     }
+    // The requests the switch set off, in order, name any read whose tags could start a sync.
     expect(
       syncs,
-      `the syncs' triggers: ${JSON.stringify(triggers)}; the realtime events: ${JSON.stringify(received)}`,
+      `the syncs' triggers: ${JSON.stringify(triggers)}; the realtime events: ${JSON.stringify(received)}; the requests: ${JSON.stringify(paths)}`,
     ).toEqual([]);
   });
 });

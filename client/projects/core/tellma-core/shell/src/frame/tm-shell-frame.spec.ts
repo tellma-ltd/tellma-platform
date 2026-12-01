@@ -19,7 +19,8 @@ import { TM_SHELL_BRAND_RATIOS, type TmShellRows, TmShellRowsWriter } from './tm
 // rows across a navigation between the two shells, and the writer's
 // newest-frame-wins rule with two frames alive at once. Then the brand
 // files' ratios it writes, and the box they give the signed-out bar's
-// wordmark before its file loads.
+// wordmark before its file loads. And main as a tab stop only while it
+// scrolls with nothing in it the keyboard reaches.
 
 /** The root element's value of a row variable, or `''` while the stylesheet's default holds. */
 function row(name: string): string {
@@ -59,6 +60,26 @@ describe('the shell frame', () => {
     document.querySelector<HTMLAnchorElement>('.tm-shell-frame__skip')!.click();
     expect(document.activeElement?.id).toBe('tm-main');
     expect(document.location.href).toBe(url);
+  });
+
+  it('makes main a tab stop while it scrolls with nothing in it the keyboard reaches, and not once a control lands', async () => {
+    await open();
+    const main = document.querySelector<HTMLElement>('tm-shell-frame main')!;
+    expect(main.tabIndex).toBe(-1);
+    // The page's own controls leave the tab order, and a long text makes main scroll.
+    main.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]').forEach((control) => {
+      control.tabIndex = -1;
+    });
+    const text = document.createElement('div');
+    text.style.blockSize = '5000px';
+    main.append(text);
+    await tmSettleUntil(() => main.tabIndex === 0, 'main becomes a tab stop');
+    // A control in the content is the keyboard's way in, so main leaves the tab order.
+    const control = document.createElement('button');
+    control.textContent = 'Go';
+    text.append(control);
+    await tmSettleUntil(() => main.tabIndex === -1, 'main leaves the tab order');
+    text.remove();
   });
 
   it('writes the heights of its rows on the root element, and restores the defaults at its end', async () => {

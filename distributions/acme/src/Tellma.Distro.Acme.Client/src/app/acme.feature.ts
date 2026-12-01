@@ -27,11 +27,14 @@ export const acmeFeature = tmFeature({
     // A stand-in for the section the GL module's client feature declares, which does not exist yet.
     { id: 'financials', labelKey: 'Acme_Nav_Financials', icon: 'landmark', order: 10 },
   ],
+  // Each launcher entry with synonyms names their key, though it is the default the label
+  // key gives: the resource audit finds a key by its spelling in the source.
   entities: [
     // The layout and the form's own rules load with the first customer's page, each in a chunk of its own.
     tmEntity('acme.Customer', {
       section: 'sales',
       order: 10,
+      synonymsKey: 'Acme_Customer_Plural_Synonyms',
       details: () => import('./customers/customer-details'),
       validate: () => import('./customers/customer-rules'),
     }),
@@ -44,6 +47,7 @@ export const acmeFeature = tmFeature({
     tmPage('credit-review', {
       component: () => import('./credit/credit-review-page'),
       titleKey: 'Acme_CreditReview',
+      synonymsKey: 'Acme_CreditReview_Synonyms',
       section: 'financials',
     }),
   ],

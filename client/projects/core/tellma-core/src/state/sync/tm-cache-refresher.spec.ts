@@ -356,6 +356,19 @@ describe('TmCacheRefresher', () => {
       expect(rig.locks.held()).toEqual([]);
     });
 
+    it('never syncs for a response produced before an own write, which reports the tag the write replaced', async () => {
+      const rig = await setUp();
+      rig.api.respond('client/sync', answer());
+      rig.refresher.adopt(17, { preferences: { preferences: { 'nav.pinned': '[2]' }, preferencesTag: 'P2' } });
+      // A read answered before the write committed carries the tag the write replaced.
+      rig.refresher.observe(17, { preferences: 'P1' }, 'header');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flush();
+
+      expect(rig.syncs()).toEqual([]);
+      expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+    });
+
     it("syncs at once for a leader's refresh while an own write is in flight", async () => {
       const rig = await setUp();
       rig.api.respond('client/sync', answer());

@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -136,13 +137,31 @@ export class TmShellRowsWriter {
   }
 }
 
+/** The elements the keyboard reaches with Tab, which make a scrolled region reachable through them. */
+const TABBABLE = [
+  'a[href]',
+  'area[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  'iframe',
+  'summary',
+  '[contenteditable=""]',
+  '[contenteditable="true"]',
+  '[tabindex]',
+]
+  .map((selector) => `${selector}:not([tabindex^="-"])`)
+  .join(', ');
+
 /**
  * The frame of both shells: a fixed-height grid in which only `main`
  * scrolls. It renders the skip link, then a `header` with the projected app
  * bar (`[tmShellBar]`), the banner row and the projected pinned bar
  * (`[tmShellPinnedBar]`), then `main#tm-main` with the projected page, then
  * an empty, hidden `aside`. While the frame is immersive, no `header`
- * renders.
+ * renders. `main` joins the tab order only while it scrolls with nothing in
+ * it the keyboard reaches, so a scrolled page is always reachable.
  *
  * @example
  * ```html
@@ -168,7 +187,10 @@ export class TmShellRowsWriter {
         <div><ng-content select="[tmShellPinnedBar]" /></div>
       </header>
     }
-    <!-- The one scrolling region, which the skip link and navigation focus fall back to. -->
+    <!--
+      The one scrolling region, which the skip link and navigation focus fall
+      back to; a tab stop only while it scrolls with nothing in it the keyboard reaches.
+    -->
     <main #main id="tm-main" class="tm-shell-frame__main" tabindex="-1"><ng-content /></main>
     <!-- The help drawer's reserved column: empty, hidden and 0 wide in this release. -->
     <aside class="tm-shell-frame__aside" hidden></aside>
@@ -227,6 +249,12 @@ export class TmShellRowsWriter {
       outline: none;
     }
 
+    /* As a tab stop, the region shows the keyboard's focus. */
+    .tm-shell-frame__main[tabindex='0']:focus-visible {
+      outline: var(--focus-ring-width) solid var(--focus-ring-color);
+      outline-offset: calc(-1 * var(--focus-ring-width));
+    }
+
     .tm-shell-frame__aside {
       grid-row: 4;
       grid-column: 2;
@@ -281,7 +309,32 @@ export class TmShellFrame {
       '--tm-banner-height': this.#banners.visible() ? TM_SHELL_LAYOUT.banner : 0,
       '--tm-pinned-bar-height': this.pinnedBar() ? TM_SHELL_LAYOUT.pinnedBar : 0,
     }));
-    inject(TmShellRowsWriter).hold(rows, inject(DestroyRef));
+    const destroyRef = inject(DestroyRef);
+    inject(TmShellRowsWriter).hold(rows, destroyRef);
+
+    // --- main is a tab stop while it scrolls with nothing inside the keyboard reaches ---
+    // WCAG 2.1.1: a scrolled region needs a way in from the keyboard. A page
+    // whose content holds a control already gives one, so main stays out of
+    // the tab order then; a page of text alone, or a skeleton, makes it one.
+    afterNextRender(() => {
+      const main = this.main().nativeElement;
+      const update = (): void => {
+        const scrolls = main.scrollHeight > main.clientHeight || main.scrollWidth > main.clientWidth;
+        const next = scrolls && main.querySelector(TABBABLE) === null ? 0 : -1;
+        if (main.tabIndex !== next) {
+          main.tabIndex = next;
+        }
+      };
+      const resized = new ResizeObserver(update);
+      resized.observe(main);
+      const changed = new MutationObserver(update);
+      changed.observe(main, { childList: true, subtree: true });
+      update();
+      destroyRef.onDestroy(() => {
+        resized.disconnect();
+        changed.disconnect();
+      });
+    });
   }
 
   /**

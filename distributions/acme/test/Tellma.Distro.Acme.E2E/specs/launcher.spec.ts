@@ -46,6 +46,19 @@ function sectionIds(page: Page): Promise<string[]> {
 }
 
 /**
+ * The active option's id, or an empty string with none active.
+ *
+ * @param page - The page.
+ * @returns The id.
+ */
+async function activeOptionId(page: Page): Promise<string> {
+  if ((await activeOption(page).count()) === 0) {
+    return '';
+  }
+  return (await activeOption(page).getAttribute('id')) ?? '';
+}
+
+/**
  * The group the active option is in, or an empty string with none active.
  *
  * @param page - The page.
@@ -133,9 +146,12 @@ test.describe('the launcher', () => {
     const sections = await sectionIds(page);
     expect(sections.length, 'the browse state shows two sections or more').toBeGreaterThan(1);
 
-    // PageDown steps a group at a time, onto the first section's first row.
+    // PageDown steps a group at a time, onto the first section's first row. The panel
+    // renders a key's move after the key, so each step waits for the active row to move.
     for (let step = 0; step < 6 && (await activeGroup(page)) !== sections[0]; step++) {
+      const before = await activeOptionId(page);
       await page.keyboard.press('PageDown');
+      await expect.poll(() => activeOptionId(page)).not.toBe(before);
     }
     expect(await activeGroup(page)).toBe(sections[0]);
 
@@ -143,9 +159,9 @@ test.describe('the launcher', () => {
     const rtl = (await page.evaluate(() => document.documentElement.dir)) === 'rtl';
     const [toEnd, toStart] = rtl ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
     await page.keyboard.press(toEnd);
-    expect(await activeGroup(page)).toBe(sections[1]);
+    await expect.poll(() => activeGroup(page)).toBe(sections[1]);
     await page.keyboard.press(toStart);
-    expect(await activeGroup(page)).toBe(sections[0]);
+    await expect.poll(() => activeGroup(page)).toBe(sections[0]);
   });
 
   test('Escape closes it and keeps the text for the next open', async ({ page }) => {
