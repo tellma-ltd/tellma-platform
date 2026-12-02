@@ -283,6 +283,39 @@ describe('TmModal', () => {
     expect(await ref.closed).toEqual({ via: 'escape' });
   });
 
+  it('a guard the content sets replaces the opener’s until it is cleared', async () => {
+    const { fixture, modal } = await setup();
+    const asked: string[] = [];
+    const ref = modal.open(ContentProbe, {
+      title: 'Content guard',
+      canDismiss: () => {
+        asked.push('opener');
+        return false;
+      },
+    });
+    const tracked = track(ref);
+    await fixture.whenStable();
+
+    ref.ɵsetCanDismiss(() => {
+      asked.push('content');
+      return false;
+    });
+    pressEscape(container());
+    await fixture.whenStable();
+    expect(asked).toEqual(['content']);
+    expect(tracked.result()).toBe('open');
+
+    // Cleared, the opener's guard answers again.
+    ref.ɵsetCanDismiss(undefined);
+    pressEscape(container());
+    await fixture.whenStable();
+    expect(asked).toEqual(['content', 'opener']);
+
+    ref.ɵsetCanDismiss(() => true);
+    (document.querySelector('.tm-modal__close') as HTMLButtonElement).click();
+    expect(await ref.closed).toEqual({ via: 'close-button' });
+  });
+
   it('a rejecting guard keeps the modal open and re-arms dismissal', async () => {
     const { fixture, modal } = await setup();
     let verdict: Promise<boolean> = Promise.reject(new Error('guard failed'));

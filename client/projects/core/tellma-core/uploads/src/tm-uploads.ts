@@ -4,7 +4,9 @@
 // LICENSE file in the root directory of this source tree.
 
 import { computed, DestroyRef, inject, Injectable, signal, type Signal } from '@angular/core';
-import type { TmBlobDescriptor } from '@tellma/core';
+import { TmApiError, type TmBlobDescriptor, TmTelemetry } from '@tellma/core';
+
+import { ɵTM_UPLOAD_REFUSALS } from './tm-upload-failure';
 
 // A form's uploads (spec 0029 §12.1): the image and file editors upload a
 // pick as soon as it is made, and list its field's path here until the
@@ -18,6 +20,9 @@ import type { TmBlobDescriptor } from '@tellma/core';
 // the user picked has not arrived; the count of failures tells Save whether
 // any upload it waited for failed, even one its editor dismissed at once.
 // A form's host provides one; an editor outside any host uploads alone.
+// Each upload is timed from the pick to its blob staged or its failure, as
+// `tm.details.upload` (spec 0031 §18), and a pick the policy refuses before
+// any upload counts as a refusal.
 
 /** An upload in flight: what aborts it, and the share of the file it has sent. */
 interface TmRunning {
@@ -67,6 +72,10 @@ export class TmUploads {
   /** How many uploads have failed, other than by an abort, since the form began; it only grows. */
   readonly failures: Signal<number> = this.#failures.asReadonly();
 
+  /** Where each upload's timing goes. */
+  readonly #telemetry = inject(TmTelemetry);
+
+  /** Creates the uploads, which abort those in flight as their host goes. */
   constructor() {
     // A host that goes away takes its uploads with it.
     inject(DestroyRef).onDestroy(() => this.#running().forEach((running) => running.controller.abort()));
@@ -117,17 +126,25 @@ export class TmUploads {
         this.#running.update((running) => new Map(running).set(at, { controller, sent: Math.min(1, Math.max(0, sent)) }));
       }
     };
+    const started = performance.now();
     try {
       const blob = await upload(controller.signal, report);
       controller.signal.throwIfAborted();
       this.stage(this.#pathOf(controller) ?? path, blob);
+      this.#telemetry.timing('tm.details.upload', performance.now() - started, { outcome: 'ok' });
       return blob;
     } catch (error) {
       // --- A failure the upload's own abort did not cause marks the path its row holds now ---
       const at = this.#pathOf(controller);
+      const aborted = controller.signal.aborted || (error instanceof TmApiError && error.kind === 'cancelled');
       if (at !== null && !controller.signal.aborted) {
         this.#failed.update((failed) => new Map(failed).set(at, true));
         this.#failures.update((count) => count + 1);
+      }
+      // A refusal of the file as sent, such as `blob-rejected`, against a failure a retry may mend; an abort is neither.
+      if (!aborted) {
+        const outcome = error instanceof TmApiError && ɵTM_UPLOAD_REFUSALS.has(error.kind) ? 'rejected' : 'error';
+        this.#telemetry.timing('tm.details.upload', performance.now() - started, { outcome });
       }
       throw error;
     } finally {
@@ -141,6 +158,11 @@ export class TmUploads {
         });
       }
     }
+  }
+
+  /** Records a pick the blob kind's policy refused, for its type or size, before any upload started. */
+  refused(): void {
+    this.#telemetry.timing('tm.details.upload', 0, { outcome: 'rejected' });
   }
 
   /**

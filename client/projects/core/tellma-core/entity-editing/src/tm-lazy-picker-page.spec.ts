@@ -6,13 +6,13 @@
 import { ChangeDetectionStrategy, Component, inject, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import type { HarnessLoader } from '@angular/cdk/testing';
+import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
 import type { TmId } from '@tellma/core';
 import { TmEntityFieldHarness } from '@tellma/core-testing';
 import type { TmEntityPickerPageData } from '@tellma/core-ui/entity-picker';
 import { TM_MODAL_DATA, TmModalRef } from '@tellma/core-ui/modal';
 import { TmButtonHarness, TmEmptyStateHarness, TmModalHarness, type TmEntityPickerHarness } from '@tellma/core-ui-testing';
-import { ɵTM_PICKER_PAGES, type TmEntityPickerContext, type ɵTmPickerPages } from '@tellma/core/entity';
+import { ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type TmEntityPickerContext, type ɵTmPickerPages } from '@tellma/core/entity';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle } from '../../src/routes/tm-app.testing.util';
@@ -20,14 +20,16 @@ import { TmEntityField } from './tm-entity-field';
 
 // The page an entity picker opens: not available while no page family
 // provides one, a loaded page rendered in the modal with the picker's data,
-// the family each kind loads, each family providing its own half, a retry
-// after a failed load, and one report per page shown.
+// the family each kind loads, each family providing its own half, the
+// page's depth in nested picker modals, a retry after a failed load, and
+// one report per page shown.
 
 /** A page family's search page, as the test provides it: it shows its context and picks a customer. */
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p class="stub-page">{{ context.entity }} {{ context.kind }} {{ context.filter }}</p>
+    <p class="stub-depth">{{ depth }}</p>
     <button type="button" class="stub-pick" (click)="pick()">Pick</button>
   `,
 })
@@ -37,10 +39,27 @@ class TmStubPage {
   /** The picker's context. */
   readonly context = (inject(TM_MODAL_DATA) as TmEntityPickerPageData).context as TmEntityPickerContext;
 
+  /** The page's depth in nested picker modals. */
+  readonly depth = inject(ɵTM_PICKER_DEPTH);
+
   /** Closes with a pick, as a search page does. */
   pick(): void {
     this.#ref.close({ id: 7, label: '1101 - Cash', item: { id: 7, code: '1101', name: 'Cash' } });
   }
+}
+
+/** A page family's search page that holds a customer field of its own, whose picker opens a nested modal. */
+@Component({
+  imports: [TmEntityField],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <p class="stub-depth">{{ depth }}</p>
+    <tm-entity-field class="stub-nested" entity="acme.Customer" aria-label="Nested customer" />
+  `,
+})
+class TmNestingPage {
+  /** The page's depth in nested picker modals. */
+  readonly depth = inject(ɵTM_PICKER_DEPTH);
 }
 
 /** One customer field with a filter. */
@@ -211,6 +230,27 @@ describe('TmLazyPickerPage', () => {
     ]);
     expect(loads).toEqual(['second search']);
     expect(await (await root.getHarness(TmModalHarness)).getBodyText()).toContain('acme.Customer search');
+  });
+
+  it('gives the page its depth: one in a first picker modal, and again in the next one', async () => {
+    const { root, fixture } = await openSearch([{ search: stubFamily([], 'search') }]);
+    expect(document.querySelector('.stub-depth')?.textContent).toBe('1');
+
+    // A page closed leaves no depth behind: the next modal is a first one again.
+    await (await root.getHarness(TmModalHarness)).close();
+    await settle(fixture);
+    const picker = await (await TestbedHarnessEnvironment.loader(fixture).getHarness(TmEntityFieldHarness)).getPicker();
+    await picker.clickMagnifier();
+    await settle(fixture);
+    expect(document.querySelector('.stub-depth')?.textContent).toBe('1');
+  });
+
+  it('gives a picker page opened from inside another one the next depth', async () => {
+    const { root, fixture } = await openSearch([{ search: () => Promise.resolve(TmNestingPage as Type<unknown>) }]);
+    const nested = await root.getHarness(new HarnessPredicate(TmEntityFieldHarness, { selector: '.stub-nested' }));
+    await (await nested.getPicker()).clickMagnifier();
+    await settle(fixture);
+    expect([...document.querySelectorAll('.stub-depth')].map((depth) => depth.textContent)).toEqual(['1', '2']);
   });
 
   it('offers a retry when the page fails to load, and reports a dismissed page', async () => {

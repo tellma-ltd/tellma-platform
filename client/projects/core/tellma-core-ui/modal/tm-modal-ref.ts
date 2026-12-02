@@ -80,6 +80,9 @@ export class TmModalRef<R = void> {
   /** The writable side of {@link TmModalRef.ɵtitle}. */
   private readonly titleState: WritableSignal<string | undefined>;
 
+  /** The guard the content set in place of the opener's, or undefined for the opener's. */
+  private contentGuard: (() => boolean | Promise<boolean>) | undefined = undefined;
+
   /** @internal Constructed by `TmModal.open` only. */
   constructor(
     private readonly policy: DismissalPolicy,
@@ -103,6 +106,17 @@ export class TmModalRef<R = void> {
   }
 
   /**
+   * Sets the guard every user-initiated dismissal asks from now on, in
+   * place of the `canDismiss` the modal was opened with: for content that
+   * knows, as the opener cannot, whether it holds work a dismissal would
+   * lose. `undefined` returns to the opener's guard.
+   * @internal
+   */
+  ɵsetCanDismiss(guard: (() => boolean | Promise<boolean>) | undefined): void {
+    this.contentGuard = guard;
+  }
+
+  /**
    * Closes the modal programmatically. `closed` resolves with
    * `{ via: 'api', value }`. Not guarded by `canDismiss` — consumer code
    * owns its own calls.
@@ -122,7 +136,7 @@ export class TmModalRef<R = void> {
     if (this.settled || this.guardPending) {
       return;
     }
-    const guard = this.policy.canDismiss;
+    const guard = this.contentGuard ?? this.policy.canDismiss;
     if (!guard) {
       this.settle({ via });
       return;

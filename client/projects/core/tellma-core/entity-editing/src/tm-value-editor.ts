@@ -676,6 +676,7 @@ export class TmValueEditor {
    */
   #refuse(policy: TmBlobKindPolicy, check: 'size' | 'type'): void {
     this.#retry.set(null);
+    this.#uploads?.refused();
     if (check === 'type') {
       this.#fail('fileType', 'tm.value.fileType');
       return;

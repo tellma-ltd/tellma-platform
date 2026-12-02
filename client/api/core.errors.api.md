@@ -7,6 +7,7 @@
 import * as _angular_core from '@angular/core';
 import { InjectionToken } from '@angular/core';
 import { Signal } from '@angular/core';
+import { UrlTree } from '@angular/router';
 import { ViewContainerRef } from '@angular/core';
 
 // @public
@@ -38,7 +39,7 @@ export class TmErrorState {
     protected label(action: TmErrorAction): string;
     readonly link: _angular_core.InputSignal<{
         readonly label: Signal<string>;
-        readonly url: string;
+        readonly url: string | UrlTree;
     } | null>;
     readonly live: _angular_core.InputSignal<"off" | "polite">;
     protected readonly message: Signal<string>;

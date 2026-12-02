@@ -151,7 +151,8 @@
   box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--field-focus-halo);
 }
 
-.tm-pager__proxy--disabled {
+/* Disabled, as its aria-disabled says. */
+.tm-pager__proxy[aria-disabled] {
   background: var(--field-bg-disabled);
   color: var(--field-text-disabled);
   cursor: default;
@@ -171,6 +172,6 @@
   color: var(--field-icon);
 }
 
-.tm-pager__proxy--disabled .tm-pager__proxy-caret {
+.tm-pager__proxy[aria-disabled] .tm-pager__proxy-caret {
   color: var(--field-text-disabled);
 }

@@ -41,11 +41,12 @@ export interface ɵTmPickerPages {
  * The picker pages, a multi-provider each page family adds its half to, so
  * neither replaces the other; a later provider of the same half wins. A
  * family loads its half with an `import()` of its own entry point, which
- * this one never reaches statically. Both halves must be provided at the
- * root environment injector, in the app's providers: `TmModal` opens its
- * dialogs without an injector of their own, so a provider on a route or a
- * component is never seen. Internal: with none, every page shows as not
- * available.
+ * this one never reaches statically. The picker page builds the details
+ * half in, ahead of every provider, so a provider replaces it; a half must
+ * be provided at the root environment injector, in the app's providers:
+ * `TmModal` opens its dialogs without an injector of their own, so a
+ * provider on a route or a component is never seen. Internal: a kind no
+ * half serves shows as not available.
  *
  * @example
  * ```ts
@@ -54,3 +55,12 @@ export interface ɵTmPickerPages {
  * ```
  */
 export const ɵTM_PICKER_PAGES = new InjectionToken<readonly ɵTmPickerPages[]>('TM_PICKER_PAGES');
+
+/**
+ * How deep a picker page sits: 1 in the first picker modal, 2 in a picker
+ * modal opened from inside it, and so on. The picker page provides it to
+ * the page it loads, which keys what it remembers per depth, such as its
+ * grids' widths and scroll, so a nested page never takes the one beneath
+ * it. Internal.
+ */
+export const ɵTM_PICKER_DEPTH = new InjectionToken<number>('TM_PICKER_DEPTH');

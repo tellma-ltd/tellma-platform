@@ -14,7 +14,7 @@ import {
   type TmEntitiesChunk,
   type TmJsonObject,
 } from '@tellma/core';
-import { tmTestEntities, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmPageContextHarness, tmTestEntities, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -394,6 +394,40 @@ describe('TmEntityActions', () => {
       await tmSettleUntil(() => modals().length === 0);
     });
 
+    it('registers the dialog as a context above the page, listing its last failure with its trace id', async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/set-credit-limit', () => {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-3' });
+      });
+      const contexts = TestBed.inject(TmPageContextHarness);
+
+      const opened = actions.dialog('acme.Customer', 'set-credit-limit', [77]);
+      await tmSettleUntil(() => modals().length === 1);
+      expect(contexts.overlays()).toEqual([
+        expect.objectContaining({
+          kind: 'details',
+          entity: 'acme.Customer',
+          routeTemplate: 'dialog:action',
+          title: 'Set credit limit',
+          status: 'ready',
+          state: { action: 'set-credit-limit', ids: [77] },
+          errors: [],
+        }),
+      ]);
+
+      // A failed run turns the dialog's context to an error, for a support dump to carry.
+      await type('250000');
+      await click('Set credit limit');
+      await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
+      expect(contexts.overlays()).toEqual([
+        expect.objectContaining({ status: 'error', errors: [expect.objectContaining({ source: 'request', code: 'server-error', traceId: 'trace-3' })] }),
+      ]);
+
+      await click('Cancel');
+      expect(await opened).toBeNull();
+      expect(contexts.overlays()).toEqual([]);
+    });
+
     it("lands an argument's error on its field and lists a row's in the alert, keeping the dialog open", async () => {
       const { rig, actions } = await start();
       let attempts = 0;
@@ -708,6 +742,35 @@ describe('TmEntityActions', () => {
       const calls = callsTo(rig, 'customers/set-credit-limit');
       expect(calls.length).toBe(2);
       expect(confirmed(calls[1]!)).toEqual(['Acme.CreditAboveThreshold', 'Acme.CreditReviewPending']);
+    });
+
+    it('registers the confirmation as a context above the page while it asks', async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/archive', (call: TmFakeApiCall) => {
+        if ((call.body as { ids: readonly number[] }).ids.includes(2)) {
+          throw warning({ key: 'Acme.OpenOrders', ids: [2] });
+        }
+        return null;
+      });
+      const contexts = TestBed.inject(TmPageContextHarness);
+
+      const running = actions.run('acme.Customer', 'archive', [1, 2, 3], { returnEntities: false });
+      await tmSettleUntil(() => modals().length === 1);
+      expect(contexts.overlays()).toEqual([
+        expect.objectContaining({
+          kind: 'details',
+          entity: 'acme.Customer',
+          routeTemplate: 'dialog:confirmation',
+          title: 'Confirm to continue',
+          status: 'ready',
+          state: { warnings: ['Acme.OpenOrders'], choices: ['cancel', 'skip', 'continue'] },
+          errors: [],
+        }),
+      ]);
+
+      await click('Cancel');
+      expect(await running).toEqual({ kind: 'declined' });
+      expect(contexts.overlays()).toEqual([]);
     });
 
     it('continues a bulk run without the rows the warnings name', async () => {

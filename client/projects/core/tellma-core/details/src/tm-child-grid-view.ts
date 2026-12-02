@@ -254,8 +254,12 @@ export class TmChildGridView {
     return descriptor.property(descriptor.key.property)?.json ?? 'id';
   });
 
-  /** The grid's id: the record's entity and the collection, so scroll and widths are kept per collection. */
-  protected readonly gridId = computed(() => `details:${this.#record.descriptor.name}:${this.child().name}`);
+  /**
+   * The grid's id: the record's entity and the collection, so scroll and
+   * widths are kept per collection, after the picker modal's prefix in one,
+   * so a picker's grid never takes the page's beneath it.
+   */
+  protected readonly gridId = computed(() => `${this.#record.ɵgridPrefix}details:${this.#record.descriptor.name}:${this.child().name}`);
 
   /** The grid's content key: the record's id, so each record keeps its own scroll. */
   protected readonly contentKey = computed(() => this.#record.id() ?? 'new');

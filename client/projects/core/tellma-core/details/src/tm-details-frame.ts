@@ -42,6 +42,7 @@ import {
   TmLocalization,
   TmPageActions,
   type TmPageActionInput,
+  TmTelemetry,
   TmTitleStrategy,
   TmUrls,
 } from '@tellma/core';
@@ -70,7 +71,10 @@ import { TmDetailsNotice } from './tm-details-notice';
 // elements, so the frame is not encapsulated and every selector is
 // namespaced under .tm-details. It follows the band's and each scroller's
 // offsets as the user scrolls, so a record the tab remembers returns where
-// it was left (spec 0031 §13).
+// it was left (spec 0031 §13). A record opened from a search page shows its
+// pager at the trailing group's end (spec 0031 §12). In the picker's modal
+// (spec 0031 §15) it draws no header, since the modal's title and footer
+// stand for it, and its band takes the height the modal's body bounds.
 
 /** The icons the frame draws, registered when it first renders. */
 const ICONS = {
@@ -108,165 +112,172 @@ let nextFrame = 0;
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   template: `
-    <!-- Rows 1 and 2: the header. -->
-    <tm-page-header>
-      <!-- The crumb: the entity's list. -->
-      @if (crumb(); as back) {
-        <a tmPageBack class="tm-details__crumb" [routerLink]="back.url">{{ back.label }}</a>
-      }
-      <!-- The title: the record's display name, the new record's label, or a skeleton while unknown. -->
-      <h1 tmPageTitle class="tm-details__title" [id]="titleId">
-        @if (controller.title().parts; as parts) {
-          <tm-display-name [parts]="parts" />
-        } @else if (controller.title().text) {
-          {{ controller.title().text }}
-        } @else {
-          <tm-skeleton class="tm-details__title-skeleton" width="14rem" />
+    <!-- Rows 1 and 2: the header; in the picker's modal, the modal's title and footer stand for it. -->
+    @if (!picker) {
+      <tm-page-header>
+        <!-- The crumb: the entity's list. -->
+        @if (crumb(); as back) {
+          <a tmPageBack class="tm-details__crumb" [routerLink]="back.url">{{ back.label() }}</a>
         }
-      </h1>
-      <!-- The badges, each in a box of its own: Active or Inactive, then Unsaved changes. -->
-      @if (activity(); as state) {
-        <span tmPageTitleExtra class="tm-details__badge">
-          @if (state === 'loading') {
-            <tm-skeleton width="4.5rem" />
-          } @else if (state === 'active') {
-            <tm-badge tone="success" icon="circle-check">{{ text('active') }}</tm-badge>
+        <!-- The title: the record's display name, the new record's label, or a skeleton while unknown. -->
+        <h1 tmPageTitle class="tm-details__title" [id]="titleId">
+          @if (controller.title().parts; as parts) {
+            <tm-display-name [parts]="parts" />
+          } @else if (controller.title().text) {
+            {{ controller.title().text }}
           } @else {
-            <tm-badge tone="neutral" icon="circle-off">{{ text('inactive') }}</tm-badge>
+            <tm-skeleton class="tm-details__title-skeleton" width="14rem" />
           }
-        </span>
-      }
-      @if (mode() !== 'view') {
-        <!-- Kept in edit and create mode and shown while dirty, so the first keystroke moves nothing. -->
-        <span tmPageTitleExtra class="tm-details__badge" [class.tm-details__badge--hidden]="!dirty()">
-          <tm-badge tone="warning" dot>{{ text('unsaved') }}</tm-badge>
-        </span>
-      }
-      <!-- The layout's title extras, after the badges, each in a box of its own. -->
-      @for (extra of titleExtras(); track extra) {
-        <span tmPageTitleExtra class="tm-details__badge"><ng-container [ngTemplateOutlet]="extra" /></span>
-      }
-
-      <!-- Row 2, leading: Edit, New and the Actions menu in view mode; Save and Cancel in edit and create mode. -->
-      <div tmPageToolbar class="tm-details__group">
-        <!-- New as the toolbar renders it: from lg, and below it too when the Actions menu that would hold it cannot load. -->
-        <ng-template #createButton>
-          @if (controller.createReason(); as reason) {
-            <!-- A refused New is a button that says why: a link cannot be disabled. -->
-            <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
-              <tm-icon name="plus" />
-              @if (wide()) {
-                {{ text('create') }}
-              }
-            </button>
-          } @else if (wide()) {
-            <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
-          } @else {
-            <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
-              <tm-icon name="plus" />
-            </a>
-          }
-        </ng-template>
-        @if (writes()) {
-          @if (mode() === 'view') {
-            <button
-              #editButton
-              tmButton
-              class="tm-details__edit"
-              type="button"
-              variant="primary"
-              [disabled]="!editEnabled() && !controller.editReason()"
-              [disabledReason]="controller.editReason()"
-              [pending]="running().has(ids().edit)"
-              (click)="invoke(ids().edit)"
-            >
-              <tm-icon name="pencil" />{{ text('edit') }}
-            </button>
-            <!-- Below lg, New moves into the Actions menu's first group (spec 0031 §5.2). -->
-            @if (creates() && lg()) {
-              <ng-container [ngTemplateOutlet]="createButton" />
+        </h1>
+        <!-- The badges, each in a box of its own: Active or Inactive, then Unsaved changes. -->
+        @if (activity(); as state) {
+          <span tmPageTitleExtra class="tm-details__badge">
+            @if (state === 'loading') {
+              <tm-skeleton width="4.5rem" />
+            } @else if (state === 'active') {
+              <tm-badge tone="success" icon="circle-check">{{ text('active') }}</tm-badge>
+            } @else {
+              <tm-badge tone="neutral" icon="circle-off">{{ text('inactive') }}</tm-badge>
             }
-          } @else {
-            <button
-              tmButton
-              class="tm-details__save"
-              type="button"
-              variant="primary"
-              [disabled]="!saveEnabled() && !running().has(ids().save)"
-              [pending]="running().has(ids().save)"
-              (click)="invoke(ids().save)"
-            >
-              {{ text('save') }}
-            </button>
-            @if (wide()) {
-              <button tmButton class="tm-details__cancel" type="button" [disabled]="controller.busy()" (click)="invoke(ids().cancel)">
-                <tm-icon name="x" />{{ text('cancel') }}
+          </span>
+        }
+        @if (mode() !== 'view') {
+          <!-- Kept in edit and create mode and shown while dirty, so the first keystroke moves nothing. -->
+          <span tmPageTitleExtra class="tm-details__badge" [class.tm-details__badge--hidden]="!dirty()">
+            <tm-badge tone="warning" dot>{{ text('unsaved') }}</tm-badge>
+          </span>
+        }
+        <!-- The layout's title extras, after the badges, each in a box of its own. -->
+        @for (extra of titleExtras(); track extra) {
+          <span tmPageTitleExtra class="tm-details__badge"><ng-container [ngTemplateOutlet]="extra" /></span>
+        }
+
+        <!-- Row 2, leading: Edit, New and the Actions menu in view mode; Save and Cancel in edit and create mode. -->
+        <div tmPageToolbar class="tm-details__group">
+          <!-- New as the toolbar renders it: from lg, and below it too when the Actions menu that would hold it cannot load. -->
+          <ng-template #createButton>
+            @if (controller.createReason(); as reason) {
+              <!-- A refused New is a button that says why: a link cannot be disabled. -->
+              <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
+                <tm-icon name="plus" />
+                @if (wide()) {
+                  {{ text('create') }}
+                }
               </button>
+            } @else if (wide()) {
+              <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
+            } @else {
+              <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
+                <tm-icon name="plus" />
+              </a>
+            }
+          </ng-template>
+          @if (writes()) {
+            @if (mode() === 'view') {
+              <button
+                #editButton
+                tmButton
+                class="tm-details__edit"
+                type="button"
+                variant="primary"
+                [disabled]="!editEnabled() && !controller.editReason()"
+                [disabledReason]="controller.editReason()"
+                [pending]="running().has(ids().edit)"
+                (click)="invoke(ids().edit)"
+              >
+                <tm-icon name="pencil" />{{ text('edit') }}
+              </button>
+              <!-- Below lg, New moves into the Actions menu's first group (spec 0031 §5.2). -->
+              @if (creates() && lg()) {
+                <ng-container [ngTemplateOutlet]="createButton" />
+              }
             } @else {
               <button
                 tmButton
-                class="tm-details__cancel"
+                class="tm-details__save"
                 type="button"
-                [disabled]="controller.busy()"
-                [attr.aria-label]="text('cancel')"
-                [tmTooltip]="text('cancel')"
-                (click)="invoke(ids().cancel)"
+                variant="primary"
+                [disabled]="!saveEnabled() && !running().has(ids().save)"
+                [pending]="running().has(ids().save)"
+                (click)="invoke(ids().save)"
               >
-                <tm-icon name="x" />
+                {{ text('save') }}
               </button>
-            }
-          }
-        }
-        <!-- The record's actions, the promoted buttons and the Actions menu: their code loads just after the first
-             frame, which holds their places with disabled buttons of the same geometry: one per action the
-             declaration promotes (from lg, labelled as the toolbar labels it), then the Actions trigger. -->
-        @defer (on immediate) {
-          <tm-details-actions [width]="width()" />
-        } @placeholder {
-          @if (mode() === 'view') {
-            @if (lg()) {
-              @for (action of promoted(); track action.name) {
-                <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
-                  @if (action.declaration?.icon; as icon) {
-                    <tm-icon [name]="icon" />
-                  }
-                  @if (wide() || !action.declaration?.icon) {
-                    {{ action.label() }}
-                  }
+              @if (wide()) {
+                <button tmButton class="tm-details__cancel" type="button" [disabled]="controller.busy()" (click)="invoke(ids().cancel)">
+                  <tm-icon name="x" />{{ text('cancel') }}
+                </button>
+              } @else {
+                <button
+                  tmButton
+                  class="tm-details__cancel"
+                  type="button"
+                  [disabled]="controller.busy()"
+                  [attr.aria-label]="text('cancel')"
+                  [tmTooltip]="text('cancel')"
+                  (click)="invoke(ids().cancel)"
+                >
+                  <tm-icon name="x" />
                 </button>
               }
             }
-            <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
           }
-        } @error {
-          <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
-               the menu that holds it there cannot open, and the trigger says why it is disabled. -->
-          @if (mode() === 'view') {
-            @if (creates() && !lg()) {
-              <ng-container [ngTemplateOutlet]="createButton" />
+          <!-- The record's actions, the promoted buttons and the Actions menu: their code loads just after the first
+               frame, which holds their places with disabled buttons of the same geometry: one per action the
+               declaration promotes (from lg, labelled as the toolbar labels it), then the Actions trigger. -->
+          @defer (on immediate) {
+            <tm-details-actions [width]="width()" />
+          } @placeholder {
+            @if (mode() === 'view') {
+              @if (lg()) {
+                @for (action of promoted(); track action.name) {
+                  <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
+                    @if (action.declaration?.icon; as icon) {
+                      <tm-icon [name]="icon" />
+                    }
+                    @if (wide() || !action.declaration?.icon) {
+                      {{ action.label() }}
+                    }
+                  </button>
+                }
+              }
+              <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
             }
-            <button tmButton class="tm-details__actions" type="button" [disabledReason]="offlineReason()">{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+          } @error {
+            <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
+                 the menu that holds it there cannot open, and the trigger says why it is disabled. -->
+            @if (mode() === 'view') {
+              @if (creates() && !lg()) {
+                <ng-container [ngTemplateOutlet]="createButton" />
+              }
+              <button tmButton class="tm-details__actions" type="button" [disabledReason]="offlineReason()">{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+            }
           }
-        }
-      </div>
-      <!-- Row 2, trailing: Refresh in view mode, then the pager's place, packed to the inline end. -->
-      <div tmPageToolbarEnd class="tm-details__group">
-        @if (mode() === 'view') {
-          <button
-            tmButton
-            class="tm-details__refresh"
-            type="button"
-            variant="ghost"
-            [attr.aria-label]="text('refresh')"
-            [tmTooltip]="text('refresh')"
-            (click)="invoke(ids().refresh)"
-          >
-            <tm-icon name="refresh-cw" />
-          </button>
-        }
-        <span class="tm-details__pager"></span>
-      </div>
-    </tm-page-header>
+        </div>
+        <!-- Row 2, trailing: Refresh in view mode, then the pager's place, packed to the inline end; while the pager's
+             code loads, Refresh waits for it, so the group appears whole. -->
+        <div tmPageToolbarEnd class="tm-details__group">
+          @if (mode() === 'view' && !pagerLoading()) {
+            <button
+              tmButton
+              class="tm-details__refresh"
+              type="button"
+              variant="ghost"
+              [attr.aria-label]="text('refresh')"
+              [tmTooltip]="text('refresh')"
+              (click)="invoke(ids().refresh)"
+            >
+              <tm-icon name="refresh-cw" />
+            </button>
+          }
+          <span class="tm-details__pager">
+            @if (paging(); as pager) {
+              <ng-container *ngComponentOutlet="pager.component; inputs: { paging: pager }" />
+            }
+          </span>
+        </div>
+      </tm-page-header>
+    }
 
     <!-- Row 3: the band, under the progress bar and the status strip, which overlay its top edge. -->
     <div class="tm-details__body">
@@ -286,7 +297,7 @@ let nextFrame = 0;
           }
         }
       </div>
-      <section #band class="tm-details__band" [attr.aria-labelledby]="titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
+      <section #band class="tm-details__band" [attr.aria-labelledby]="picker ? null : titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
         @if (controller.status() === 'error') {
           <!-- The read's error state, with its way out to the list. -->
           <ng-container #errorSlot />
@@ -323,6 +334,20 @@ let nextFrame = 0;
       flex-direction: column;
       block-size: 100%;
       min-block-size: 0;
+    }
+
+    /* In the picker's modal: a flex item of the page's column, which the modal's body bounds, so the band's height is
+       definite: a size container takes none from its content. The modal's body pads it. */
+    .tm-details--picker {
+      flex: 1 1 auto;
+      block-size: auto;
+    }
+
+    .tm-details--picker .tm-details__band {
+      --tm-details-band-padding: 0;
+
+      border-block-start: none;
+      background: transparent;
     }
 
     .tm-details__title-skeleton {
@@ -498,7 +523,7 @@ let nextFrame = 0;
       white-space: nowrap;
     }
   `,
-  host: { class: 'tm-details' },
+  host: { class: 'tm-details', '[class.tm-details--picker]': 'picker' },
 })
 export class TmDetailsFrame implements OnInit {
   readonly #injector = inject(Injector);
@@ -512,6 +537,15 @@ export class TmDetailsFrame implements OnInit {
 
   /** The title's id, which labels the band. */
   protected readonly titleId = `tm-details-title-${nextFrame++}`;
+
+  /** Whether the frame is the picker's Create or Edit page, in its modal: no header, and no document title. */
+  protected readonly picker = this.controller.picker !== null;
+
+  /** The pager of a record opened from a search page, once its chunk has loaded; `null` otherwise. */
+  protected readonly paging = this.controller.ɵpaging.asReadonly();
+
+  /** Whether the pager's chunk is loading, which holds Refresh back. */
+  protected readonly pagerLoading = computed(() => this.controller.ɵpagerState() === 'loading');
 
   /** The page actions' ids: `details.*` on an entity's page, `settings.*` on a settings page. */
   protected readonly ids = computed(() => {
@@ -573,12 +607,20 @@ export class TmDetailsFrame implements OnInit {
   /** Whether the working copy has changes. */
   protected readonly dirty = computed(() => this.controller.record()?.dirty() ?? false);
 
-  /** The crumb: the entity's plural label, linking to its search page; none on a source page. */
+  /**
+   * The crumb: the entity's plural label, linking to the list the record
+   * was opened from, on the page last read, else to its search page; none
+   * on a source page.
+   */
   protected readonly crumb = computed(() => {
     const source = this.controller.source();
-    return this.controller.routed && source.kind === 'details'
-      ? { label: this.#entities.label(source.entity, true)(), url: this.#urls.search(source.entity) }
-      : null;
+    if (!this.controller.routed || source.kind !== 'details') {
+      return null;
+    }
+    // Spec 0031 §12.2: the snapshot's canonical URL, which carries its query.
+    const list = this.controller.ɵpaging()?.list() ?? null;
+    const url = list === null ? this.#urls.search(source.entity) : this.#injector.get(Router).parseUrl(list);
+    return { label: this.#entities.label(source.entity, true), url };
   });
 
   /**
@@ -646,10 +688,12 @@ export class TmDetailsFrame implements OnInit {
       icons.register(Object.fromEntries(missing));
     }
 
-    // --- The document title names the record (spec 0031 §5.1) ---
-    const titles = inject(TmTitleStrategy);
-    titles.ɵsetPageTitle(this, computed(() => controller.title().text));
-    inject(DestroyRef).onDestroy(() => titles.ɵsetPageTitle(this, null));
+    // --- The document title names the record (spec 0031 §5.1); a picker's modal leaves the page's title ---
+    if (!this.picker) {
+      const titles = inject(TmTitleStrategy);
+      titles.ɵsetPageTitle(this, computed(() => controller.title().text));
+      inject(DestroyRef).onDestroy(() => titles.ɵsetPageTitle(this, null));
+    }
 
     // --- Cancel and Save return focus to Edit ---
     controller.ɵfocusEdit = () => this.editButton()?.nativeElement.focus();
@@ -724,8 +768,10 @@ export class TmDetailsFrame implements OnInit {
         shortcut: 'F2',
         enabled: this.editEnabled,
         disabledReason: computed(() => (viewing() ? controller.editReason() : null)),
-        invoke: () => {
+        invoke: (_args, origin) => {
           controller.edit();
+          // Spec 0031 §18: how users enter edit mode, sampled.
+          this.#injector.get(TmTelemetry).event('tm.details.edit', { via: origin }, { sampled: true });
           return Promise.resolve({ outcome: 'done' });
         },
       });
@@ -860,9 +906,10 @@ export class TmDetailsFrame implements OnInit {
     const view = this.#injector.get(TmErrorPresenter).describe(error, { kind: 'read', entity });
     const state = slot.createComponent(TmErrorState, { injector: this.#injector });
     state.setInput('view', view);
-    // Spec 0031 §3.5: a way out to the list; New and the pager stay live beside it.
-    if (untracked(this.crumb) !== null && (error.kind === 'not-found' || error.kind === 'forbidden')) {
-      state.setInput('link', { label: this.#entities.label(entity, true), url: this.#urls.search(entity) });
+    // Spec 0031 §3.5, §12.2: a way out to the list, as the crumb links to it; New and the pager stay live beside it.
+    const crumb = untracked(this.crumb);
+    if (crumb !== null && (error.kind === 'not-found' || error.kind === 'forbidden')) {
+      state.setInput('link', crumb);
     }
     state.instance.retry.subscribe(() => this.controller.refresh());
   }
