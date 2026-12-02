@@ -11,8 +11,9 @@ import { TmDetailsSummaryHarness } from './tm-details-summary-harness';
 // The harness of @tellma/core/details's page: the routed host and the
 // source page draw the same frame, so one harness reads both. It reads the
 // header (crumb, title, badges, toolbar), the band's busy and error states,
-// the error summary and the polite status, and drives the toolbar, its
-// promoted actions and the Actions menu as a user would.
+// the error summary, the strip's notice and the polite status, and drives
+// the toolbar, its promoted actions, the Actions menu and the notice's
+// Dismiss as a user would.
 
 /** The toolbar's buttons, by what they do. */
 export type TmDetailsPageButton = 'edit' | 'create' | 'save' | 'cancel' | 'refresh' | 'actions';
@@ -164,5 +165,17 @@ export class TmDetailsPageHarness extends ComponentHarness {
   /** The error state's way out to the list, such as "Customers", or `null`. */
   async getErrorLink(): Promise<TmButtonHarness | null> {
     return this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: 'tm-error-state a[tmButton]' }))();
+  }
+
+  /** The status strip's notice, such as "Your unsaved changes were restored.", or `null` while it shows none. */
+  async getNotice(): Promise<string | null> {
+    const text = await this.locatorForOptional('tm-details-notice .tm-details-notice__text')();
+    return text === null ? null : (await text.text()).trim();
+  }
+
+  /** Dismisses the status strip's notice; fails when none shows. */
+  async dismissNotice(): Promise<void> {
+    const dismiss = await this.locatorFor(new HarnessPredicate(TmButtonHarness, { selector: '.tm-details-notice__dismiss' }))();
+    await dismiss.click();
   }
 }

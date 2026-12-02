@@ -209,10 +209,11 @@ export interface TmDetailsFieldRef {
 // @public
 export class TmDetailsHost {
     constructor();
+    readonly child: InputSignal<string | undefined>;
     readonly clone: InputSignal<string | undefined>;
     readonly entity: InputSignal<string>;
     readonly id: InputSignal<string | undefined>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsHost, "tm-details-host", never, { "entity": { "alias": "entity"; "required": true; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "clone": { "alias": "clone"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsHost, "tm-details-host", never, { "entity": { "alias": "entity"; "required": true; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "clone": { "alias": "clone"; "required": false; "isSignal": true; }; "child": { "alias": "child"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsHost, never>;
 }
 

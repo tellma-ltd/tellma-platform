@@ -114,6 +114,45 @@ export interface TmDetailsAsideRef {
 export interface TmDetailsTabsRef {
   /** Renders every tab's content without selecting it, so the fields on unvisited tabs register. */
   instantiate(): void;
+  /**
+   * Selects the tab that shows a child collection.
+   *
+   * @param collection - The collection's name, such as `Lines`, in any case.
+   * @returns Whether one of the tabs shows it.
+   */
+  show(collection: string): boolean;
+}
+
+/** The scroll offsets of a record's page, in pixels: the band's, the aside's and each scrollable card's by its id. */
+export interface TmDetailsScroll {
+  /** The body band's offset. */
+  body: number;
+  /** The aside's offset. */
+  aside: number;
+  /** Each scrollable card's offset, by the card's id. */
+  readonly panels: Record<string, number>;
+}
+
+/** A child row a link asked the page to show. */
+export interface TmDetailsChildTarget {
+  /** The child collection's name, as the entity's descriptor spells it, such as `Lines`. */
+  readonly collection: string;
+  /** The row's id. */
+  readonly id: TmId;
+}
+
+/** What the save flow asks of a record's draft writer. Internal: the draft's chunk sets it on the record. */
+export interface TmDetailsDraftMark {
+  /**
+   * Writes the draft now, marked with the time a write began, or with no
+   * mark once its answer arrived.
+   *
+   * @param savingAt - When the write began, in epoch milliseconds; `null` once it answered.
+   */
+  mark(savingAt: number | null): void;
+
+  /** Drops the mark without writing, as the edit ends: the next edit's draft starts unmarked. */
+  reset(): void;
 }
 
 /** Where a layout renders a child collection: what a failed save's summary opens and scrolls to before it reveals a row. */
@@ -136,6 +175,10 @@ export interface TmDetailsViewState {
   readonly cards: WritableSignal<Readonly<Record<string, boolean>>>;
   /** The scrolling element of each scrollable card, by the card's id, and of the aside, under `aside`. */
   readonly scrollers: WritableSignal<ReadonlyMap<string, HTMLElement>>;
+  /** The latest scroll offsets, which the frame follows as the user scrolls, since a page that is leaving has no layout to read them from. */
+  readonly scroll: TmDetailsScroll;
+  /** The offsets a restored snapshot left, each applied once its element renders; `null` when nothing waits. */
+  restore: TmDetailsScroll | null;
 }
 
 /**
@@ -171,7 +214,7 @@ export function injectTmDetailsRecord(): TmDetailsRecordState<TmJsonObject> {
 /** The related rows of one read, indexed by entity and id on first ask. */
 class TmRelatedRows implements TmRelated {
   /** The rows by entity name, as the read returned them. */
-  readonly #rows: Readonly<Record<string, readonly TmJsonObject[]>>;
+  readonly rows: Readonly<Record<string, readonly TmJsonObject[]>>;
 
   /** Each entity's rows by id text, built on first ask. */
   readonly #index = new Map<string, ReadonlyMap<string, TmJsonObject>>();
@@ -186,7 +229,7 @@ class TmRelatedRows implements TmRelated {
    * @param entities - The entity registry, for each entity's key member.
    */
   constructor(rows: Readonly<Record<string, readonly TmJsonObject[]>>, entities: TmEntities) {
-    this.#rows = rows;
+    this.rows = rows;
     this.#entities = entities;
   }
 
@@ -205,7 +248,7 @@ class TmRelatedRows implements TmRelated {
     if (index === undefined) {
       const descriptor = untracked(() => this.#entities.get(entity));
       const key = descriptor.property(descriptor.key.property)?.json ?? 'id';
-      index = new Map((this.#rows[entity] ?? []).map((row) => [String(row[key]), row]));
+      index = new Map((this.rows[entity] ?? []).map((row) => [String(row[key]), row]));
       this.#index.set(entity, index);
     }
     return index.get(String(id));
@@ -277,8 +320,17 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The registered child collections. */
   readonly collections = signal<ReadonlyMap<string, TmDetailsCollectionRef>>(new Map());
 
-  /** The child row a link asked to show. */
-  readonly childTarget = signal<{ readonly collection: string; readonly id: TmId } | null>(null);
+  /** The child row a link asked to show, which the host sets and clears. Internal. */
+  readonly ɵlink = signal<TmDetailsChildTarget | null>(null);
+
+  /** The child row a link asked to show, until the host has shown it or a page hatch has rendered with it. */
+  readonly childTarget: Signal<TmDetailsChildTarget | null> = this.ɵlink.asReadonly();
+
+  /** The draft writer, once the draft's chunk has started it in edit or create mode. Internal. */
+  ɵdraft: TmDetailsDraftMark | null = null;
+
+  /** Whether the record is gone, deleted or discarded with its snapshot, so the page remembers nothing of it. Internal. */
+  ɵgone = false;
 
   /** The form's uploads, which the record's injector provides to its editors. */
   readonly uploads: TmUploads;
@@ -293,7 +345,13 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   readonly titleExtras = signal<readonly TemplateRef<unknown>[]>([]);
 
   /** The view state the page remembers. */
-  readonly view: TmDetailsViewState = { tabs: signal({}), cards: signal({}), scrollers: signal(new Map()) };
+  readonly view: TmDetailsViewState = {
+    tabs: signal({}),
+    cards: signal({}),
+    scrollers: signal(new Map()),
+    scroll: { body: 0, aside: 0, panels: {} },
+    restore: null,
+  };
 
   /** The layout's `tm-details-tabs`, by id: what a failed save renders before it marks the fields touched. */
   readonly tabs = signal<ReadonlyMap<string, TmDetailsTabsRef>>(new Map());
@@ -400,6 +458,31 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
     this.model.set(complete);
     this.base.set(complete);
     this.landed.set(true);
+  }
+
+  /**
+   * Resumes a draft: the mode it was left in, its working copy and the base
+   * its save compares and stamps against, each with every writable member
+   * present. Internal: the draft's chunk calls it.
+   *
+   * @param mode - The draft's mode.
+   * @param model - The draft's working copy.
+   * @param base - The server copy with the draft's stamp, or a new record's start.
+   */
+  ɵrestore(mode: 'edit' | 'create', model: T, base: T): void {
+    this.base.set(this.#complete(base));
+    this.model.set(this.#complete(model));
+    this.mode.set(mode);
+    this.landed.set(true);
+  }
+
+  /**
+   * The related rows of the last read or save, as they came. Internal: the host remembers them in the snapshot.
+   *
+   * @returns The rows by entity name.
+   */
+  ɵrelatedRows(): Readonly<Record<string, readonly TmJsonObject[]>> {
+    return untracked(this.#related).rows;
   }
 
   /** Enters edit mode. */

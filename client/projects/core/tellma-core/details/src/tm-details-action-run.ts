@@ -108,6 +108,8 @@ export async function ɵtmDetailsDelete<T>(host: TmDetailsActionHost<T>, record:
   const urls = injector.get(TmUrls);
   markStale(injector, entity);
   injector.get(TmPageState).forget(tmPageStateKey(urls.details(entity, key)));
+  // The page that leaves it remembers nothing of it either.
+  record.ɵgone = true;
   track(injector, id, 'ok');
   if (host.routed && !host.destroyed() && host.current() === record) {
     // Nothing is dirty in view mode and the write has ended, so the leave guard lets the page go.

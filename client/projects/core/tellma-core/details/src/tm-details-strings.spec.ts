@@ -8,6 +8,8 @@ import { TM_DETAILS_STRINGS_AR } from '@tellma/locale-ar/details-strings';
 
 import { TM_DETAILS_ACTIONS_STRINGS_EN } from './tm-details-actions';
 import { TM_DETAILS_DIALOGS_STRINGS_EN } from './tm-details-dialogs-body';
+import { TM_DETAILS_DRAFT_STRINGS_EN } from './tm-details-draft';
+import { TM_DETAILS_RESTORE_STRINGS_EN } from './tm-details-restore';
 import { TM_DETAILS_SAVE_STRINGS_EN } from './tm-details-save';
 import { TM_DETAILS_STRINGS_EN } from './tm-details-strings';
 
@@ -54,6 +56,8 @@ describe("the details page's strings", () => {
       detailsSave: TM_DETAILS_SAVE_STRINGS_EN,
       detailsDialogs: TM_DETAILS_DIALOGS_STRINGS_EN,
       detailsActions: TM_DETAILS_ACTIONS_STRINGS_EN,
+      detailsDraft: TM_DETAILS_DRAFT_STRINGS_EN,
+      detailsRestore: TM_DETAILS_RESTORE_STRINGS_EN,
     });
     const arabic = messages(TM_DETAILS_STRINGS_AR);
 
