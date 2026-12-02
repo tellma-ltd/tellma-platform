@@ -384,6 +384,22 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-445 — PC-F121 becomes blocking: the search-host helper defeats local checks (2026-12-02)
+
+PC-F121 (tm-search-host.spec's `until` helper burns 10 ms of fake time on each real-time poll) was non-blocking, and was to become blocking only if it failed a CI run.
+- Under the current machine load, "holds the bar for at least its minimum time when the result lands at once" fails every solo local run, on platform-core itself (628887a0, 118/119). PC-137, PC-161 and PC-159 each had to prove it pre-existing.
+- Since D-434 and D-442 rest on local targeted checks, a test that always fails locally erodes them for every search checkpoint. So I promote PC-F121 to a blocking fix (D-229: blocking fixes first).
+- It takes the free fix slot pc-f. Two lanes are in CI and one is in fix1, so this stays within D-028.
+- Test code only. The approach is the condition wait PC-161 used for tmSearchTestReturnLoads.
+
+### D-444 — No git stash in any slot; PC-161 fix2 rulings (2026-12-02)
+
+- Incident: git stashes are shared by every worktree. PC-161 (pc-4) ran git stash pop, which took PC-159's "pc159-wip" stash (pc-3) into pc-4. PC-161 then discarded it there with git reset --merge, so the stash entry is gone. PC-159 was warned to check its tree and was offered the dangling commit for recovery.
+- Outcome: nothing was lost. PC-159 checked its three dangling stashes (pc159-wip, pc159-new, pc159-all) against its tree. Every difference was a later deliberate edit, and its own pops had dropped them; pc-4's pop had most likely conflicted. I dropped the two leftover run entries (PC-159's pc159-all2, whose diffs are saved in the scratch folder, and PC-161's fix2 wip, already committed) and left the pre-run entry on main.
+- Rule: no implementer or fixer uses git stash in any form. To set work aside, make a WIP commit on the branch or save a diff to a scratch file. The brief template says so, and PC-137 and PC-159 were told mid-flight.
+- PC-161 R2-3 (./pager above D-414's 1.25 × 2 KB ceiling): ruled no further raise. Fix2 saved code in the pager this checkpoint touches (4.13 → 4.09), so the line stays at 4.1, which is already with Ahmad.
+- PC-161 merged-tree raises, measured by its local Acme Release build (D-442) and fixture probe: searchRoute 114 → 114.5 (Acme 114.46, fixture 114.47) and detailsRoute → 86.5 (Acme 86.49). Each is a listed deviation within 1.25 × spec. R2-2 found that searchRoute's +0.90 KB is a chunk split: the details paging chunk imports @tellma/core-ui/pager, which moves the pager into a shared chunk.
+
 ### D-443 — PC-158: searchRoute 113.5 → 114 (2026-12-02)
 
 PC-158 (column editor, expression columns, the columns preference) measured the fixture's searchRoute at 113.62 KB on its tree merged with platform-core (PC-136 included). The Acme Release build measured searchRoute 113.59 locally (D-442).
