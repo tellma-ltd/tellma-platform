@@ -384,6 +384,14 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-442 — Implementers measure Acme budgets locally; only the full gate stays on GitHub (2026-12-02)
+
+I had read D-434 as leaving every Acme build to CI. So the Acme-only size lines were first measured in CI, and PC-136 took two red runs to find detailsRoute 85.05, corePrimaryFirstFrame 55.07 and Acme initialJs 242.83. These lines are detailsRoute, searchRoute, corePrimaryFirstFrame and the Acme initialJs.
+- Ruling (Ahmad): D-434 moved only the full gate to GitHub (about 90 minutes locally against 25 on GitHub) to raise throughput. It did not mean waiting on GitHub for every check of code the agent touched. An agent that has touched bundle size checks the limits locally.
+- The brief template now lists the Acme Release build among the targeted local checks, after the client build: pnpm --dir distributions/acme/src/Tellma.Distro.Acme.Client run build. It applies whenever a change can move bundle size, and its budgets step measures the Acme-only lines that size:check cannot.
+- On GitHub only: the full suites, integration, e2e and axe, the Acme browser suites and dotnet publish, Windows, and an unfiltered dotnet test.
+- PC-137, PC-158 and PC-161 were told mid-flight.
+
 ### D-441 — PC-158: Ahmad allows restoring the prettier-rewrapped files (2026-12-02)
 
 During PC-158's fix1 the implementer ran prettier --write over 10 whole files, which rewrapped them (+1783/−343 of churn). The permission classifier then blocked its git checkout of those files, so I paused it and notified Ahmad.
