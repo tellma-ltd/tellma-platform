@@ -4,32 +4,31 @@
 
 ```ts
 
-import { ActivatedRouteSnapshot } from '@angular/router';
 import * as _angular_core from '@angular/core';
-import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
-import { CanActivateFn } from '@angular/router';
+import { CdkConnectedOverlay } from '@angular/cdk/overlay';
+import { CdkConnectedOverlayConfig } from '@angular/cdk/overlay';
+import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DestroyRef } from '@angular/core';
 import { EnvironmentProviders } from '@angular/core';
-import { ErrorHandler } from '@angular/core';
+import { FieldTree } from '@angular/forms/signals';
+import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
 import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
-import { Observable } from 'rxjs';
 import { OnInit } from '@angular/core';
 import { PathKind } from '@angular/forms/signals';
-import { Provider } from '@angular/core';
-import { RouterStateSnapshot } from '@angular/router';
 import { SchemaPath } from '@angular/forms/signals';
 import { SchemaPathRules } from '@angular/forms/signals';
 import { SchemaPathTree } from '@angular/forms/signals';
 import { Signal } from '@angular/core';
 import { TemplateRef } from '@angular/core';
-import { TitleStrategy } from '@angular/router';
 import { Type } from '@angular/core';
 import { ValidationError } from '@angular/forms/signals';
+import { ViewContainerRef } from '@angular/core';
 import { WritableSignal } from '@angular/core';
 
 // @public
@@ -101,6 +100,7 @@ export class TmSearchHost implements OnInit {
     protected goTo(page: number): void;
     protected readonly gridColumns: Signal<readonly TmSearchGridColumn[]>;
     protected readonly gridId: Signal<string>;
+    protected readonly gridPage: ɵTmSearchGridPage;
     protected readonly hatched: Signal<boolean>;
     protected readonly heldSet: Signal<TmQueryRowSet | null>;
     protected readonly highlight: WritableSignal<TmId | null>;
@@ -171,6 +171,7 @@ export class TmSearchHost implements OnInit {
     };
     protected readonly title: Signal<string>;
     protected readonly total: Signal<number | null>;
+    protected get treeGridComponent(): Type<ɵTmSearchTreeGrid> | null;
     protected readonly treeModel: Signal<ɵTmSearchTreeModel | null>;
     protected readonly treeView: Signal<ɵTmSearchTreeView | null>;
     protected typed(text: string): void;
