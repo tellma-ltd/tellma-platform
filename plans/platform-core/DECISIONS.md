@@ -384,6 +384,24 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-436 — searchRoute 112.5 → 113.5 for PC-134's live TmEntityActions (2026-12-02)
+
+Merging PC-134 onto PC-132 took searchRoute to 113.00 KB on Acme and 112.99 KB on the fixture, against 112.5 (CI 46828410379).
+- PC-134's CI fix 2 compared the two route file sets on the fixture build, platform-core 3bff340c against PC-134's head. Both load the same 17 files and the same modules.
+- All the growth is in the shared static chunk of @tellma/core/entity, 13.95 → 14.54 KB gzip, because PC-134's record actions make TmEntityActions live (offered, run, dialog). tm-entity-actions.ts alone went from 304 to 1635 bytes.
+- The search route reaches that entry point's static code, so the cost is real and not an accidental import. Avoiding it would mean restructuring a public service, which is outside the checkpoint.
+- Ruling: raise to 113.5, the measured figure rounded up to the next 0.5 (D-031). This is a listed deviation against 0030's 110 KB, within D-414's 137.5 ceiling.
+- Also measured: detailsRoute on Acme is 82.14 against 82.5, and the fixture's initialJs is 238.66 against the 239 warn line (D-435).
+- For Ahmad: the search route now pays for the entity actions' live code. Splitting TmEntityActions' run and dialog paths into a lazy chunk would give back about 0.6 KB on both routes. It is not ticketed.
+
+### D-435 — PC-134's fixture initialJs warn line 238.5 → 239 (2026-12-02)
+
+PC-134's first CI fix under D-434 ran the tools suite locally. The test-fixture app's initialJs measured 238.61 KB against its 238.5 warn line. platform-core's own build passes that test on the same machine, and the primary, shell and attention library builds are byte-identical between the two. So the cost is the app build splitting out modules that the lazy record actions share with the first frame. That was inferred, not isolated.
+- Ruling: accept 239. It is the measured figure rounded up to the next 0.5, so it is within D-031's cap.
+- Acme's own initialJs warn line (240) is measured by CI, and detailsRoute (82.5) is too.
+- The same local run also found a production defect that CI's lint failure had hidden: NG0950 on a warm second open of a record page. The actions chunk's `@defer (on immediate)` created TmDetailsActions before the router bound the host's inputs. The fix moved the source-derived ids into lazy computeds and the registration into ngOnInit.
+- ./details came down to 23 against its estimated 24, so 0031's 23 KB holds and the planned D-414 deviation is not needed.
+
 ### D-434 — Ahmad: targeted local checks before an integrate push (2026-12-02)
 
 PC-132 needed eight red integrate runs. Six were compile, lint, typecheck, unit-test and API-golden errors that a local check finds in minutes, and two were size estimates that nothing local measured. CI stops at the client job's first failing step, so each run showed one layer. PC-169, PC-133 and PC-131 followed the same pattern. Ahmad ruled "Yes, targeted checks". This relaxes D-424's gate rule. The non-blocking-fix hold in D-424 stands.
