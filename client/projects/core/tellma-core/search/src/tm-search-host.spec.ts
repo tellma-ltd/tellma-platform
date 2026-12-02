@@ -21,6 +21,7 @@ import {
   type TmJsonObject,
   type TmQueryRowSet,
 } from '@tellma/core';
+import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmFakeApi, TmFakeDiscover, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TM_DEVICE_TIME_ZONE, TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { TmMenuHarness } from '@tellma/core-ui-testing';
@@ -1916,11 +1917,13 @@ describe('TmSearchHost', () => {
     });
 
     it("takes back the tiles' offset when Back returns from a row it opened", async () => {
-      // Every page takes a fixed height, the returning one too, so the tiles scroll their rows.
+      // Every page takes a fixed height, the returning one too, so the tiles scroll their rows. The rig loads no
+      // global stylesheet, so nothing holds the page to the viewport's height, and the page's own block size outranks
+      // a rule on its tag: the rule takes precedence as an inline height would.
       const sized = document.head.appendChild(document.createElement('style'));
-      sized.textContent = 'tm-search-host { block-size: 400px; }';
+      sized.textContent = 'tm-search-host { block-size: 400px !important; }';
       try {
-        const { location } = await open('/17/customers', { width: 'xs', rows: customers(60) });
+        const { location, rig } = await open('/17/customers', { width: 'xs', rows: customers(60) });
         const scroller = (): HTMLElement | null => host()?.querySelector<HTMLElement>('.tm-tiles__scroller') ?? null;
         await tmSettleUntil(() => host()?.querySelector('tm-tiles .tm-tiles__item[data-index]') != null, 'the tiles show');
         scroller()!.scrollTop = 300;
@@ -1941,10 +1944,17 @@ describe('TmSearchHost', () => {
         await tmSearchTestReturnLoads();
         await contexts().invoke('search.open', { id });
         await tmSettleUntil(() => address() === `/17/customers/${id}`, 'the row opens');
+        // The page remembered the offset it showed as it left.
+        const remembered = TestBed.inject(TmPageState).recall<{ readonly scroll?: number }>(tmPageStateKey('/17/customers'));
+        expect(remembered?.scroll).toBe(offset);
         // The app's bootstrap listens for Back and Forward; the test bed's router starts without it.
         TestBed.inject(Router).setUpLocationChangeListener();
         location.back();
         await tmSettleUntil(() => settled() && scroller() !== null, 'Back returns to the tiles');
+        // It returned with the rows it remembered, read nothing, and its tiles reach that far.
+        expect(reads(rig.api)).toHaveLength(1);
+        expect(events(rig, 'tm.search.restored').at(-1)).toEqual(expect.objectContaining({ stale: false }));
+        expect(scroller()!.scrollHeight - scroller()!.clientHeight).toBeGreaterThanOrEqual(offset);
         await tmSettleUntil(() => scroller()!.scrollTop === offset, 'the tiles take back their offset');
       } finally {
         sized.remove();
