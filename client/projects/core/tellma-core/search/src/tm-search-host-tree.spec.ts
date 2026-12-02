@@ -13,6 +13,7 @@ import { TmApiError, TmPreferences, type TmJson, type TmJsonObject, type TmQuery
 import { TmPageState, tmPageStateKey, TmTreeExpansion } from '@tellma/core/memory';
 import { TmPageContextHarness, TmSearchPageHarness, type TmFakeApi, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
+import { TmConfirmHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -29,7 +30,8 @@ import { tmSearchTestReturnLoads } from './tm-search.testing.util';
 // the header over skeleton rows while a tree's first load brings its code,
 // the list a tree too large to load shows instead, an expand whose read
 // fails, a search tree with its context rows, the row opened from the page
-// highlighted on Back, and the tree of tiles a narrow page shows.
+// highlighted on Back, the tree of tiles a narrow page shows, and Delete with
+// descendants over the selection.
 
 /** One center as the fake server holds it, by select term. */
 type TmCenterRow = Readonly<Record<string, TmJson>>;
@@ -301,6 +303,19 @@ async function leave(rig: TmEntityRig): Promise<void> {
 }
 
 describe('tm-search-host, a tree entity', () => {
+  // The route's code and the chunks a first read loads (its return, a tree's model and grid, and the selection bar,
+  // which a settled page waits for) load once up front: each file's first test waits on its page with a 4 s deadline,
+  // which a cold fetch of that code from the test server must not spend.
+  beforeAll(async () => {
+    await Promise.all([
+      import('@tellma/core/search' as string),
+      import('./tm-search-return'),
+      import('./tm-search-tree-model'),
+      import('./tm-search-tree-grid'),
+      import('./tm-search-bulk-bar'),
+    ]);
+  });
+
   describe('the browse tree', () => {
     it('opens as a tree in one read of the roots and the remembered expansion', async () => {
       const { api, page } = await openCenters();
@@ -517,6 +532,26 @@ describe('tm-search-host, a tree entity', () => {
       expect(tiles().map((tile) => tile.classList.contains('tm-tiles__item--context'))).toEqual([true, false]);
       expect(tiles()[0]!.textContent).toContain(ɵTM_SEARCH_TREE_STRINGS_EN.ancestorOfMatch);
       expect(tiles()[1]!.textContent).not.toContain(ɵTM_SEARCH_TREE_STRINGS_EN.ancestorOfMatch);
+    });
+  });
+
+  describe('the selection', () => {
+    it('deletes the selected rows with their descendants after asking "Delete 1 item and everything under it?"', async () => {
+      const { rig, api, page } = await openCenters();
+      api.respond('centers/delete-with-descendants', null);
+      await tmSettleUntil(() => host()?.querySelector('tm-search-bulk') != null, 'the selection bar loads');
+      await TestBed.inject(TmPageContextHarness).invoke('search.select', { ids: [1], mode: 'replace' });
+      await tmSettle();
+
+      const menu = await page.openSelectionActions();
+      expect(await menu.getItemLabels()).toEqual(expect.arrayContaining(['Delete', 'Delete with descendants']));
+      await menu.clickItem('Delete with descendants');
+      await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-confirm-content') !== null, 'the question opens');
+      const confirm = await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness);
+      expect([await confirm.getTitle(), await confirm.getMessage()]).toEqual(['Delete 1 item and everything under it?', 'This cannot be undone.']);
+      await confirm.choose('Delete with descendants');
+      await tmSettleUntil(() => api.calls().some((call) => call.route === 'centers/delete-with-descendants'), 'the delete is sent');
+      expect(api.calls().filter((call) => call.route === 'centers/delete-with-descendants').map((call) => call.body)).toEqual([{ ids: [1] }]);
     });
   });
 });

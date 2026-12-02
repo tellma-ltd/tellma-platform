@@ -7,8 +7,9 @@ import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the search page, which it reads under `tm.search`, its
 // Filters popup under `tm.searchFilters`, its column editor under
-// `tm.searchColumns`, its tiles under `tm.searchTiles` and a tree entity's
-// parts under `tm.searchTree`. It is a table of its own beside the platform's main one
+// `tm.searchColumns`, its tiles under `tm.searchTiles`, its selection bar
+// and bulk actions under `tm.searchBulk` and a tree entity's parts under
+// `tm.searchTree`. It is a table of its own beside the platform's main one
 // and the Queryex tools', so each table's ceiling holds; `tmArabic()`
 // merges them under `tm` on the first switch to Arabic. Code stays left to
 // right; only the words around it are Arabic.
@@ -16,7 +17,8 @@ import type { TmStringTree } from '@tellma/core';
 /**
  * The Arabic of the search page, under `tm`: its toolbar, result count, the
  * states of its results and its row menu; its Filters popup; its tiles'
- * badges; its column editor; and a tree entity's toggle, notice and context rows. The same
+ * badges; its column editor; its selection bar and bulk actions; and a tree
+ * entity's toggle, notice and context rows. The same
  * shape as their English.
  */
 export const TM_SEARCH_STRINGS_AR: TmStringTree = {
@@ -97,6 +99,32 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   searchTiles: {
     active: 'نشط',
     inactive: 'غير نشط',
+  },
+  searchBulk: {
+    selected: '{n, plural, one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرًا محددًا} other {# عنصر محدد}}',
+    selectedShort: '{n, number} محدد',
+    actions: 'الإجراءات',
+    clear: 'إلغاء التحديد',
+    export: 'تصدير',
+    exportForImport: 'تصدير للاستيراد',
+    activate: 'تنشيط',
+    deactivate: 'إلغاء التنشيط',
+    delete: 'حذف',
+    deleteTree: 'حذف مع الفروع',
+    select: 'تحديد الصفوف',
+    tooMany: 'حدّد {max, number} عنصر على الأكثر',
+    confirmDelete: 'حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}؟',
+    confirmDeleteTree:
+      'حذف {n, plural, one {عنصر واحد وكل ما تحته} two {عنصرين وكل ما تحتهما} few {# عناصر وكل ما تحتها} many {# عنصرًا وكل ما تحتها} other {# عنصر وكل ما تحتها}}؟',
+    cannotUndo: 'لا يمكن التراجع عن ذلك.',
+    activated: 'تم تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    deactivated: 'تم إلغاء تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    deleted: 'تم حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    ran: 'تم تنفيذ {action} على {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    notFound: '{n, plural, one {عنصر واحد لم يعد موجودًا} two {عنصران لم يعودا موجودين} few {# عناصر لم تعد موجودة} many {# عنصرًا لم يعد موجودًا} other {# عنصر لم يعد موجودًا}}',
+    notFoundMessage: 'حُذفت، أو لم يعد بإمكانك رؤيتها. لم يتغيّر شيء.',
+    inUse: '{n, plural, one {عنصر واحد} two {عنصران} few {# عناصر} many {# عنصرًا} other {# عنصر}} قيد الاستخدام',
+    inUseMessage: 'تستخدمها سجلات أخرى، لذا لم يُحذف شيء.',
   },
   searchTree: {
     treeOrList: 'شجرة أو قائمة',

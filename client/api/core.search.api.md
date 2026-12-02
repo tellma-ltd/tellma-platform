@@ -49,6 +49,7 @@ export class TmSearchHost implements OnInit {
     protected activate(activation: TmGridRowActivation<TmPlanRow>): void;
     protected readonly activation: Signal<"none" | "row">;
     protected readonly body: WritableSignal<Type<unknown> | null>;
+    protected readonly bulkPage: ɵTmSearchBulkPage | null;
     protected readonly capped: Signal<boolean>;
     protected cellText(column: TmColumnPlan, row: unknown): string;
     protected chooseColumns(): void;
@@ -145,6 +146,7 @@ export class TmSearchHost implements OnInit {
     protected readonly rows: Signal<readonly TmPlanRow[]>;
     protected readonly running: Signal<ReadonlySet<string>>;
     protected selected(ids: ReadonlySet<number | string>): void;
+    protected readonly selecting: Signal<boolean>;
     protected readonly selection: WritableSignal<ReadonlySet<TmId>>;
     protected selectTab(key: string | null): void;
     protected setSize(size: number): void;

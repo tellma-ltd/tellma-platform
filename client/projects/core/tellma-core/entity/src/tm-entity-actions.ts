@@ -81,6 +81,8 @@ export interface TmEntityActionOptions {
   readonly returnEntities?: boolean;
   /** Told each answer the user gives the server's warnings, such as for the caller's telemetry. */
   readonly answered?: (answer: TmConfirmationChoice) => void;
+  /** Internal: told the rows of each send, after any the user left out, so a bulk caller counts and places rows against them. */
+  readonly ɵsent?: (ids: readonly TmId[]) => void;
 }
 
 /** How an action dialog's {@link TmActionDialogContext.run} sends the action and shows what fails. */

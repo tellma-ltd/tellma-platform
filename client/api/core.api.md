@@ -2043,7 +2043,7 @@ export interface TmSearchPageActionDeclaration {
     readonly labelKey: string;
     readonly order?: number;
     readonly requires?: TmSecurableRef;
-    run(search: TmSearchContext, ids: readonly TmId[]): Promise<void>;
+    run(search: TmSearchContext, ids: readonly TmId[], confirmations: readonly string[]): Promise<void>;
     readonly selection?: boolean;
 }
 
