@@ -363,20 +363,33 @@ function searched(all: readonly TmCustomerRow[]): (call: TmFakeApiCall) => TmJso
   };
 }
 
+/** When each delayed answer of a {@link later} responder falls due on the page's clock, by the call it answers. */
+const answersDue = new WeakMap<TmFakeApiCall, number>();
+
 /**
- * A responder that answers after a delay on the page's clock.
+ * A responder that answers after a delay on the page's clock, and notes when
+ * each answer falls due, which {@link answered} moves the fake clock to.
  *
  * @param ms - The delay.
  * @param respond - The answer.
  * @returns The responder.
  */
 function later(ms: number, respond: (call: TmFakeApiCall) => TmJsonObject): (call: TmFakeApiCall) => Promise<TmJsonObject> {
-  return (call) => new Promise((resolve) => setTimeout(() => resolve(respond(call)), ms));
+  return (call) => {
+    answersDue.set(call, performance.now() + ms);
+    return new Promise((resolve) => setTimeout(() => resolve(respond(call)), ms));
+  };
 }
 
-/** Fakes the page's timers and clock, so a spec counts the milliseconds between keys. */
+/**
+ * Fakes the page's timers and both its clocks, so a spec counts the
+ * milliseconds between keys. `Date` is faked with `performance`: the
+ * progress bar's hold reads `TM_NOW`, which is `Date.now()`, and a real
+ * `Date` beside fake timers would let real time, which a busy machine
+ * stretches, use up the hold.
+ */
 function fakeClock(): void {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
 }
 
 /**
@@ -390,13 +403,37 @@ async function step(ms: number): Promise<void> {
 }
 
 /**
- * Moves the fake clock on in small steps until a condition holds.
+ * Waits until a condition holds while the fake clock stands still. Each turn
+ * is a zero advance, which yields a real task, so work that ends in real time
+ * (a lazily loaded chunk, a browser event) lands, then runs the timers already
+ * due and renders. The page's clock moves only where a spec moves it, with
+ * {@link step} or {@link answered}, so however many turns a busy machine
+ * takes, the page measures the same time.
  *
  * @param condition - What the spec waits for.
  * @param description - What it is, in the error.
  */
 async function until(condition: () => boolean, description: string): Promise<void> {
-  await tmWaitUntil(condition, () => step(10), description);
+  await tmWaitUntil(condition, () => step(0), description);
+}
+
+/**
+ * Waits, with the fake clock standing still, until the fake API has received
+ * a number of customer reads, then moves the clock on to when the last of
+ * them is answered by its {@link later} responder: no further, however long
+ * the read took to start in real time.
+ *
+ * @param api - The fake API.
+ * @param count - How many reads, counting the page's first.
+ */
+async function answered(api: TmFakeApi, count: number): Promise<void> {
+  const due = (): number | undefined => {
+    const call = api.calls().filter((each) => each.route === 'customers/query')[count - 1];
+    return call === undefined ? undefined : answersDue.get(call);
+  };
+  // The responder runs a microtask after the call, so the due time follows it.
+  await until(() => due() !== undefined, `read ${count} is sent to a delayed responder`);
+  await step(Math.max(0, due()! - performance.now()));
 }
 
 /**
@@ -813,6 +850,8 @@ describe('TmSearchHost', () => {
       expect(settled()).toBe(false);
       expect(host()!.querySelector('tm-search-state tm-empty-state')).toBe(shown);
       expect(announce).not.toHaveBeenCalled();
+      // The page's read, the leading edge's "zzzy" and the trailing edge's "zzzyx".
+      await answered(api, 3);
       await until(() => rowTexts().length === 2 && settled(), 'the answer for "zzzyx" lands');
       await step(600);
       expect(announce.mock.calls).toEqual([['2 results', 'polite']]);
@@ -837,6 +876,7 @@ describe('TmSearchHost', () => {
       expect(state()).toContain('Nothing here yet');
       expect(state()).toContain('New customer');
       expect(announce).not.toHaveBeenCalled();
+      await answered(api, 2);
       await until(settled, 'the answer for "a" lands');
       expect(state()).toContain('No matches');
       expect(state()).toContain('Clear search');
@@ -869,6 +909,8 @@ describe('TmSearchHost', () => {
       // The same view stays: it is not torn down and built again, nor said again, per key.
       expect(host()!.querySelector('tm-search-state tm-error-state')).toBe(view);
       expect(announce).not.toHaveBeenCalled();
+      // The page's failed read, the leading edge's "a" and the trailing edge's "ab".
+      await answered(api, 3);
       await until(() => rowTexts().length === 2 && settled(), 'the answer for "ab" lands');
     });
   });
@@ -1088,6 +1130,7 @@ describe('TmSearchHost', () => {
       expect(signalOf(calls[1]!).aborted).toBe(true);
       expect(signalOf(calls[2]!).aborted).toBe(false);
       expect(barShown()).toBe(true);
+      await answered(api, 3);
       await until(() => rowTexts().length === 1, 'the result for the whole text lands');
       expect(rowTexts()[0]![1]).toBe('Customer 1');
       // The result landed with focus in the field: its first row is highlighted.
@@ -1119,6 +1162,8 @@ describe('TmSearchHost', () => {
       typeKey(' ');
       typeKey('3');
       press(field(), 'Enter');
+      // The page's read, the leading edge's "r" and the "r 3" the Enter flushes.
+      await answered(api, 3);
       await until(() => address() === '/17/customers/3', 'the pending Enter opens the first row of the result for "r 3"');
       expect(location.getState()).toEqual(expect.objectContaining({ tmFrom: '/17/customers', tmPage: 1 }));
       expect(rig.telemetry.recent().find((item) => item.name === 'tm.search.open')?.props).toEqual({ via: 'pending', newTab: false });
@@ -1144,6 +1189,7 @@ describe('TmSearchHost', () => {
       typeKey('2');
       press(field(), 'Enter');
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      await answered(api, 2);
       await until(() => rowTexts().length === 1, 'the result for "2" lands');
       await step(50);
       expect(address()).toBe('/17/customers?q=2');
@@ -1151,6 +1197,7 @@ describe('TmSearchHost', () => {
       typeKey('2');
       press(field(), 'Enter');
       press(field(), 'ArrowLeft');
+      await answered(api, 3);
       await until(() => rowTexts().length === 0 && settled(), 'the result for "22" lands');
       await step(50);
       expect(address()).toBe('/17/customers?q=22');
@@ -1166,6 +1213,7 @@ describe('TmSearchHost', () => {
       field().focus();
       typeKey('z');
       press(field(), 'Enter');
+      await answered(api, 2);
       await until(() => settled() && rowTexts().length === 0, 'the empty result lands');
       // The no-matches state is silent itself: the one live region says it, once, after the pause.
       const noMatches = (): unknown[][] => announce.mock.calls.filter(([message]) => String(message).startsWith('No matches'));
@@ -1285,12 +1333,15 @@ describe('TmSearchHost', () => {
       // The run's anchor is page 2, whose read has not answered yet.
       field().focus();
       typeKey('C');
+      // The page's read, page 2's, then the read for "C" that supersedes it.
+      await answered(api, 3);
       await until(() => settled() && address() === '/17/customers?q=C', 'the result for "C" lands');
       // A typed result seeds its first row.
       expect(field().getAttribute('aria-activedescendant')).not.toBeNull();
 
       const before = reads(api).length;
       document.execCommand('delete');
+      await answered(api, before + 1);
       await until(() => settled() && address() === '/17/customers?page=2', 'the restore reads page 2 again');
       expect(reads(api)).toHaveLength(before + 1);
       expect(rowTexts()[0]![0]).toBe('C-051');
@@ -1452,6 +1503,8 @@ describe('TmSearchHost', () => {
       field().focus();
       document.execCommand('delete');
       press(field(), 'Enter');
+      // The page's read, "C", the switch's re-read, then the restore's.
+      await answered(api, 4);
       await until(() => address().startsWith('/17/customers/'), 'the pending Enter opens a row');
       expect(address()).toBe('/17/customers/1');
     });
@@ -1484,6 +1537,7 @@ describe('TmSearchHost', () => {
       typeKey('2');
       press(field(), 'Enter');
       field().blur();
+      await answered(api, 2);
       await until(() => rowTexts().length === 1 && settled(), 'the result for "2" lands');
       await step(50);
       expect(address()).toBe('/17/customers?q=2');
@@ -1500,6 +1554,8 @@ describe('TmSearchHost', () => {
       typeKey('3');
       press(field(), 'Enter');
       location.back();
+      // The page's read, the unfiltered page's, "3", then the query Back returns to.
+      await answered(api, 4);
       await until(() => address() === '/17/customers?q=Customer%202' && rowTexts().length === 1 && settled(), 'Back lands on the query before');
       await step(200);
       expect(address()).toBe('/17/customers?q=Customer%202');
@@ -1526,6 +1582,7 @@ describe('TmSearchHost', () => {
       });
       onTestFinished(() => supersede.unsubscribe());
       location.back();
+      await answered(api, 3);
       await until(() => rowTexts().length === 1 && settled(), 'the result for "2" lands');
       await step(300);
       expect(address()).not.toBe('/17/customers/2');
@@ -1540,6 +1597,7 @@ describe('TmSearchHost', () => {
       typeKey('2');
       press(field(), 'Enter');
       void rig.router.navigateByUrl('/17/customers?q=2');
+      await answered(api, 2);
       await until(() => address() === '/17/customers/2', 'the pending Enter opens the first row of the result for "2"');
     });
 
@@ -1553,6 +1611,7 @@ describe('TmSearchHost', () => {
       // A navigation away starts, and a newer one back to this page supersedes it.
       void rig.router.navigateByUrl('/17/currencies');
       void rig.router.navigateByUrl('/17/customers?q=2');
+      await answered(api, 2);
       await until(() => rowTexts().length === 1 && settled(), 'the result for "2" lands');
       await step(50);
       expect(address()).toBe('/17/customers?q=2');
