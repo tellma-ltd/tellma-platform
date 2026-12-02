@@ -211,11 +211,13 @@ export class TmDetailsPageHarness extends ComponentHarness {
     getErrorSummary(): Promise<TmDetailsSummaryHarness | null>;
     getMode(): Promise<'edit' | 'view'>;
     getNotice(): Promise<string | null>;
+    getPager(): Promise<TmPagerHarness | null>;
     getStatus(): Promise<string>;
     getTitle(): Promise<string>;
     static hostSelector: string;
     isBusy(): Promise<boolean>;
     isEnabled(button: TmDetailsPageButton): Promise<boolean>;
+    isPagerShown(): Promise<boolean>;
     isProgressShown(): Promise<boolean>;
     isTitleLoading(): Promise<boolean>;
     openActions(): Promise<TmMenuHarness>;

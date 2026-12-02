@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+/// <reference types="@tellma/core-tools/lucide-icons" />
+
 import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -20,7 +22,9 @@ import {
 import { type FieldState, FormField, type FieldTree } from '@angular/forms/signals';
 import { TM_UI_TRANSLATE, tmResolveFieldErrors } from '@tellma/core-ui';
 import { TM_FORM_FIELD_CONTROL, TmFormField } from '@tellma/core-ui/form-field';
+import { TmIcon } from '@tellma/core-ui/icon';
 import type { TmId, TmJsonObject, TmNavigationDescriptor, TmPropertyDescriptor } from '@tellma/core';
+import Sparkles from 'lucide/dist/esm/icons/sparkles.mjs';
 
 import { TmEntityField } from './tm-entity-field';
 import { ɵTmFormFieldDelegate } from './tm-form-field-delegate';
@@ -33,6 +37,7 @@ import { TmValueEditor } from './tm-value-editor';
 // error popover. A navigation takes the entity field on its key, with the
 // field's filter and Create…; a value takes the value editor; a layout's
 // own control renders in a labelled group that carries the field's state.
+// While the assistant's value stands in the field, a glyph follows its label.
 
 /** What a details field's editor edits, as the field describes its cell. */
 export interface ɵTmFieldEditorCell {
@@ -60,6 +65,8 @@ export interface ɵTmFieldEditorEditing {
   readonly creating: Signal<boolean>;
   /** An image's or a file's blob as the read related it, which names the file; `undefined` for any other value. */
   readonly blob?: Signal<TmJsonObject | null | undefined>;
+  /** What the glyph after the label says while the assistant's value stands in the field; `null` while it does not. */
+  readonly assisted?: Signal<string | null>;
 }
 
 /** Counts the groups, so each has its own id. */
@@ -110,21 +117,33 @@ export class ɵTmFieldEditGroup {
 /** A details field's edit-mode control, in its form field. Internal: the details kit's `tm-field` loads and renders it. */
 @Component({
   selector: 'tm-field-editor',
-  imports: [FormField, NgTemplateOutlet, TmEntityField, TmFormField, TmValueEditor, ɵTmFieldEditGroup],
+  imports: [FormField, NgTemplateOutlet, TmEntityField, TmFormField, TmIcon, TmValueEditor, ɵTmFieldEditGroup],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-field-editor' },
   styles: `
     :host {
       display: block;
     }
+
+    .tm-field-editor__assisted {
+      align-self: center;
+      color: var(--text-secondary);
+    }
   `,
   template: `
     @let current = cell();
     @let field = editing();
+    <!-- The glyph after the label while the assistant's value stands in the field, projected into each form field's label. -->
+    <ng-template #assistedGlyph>
+      @if (field.assisted?.(); as note) {
+        <tm-icon class="tm-field-editor__assisted" size="xs" [svg]="sparkles" [label]="note" [attr.title]="note" />
+      }
+    </ng-template>
     <!-- One form field per kind of control, each in the block that creates its control, so the control's inputs are set before the field reads it. -->
     @if (field.template(); as template) {
       <!-- The layout's own control, in a group the field labels. -->
       <tm-form-field [label]="current.label()" [hint]="field.hint()">
+        <ng-container ngProjectAs="[tmLabelExtra]" [ngTemplateOutlet]="assistedGlyph" />
         <div [tmFieldEditGroup]="field.node">
           <ng-container [ngTemplateOutlet]="template" [ngTemplateOutletContext]="{ $implicit: field.node, property: current.edits }" />
         </div>
@@ -132,11 +151,13 @@ export class ɵTmFieldEditGroup {
     } @else if (navigation(); as target) {
       <!-- A navigation: the entity field on its key. -->
       <tm-form-field [label]="current.label()" [hint]="field.hint()">
+        <ng-container ngProjectAs="[tmLabelExtra]" [ngTemplateOutlet]="assistedGlyph" />
         <tm-entity-field [entity]="target.target" [filter]="field.filter()" [create]="field.offerCreate()" [formField]="idNode()" />
       </tm-form-field>
     } @else if (property(); as edited) {
       <!-- A value: the control its type takes. -->
       <tm-form-field [label]="current.label()" [hint]="field.hint()">
+        <ng-container ngProjectAs="[tmLabelExtra]" [ngTemplateOutlet]="assistedGlyph" />
         <tm-value-editor [property]="edited" [field]="field.node" [path]="path()" [create]="field.creating()" [blob]="field.blob?.()" />
       </tm-form-field>
     }
@@ -163,6 +184,9 @@ export class ɵTmFieldEditor {
 
   /** The field as an id, for the entity field. */
   protected readonly idNode = computed(() => this.editing().node as FieldTree<TmId | null>);
+
+  /** The glyph of a field the assistant filled in. */
+  protected readonly sparkles = Sparkles;
 
   /** The field's path from the record, under which the record's uploads list an upload: a field is a member of the record itself. */
   protected readonly path = computed(() => this.cell().json ?? undefined);

@@ -100,6 +100,8 @@ export interface TmDetailsRecordInit<T> {
   readonly parent: Injector;
   /** The declaration's rules, once loaded; a record that starts without them takes them with {@link TmDetailsRecordState.ɵrules}. */
   readonly rules?: TmEntityRules<T>;
+  /** What the record's grid ids start with: nothing on a page, `picker.` in a picker modal, `picker.2.` in one opened from it. */
+  readonly gridPrefix?: string;
 }
 
 /** The layout's aside, as the kit registers it for the frame to render. */
@@ -332,6 +334,16 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** Whether the record is gone, deleted or discarded with its snapshot, so the page remembers nothing of it. Internal. */
   ɵgone = false;
 
+  /**
+   * The fields the assistant proposed a value for and the user has not
+   * edited since, by path, each with the value proposed. Internal: the page
+   * context writes it, and each field shows its glyph while its path is here.
+   */
+  readonly ɵassisted = signal<ReadonlyMap<string, unknown>>(new Map());
+
+  /** What the record's grid ids start with: nothing on a page, `picker.` in a picker modal. Internal. */
+  readonly ɵgridPrefix: string;
+
   /** The form's uploads, which the record's injector provides to its editors. */
   readonly uploads: TmUploads;
 
@@ -383,6 +395,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
     this.model = signal(init.model);
     this.landed = signal(init.landed);
     this.#entities = init.entities;
+    this.ɵgridPrefix = init.gridPrefix ?? '';
     this.#related = signal(new TmRelatedRows({}, init.entities));
     this.injector = Injector.create({
       providers: [{ provide: TM_DETAILS_CONTEXT, useValue: this }, { provide: TM_DETAILS_RECORD, useValue: this }, TmUploads],

@@ -204,8 +204,10 @@ own files). `label-missing` and `budget-warning` are warnings, which print and p
 raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
 for the entity actions service the details page's record actions use, which lands in the entity
 code the route shares with the details route: 112.39 before, 113.00 after),
-`detailsRoute` (85, raised from 82.5 for the details page's drafts, state restoration and
-child-row link, an estimate from the entry point's +2.34 KB), `echartsEngine` (170),
+`detailsRoute` (86, raised from 82.5 for the details page's drafts, state restoration and
+child-row link, an estimate from the entry point's +2.34 KB, then from 85 for paging through
+search results, the picker's Create and Edit page and the page context, an estimate from the
+entry point's +0.87 KB over CI's 84.36), `echartsEngine` (170),
 `workerShell` (warn 1,536), `corePrimaryFirstFrame` (55), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).
 

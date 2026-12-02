@@ -16,7 +16,8 @@ import type { TmStringTree } from '@tellma/core';
  * Active, Inactive and Unsaved changes badges, the status lines, the
  * Discard changes question, the notice of a refresh that failed under an edit, the step-up notice and a notice's
  * Dismiss, Edit's reason for a record outside the user's permission, and the layout kit's read-only lock, error names,
- * audit card, aside and failed editor load, and its child grids' totals and failed load and its child files' list;
+ * audit card, aside and failed editor load, and its child grids' totals and failed load and its child files' list,
+ * the pager's previous and next record, and the glyph of a field the assistant filled in;
  * under `detailsSave`, the save's overlay labels and error summary, under `detailsDialogs`, the concurrency, deletion
  * and leave dialogs, under `detailsActions`, the record's actions, the delete questions and what a delete says, under
  * `detailsDraft`, a restored draft's notices, and under `detailsRestore`, what a child-row link says. The same shape
@@ -61,6 +62,9 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     filesFailed: 'تعذّر تحميل هذه الملفات.',
     fileRefused: '{name}: {message}',
     uploading: 'جارٍ رفع {name}',
+    previous: 'السجل السابق',
+    next: 'السجل التالي',
+    assisted: 'عبّأه المساعد',
   },
   detailsSave: {
     finishing: 'جارٍ إكمال الرفع…',

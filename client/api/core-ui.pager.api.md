@@ -12,6 +12,8 @@ export class TmPager {
     constructor();
     protected readonly caretGlyph: lucide.IconNode;
     readonly disabled: _angular_core.InputSignalWithTransform<boolean, unknown>;
+    readonly hasNext: _angular_core.InputSignalWithTransform<boolean, unknown>;
+    readonly hasPrevious: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly index: _angular_core.InputSignal<number>;
     readonly maxPage: _angular_core.InputSignal<number | null>;
     readonly mode: _angular_core.InputSignal<"item" | "range">;
@@ -59,7 +61,7 @@ export class TmPager {
     readonly total: _angular_core.InputSignal<number | null>;
     readonly totalIsLowerBound: _angular_core.InputSignalWithTransform<boolean, unknown>;
     protected wantSizeSelect(): void;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmPager, "tm-pager", never, { "mode": { "alias": "mode"; "required": false; "isSignal": true; }; "page": { "alias": "page"; "required": false; "isSignal": true; }; "pageSize": { "alias": "pageSize"; "required": false; "isSignal": true; }; "pageSizes": { "alias": "pageSizes"; "required": false; "isSignal": true; }; "index": { "alias": "index"; "required": false; "isSignal": true; }; "total": { "alias": "total"; "required": false; "isSignal": true; }; "totalIsLowerBound": { "alias": "totalIsLowerBound"; "required": false; "isSignal": true; }; "maxPage": { "alias": "maxPage"; "required": false; "isSignal": true; }; "sizeLabel": { "alias": "sizeLabel"; "required": false; "isSignal": true; }; "disabled": { "alias": "disabled"; "required": false; "isSignal": true; }; "size": { "alias": "size"; "required": false; "isSignal": true; }; }, { "page": "pageChange"; "pageSize": "pageSizeChange"; "previous": "previous"; "next": "next"; }, never, never, true, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmPager, "tm-pager", never, { "mode": { "alias": "mode"; "required": false; "isSignal": true; }; "page": { "alias": "page"; "required": false; "isSignal": true; }; "pageSize": { "alias": "pageSize"; "required": false; "isSignal": true; }; "pageSizes": { "alias": "pageSizes"; "required": false; "isSignal": true; }; "index": { "alias": "index"; "required": false; "isSignal": true; }; "hasPrevious": { "alias": "hasPrevious"; "required": false; "isSignal": true; }; "hasNext": { "alias": "hasNext"; "required": false; "isSignal": true; }; "total": { "alias": "total"; "required": false; "isSignal": true; }; "totalIsLowerBound": { "alias": "totalIsLowerBound"; "required": false; "isSignal": true; }; "maxPage": { "alias": "maxPage"; "required": false; "isSignal": true; }; "sizeLabel": { "alias": "sizeLabel"; "required": false; "isSignal": true; }; "disabled": { "alias": "disabled"; "required": false; "isSignal": true; }; "size": { "alias": "size"; "required": false; "isSignal": true; }; }, { "page": "pageChange"; "pageSize": "pageSizeChange"; "previous": "previous"; "next": "next"; }, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmPager, never>;
 }
 

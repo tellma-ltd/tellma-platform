@@ -236,6 +236,21 @@ export class TmPager {
   /** Item mode: the current item's position, 1-based. */
   readonly index = input(1);
 
+  /**
+   * Item mode: whether an item precedes the current one. `false` disables
+   * Previous where the position alone cannot tell, as at the start of the
+   * items a host holds. Default `true`: Previous follows the position.
+   */
+  readonly hasPrevious = input(true, { transform: booleanAttribute });
+
+  /**
+   * Item mode: whether an item follows the current one. `false` disables
+   * Next where the total alone cannot tell, as at the end of the items a
+   * host holds or past a page it could not read. Default `true`: Next
+   * follows the total.
+   */
+  readonly hasNext = input(true, { transform: booleanAttribute });
+
   /** The number of items, in both modes; `null` when unknown (the status hides and Next stays enabled). */
   readonly total = input<number | null>(null);
 
@@ -326,14 +341,21 @@ export class TmPager {
     return ɵtmPagerReservedCh(this.text(widest));
   });
 
-  /** Whether Previous is disabled: at the first page or item, or while the pager is disabled. */
-  protected readonly previousDisabled = computed(
-    () => this.disabled() || (this.mode() === 'range' ? this.page() : this.index()) <= 1,
-  );
+  /**
+   * Whether Previous is disabled: at the first page or item, before an item
+   * mode's first item (`hasPrevious`), or while the pager is disabled.
+   */
+  protected readonly previousDisabled = computed(() => {
+    if (this.disabled()) {
+      return true;
+    }
+    return this.mode() === 'range' ? this.page() <= 1 : this.index() <= 1 || !this.hasPrevious();
+  });
 
   /**
    * Whether Next is disabled: at `maxPage` (range mode), at the end of a
-   * known exact total, or while the pager is disabled.
+   * known exact total, after an item mode's last item (`hasNext`), or while
+   * the pager is disabled.
    */
   protected readonly nextDisabled = computed(() => {
     if (this.disabled()) {
@@ -342,7 +364,7 @@ export class TmPager {
     const total = this.total();
     const exact = total !== null && !this.totalIsLowerBound();
     if (this.mode() === 'item') {
-      return exact && this.index() >= total;
+      return !this.hasNext() || (exact && this.index() >= total);
     }
     const maxPage = this.maxPage();
     if (maxPage !== null && this.page() >= maxPage) {

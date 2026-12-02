@@ -13,6 +13,7 @@ import {
   type InputSignal,
   runInInjectionContext,
   type Signal,
+  type Type,
   untracked,
 } from '@angular/core';
 import { TmApiError, type TmEntityDescriptor, TmEntities, type TmId, type TmJsonObject, type TmLazyComponent } from '@tellma/core';
@@ -32,12 +33,13 @@ import { type TmDetailsSource, tmEntitySource } from './tm-details-source';
 /**
  * The layout an entity's `details` declaration names for a mode: the
  * layout itself, or the hatch's `page`, or its `create` in create mode.
+ * Internal: the routed host and the picker's page read it.
  *
  * @param descriptor - The entity's descriptor.
  * @param create - Whether the record is new.
  * @returns The layout's loader.
  */
-function layoutOf(descriptor: TmEntityDescriptor, create: boolean): TmLazyComponent {
+export function tmDetailsLayoutOf(descriptor: TmEntityDescriptor, create: boolean): TmLazyComponent {
   const details = descriptor.declaration['details'] as TmLazyComponent | { readonly page: TmLazyComponent; readonly create?: TmLazyComponent } | undefined;
   if (typeof details === 'function') {
     return details;
@@ -49,14 +51,26 @@ function layoutOf(descriptor: TmEntityDescriptor, create: boolean): TmLazyCompon
 
 /**
  * Whether an entity's `details` declaration is a hatch, `{ page }`,
- * rather than a layout of the kit.
+ * rather than a layout of the kit. Internal: the routed host and the
+ * picker's page read it.
  *
  * @param descriptor - The entity's descriptor.
  * @returns Whether it is.
  */
-function hatchOf(descriptor: TmEntityDescriptor): boolean {
+export function tmDetailsHatchOf(descriptor: TmEntityDescriptor): boolean {
   const details = descriptor.declaration['details'];
   return details !== undefined && details !== null && typeof details === 'object';
+}
+
+/**
+ * Loads the entity picker's Create and Edit page, the details page in the
+ * picker's modal, from a chunk of its own. Internal: the picker page loads
+ * it through the details entry point.
+ *
+ * @returns The page's component.
+ */
+export function ɵtmDetailsPickerPage(): Promise<Type<unknown>> {
+  return import('./tm-details-picker-page').then((chunk) => chunk.TmDetailsPickerPage);
 }
 
 /**
@@ -125,10 +139,10 @@ export class TmDetailsHost {
     inject<TmDetailsController<TmJsonObject>>(TmDetailsController).ɵsetup({
       source,
       cloneSource,
-      layout: computed(() => layoutOf(descriptor(), id() === null)),
+      layout: computed(() => tmDetailsLayoutOf(descriptor(), id() === null)),
       routed: true,
       child: this.child,
-      hatch: computed(() => hatchOf(descriptor())),
+      hatch: computed(() => tmDetailsHatchOf(descriptor())),
     });
   }
 }

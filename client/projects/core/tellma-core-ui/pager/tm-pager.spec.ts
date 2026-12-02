@@ -121,6 +121,8 @@ describe('the pager width reservation', () => {
         [(pageSize)]="pageSize"
         [pageSizes]="pageSizes()"
         [index]="index()"
+        [hasPrevious]="hasPrevious()"
+        [hasNext]="hasNext()"
         [total]="total()"
         [totalIsLowerBound]="lowerBound()"
         [maxPage]="maxPage()"
@@ -140,6 +142,8 @@ class Host {
   readonly pageSize = signal(20);
   readonly pageSizes = signal<readonly number[]>([]);
   readonly index = signal(1);
+  readonly hasPrevious = signal(true);
+  readonly hasNext = signal(true);
   readonly total = signal<number | null>(55);
   readonly lowerBound = signal(false);
   readonly maxPage = signal<number | null>(null);
@@ -259,6 +263,28 @@ describe('tm-pager', () => {
     host.index.set(293);
     expect(await pager.isNextDisabled()).toBe(true);
     expect(await pager.getSizeSelect()).toBeNull();
+  });
+
+  it('disables each item-mode arrow its host has no item for, whatever the position and total', async () => {
+    const { host, pager } = await setup((h) => {
+      h.mode.set('item');
+      h.index.set(52);
+      h.total.set(10000);
+      h.lowerBound.set(true);
+    });
+    expect(await pager.isPreviousDisabled()).toBe(false);
+    expect(await pager.isNextDisabled()).toBe(false);
+    host.hasNext.set(false);
+    expect(await pager.isNextDisabled()).toBe(true);
+    expect(await pager.isPreviousDisabled()).toBe(false);
+    host.hasNext.set(true);
+    host.hasPrevious.set(false);
+    expect(await pager.isPreviousDisabled()).toBe(true);
+    expect(await pager.isNextDisabled()).toBe(false);
+    // Range mode reads neither.
+    host.mode.set('range');
+    host.page.set(2);
+    expect(await pager.isPreviousDisabled()).toBe(false);
   });
 
   it('reserves the widest status, so paging never moves the buttons', async () => {

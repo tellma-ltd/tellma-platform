@@ -124,7 +124,16 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // chunks the route never loads statically. The first review's fixes
   // measured 25.48 on the entry point (+0.15 KB), about 84.65 on Acme's
   // build by the same estimate, within the level.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 85 },
+  // Raised from 85 KB to 86 KB for paging through search results, the entity
+  // picker's Create and Edit page and the page and form context: CI measured
+  // 84.36 on Acme's build before them; the details entry point measured
+  // 25.48 before and 26.35 after on the linked measure (+0.87 KB) and the
+  // component library's pager, modal and form field and the entity entry
+  // point +0.11 KB between them, so an estimate of about 85.3, since the
+  // route is measured on CI only; the level is that estimate rounded up with
+  // half a KB for the estimate's error. The pager, the picker page and the
+  // context are lazy chunks the route never loads statically.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 86 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.
