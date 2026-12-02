@@ -8,13 +8,14 @@ import type { TmLanguageDefinition } from '@tellma/core';
 // Arabic as a Tellma app's language (spec 0024 §7.3): the platform's `tm`
 // table and the component library's Arabic, which the localization service
 // merges into the language's strings on Arabic's first use. The tables live
-// in ten entry points, ./platform-strings, ./shell-strings,
+// in eleven entry points, ./platform-strings, ./shell-strings,
 // ./pins-strings, ./details-strings, ./dashboards-strings,
-// ./queryex-strings, ./search-strings, ./support-strings and
-// ./attention-strings (the shell's, the pinned bar's, the details page's,
-// the home page's and dashboards', the Queryex tools', the search page's,
-// the support tools' and the attention panels' parts of the tm table) and
-// ./strings, all loaded at once on that
+// ./queryex-strings, ./search-strings, ./support-strings,
+// ./attention-strings and ./admin-strings (the shell's, the pinned bar's,
+// the details page's, the home page's and dashboards', the Queryex tools',
+// the search page's, the support tools', the attention panels' and the
+// stock admin pages' parts of the tm table) and ./strings, all loaded at
+// once on that
 // first use, so an app's other languages never download them (as §7.4
 // loads a calendar); one entry point per table keeps each one's growth
 // under its own ceiling.
@@ -45,8 +46,9 @@ export function tmArabic(): TmLanguageDefinition {
         import('@tellma/locale-ar/search-strings'),
         import('@tellma/locale-ar/support-strings'),
         import('@tellma/locale-ar/attention-strings'),
+        import('@tellma/locale-ar/admin-strings'),
         import('@tellma/locale-ar/strings'),
-      ]).then(([platform, shell, pins, details, dashboards, queryex, search, support, attention, library]) => ({
+      ]).then(([platform, shell, pins, details, dashboards, queryex, search, support, attention, admin, library]) => ({
         tm: {
           ...platform.TM_STRINGS_AR,
           ...shell.TM_SHELL_STRINGS_AR,
@@ -57,6 +59,7 @@ export function tmArabic(): TmLanguageDefinition {
           ...search.TM_SEARCH_STRINGS_AR,
           ...support.TM_SUPPORT_STRINGS_AR,
           ...attention.TM_ATTENTION_STRINGS_AR,
+          ...admin.TM_ADMIN_STRINGS_AR,
         },
         tmUi: library.TM_LOCALE_AR_STRINGS,
       })),

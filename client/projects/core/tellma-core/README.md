@@ -7,10 +7,11 @@ own.
 
 | Entry point | Holds | Loaded |
 |---|---|---|
-| `@tellma/core` | The distribution API: `bootstrapTellma`, `provideTellma`, `tmFeature`, the declaration functions (`tmEntity`, `tmPage`, `tmCodedReport`, `tmWidget`, `tmOverride`) and `TM_APP_DECLARATIONS`, the merged declarations; the client metadata's types, its loaders (`tmMetadataLoaders`) and the loaded Core chunk (`TM_CLIENT_METADATA`); the HTTP layer (`TmApi`, `TmApiError`, `TmProblem`), its plain-JSON value types (`TmJson`, `TmDecimal`, `TmId`) and the exact decimal helpers `TmDecimals`; telemetry (`TmTelemetry`) and the app's error handler (`TmErrorHandler`, with its records' type `TmErrorRecord`), the request log with Copy diagnostics (`TmRequestLog`), the running build's identity (`TmAppVersion`) and the support facade (`TmSupport`: Report a problem, the diagnostic file and the dump's sections); the page context and page actions (`TmPageContexts`, `TmPageActions`, `provideTmPageScope`) and the help seam (`TM_HELP_ARTICLES`); the session (`TmSession`, `tmSessionGuard`, `tmParseProfileCookie`), the launch mark (`TmLaunch`) and the single-membership rule (`tmSingleLiveTenant`); the client store (`TmClientStore`, `TmStoreRefusedError`, `TM_DOC_FORMATS`) and the tab bus (`TmTabBus`) with its message catalogue; the leader tab (`TmLeader`: whether this tab leads, the hub's status and the tenant's hub events) and the documents only the leader refreshes (`TM_LEADER_DOCUMENTS`); the boot script's result types and the app clock (`TM_NOW`); the derived router's pieces: the root component (`TmApp`), the route data (`TmRouteData`), the title strategy (`TmTitleStrategy`), the URL builders and classifier (`TmUrls`) with the search query's types; the entity registry (`TmEntities`, with its descriptors once the entity model loads, and the declaration types `tmEntity` takes, typed paths `TmPath` included), display names (`TmDisplayNames`, `tm-display-name`), client permissions (`TmPermissions`) and `tmRowsToObjects`; localization: `TmLocalization` (the language, the regional formats, the calendar and the zones, and their switches with the coalesced locale write), `TmServerText` (server codes and keys through the string packs) and `tmEnglish()`, the platform's English; the device time zone (`TmDeviceZone`: the per-device option that makes a change of the device's zone automatic, and the check that offers, once per change, to follow it; its zone document's types `TmZoneDoc` and `TmZoneUser`), whose check, prompt and document writes are lazily loaded chunks; the app-level keyboard shortcuts (`TmShortcuts`, `TmShortcut`, `TM_RESERVED_SHORTCUTS`, `TM_BROWSER_KEYS`, `TmShortcutConflictError`) and the shell frame's seams (`TmShell` with immersive mode, `TmShellMain`, `TM_SHELL_LAYOUT`); the banners (`TmBanners`) with the input-idle clock (`TmInputIdle`), the attention documents (`TM_ATTENTION_DOCUMENTS`, `TmInboxSummary`, `TmAssignmentsSummary`) and the toast durations (`TM_TOAST_FEEDBACK_MS`, `TM_TOAST_ARRIVAL_MS`); the navigation registry (`TmNavigation`: the launcher's sections and entries, and a stored URL's state), the pins model (`tmPinsKey`, `tmPinnedBarVisibleKey` and the pin types) and the launcher's provider seam (`TM_LAUNCHER_PROVIDERS`) | eager |
+| `@tellma/core` | The distribution API: `bootstrapTellma`, `provideTellma`, `tmFeature`, the declaration functions (`tmEntity`, `tmPage`, `tmCodedReport`, `tmWidget`, `tmOverride`) and `TM_APP_DECLARATIONS`, the merged declarations; the client metadata's types, its loaders (`tmMetadataLoaders`) and the loaded Core chunk (`TM_CLIENT_METADATA`); the HTTP layer (`TmApi`, `TmApiError`, `TmProblem`), its plain-JSON value types (`TmJson`, `TmDecimal`, `TmId`) and the exact decimal helpers `TmDecimals`; telemetry (`TmTelemetry`) and the app's error handler (`TmErrorHandler`, with its records' type `TmErrorRecord`), the request log with Copy diagnostics (`TmRequestLog`), the running build's identity (`TmAppVersion`) and the support facade (`TmSupport`: Report a problem, the diagnostic file and the dump's sections); the page context and page actions (`TmPageContexts`, `TmPageActions`, `provideTmPageScope`) and the help seam (`TM_HELP_ARTICLES`); the session (`TmSession`, `tmSessionGuard`, `tmParseProfileCookie`), the launch mark (`TmLaunch`) and the single-membership rule (`tmSingleLiveTenant`); the client store (`TmClientStore`, `TmStoreRefusedError`, `TM_DOC_FORMATS`) and the tab bus (`TmTabBus`) with its message catalogue; the leader tab (`TmLeader`: whether this tab leads, the hub's status and the tenant's hub events) and the documents only the leader refreshes (`TM_LEADER_DOCUMENTS`); the boot script's result types and the app clock (`TM_NOW`); the derived router's pieces: the root component (`TmApp`), the route data (`TmRouteData`), the title strategy (`TmTitleStrategy`), the URL builders and classifier (`TmUrls`) with the search query's types; the entity registry (`TmEntities`, with its descriptors once the entity model loads, and the declaration types `tmEntity` takes, typed paths `TmPath` included), display names (`TmDisplayNames`, `tm-display-name`), client permissions (`TmPermissions`) and `tmRowsToObjects`; localization: `TmLocalization` (the language, the regional formats, the calendar and the zones, and their switches with the coalesced locale write), `TmServerText` (server codes and keys through the string packs) and `tmEnglish()`, the platform's English; the device time zone (`TmDeviceZone`: the per-device option that makes a change of the device's zone automatic, and the check that offers, once per change, to follow it; its zone document's types `TmZoneDoc` and `TmZoneUser`), whose check, prompt and document writes are lazily loaded chunks; the app-level keyboard shortcuts (`TmShortcuts`, `TmShortcut`, `TM_RESERVED_SHORTCUTS`, `TM_BROWSER_KEYS`, `TmShortcutConflictError`) and the shell frame's seams (`TmShell` with immersive mode, `TmShellMain`, `TM_SHELL_LAYOUT`); the banners (`TmBanners`) with the input-idle clock (`TmInputIdle`), the attention documents (`TM_ATTENTION_DOCUMENTS`, `TmInboxSummary`, `TmAssignmentsSummary`) and the toast durations (`TM_TOAST_FEEDBACK_MS`, `TM_TOAST_ARRIVAL_MS`); the navigation registry (`TmNavigation`: the launcher's sections and entries, and a stored URL's state), the pins model (`tmPinsKey`, `tmPinnedBarVisibleKey` and the pin types) and the launcher's provider seam (`TM_LAUNCHER_PROVIDERS`); the core feature's stock declarations (`tmUsers`, `tmRoles`, `tmSchedules`, `tmOutgoingEmails`, `tmExports`, `tmImports`, `tmAccessPage`), the metadata types of the settings, securables and job handlers, and `tmJsonTextSchema`, whose check loads in a chunk of its own | eager |
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
 | `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context | lazy, with the pages that show it |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone; the pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
 | `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
@@ -920,6 +921,59 @@ label, which alone needs an injection context or an `injector`. `TM_HELP_ARTICLE
 seam, declared and never provided here. `@tellma/core-testing`'s `TmPageContextHarness` reads the
 registry and invokes actions in tests.
 
+## The stock pages
+
+The platform's implicit `core` feature declares the stock pages, as data in the primary,
+under the launcher's Administration section: Users (10), Roles (20), the access page (25),
+Settings (40), Schedules (50), Exports (70), Imports (80) and Outgoing emails (90); a pack's pages
+fall between them, as the GL pack's Centers (30) does. Each entity declaration sets its search
+page's columns and order and its promoted actions, with the facts each action's `visible`
+predicate reads: Invite shows on an active person who has not joined, Issue credentials on an
+active service account, Preferences on a person, Retry on an email still on its way or failed and
+Cancel on a pending one; a schedule outside the built-in band (ids up to 999) offers Deactivate,
+and Take over when it runs as someone else. A distribution patches any of them through
+`overrides` and drops one through `hide`, as with any declaration:
+
+```ts
+overrides: [tmEntity('core.User', { columns: ['Name', 'Email', 'IsActive'] })],
+hide: ['entry:core.OutgoingEmail'],
+```
+
+`tmJsonTextSchema(member)` is the rule a declaration's `validate` takes for a member that holds
+JSON text, as the schedules' arguments do: its check, with Signal Forms, loads with the record's
+form, never with the first frame, and refuses text `JSON.parse` refuses, in the active language.
+
+Everything the pages render loads lazily, from `@tellma/core/admin`. Until a page's layout lands
+there, its entity has its search page and the generated action dialogs, and the access page shows
+the shell's placeholder. The stock actions' icons load once the app has started, since no first
+frame draws them.
+
+### The locale fields
+
+The five locale fields offer only valid codes, under their value sets' labels, so an option reads
+as the field's view does:
+
+| Field | Offers | Scope |
+|---|---|---|
+| `tm-language-field` | the languages, each named in itself (`core.Language`) | `tenant` (the tenant's content languages, the default) or `offered` (every language the distribution offers) |
+| `tm-calendar-field` | the calendars (`core.Calendar`) | `tenant` (the default) or `registered` |
+| `tm-time-zone-field` | `core.TimeZone`'s current zones, never its aliases, grouped by their first segment, each with its offset now; a zone the browser does not know shows without one | — |
+| `tm-region-field` | the regions (`core.Region`), sorted by their names, each with a sample of its numbers and dates | `language` (the active language's, the default) or `offered` |
+| `tm-digits-field` | Latin and the native numbering system, each with `123` written in it; nothing renders when no language in scope has native digits | `language` (the default) or `offered` (the first offered language that has native digits) |
+
+In a details layout a field takes its member's `path`, and a nullable member's first option is
+"Tenant default (…)", naming the value the tenant gives. With no details page above it, a field
+stands alone and binds `value`, with an optional `label`, `nullable` and `defaultLabel` (the default
+option's own text, such as a settings page's "Language default"). The server stays the authority:
+a value outside its set comes back as the field's error. A stored value outside the options stays
+as an option of its own, so it is never lost. Each option is a `dir="auto"` run, so a code or zone
+id, which reads left to right, keeps its direction in right-to-left text.
+
+```html
+<tm-language-field path="PreferredLanguage" scope="offered" />
+<tm-time-zone-field [(value)]="zone" />
+```
+
 ## Navigation and pins
 
 `TmNavigation` (in the primary) derives the launcher's entries for the routed tenant from the merged
@@ -1308,7 +1362,7 @@ chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `
 grid's label, beside the title the route reads from the primary) when its first component is. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
-`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk. The seam itself costs the primary one method
+`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, beside the titles the launcher reads from the primary) and `tm.digits` when its first field is created. The seam itself costs the primary one method
 and a set of the scopes registered.
 
 ## Dashboards and the home page

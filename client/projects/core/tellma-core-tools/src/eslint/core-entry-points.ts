@@ -97,7 +97,12 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // recent pages.
   './search': { load: 'lazy', imports: ['./entity', './memory', './column-filter', './expression-editor', './path-picker'] },
   './details': { load: 'lazy', imports: ['./entity', './memory', './drafts', './uploads'] },
-  './admin': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },
+  // Spec 0032 §1's stock pages: their layouts sit on the details page's kit
+  // and the entity's values, and the import result view on the search page.
+  './admin': {
+    load: 'lazy',
+    imports: ['./entity', './search', './details', './drafts', './expression-editor', './path-picker'],
+  },
   './attention-pages': { load: 'lazy', imports: [] },
   './reports': { load: 'lazy', imports: ['./memory', './expression-editor'] },
   './report-studio': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },

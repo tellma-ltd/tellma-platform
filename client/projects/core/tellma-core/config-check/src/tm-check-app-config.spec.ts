@@ -326,9 +326,13 @@ describe('tmCheckAppConfig', () => {
       expect(pathProblems('centers/map')).toEqual([
         "reserved-path:'page:centers/map' starts with 'centers', the route segment of the entity 'gl.Center', which the feature 'gl' declares.",
       ]);
-      // `roles` is core.Role's segment; no feature declares it, and the entity's routes exist regardless.
+      // `roles` is core.Role's segment, which the core feature declares.
       expect(pathProblems('roles/matrix')).toEqual([
-        "reserved-path:'page:roles/matrix' starts with 'roles', the route segment of the entity 'core.Role', whose routes exist whether or not a feature declares it.",
+        "reserved-path:'page:roles/matrix' starts with 'roles', the route segment of the entity 'core.Role', which the feature 'core' declares.",
+      ]);
+      // `jobs` is core.Job's segment; no feature declares it, and the entity's routes exist regardless.
+      expect(pathProblems('jobs/board')).toEqual([
+        "reserved-path:'page:jobs/board' starts with 'jobs', the route segment of the entity 'core.Job', whose routes exist whether or not a feature declares it.",
       ]);
       // `customers` is acme.Customer's, which acme itself declares.
       expect(pathProblems('customers/map')).toEqual([]);
@@ -526,18 +530,19 @@ describe('tmCheckAppConfig', () => {
       ]);
       expect(blob.map((problem) => problem.code)).toEqual(['operation-missing', 'operation-missing', 'entity-not-routable']);
 
-      const users = tmTestMetadata().entities.map((summary) =>
-        summary.name === 'core.User' ? { ...summary, operations: ['details' as const] } : summary,
+      // core.Job, which no feature declares, here offers no query.
+      const jobs = tmTestMetadata().entities.map((summary) =>
+        summary.name === 'core.Job' ? { ...summary, operations: ['details' as const] } : summary,
       );
-      const userMetadata = tmTestEntitiesChunk().entities.map((entity) =>
-        entity.name === 'core.User' ? { ...entity, operations: ['details' as const] } : entity,
+      const jobMetadata = tmTestEntitiesChunk().entities.map((entity) =>
+        entity.name === 'core.Job' ? { ...entity, operations: ['details' as const] } : entity,
       );
       const noQuery = check(
-        config([gl, { ...acme, entities: [...(acme.entities ?? []), tmEntity('core.User', { section: 'sales' })] }]),
-        { entities: users },
-        { entities: userMetadata },
+        config([gl, { ...acme, entities: [...(acme.entities ?? []), tmEntity('core.Job', { section: 'sales' })] }]),
+        { entities: jobs },
+        { entities: jobMetadata },
       );
-      expect(noQuery.map((problem) => problem.message)).toEqual(["'entity:core.User' sets a section, but the entity has no 'query' operation."]);
+      expect(noQuery.map((problem) => problem.message)).toEqual(["'entity:core.Job' sets a section, but the entity has no 'query' operation."]);
     });
   });
 

@@ -6,20 +6,22 @@
 import type { ApplicationConfig } from '@angular/core';
 import { provideTellma, tmEnglish } from '@tellma/core';
 import { tmArabic } from '@tellma/locale-ar';
+import { tmGlFeature } from '@tellma/module-gl';
 
 import { tellmaMetadata } from '../generated/tellma-metadata';
 import { acmeFeature } from './app/acme.feature';
 
 /**
  * Acme's app configuration: the emitted metadata, the languages the server
- * offers (English, the default, then Arabic) and the features, Acme's last.
+ * offers (English, the default, then Arabic) and the features: the GL
+ * module's, then Acme's, last.
  */
 export const appConfig: ApplicationConfig = {
   providers: [
     provideTellma({
       metadata: tellmaMetadata,
       languages: [tmEnglish(), tmArabic()],
-      features: [acmeFeature],
+      features: [tmGlFeature(), acmeFeature],
     }),
   ],
 };
