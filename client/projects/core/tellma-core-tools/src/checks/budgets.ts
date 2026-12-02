@@ -124,11 +124,23 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // chunks the route never loads statically. The first review's fixes
   // measured 25.48 on the entry point (+0.15 KB), about 84.65 on Acme's
   // build by the same estimate, within the level.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 85 },
+  // Raised from 85 KB to 85.5 KB for the core feature's stock admin pages:
+  // measured 85.05 on Acme's CI build, where the route is measured, against
+  // the estimated 84.65 before. The route loads none of the admin pages'
+  // code; the new @tellma/core/admin entry point shares the details, entity
+  // and editor code with it, so the app build splits that shared code into
+  // more pieces. The level is that measure rounded up to the next 0.5 KB.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 85.5 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55 },
+  // Raised from 55 KB to 55.5 KB for the core feature's stock admin pages'
+  // declarations: measured 55.07 on Acme's CI build (the fixture's 54.53),
+  // as the primary entry point grew by 1.06 KB to 56.71 against its 57 KB
+  // ceiling. The level is that measure rounded up to the next 0.5 KB, a
+  // deviation against the 55 KB spec 0024 sets for the primary, within the
+  // 1.25 x 55 = 68.75 KB the product owner allows.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55.5 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);
