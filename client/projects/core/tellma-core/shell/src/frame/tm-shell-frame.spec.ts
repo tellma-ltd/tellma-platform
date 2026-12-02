@@ -66,6 +66,9 @@ describe('the shell frame', () => {
     await open();
     const main = document.querySelector<HTMLElement>('tm-shell-frame main')!;
     expect(main.tabIndex).toBe(-1);
+    // The rig loads no global stylesheet, so no grid holds main to the viewport's height and
+    // it grows with its content; a fixed height stands in for the grid's row, so it scrolls.
+    main.style.blockSize = '200px';
     // The page's own controls leave the tab order, and a long text makes main scroll.
     main.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]').forEach((control) => {
       control.tabIndex = -1;
@@ -80,6 +83,7 @@ describe('the shell frame', () => {
     text.append(control);
     await tmSettleUntil(() => main.tabIndex === -1, 'main leaves the tab order');
     text.remove();
+    main.style.blockSize = '';
   });
 
   it('writes the heights of its rows on the root element, and restores the defaults at its end', async () => {
