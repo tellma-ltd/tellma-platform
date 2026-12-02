@@ -3,20 +3,25 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmId, TmJson, TmQueryRowSet, TmSearchQuery, TmSearchSnapshot, TmTelemetry } from '@tellma/core';
+import { DestroyRef, effect, inject, untracked, type Injector, type Signal } from '@angular/core';
+import { TmTelemetry, type TmEntityDescriptor, type TmId, type TmJson, type TmQueryRowSet, type TmSearchQuery, type TmSearchSnapshot } from '@tellma/core';
+import { TmPageState, type TmPageStateKey } from '@tellma/core/memory';
 
 import type { TmSearchShown } from './tm-search-grid-page';
-import { tmSearchRereads, tmSearchTerms, type TmSearchReadKey, type TmSearchResult } from './tm-search-read';
+import type { TmSearchState, TmSearchView } from './tm-search-model';
+import { tmSearchRereads, tmSearchTerms, type TmSearchFailure, type TmSearchReadKey, type TmSearchResult } from './tm-search-read';
 import type { TmSearchRequest } from './tm-search-request';
+import type { ɵTmSearchTiles } from './tm-search-tiles';
 import type { ɵTmSearchTreeModel } from './tm-search-tree-model';
 
 // A search page's return (spec 0030 §15): the snapshot the page remembers
 // of itself as it is left and before it opens a row, and the rule that
 // decides whether a snapshot's rows answer the query the page returns to,
-// with the result a return restores. It loads in a chunk of its own beside
-// the page's first read: the tab's page state lives in memory, so a
-// snapshot exists only once this code has written one, and a return finds
-// it loaded.
+// with the result a return restores; and the page's side of the tab's page
+// state, which only this code reads and writes. It loads in a chunk of its
+// own beside the page's first read: the tab's page state lives in memory,
+// so a snapshot exists only once this code has written one, and a return
+// finds it loaded.
 
 /** What a returning page asks of its snapshot: the query it resolved, and the request that query reads with. */
 export interface ɵTmSearchNow {
@@ -248,4 +253,187 @@ export function ɵtmSearchRestore(
   const stale = remembered.reordered || now.stale;
   telemetry.event('tm.search.restored', { stale, rows: set.rows.length });
   return { result: { ok: true, key, set, ancestors: ancestors ?? null, total, capped }, stale };
+}
+
+/**
+ * A page's snapshot in the tab's page state; `null` for none. Internal to
+ * the search page, which reads it as it opens once this code has loaded.
+ *
+ * @param injector - The injector the page state comes from.
+ * @param key - The page's key.
+ * @returns The snapshot.
+ *
+ * @example
+ * ```ts
+ * ɵtmSearchRecall(injector, tmPageStateKey('/17/centers')); // the snapshot, or null
+ * ```
+ */
+export function ɵtmSearchRecall(injector: Injector, key: TmPageStateKey): TmSearchSnapshot | null {
+  return injector.get(TmPageState).recall<TmSearchSnapshot>(key) ?? null;
+}
+
+/**
+ * What the search page is to its return, which it hands itself as: the
+ * members the return reads to restore and to remember the page. Internal to
+ * the search page.
+ */
+export interface ɵTmSearchReturnHost {
+  /** The page's key in the tab's page state. */
+  readonly from: TmPageStateKey;
+  /** The entity's descriptor. */
+  readonly descriptor: Signal<TmEntityDescriptor>;
+  /** The query state. */
+  readonly state: Signal<TmSearchState>;
+  /** The state's canonical URL. */
+  readonly canonical: Signal<string>;
+  /** What identifies the state's rows, which keys the read. */
+  readonly identity: Signal<string>;
+  /** The refresh generation. */
+  readonly generation: Signal<number>;
+  /** The read's key; `null` while the query reads nothing. */
+  readonly key: Signal<TmSearchReadKey | null>;
+  /** What the page holds of the reads: the result on screen and the last read's failure. */
+  readonly held: Signal<{ readonly result: TmSearchResult | null; readonly failure: TmSearchFailure | null }>;
+  /** The rows request; `null` for none. */
+  readonly request: Signal<TmSearchRequest | null>;
+  /** The rows on screen and the tree they form. */
+  readonly shown: Signal<TmSearchShown>;
+  /** The tree's model, for a tree entity once its code has loaded; `null` otherwise. */
+  readonly treeModel: Signal<ɵTmSearchTreeModel | null>;
+  /** The ids of the rows on screen in the order they show. */
+  readonly visibleIds: Signal<readonly TmId[]>;
+  /** The selected rows' ids. */
+  readonly selection: Signal<ReadonlySet<TmId>>;
+  /** The highlighted row's id; `null` for none. */
+  readonly highlight: Signal<TmId | null>;
+  /** The row the user last opened from the page; `null` for none. */
+  readonly lastOpened: TmId | null;
+  /** The view the rows show in. */
+  readonly view: Signal<TmSearchView>;
+  /** The tiles view, while the page shows it and its chunk has landed. */
+  readonly tilesView: Signal<ɵTmSearchTiles | undefined>;
+  /** The results read from the server, as against restored from memory. */
+  readonly fetched: WeakSet<TmSearchResult>;
+}
+
+/**
+ * A search page's side of the tab's page state: the rows a return
+ * restores, and the snapshot the page remembers as it is left, before it
+ * opens a row, and when fresh rows replace stale ones; a read refused as
+ * forbidden or not found forgets the page instead. Internal to the search
+ * page, which makes one in its injection context once this code has loaded;
+ * a picker's advanced search makes none.
+ */
+export class ɵTmSearchReturn {
+  readonly #host: ɵTmSearchReturnHost;
+  readonly #pageState = inject(TmPageState);
+  readonly #telemetry = inject(TmTelemetry);
+
+  /** The tiles' offset last read while the page showed them, which the page remembers as it is destroyed. */
+  #tilesOffset: number | undefined;
+
+  /**
+   * Makes the page's return, in the page's injection context.
+   *
+   * @param host - What the page hands it.
+   */
+  constructor(host: ɵTmSearchReturnHost) {
+    this.#host = host;
+
+    // --- A read the server refused as forbidden or not found leaves no page state, so the next return is a first
+    // load (spec 0030 §15.1) ---
+    effect(() => {
+      const kind = host.held().failure?.error.kind;
+      if (kind === 'forbidden' || kind === 'not-found') {
+        untracked(() => this.#pageState.forget(host.from));
+      }
+    });
+
+    // --- Fresh rows over a stale page state replace it, which clears its mark (spec 0030 §15.2) ---
+    effect(() => {
+      const result = host.held().result;
+      untracked(() => {
+        if (result !== null && host.fetched.has(result) && this.#pageState.isStale(host.from)) {
+          this.remember(false);
+        }
+      });
+    });
+
+    // --- The page remembers itself as it goes ---
+    inject(DestroyRef).onDestroy(() => this.remember(true, true));
+  }
+
+  /**
+   * The rows a return restores from the page's snapshot, as the result of
+   * the resolved request's read, when they answer it; reported. A tree's
+   * rows restore only once its model is made.
+   *
+   * @param snapshot - The page's snapshot.
+   * @returns The result and whether a read refreshes it, as stale rows or rows read in another order need; `null` when the rows do not answer.
+   */
+  restore(snapshot: TmSearchSnapshot): { readonly result: TmSearchResult; readonly stale: boolean } | null {
+    const host = this.#host;
+    const state = untracked(host.state);
+    const request = untracked(host.request);
+    if (request === null || (request.tree !== null && untracked(host.treeModel) === null)) {
+      return null;
+    }
+    return ɵtmSearchRestore(
+      snapshot,
+      {
+        canonical: untracked(host.canonical),
+        query: state.query,
+        list: state.listFilter ?? null,
+        request,
+        identity: untracked(host.identity),
+        generation: untracked(host.generation),
+        stale: this.#pageState.isStale(host.from),
+      },
+      this.#telemetry,
+    );
+  }
+
+  /**
+   * Remembers the page in the tab's page state, keeping a stale mark a
+   * write set meanwhile; after a read refused as forbidden or not found,
+   * forgets it instead. A list whose link is not valid remembers nothing.
+   * The tiles' offset is read while the page shows: a page being destroyed
+   * has left the document, where every offset reads 0, so it remembers the
+   * offset last read.
+   *
+   * @param keepStale - Whether a stale mark stays: not when fresh rows replace stale ones.
+   * @param leaving - Whether the page is being destroyed.
+   */
+  remember(keepStale = true, leaving = false): void {
+    const host = this.#host;
+    untracked(() => {
+      if (host.state().payloadInvalid) {
+        return;
+      }
+      const kind = host.held().failure?.error.kind;
+      if (kind === 'forbidden' || kind === 'not-found') {
+        this.#pageState.forget(host.from);
+        return;
+      }
+      const tiles = host.view() === 'tiles';
+      if (!leaving) {
+        this.#tilesOffset = tiles ? host.tilesView()?.scrollOffset() : undefined;
+      }
+      const snapshot = ɵtmSearchSnapshot({
+        entity: host.descriptor().name,
+        query: host.state().query,
+        canonical: host.canonical(),
+        key: host.key(),
+        result: host.held().result,
+        request: host.request(),
+        shown: host.shown(),
+        tree: host.treeModel(),
+        visibleIds: host.visibleIds(),
+        selection: [...host.selection()],
+        highlight: host.lastOpened ?? host.highlight(),
+        scroll: tiles ? this.#tilesOffset : undefined,
+      });
+      this.#pageState.remember(host.from, snapshot, { keepStale });
+    });
+  }
 }

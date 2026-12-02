@@ -6,7 +6,7 @@
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, viewChild, type Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, viewChild, type InputSignal, type Signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import Columns3 from 'lucide/dist/esm/icons/columns-3.mjs';
 import Funnel from 'lucide/dist/esm/icons/funnel.mjs';
@@ -26,21 +26,22 @@ import { TmIcon } from '@tellma/core-ui/icon';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTreeGrid } from '@tellma/core-ui/tree-grid';
 
-import { ɵTM_SEARCH_GRID_PAGE } from './tm-search-grid-page';
+import type { ɵTmSearchGridPage } from './tm-search-grid-page';
 import { TmSearchState as TmSearchStateView } from './tm-search-state';
 
 // The tree grid of a tree entity's search page (spec 0030 §16): the grid's
-// columns, cells, headers and states over the page's own members, which it
-// reads through the token the page provides as itself, with the tree's
-// binding: each row's parent, the rows that load their children on expand
-// and the batched load, the expansion both ways, and a search tree's
-// context rows, muted and named as such in their display-name cell. It
-// loads in a chunk of its own the first time a page shows a tree, so a page
-// that only ever shows a list never downloads it, nor the tree grid's code.
+// columns, cells, headers and states over the page's own members, which the
+// page hands it as its input, with the tree's binding: each row's parent,
+// the rows that load their children on expand and the batched load, the
+// expansion both ways, and a search tree's context rows, muted and named as
+// such in their display-name cell. It loads in a chunk of its own beside a
+// tree entity's first read, so a page that only ever shows a list never
+// downloads it, nor the tree grid's code.
 
 /**
  * A search page's rows as a tree grid. Internal to the search page, which
- * renders it in the grid's place while the rows show as a tree.
+ * renders it in the grid's place while the rows show as a tree, with itself
+ * as the page.
  */
 @Component({
   selector: 'tm-search-tree-grid',
@@ -64,25 +65,26 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- The tree grid while the rows show as a tree, which they do whenever the page renders this view. -->
-    @if (page.treeView(); as tree) {
+    @let search = page();
+    @if (search.treeView(); as tree) {
       <tm-tree-grid
         class="tm-search-tree-grid__grid"
-        [gridId]="page.gridId()"
-        [contentKey]="page.contentKey()"
-        [data]="page.rows()"
+        [gridId]="search.gridId()"
+        [contentKey]="search.contentKey()"
+        [data]="search.rows()"
         [rowId]="rowId"
-        [loading]="page.firstLoad()"
+        [loading]="search.firstLoad()"
         [rowHeaders]="false"
-        [rowActivation]="page.activation()"
+        [rowActivation]="search.activation()"
         selectable
-        [selectedIds]="page.selection()"
-        (selectedIdsChange)="page.selected($event)"
-        [activeRowId]="page.highlight()"
+        [selectedIds]="search.selection()"
+        (selectedIdsChange)="search.selected($event)"
+        [activeRowId]="search.highlight()"
         (activeRowIdChange)="highlight($event)"
-        [orderBy]="page.sort()"
-        (orderByChange)="page.orderBy($event)"
-        (rowActivate)="page.activate($event)"
-        [extraMenuItems]="page.rowMenu()"
+        [orderBy]="search.sort()"
+        (orderByChange)="search.orderBy($event)"
+        (rowActivate)="search.activate($event)"
+        [extraMenuItems]="search.rowMenu()"
         [parentId]="tree.parentId"
         [hasChildren]="tree.hasChildren"
         [loadChildren]="tree.loadChildren"
@@ -91,7 +93,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
         (expandedIdsChange)="tree.expand($event)"
         [rowClass]="rowClass()"
       >
-        @for (column of page.gridColumns(); track column.plan.key) {
+        @for (column of search.gridColumns(); track column.plan.key) {
           <tm-grid-column
             [key]="column.config.key"
             [type]="column.config.type ?? 'text'"
@@ -124,9 +126,9 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
                   type="button"
                   data-tm-filter
                   [attr.data-key]="column.plan.key"
-                  [active]="page.filterActive(column.plan.key)"
-                  [attr.aria-label]="page.filterName(column)"
-                  (click)="page.openColumnFilter(column.plan.key, $event)"
+                  [active]="search.filterActive(column.plan.key)"
+                  [attr.aria-label]="search.filterName(column)"
+                  (click)="search.openColumnFilter(column.plan.key, $event)"
                 >
                   <tm-icon [svg]="glyphs.funnel" />
                 </button>
@@ -137,10 +139,10 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
               <!-- The display name: the row's link; a context row says it is an ancestor of a match, hidden. -->
               @case ('link') {
                 <ng-template tmGridDisplay let-row="row">
-                  @if (page.targetOf(row); as target) {
-                    <a class="tm-search-host__link" tabindex="-1" [routerLink]="target" [state]="page.openState()">{{ page.cellText(column.plan, row) }}</a>
+                  @if (search.targetOf(row); as target) {
+                    <a class="tm-search-host__link" tabindex="-1" [routerLink]="target" [state]="search.openState()">{{ search.cellText(column.plan, row) }}</a>
                   } @else {
-                    {{ page.cellText(column.plan, row) }}
+                    {{ search.cellText(column.plan, row) }}
                   }
                   @if (isContext(row)) {
                     <span class="tm-search-tree-grid__hidden">{{ ancestorText() }}</span>
@@ -154,10 +156,10 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
               <!-- The declared cell component, once loaded; its text until then. -->
               @case ('display') {
                 <ng-template tmGridDisplay let-value let-row="row">
-                  @if (page.displayOf(column); as cell) {
+                  @if (search.displayOf(column); as cell) {
                     <ng-container *ngComponentOutlet="cell; inputs: { value, row, column: column.plan }" />
                   } @else {
-                    {{ page.cellText(column.plan, row) }}
+                    {{ search.cellText(column.plan, row) }}
                   }
                 </ng-template>
               }
@@ -174,9 +176,9 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
 
         <!-- The first load: skeleton rows in the grid's place, under its header. -->
         <div *tmGridLoading class="tm-search-tree-grid__skeleton" data-tm-skeleton>
-          @for (row of page.skeletonRows; track row) {
+          @for (row of search.skeletonRows; track row) {
             <div class="tm-search-tree-grid__skeleton-row">
-              @for (column of page.gridColumns(); track column.plan.key) {
+              @for (column of search.gridColumns(); track column.plan.key) {
                 <span class="tm-search-tree-grid__skeleton-cell" [style.inline-size.px]="column.width ?? 160">
                   <tm-skeleton />
                 </span>
@@ -187,14 +189,14 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
 
         <!-- No rows: the region's state in their place, under the header. -->
         <div *tmGridEmpty class="tm-search-tree-grid__state">
-          @if (page.region(); as shown) {
+          @if (search.region(); as shown) {
             <tm-search-state
               [state]="shown"
-              [speaker]="page.keys"
-              [editable]="page.editable"
-              (clear)="page.clear($event)"
-              (retry)="page.retry()"
-              (edit)="page.editFilter()"
+              [speaker]="search.keys"
+              [editable]="search.editable"
+              (clear)="search.clear($event)"
+              (retry)="search.retry()"
+              (edit)="search.editFilter()"
             />
           }
         </div>
@@ -282,7 +284,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
 })
 export class ɵTmSearchTreeGrid {
   /** The page: the rows, the columns, the states, the tree and the handlers. */
-  protected readonly page = inject(ɵTM_SEARCH_GRID_PAGE);
+  readonly page: InputSignal<ɵTmSearchGridPage> = input.required<ɵTmSearchGridPage>();
 
   /** The tree grid, which the search field drives and the row menu reads. */
   readonly grid: Signal<TmTreeGrid<TmPlanRow> | undefined> = viewChild<TmTreeGrid<TmPlanRow>>(TmTreeGrid);
@@ -301,7 +303,7 @@ export class ɵTmSearchTreeGrid {
 
   /** The rows' classes: a search tree's context rows are muted; a browse tree has none. */
   protected readonly rowClass = computed(() => {
-    const tree = this.page.treeView();
+    const tree = this.page().treeView();
     return tree?.form === 'search' ? (row: TmPlanRow): string | null => (tree.context(row) ? 'tm-grid__row--muted' : null) : undefined;
   });
 
@@ -312,7 +314,7 @@ export class ɵTmSearchTreeGrid {
    * @returns Whether it is.
    */
   protected isContext(row: unknown): boolean {
-    return this.page.treeView()?.context(row as TmPlanRow) ?? false;
+    return this.page().treeView()?.context(row as TmPlanRow) ?? false;
   }
 
   /**
@@ -321,6 +323,6 @@ export class ɵTmSearchTreeGrid {
    * @param id - The active row's id; `null` for none.
    */
   protected highlight(id: string | number | null): void {
-    this.page.highlight.set(id as TmId | null);
+    this.page().highlight.set(id as TmId | null);
   }
 }

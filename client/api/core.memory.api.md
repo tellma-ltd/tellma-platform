@@ -5,6 +5,7 @@
 ```ts
 
 import * as i0 from '@angular/core';
+import { Injector } from '@angular/core';
 import { Signal } from '@angular/core';
 
 // @public

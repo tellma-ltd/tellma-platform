@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, type Signal, type Type } from '@angular/core';
+import { computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, type Injector, type Signal, type Type } from '@angular/core';
 import { TmApi, TmApiError, TmDisplayNames, TmLocalization, TmTelemetry, type TmEntityDescriptor, type TmId, type TmJson, type TmPlanRow, type TmQueryRowSet } from '@tellma/core';
 import { TmTreeExpansion, type TmPageStateKey } from '@tellma/core/memory';
 
@@ -91,6 +91,24 @@ const NO_IDS: ReadonlySet<TmId> = new Set();
 
 /** No rows. */
 const NOTHING_SHOWN: TmSearchShown = { form: null, rows: [], matches: [], context: NO_IDS, set: null };
+
+/**
+ * A search page's remembered expansion, with this tab's changes not yet
+ * written, read once. Internal to the search page, which reads it so once
+ * the tree's code has loaded.
+ *
+ * @param injector - The injector the memory comes from.
+ * @param page - The page's key.
+ * @returns The expanded ids, oldest first.
+ *
+ * @example
+ * ```ts
+ * ɵtmSearchExpanded(injector, tmPageStateKey('/17/centers')); // Set {1, 12}
+ * ```
+ */
+export function ɵtmSearchExpanded(injector: Injector, page: TmPageStateKey): ReadonlySet<TmId> {
+  return untracked(injector.get(TmTreeExpansion).expanded(page));
+}
 
 /**
  * A search page's tree: what its rows show and how they expand. Internal to

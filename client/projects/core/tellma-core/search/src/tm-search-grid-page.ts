@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { InjectionToken, type Signal, type Type, type WritableSignal } from '@angular/core';
+import type { Signal, Type, WritableSignal } from '@angular/core';
 import type { TmColumnPlan, TmId, TmLazyComponent, TmPlanRow, TmQueryRowSet } from '@tellma/core';
 import type { TmGridColumnConfig } from '@tellma/core/entity';
 import type { TmRowId } from '@tellma/core-ui/contracts';
@@ -15,10 +15,10 @@ import type { TmSearchRegionState } from './tm-search-state';
 
 // What the search page hands the views and the model that load apart from
 // it (spec 0030 §7.1, §8, §16): the rows on screen and the tree they form;
-// the page's members the tree grid reads, through a token the page provides
-// as itself, so the page builds no binding for it; and a tree's own
-// binding, which the tree grid and the tree of tiles share. Types and the
-// token alone, so the page's chunk carries next to none of it.
+// the page's members the tree grid reads, which the page hands it as
+// itself, so the page builds no binding for it; and a tree's own binding,
+// which the tree grid and the tree of tiles share. Types alone, so the
+// page's chunk carries none of it.
 
 /** One column as the grid and the tree grid bind it. */
 export interface TmSearchGridColumn {
@@ -64,7 +64,7 @@ export interface TmSearchShown {
  * The search page's members the tree grid reads, by the names the page
  * gives them: the rows, the columns, the selection and the highlight, the
  * region's state, the tree, and the page's handlers. Internal to the search
- * page, which provides itself under {@link ɵTM_SEARCH_GRID_PAGE}.
+ * page, which hands itself to the tree grid as one.
  */
 export interface ɵTmSearchGridPage {
   /** The grid's identity, which keys its remembered widths. */
@@ -171,12 +171,6 @@ export interface ɵTmSearchGridPage {
   /** Opens the filter expression's editor: a state's Edit filter. */
   editFilter(): void;
 }
-
-/**
- * The search page as the tree grid reads it, which the page provides as
- * itself. Internal to the search page.
- */
-export const ɵTM_SEARCH_GRID_PAGE: InjectionToken<ɵTmSearchGridPage> = new InjectionToken<ɵTmSearchGridPage>('ɵTM_SEARCH_GRID_PAGE');
 
 /**
  * A tree's binding, which the tree grid and the tree of tiles share: who

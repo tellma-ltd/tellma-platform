@@ -426,7 +426,7 @@ describe('tm-search-host, a tree entity', () => {
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
       const centers = byParents(CENTERS);
-      api.respond('centers/get-by-parent-ids', async (call) => {
+      api.respond('centers/get-by-parent-ids', async (call: TmFakeApiCall) => {
         await held;
         return centers(call);
       });
