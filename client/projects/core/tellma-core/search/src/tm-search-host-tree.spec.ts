@@ -274,8 +274,18 @@ async function openCenters(url = '/17/centers', options: TmTreeOpenOptions = {})
   } else {
     await tmSettleUntil(() => settled() && treeRows() > 0, 'the tree shows');
   }
-  const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness);
-  return { rig, api: rig.api, page };
+  return { rig, api: rig.api, page: await pageOf(rig) };
+}
+
+/**
+ * The search page's harness, over the page on screen now: a page the router
+ * made again, after leaving and coming back, needs a harness of its own.
+ *
+ * @param rig - The rig.
+ * @returns The harness.
+ */
+function pageOf(rig: TmEntityRig): Promise<TmSearchPageHarness> {
+  return TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness);
 }
 
 /**
@@ -343,7 +353,8 @@ describe('tm-search-host, a tree entity', () => {
 
     it('opens a later visit with the rows expanded before, their children in the first read', async () => {
       const { api, page, rig } = await openCenters();
-      await (await page.getTreeGrid())!.expand(0);
+      // The expander, since a press on a row's cell opens the row.
+      await (await page.getTreeGrid())!.clickExpander(0);
       await treeShows(4, 'West shows its children');
       await leave(rig);
       // No page state, so the visit is a first load, which reads the remembered expansion's children.
@@ -352,15 +363,16 @@ describe('tm-search-host, a tree entity', () => {
       await treeShows(4, 'the later visit shows West expanded');
       expect(parentReads(api)).toHaveLength(3);
       expect(parentReads(api)[2]).toEqual(expect.objectContaining({ parentIds: [1], includeRoots: true }));
-      expect(await (await page.getTreeGrid())!.isExpanded(0)).toBe(true);
+      expect(await (await (await pageOf(rig)).getTreeGrid())!.isExpanded(0)).toBe(true);
     });
 
     it('collapses a row out of the remembered expansion, so a later visit reads only the roots', async () => {
       const { api, page, rig } = await openCenters();
       const tree = (await page.getTreeGrid())!;
-      await tree.expand(0);
+      // The expander both ways, since a press on a row's cell opens the row.
+      await tree.clickExpander(0);
       await treeShows(4, 'West shows its children');
-      await tree.collapse(0);
+      await tree.clickExpander(0);
       await treeShows(2, 'West collapses');
       await leave(rig);
       TestBed.inject(TmPageState).forget(CENTERS_PAGE);
@@ -398,7 +410,8 @@ describe('tm-search-host, a tree entity', () => {
         },
       });
       const tree = (await page.getTreeGrid())!;
-      await tree.expand(0);
+      // The expander, since a press on a row's cell opens the row.
+      await tree.clickExpander(0);
       await tmSettleUntil(() => settled() && parentReads(api).length === 2, "West's children fail to load");
       await treeShows(2, 'West collapses again');
       expect(await tree.isExpanded(0)).toBe(false);
@@ -409,7 +422,8 @@ describe('tm-search-host, a tree entity', () => {
   describe('the page state', () => {
     it('returns the page it left, expansion and all, with no request', async () => {
       const { api, page, rig } = await openCenters();
-      await (await page.getTreeGrid())!.expand(0);
+      // The expander, since a press on a row's cell opens the row.
+      await (await page.getTreeGrid())!.clickExpander(0);
       await treeShows(4, 'West shows its children');
       await leave(rig);
       await rig.router.navigateByUrl('/17/centers');
@@ -453,7 +467,7 @@ describe('tm-search-host, a tree entity', () => {
     });
 
     it('highlights the row it opened when Back returns to it', async () => {
-      const { api, page } = await openCenters();
+      const { api, rig } = await openCenters();
       await tmSearchTestReturnLoads();
       const location = TestBed.inject(Location) as SpyLocation;
       await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 });
@@ -463,8 +477,8 @@ describe('tm-search-host, a tree entity', () => {
       location.back();
       await treeShows(2, 'Back returns to the tree');
       expect(parentReads(api)).toHaveLength(1);
-      // East is the second row.
-      expect((await (await page.getTreeGrid())!.getActiveCell())?.row).toBe(1);
+      // East is the second row, in the page Back made.
+      expect((await (await (await pageOf(rig)).getTreeGrid())!.getActiveCell())?.row).toBe(1);
     });
   });
 

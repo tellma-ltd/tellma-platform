@@ -1929,9 +1929,18 @@ describe('TmSearchHost', () => {
         const offset = scroller()!.scrollTop;
         expect(offset).toBeGreaterThan(0);
 
+        // The row opened is one in view, as a press or Enter opens one: the return highlights it, and a highlighted
+        // row out of view scrolls into it.
+        const view = scroller()!.getBoundingClientRect();
+        const shown = [...scroller()!.querySelectorAll<HTMLElement>('.tm-tiles__item[data-index]')].find((tile) => {
+          const box = tile.getBoundingClientRect();
+          return box.top >= view.top && box.bottom <= view.bottom;
+        });
+        const id = Number(shown!.getAttribute('data-index')) + 1;
+
         await tmSearchTestReturnLoads();
-        await contexts().invoke('search.open', { id: 5 });
-        await tmSettleUntil(() => address() === '/17/customers/5', 'the row opens');
+        await contexts().invoke('search.open', { id });
+        await tmSettleUntil(() => address() === `/17/customers/${id}`, 'the row opens');
         // The app's bootstrap listens for Back and Forward; the test bed's router starts without it.
         TestBed.inject(Router).setUpLocationChangeListener();
         location.back();
