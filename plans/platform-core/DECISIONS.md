@@ -384,6 +384,13 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-443 — PC-158: searchRoute 113.5 → 114 (2026-12-02)
+
+PC-158 (column editor, expression columns, the columns preference) measured the fixture's searchRoute at 113.62 KB on its tree merged with platform-core (PC-136 included). The Acme Release build measured searchRoute 113.59 locally (D-442).
+- The growth is the checkpoint's own: the column editor's host code in the ./search main chunk, +0.96 KB (27.83 → 28.79).
+- Ruling: the line goes to 114, the measured cost rounded up under D-031. It is the same kind of raise as D-430 and D-436, and a listed deviation within D-414's 1.25 × 110 = 137.5.
+- ./search measures 28.79 against its 30 line (D-433). The tm-search-columns chunk is 5.20 against 5.5.
+
 ### D-442 — Implementers measure Acme budgets locally; only the full gate stays on GitHub (2026-12-02)
 
 I had read D-434 as leaving every Acme build to CI. So the Acme-only size lines were first measured in CI, and PC-136 took two red runs to find detailsRoute 85.05, corePrimaryFirstFrame 55.07 and Acme initialJs 242.83. These lines are detailsRoute, searchRoute, corePrimaryFirstFrame and the Acme initialJs.
