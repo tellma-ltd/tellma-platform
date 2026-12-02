@@ -85,6 +85,7 @@ export interface TmSchemeColors {
         readonly inverse: TmTokenValue;
         readonly hover: TmTokenValue;
         readonly selected: TmTokenValue;
+        readonly paper: TmTokenValue;
     };
     readonly text: {
         readonly strong: TmTokenValue;

@@ -93,6 +93,15 @@ export interface TmActionDialogRunOptions<A> {
   readonly ids?: readonly TmId[];
   /** The failures that reject with their `TmApiError`, for the dialog to read, rather than listing in the dialog's alert. */
   readonly rethrow?: readonly TmApiErrorKind[];
+  /**
+   * The outcome the dialog reports when it closes without one of its own,
+   * in place of the run's: a dialog that shows a secret passes one without
+   * it, so the secret stays in the dialog. The run still resolves to the
+   * full outcome.
+   */
+  readonly report?: (outcome: TmEntityActionOutcome) => TmEntityActionOutcome;
+  /** Told each failure the dialog shows rather than rethrows, such as for the dialog's telemetry. */
+  readonly failed?: (error: unknown) => void;
 }
 
 /**
@@ -131,6 +140,14 @@ export interface TmActionDialogContext<A = TmJsonObject> {
    * @param outcome - The outcome to report; when omitted, the last successful run's, else `null` (nothing ran).
    */
   close(outcome?: TmEntityActionOutcome | null): void;
+  /**
+   * Guards the user's ways of closing the dialog, the close button, Escape
+   * and the backdrop: each asks `check`, and the dialog stays open unless
+   * it answers `true`. `close()` is never guarded.
+   *
+   * @param check - The guard, or `null` to drop it.
+   */
+  guard(check: (() => boolean | Promise<boolean>) | null): void;
 }
 
 /** Which of an entity's actions {@link TmEntityActions.offered} lists. */

@@ -152,10 +152,11 @@ describe('tm-value', () => {
     expect(rig.api.calls().filter((call) => call.route === 'centers/query')).toHaveLength(1);
   });
 
-  it('shows a related row’s avatar keyed by its record, with no link to a page it lacks', async () => {
+  it('shows a related row’s avatar keyed by its record, beside the link to its page', async () => {
     const { show, fixture, rig } = await start();
     const manager = await show(rig.entities.resolve('gl.Center', 'Manager')!, { id: 17, name: 'Farah', name2: null, imageId: 5 });
-    expect(manager.querySelector('a')).toBeNull();
+    // The users have a details page, so the user's name links to it.
+    expect(manager.querySelector('a')?.getAttribute('href')).toBe('/17/users/17');
     expect(manager.querySelector('tm-display-name')?.textContent?.trim()).toBe('Farah');
     const avatar = fixture.debugElement.query(By.directive(TmAvatar)).componentInstance as TmAvatar;
     expect(avatar.colorKey()).toBe('core.User:17');

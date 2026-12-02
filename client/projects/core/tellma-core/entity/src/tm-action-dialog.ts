@@ -106,6 +106,8 @@ interface TmActionDialogData {
   readonly field: Type<unknown> | null;
   /** The outcome of the last successful run, which a dismissal still reports. */
   readonly ran: { outcome: TmEntityActionOutcome | null };
+  /** The declared dialog's guard on the user's ways of closing it; `null` for none. */
+  readonly guard: { check: (() => boolean | Promise<boolean>) | null };
 }
 
 /** One argument of the generated dialog. */
@@ -184,10 +186,13 @@ export async function ɵtmOpenActionDialog(
       ? (await (editing ?? ɵtmLoad(() => import('@tellma/core/entity-editing' as string) as Promise<ɵTmEntityEditingModule>))).ɵTmValueFormField
       : null;
   const ran: TmActionDialogData['ran'] = { outcome: null };
+  const guard: TmActionDialogData['guard'] = { check: null };
   const ref = injector.get(TmModal).open<TmEntityActionOutcome | null>(ɵTmActionDialog, {
     size: 'md',
     title: action.label(),
-    data: { entity, action, ids, options, component, field, ran } satisfies TmActionDialogData,
+    data: { entity, action, ids, options, component, field, ran, guard } satisfies TmActionDialogData,
+    // The declared dialog's guard, read at each dismissal, so it may set or drop it at any time.
+    canDismiss: () => guard.check?.() ?? true,
   });
   const result = await ref.closed;
   // A dismissal, or a close with no outcome, after a run that stayed open still reports that run.
@@ -295,6 +300,7 @@ export class ɵTmActionDialog {
     running: this.#running.asReadonly(),
     run: (args, options) => this.#run(args, options ?? {}),
     close: (outcome) => this.#ref.close(outcome ?? null),
+    guard: (check) => (this.data.guard.check = check),
   };
 
   /** The declared dialog's injector, which provides the context. */
@@ -374,7 +380,8 @@ export class ɵTmActionDialog {
       );
       // A declined warning keeps the dialog open, as it was; a success is reported however the dialog closes.
       if (outcome.kind !== 'declined') {
-        this.data.ran.outcome = outcome;
+        // What a close without an outcome reports: the run's, or what the dialog reports in its place.
+        this.data.ran.outcome = options.report?.(outcome) ?? outcome;
         if (!options.keepOpen) {
           this.#ref.close(outcome);
         }
@@ -388,6 +395,7 @@ export class ɵTmActionDialog {
         // Not the server's answer: reported as the app's error, and shown as a failure.
         this.#injector.get(ErrorHandler).handleError(error);
       }
+      options.failed?.(error);
       await this.#show(error, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent);
       return null;
     } finally {

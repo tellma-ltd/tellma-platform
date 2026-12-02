@@ -96,6 +96,8 @@ export interface TmSchemeColors {
     readonly inverse: TmTokenValue;
     readonly hover: TmTokenValue;
     readonly selected: TmTokenValue;
+    /** A light paper ground that stays light in every scheme, so dark ink drawn on it, such as a signature, stays visible. */
+    readonly paper: TmTokenValue;
   };
   /** Border inks by emphasis, plus the divider. */
   readonly border: {
