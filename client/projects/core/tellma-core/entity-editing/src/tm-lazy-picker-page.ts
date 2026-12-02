@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, Injector, signal, type Type } from '@angular/core';
 import { TmLocalization, TmTelemetry } from '@tellma/core';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
@@ -12,7 +12,7 @@ import { TmEmptyState } from '@tellma/core-ui/empty-state';
 import type { TmEntityPickerPageData } from '@tellma/core-ui/entity-picker';
 import { TM_MODAL_DATA, TmModalFooter, TmModalRef } from '@tellma/core-ui/modal';
 import { TmSpinner } from '@tellma/core-ui/spinner';
-import { ɵTM_PICKER_PAGES, type TmEntityPickerContext } from '@tellma/core/entity';
+import { ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type TmEntityPickerContext, type ɵTmPickerPages } from '@tellma/core/entity';
 
 import { ɵTM_PICKER_STRINGS_EN } from './tm-entity-editing-strings';
 
@@ -22,8 +22,33 @@ import { ɵTM_PICKER_STRINGS_EN } from './tm-entity-editing-strings';
 // it there, the picker's data and the modal's ref reaching it through the
 // modal's injector. Which page a kind loads is a seam each page family
 // provides its own half of (the search pages Advanced search, the details
-// pages Create and Edit); until a family lands, the shim says its page is
-// not available.
+// pages Create and Edit); the details half is built in, and a family that
+// provides no half has its page say it is not available. Each page learns
+// how deep in nested picker modals it sits.
+
+/** The details entry point, as far as the picker page reads it. */
+interface TmDetailsPickerModule {
+  /** Loads the details page's picker mode, its Create and Edit page. */
+  readonly ɵtmDetailsPickerPage: () => Promise<Type<unknown>>;
+}
+
+/**
+ * The details family's half, built in, so an app provides nothing for
+ * Create and Edit: its page loads with the details entry point, before any
+ * provided half, so a provider of the same half replaces it. The specifier
+ * is cast so that TypeScript does not resolve it: the details entry point
+ * loads this one with `import()` itself, and the package build would
+ * report the dynamic import back as a cycle between the two. The emitted
+ * code keeps the literal `import('@tellma/core/details')`, which the app's
+ * build splits into the details chunk.
+ */
+const BUILT_IN: ɵTmPickerPages = {
+  details: () =>
+    (import('@tellma/core/details' as string) as Promise<TmDetailsPickerModule>).then((details) => details.ɵtmDetailsPickerPage()),
+};
+
+/** The picker pages open now, oldest first: their count is a new page's depth. */
+const openPages = new Set<object>();
 
 /**
  * Registers the pickers' English strings, once per app. Internal.
@@ -37,10 +62,12 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
 /**
  * The page an entity picker opens in its modal for advanced search, a new
  * record or the chosen record's details. It loads the page its context
- * names and renders it in place; the page reads the picker's data and closes
- * the modal itself. While no page family provides the kind, it says the page
- * is not available; a page that fails to load offers a retry. Each page it
- * shows is reported once, with how the modal closed.
+ * names and renders it in place, under the modal's injector, which also
+ * gives the page its depth in nested picker modals; the page reads the
+ * picker's data and closes the modal itself. The details pages' Create and
+ * Edit are built in; while no page family provides a kind, it says the
+ * page is not available; a page that fails to load offers a retry. Each
+ * page it shows is reported once, with how the modal closed.
  *
  * @example
  * ```ts
@@ -74,7 +101,7 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
     @switch (state()) {
       <!-- The loaded page, under the modal's injector -->
       @case ('ready') {
-        <ng-container *ngComponentOutlet="page()" />
+        <ng-container *ngComponentOutlet="page(); injector: pageInjector" />
       }
       <!-- Loading: a spinner in the space the page will take -->
       @case ('loading') {
@@ -100,7 +127,7 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
 })
 export class TmLazyPickerPage {
   readonly #ref: TmModalRef<unknown> = inject(TmModalRef);
-  readonly #pages = inject(ɵTM_PICKER_PAGES, { optional: true }) ?? [];
+  readonly #pages: readonly ɵTmPickerPages[] = [BUILT_IN, ...(inject(ɵTM_PICKER_PAGES, { optional: true }) ?? [])];
   readonly #telemetry = inject(TmTelemetry);
   readonly #context = (inject(TM_MODAL_DATA) as TmEntityPickerPageData).context as TmEntityPickerContext;
 
@@ -128,13 +155,22 @@ export class TmLazyPickerPage {
   /** The close button's label, the modal's own. */
   protected readonly closeText = inject(TM_UI_TRANSLATE)('modal.close');
 
+  /** The injector the loaded page renders in: the modal's, with the page's depth in nested picker modals. */
+  protected readonly pageInjector: Injector;
+
   constructor() {
     const localization = inject(TmLocalization);
     ɵtmRegisterPickerStrings(localization);
     this.unavailableText = localization.ɵtext('tm.picker.unavailable');
     this.failedText = localization.ɵtext('tm.picker.loadFailed');
     this.retryText = localization.ɵtext('tm.errors.retry');
-    inject(DestroyRef).onDestroy(() => (this.#destroyed = true));
+    // --- The page's depth: one more than the picker pages open beneath it ---
+    openPages.add(this);
+    this.pageInjector = Injector.create({ providers: [{ provide: ɵTM_PICKER_DEPTH, useValue: openPages.size }], parent: inject(Injector) });
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      openPages.delete(this);
+    });
 
     // --- Each shown page is reported once, with how its modal closed ---
     void this.#ref.closed.then((result) => {

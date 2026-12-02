@@ -16,6 +16,7 @@ import {
   TmEntities,
   type TmId,
   type TmJsonObject,
+  type TmContextError,
   type TmLazyComponent,
   TmLocalization,
   type TmProblemError,
@@ -59,12 +60,14 @@ export const TM_DETAILS_SAVE_STRINGS_EN = {
 /** The kind of a recorded server or source error, which the summary tells apart from a client rule's. */
 const SERVER = 'tm.server';
 
-/** The summary the host's status strip renders: the component, and its inputs. */
+/** The summary the host's status strip renders: the component, its inputs, and its items as the page context lists them. */
 export interface TmDetailsSummaryView {
   /** The summary's component. */
   readonly component: Type<unknown>;
   /** Its inputs. */
   readonly inputs: Readonly<Record<string, unknown>>;
+  /** The items not fixed since the save, as validation errors with their PascalCase paths, such as `Lines[1].Amount`. */
+  readonly errors: Signal<readonly TmContextError[]>;
 }
 
 /** What the save flow reads from its host and asks of it. Internal: the details host builds it. */
@@ -97,6 +100,8 @@ export interface TmDetailsSaveHost<T> {
   leaveClean(record: TmDetailsRecordState<T>): void;
   /** Saves again, as Try again does. */
   save(): Promise<boolean>;
+  /** Ends a page that is no longer the record's, as the deletion dialog's Discard changes does: the picker's page closes; absent elsewhere. */
+  gone?(): void;
 }
 
 /** How a save ended, as `tm.details.save` records it. */
@@ -108,6 +113,8 @@ interface TmSaveProblem {
   readonly json: readonly TmErrorPathSegment[];
   /** The same path by member names, as the page registers fields: `['Lines', 1, 'Amount']`. */
   readonly names: readonly TmErrorPathSegment[];
+  /** Its code: the server's dotted validation code, or the client rule's kind, such as `required`. */
+  readonly code: string;
   /** Its message. */
   readonly message: string;
   /** Whether a field or a cell shows it: its whole path resolved. */
@@ -419,7 +426,10 @@ class TmDetailsSaveRun<T> {
     if (id !== null) {
       this.#injector.get(TmPageState).forget(tmPageStateKey(urls.details(entity, id)));
     }
-    if (host.routed) {
+    if (host.gone !== undefined) {
+      // Spec 0031 §15: the picker's page closes with no record.
+      host.gone();
+    } else if (host.routed) {
       await host.navigate(urls.search(entity), { replaceUrl: true });
     } else {
       // A page that is not the record's own has no search page to go to: the edit ends in place.
@@ -523,6 +533,7 @@ class TmDetailsSaveRun<T> {
       return {
         json: segments.slice(0, target.path.length),
         names: target.path,
+        code: 'upload-failed',
         message,
         resolved: target.resolved,
         fixed: computed(() => !record.uploads.failed().has(path)),
@@ -553,7 +564,7 @@ class TmDetailsSaveRun<T> {
       const segments = source.errorSegments === undefined ? recordSegments(path) : source.errorSegments(path);
       if (segments === null) {
         // A root error, such as one on the body: listed, never on a field.
-        found.push({ json: [], names: [], message: serverText.error(item, source.entity)(), resolved: false, fixed: signal(false) });
+        found.push({ json: [], names: [], code: item.code, message: serverText.error(item, source.entity)(), resolved: false, fixed: signal(false) });
         continue;
       }
       const target = this.#walk(segments);
@@ -563,6 +574,7 @@ class TmDetailsSaveRun<T> {
       found.push({
         json,
         names: target.path,
+        code: item.code,
         message,
         resolved: target.resolved,
         fixed: computed(() => !this.#node(json)().errors().some((shown) => shown.kind === SERVER && shown.message === message)),
@@ -588,7 +600,7 @@ class TmDetailsSaveRun<T> {
       const own = untracked(node().errors).filter((error) => error.kind !== SERVER);
       untracked(tmResolveFieldErrors(signal(own), translate)).forEach((error, index) => {
         const kind = own[index]!.kind;
-        found.push({ json, names, message: error.message, resolved: true, fixed: computed(() => !this.#node(json)().errors().some((shown) => shown.kind === kind)) });
+        found.push({ json, names, code: kind, message: error.message, resolved: true, fixed: computed(() => !this.#node(json)().errors().some((shown) => shown.kind === kind)) });
       });
       if (descriptor === undefined) {
         return;
@@ -610,7 +622,14 @@ class TmDetailsSaveRun<T> {
         untracked(tmResolveFieldErrors(signal(own), translate)).forEach((error, index) => {
           const kind = own[index]!.kind;
           const at = [...json, collection.json];
-          found.push({ json: at, names: [...names, collection.name], message: error.message, resolved: true, fixed: computed(() => !this.#node(at)().errors().some((shown) => shown.kind === kind)) });
+          found.push({
+            json: at,
+            names: [...names, collection.name],
+            code: kind,
+            message: error.message,
+            resolved: true,
+            fixed: computed(() => !this.#node(at)().errors().some((shown) => shown.kind === kind)),
+          });
         });
         const value = untracked(rows().value);
         const child = untracked(() => entities.get(collection.entity));
@@ -649,7 +668,13 @@ class TmDetailsSaveRun<T> {
       return;
     }
     const items = found.map((problem) => this.#item(problem));
-    this.#host.summary.set({ component: TmDetailsSummary, inputs: { summary: new TmDetailsSummaryState(items) } });
+    // Spec 0031 §16: the page context lists the items not fixed since, by their PascalCase paths.
+    const errors = computed(() =>
+      found
+        .filter((problem) => !problem.fixed())
+        .map((problem): TmContextError => ({ source: 'validation', code: problem.code, message: problem.message, ...(problem.names.length > 0 && { path: pascalPath(problem.names) }) })),
+    );
+    this.#host.summary.set({ component: TmDetailsSummary, inputs: { summary: new TmDetailsSummaryState(items) }, errors });
   }
 
   /**
@@ -912,6 +937,17 @@ class TmDetailsSaveRun<T> {
     });
     return outcome === 'ok';
   }
+}
+
+/**
+ * A path by member names as the page context writes it: each row index in
+ * brackets after its collection, members joined by dots.
+ *
+ * @param names - The member names and row indices, such as `['Lines', 1, 'Amount']`.
+ * @returns The path, such as `Lines[1].Amount`.
+ */
+function pascalPath(names: readonly TmErrorPathSegment[]): string {
+  return names.map((name, index) => (typeof name === 'number' ? `[${name}]` : index === 0 ? name : `.${name}`)).join('');
 }
 
 /**

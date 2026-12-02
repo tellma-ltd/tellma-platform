@@ -12,6 +12,7 @@ import { FormValueControl } from '@angular/forms/signals';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { InputSignalWithTransform } from '@angular/core';
+import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
 import { OutputEmitterRef } from '@angular/core';
 import { Signal } from '@angular/core';
@@ -122,6 +123,7 @@ export class TmLazyPickerPage {
     protected readonly failedText: ReturnType<TmLocalization['ɵtext']>;
     protected load(): Promise<void>;
     protected readonly page: _angular_core.WritableSignal<Type<unknown> | null>;
+    protected readonly pageInjector: Injector;
     protected readonly retryText: ReturnType<TmLocalization['ɵtext']>;
     protected readonly state: _angular_core.WritableSignal<"failed" | "loading" | "ready" | "unavailable">;
     protected readonly unavailableText: ReturnType<TmLocalization['ɵtext']>;

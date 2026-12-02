@@ -3,10 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Injector } from '@angular/core';
+import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, type Injector, signal } from '@angular/core';
 import { TmL10n } from '@tellma/core-ui';
-import { TmConfirm } from '@tellma/core-ui/confirm';
-import { TM_NOW, TmLaunchCache, TmLocalization, type TmStringTree, TmTelemetry } from '@tellma/core';
+import { TmConfirm, type TmConfirmOptions } from '@tellma/core-ui/confirm';
+import { TM_NOW, TmLaunchCache, TmLocalization, TmPageContexts, type TmStringTree, TmTelemetry } from '@tellma/core';
 
 import type { TmConflictInfo } from './tm-details-dialogs';
 
@@ -15,7 +15,9 @@ import type { TmConflictInfo } from './tm-details-dialogs';
 // choice, so Escape answers the safe way. The concurrency dialog's copy
 // names who saved the newer version: another user by name, the current
 // user in another tab or window, or no one known; its choice is recorded
-// with whether the copy named the current user.
+// with whether the copy named the current user. While each is open, it
+// registers an overlay page context above the page (spec 0031 §16), so
+// the support dump sees the question and the page's shortcuts wait.
 
 /** The dialogs' English strings, merged under `tm.detailsDialogs` on first use; a language pack carries the same tree. */
 export const TM_DETAILS_DIALOGS_STRINGS_EN = {
@@ -55,6 +57,38 @@ function strings(injector: Injector): (key: string, args?: Readonly<Record<strin
 }
 
 /**
+ * Asks a dialog's question with its overlay page context registered while
+ * it is open: its title, and its choices as its state.
+ *
+ * @typeParam K - The choices' keys.
+ * @param injector - The app's injector.
+ * @param name - The dialog's name in its route template, such as `conflict`.
+ * @param options - The question.
+ * @returns The answer; `null` when dismissed.
+ */
+async function ask<K extends string>(injector: Injector, name: string, options: TmConfirmOptions<K>): Promise<K | null> {
+  const scope = createEnvironmentInjector([], injector.get(EnvironmentInjector));
+  injector.get(TmPageContexts).register(
+    {
+      kind: 'details',
+      routeTemplate: `dialog:${name}`,
+      overlay: true,
+      title: signal(options.title).asReadonly(),
+      status: signal('ready' as const).asReadonly(),
+      state: signal({ choices: options.choices.map((choice) => choice.key) }).asReadonly(),
+      errors: signal([]).asReadonly(),
+      actions: signal([]).asReadonly(),
+    },
+    scope.get(DestroyRef),
+  );
+  try {
+    return await injector.get(TmConfirm).ask<K>(options);
+  } finally {
+    scope.destroy();
+  }
+}
+
+/**
  * Asks what to do about a save that met a newer version. Internal: `TmDetailsDialogs.conflict` calls it.
  *
  * @param injector - The app's injector.
@@ -74,7 +108,7 @@ export async function ɵtmConflictDialog(injector: Injector, conflict: TmConflic
     : other
       ? [text('conflict.other', { name: conflict.modifiedByName!, time }), 'reloadTheirs']
       : [text('conflict.unknown'), 'reload'];
-  const choice = await injector.get(TmConfirm).ask<'reload' | 'overwrite'>({
+  const choice = await ask<'reload' | 'overwrite'>(injector, 'conflict', {
     title: text('conflict.title'),
     message,
     choices: [
@@ -96,7 +130,7 @@ export async function ɵtmConflictDialog(injector: Injector, conflict: TmConflic
  */
 export function ɵtmDeletedDialog(injector: Injector): Promise<'discard' | null> {
   const text = strings(injector);
-  return injector.get(TmConfirm).ask<'discard'>({
+  return ask<'discard'>(injector, 'deleted', {
     title: text('deleted.title'),
     message: text('deleted.message'),
     choices: [{ key: 'discard', label: text('deleted.discard'), variant: 'primary' }],
@@ -112,7 +146,7 @@ export function ɵtmDeletedDialog(injector: Injector): Promise<'discard' | null>
  */
 export async function ɵtmLeaveDialog(injector: Injector): Promise<'discard' | 'stay'> {
   const text = strings(injector);
-  const answer = await injector.get(TmConfirm).ask<'discard' | 'stay'>({
+  const answer = await ask<'discard' | 'stay'>(injector, 'leave', {
     title: text('leave.title'),
     message: text('leave.message'),
     choices: [

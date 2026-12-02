@@ -33,8 +33,11 @@ import {
   type TmActionField,
   type TmEntityActionDescriptor,
   type TmId,
+  type TmJson,
   type TmJsonObject,
   type TmLazyComponent,
+  TmPageContexts,
+  provideTmPageScope,
   type TmProblemError,
   type TmStringTree,
 } from '@tellma/core';
@@ -136,6 +139,8 @@ interface TmShownFailure {
   readonly items: readonly Signal<string>[];
   /** The call's reference for support; empty for none. */
   readonly traceId: string;
+  /** The failure's code, which the dialog's page context lists. */
+  readonly code: string;
 }
 
 /** The generated forms' per-dialog ids. */
@@ -202,6 +207,7 @@ export async function ɵtmOpenActionDialog(
 @Component({
   selector: 'tm-action-dialog',
   imports: [NgComponentOutlet, TmAlert, TmButton, TmModalFooter, TmReference],
+  providers: [provideTmPageScope()],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     :host {
@@ -299,6 +305,28 @@ export class ɵTmActionDialog {
 
   /** The declared dialog's injector, which provides the context. */
   protected readonly outlet = Injector.create({ providers: [{ provide: ɵTM_ACTION_DIALOG, useValue: this.context }], parent: this.#injector });
+
+  /** Registers the dialog's overlay page context. */
+  constructor() {
+    // --- The dialog's overlay context (spec 0031 §16): the action, its rows and its last failure, above the page ---
+    const { entity, action, ids } = this.data;
+    inject(TmPageContexts).register({
+      kind: 'details',
+      entity,
+      routeTemplate: 'dialog:action',
+      overlay: true,
+      title: action.label,
+      status: computed(() => (this.#failure() === null ? 'ready' : 'error')),
+      state: signal<TmJson>({ action: action.name, ids: [...ids] }).asReadonly(),
+      errors: computed(() => {
+        const shown = this.#failure();
+        return shown === null
+          ? []
+          : [{ source: 'request' as const, code: shown.code, message: shown.heading(), ...(shown.traceId !== '' && { traceId: shown.traceId }) }];
+      }),
+      actions: signal([]).asReadonly(),
+    });
+  }
 
   /** The generated form's model: each argument's initial value, else its empty one. */
   readonly #model = signal<Readonly<Record<string, unknown>>>(
@@ -469,6 +497,7 @@ export class ɵTmActionDialog {
       detail: words !== null ? this.#localization.ɵtext(`${words}.message`) : computed(() => text?.().detail ?? ''),
       items,
       traceId: error instanceof TmApiError ? error.traceId : '',
+      code: error instanceof TmApiError ? error.code : 'error',
     });
   }
 }

@@ -5,7 +5,7 @@
 
 import type { TmStringTree } from '@tellma/core';
 
-// The details page's English strings (spec 0031 §3.4, §5.1–§5.3, §6, §10.1, §11.2),
+// The details page's English strings (spec 0031 §3.4, §5.1–§5.3, §6, §10.1, §11.2, §12),
 // merged under `tm.details` when the page first renders. A language pack
 // carries the same tree; the Arabic one is @tellma/locale-ar/details-strings.
 
@@ -48,4 +48,7 @@ export const TM_DETAILS_STRINGS_EN = {
   filesFailed: "These files couldn't be loaded.",
   fileRefused: '{name}: {message}',
   uploading: 'Uploading {name}',
+  previous: 'Previous record',
+  next: 'Next record',
+  assisted: 'Filled in by the assistant',
 } as const satisfies TmStringTree;

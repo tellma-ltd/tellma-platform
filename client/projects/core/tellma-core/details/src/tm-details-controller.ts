@@ -7,6 +7,7 @@ import { Location } from '@angular/common';
 import {
   afterNextRender,
   computed,
+  createEnvironmentInjector,
   DestroyRef,
   effect,
   EnvironmentInjector,
@@ -15,13 +16,14 @@ import {
   Injector,
   reflectComponentType,
   resource,
+  runInInjectionContext,
   type Signal,
   signal,
   type Type,
   untracked,
   type WritableSignal,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { type Navigation, Router } from '@angular/router';
 import { TmConfirm } from '@tellma/core-ui/confirm';
 import {
   TmApiError,
@@ -37,6 +39,7 @@ import {
   TmLaunchCache,
   TmLocalization,
   type TmPageAction,
+  type TmPageContext,
   TmPageContexts,
   TmPermissions,
   type TmSecurableRef,
@@ -50,6 +53,7 @@ import { ɵtmLoad } from '@tellma/core/entity';
 import type { TmDetailsMode, TmDetailsStatus } from './tm-details-context';
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
+import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
 import { type TmDetailsHostView, TmDetailsRecordState } from './tm-details-record';
 import type { TmDetailsLinkHost, TmDetailsRecall } from './tm-details-restore';
 import type { TmDetailsSaveHost, TmDetailsSummaryView } from './tm-details-save';
@@ -60,10 +64,12 @@ import { tmLeaveGuard } from './tm-leave-guard';
 // The host's state and commands (spec 0031 §3, §4): the routed record's key,
 // the one read keyed by that record and a refresh generation, the record on
 // screen (held across a read for another one until it lands), the modes,
-// the title and the abilities' reasons. The frame renders it; the routed host
-// and the source page only set it up.
+// the title and the abilities' reasons. It publishes the page context and
+// follows the pager of a record opened from a search page, each through a
+// chunk of its own. The frame renders it; the routed host, the source page
+// and the picker's Create and Edit page only set it up.
 
-/** What the routed host or a source page sets the host up with. */
+/** What the routed host, a source page or the picker's page sets the host up with. */
 export interface TmDetailsSetup<T> {
   /** The page's source. */
   readonly source: Signal<TmDetailsSource<T>>;
@@ -77,6 +83,39 @@ export interface TmDetailsSetup<T> {
   readonly child?: Signal<string | undefined>;
   /** Whether the layout is a `page` hatch, which shows a link's child row itself; a layout of the kit otherwise. */
   readonly hatch?: Signal<boolean>;
+  /** The entity picker's Create or Edit page the host runs in a modal; absent on a page. */
+  readonly picker?: TmDetailsPickerSetup;
+}
+
+/**
+ * What the picker's Create and Edit page sets the host up with: the host
+ * keeps no draft, no page state and no pager there, and hands the page its
+ * record's end. Internal.
+ */
+export interface TmDetailsPickerSetup {
+  /** What the record's grid ids start with: `picker.` in the first picker modal, `picker.2.` in one opened from it. */
+  readonly gridPrefix: string;
+  /**
+   * A new record's model with the picker's typed text in it.
+   *
+   * @param model - The model from the entity's defaults.
+   * @returns The model to start from.
+   */
+  seed(model: TmJsonObject): TmJsonObject;
+  /**
+   * The record was saved: the page closes with it.
+   *
+   * @param entity - The saved record, as the server returned it.
+   */
+  saved(entity: TmJsonObject): void;
+  /** The record is gone: the deletion dialog's Discard changes closes the page with no record. */
+  gone(): void;
+  /**
+   * Cancel: leaves the page, asking first when there are changes.
+   *
+   * @returns `false` when the user kept editing.
+   */
+  cancel(): Promise<boolean>;
 }
 
 /** The routed record: its key, its id, the record a create copies, and the sources. */
@@ -145,6 +184,37 @@ const loadRestore = (): Promise<typeof import('./tm-details-restore')> =>
  */
 const loadDraft = (): Promise<typeof import('./tm-details-draft')> => import('./tm-details-draft');
 
+// Spec 0031 §16: the page context's members are built in a chunk of their
+// own, loaded beside the first read; until it lands, the route host's
+// default context stands for the page.
+/** The page context's chunk, once it has loaded; `null` before. */
+const contextModule = signal<typeof import('./tm-details-page-context') | null>(null);
+
+/** The page context's chunk loader, which a test may replace to hold the load. Internal. */
+export const ɵtmDetailsContextLoader: {
+  /** Loads the page context's chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-details-page-context')>;
+} = { load: () => import('./tm-details-page-context') };
+
+/**
+ * Loads the page context's chunk.
+ *
+ * @returns The chunk's exports.
+ */
+const loadContext = (): Promise<typeof import('./tm-details-page-context')> =>
+  ɵtmDetailsContextLoader.load().then((chunk) => {
+    contextModule.set(chunk);
+    return chunk;
+  });
+
+/**
+ * Loads the pager's chunk, which a record opened from a search page loads
+ * as it opens.
+ *
+ * @returns The chunk's exports.
+ */
+const loadPaging = (): Promise<typeof import('./tm-details-paging')> => import('./tm-details-paging');
+
 /** The save flow's chunk loader, which a test may replace to fail the load. Internal. */
 export const ɵtmDetailsSaveLoader: {
   /** Loads the save flow's chunk and resolves its exports. */
@@ -171,8 +241,9 @@ function apiErrorOf(error: Error | undefined): TmApiError {
 }
 
 /**
- * The details page's state and commands. Internal: the routed host or a
- * source page provides it and sets it up; the frame renders it.
+ * The details page's state and commands. Internal: the routed host, a
+ * source page or the picker's page provides it and sets it up; the frame
+ * renders it.
  */
 @Injectable()
 export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<T> {
@@ -201,6 +272,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     return this.#setupOf().routed;
   }
 
+  /** The picker page's setup, when the host is the entity picker's Create or Edit page; `null` on a page. */
+  get picker(): TmDetailsPickerSetup | null {
+    return this.#setupOf().picker ?? null;
+  }
+
   /** The routed record. */
   readonly #routed = computed<TmRouted<T>>(
     () => {
@@ -225,7 +301,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   readonly #snapshot = computed<(TmDetailsRecall & { readonly key: string; readonly generation: number }) | null>(() => {
     const routed = this.#routed();
     const restore = restoreModule;
-    if ((routed.id === null && routed.clone === null) || restore === null) {
+    // A picker page keeps no page state (spec 0031 §15): the route under its modal is another page's.
+    if ((routed.id === null && routed.clone === null) || restore === null || this.#setupOf().picker !== undefined) {
       return null;
     }
     return untracked(() => {
@@ -423,11 +500,66 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Whether the running read shows its progress: not a quiet one. */
   readonly loud: Signal<boolean> = computed(() => this.reading() && this.#params()?.quiet !== true);
 
-  /** Whether a record is held under a running read: a refresh, a step or a stale return, whose progress bar shows. */
-  readonly holding: Signal<boolean> = computed(() => this.loud() && this.#record()?.landed() === true);
+  /** The pager through the search results the page was opened from, once its chunk has loaded; `null` elsewhere. Internal. */
+  readonly ɵpaging = signal<TmDetailsPaging | null>(null);
 
-  /** The page's actions, as the page scope's context lists them. */
-  readonly actions: Signal<readonly TmPageAction[]> = computed(() => this.#contexts.current()?.actions() ?? []);
+  /**
+   * Where the pager stands: `none` on a page opened elsewhere, `loading`
+   * while its chunk loads, then `ready`, or `failed` when it could not load.
+   * Internal: the frame holds Refresh back while it loads, so the trailing
+   * group appears whole.
+   */
+  readonly ɵpagerState = signal<'none' | 'loading' | 'ready' | 'failed'>('none');
+
+  /**
+   * Whether a record is held under a running read: a refresh, a step, a
+   * stale return, or the pager's read of a page of results, whose progress
+   * bar shows.
+   */
+  readonly holding: Signal<boolean> = computed(() => (this.loud() && this.#record()?.landed() === true) || this.ɵpaging()?.reading() === true);
+
+  /** The entity the page's context is published for: another record of it keeps the context. */
+  readonly #publishedEntity = computed(() => this.source().entity);
+
+  /** The context the page published, once its chunk has loaded; `null` before. */
+  readonly #context = signal<TmPageContext | null>(null);
+
+  /**
+   * The page's actions, as its own context lists them, merged with its page
+   * scope's; until it is published, as the route host's context lists them.
+   */
+  readonly actions: Signal<readonly TmPageAction[]> = computed(() => {
+    const own = this.#context();
+    const current = this.#contexts.current();
+    if (own === null) {
+      return current?.actions() ?? [];
+    }
+    // The registry publishes a view of each context that shares its members, its actions merged.
+    // A context another routed one replaced, such as a hatch's, leaves the current one's actions.
+    const view = [current, ...this.#contexts.overlays()].find((candidate) => candidate?.state === own.state);
+    return (view ?? current)?.actions() ?? [];
+  });
+
+  /**
+   * The last write that failed for a reason other than its form's, until the
+   * next write starts a Save or succeeds, the edit ends or another record
+   * shows.
+   */
+  readonly #writeFailure = signal<TmApiError | null>(null);
+
+  /** The last write that failed for a reason other than its form's, which the page context lists. Internal. */
+  readonly ɵwriteFailure: Signal<TmApiError | null> = this.#writeFailure.asReadonly();
+
+  /**
+   * Records a write's end, a Save's or a record action's: its failure, as the
+   * last write failure the page context lists, or `null` for a success, which
+   * clears it. Internal.
+   *
+   * @param failure - The failure, or `null`.
+   */
+  ɵwrote(failure: TmApiError | null): void {
+    this.#writeFailure.set(failure);
+  }
 
   /** What the polite status region says. */
   readonly #announcement = signal('');
@@ -501,8 +633,39 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   constructor() {
     this.#l10n.ɵregisterStrings('details', TM_DETAILS_STRINGS_EN);
 
-    // --- The snapshots' and the child-row link's code, loaded beside the first read ---
+    // --- The snapshots' and the child-row link's code, and the page context's, loaded beside the first read ---
     void loadRestore().catch(() => undefined);
+    void loadContext().catch(() => undefined);
+
+    // --- The page context (spec 0031 §16), registered again as edit mode brings its form and view mode ends it ---
+    effect((onCleanup) => {
+      const chunk = contextModule();
+      const editing = this.mode() !== 'view';
+      // A reused page that shows another entity publishes anew, after the route host's own context;
+      // another record of the same entity keeps the context, whose members follow the record.
+      this.#publishedEntity();
+      untracked(() => {
+        const lifetime = createEnvironmentInjector([], this.#environment);
+        const template = this.#template();
+        // Until the chunk lands, a minimal context stands for the page from its first change detection, before the
+        // route host paints (spec 0026 §9.2), so a visit's readiness waits for the record whether or not the chunk
+        // was cached; the full context replaces it.
+        if (chunk === null) {
+          const eager = this.#eagerContext(template);
+          this.#contexts.register(eager, lifetime.get(DestroyRef));
+          this.#context.set(eager);
+        } else {
+          this.#context.set(chunk.ɵtmDetailsPageContext(this, this.#contexts, lifetime, editing, template));
+        }
+        onCleanup(() => lifetime.destroy());
+      });
+    });
+
+    // --- The pager follows the routed record, from the state its navigation carries (spec 0031 §12.1) ---
+    effect(() => {
+      const id = this.#routed().id;
+      untracked(() => this.#page(id));
+    });
 
     // --- Each routed record's load is timed from its open (spec 0031 §18) ---
     effect(() => {
@@ -638,10 +801,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       });
     });
 
-    // --- A restored draft's notice goes with the edit ---
+    // --- A restored draft's notice and the last write's failure go with the edit ---
     effect(() => {
       if (this.mode() === 'view') {
-        untracked(() => this.#draftNotice.set(null));
+        untracked(() => {
+          this.#draftNotice.set(null);
+          this.#writeFailure.set(null);
+        });
       }
     });
 
@@ -752,8 +918,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * Leaves edit mode: asks first when there are changes, then aborts the
    * edit's uploads and drops their staged files, resets the working copy to
    * the base, clears the draft and focuses Edit. In create mode it leaves
-   * the page instead: Back, else the search page. While Save runs, it
-   * refuses.
+   * the page instead: Back, else the search page. A picker page leaves its
+   * modal in either mode. While Save runs, it refuses.
    *
    * @returns `false` when the user kept editing, or Save is running.
    */
@@ -765,6 +931,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     // Save owns the record while it waits for uploads and writes; a hatch's cancel() then changes nothing.
     if (this.#busy()) {
       return false;
+    }
+    // Spec 0031 §15: the picker's Cancel closes its modal, asking first while dirty.
+    const picker = this.picker;
+    if (picker !== null) {
+      return picker.cancel();
     }
     if (record.dirty() && !(await this.#discard())) {
       return false;
@@ -803,7 +974,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * asks what to do; any other failure keeps the edit and shows the error.
    * While a file's upload has failed, nothing is written: the edit stays,
    * and the summary points at the file. A second Save while one runs is
-   * refused.
+   * refused. A picker page closes with the saved record.
    *
    * @returns `true` once saved and back in view mode, or on the new record's page.
    */
@@ -813,6 +984,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return false;
     }
     this.#busy.set(true);
+    this.#writeFailure.set(null);
     try {
       let chunk: typeof import('./tm-details-save');
       try {
@@ -822,7 +994,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         void this.#present(error as TmApiError, 'save');
         return false;
       }
-      return await chunk.ɵtmDetailsSave(this.#saveHost(), record);
+      const saved = await chunk.ɵtmDetailsSave(this.#saveHost(), record);
+      // --- Spec 0031 §15: the picker's page closes with the server copy ---
+      const entity = untracked(record.entity);
+      if (saved && !this.#destroyed && entity !== undefined) {
+        this.picker?.saved(entity as TmJsonObject);
+      }
+      return saved;
     } finally {
       if (!this.#destroyed) {
         this.#busy.set(false);
@@ -895,7 +1073,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       this.#drafts.clear(fate.key);
     }
     const fresh = landed && draft === null;
-    const model = (routed.id === null && fresh ? tmDetailsCreateModel(descriptor) : {}) as T;
+    const picker = this.picker;
+    // Spec 0031 §15: a picker's new record starts from the defaults, then the text the user typed.
+    const defaults = routed.id === null && fresh ? tmDetailsCreateModel(descriptor) : null;
+    const model = (defaults === null ? {} : (picker?.seed(defaults) ?? defaults)) as T;
     const record = new TmDetailsRecordState<T>({
       key: routed.key,
       id: routed.id,
@@ -908,6 +1089,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       parent: this.#injector,
       entities: this.#entities,
       rules: this.#rules,
+      gridPrefix: picker?.gridPrefix,
     });
     if (routed.id === null) {
       record.base.set(model);
@@ -959,9 +1141,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       Object.assign(record.view.scroll.panels, scroll.panels);
       record.view.restore = { body: scroll.body, aside: scroll.aside, panels: { ...scroll.panels } };
       // The save's own navigation says so; a later Back or Forward to the entry, which restores its state, does not.
-      const router = this.#environment.get(Router);
-      // The navigation that opened the page: still current while the route activates, the last one after.
-      const navigation = router.currentNavigation() ?? router.lastSuccessfulNavigation();
+      const navigation = this.#navigation();
       if (navigation?.trigger === 'imperative' && navigation.extras.state?.['tmSaved'] === true) {
         this.#announce(this.#l10n.ɵtext('tm.details.saved')());
         this.#afterRender(() => this.ɵfocusEdit());
@@ -1021,6 +1201,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     this.#record.set(record);
     this.#linkNotice.set(null);
     this.#draftNotice.set(null);
+    // The last write's failure was the record before's.
+    this.#writeFailure.set(null);
     previous?.dispose();
   }
 
@@ -1323,6 +1505,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * @returns The save host.
    */
   #saveHost(): TmDetailsSaveHost<T> {
+    const picker = this.picker;
     return {
       injector: this.#environment,
       routed: this.routed,
@@ -1338,6 +1521,125 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       navigate: (url, extras) => this.#navigate(url, extras),
       leaveClean: (record) => this.#leaveClean(record),
       save: () => this.save(),
+      ...(picker !== null && { gone: () => picker.gone() }),
+    };
+  }
+
+  /**
+   * The page context's route template, such as `/:t/customers/:id`: the
+   * picker's `picker:details`, else the route the page opens on as the
+   * route table names it, else the route host's.
+   *
+   * @returns The template.
+   */
+  #template(): string {
+    if (this.picker !== null) {
+      return 'picker:details';
+    }
+    const router = this.#environment.get(Router);
+    // The page's URL as it opens: the navigation's own while it runs.
+    const opening = router.currentNavigation()?.finalUrl;
+    const url = opening === undefined ? router.url : router.serializeUrl(opening);
+    return this.#urls.describe(url)?.template ?? untracked(this.#contexts.current)?.routeTemplate ?? '';
+  }
+
+  /**
+   * The context that stands for the page until the context's chunk lands:
+   * what the page is, its title, status and state, with no errors or
+   * actions of its own.
+   *
+   * @param template - The route template.
+   * @returns The context, not yet registered.
+   */
+  #eagerContext(template: string): TmPageContext {
+    const source = untracked(this.source);
+    const settings = source.kind === 'settings';
+    return {
+      kind: source.kind,
+      ...(!settings && { entity: source.entity }),
+      routeTemplate: template,
+      ...(this.picker !== null && { overlay: true }),
+      title: computed(() => this.title().text),
+      status: this.status,
+      state: computed(() => ({
+        ...(settings ? { category: source.category?.() ?? '' } : { id: this.#record()?.id() ?? source.id() }),
+        mode: this.mode(),
+        dirty: this.#record()?.dirty() ?? false,
+      })),
+      errors: computed(() => []),
+      actions: computed(() => []),
+    };
+  }
+
+  /**
+   * The navigation that opened the routed record: still current while the
+   * route activates, the last one after.
+   *
+   * @returns The navigation, or `null` before the first.
+   */
+  #navigation(): Navigation | null {
+    const router = this.#environment.get(Router);
+    return router.currentNavigation() ?? router.lastSuccessfulNavigation();
+  }
+
+  /**
+   * Follows the routed record into the pager, from the state its navigation
+   * carries: a search page's open and the pager's own steps set `tmFrom`
+   * and `tmPage`. The pager's chunk loads with the first
+   * record that carries them; a picker page and a source page page through
+   * nothing.
+   *
+   * @param id - The routed record's id; `null` in create mode.
+   */
+  #page(id: TmId | null): void {
+    if (!this.routed || this.picker !== null) {
+      return;
+    }
+    const state = this.#navigation()?.extras.state;
+    const from = typeof state?.['tmFrom'] === 'string' ? state['tmFrom'] : null;
+    const page = typeof state?.['tmPage'] === 'number' ? state['tmPage'] : null;
+    const paging = this.ɵpaging();
+    if (paging !== null) {
+      paging.sync(id, from, page);
+      return;
+    }
+    if (from === null || this.ɵpagerState() === 'loading') {
+      return;
+    }
+    this.ɵpagerState.set('loading');
+    loadPaging().then(
+      (chunk) => {
+        if (this.#destroyed) {
+          return;
+        }
+        this.ɵpaging.set(runInInjectionContext(this.#injector, () => new chunk.TmDetailsPaging(this.#pagingHost())));
+        this.ɵpagerState.set('ready');
+        // The record routed now, which a step may have moved while the chunk loaded.
+        this.#page(untracked(this.#routed).id);
+      },
+      () => {
+        // The pager's slot stays empty; Refresh shows, and the next record that carries a source tries again.
+        if (!this.#destroyed) {
+          this.ɵpagerState.set('failed');
+        }
+      },
+    );
+  }
+
+  /**
+   * What the pager reads from the host and asks of it.
+   *
+   * @returns The pager's host.
+   */
+  #pagingHost(): TmDetailsPagingHost {
+    return {
+      descriptor: this.descriptor,
+      mode: this.mode,
+      status: this.status,
+      title: computed(() => this.title().text),
+      shown: computed(() => this.#record()?.id() ?? null),
+      announce: (message) => this.#announce(message),
+      navigate: (url, extras) => this.#navigate(url, extras),
     };
   }
 
@@ -1410,6 +1712,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * @param retry - What Try again runs, when the dialog offers it.
    */
   async #present(error: TmApiError, kind: 'read' | 'save', retry?: () => void): Promise<void> {
+    if (kind === 'save') {
+      // Spec 0031 §16: the page context lists the last write's failure, with its trace id.
+      this.ɵwrote(error);
+    }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...(retry && { retry }) });
   }

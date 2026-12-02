@@ -473,10 +473,11 @@ describe('tm-value-editor', () => {
       expect(host.uploads.staged('fileId')).toBeUndefined();
     });
 
-    it('refuses a file too large for its kind, naming the limit, and uploads nothing', async () => {
-      const { fixture, rig, loader } = await start((entities) => [
+    it('refuses a file too large for its kind, naming the limit, recording the refusal, and uploads nothing', async () => {
+      const { host, fixture, rig, loader } = await start((entities) => [
         { name: 'fileId', property: entities.get('core.OutgoingEmailAttachment').property('FileId')!, value: null },
       ]);
+      const refused = vi.spyOn(host.uploads, 'refused');
       const picker = fixture.debugElement.query(By.directive(TmFilePicker)).injector.get(TmFilePicker);
       const file = new File(['x'], 'huge.pdf', { type: 'application/pdf' });
       picker.filesSelected.emit({ accepted: [], rejected: [{ file, reason: 'size' }] });
@@ -484,6 +485,7 @@ describe('tm-value-editor', () => {
       const field = await formField(loader, 'fileId');
       expect(await field.getErrorTexts()).toEqual(['This file is too large. The limit is 100 MB.']);
       expect(rig.api.calls().some((call) => call.kind === 'upload')).toBe(false);
+      expect(refused).toHaveBeenCalledOnce();
     });
 
     it('offers a retry after an upload fails on the server', async () => {

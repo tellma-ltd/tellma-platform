@@ -62,6 +62,8 @@ export interface TmDetailsActionHost<T> {
   reading(): boolean;
   /** Reads the record again. */
   refresh(): void;
+  /** Records a write's end: its failure, which the page context lists as the last write failure, or `null` for a success, which clears it. */
+  wrote(failure: TmApiError | null): void;
 }
 
 /** How a record action ended, as `tm.details.action` records it. */
@@ -110,6 +112,7 @@ export async function ɵtmDetailsDelete<T>(host: TmDetailsActionHost<T>, record:
   injector.get(TmPageState).forget(tmPageStateKey(urls.details(entity, key)));
   // The page that leaves it remembers nothing of it either.
   record.ɵgone = true;
+  host.wrote(null);
   track(injector, id, 'ok');
   if (host.routed && !host.destroyed() && host.current() === record) {
     // Nothing is dirty in view mode and the write has ended, so the leave guard lets the page go.
@@ -147,6 +150,7 @@ export async function ɵtmDetailsActivate<T>(
   }
   adopt(host, record, result.value);
   markStale(host.injector, descriptor.name);
+  host.wrote(null);
   track(host.injector, id, 'ok');
   return { outcome: 'done' };
 }
@@ -224,6 +228,7 @@ export async function ɵtmDetailsEntityAction<T>(
     injector.get(TmOutcomeToasts).jobStarted(outcome.jobId);
   }
   markStale(injector, entity);
+  host.wrote(null);
   track(injector, id, 'ok');
   if (outcome.kind === 'own') {
     return { outcome: 'done', data: outcome.result };
@@ -307,6 +312,7 @@ function failed<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>
     track(injector, id, 'not-found');
     return { outcome: 'failed', error };
   }
+  host.wrote(error);
   void present(injector, error, record.descriptor.name);
   track(injector, id, 'error');
   return { outcome: 'failed', error };

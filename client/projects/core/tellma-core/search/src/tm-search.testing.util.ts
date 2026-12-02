@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { TmEntities, TmUrls, type TmListPayload, type TmSearchSnapshot } from '@tellma/core';
 
 import type { TmSearchHistory } from './tm-search-change';
+import { ɵtmSearchReturnLoaded } from './tm-search-host';
 import type { TmSearchDeclaration, TmSearchSetting } from './tm-search-model';
 import type { TmSearchOpening } from './tm-search-resolve';
 
@@ -124,7 +125,12 @@ export function tmSearchTestPayload(payload: TmListPayload): string {
  * while it has not.
  */
 export async function tmSearchTestReturnLoads(): Promise<void> {
-  // The page's own import was asked for first, so it settles first.
-  await import('./tm-search-return');
-  await Promise.resolve();
+  // The page's own import() is the one that counts, and no import of this util's can be ordered against it, so the
+  // wait is on the page having taken the module, which it does in the same callback that keeps it: a task at a time.
+  for (let task = 0; !ɵtmSearchReturnLoaded(); task++) {
+    if (task === 1000) {
+      throw new Error('The search page never took the code it remembers itself with.');
+    }
+    await new Promise((resolve) => setTimeout(resolve));
+  }
 }

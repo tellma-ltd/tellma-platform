@@ -38,7 +38,7 @@ export {
 } from './src/tm-grid-column-for';
 
 // The pages an entity picker opens: what they are opened for, and the seam each page family fills.
-export { type TmEntityPickerContext, ɵTM_PICKER_PAGES, type ɵTmPickerPages } from './src/tm-picker-pages';
+export { type TmEntityPickerContext, ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type ɵTmPickerPages } from './src/tm-picker-pages';
 
 // Blob-kind policies.
 export { ɵtmByteSize, tmCheckBlobFile, ɵtmCropCoverSquare, type TmBlobFileCheck } from './src/tm-blob-check';

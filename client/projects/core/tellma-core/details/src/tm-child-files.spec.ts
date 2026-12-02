@@ -121,6 +121,18 @@ describe("the details page's child files", () => {
   });
 
   /**
+   * The outcomes of the uploads timed so far, oldest first.
+   *
+   * @returns The outcomes.
+   */
+  function uploadOutcomes(): unknown[] {
+    return rig.telemetry
+      .recent()
+      .filter((item) => item.name === 'tm.details.upload')
+      .map(({ props }) => props['outcome']);
+  }
+
+  /**
    * Renders a layout over the invoice, landed, in view mode, and waits for
    * the body unless the record is still loading.
    *
@@ -323,7 +335,7 @@ describe("the details page's child files", () => {
     expect(element(rendered).querySelector('tm-child-files-editor tm-progress-ring')).toBeNull();
   });
 
-  it("refuses a file its kind does not take, naming it and why, and adds no row for it", async () => {
+  it("refuses a file its kind does not take, naming it and why, recording the refusal, and adds no row for it", async () => {
     const rendered = await render();
     await edit(rendered);
 
@@ -331,6 +343,7 @@ describe("the details page's child files", () => {
     expect(element(rendered).querySelector('.tm-child-files-editor__refusals')?.textContent?.trim()).toBe("archive.zip: This type of file isn't accepted.");
     expect(attachments(rendered).map((row) => row['id'])).toEqual([31, -1]);
     expect(held).toHaveLength(1);
+    expect(uploadOutcomes()).toEqual(['rejected']);
   });
 
   it("drops a refused upload's row, so no row without a file is saved, and gives the server's reason among the refusals", async () => {
@@ -352,6 +365,7 @@ describe("the details page's child files", () => {
     expect(rows(rendered)).toHaveLength(1);
     expect(rendered.record.uploads.running().size).toBe(0);
     expect(rendered.record.uploads.failed().size).toBe(0);
+    expect(uploadOutcomes()).toEqual(['rejected']);
   });
 
   it('offers a retry after an upload fails on the server, and stages the file on the retry', async () => {
@@ -362,6 +376,7 @@ describe("the details page's child files", () => {
     held[0]!.reject(new TmApiError({ kind: 'server', status: 500 }));
     await tmSettle();
     expect(rows(rendered)[1]).toContain('Upload failed');
+    expect(uploadOutcomes()).toEqual(['error']);
     // The row stays, listed failed, which holds Save until it is retried or removed.
     expect(attachments(rendered)[1]).toMatchObject({ id: -1, fileId: null });
     expect([...rendered.record.uploads.failed()]).toEqual(['attachments.1.fileId']);
@@ -375,6 +390,7 @@ describe("the details page's child files", () => {
     await tmSettle();
     expect(attachments(rendered)[1]).toMatchObject({ id: -1, fileId: 603 });
     expect(rowButton(rendered, 1, 'Try again')).toBeUndefined();
+    expect(uploadOutcomes()).toEqual(['error', 'ok']);
   });
 
   it('clears a failed row from the failures once it is removed', async () => {

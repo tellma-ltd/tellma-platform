@@ -261,6 +261,17 @@ let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 let returnModule: typeof import('./tm-search-return') | null = null;
 
 /**
+ * Whether a page of this tab has loaded the return's module and taken its
+ * return, from which it remembers itself as it opens a row or is left.
+ * Internal: the search testing util waits on it.
+ *
+ * @returns Whether it has.
+ */
+export function ɵtmSearchReturnLoaded(): boolean {
+  return returnModule !== null;
+}
+
+/**
  * The query a read answered: its key's identity holds the canonical query,
  * less the shown columns and the view.
  *
