@@ -2,8 +2,9 @@
  * Public API Surface of @tellma/core/details — an entity record's details
  * page: the routed host that reads, views, edits and creates the record,
  * the source page over any other source, the context a layout reads with
- * `injectTmDetails()`, the layout kit a layout is written in, and the
- * validation schema every record's form gets. It loads with the first
+ * `injectTmDetails()`, the layout kit a layout is written in, the
+ * validation schema every record's form gets, and the page action bar that
+ * ends a page hatch's compact header. It loads with the first
  * details route; the edit controls load on the first edit, a child grid's
  * grid once it nears the viewport, the pager with the first record opened
  * from a search page, and the entity picker's Create and Edit page when a
@@ -20,6 +21,9 @@
 // --- The routed host, the source page, and the loader of the picker's Create and Edit page ---
 export { TmDetailsHost, ɵtmDetailsPickerPage } from './src/tm-details-host';
 export { TmDetailsPage } from './src/tm-details-page';
+
+// --- The page's action bar, which the compact header ends with, and a page outside the host renders too ---
+export { TmPageActionBar } from './src/tm-page-action-bar';
 
 // --- The record's context, as its layout sees it ---
 export {
@@ -43,7 +47,7 @@ export { TmChildFiles } from './src/tm-child-files';
 export { TmDetailsTab, TmDetailsTabContent, TmDetailsTabs } from './src/tm-details-tabs';
 export { TmDetailsAside, ɵTmDetailsAsideContent } from './src/tm-details-aside';
 export { TmDetailsAudit } from './src/tm-details-audit';
-export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsTitleExtra } from './src/tm-details-extra';
+export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsHeaderBand, TmDetailsTitleExtra } from './src/tm-details-extra';
 
 // --- Validation ---
 export {

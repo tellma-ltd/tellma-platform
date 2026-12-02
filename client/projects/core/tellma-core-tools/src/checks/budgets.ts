@@ -162,7 +162,14 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // route at 86.49; the level is that measure rounded up to the next
   // 0.5 KB. The pager, the picker page and the context are lazy chunks the
   // route never loads statically.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 86.5 },
+  // Raised from 86.5 KB to 88 KB for the page hatch, the compact header and
+  // the page action bar's element: a local Release build of Acme measured
+  // the route at 86.49 before them and 87.56 after (+1.07 KB), as the
+  // details entry point measured 26.56 before and 27.70 after on the linked
+  // measure (+1.14 KB). The level is that measure rounded up to the next
+  // 0.5 KB. The bar's buttons and menu are a lazy chunk the route never
+  // loads statically.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 88 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.

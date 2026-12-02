@@ -356,6 +356,9 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The layout's title extras, which the frame renders after the badges, in registration order. */
   readonly titleExtras = signal<readonly TemplateRef<unknown>[]>([]);
 
+  /** A page hatch's header band, which the frame renders below the compact header's title row; `null` for none. */
+  readonly headerBand = signal<TemplateRef<unknown> | null>(null);
+
   /** The view state the page remembers. */
   readonly view: TmDetailsViewState = {
     tabs: signal({}),
@@ -636,6 +639,24 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   registerTitleExtra(template: TemplateRef<unknown>, destroyRef: DestroyRef): void {
     this.titleExtras.update((extras) => [...extras, template]);
     destroyRef.onDestroy(() => this.titleExtras.update((extras) => extras.filter((extra) => extra !== template)));
+  }
+
+  /**
+   * Registers a page hatch's header band, until `destroyRef` ends. Internal: the kit's `tmDetailsHeaderBand` calls it.
+   *
+   * @param template - The band's content.
+   * @param destroyRef - What ends the registration.
+   * @throws Error in development, when another header band is rendered.
+   */
+  registerHeaderBand(template: TemplateRef<unknown>, destroyRef: DestroyRef): void {
+    if (untracked(this.headerBand) !== null) {
+      if (tmDevMode()) {
+        throw new Error('A details page renders one tmDetailsHeaderBand: merge the second one into the first.');
+      }
+      return;
+    }
+    this.headerBand.set(template);
+    destroyRef.onDestroy(() => this.headerBand.update((current) => (current === template ? null : current)));
   }
 
   /**

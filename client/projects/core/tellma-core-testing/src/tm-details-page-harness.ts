@@ -7,13 +7,15 @@ import { ComponentHarness, HarnessPredicate } from '@angular/cdk/testing';
 import { TmButtonHarness, TmEmptyStateHarness, TmMenuHarness, TmPagerHarness, TmProgressBarHarness } from '@tellma/core-ui-testing';
 
 import { TmDetailsSummaryHarness } from './tm-details-summary-harness';
+import { TmPageActionBarHarness } from './tm-page-action-bar-harness';
 
 // The harness of @tellma/core/details's page: the routed host and the
 // source page draw the same frame, so one harness reads both. It reads the
-// header (crumb, title, badges, toolbar, pager), the band's busy and error states,
-// the error summary, the strip's notice and the polite status, and drives
-// the toolbar, its promoted actions, the Actions menu and the notice's
-// Dismiss as a user would.
+// header (crumb, title, badges, toolbar, pager, or the compact header's
+// action bar and band), the band's busy and error states, the error summary,
+// the strip's notice and the polite status, and drives the toolbar, its
+// promoted actions, the Actions menu and the notice's Dismiss as a user
+// would.
 
 /** The toolbar's buttons, by what they do. */
 export type TmDetailsPageButton = 'edit' | 'create' | 'save' | 'cancel' | 'refresh' | 'actions';
@@ -130,6 +132,22 @@ export class TmDetailsPageHarness extends ComponentHarness {
   async openActions(): Promise<TmMenuHarness> {
     await this.click('actions');
     return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /** Whether the header has its toolbar row: the standard header does; the compact one has none. */
+  async hasToolbar(): Promise<boolean> {
+    return (await this.locatorForOptional('[tmPageToolbar], [tmPageToolbarEnd]')()) !== null;
+  }
+
+  /** The compact header's action bar, or `null` under the standard header. */
+  async getActionBar(): Promise<TmPageActionBarHarness | null> {
+    return this.locatorForOptional(TmPageActionBarHarness)();
+  }
+
+  /** The compact header's band below the title row, as its text, or `null` while it draws none. */
+  async getHeaderBand(): Promise<string | null> {
+    const band = await this.locatorForOptional('.tm-page-header__band:not(:empty)')();
+    return band === null ? null : (await band.text()).trim();
   }
 
   /** The mode the toolbar shows: `view` with Edit or Refresh, `edit` with Save. */

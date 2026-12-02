@@ -68,8 +68,10 @@ import type { TmDetailsRecordState } from './tm-details-record';
 // routed record, with the reason a permission, the tenant's state or the
 // record's own refusal gives. It renders the promoted and other primary
 // actions on the toolbar from lg, and the Actions menu in its groups: below
-// lg, New and those actions move into its first group. What the actions do
-// when they run loads on first use.
+// lg, New and those actions move into its first group. Under the compact
+// header (spec 0031 §5.4) it renders nothing: its actions still register,
+// the promoted ones in the menu group, and the page's action bar shows
+// them. What the actions do when they run loads on first use.
 
 /** The record actions' English strings, merged under `tm.detailsActions` when they load; a language pack carries the same tree. */
 export const TM_DETAILS_ACTIONS_STRINGS_EN = {
@@ -152,7 +154,7 @@ export function ɵtmEntityActionPrefix(entity: string): string {
     }
   `,
   template: `
-    @if (viewing()) {
+    @if (viewing() && !compact()) {
       <!-- From lg: the promoted and other primary actions, after New; labelled at xl, icon-only with a tooltip below it. -->
       @if (lg()) {
         @for (action of toolbar(); track action.id) {
@@ -242,6 +244,9 @@ export class TmDetailsActions implements OnInit {
   /** Whether the record is in view mode, where the toolbar shows its buttons and the menu. */
   protected readonly viewing = computed(() => this.#controller.mode() === 'view');
 
+  /** Whether the header is the compact one, which has no toolbar: the page's action bar shows the actions. */
+  protected readonly compact = computed(() => this.#controller.ɵpage().compact);
+
   /** The ids being invoked, which the buttons show busy. */
   protected readonly running = this.#actions.running;
 
@@ -266,7 +271,8 @@ export class TmDetailsActions implements OnInit {
   protected readonly toolbar = computed<readonly TmToolbarAction[]>(() =>
     this.#controller
       .actions()
-      .filter((action) => action.group === 'primary' && !this.#frame().has(action.id))
+      // A hatch's own Refresh, under refresh: 'page', is the frame's Refresh too (spec 0031 §3.7).
+      .filter((action) => action.group === 'primary' && !this.#frame().has(action.id) && action.id !== this.#controller.ɵrefreshId())
       .map((action) => {
         const enabled = action.enabled();
         return { id: action.id, label: this.#label(action), icon: action.icon, enabled, reason: enabled ? null : action.disabledReason() };
@@ -286,7 +292,7 @@ export class TmDetailsActions implements OnInit {
       if (create !== undefined) {
         page.push(this.#createLink(create));
       }
-      page.push(...actions.filter((action) => action.group === 'primary' && !this.#frame().has(action.id)).map(item));
+      page.push(...this.toolbar().map((entry) => item(byId.get(entry.id)!)));
     }
     // --- The entity's own actions in their offered order, then any other menu action the page registers ---
     const offered = this.#offered();
@@ -437,7 +443,8 @@ export class TmDetailsActions implements OnInit {
           id,
           labelKey: tree ? 'tm.detailsActions.deleteTree' : 'tm.detailsActions.delete',
           icon: 'trash',
-          order: 90,
+          // Last in the order too, after every entity action, as the compact header's menu lists them (spec 0031 §5.4).
+          order: 1000,
           destructive: true,
           confirm: tree
             ? { titleKey: 'tm.detailsActions.confirmDeleteTree', messageKey: 'tm.detailsActions.confirmDeleteTreeMessage', args: computed(() => ({ name: name() })) }
@@ -469,8 +476,9 @@ export class TmDetailsActions implements OnInit {
             id,
             labelKey: this.#labelKey(entity, action),
             ...(action.declaration?.icon !== undefined && { icon: action.declaration.icon }),
-            // Spec 0031 §10.1: a declaration's button promotes the action to the toolbar.
-            group: action.declaration?.button === true ? 'primary' : 'menu',
+            // Spec 0031 §10.1: a declaration's button promotes the action to the toolbar; the compact header's
+            // menu holds the promoted ones too (spec 0031 §5.4).
+            group: action.declaration?.button === true && !untracked(this.compact) ? 'primary' : 'menu',
             order: 100 + index,
             destructive: action.destructive,
             ...(action.destructive && { confirm: entityActions.confirmation(entity, action.name, 1) }),
@@ -542,7 +550,7 @@ export class TmDetailsActions implements OnInit {
    */
   #entityAction(action: TmEntityActionDescriptor, id: string, args: TmJson, origin: TmActionOrigin): Promise<TmActionResult> {
     // Spec 0031 §10.1: a menu item, a shortcut, the assistant and a destructive action's confirmation have all closed.
-    const onToolbar = origin === 'user' && !action.destructive && untracked(this.lg) && action.declaration?.button === true;
+    const onToolbar = origin === 'user' && !action.destructive && untracked(this.lg) && action.declaration?.button === true && !untracked(this.compact);
     return this.#run((chunk, host, record) => chunk.ɵtmDetailsEntityAction(host, record, action, { id, args, origin, immediate: !onToolbar }));
   }
 

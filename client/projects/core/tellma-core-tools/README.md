@@ -208,11 +208,13 @@ editor's host side in the search entry point's main chunk: 113.62 after; then to
 a details record through search results, which moves the pager it shares with the details page's
 paging chunk into a chunk of its own: 112.76 before, 113.65 after on Acme's build, 114.46 with the
 column editor),
-`detailsRoute` (86.5, raised from 82.5 for the details page's drafts, state restoration and
+`detailsRoute` (88, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through
 search results, the picker's Create and Edit page and the page context: 84.36 before on CI, 85.86
-after on a local Release build of Acme, 86.49 with the admin pages), `echartsEngine` (170),
+after on a local Release build of Acme, 86.49 with the admin pages; then for the page hatch,
+the compact header and the page action bar's element: 87.56 on a local Release build of Acme),
+`echartsEngine` (170),
 `workerShell` (warn 1,536), `corePrimaryFirstFrame` (55.5, raised from 55 for the stock admin
 pages' declarations: 55.07 KB measured on Acme's build), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).
