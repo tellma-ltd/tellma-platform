@@ -427,6 +427,56 @@ describe('the size select before it loads', () => {
     });
   }
 
+  for (const size of ['sm', 'md', 'lg'] as const) {
+    it(`keeps the pager's box from the moment the select enters the page, before its size applies (${size})`, async () => {
+      const { element, proxy, land } = await held((h) => h.size.set(size));
+      const before = { standIn: box(proxy()!), pager: box(element) };
+      // The select's height and the pager's box just after each insertion of the select: the block's
+      // first render inserts its nodes before their bindings, the size among them, are applied, and in
+      // a browser a frame may paint before a later task applies them.
+      const inserted: { height: number; pager: ReturnType<typeof box> }[] = [];
+      const record = (node: Node): void => {
+        const select =
+          node instanceof HTMLElement
+            ? node.localName === 'tm-select'
+              ? node
+              : node.querySelector('tm-select')
+            : null;
+        if (select?.isConnected) {
+          inserted.push({ height: box(select).height, pager: box(element) });
+        }
+      };
+      const insertBefore = Node.prototype.insertBefore;
+      const appendChild = Node.prototype.appendChild;
+      const inserts = vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <T extends Node>(
+        this: Node,
+        node: T,
+        child: Node | null,
+      ): T {
+        const result = insertBefore.call(this, node, child) as T;
+        record(node);
+        return result;
+      });
+      const appends = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(
+        this: Node,
+        node: T,
+      ): T {
+        const result = appendChild.call(this, node) as T;
+        record(node);
+        return result;
+      });
+      try {
+        await land();
+      } finally {
+        inserts.mockRestore();
+        appends.mockRestore();
+      }
+
+      // Inserted at the stand-in's height, so the pager, and the row it sits in, keep their boxes.
+      expect(inserted).toEqual([{ height: before.standIn.height, pager: before.pager }]);
+    });
+  }
+
   it('keeps the select inert from the moment it enters the page until it takes over', async () => {
     const { element, land } = await held();
     // Each select the block inserts, as it is at the insertion: the block's first render inserts
