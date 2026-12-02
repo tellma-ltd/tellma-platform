@@ -73,7 +73,16 @@ export interface TmBudgetDefinition extends TmBudgetLevels {
 export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   { name: 'initialJs', label: 'Initial JavaScript, with the modulepreloaded /shell and /attention', warn: 230, error: 260 },
   { name: 'initialCss', label: 'Initial CSS, fonts excluded', warn: null, error: 40 },
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 110 },
+  // Raised from 110 KB to 112.5 KB for the search page's return and trees:
+  // measured 108.68 before and 112.38 after (+3.70 KB). The return's rule and
+  // the tree's model, grid and tiles load in lazy chunks; the route carries
+  // the host's side of them: the return's load and its restore beside the
+  // first read, the page state's remember before a row opens, the tree's
+  // loads and its stored expansion before they land, and the seam the tree's
+  // toggle, notice, legend and grid render through. The level is that measure
+  // rounded up, within 1.25 times the 110 KB the route was specified at; the
+  // overage is a listed deviation.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 112.5 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
