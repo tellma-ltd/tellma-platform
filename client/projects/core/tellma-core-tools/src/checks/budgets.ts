@@ -82,7 +82,16 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // toggle, notice, legend and grid render through. The level is that measure
   // rounded up, within 1.25 times the 110 KB the route was specified at; the
   // overage is a listed deviation.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 112.5 },
+  // Raised from 112.5 KB to 113.5 KB for @tellma/core/entity's TmEntityActions
+  // service, which the details page's record actions use: measured 112.39
+  // before and 113.00 after (+0.61 KB) on the fixture's build, and 113.00
+  // after on Acme's. The route loads no new modules; it loads the entity
+  // entry point's static code in one chunk it shares with the details route,
+  // so the service's code (offered, confirmation, run and dialog), the
+  // English strings it reads and the editable test it calls, which nothing
+  // used before, land in that chunk. The level is that measure rounded up,
+  // within 1.25 times the 110 KB the route was specified at.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 113.5 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
@@ -102,7 +111,9 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // Raised from 82 KB to 82.5 KB for the deferred block's error state (New
   // kept on the toolbar below lg and the trigger's offline reason when the
   // actions' code cannot load) and Edit waiting for a write in flight: an
-  // estimate of about +0.3 KB, about 81.95 in all, at the old line.
+  // estimate of about +0.3 KB, about 81.95 in all, at the old line. Measured
+  // after both: 82.14 on Acme's build and 81.40 on the fixture's (80.34
+  // before the record actions).
   { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 82.5 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
