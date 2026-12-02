@@ -99,6 +99,8 @@ export interface ɵTmSearchGridPage {
   readonly skeletonRows: readonly number[];
   /** The tree the rows show as; `null` while they show as a list. */
   readonly treeView: Signal<ɵTmSearchTreeView | null>;
+  /** Whether the column editor is open. */
+  readonly columnsOpen: Signal<boolean>;
   /**
    * A row's target, for its link.
    *
@@ -170,6 +172,14 @@ export interface ɵTmSearchGridPage {
   retry(): void;
   /** Opens the filter expression's editor: a state's Edit filter. */
   editFilter(): void;
+  /**
+   * Opens or closes the column editor at the Columns button.
+   *
+   * @param event - The button's click.
+   */
+  openColumns(event: MouseEvent): void;
+  /** Opens the column editor at the Columns button: a state's Columns. */
+  chooseColumns(): void;
 }
 
 /**

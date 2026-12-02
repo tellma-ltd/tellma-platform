@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { TestBed } from '@angular/core/testing';
 import type { TmColumnInput, TmSearchQuery } from '@tellma/core';
 import type { TmFakeTelemetry } from '@tellma/core-testing';
 
@@ -198,6 +199,34 @@ describe('search changes', () => {
       expect(changed.state.columnsFrom).toBe('url');
       expect(changed.history).toBe('replace');
       expect(changed.preferences).toEqual({});
+    });
+
+    it('keep none of the user’s expressions in a drill-through list, and at most 50 columns anywhere', () => {
+      const list = tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS_WITH_EXPRESSION, { mode: 'list', segment: 'customers' });
+      const state = opened(list, `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
+      const mine: TmColumnInput<string> = { expression: 'CreditLimit * 3', labelKey: TM_SEARCH_EXPRESSION_LABEL };
+      expect(tmSearchSetColumns(list, state, ['Code', mine]).state.columns).toEqual(['Code']);
+
+      const page = tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS);
+      const many = Array.from({ length: 60 }, (_, index): TmColumnInput<string> => ({ expression: `${index + 1}`, labelKey: TM_SEARCH_EXPRESSION_LABEL }));
+      expect(tmSearchSetColumns(page, opened(page, '/17/customers'), many).state.columns).toHaveLength(50);
+    });
+
+    it('delete the preference at the code default as the user may read it', async () => {
+      // A reader of customers alone: a currency's creation time is outside what a customer's read projects of its currency.
+      TestBed.resetTestingModule();
+      await tmEntityRig({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      const setting = tmSearchTestSetting('acme.Customer', { ...TM_TEST_CUSTOMERS, columns: ['Code', 'Name', 'Currency.CreatedAt'] });
+      const state = opened(setting, '/17/customers');
+      expect(state.columns).toEqual(['Code', 'Name']);
+      const changed = tmSearchSetColumns(setting, state, ['Code']);
+      expect(changed.preferences).toEqual({ columns: ['Code'] });
+
+      // Back to the default the user sees: the preference goes, though the code default has a third column.
+      const back = tmSearchSetColumns(setting, changed.state, ['Code', 'Name']);
+      expect(back.state.columnsFrom).toBe('declaration');
+      expect(back.preferences).toEqual({ columns: null });
+      expect(back.canonical).toBe('/17/customers');
     });
   });
 

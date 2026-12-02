@@ -62,6 +62,7 @@ import {
   type TmActionResult,
   type TmColumnInput,
   type TmColumnPlan,
+  type TmColumnPreference,
   type TmContextError,
   type TmEntityDeclarationInput,
   type TmEntityDescriptor,
@@ -110,7 +111,8 @@ import { TmSegment, TmSegmented } from '@tellma/core-ui/segmented';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
 import { tmSearchCanonical, tmSearchQuiet, tmSearchText, tmSearchUrl } from './tm-search-canonical';
-import { tmSearchApply, tmSearchResize, tmSearchUpdate, type TmSearchTransition } from './tm-search-change';
+import { tmSearchApply, tmSearchResize, tmSearchSetColumns, tmSearchUpdate, type TmSearchTransition } from './tm-search-change';
+import type { ɵTmSearchColumnEditorApi, ɵTmSearchColumnsPage } from './tm-search-columns-host';
 import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
 import { tmSearchContextErrors, tmSearchDiagnose, tmSearchRefusedState } from './tm-search-diagnostics';
 import type { TmSearchTabView, ɵTmSearchFilterPanelsApi, ɵTmSearchFiltersPage } from './tm-search-filters-host';
@@ -118,6 +120,7 @@ import type { TmSearchGridColumn, TmSearchShown, ɵTmSearchGridPage, ɵTmSearchT
 import { TmSearchKeys } from './tm-search-keys';
 import {
   TM_SEARCH_EXPRESSION_LABEL,
+  TM_SEARCH_MAX_COLUMNS,
   tmSearchColumnKey,
   tmSearchEffective,
   tmSearchFilterable,
@@ -126,6 +129,7 @@ import {
   tmSearchIsTree,
   tmSearchMaxPage,
   tmSearchPageSizes,
+  tmSearchSameColumns,
   tmSearchTilePaths,
   tmSearchTreeKeys,
   type TmSearchDeclaration,
@@ -136,7 +140,7 @@ import {
   type TmSearchWidth,
 } from './tm-search-model';
 import { TmSearchPageField } from './tm-search-page-field';
-import { tmSearchColumnsKey, tmSearchPageSizeKey, tmSearchViewKey } from './tm-search-preferences';
+import { tmSearchColumnsFromPreference, tmSearchColumnsKey, tmSearchPageSizeKey, tmSearchViewKey } from './tm-search-preferences';
 import {
   tmSearchApiError,
   tmSearchArithmetic,
@@ -315,8 +319,13 @@ const ICONS = {
   'table-2': Table2,
 };
 
-/** The filter panels' chunk, which loads on the first click of a filter button. */
-type TmSearchFiltersChunk = typeof import('./tm-search-filters');
+/** A part of the page that loads in a chunk of its own on its first use: the filter panels, the column editor. */
+interface TmSearchAttached<T> {
+  /** The part, once its chunk has loaded and it is attached. */
+  readonly instance: WritableSignal<T | null>;
+  /** What the press made last does once the chunk lands; `null` while no chunk is loading. */
+  pending: ((part: T) => void) | null;
+}
 
 /** The arguments of `search.query`, as a JSON Schema. */
 const QUERY_PARAMS: TmJsonSchema = {
@@ -331,6 +340,26 @@ const QUERY_PARAMS: TmJsonSchema = {
     custom: { type: 'object', additionalProperties: { type: 'string' } },
     order: { type: 'string' },
     page: { type: 'integer', minimum: 1 },
+  },
+};
+
+/** The arguments of `search.set-columns`, as a JSON Schema: column keys and expressions, at least one and at most 50. */
+const COLUMNS_PARAMS: TmJsonSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['columns'],
+  properties: {
+    columns: {
+      type: 'array',
+      minItems: 1,
+      maxItems: TM_SEARCH_MAX_COLUMNS,
+      items: {
+        oneOf: [
+          { type: 'string', minLength: 1 },
+          { type: 'object', additionalProperties: false, required: ['expression'], properties: { expression: { type: 'string', minLength: 1 } } },
+        ],
+      },
+    },
   },
 };
 
@@ -733,9 +762,17 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             </tm-grid-column>
           }
 
-          <!-- The Columns button heads the row-end column in every state. -->
+          <!-- The Columns button heads the row-end column in every state, and opens the column editor. -->
           <ng-template tmGridRowEndHeader>
-            <button tmGridHeaderAction type="button" data-tm-columns [attr.aria-label]="text.chooseColumns()" [title]="text.chooseColumns()">
+            <button
+              tmGridHeaderAction
+              type="button"
+              data-tm-columns
+              [active]="columnsOpen()"
+              [attr.aria-label]="text.chooseColumns()"
+              [title]="text.chooseColumns()"
+              (click)="openColumns($event)"
+            >
               <tm-icon [svg]="glyphs.columns" />
             </button>
           </ng-template>
@@ -760,9 +797,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
                 [state]="shown"
                 [speaker]="keys"
                 [editable]="editable"
+                [choosesColumns]="true"
                 (clear)="clear($event)"
                 (retry)="retry()"
                 (edit)="editFilter()"
+                (chooseColumns)="chooseColumns()"
               />
             }
           </div>
@@ -775,7 +814,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       <ng-container *ngComponentOutlet="tree.part; inputs: { part: 'legend', model: tree }" />
     }
 
-    <!-- Where the filter panels attach once their chunk loads. -->
+    <!-- Where the filter panels and the column editor attach once their chunks load. -->
     <ng-container #panels />
   `,
   styleUrl: './tm-search-host.css',
@@ -1402,17 +1441,20 @@ export class TmSearchHost implements OnInit {
   /** The Filters button. */
   private readonly filtersButton = viewChild.required<ElementRef<HTMLButtonElement>>('filtersButton');
 
-  /** Where the filter panels attach. */
+  /** Where the filter panels and the column editor attach. */
   private readonly panelsSlot = viewChild.required('panels', { read: ViewContainerRef });
 
   /** The filter panels, once their chunk has loaded. */
-  readonly #panels = signal<ɵTmSearchFilterPanelsApi | null>(null);
+  readonly #panels: TmSearchAttached<ɵTmSearchFilterPanelsApi> = { instance: signal(null), pending: null };
 
-  /** What the filter button pressed last does once the panels' chunk lands; `null` while no chunk is loading. */
-  #pendingPress: ((panels: ɵTmSearchFilterPanelsApi) => void) | null = null;
+  /** The column editor, once its chunk has loaded. */
+  readonly #editor: TmSearchAttached<ɵTmSearchColumnEditorApi> = { instance: signal(null), pending: null };
 
   /** Whether the Filters popup is open. */
-  protected readonly filtersOpen = computed(() => this.#panels()?.filtersOpen() ?? false);
+  protected readonly filtersOpen = computed(() => this.#panels.instance()?.filtersOpen() ?? false);
+
+  /** Whether the column editor is open. */
+  protected readonly columnsOpen = computed(() => this.#editor.instance()?.open() ?? false);
 
   /** Whether the Filters button shows its label: from `md` up. */
   protected readonly filtersLabelled = computed(() => this.#breakpoints.atLeast('md')());
@@ -1437,6 +1479,15 @@ export class TmSearchHost implements OnInit {
     drawer: computed(() => !this.#breakpoints.atLeast('sm')()),
     tabs: computed(() => (this.tabsForm() === 'popup' ? this.tabs() : [])),
     update: (patch) => this.#update(patch),
+  };
+
+  /** What the column editor reads of the page and how it changes the shown columns. */
+  readonly #columnsPage: ɵTmSearchColumnsPage = {
+    setting: this.#setting,
+    columns: this.#columns,
+    plan: this.#filtersPage.columns,
+    drawer: this.#filtersPage.drawer,
+    setColumns: (columns) => this.#setColumns(columns),
   };
 
   /** The declaration's results component, once loaded. */
@@ -2091,6 +2142,26 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
+   * Opens or closes the column editor at the Columns button.
+   *
+   * @param event - The button's click.
+   */
+  protected openColumns(event: MouseEvent): void {
+    const anchor = event.currentTarget;
+    if (anchor instanceof HTMLElement) {
+      this.#withEditor((editor) => editor.toggle(anchor));
+    }
+  }
+
+  /** Opens the column editor at the Columns button: the calculation's Columns. */
+  protected chooseColumns(): void {
+    const button = this.#element.querySelector<HTMLElement>('[data-tm-columns]');
+    if (button !== null && !this.columnsOpen()) {
+      this.#withEditor((editor) => editor.toggle(button));
+    }
+  }
+
+  /**
    * Opens or closes a column's filter panel at its header's button.
    *
    * @param key - The column's key.
@@ -2110,7 +2181,7 @@ export class TmSearchHost implements OnInit {
    * @returns Whether it is active.
    */
   protected filterActive(key: string): boolean {
-    return this.state().query.columnFilters?.[key] !== undefined || this.#panels()?.columnOpen() === key;
+    return this.state().query.columnFilters?.[key] !== undefined || this.#panels.instance()?.columnOpen() === key;
   }
 
   /**
@@ -2151,50 +2222,96 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
-   * Answers a filter button's press with the panels: at once when they are
-   * attached, else once their chunk lands, which the first press loads.
-   * While it loads, only the last press is answered, so a double click
-   * opens its panel once rather than opening and closing it. A failed load
-   * or attach is reported and tried again on the next press; a page left
-   * while the chunk loads attaches nothing.
+   * Shows other columns, from the column editor or `search.set-columns`:
+   * the URL replaced and the preference written; an addition reads again,
+   * and a removal or a move re-renders the held rows. Each change reports
+   * `columns-changed`.
+   *
+   * @param columns - The columns, in their order.
+   */
+  #setColumns(columns: readonly TmColumnInput<string>[]): void {
+    const state = this.state();
+    const transition = tmSearchSetColumns(this.#setting(), state, columns);
+    const shown = transition.state.columns;
+    if (tmSearchSameColumns(shown, state.columns)) {
+      return;
+    }
+    this.apply(transition, 'filter');
+    const count = shown.length;
+    this.#telemetry.event('tm.search.columns-changed', {
+      count: count > 10 ? '11+' : count > 5 ? '6-10' : '1-5',
+      expressions: shown.filter(tmSearchIsExpression).length,
+    });
+  }
+
+  /**
+   * Answers a filter button's press with the panels, which the first press
+   * loads.
    *
    * @param run - What the press does with the panels.
    */
   #withPanels(run: (panels: ɵTmSearchFilterPanelsApi) => void): void {
-    const attached = this.#panels();
-    if (attached !== null) {
-      run(attached);
+    this.#attach(this.#panels, () => import('./tm-search-filters').then((chunk) => chunk.ɵTmSearchFilterPanels), this.#filtersPage, run);
+  }
+
+  /**
+   * Answers a press of the Columns button with the column editor, which the
+   * first press loads.
+   *
+   * @param run - What the press does with the editor.
+   */
+  #withEditor(run: (editor: ɵTmSearchColumnEditorApi) => void): void {
+    this.#attach(this.#editor, () => import('./tm-search-columns').then((chunk) => chunk.ɵTmSearchColumnEditor), this.#columnsPage, run);
+  }
+
+  /**
+   * Answers a press with a part that loads in a chunk of its own: at once
+   * when it is attached, else once its chunk lands, which the first press
+   * loads. While it loads, only the last press is answered, so a double
+   * click opens a panel once rather than opening and closing it. A failed
+   * load or attach is reported and tried again on the next press; a page
+   * left while the chunk loads attaches nothing.
+   *
+   * @param attached - The part's holder.
+   * @param load - Loads the part's component.
+   * @param page - What the page hands the part, as its `page` input.
+   * @param run - What the press does with the part.
+   */
+  #attach<T>(attached: TmSearchAttached<T>, load: () => Promise<Type<T>>, page: object, run: (part: T) => void): void {
+    const part = attached.instance();
+    if (part !== null) {
+      run(part);
       return;
     }
     // A press is pending exactly while the chunk loads, so a later press only replaces it.
-    const loading = this.#pendingPress !== null;
-    this.#pendingPress = run;
+    const loading = attached.pending !== null;
+    attached.pending = run;
     if (loading) {
       return;
     }
-    // The app is not stable while the chunk loads, so a test or a server render waits for the panels.
+    // The app is not stable while the chunk loads, so a test or a server render waits for the part.
     const loaded = this.#pendingTasks.add();
-    void import('./tm-search-filters')
-      .then((chunk: TmSearchFiltersChunk) => {
+    void load()
+      .then((type) => {
         if (this.#destroyRef.destroyed) {
           return;
         }
-        const ref = this.panelsSlot().createComponent(chunk.ɵTmSearchFilterPanels);
+        const ref = this.panelsSlot().createComponent(type);
         try {
-          ref.setInput('page', this.#filtersPage);
-          // The panels' queries resolve before the first toggle reaches them.
+          ref.setInput('page', page);
+          // The part's queries resolve before the first press reaches it.
           ref.changeDetectorRef.detectChanges();
         } catch (error) {
           ref.destroy();
           throw error;
         }
-        this.#panels.set(ref.instance);
-        this.#pendingPress?.(ref.instance);
+        attached.instance.set(ref.instance);
+        attached.pending?.(ref.instance);
       })
-      // A failed import or attach leaves no panels, so the next press loads the chunk again.
+      // A failed import or attach leaves no part, so the next press loads the chunk again.
       .catch((error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }))
       .finally(() => {
-        this.#pendingPress = null;
+        attached.pending = null;
         loaded();
       });
   }
@@ -3041,6 +3158,22 @@ export class TmSearchHost implements OnInit {
     );
     actions.register(
       {
+        id: 'search.set-columns',
+        labelKey: 'tm.search.setColumns',
+        params: COLUMNS_PARAMS,
+        invoke: (args) => {
+          // Each entry reads as a stored preference's does: a declared expression keeps its label and type.
+          const columns = columnsArgs(args);
+          if (columns.length > 0) {
+            this.#setColumns(tmSearchColumnsFromPreference(this.#declaration(), columns));
+          }
+          return Promise.resolve(done);
+        },
+      },
+      destroyRef,
+    );
+    actions.register(
+      {
         id: 'search.open',
         labelKey: 'tm.search.open',
         params: OPEN_PARAMS,
@@ -3117,6 +3250,22 @@ function tmSearchLastPage(result: TmSearchResult): number | null {
  */
 function columnIdentity(column: TmColumnInput<string>): string {
   return tmSearchIsExpression(column) ? `=${column.expression}` : tmSearchColumnKey(column).toLowerCase();
+}
+
+/**
+ * The columns `search.set-columns`'s arguments name: each column key and
+ * each expression, the rest left out.
+ *
+ * @param args - The arguments.
+ * @returns The columns, as a preference stores them.
+ */
+function columnsArgs(args: TmJson): readonly TmColumnPreference[] {
+  const given = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as TmJsonObject)['columns'] : undefined;
+  return (Array.isArray(given) ? given : []).filter(
+    (entry): entry is TmColumnPreference =>
+      (typeof entry === 'string' && entry !== '') ||
+      (typeof entry === 'object' && entry !== null && !Array.isArray(entry) && typeof entry['expression'] === 'string' && entry['expression'] !== ''),
+  );
 }
 
 /**

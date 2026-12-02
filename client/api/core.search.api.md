@@ -51,7 +51,9 @@ export class TmSearchHost implements OnInit {
     protected readonly body: WritableSignal<Type<unknown> | null>;
     protected readonly capped: Signal<boolean>;
     protected cellText(column: TmColumnPlan, row: unknown): string;
+    protected chooseColumns(): void;
     protected clear(what: 'filters' | 'search'): void;
+    protected readonly columnsOpen: Signal<boolean>;
     protected readonly compact: Signal<boolean>;
     protected readonly contentKey: Signal<string>;
     protected readonly create: Signal<{
@@ -116,6 +118,7 @@ export class TmSearchHost implements OnInit {
     protected readonly menuActions: Signal<readonly TmMenuItem[]>;
     ngOnInit(): void;
     protected openColumnFilter(key: string, event: MouseEvent): void;
+    protected openColumns(event: MouseEvent): void;
     protected openFilters(button: HTMLElement, focusEditor: boolean): void;
     protected readonly openState: Signal<{
         tmFrom: _tellma_core_memory.TmPageStateKey;

@@ -139,6 +139,9 @@ export const TM_SEARCH_DEFAULT_PAGE_SIZE = 50;
 /** The string key that labels a user's expression column. */
 export const TM_SEARCH_EXPRESSION_LABEL = 'tm.search.expressionColumn';
 
+/** The most columns a search page shows. */
+export const TM_SEARCH_MAX_COLUMNS = 50;
+
 // -----------------------------------------------------------------------------
 // Derived facts
 // -----------------------------------------------------------------------------

@@ -6,8 +6,9 @@
 import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the search page, which it reads under `tm.search`, its
-// Filters popup under `tm.searchFilters`, its tiles under `tm.searchTiles`
-// and a tree entity's parts under `tm.searchTree`. It is a table of its own beside the platform's main one
+// Filters popup under `tm.searchFilters`, its column editor under
+// `tm.searchColumns`, its tiles under `tm.searchTiles` and a tree entity's
+// parts under `tm.searchTree`. It is a table of its own beside the platform's main one
 // and the Queryex tools', so each table's ceiling holds; `tmArabic()`
 // merges them under `tm` on the first switch to Arabic. Code stays left to
 // right; only the words around it are Arabic.
@@ -15,7 +16,7 @@ import type { TmStringTree } from '@tellma/core';
 /**
  * The Arabic of the search page, under `tm`: its toolbar, result count, the
  * states of its results and its row menu; its Filters popup; its tiles'
- * badges; and a tree entity's toggle, notice and context rows. The same
+ * badges; its column editor; and a tree entity's toggle, notice and context rows. The same
  * shape as their English.
  */
 export const TM_SEARCH_STRINGS_AR: TmStringTree = {
@@ -48,6 +49,7 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     overflow: 'إحدى النتائج كبيرة جدًا.',
     failed: 'تعذّر تحميل النتائج.',
     editFilter: 'تعديل عامل التصفية',
+    columns: 'الأعمدة',
     view: 'طريقة العرض',
     viewGrid: 'جدول',
     viewTiles: 'بطاقات',
@@ -57,7 +59,27 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     filtersInvalid: '{name}، تعبير التصفية غير صالح',
     filterButton: 'تصفية {label}{active, select, true {، نشطة} other {}}',
     query: 'بحث',
+    setColumns: 'تعيين الأعمدة',
     open: 'فتح',
+  },
+  searchColumns: {
+    count: '{count, plural, one {عمود واحد معروض} two {عمودان معروضان} few {# أعمدة معروضة} many {# عمودًا معروضًا} other {# عمود معروض}}',
+    panes: 'الأعمدة',
+    available: 'المتاحة',
+    shown: 'المعروضة',
+    availableColumns: 'الأعمدة المتاحة',
+    shownColumns: 'الأعمدة المعروضة',
+    edit: 'تعديل {label}',
+    limit: 'يمكنك عرض {max} عمودًا كحد أقصى',
+    addExpression: 'إضافة تعبير',
+    expression: 'التعبير',
+    oneValue: 'يعرض عمود التعبير قيمة واحدة، بلا معاملات.',
+    alreadyShown: 'هذا التعبير معروض بالفعل.',
+    add: 'إضافة',
+    save: 'حفظ',
+    cancel: 'إلغاء',
+    resetToDefault: 'إعادة التعيين إلى الافتراضي',
+    done: 'تم',
   },
   searchFilters: {
     filterExpression: 'تعبير التصفية',

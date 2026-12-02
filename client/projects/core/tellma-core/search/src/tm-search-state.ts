@@ -145,13 +145,16 @@ export type TmSearchRegionState =
       @case ('invalid-link') {
         <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="text.invalidLink()" />
       }
-      <!-- A column or filter that fails for some rows, and why, with Edit filter. -->
+      <!-- A column or filter that fails for some rows, and why, with Columns over a grid and Edit filter. -->
       @case ('calculation') {
         <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="text.calculation()">
           @if (shown.reason === 'divide-by-zero') {
             {{ text.divideByZero() }}
           } @else if (shown.reason === 'overflow') {
             {{ text.overflow() }}
+          }
+          @if (choosesColumns()) {
+            <button tmButton tmEmptyStateActions type="button" data-tm-state-columns (click)="chooseColumns.emit()">{{ text.columns() }}</button>
           }
           @if (editable()) {
             <button tmButton tmEmptyStateActions type="button" (click)="edit.emit()">{{ text.editFilter() }}</button>
@@ -228,6 +231,12 @@ export class TmSearchState {
   /** Emits when the user asks to edit the filter expression. */
   readonly edit: OutputEmitterRef<void> = output<void>();
 
+  /** Whether the calculation's state offers Columns: the rows show as a grid, whose Columns button opens the column editor. */
+  readonly choosesColumns: InputSignal<boolean> = input(false);
+
+  /** Emits when the user asks to choose the columns. */
+  readonly chooseColumns: OutputEmitterRef<void> = output<void>();
+
   /** The states' strings, in the active language. */
   protected readonly text = {
     noData: this.#l10n.ɵtext('tm.search.noData'),
@@ -244,6 +253,7 @@ export class TmSearchState {
     failed: this.#l10n.ɵtext('tm.search.failed'),
     retry: this.#l10n.ɵtext('tm.errors.retry'),
     editFilter: this.#l10n.ɵtext('tm.search.editFilter'),
+    columns: this.#l10n.ɵtext('tm.search.columns'),
   };
 
   /** Whether the error views failed to load. */
