@@ -71,6 +71,8 @@ export interface TmFakeDetails<T> extends TmDetailsContext<T> {
   readonly busy: WritableSignal<boolean>;
   /** The commands the layout called, oldest first. */
   readonly calls: Signal<readonly TmFakeDetailsCall[]>;
+  /** Each refresh's options, oldest first: `undefined` for a refresh given none, so a test tells a quiet refresh from a full one. */
+  readonly refreshes: Signal<readonly ({ readonly quiet?: boolean } | undefined)[]>;
   /** The providers that give a component under test this context through `injectTmDetails()`, and the layout kit its record. */
   readonly providers: Provider[];
   /**
@@ -97,6 +99,9 @@ class TmFakeDetailsHost<T> implements ɵTmDetailsHostView<T> {
 
   /** The commands called. */
   readonly calls = signal<readonly TmFakeDetailsCall[]>([]);
+
+  /** Each refresh's options, `undefined` for a refresh given none. */
+  readonly refreshes = signal<readonly ({ readonly quiet?: boolean } | undefined)[]>([]);
 
   /** The record the commands act on, once created. */
   record: ɵTmDetailsRecordState<T> | null = null;
@@ -143,9 +148,15 @@ class TmFakeDetailsHost<T> implements ɵTmDetailsHostView<T> {
     return Promise.resolve(true);
   }
 
-  /** Records the refresh; the test lands a record when it wants one. */
-  refresh(): void {
+  /**
+   * Records the refresh and its options; the test lands a record when it
+   * wants one.
+   *
+   * @param options - Whether the refresh is quiet, as the layout asked.
+   */
+  refresh(options?: { readonly quiet?: boolean }): void {
     this.#call('refresh');
+    this.refreshes.update((refreshes) => [...refreshes, options]);
   }
 
   /**
@@ -281,6 +292,7 @@ export function tmFakeDetails<T = TmJsonObject>(options: TmFakeDetailsOptions<T>
     actions: host.actions,
     childTarget: record.childTarget,
     calls: host.calls.asReadonly(),
+    refreshes: host.refreshes.asReadonly(),
     providers: [],
     edit: () => record.edit(),
     cancel: () => record.cancel(),

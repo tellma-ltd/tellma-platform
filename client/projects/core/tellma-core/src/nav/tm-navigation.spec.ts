@@ -270,6 +270,16 @@ describe('TmNavigation', () => {
       expect(item(navigation, 'core.me.profile')).toMatchObject({ href: '/17/me/profile', icon: 'user', order: 100, label: 'My profile' });
     });
 
+    it("shows the core feature's Jobs under Administration after Settings, and Notifications search-only", async () => {
+      const { navigation } = await rig({ grants: [...ALL, ['core.Job', 'Read'], ['core.Notification', 'Read']] });
+      expect(outline(navigation)).toContain('administration: core.settings core.Job');
+      expect(item(navigation, 'core.Job')).toMatchObject({ kind: 'entity', href: '/17/jobs', icon: 'loader' });
+      expect(searchOnly(navigation)).toContain('core.Notification');
+      expect(item(navigation, 'core.Notification').href).toBe('/17/notifications');
+      // The open route has a parameter, so it derives no entry.
+      expect(navigation.items().map((entry) => entry.id)).not.toContain('notifications/:id/open');
+    });
+
     it('derives no entry from a page with a parameter or a child entity, which no search page shows', async () => {
       const { navigation } = await rig({ grants: [...ALL, ['acme.SalesInvoiceLine', 'Read']] });
       const ids = navigation.items().map((entry) => entry.id);

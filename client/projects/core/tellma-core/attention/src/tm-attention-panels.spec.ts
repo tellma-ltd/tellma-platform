@@ -111,6 +111,23 @@ function callsTo(rig: TmAttentionRig, route: string): readonly TmFakeApiCall[] {
 }
 
 /**
+ * Answers what the notification open route sends for an unread row with no
+ * target: the read, then the Notifications page's query.
+ */
+function answerOpenRoute(rig: TmAttentionRig): void {
+  rig.api.respond('inbox/read', { count: 1, version: tmVersion(6) });
+  rig.api.respond('notifications/query', { rows: { columns: [], rows: [] }, count: 0 });
+}
+
+/** Waits until the open route has replaced its URL with the Notifications page. */
+async function openedNotifications(rig: TmAttentionRig): Promise<void> {
+  await tmSettleUntil(
+    () => rig.router.url.split('?')[0] === '/17/notifications' && rig.router.currentNavigation() === null,
+    'the open route opens the Notifications page',
+  );
+}
+
+/**
  * The confirmation once it shows: the dispatcher loads `TmConfirm` on its
  * first question, which a stable fixture does not wait for.
  */
@@ -496,7 +513,8 @@ describe("the bell's and the tray's panels", () => {
       await tmSettle();
       expect(rig.router.url).toBe('/17/centers/24');
 
-      // A handler with no result entity: the job's page opens at once.
+      // A handler with no result entity: the job's page opens at once, and reads the job.
+      rig.api.respond('jobs/get', { entities: [{ id: 5, handlerKey: 'core.export', status: 'PendingConfirmation' }], related: {}, extras: {} });
       bell = await openBell(rig);
       await bell.reviewJob(5);
       await tmSettleUntil(() => rig.router.url === '/17/jobs/5', "the job's page opens");
@@ -542,11 +560,15 @@ describe("the bell's and the tray's panels", () => {
       await tmSettle();
       expect(document.querySelector('tm-confirm-content')).toBeNull();
 
-      // Open item opens the row and closes the panel, which takes its context with it.
+      // Open item opens the row through its open route and closes the panel, which takes its
+      // context with it. The open route marks the unread row read and, the row having no
+      // target, replaces its URL with the Notifications page.
+      answerOpenRoute(rig);
       expect(await actions.invoke('attention.open-item', { id: 3 }, 'assistant')).toEqual({ outcome: 'done' });
       await tmSettleUntil(() => rig.attention.open() === null, 'the panel closes');
-      expect(rig.router.url).toBe('/17/notifications/3/open');
       expect(contexts.overlays()).toEqual([]);
+      await openedNotifications(rig);
+      expect(callsTo(rig, 'inbox/read').map((call) => call.body)).toEqual([{ ids: [3] }]);
     });
 
     it("adds the attention section to the support dump", async () => {
@@ -692,17 +714,19 @@ describe("the bell's and the tray's panels", () => {
       await tmSettleUntil(() => callsTo(rig, 'inbox/summary').length > before, 'the refresh reads the inbox');
     });
 
-    it('focuses its first row on opening and closes on a notification link, marking nothing itself', async () => {
+    it('focuses its first row on opening and closes on a notification link, which the open route marks read', async () => {
       const rig = await setUp();
       await rig.put('inbox', inbox());
+      answerOpenRoute(rig);
       const bell = await openBell(rig);
       await tmSettle();
       expect(await bell.getFocusedText()).toMatch(/^Export is ready, /);
 
       await bell.openNotification(3);
       await tmSettleUntil(() => rig.attention.open() === null, 'the panel closes');
-      expect(rig.router.url).toBe('/17/notifications/3/open');
-      expect(callsTo(rig, 'inbox/read')).toHaveLength(0);
+      // The panel marks nothing itself: the one read is the open route's.
+      await openedNotifications(rig);
+      expect(callsTo(rig, 'inbox/read').map((call) => call.body)).toEqual([{ ids: [3] }]);
     });
   });
 

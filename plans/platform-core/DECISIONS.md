@@ -384,6 +384,46 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-439 — PC-135: @tellma/core ./details 23 → 25.5 and detailsRoute 82.5 → 85 (2026-12-02)
+
+PC-135 (drafts, reconciliation, state restoration, the child-row deep link) measured ./details at 25.48 KB on its pushed tree, against 0031's 23 KB.
+- Review 1 confirmed that all of the 22.98 → 25.48 growth is the checkpoint's own details code and strings, and that the savings it names are real lazy chunks.
+- Ruling: 25.5 is a listed deviation within D-414's 28.75 ceiling.
+- detailsRoute was set to 85 on an estimate, and CI 46860595492 measured it on Acme: 84.55 KB on Linux, 84.56 on Windows. The line stands.
+- Headroom is now about 0.02 KB on ./details and about 0.45 KB on detailsRoute. The next checkpoint that touches the details page should expect a raise. It must measure that raise and take savings first.
+- PC-135's integrate went green on its first run. It was the first checkpoint to integrate after a full cycle under D-434.
+
+### D-438 — tm-page-visits' chrome-before-data test checks order, not a 150 ms wall clock (2026-12-02)
+
+PC-164's integrate CI 46850995766 failed one Linux unit test. tm-page-visits.spec.ts expects chromeMs < 150, and it measured 1017.
+- PC-164's agent compared the run against three green platform-core client jobs:
+  - Every rendering navigation in the file took about 1 s on the failed run, against under 300 ms on the green ones.
+  - The file took 11.3 s, against about 0.9 s.
+  - A test whose load is refused at once still took 70 ms, so the page itself wasn't throttled.
+- What it could not find:
+  - No PC-164 code runs on the measured navigation, and no chunk is fetched there.
+  - No one-second timer is on the path.
+  - Twelve local runs, four of them under full CPU load, measured chromeMs at 10–68 ms.
+  - The stall appears on no other head in the last 25 failed runs.
+- Root cause: a runner-wide stall, which the spec's absolute 150 ms bound turns into a failure. The property the spec owns is ordering: the chrome paints before the data.
+- Ruling: the spec holds the data until the chrome has painted, then releases it after DATA_MS. It asserts that the data lands at least DATA_MS after the chrome, after its release and within 1 s of it, and keeps the visit-length checks. A chrome that waits for its data still fails, because the test hangs.
+
+### D-437 — PC-164's integrate: @tellma/core '.' 55 → 56 and the fixture initialJs warn line 239 → 240.5 (2026-12-02)
+
+PC-164's integrate ran the targeted local checks (D-434) for the first time on its tree. They found:
+- a typecheck error;
+- 7 unit failures and 16 unhandled errors;
+- an undeclared fixture summary;
+- a missing lazy entry point in the fixture's tsconfig;
+- API golden drift.
+All of these were fixed before the push.
+- '.' measured 55.65 KB (cap line 55.56) against 54.96 KB on the same tree with PC-164's feature and icon registrations reverted, so +0.69 KB. The cost is the Notifications and Jobs declarations, the open route's page and two icons.
+  - Ruling: 56 is a listed deviation against 0024's 55 (D-414, ceiling 68.75), as planned at PC-164's start.
+- The fixture's initialJs measured 240.13 against the 239 warn line (D-435).
+  - The primary now carries the attention pages' declarations, and the app build splits out what their chunks share with it.
+  - Ruling: 240.5, the next 0.5 (D-031).
+- Acme's own initialJs warn line (240) is measured by CI. If CI warns there, the line follows by the same rule in a CI fix.
+
 ### D-436 — searchRoute 112.5 → 113.5 for PC-134's live TmEntityActions (2026-12-02)
 
 Merging PC-134 onto PC-132 took searchRoute to 113.00 KB on Acme and 112.99 KB on the fixture, against 112.5 (CI 46828410379).

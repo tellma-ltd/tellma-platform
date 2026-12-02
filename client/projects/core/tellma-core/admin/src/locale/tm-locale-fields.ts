@@ -40,7 +40,7 @@ import {
   type TmRegionScope,
   tmRegionSample,
   tmRegionsInScope,
-  tmZoneOffset,
+  tmZoneOffsets,
   tmZoneRuns,
 } from './tm-locale-options';
 import { ɵTmLocaleSelect } from './tm-locale-select';
@@ -60,12 +60,12 @@ import { ɵTmLocaleSelect } from './tm-locale-select';
 const VALUE_SET_TEMPLATE = `
   @if (standalone) {
     <!-- No details page above: the select alone, in a form field of its own. -->
-    <tm-locale-select [label]="standaloneLabel()" [(value)]="value" [options]="runs()" [nullLabel]="nullable() ? nullLabel() : null" />
+    <tm-locale-select [label]="standaloneLabel()" [(value)]="value" [options]="runs()" [nullLabel]="nullable() ? nullLabel() : null" [storedText]="storedText" />
   } @else {
     <!-- In a details layout: the record's field, editing through the select. -->
     <tm-field [path]="path()">
       <ng-template tmFieldEdit let-field let-property="property">
-        <tm-locale-select [field]="field" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" />
+        <tm-locale-select [field]="field" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" [storedText]="storedText" />
       </ng-template>
     </tm-field>
   }
@@ -135,6 +135,9 @@ export abstract class ɵTmLocaleField {
     return value === null ? this.l10n.ɵtext('tm.admin.locale.tenantDefaultUnknown')() : this.l10n.ɵtext('tm.admin.locale.tenantDefault', { value })();
   });
 
+  /** A stored value's text when the options lack it, so edit mode names it as the view does. */
+  protected readonly storedText = (value: string): string => this.textOfStored(value);
+
   /** The standalone field's label. */
   protected readonly standaloneLabel = computed(() => this.label() ?? this.l10n.ɵtext(`tm.admin.locale.${this.nameKey}`)());
 
@@ -145,6 +148,17 @@ export abstract class ɵTmLocaleField {
       // A standalone field may render before any page loads the Entities chunk; its labels follow once it lands.
       this.entities.load().catch(() => undefined);
     }
+  }
+
+  /**
+   * A stored value's text when the options lack it: the value itself, unless
+   * the field names its values from a set.
+   *
+   * @param value - The stored value.
+   * @returns The text.
+   */
+  protected textOfStored(value: string): string {
+    return value;
   }
 
   /**
@@ -218,6 +232,16 @@ export class TmLanguageField extends ɵTmLocaleField {
     const primary = this.settings()?.languages[0]?.code;
     return primary === undefined ? null : this.labelIn('core.Language', primary);
   });
+
+  /**
+   * A stored value's text when the options lack it: its `core.Language` label.
+   *
+   * @param value - The stored value.
+   * @returns The label.
+   */
+  protected override textOfStored(value: string): string {
+    return this.labelIn('core.Language', value);
+  }
 }
 
 /**
@@ -251,6 +275,16 @@ export class TmCalendarField extends ɵTmLocaleField {
     const primary = this.settings()?.calendars[0];
     return primary === undefined ? null : this.labelIn('core.Calendar', primary);
   });
+
+  /**
+   * A stored value's text when the options lack it: its `core.Calendar` label.
+   *
+   * @param value - The stored value.
+   * @returns The label.
+   */
+  protected override textOfStored(value: string): string {
+    return this.labelIn('core.Calendar', value);
+  }
 }
 
 /**
@@ -278,9 +312,7 @@ export class TmTimeZoneField extends ɵTmLocaleField {
   protected readonly runs = computed(() => {
     // The set's values are the current ids; its aliases map old ids to them and are never offered.
     const ids = this.entities.loaded() ? (this.entities.enum('core.TimeZone')?.values.map((value) => value.value) ?? []) : [];
-    const locale = this.l10n.locale();
-    const now = new Date();
-    return tmZoneRuns(ids, (id) => tmZoneOffset(id, locale, now));
+    return tmZoneRuns(ids, tmZoneOffsets(this.l10n.locale(), new Date()));
   });
 
   /** The text of the value the tenant gives. */
@@ -288,6 +320,16 @@ export class TmTimeZoneField extends ɵTmLocaleField {
     // Plain text: messages carry no bidi control, and the select's markup isolates its text.
     return this.settings()?.timeZone ?? null;
   });
+
+  /**
+   * A stored value's text when the options lack it: its `core.TimeZone` label.
+   *
+   * @param value - The stored value.
+   * @returns The label.
+   */
+  protected override textOfStored(value: string): string {
+    return this.labelIn('core.TimeZone', value);
+  }
 }
 
 /**
@@ -335,14 +377,25 @@ export class TmRegionField extends ɵTmLocaleField {
 
   /** The text of the value the tenant gives. */
   protected readonly fallback = computed(() => {
-    const active = this.activeLanguage();
-    if (active === undefined || this.settings() === undefined) {
+    const settings = this.settings();
+    if (settings === undefined) {
       return null;
     }
-    // The tenant's region when the active language offers it, else the language's own, as the formats resolve it.
-    const tenant = this.settings()?.region;
-    return this.labelIn('core.Region', tenant !== undefined && active.regions.includes(tenant) ? tenant : active.region);
+    // The tenant's own region when it sets one, whatever the viewer's language, since the field may edit another
+    // user's preference; else the active language's region, the formats' own default.
+    const region = settings.region ?? this.activeLanguage()?.region;
+    return region === undefined ? null : this.labelIn('core.Region', region);
   });
+
+  /**
+   * A stored value's text when the options lack it: its `core.Region` label.
+   *
+   * @param value - The stored value.
+   * @returns The label.
+   */
+  protected override textOfStored(value: string): string {
+    return this.labelIn('core.Region', value);
+  }
 }
 
 /**
@@ -365,7 +418,7 @@ export class TmRegionField extends ɵTmLocaleField {
     @if (native()) {
       @if (standalone) {
         <!-- No details page above: the select alone, in a form field of its own. -->
-        <tm-locale-select [label]="standaloneLabel()" [(value)]="value" [options]="runs()" [nullLabel]="nullable() ? nullLabel() : null" />
+        <tm-locale-select [label]="standaloneLabel()" [(value)]="value" [options]="runs()" [nullLabel]="nullable() ? nullLabel() : null" [storedText]="storedText" />
       } @else {
         <!-- In a details layout: the record's field, viewed as its option reads and edited through the select. -->
         <tm-field [path]="path()">
@@ -377,7 +430,7 @@ export class TmRegionField extends ɵTmLocaleField {
             }
           </ng-template>
           <ng-template tmFieldEdit let-field let-property="property">
-            <tm-locale-select [field]="field" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" />
+            <tm-locale-select [field]="field" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" [storedText]="storedText" />
           </ng-template>
         </tm-field>
       }
@@ -440,5 +493,15 @@ export class TmDigitsField extends ɵTmLocaleField {
    */
   protected textOf(value: unknown): string | null {
     return typeof value === 'string' && value !== '' ? (this.#texts().get(value) ?? value) : null;
+  }
+
+  /**
+   * A stored value's text when the options lack it, as the view names it.
+   *
+   * @param value - The stored value.
+   * @returns The text.
+   */
+  protected override textOfStored(value: string): string {
+    return this.textOf(value) ?? value;
   }
 }

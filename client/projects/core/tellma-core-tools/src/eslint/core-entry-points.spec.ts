@@ -86,6 +86,13 @@ describe('the @tellma/core entry-point table', () => {
     }
   });
 
+  it('lets the attention pages build the job details layout from the details kit, off the first frame', () => {
+    expect(TM_CORE_ENTRY_POINTS['./attention-pages']).toEqual({ load: 'lazy', imports: ['./details'] });
+    for (const eager of ['.', './attention', './shell']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, eager).has('./attention-pages')).toBe(false);
+    }
+  });
+
   it('keeps the page-context snapshot off the first frame, for the support dump to load', () => {
     expect(TM_CORE_ENTRY_POINTS['./page-snapshot']).toEqual({ load: 'lazy', imports: [] });
     expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './support').has('./page-snapshot')).toBe(true);

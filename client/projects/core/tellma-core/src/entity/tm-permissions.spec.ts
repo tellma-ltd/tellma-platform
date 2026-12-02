@@ -98,10 +98,12 @@ describe('TmPermissions', () => {
     it('refuses details for an entity with no details page, whatever the grants', async () => {
       const { permissions } = await rig([], { access: { isSystem: true } });
 
-      // acme.Currency offers no details; core.Job offers them, but no feature declares a page.
+      // acme.Currency offers no details; core.Report offers them, but no feature declares a page;
+      // the core feature declares core.Job's.
       expect(permissions.allows('acme.Currency', 'details')()).toBe(false);
-      expect(permissions.allows('core.Job', 'details')()).toBe(false);
-      expect(permissions.allows('core.Job', 'query')()).toBe(true);
+      expect(permissions.allows('core.Report', 'details')()).toBe(false);
+      expect(permissions.allows('core.Report', 'query')()).toBe(true);
+      expect(permissions.allows('core.Job', 'details')()).toBe(true);
       expect(permissions.allows('gl.Center', 'details')()).toBe(true);
     });
 

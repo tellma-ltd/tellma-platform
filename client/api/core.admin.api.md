@@ -43,6 +43,7 @@ export class TmCalendarField extends ɵTmLocaleField {
     protected readonly nameKey = "calendar";
     protected readonly runs: Signal<TmLocaleRun[]>;
     readonly scope: InputSignal<TmCalendarScope>;
+    protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmCalendarField, "tm-calendar-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmCalendarField, never>;
 }
@@ -59,6 +60,7 @@ export class TmDigitsField extends ɵTmLocaleField {
     protected readonly runs: Signal<readonly TmLocaleRun[]>;
     readonly scope: InputSignal<TmRegionScope>;
     protected textOf(value: unknown): string | null;
+    protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmDigitsField, "tm-digits-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDigitsField, never>;
 }
@@ -69,6 +71,7 @@ export class TmLanguageField extends ɵTmLocaleField {
     protected readonly nameKey = "language";
     protected readonly runs: Signal<TmLocaleRun[]>;
     readonly scope: InputSignal<TmLanguageScope>;
+    protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmLanguageField, "tm-language-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmLanguageField, never>;
 }
@@ -82,6 +85,7 @@ export class TmRegionField extends ɵTmLocaleField {
     protected readonly nameKey = "region";
     protected readonly runs: Signal<TmLocaleRun[]>;
     readonly scope: InputSignal<TmRegionScope>;
+    protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmRegionField, "tm-region-field", never, { "scope": { "alias": "scope"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmRegionField, never>;
 }
@@ -94,6 +98,7 @@ export class TmTimeZoneField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "timeZone";
     protected readonly runs: Signal<TmLocaleRun[]>;
+    protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmTimeZoneField, "tm-time-zone-field", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmTimeZoneField, never>;
 }

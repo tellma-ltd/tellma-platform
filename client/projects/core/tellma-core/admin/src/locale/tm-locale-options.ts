@@ -60,6 +60,38 @@ export function tmZoneOffset(id: string, locale: string, at: Date): string | nul
   }
 }
 
+/** The zones' offsets per locale, and the hour (since the epoch) they hold for. */
+const OFFSETS = new Map<string, { readonly hour: number; readonly offsets: Map<string, string | null> }>();
+
+/**
+ * The zones' offsets in a locale at an instant, computed once per zone,
+ * locale and hour: each offset needs a formatter of its own, and the zone
+ * field lists every zone on each edit. An offset changes only when a
+ * zone's rules move it, so a figure from the same hour lags a transition
+ * by under an hour.
+ *
+ * @param locale - The locale to write the offsets in.
+ * @param at - The instant.
+ * @returns A zone's offset, or `null` when this browser's ICU does not know the zone.
+ */
+export function tmZoneOffsets(locale: string, at: Date): (id: string) => string | null {
+  const hour = Math.floor(at.getTime() / 3_600_000);
+  let entry = OFFSETS.get(locale);
+  if (entry === undefined || entry.hour !== hour) {
+    entry = { hour, offsets: new Map() };
+    OFFSETS.set(locale, entry);
+  }
+  const { offsets } = entry;
+  return (id) => {
+    let offset = offsets.get(id);
+    if (offset === undefined) {
+      offset = tmZoneOffset(id, locale, at);
+      offsets.set(id, offset);
+    }
+    return offset;
+  };
+}
+
 /**
  * The time zones as runs: the ids without a segment first, ungrouped, then
  * one group per first segment in the order the ids first name it. A

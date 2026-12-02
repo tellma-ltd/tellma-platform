@@ -77,6 +77,19 @@ class TmTestLocaleLayout {}
 })
 class TmTestOfferedLayout {}
 
+/** The language and calendar fields under their wider scopes. */
+@Component({
+  selector: 'tm-test-scopes-layout',
+  imports: [TmDetailsKit, TmLanguageField, TmCalendarField],
+  template: `
+    <tm-details-card>
+      <tm-language-field path="PreferredLanguage" scope="offered" />
+      <tm-calendar-field path="PreferredCalendar" scope="registered" />
+    </tm-details-card>
+  `,
+})
+class TmTestScopesLayout {}
+
 /** Renders a layout in a details record's injector, as the page's frame does. */
 @Component({
   selector: 'tm-test-locale-host',
@@ -273,8 +286,9 @@ describe('the locale fields', () => {
       await select.close();
       const labels = ['US', 'GB'].map((region) => labelOf(rendered.rig, 'core.Region', region)).sort((a, b) => a.localeCompare(b, 'en'));
 
-      // The stored region, which English does not offer, stays an option of its own, first and as its code.
-      expect(rows.map((row) => row.text)).toEqual([`Tenant default (${labelOf(rendered.rig, 'core.Region', 'US')})`, 'SA', ...labels]);
+      // The stored region, which English does not offer, stays an option of its own, first, named as the view names it.
+      const saudi = labelOf(rendered.rig, 'core.Region', 'SA');
+      expect(rows.map((row) => row.text)).toEqual([`Tenant default (${labelOf(rendered.rig, 'core.Region', 'US')})`, saudi, ...labels]);
       for (const row of rows.slice(2)) {
         expect(row.detail).toMatch(/^\S+ · \S+$/);
       }
@@ -290,6 +304,83 @@ describe('the locale fields', () => {
 
       expect(rows.slice(1).map((row) => row.text).sort()).toEqual(['US', 'GB', 'SA', 'AE'].map((region) => labelOf(rendered.rig, 'core.Region', region)).sort());
       expect(rendered.fixture.nativeElement.querySelector('tm-digits-field')!.childElementCount).toBe(0);
+    });
+
+    it("write each region's sample in the locale the region gives with its language", async () => {
+      const rendered = await render(TmTestOfferedLayout, { language: 'ar' });
+      await edit(rendered);
+      const select = await selectIn(rendered.loader, '[data-tm-field="PreferredRegion"]');
+      await select.open();
+      const rows = panelRows();
+      await select.close();
+      const detail = (region: string): string | null | undefined => rows.find((row) => row.text === labelOf(rendered.rig, 'core.Region', region))?.detail;
+
+      // ar-SA writes Arabic-Indic digits with the Arabic separators; ar-AE writes Latin digits.
+      expect(detail('SA')).toMatch(/^\u0661\u066c\u0662\u0663\u0664\u066b\u0665 · [\u0660-\u0669]{2}\u200f?\/[\u0660-\u0669]{2}\u200f?\/[\u0660-\u0669]{4}$/);
+      expect(detail('AE')).toMatch(/^1,234\.5 · \d{2}\u200f?\/\d{2}\u200f?\/\d{4}$/);
+    });
+
+    it("write the US sample's date month first, in the user's zone", async () => {
+      const rendered = await render(TmTestLocaleLayout);
+      await edit(rendered);
+      const select = await selectIn(rendered.loader, '[data-tm-field="PreferredRegion"]');
+      await select.open();
+      const rows = panelRows();
+      await select.close();
+      // The tenant's zone is Asia/Riyadh, which the user keeps.
+      const today = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Riyadh' }).format(new Date());
+
+      expect(rows.find((row) => row.text === labelOf(rendered.rig, 'core.Region', 'US'))?.detail).toBe(`1,234.5 · ${today}`);
+    });
+
+    it("name the tenant's own region in the default option, even where the active language does not offer it", async () => {
+      const rendered = await render(TmTestOfferedLayout);
+      await rendered.rig.move({ ...rendered.rig.docs, settings: { ...rendered.rig.docs.settings!, region: 'SA' } });
+      await edit(rendered);
+
+      expect((await optionTexts(await selectIn(rendered.loader, '[data-tm-field="PreferredRegion"]')))[0]).toBe(
+        `Tenant default (${labelOf(rendered.rig, 'core.Region', 'SA')})`,
+      );
+    });
+
+    it("name the digits the active language's region gives in the default option when the tenant sets none", async () => {
+      const rendered = await render(TmTestLocaleLayout, { language: 'ar' });
+      await edit(rendered);
+
+      // Arabic's region is SA, whose numbers are written in Arabic-Indic digits.
+      expect((await optionTexts(await selectIn(rendered.loader, '[data-tm-field="PreferredDigits"]')))[0]).toMatch(/\(\u0661\u0662\u0663\)\)$/);
+    });
+
+    it("offer every offered language under the offered scope, and every registered calendar under the registered scope", async () => {
+      // One content language, and a tenant calendar the app does not register.
+      const rendered = await render(TmTestScopesLayout, { languages: 1, calendars: ['gc', 'uq'] });
+      await edit(rendered);
+      const gregorian = labelOf(rendered.rig, 'core.Calendar', 'gc');
+
+      expect(await optionTexts(await selectIn(rendered.loader, '[data-tm-field="PreferredLanguage"]'))).toEqual([
+        'Tenant default (English)',
+        'English',
+        'العربية',
+      ]);
+      expect(await optionTexts(await selectIn(rendered.loader, '[data-tm-field="PreferredCalendar"]'))).toEqual([`Tenant default (${gregorian})`, gregorian]);
+    });
+
+    it("keep a stored value the tenant's scope lacks, named as the view names it", async () => {
+      const rendered = await render(TmTestLocaleLayout, { languages: 1, calendars: ['gc', 'uq'] });
+      await edit(rendered);
+      const gregorian = labelOf(rendered.rig, 'core.Calendar', 'gc');
+
+      // The user's Arabic is no content language of this tenant; Umm al-Qura is one of its calendars.
+      expect(await optionTexts(await selectIn(rendered.loader, '[data-tm-field="PreferredLanguage"]'))).toEqual([
+        'Tenant default (English)',
+        'العربية',
+        'English',
+      ]);
+      expect(await optionTexts(await selectIn(rendered.loader, '[data-tm-field="PreferredCalendar"]'))).toEqual([
+        `Tenant default (${gregorian})`,
+        gregorian,
+        labelOf(rendered.rig, 'core.Calendar', 'uq'),
+      ]);
     });
 
     it("offer Latin and the native digits under the active language's scope when it has them", async () => {

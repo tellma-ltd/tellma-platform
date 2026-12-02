@@ -129,6 +129,9 @@ export class ɵTmLocaleSelect {
   /** The options, in runs. */
   readonly options: InputSignal<readonly TmLocaleRun[]> = input.required<readonly TmLocaleRun[]>();
 
+  /** A stored value's text when the options lack it, as the field's view names it; the value itself when omitted. */
+  readonly storedText: InputSignal<(value: string) => string> = input<(value: string) => string>((value) => value);
+
   /** The default option's text, or `null` when the field is not nullable. */
   readonly nullLabel: InputSignal<string | null> = input<string | null>(null);
 
@@ -150,7 +153,8 @@ export class ɵTmLocaleSelect {
       return runs;
     }
     // A run key no group's segment can take, since a zone id's segment holds no '#'.
-    return [{ key: '#stored', label: null, options: [{ value: current, label: current, text: current, detail: null }] }, ...runs];
+    const text = this.storedText()(current);
+    return [{ key: '#stored', label: null, options: [{ value: current, label: text, text, detail: null }] }, ...runs];
   });
 
   /** Each value's text, for the trigger. */

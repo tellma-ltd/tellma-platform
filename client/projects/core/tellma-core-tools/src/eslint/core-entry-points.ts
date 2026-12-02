@@ -103,7 +103,11 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
     load: 'lazy',
     imports: ['./entity', './search', './details', './drafts', './expression-editor', './path-picker'],
   },
-  './attention-pages': { load: 'lazy', imports: [] },
+  // Spec 0028 §10's attention pages: the job details layout's body, a chunk
+  // the entry point loads with import(), is built from the details kit. The
+  // size gate's staticGraphExcludes keeps the entry point itself from
+  // reaching `/details` or `/search`.
+  './attention-pages': { load: 'lazy', imports: ['./details'] },
   './reports': { load: 'lazy', imports: ['./memory', './expression-editor'] },
   './report-studio': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },
   './dashboards': { load: 'lazy', imports: ['./recents'] },

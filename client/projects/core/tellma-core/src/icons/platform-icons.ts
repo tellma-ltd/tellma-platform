@@ -8,6 +8,8 @@
 import type { TmIconSource } from '@tellma/core-ui/icon';
 import ArrowLeft from 'lucide/dist/esm/icons/arrow-left.mjs';
 import ArrowRight from 'lucide/dist/esm/icons/arrow-right.mjs';
+import Check from 'lucide/dist/esm/icons/check.mjs';
+import CheckCheck from 'lucide/dist/esm/icons/check-check.mjs';
 import ChevronFirst from 'lucide/dist/esm/icons/chevron-first.mjs';
 import ChevronLast from 'lucide/dist/esm/icons/chevron-last.mjs';
 import ChevronLeft from 'lucide/dist/esm/icons/chevron-left.mjs';
@@ -31,6 +33,9 @@ import WifiOff from 'lucide/dist/esm/icons/wifi-off.mjs';
 export const TM_PLATFORM_ICONS: Readonly<Record<string, TmIconSource>> = {
   'arrow-left': { node: ArrowLeft, mirrorInRtl: true },
   'arrow-right': { node: ArrowRight, mirrorInRtl: true },
+  // The Notifications page's Mark all as read and Mark as read, drawn in the page's first frame.
+  check: Check,
+  'check-check': CheckCheck,
   'chevron-first': { node: ChevronFirst, mirrorInRtl: true },
   'chevron-last': { node: ChevronLast, mirrorInRtl: true },
   'chevron-left': { node: ChevronLeft, mirrorInRtl: true },

@@ -50,9 +50,10 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   `@tellma/locale-ar/search-strings` entry point, the support tools'
   part, the support dialog's and the Diagnostics panel's strings, in
   `support-strings/strings-support-ar.ts`, the
-  `@tellma/locale-ar/support-strings` entry point, the attention part,
-  the bell's and the tray's panels, the assignment rows and the
-  Notifications section of My settings, in
+  `@tellma/locale-ar/support-strings` entry point, and the attention part,
+  the bell's and the tray's panels, the assignment rows, the
+  Notifications section of My settings, the Notifications and Jobs pages'
+  cells and the job details page, in
   `attention-strings/strings-attention-ar.ts`, the
   `@tellma/locale-ar/attention-strings` entry point, and the stock admin
   pages' part, their titles, the locale fields' names and default option
@@ -109,11 +110,12 @@ Copy this package's structure:
    `support-strings/strings-support-xx.ts` — the `supportHost` and
    `support` scopes the support dialog and the Diagnostics panel register in
    English; `attention-strings/strings-attention-xx.ts` — the `attentionPanels`,
-   `attentionRows` and `attentionPages` scopes the bell's and the tray's
-   panels, the attention rows and the Notifications section register in
-   English; `admin-strings/strings-admin-xx.ts` — the whole `admin` scope (the
-   `tm` table's titles and the keys the stock admin pages register in English)
-   and the `digits` scope.
+   `attentionRows`, `attentionPages`, `attentionCells` and `attentionJob`
+   scopes the bell's and the tray's panels, the attention rows, the
+   Notifications section, the attention list cells and the job details page
+   register in English; `admin-strings/strings-admin-xx.ts` — the whole
+   `admin` scope (the `tm` table's titles and the keys the stock admin
+   pages register in English) and the `digits` scope.
 4. `provide-tellma-locale-xx.ts` — register the strings; `tm-xx.ts` — the
    language definition `tmXx()`, with its direction and its tables, loaded
    together with `import()` from the `platform-strings`, `shell-strings`,
