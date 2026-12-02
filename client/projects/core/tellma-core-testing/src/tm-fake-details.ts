@@ -201,7 +201,10 @@ class TmFakeDetailsHost<T> implements ɵTmDetailsHostView<T> {
  * the record's form, dirty rule, refusals and registrations are the real
  * ones; the commands act at once and are recorded. Call it in an injection
  * context whose entity registry has loaded, such as
- * `TestBed.runInInjectionContext`.
+ * `TestBed.runInInjectionContext`. A layout's links to other records' pages
+ * (a related row the user may open, such as an audit card's users) build
+ * into the routed tenant, as on the page, so route the test app into a
+ * tenant (navigate to `/17/customers/5`, say) before rendering it.
  *
  * @typeParam T - The record's type.
  * @param options - The entity, the record, the mode and the abilities.
