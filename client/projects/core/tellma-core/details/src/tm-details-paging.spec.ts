@@ -29,8 +29,10 @@ import {
 // take, totals, ids and where each arrow goes), then the pager over the
 // customers' search page: steps within a page pushing one entry per
 // record, a step across an edge reading the next page through the list's
-// own request, Back across that edge reading the entry's page again, a jump
-// to the list's entry adopting the snapshot that supersedes it, paging
+// own request, Back across that edge reading the entry's page again with the
+// pager in place, an edge read that is held, fails or finds no rows, a stale
+// mark kept through a step, a drill-through list's URL on a crossed page, a
+// jump to the list's entry adopting the snapshot that supersedes it, paging
 // within the ids of a snapshot with no request, a neighbour deleted since
 // the search, and fast steps where only the last read lands.
 
@@ -284,11 +286,8 @@ describe('the details pager', () => {
       const counted = document.querySelector('tm-search-host .tm-pager__fraction')?.textContent?.includes('293') === true;
       return region !== null && region.getAttribute('aria-busy') !== 'true' && counted;
     }, 'the search page settles');
-    // The page remembers itself, which a row's pager reads, once its return's code has loaded. On the
-    // file's first load the spec's own import of that code can settle before the page's does, so a few
-    // more tasks run for the page's to land too.
+    // The page remembers itself, which a row's pager reads, once its return's code has loaded.
     await tmSearchTestReturnLoads();
-    await tmSettle();
   }
 
   /**
@@ -410,6 +409,97 @@ describe('the details pager', () => {
       { direction: 'next', crossedPage: false },
       { direction: 'previous', crossedPage: false },
     ]);
+  });
+
+  it('keeps the pager in place on a Back across an edge while the entry’s page is read again', async () => {
+    await search(2);
+    await openRow(100);
+    await next(101);
+    const reads = queries().length;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    rig.api.respond('customers/query', (call: TmFakeApiCall) => held.then(() => answer(call)));
+
+    // --- Record 100 shows at once, and the pager stands at it rather than blinking out ---
+    await back(100);
+    expect(queries()).toHaveLength(reads + 1);
+    expect([await (await page()).isPagerShown(), await position()]).toEqual([true, '100 / 293']);
+
+    // --- Page 2 lands, and the pager stays at the record ---
+    release();
+    await tmSettleUntil(() => snapshot()?.query.page === 2, 'page 2 is read again');
+    expect(await position()).toBe('100 / 293');
+  });
+
+  it('moves the position on an edge step at once, and refuses another step until the page lands', async () => {
+    TestBed.inject(TmPageState).remember(tmPageStateKey(FROM), paged(1, ALL.slice(0, 50).map((row) => row.Id), 293));
+    await openWithState(50);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    rig.api.respond('customers/query', (call: TmFakeApiCall) => held.then(() => answer(call)));
+    const pager = (await (await page()).getPager())!;
+
+    await pager.next();
+    await tmSettleUntil(() => queries().length === 1, 'page 2 is read');
+    expect(await pager.getStatusText()).toBe('51 / 293');
+    // The arrows stay put, so the layout holds, but a press, a shortcut or the assistant is refused.
+    await pager.next();
+    expect(await TestBed.inject(TmPageContextHarness).invoke('details.next')).toEqual({ outcome: 'refused', reason: 'disabled' });
+    expect(await TestBed.inject(TmPageContextHarness).invoke('details.previous')).toEqual({ outcome: 'refused', reason: 'disabled' });
+    expect([queries().length, await pager.getStatusText()]).toEqual([1, '51 / 293']);
+
+    release();
+    await landed(51);
+    expect(queries()).toHaveLength(1);
+    expect(await position()).toBe('51 / 293');
+  });
+
+  it('blocks an arrow whose page read fails or finds no rows, going nowhere', async () => {
+    // Record 51 is alone on its page here, so both arrows cross an edge.
+    TestBed.inject(TmPageState).remember(tmPageStateKey(FROM), paged(2, [51], 293));
+    await openWithState(51, 2);
+    rig.api.respond('customers/query', (call: TmFakeApiCall) => {
+      if ((call.body as TmJsonObject)['skip'] === 100) {
+        throw new TmApiError({ kind: 'unavailable', status: 503, code: 'unavailable' });
+      }
+      return { rows: { columns: [{ name: 'Id', type: 'Int32', nullable: false, groupingKey: false, path: ['Id'] }], rows: [] }, count: 293 } as unknown as TmJsonObject;
+    });
+    const location = TestBed.inject(Location);
+    const path = location.path();
+    const pager = (await (await page()).getPager())!;
+    expect([await pager.getStatusText(), await pager.isPreviousDisabled(), await pager.isNextDisabled()]).toEqual(['51 / 293', false, false]);
+
+    // --- A failed read of page 3 blocks Next ---
+    await pager.next();
+    await tmSettleUntil(() => document.querySelector<HTMLButtonElement>('tm-details-pager .tm-pager__next')?.disabled === true, 'Next is blocked');
+    // --- An empty read of page 1 blocks Previous ---
+    await pager.previous();
+    await tmSettleUntil(() => document.querySelector<HTMLButtonElement>('tm-details-pager .tm-pager__previous')?.disabled === true, 'Previous is blocked');
+
+    expect(queries().map((body) => body['skip'])).toEqual([100, 0]);
+    expect([location.path(), await pager.getStatusText(), shows(51)]).toEqual([path, '51 / 293', true]);
+    expect(snapshot()).toMatchObject({ query: { page: 2 }, ids: [51] });
+  });
+
+  it('keeps a stale mark on the snapshot through a step within its page', async () => {
+    const pageState = TestBed.inject(TmPageState);
+    pageState.remember(tmPageStateKey(FROM), paged(1, ALL.slice(0, 50).map((row) => row.Id), 293));
+    pageState.markStale({ tenantId: 17 });
+    await openWithState(3);
+
+    await next(4);
+    // The list still refetches its rows on return, though the step remembered the highlight.
+    expect([snapshot()?.highlight, pageState.isStale(tmPageStateKey(FROM))]).toEqual([4, true]);
+  });
+
+  it('gives a drill-through list’s snapshot crossed onto another page the list’s own URL on that page', async () => {
+    const urls = TestBed.inject(TmUrls);
+    const list = urls.list('customers', { filter: 'CreditLimit > 0' });
+    TestBed.inject(TmPageState).remember(tmPageStateKey(FROM), { ...paged(1, ALL.slice(0, 50).map((row) => row.Id), 293), canonical: list });
+    await openWithState(50);
+
+    await next(51);
+    expect(snapshot()).toMatchObject({ query: { page: 2 }, canonical: urls.list('customers', { filter: 'CreditLimit > 0' }, { page: 2 }), supersedes: list, highlight: 51 });
   });
 
   it('adopts the snapshot that supersedes the list’s entry on a jump straight to it, with no request', async () => {

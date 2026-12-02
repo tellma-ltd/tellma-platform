@@ -5,7 +5,8 @@
 
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { TmBlobDescriptor, TmDecimal } from '@tellma/core';
+import { TmApiError, type TmBlobDescriptor, type TmDecimal, TmTelemetry } from '@tellma/core';
+import { TmFakeTelemetry } from '@tellma/core-testing';
 
 import { TmUploads } from './tm-uploads';
 
@@ -220,6 +221,40 @@ describe('TmUploads', () => {
     expect([...uploads.failed()].sort()).toEqual(['attachments.0.fileId', 'attachments.1.fileId']);
     uploads.cancelAll();
     expect(uploads.failed().size).toBe(0);
+  });
+
+  it('times each upload by how it ended: stored, refused as sent, or failed; an abort and a cancel record nothing', async () => {
+    TestBed.configureTestingModule({ providers: [TmFakeTelemetry, { provide: TmTelemetry, useExisting: TmFakeTelemetry }] });
+    const telemetry = TestBed.inject(TmFakeTelemetry);
+    const { uploads } = host();
+    const settle = async (path: string, end: (upload: ReturnType<typeof deferred>) => void): Promise<void> => {
+      const upload = deferred();
+      const run = uploads.start(path, upload.run);
+      end(upload);
+      await run.catch(() => undefined);
+    };
+
+    await settle('imageId', (upload) => upload.resolve(blob(88)));
+    await settle('fileId', (upload) => upload.reject(new TmApiError({ kind: 'validation', status: 422, code: 'blob-rejected' })));
+    await settle('fileId', (upload) => upload.reject(new TmApiError({ kind: 'offline', status: 0, code: 'offline' })));
+    await settle('fileId', (upload) => upload.reject(new TmApiError({ kind: 'cancelled', status: 0, code: 'cancelled' })));
+    // A pick the blob kind's policy refuses before any upload starts.
+    uploads.refused();
+    // An upload a later pick replaces is aborted, not failed.
+    const replaced = deferred();
+    const aborted = uploads.start('imageId', replaced.run);
+    void uploads.start('imageId', deferred().run).catch(() => undefined);
+    replaced.reject(new DOMException('Aborted', 'AbortError'));
+    await aborted.catch(() => undefined);
+
+    const items = telemetry.recent().filter((item) => item.name === 'tm.details.upload');
+    expect(items.map(({ kind, props }) => [kind, props['outcome']])).toEqual([
+      ['timing', 'ok'],
+      ['timing', 'rejected'],
+      ['timing', 'error'],
+      ['timing', 'rejected'],
+    ]);
+    expect(items.every(({ props }) => typeof props['ms'] === 'number' && props['ms'] >= 0)).toBe(true);
   });
 
   it('aborts what is in flight when its host ends', () => {

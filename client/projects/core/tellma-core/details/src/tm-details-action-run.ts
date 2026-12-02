@@ -62,6 +62,8 @@ export interface TmDetailsActionHost<T> {
   reading(): boolean;
   /** Reads the record again. */
   refresh(): void;
+  /** Records a write that failed, which the page context lists as the last write failure. */
+  failed(error: TmApiError): void;
 }
 
 /** How a record action ended, as `tm.details.action` records it. */
@@ -307,6 +309,7 @@ function failed<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>
     track(injector, id, 'not-found');
     return { outcome: 'failed', error };
   }
+  host.failed(error);
   void present(injector, error, record.descriptor.name);
   track(injector, id, 'error');
   return { outcome: 'failed', error };

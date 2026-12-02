@@ -408,6 +408,8 @@ export class TmDetailsPaging {
   sync(id: TmId | null, from: string | null, page: number | null): void {
     this.#abort?.abort();
     this.#moving.set(0);
+    // The record the pager stood on, whose place a return across an edge keeps until the entry's page lands.
+    const before = (untracked(this.view)?.position ?? null) === null ? null : untracked(this.#target);
     this.#target.set(id);
     if (!same(this.#landing(), id)) {
       this.#landing.set(null);
@@ -422,6 +424,14 @@ export class TmDetailsPaging {
     this.#snapshot.set(snapshot);
     // --- Back across an edge: the entry's page, read as an edge step reads it ---
     if (page !== null && page !== (snapshot.query.page ?? 1) && snapshot.request !== null) {
+      // Spec 0031 §18: the pager keeps its place while the page is read, at the record next to the one it showed
+      // when the return crosses one edge from it, rather than blinking out because the snapshot does not hold it.
+      const crossed = page - (snapshot.query.page ?? 1);
+      const edge = crossed < 0 ? 0 : snapshot.ids.length - 1;
+      if (before !== null && Math.abs(crossed) === 1 && same(snapshot.ids[edge], before)) {
+        this.#target.set(snapshot.ids[edge]!);
+        this.#moving.set(crossed);
+      }
       void this.#read(snapshot, page, 'page', id);
       return;
     }
@@ -569,6 +579,10 @@ export class TmDetailsPaging {
         this.#abort = null;
         this.#reading.set(false);
         this.#moving.set(0);
+        // A return across an edge stands on its record once the entry's page is read, or has failed.
+        if (why === 'page') {
+          this.#target.set(record);
+        }
       }
     }
   }

@@ -5,7 +5,6 @@
 
 import { computed, DestroyRef, effect, type EnvironmentInjector, untracked } from '@angular/core';
 import type { FieldState, FieldTree } from '@angular/forms/signals';
-import { Router } from '@angular/router';
 import { TM_UI_TRANSLATE, tmResolveFieldErrors } from '@tellma/core-ui';
 import {
   type TmApiError,
@@ -18,7 +17,6 @@ import {
   type TmPageContext,
   type TmPageContexts,
   type TmPropertyDescriptor,
-  TmUrls,
   type TmVisibleData,
 } from '@tellma/core';
 
@@ -48,16 +46,23 @@ const PATH_TOKENS = /([^.[\]]+)|\[(\d+)\]/g;
  * @param contexts - The page contexts, in the host's page scope.
  * @param lifetime - The registration's lifetime: destroying it ends the context and its form.
  * @param editing - Whether the record is in edit or create mode, which gives the context its form.
+ * @param routeTemplate - The route template the host resolved.
  * @returns The context, as registered.
  */
-export function ɵtmDetailsPageContext<T>(host: TmDetailsController<T>, contexts: TmPageContexts, lifetime: EnvironmentInjector, editing: boolean): TmPageContext {
+export function ɵtmDetailsPageContext<T>(
+  host: TmDetailsController<T>,
+  contexts: TmPageContexts,
+  lifetime: EnvironmentInjector,
+  editing: boolean,
+  routeTemplate: string,
+): TmPageContext {
   const source = untracked(host.source);
   const picker = host.picker !== null;
   const settings = source.kind === 'settings';
   const context: TmPageContext = {
     kind: source.kind,
     ...(!settings && { entity: source.entity }),
-    routeTemplate: picker ? 'picker:details' : templateOf(lifetime, contexts),
+    routeTemplate,
     ...(picker && { overlay: true }),
     title: computed(() => host.title().text),
     status: host.status,
@@ -69,22 +74,6 @@ export function ɵtmDetailsPageContext<T>(host: TmDetailsController<T>, contexts
   };
   contexts.register(context, lifetime.get(DestroyRef));
   return context;
-}
-
-/**
- * The routed page's template, such as `/:t/customers/:id`: the route the
- * page opens on, as the route table names it, else the route host's own.
- *
- * @param injector - The app's injector.
- * @param contexts - The page contexts, whose routed one the route host registered.
- * @returns The template.
- */
-function templateOf(injector: EnvironmentInjector, contexts: TmPageContexts): string {
-  const router = injector.get(Router);
-  // The page's URL as it opens: the navigation's own while it runs.
-  const opening = router.currentNavigation()?.finalUrl;
-  const url = opening === undefined ? router.url : router.serializeUrl(opening);
-  return injector.get(TmUrls).describe(url)?.template ?? untracked(contexts.current)?.routeTemplate ?? '';
 }
 
 /**

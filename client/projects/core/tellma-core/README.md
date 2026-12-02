@@ -1069,7 +1069,8 @@ it is picked. A related row, by its navigation or a value that names a target, t
 field, and a list of them the entity list field. A value the server owns (a navigation carries its
 key's ownership), an instant and a type with no control show read-only; a write-once value edits
 only while the record is created. A form that provides `TmUploads` sees every upload in flight, to
-hold its save until they settle.
+hold its save until they settle; each upload is timed as `tm.details.upload { outcome }`, `ok`,
+`rejected` (a file its kind's policy or the server refuses) or `error`.
 
 `tmGridColumnFor(column)` makes the read-only grid column of a plan's column: a search grid's
 reads the plan's rows by column key and sorts when the column orders; a form's grid that does not
@@ -1337,7 +1338,12 @@ export default class CustomerDetails {
   kind `details` (or `settings` from a settings source, with its category), the route template,
   the title, the status, the record's id, mode, dirty state, tabs and child row, the grid shown,
   the error summary's items with PascalCase paths and the read or write failure with its trace
-  id, and the page actions; the picker's page publishes an overlay `details` context. In edit and
+  id, and the page actions; the picker's page publishes an overlay `details` context. Until that
+  chunk lands, the page stands for itself with a minimal context of the same kind, route, title,
+  status and state. The concurrency, deletion and leave questions, the action dialog and the
+  confirmation dialog each publish an overlay `details` context while open (`dialog:conflict`,
+  `dialog:deleted`, `dialog:leave`, `dialog:action`, `dialog:confirmation`), with their choices or
+  the action and its rows as their state, and the action dialog's last failure as its error. In edit and
   create mode it adds the form: every registered field and child-grid cell with its label, value,
   errors and whether it is editable, and `propose(path, value)`, which writes a value through the
   field's node, refusing view mode and a read-only node, and marks the field with a glyph until

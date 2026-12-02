@@ -190,20 +190,26 @@ const loadDraft = (): Promise<typeof import('./tm-details-draft')> => import('./
 /** The page context's chunk, once it has loaded; `null` before. */
 const contextModule = signal<typeof import('./tm-details-page-context') | null>(null);
 
+/** The page context's chunk loader, which a test may replace to hold the load. Internal. */
+export const ɵtmDetailsContextLoader: {
+  /** Loads the page context's chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-details-page-context')>;
+} = { load: () => import('./tm-details-page-context') };
+
 /**
  * Loads the page context's chunk.
  *
  * @returns The chunk's exports.
  */
 const loadContext = (): Promise<typeof import('./tm-details-page-context')> =>
-  import('./tm-details-page-context').then((chunk) => {
+  ɵtmDetailsContextLoader.load().then((chunk) => {
     contextModule.set(chunk);
     return chunk;
   });
 
 /**
  * Loads the pager's chunk, which a record opened from a search page loads
- * as it opens (spec 0031 §12).
+ * as it opens.
  *
  * @returns The chunk's exports.
  */
@@ -529,8 +535,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return current?.actions() ?? [];
     }
     // The registry publishes a view of each context that shares its members, its actions merged.
+    // A context another routed one replaced, such as a hatch's, leaves the current one's actions.
     const view = [current, ...this.#contexts.overlays()].find((candidate) => candidate?.state === own.state);
-    return view?.actions() ?? [];
+    return (view ?? current)?.actions() ?? [];
   });
 
   /** The last write that failed for a reason other than its form's, until the next Save or the edit ends. */
@@ -538,6 +545,16 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   /** The last write that failed for a reason other than its form's, which the page context lists. Internal. */
   readonly ɵwriteFailure: Signal<TmApiError | null> = this.#writeFailure.asReadonly();
+
+  /**
+   * Records a write that failed, a Save's or a record action's, as the last
+   * write failure the page context lists. Internal.
+   *
+   * @param error - The failure.
+   */
+  ɵwriteFailed(error: TmApiError): void {
+    this.#writeFailure.set(error);
+  }
 
   /** What the polite status region says. */
   readonly #announcement = signal('');
@@ -622,12 +639,19 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       // A reused page that shows another entity publishes anew, after the route host's own context;
       // another record of the same entity keeps the context, whose members follow the record.
       this.#publishedEntity();
-      if (chunk === null) {
-        return;
-      }
       untracked(() => {
         const lifetime = createEnvironmentInjector([], this.#environment);
-        this.#context.set(chunk.ɵtmDetailsPageContext(this, this.#contexts, lifetime, editing));
+        const template = this.#template();
+        // Until the chunk lands, a minimal context stands for the page from its first change detection, before the
+        // route host paints (spec 0026 §9.2), so a visit's readiness waits for the record whether or not the chunk
+        // was cached; the full context replaces it.
+        if (chunk === null) {
+          const eager = this.#eagerContext(template);
+          this.#contexts.register(eager, lifetime.get(DestroyRef));
+          this.#context.set(eager);
+        } else {
+          this.#context.set(chunk.ɵtmDetailsPageContext(this, this.#contexts, lifetime, editing, template));
+        }
         onCleanup(() => lifetime.destroy());
       });
     });
@@ -1495,6 +1519,52 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
+   * The page context's route template, such as `/:t/customers/:id`: the
+   * picker's `picker:details`, else the route the page opens on as the
+   * route table names it, else the route host's.
+   *
+   * @returns The template.
+   */
+  #template(): string {
+    if (this.picker !== null) {
+      return 'picker:details';
+    }
+    const router = this.#environment.get(Router);
+    // The page's URL as it opens: the navigation's own while it runs.
+    const opening = router.currentNavigation()?.finalUrl;
+    const url = opening === undefined ? router.url : router.serializeUrl(opening);
+    return this.#urls.describe(url)?.template ?? untracked(this.#contexts.current)?.routeTemplate ?? '';
+  }
+
+  /**
+   * The context that stands for the page until the context's chunk lands:
+   * what the page is, its title, status and state, with no errors or
+   * actions of its own.
+   *
+   * @param template - The route template.
+   * @returns The context, not yet registered.
+   */
+  #eagerContext(template: string): TmPageContext {
+    const source = untracked(this.source);
+    const settings = source.kind === 'settings';
+    return {
+      kind: source.kind,
+      ...(!settings && { entity: source.entity }),
+      routeTemplate: template,
+      ...(this.picker !== null && { overlay: true }),
+      title: computed(() => this.title().text),
+      status: this.status,
+      state: computed(() => ({
+        ...(settings ? { category: source.category?.() ?? '' } : { id: this.#record()?.id() ?? source.id() }),
+        mode: this.mode(),
+        dirty: this.#record()?.dirty() ?? false,
+      })),
+      errors: computed(() => []),
+      actions: computed(() => []),
+    };
+  }
+
+  /**
    * The navigation that opened the routed record: still current while the
    * route activates, the last one after.
    *
@@ -1508,7 +1578,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Follows the routed record into the pager, from the state its navigation
    * carries: a search page's open and the pager's own steps set `tmFrom`
-   * and `tmPage` (spec 0031 §12.1). The pager's chunk loads with the first
+   * and `tmPage`. The pager's chunk loads with the first
    * record that carries them; a picker page and a source page page through
    * nothing.
    *
@@ -1637,7 +1707,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   async #present(error: TmApiError, kind: 'read' | 'save', retry?: () => void): Promise<void> {
     if (kind === 'save') {
       // Spec 0031 §16: the page context lists the last write's failure, with its trace id.
-      this.#writeFailure.set(error);
+      this.ɵwriteFailed(error);
     }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...(retry && { retry }) });

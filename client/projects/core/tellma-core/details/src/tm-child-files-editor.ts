@@ -288,6 +288,8 @@ export class ɵTmChildFilesEditor {
         refusals.push(this.#refusal(shape, file, check));
       }
     }
+    // Each file refused before any upload counts as a refused upload.
+    refusals.forEach(() => this.#formUploads.refused());
     this.refusals.set(refusals);
 
     // --- Each accepted file adds its row at once, then uploads under the row's file path ---

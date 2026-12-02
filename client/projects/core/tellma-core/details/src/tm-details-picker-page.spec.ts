@@ -9,7 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Location } from '@angular/common';
-import { TmApiError, type TmId, type TmJsonObject, TmPageContexts } from '@tellma/core';
+import { TmApiError, TmEntities, type TmId, type TmJsonObject, TmLocalization, TmPageContexts } from '@tellma/core';
 import { TmEntityFieldHarness, type TmFakeApiCall, TmPageContextHarness } from '@tellma/core-testing';
 import { TmConfirmHarness, type TmEntityPickerHarness, TmModalHarness } from '@tellma/core-ui-testing';
 
@@ -23,9 +23,10 @@ import { TmDetailsKit } from './tm-details-kit';
 
 // The entity picker's Create and Edit page over a customer's routed page,
 // whose layout holds a customer field of its own: Create… with the typed
-// text, saved into the field; Edit… in edit mode at once; a record gone;
-// dismissing and cancelling with changes; the two pages' child grids under
-// their own ids and the modal's band sized; and the page contexts each page
+// text, saved into the field, and into the Arabic slot for an Arabic user;
+// Edit… in edit mode at once; a record gone; dismissing and cancelling with
+// changes; each page's child grids under its own ids, a nested page's by its
+// depth, and the modal's band sized; and the page contexts each page
 // publishes, with the routed page's form, the assistant's proposals and
 // their glyph. The entity field and the error presenter are entry points
 // this one reaches only through import(), so the suite loads them so too.
@@ -286,7 +287,8 @@ describe('the details picker page', () => {
     TmTestPickerLayout.instances.length = 0;
     gone = new Set();
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPickerLayout));
-    rig = await tmEntityRig({ access: { isSystem: true } });
+    // Two content languages, so the customer's name has an Arabic slot.
+    rig = await tmEntityRig({ access: { isSystem: true }, languages: 2 });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {
       const id = (call.body as { readonly id: number }).id;
       if (gone.has(id)) {
@@ -323,6 +325,40 @@ describe('the details picker page', () => {
     expect(routed().parent()).toBe(900);
     // The routed page underneath stays as it was.
     expect([TestBed.inject(Location).path(), routed().details.mode()]).toEqual(['/17/customers/5', 'view']);
+  });
+
+  it('seeds the typed text into the display name’s slot for the content language', async () => {
+    // An Arabic user, whose content language is the second, over customers whose display name is multilingual.
+    vi.spyOn(TestBed.inject(TmLocalization), 'contentSlot').mockReturnValue(2);
+    const entities = TestBed.inject(TmEntities);
+    const summary = entities.summary.bind(entities);
+    vi.spyOn(entities, 'summary').mockImplementation((name) => {
+      const found = summary(name);
+      return name === 'acme.Customer' && found !== undefined ? { ...found, displayName: { source: 'Name', multilingual: true } } : found;
+    });
+    await openCustomer();
+    await create('Zed');
+
+    expect([picked()!.details.model()['name2'], picked()!.details.model()['name'] ?? null, picked()!.details.dirty()]).toEqual(['Zed', null, false]);
+  });
+
+  it('prefixes a nested picker page’s child grids with its depth', async () => {
+    await openCustomer();
+    await create('Zed');
+
+    // --- The picker page's own customer field opens a second picker page above it ---
+    const field = await root().getHarness(new HarnessPredicate(TmEntityFieldHarness, { ancestor: 'tm-details-picker-page .tm-test-picker__parent' }));
+    const picker = await field.getPicker();
+    await picker.typeQuery('Yara');
+    await tmSettle();
+    await picker.open();
+    await tmSettle();
+    await footerRow(picker, 'New customer…');
+    await tmSettleUntil(() => TmTestPickerLayout.instances.length === 3 && picked()?.details.status() === 'ready', 'the nested picker page opens');
+    await tmSettleUntil(() => gridIds().length === 3, 'every grid renders');
+
+    expect(gridIds()).toEqual(['details:acme.Customer:Contacts', 'picker.details:acme.Customer:Contacts', 'picker.2.details:acme.Customer:Contacts']);
+    expect(picked()!.details.model()['name']).toBe('Yara');
   });
 
   it('opens Edit… in edit mode at once, titled with the record’s name, and saves it into the field', async () => {
