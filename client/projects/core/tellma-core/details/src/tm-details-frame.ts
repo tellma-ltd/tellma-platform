@@ -62,7 +62,8 @@ import { TmDetailsController } from './tm-details-controller';
 // injector or the read's error state, and the one polite status region. It
 // registers the page actions the toolbar's buttons are views of; the
 // record's own actions, their promoted buttons and the Actions menu load in
-// a deferred block just after the first frame. The band
+// a deferred block just after the first frame; if they cannot load, New
+// stays on the toolbar and the menu's trigger says why it is off. The band
 // lays the layout's cards out (half cards pair from md) beside the layout's
 // aside, a sticky column from lg; its rules reach the layout's own
 // elements, so the frame is not encapsulated and every selector is
@@ -144,6 +145,24 @@ let nextFrame = 0;
 
       <!-- Row 2, leading: Edit, New and the Actions menu in view mode; Save and Cancel in edit and create mode. -->
       <div tmPageToolbar class="tm-details__group">
+        <!-- New as the toolbar renders it: from lg, and below it too when the Actions menu that would hold it cannot load. -->
+        <ng-template #createButton>
+          @if (controller.createReason(); as reason) {
+            <!-- A refused New is a button that says why: a link cannot be disabled. -->
+            <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
+              <tm-icon name="plus" />
+              @if (wide()) {
+                {{ text('create') }}
+              }
+            </button>
+          } @else if (wide()) {
+            <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
+          } @else {
+            <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
+              <tm-icon name="plus" />
+            </a>
+          }
+        </ng-template>
         @if (writes()) {
           @if (mode() === 'view') {
             <button
@@ -161,21 +180,7 @@ let nextFrame = 0;
             </button>
             <!-- Below lg, New moves into the Actions menu's first group (spec 0031 §5.2). -->
             @if (creates() && lg()) {
-              @if (controller.createReason(); as reason) {
-                <!-- A refused New is a button that says why: a link cannot be disabled. -->
-                <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
-                  <tm-icon name="plus" />
-                  @if (wide()) {
-                    {{ text('create') }}
-                  }
-                </button>
-              } @else if (wide()) {
-                <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
-              } @else {
-                <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
-                  <tm-icon name="plus" />
-                </a>
-              }
+              <ng-container [ngTemplateOutlet]="createButton" />
             }
           } @else {
             <button
@@ -228,6 +233,15 @@ let nextFrame = 0;
               }
             }
             <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+          }
+        } @error {
+          <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
+               the menu that holds it there cannot open, and the trigger says why it is disabled. -->
+          @if (mode() === 'view') {
+            @if (creates() && !lg()) {
+              <ng-container [ngTemplateOutlet]="createButton" />
+            }
+            <button tmButton class="tm-details__actions" type="button" [disabledReason]="offlineReason()">{{ text('actions') }}<tm-icon name="chevron-down" /></button>
           }
         }
       </div>
@@ -576,10 +590,13 @@ export class TmDetailsFrame implements OnInit {
   /** Whether the record is in view mode. */
   readonly #viewing = computed(() => this.controller.mode() === 'view');
 
-  /** Whether Edit may run now: in view mode, over a record that has landed and may be edited. */
+  /** Whether Edit may run now: in view mode, over a record that has landed and may be edited, with no write in flight. */
   protected readonly editEnabled = computed(
-    () => this.#viewing() && this.controller.status() === 'ready' && (this.controller.record()?.can.edit() ?? false),
+    () => this.#viewing() && !this.controller.busy() && this.controller.status() === 'ready' && (this.controller.record()?.can.edit() ?? false),
   );
+
+  /** Why the Actions trigger is disabled when the record's actions could not load. */
+  protected readonly offlineReason = computed(() => this.#l10n.ɵtext('tm.errors.offline.title')());
 
   /** Whether Save may run now: in edit or create mode, over a record that has landed, with no write in flight. */
   protected readonly saveEnabled = computed(() => !this.#viewing() && !this.controller.busy() && (this.controller.record()?.landed() ?? false));

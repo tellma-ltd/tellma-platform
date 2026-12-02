@@ -97,6 +97,12 @@ const ACTIVATE = 'Activate';
 /** The securable a refused delete names. */
 const DELETE = 'Delete';
 
+/** The record actions' run chunk loader, which a test may replace to hold or fail the load. Internal. */
+export const ɵtmDetailsActionRunLoader: {
+  /** Loads the run chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-details-action-run')>;
+} = { load: () => import('./tm-details-action-run') };
+
 /** A primary page action as the toolbar draws it. */
 interface TmToolbarAction {
   /** The page action's id. */
@@ -216,6 +222,9 @@ export class TmDetailsActions {
 
   /** Whether the actions are gone, with the page. */
   #destroyed = false;
+
+  /** Whether a record action is running, from its invocation to its end, its dialog's whole time included. */
+  #inFlight = false;
 
   /** The host's state. */
   readonly #controller: TmDetailsController<TmJsonObject> = inject(TmDetailsController);
@@ -532,8 +541,10 @@ export class TmDetailsActions {
 
   /**
    * Runs a record action from the chunk that holds them, loaded on first
-   * use, over the record on screen. A chunk that cannot load is presented
-   * as the offline failure it is.
+   * use, over the record on screen, the host busy from the start. One runs
+   * at a time: another, a destructive one whose question closed meanwhile
+   * included, is refused as busy. A chunk that cannot load frees the host
+   * and is presented as the offline failure it is.
    *
    * @param work - The action's run.
    * @returns How it ended.
@@ -550,25 +561,40 @@ export class TmDetailsActions {
     if (record === null) {
       return { outcome: 'refused', reason: 'disabled' };
     }
-    const environment = this.#injector.get(EnvironmentInjector);
-    let chunk: typeof import('./tm-details-action-run');
-    try {
-      chunk = await ɵtmLoad(() => import('./tm-details-action-run'));
-    } catch (error) {
-      const { TmErrorPresenter } = await import('@tellma/core/errors');
-      void environment.get(TmErrorPresenter).present(error as TmApiError, { kind: 'action', entity: record.descriptor.name });
-      return { outcome: 'failed', error };
+    // Spec 0031 §10.1: busy disables natively. A write in flight, or another action whose dialog is open,
+    // refuses this one; so does a write that started while this destructive action's question was open.
+    if (this.#inFlight || untracked(controller.busy)) {
+      return { outcome: 'refused', reason: 'busy' };
     }
-    // --- The host the run reads and drives: the app's injector, the record on screen and the busy state ---
-    const host: TmDetailsActionHost<TmJsonObject> = {
-      injector: environment,
-      routed: controller.routed,
-      destroyed: () => this.#destroyed,
-      current: () => untracked(controller.record),
-      busy: (busy) => controller.ɵbusy.set(busy),
-      refresh: () => controller.refresh(),
-    };
-    return work(chunk, host, record);
+    // --- Busy from the invocation, so the other actions, Edit and the leave guard wait while the run loads ---
+    this.#inFlight = true;
+    controller.ɵbusy.set(true);
+    try {
+      const environment = this.#injector.get(EnvironmentInjector);
+      let chunk: typeof import('./tm-details-action-run');
+      try {
+        chunk = await ɵtmLoad(() => ɵtmDetailsActionRunLoader.load());
+      } catch (error) {
+        controller.ɵbusy.set(false);
+        const { TmErrorPresenter } = await import('@tellma/core/errors');
+        void environment.get(TmErrorPresenter).present(error as TmApiError, { kind: 'action', entity: record.descriptor.name });
+        return { outcome: 'failed', error };
+      }
+      // --- The host the run reads and drives: the app's injector, the record on screen, the busy state and the read ---
+      // The run's own paths take the busy state over: each resets it when its write ends, and a dialog's follows its overlay.
+      const host: TmDetailsActionHost<TmJsonObject> = {
+        injector: environment,
+        routed: controller.routed,
+        destroyed: () => this.#destroyed,
+        current: () => untracked(controller.record),
+        busy: (busy) => controller.ɵbusy.set(busy),
+        reading: () => untracked(controller.status) === 'loading',
+        refresh: () => controller.refresh(),
+      };
+      return await work(chunk, host, record);
+    } finally {
+      this.#inFlight = false;
+    }
   }
 
   /**

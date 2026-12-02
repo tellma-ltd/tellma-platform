@@ -6,8 +6,8 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { manualChangeDetection } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ChangeDetectionStrategy, Component, DeferBlockState } from '@angular/core';
+import { type DeferBlockFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import {
   type TmActionMetadata,
@@ -27,8 +27,9 @@ import { TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
+import { TM_APPLE_PLATFORM } from '../../src/nav/tm-shortcuts';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
-import { ɵtmEntityActionPrefix } from './tm-details-actions';
+import { ɵtmDetailsActionRunLoader, ɵtmEntityActionPrefix } from './tm-details-actions';
 import { injectTmDetails } from './tm-details-context';
 import {
   TM_SALES_INVOICE,
@@ -50,10 +51,15 @@ import {
 // delete with descendants on a tree, activate's read-back, clone, and the
 // entity actions: the generated dialog, a declared dialog, a destructive
 // action with no declaration asking the default question, and a job's toast;
-// a write that disables every other record action while it runs, from the
-// menu or from a dialog; `visible` hiding a record action and an entity
-// action; and a sales invoice's promoted action, whose toolbar button shows
-// busy in the click's frame and whose scrim follows after 200 ms.
+// a write that disables every other record action and Edit while it runs,
+// from its invocation while its code loads, from the menu or from a dialog,
+// and one whose code cannot load freeing the page; a refresh keeping the
+// actions enabled, and a read-back that lands over it reading again;
+// `visible` hiding a record action and an entity action; a sales invoice's
+// promoted action, whose toolbar button shows busy in the click's frame and
+// whose scrim follows after 200 ms; New and the trigger's reason when the
+// actions' code cannot load; a delete the server refuses; a declined
+// warning; and the F2 and Mod+S shortcuts.
 
 /** A layout over the record: the server copy's name and credit limit. */
 @Component({
@@ -250,6 +256,32 @@ function invoice(patch: TmJsonObject = {}): TmJsonObject {
 /** Whether the page behind the overlay is inert. */
 function blocked(): boolean {
   return [...document.body.children].some((child) => (child as HTMLElement).inert);
+}
+
+/**
+ * A 422 refusing to delete a record another one uses.
+ *
+ * @returns The error.
+ */
+function inUse(): TmApiError {
+  return new TmApiError({
+    kind: 'validation',
+    status: 422,
+    code: 'validation',
+    problem: {
+      code: 'validation',
+      status: 422,
+      instance: 'trace-5',
+      title: 'The request has errors',
+      errors: [{ path: 'ids[0]', code: 'Fk.InUse', message: 'An invoice uses this customer.' }],
+    },
+  });
+}
+
+/** A deferred block's details, which tell whether it has an error state. */
+interface TmDeferBlockDetails {
+  /** The block as the fixture holds it. */
+  readonly block: { readonly tDetails: { readonly errorTmplIndex: number | null } };
 }
 
 /** A 404, as the API client raises it. */
@@ -457,6 +489,32 @@ describe("the details page's record actions", () => {
       expect(await menu.getLinkHref('New')).toContain(TestBed.inject(TmUrls).create('acme.Customer'));
     });
 
+    it("keep New on the toolbar below lg, and say why the trigger is disabled, when the actions' code cannot load", async () => {
+      await browser.viewport(800, 900);
+      await start();
+      const page = await openCustomer(5);
+      await tmSettleUntil(() => document.querySelector('.tm-details__create') === null && document.querySelector('[data-tm-action]') === null, 'the header measures below lg');
+
+      // A failed load renders the block's error state; on this page only the toolbar's block has one.
+      const blocks: DeferBlockFixture[] = [];
+      const collect = async (found: readonly DeferBlockFixture[]): Promise<void> => {
+        for (const block of found) {
+          blocks.push(block);
+          await collect(await block.getDeferBlocks());
+        }
+      };
+      await collect(await rig.router.fixture.getDeferBlocks());
+      const failing = blocks.filter((block) => (block as unknown as TmDeferBlockDetails).block.tDetails.errorTmplIndex !== null);
+      expect(failing).toHaveLength(1);
+      await failing[0]!.render(DeferBlockState.Error);
+      await tmSettle();
+
+      expect(document.querySelector('tm-details-actions')).toBeNull();
+      expect(await page.isEnabled('create')).toBe(true);
+      expect(await page.getDisabledReason('actions')).toBe("You're offline");
+      expect(await invoke('details.delete')).toEqual({ outcome: 'refused', reason: 'not-found' });
+    });
+
     it('disable each action whose grant is missing, saying which permission it needs', async () => {
       await start({ access: { securables: [grant('Read'), grant('Save')] } });
       const page = await openCustomer(5);
@@ -578,6 +636,98 @@ describe("the details page's record actions", () => {
       });
     });
 
+    it('disable Edit and every other record action from the invocation, while the code of the first run still loads', async () => {
+      await start();
+      const page = await openCustomer(5);
+      rig.api.respond('customers/deactivate', customer(5, { isActive: false }));
+      const load = ɵtmDetailsActionRunLoader.load;
+      const release: (() => void)[] = [];
+      ɵtmDetailsActionRunLoader.load = () => new Promise((resolve) => release.push(() => resolve(load())));
+      try {
+        await manualChangeDetection(async () => {
+          const deactivated = invoke('details.deactivate');
+          await tmSettleUntil(() => release.length === 1, "the run's code is asked for");
+          expect(TmTestActionsLayout.latest!.details.busy()).toBe(true);
+          expect(document.querySelector<HTMLButtonElement>('.tm-details__edit')!.disabled).toBe(true);
+          for (const id of ['details.edit', 'details.delete', SET_CREDIT_LIMIT]) {
+            expect(await invoke(id)).toEqual({ outcome: 'refused', reason: 'disabled' });
+          }
+
+          release[0]!();
+          await tmSettleUntil(() => calls('customers/deactivate').length === 1 && !TmTestActionsLayout.latest!.details.busy(), 'the write ends');
+          expect(await deactivated).toEqual({ outcome: 'done' });
+        });
+      } finally {
+        ɵtmDetailsActionRunLoader.load = load;
+      }
+      expect(calls('customers/deactivate')).toHaveLength(1);
+      expect(calls('customers/delete')).toEqual([]);
+      expect(await page.getMode()).toBe('view');
+      expect(await page.isEnabled('edit')).toBe(true);
+    });
+
+    it("free the page when the run's code cannot load, presenting the failure as the action's", async () => {
+      await start();
+      const page = await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      const load = ɵtmDetailsActionRunLoader.load;
+      ɵtmDetailsActionRunLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
+      try {
+        expect((await invoke('details.deactivate')).outcome).toBe('failed');
+      } finally {
+        ɵtmDetailsActionRunLoader.load = load;
+      }
+
+      expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: 'offline' }), { kind: 'action', entity: 'acme.Customer' });
+      expect(TmTestActionsLayout.latest!.details.busy()).toBe(false);
+      expect(calls('customers/deactivate')).toEqual([]);
+      expect(await page.isEnabled('edit')).toBe(true);
+      expect(await page.isEnabled('actions')).toBe(true);
+    });
+
+    it('refuse a destructive action whose question closes after another write has started', async () => {
+      await start();
+      await openCustomer(5);
+      const answers: ((value: unknown) => void)[] = [];
+      rig.api.respond('customers/deactivate', () => new Promise((resolve) => answers.push(resolve)));
+      rig.api.respond('customers/delete', null);
+      const deleted = invoke('details.delete');
+      await confirmation();
+
+      // The assistant starts a write while the question is open, and the user chooses Delete in the same task.
+      const deactivated = invoke('details.deactivate');
+      [...modals().at(-1)!.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent?.trim() === 'Delete')!.click();
+      await manualChangeDetection(async () => {
+        await tmSettleUntil(() => answers.length === 1 && modals().length === 0, 'the question closes and the write is sent');
+        expect(await deleted).toEqual({ outcome: 'refused', reason: 'disabled' });
+        answers[0]!(customer(5, { isActive: false }));
+        expect(await deactivated).toEqual({ outcome: 'done' });
+      });
+
+      expect(calls('customers/delete')).toEqual([]);
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+    });
+
+    it("refuse another record action as busy while an action's dialog is open", async () => {
+      await start();
+      const page = await openCustomer(5);
+      rig.api.respond('customers/deactivate', customer(5, { isActive: false }));
+
+      await (await page.openActions()).clickItem('Invite');
+      await tmSettleUntil(() => invite !== null, 'the declared dialog opens');
+      // Only the assistant reaches the page while the dialog is open; its invocation waits for the dialog.
+      expect(await invoke('details.deactivate')).toEqual({ outcome: 'refused', reason: 'busy' });
+      expect(calls('customers/deactivate')).toEqual([]);
+
+      invite!.close();
+      await tmSettleUntil(() => modals().length === 0 && telemetry('tm.details.action').length === 1, 'the dialog closes');
+      expect(telemetry('tm.details.action')).toEqual([{ action: 'acme.customer.invite', outcome: 'dismissed' }]);
+      const deactivated = invoke('details.deactivate');
+      await tmSettleUntil(() => TmTestActionsLayout.latest!.details.entity()?.['isActive'] === false, 'the read-back lands');
+      expect(await deactivated).toEqual({ outcome: 'done' });
+    });
+
     it("expose a sales invoice's actions: its promoted Close on the toolbar, Clone and Delete in the menu", async () => {
       const page = await openInvoice();
 
@@ -687,6 +837,27 @@ describe("the details page's record actions", () => {
       expect(telemetry('tm.details.action')).toEqual([{ action: 'details.delete', outcome: 'not-found' }]);
     });
 
+    it("presents any other refusal as the action's failure, and stays on the record", async () => {
+      await start();
+      const page = await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      const refusal = inUse();
+      rig.api.respond('customers/delete', () => {
+        throw refusal;
+      });
+
+      await (await page.openActions()).clickItem('Delete');
+      await (await confirmation()).choose('Delete');
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
+
+      expect(present).toHaveBeenCalledWith(refusal, { kind: 'action', entity: 'acme.Customer' });
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+      expect(calls('customers/get')).toHaveLength(1);
+      expect(telemetry('tm.details.action')).toEqual([{ action: 'details.delete', outcome: 'error' }]);
+      expect(await page.isEnabled('actions')).toBe(true);
+    });
+
     it('offers Delete with descendants on a tree, asking about everything under the record', async () => {
       await start();
       rig.api.respond('centers/get', (call: TmFakeApiCall) => ({
@@ -756,6 +927,56 @@ describe("the details page's record actions", () => {
       expect(await page.getBadges()).toEqual(['Active']);
       const menu = await page.openActions();
       expect(await menu.getDisabledReason('Delete')).not.toBeNull();
+    });
+
+    it("changes nothing when the server's warning is declined, recording the answer", async () => {
+      await start();
+      const page = await openCustomer(5);
+      rig.api.respond('customers/deactivate', () => {
+        throw warning('Acme_Customer_HasOpenInvoices');
+      });
+
+      const deactivated = invoke('details.deactivate');
+      await tmSettleUntil(() => modals().length === 1 && calls('customers/deactivate').length === 1, 'the warning asks');
+      await choose('Cancel');
+
+      expect(await deactivated).toEqual({ outcome: 'cancelled' });
+      expect(calls('customers/deactivate')).toHaveLength(1);
+      expect(calls('customers/get')).toHaveLength(1);
+      expect(await page.getBadges()).toEqual(['Active']);
+      expect(telemetry('tm.details.action')).toEqual([{ action: 'details.deactivate', outcome: 'declined' }]);
+      expect(telemetry('tm.details.confirm')).toEqual([{ choice: 'cancel', warnings: '1' }]);
+    });
+
+    it('stays enabled over a refresh of the record, and reads again when its read-back lands over that read', async () => {
+      const held: ((value: unknown) => void)[] = [];
+      let hold = false;
+      let active = true;
+      await start({}, (id) => (hold ? new Promise((resolve) => held.push(resolve)) : customer(id, { isActive: active })));
+      const page = await openCustomer(5);
+      rig.api.respond('customers/deactivate', () => {
+        active = false;
+        return customer(5, { isActive: false });
+      });
+
+      await manualChangeDetection(async () => {
+        hold = true;
+        expect(await invoke('details.refresh')).toEqual({ outcome: 'done' });
+        await tmSettleUntil(() => held.length === 1, 'the refresh reads');
+        hold = false;
+        // A read over the record on screen keeps its actions enabled.
+        expect(await page.isEnabled('actions')).toBe(true);
+        expect(await (await page.getActionButton(SET_CREDIT_LIMIT))!.isDisabled()).toBe(false);
+
+        const deactivated = invoke('details.deactivate');
+        await tmSettleUntil(() => calls('customers/get').length === 3 && TmTestActionsLayout.latest!.details.status() === 'ready', 'a newer read lands');
+        expect(await deactivated).toEqual({ outcome: 'done' });
+        // The refresh's read answers last, with the record as it was before the write.
+        held[0]!(customer(5));
+        await tmSettle();
+      });
+      expect(TmTestActionsLayout.latest!.details.entity()?.['isActive']).toBe(false);
+      expect(await page.getBadges()).toEqual(['Inactive']);
     });
   });
 
@@ -892,6 +1113,46 @@ describe("the details page's record actions", () => {
 
       expect(started).toHaveBeenCalledWith(12);
       expect(stale).toHaveBeenCalledWith({ tenantId: 17, entity: 'acme.Customer' });
+    });
+  });
+
+  describe('the shortcuts', () => {
+    /**
+     * Presses a key on the focused element, bubbling and cancelable as a real one is.
+     *
+     * @param init - The key.
+     */
+    function press(init: KeyboardEventInit): void {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+    }
+
+    /**
+     * Mod+S on this platform: Cmd on Apple's, Ctrl elsewhere.
+     *
+     * @returns The key.
+     */
+    function modS(): KeyboardEventInit {
+      return { key: 's', code: 'KeyS', ...(TestBed.inject(TM_APPLE_PLATFORM) ? { metaKey: true } : { ctrlKey: true }) };
+    }
+
+    it('enter edit mode on F2 and save on Mod+S, which does nothing in view mode', async () => {
+      await start();
+      const page = await openCustomer(5);
+      rig.api.respond('customers/save', () => customer(5, { name: 'Renamed' }));
+
+      press(modS());
+      await tmSettle();
+      expect(await page.getMode()).toBe('view');
+      expect(calls('customers/save')).toEqual([]);
+
+      press({ key: 'F2', code: 'F2' });
+      await tmSettleUntil(() => TmTestActionsLayout.latest!.details.mode() === 'edit', 'F2 enters edit mode');
+      TmTestActionsLayout.latest!.details.update((model) => ({ ...model, name: 'Renamed' }));
+      press(modS());
+      await tmSettleUntil(() => TmTestActionsLayout.latest!.details.mode() === 'view', 'Mod+S saves');
+
+      expect(calls('customers/save')).toHaveLength(1);
+      expect(TmTestActionsLayout.latest!.details.entity()?.['name']).toBe('Renamed');
     });
   });
 });

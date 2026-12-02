@@ -58,6 +58,8 @@ export interface TmDetailsActionHost<T> {
   current(): TmDetailsRecordState<T> | null;
   /** Marks a write in flight, or its end, as the host's busy state. */
   busy(busy: boolean): void;
+  /** Whether a read of the record is in flight, such as a refresh. */
+  reading(): boolean;
   /** Reads the record again. */
   refresh(): void;
 }
@@ -311,7 +313,8 @@ function failed<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>
 /**
  * Takes an action's read-back as the server copy, its `permissions` entry
  * included, while the record is still on screen in view mode; a read-back
- * that lost the record reads it again.
+ * that lost the record reads it again, and so does one that lands while a
+ * read is in flight, whose answer may predate the write.
  *
  * @param host - The details host.
  * @param record - The record.
@@ -334,6 +337,10 @@ function adopt<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>,
   names.remember(record.descriptor.name, [entity]);
   record.land(fresh);
   record.form().reset();
+  if (host.reading()) {
+    // A read sent before the write would land over the read-back; a newer read supersedes it.
+    host.refresh();
+  }
 }
 
 /**
