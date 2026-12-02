@@ -71,16 +71,18 @@ import {
   type TmJsonSchema,
   type TmLazyComponent,
   type TmPlanRow,
+  type TmQueryRowSet,
   type TmSearchContext,
   type TmSearchPageActionDeclaration,
   type TmSearchQuery,
+  type TmSearchSnapshot,
   type TmSelectPlan,
   type TmVisibleData,
   type ɵTmRouteDataInternal,
   ɵtmRoutedTenant,
 } from '@tellma/core';
-import { TmFormats, TmValue, tmGridColumnFor, type TmGridColumnConfig } from '@tellma/core/entity';
-import { tmPageStateKey } from '@tellma/core/memory';
+import { TmFormats, TmValue, tmGridColumnFor } from '@tellma/core/entity';
+import { tmPageStateKey, ɵtmStoredExpansion } from '@tellma/core/memory';
 import { TmBreakpoints, ɵtmControlSize } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import type { TmRowId } from '@tellma/core-ui/contracts';
@@ -112,6 +114,7 @@ import { tmSearchApply, tmSearchResize, tmSearchUpdate, type TmSearchTransition 
 import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
 import { tmSearchContextErrors, tmSearchDiagnose, tmSearchRefusedState } from './tm-search-diagnostics';
 import type { TmSearchTabView, ɵTmSearchFilterPanelsApi, ɵTmSearchFiltersPage } from './tm-search-filters-host';
+import type { TmSearchGridColumn, TmSearchShown, ɵTmSearchGridPage, ɵTmSearchTreeView } from './tm-search-grid-page';
 import { TmSearchKeys } from './tm-search-keys';
 import {
   TM_SEARCH_EXPRESSION_LABEL,
@@ -147,11 +150,14 @@ import {
   type TmSearchWire,
 } from './tm-search-read';
 import { tmSearchPlan, tmSearchRequest, type TmSearchRequest } from './tm-search-request';
-import { tmSearchColumnsOf, tmSearchResolve, type TmSearchOpening } from './tm-search-resolve';
+import { tmSearchColumnsOf, tmSearchResolve, type TmSearchOpening, type TmSearchResolution } from './tm-search-resolve';
 import { TmSearchState as TmSearchStateView, tmSearchStateMessage, type TmSearchRegionState } from './tm-search-state';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTmSearchTabsMenu } from './tm-search-tabs-menu';
 import { ɵTmSearchTiles } from './tm-search-tiles';
+import type { ɵTmSearchReturn, ɵTmSearchReturnHost } from './tm-search-return';
+import type { ɵTmSearchTreeGrid } from './tm-search-tree-grid';
+import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-model';
 
 // The search host (spec 0030 §3, §5, §7, §13.1, §13.4, §14, §19): the page
 // of an entity's search route. It resolves the query state from the URL,
@@ -169,6 +175,20 @@ import { ɵTmSearchTiles } from './tm-search-tiles';
 // The filter panels load on the first click of a filter button. The host
 // publishes the page's context and its own page actions, and provides the
 // context its parts read through `injectTmSearch()`.
+//
+// The page remembers itself in the tab's page state (§15) as it goes and
+// before it opens a row, and a return renders the remembered rows with no
+// request when they answer the resolved query, the selection, the
+// highlight, the expansion and the tiles' offset with them. A tree entity's
+// rows show as a tree (§16) unless the user chose the list: a browse tree
+// loads the roots and the remembered expansion's children in one call, and
+// loads children on expand, in batches; a search tree shows the matches
+// inside their ancestors. The tree's model, with its toggle and notes, and
+// the tree grid load beside the first read of a tree entity, and the tree
+// of tiles the first time a tree shows as tiles; the snapshot, the return's
+// rule and the page's side of the tab's page state load beside the first
+// read, so a first visit's first frame carries none of them, nor the tab's
+// page state or tree memory services.
 
 /** What the host holds of the reads: the last result, the last failure, and whether rows were kept through an offline re-read. */
 interface TmSearchHeld {
@@ -176,32 +196,6 @@ interface TmSearchHeld {
   readonly result: TmSearchResult | null;
   /** The failure of the last read; `null` after a read that answered. */
   readonly failure: TmSearchFailure | null;
-}
-
-/** One column as the grid binds it. */
-interface TmSearchGridColumn {
-  /** The plan's column. */
-  readonly plan: TmColumnPlan;
-  /** The grid column's inputs, from the column's type. */
-  readonly config: Partial<TmGridColumnConfig>;
-  /** The header text: the slash label, or a user's expression, then the zone suffix. */
-  readonly header: Signal<string>;
-  /** Whether the column is a user's expression column, headed by its text. */
-  readonly expression: boolean;
-  /** The width in pixels: the declared width, else the type's. */
-  readonly width: number | undefined;
-  /** Whether a header click orders by the column. */
-  readonly sortable: boolean;
-  /**
-   * How a cell renders: static text, the row's link (the display name's
-   * column), a typed value (a navigation's link, a thumbnail, a file), or
-   * the declared display component.
-   */
-  readonly cell: 'static' | 'link' | 'value' | 'display';
-  /** The declared display component's loader, for a `display` cell. */
-  readonly display: TmLazyComponent | null;
-  /** Whether the column takes a column filter, so its header carries a filter button. */
-  readonly filterable: boolean;
 }
 
 /**
@@ -228,8 +222,33 @@ interface TmSearchPending {
   readonly newTab: boolean;
 }
 
+/** An answer the anchor or a return restores with no request: its key, its result, and the source its timing reports. */
+interface TmSearchPrefilled {
+  /** The key, which the loader answers with the result. */
+  readonly key: TmSearchReadKey;
+  /** The result. */
+  readonly result: TmSearchResult;
+  /** An undo anchor's restore, or a return to the page. */
+  readonly source: 'anchor' | 'restore';
+}
+
 /** No result and no failure: what shows before the first read lands. */
 const NOTHING_HELD: TmSearchHeld = { result: null, failure: null };
+
+/** No ids. */
+const NO_IDS: ReadonlySet<TmId> = new Set();
+
+/** No rows on screen. */
+const NOTHING_SHOWN: TmSearchShown = { form: null, rows: [], matches: [], context: NO_IDS, set: null };
+
+/** The tree model's module, once a page of this tab loaded it: a return to a tree's page reaches it at once. */
+let treeModule: typeof import('./tm-search-tree-model') | null = null;
+
+/** The tree grid's component, which loads beside the tree model's module. */
+let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
+
+/** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
+let returnModule: typeof import('./tm-search-return') | null = null;
 
 /**
  * The query a read answered: its key's identity holds the canonical query,
@@ -240,6 +259,17 @@ const NOTHING_HELD: TmSearchHeld = { result: null, failure: null };
  */
 function answered(key: TmSearchReadKey): TmSearchQuery {
   return (JSON.parse(key.canonical) as { readonly query: TmSearchQuery }).query;
+}
+
+/**
+ * A grid row's id, from the key the grid stamps on the row's element: `#`
+ * and the digits for a number, `$` and the text for a text.
+ *
+ * @param key - The key.
+ * @returns The id, or `null` for no key.
+ */
+function keyedId(key: string | null): TmId | null {
+  return key === null ? null : key.startsWith('#') ? Number(key.slice(1)) : key.startsWith('$') ? (key.slice(1) as TmId) : null;
 }
 
 /**
@@ -524,9 +554,16 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           (pageSizeChange)="setSize($event)"
         />
       }
-      <!-- A separator, then the view toggle, with the pager; a declared results component has no views. -->
+      <!-- A separator, then the tree entity's Tree/List toggle and the view toggle, with the pager; a declared results
+           component has no views. -->
       @if (!firstLoad() && !hatched()) {
         <span tmPageToolbarEnd class="tm-search-host__separator" aria-hidden="true"></span>
+      }
+      @if (!firstLoad() && !hatched() && treeModel(); as tree) {
+        <!-- The toggle ships with the tree's model, which a tree entity's first read waits for, so it shows with the rows. -->
+        <span tmPageToolbarEnd class="tm-search-host__deferred">
+          <ng-container *ngComponentOutlet="tree.part; inputs: { part: 'toggle', model: tree }" />
+        </span>
       }
       @if (!firstLoad() && !hatched()) {
         <span tmPageToolbarEnd class="tm-search-host__deferred">
@@ -549,6 +586,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         </span>
       }
     </tm-page-header>
+
+    <!-- A tree's notes, which ship with its model: over the rows, the notice of a tree too large to load at once. -->
+    @if (treeModel(); as tree) {
+      <ng-container *ngComponentOutlet="tree.part; inputs: { part: 'notice', model: tree }" />
+    }
 
     <!-- The results region: busy while a read runs, the progress bar over the rows it keeps while the result is
          stale, so it never blinks between keys. -->
@@ -585,6 +627,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             [state]="region()"
             [keys]="keys"
             [editable]="editable"
+            [tree]="treeView()"
             (clear)="clear($event)"
             (retry)="retry()"
             (edit)="editFilter()"
@@ -596,6 +639,10 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             }
           </div>
         }
+      } @else if (treeView() !== null) {
+        <!-- A tree grid over the same columns and handlers. Its code loaded beside the tree's model, before which the
+             rows keep the list's skeleton. -->
+        <ng-container #treeGrid="ngComponentOutlet" [ngComponentOutlet]="treeGridComponent" [ngComponentOutletInputs]="{ page: gridPage }" />
       } @else {
         <tm-grid
           class="tm-search-host__grid"
@@ -723,6 +770,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       }
     </div>
 
+    <!-- Under the rows, a search tree's legend: what its grey rows are. -->
+    @if (treeModel(); as tree) {
+      <ng-container *ngComponentOutlet="tree.part; inputs: { part: 'legend', model: tree }" />
+    }
+
     <!-- Where the filter panels attach once their chunk loads. -->
     <ng-container #panels />
   `,
@@ -753,6 +805,9 @@ export class TmSearchHost implements OnInit {
       .map((segment) => segment.path)
       .join('/');
 
+  /** The page-state key of this page, which a row it opens finds it by, and the key of its tree's remembered expansion. */
+  private readonly from = tmPageStateKey(this.#path);
+
   // The page's own tenant's URL builders: the app may navigate out of the
   // tenant while the page still shows, and its links keep their tenant. The
   // page routes under a tenant, the first segment of its path.
@@ -775,13 +830,13 @@ export class TmSearchHost implements OnInit {
   readonly #data = this.#route.snapshot.data as ɵTmRouteDataInternal;
 
   /** Where the page runs: a drill-through list on the list route, else the entity's search page. */
-  readonly #mode: TmSearchMode = this.#data.ɵentity === 'list' ? 'list' : 'page';
+  private readonly mode: TmSearchMode = this.#data.ɵentity === 'list' ? 'list' : 'page';
 
   /** The routed segment, such as `centers` or `sales-invoice-lines`. */
   readonly #segment: string | undefined = this.#route.snapshot.params['segment'] as string | undefined;
 
   /** The entity's descriptor, rebuilt when the language, the permissions or the settings move. */
-  readonly #descriptor = computed<TmEntityDescriptor>(() => this.#entities.get(this.entity()));
+  private readonly descriptor = computed<TmEntityDescriptor>(() => this.#entities.get(this.entity()));
 
   /** The entity's merged declaration, as far as the page reads it. */
   readonly #declared = computed(() => (this.#entities.declaration(this.entity()) ?? {}) as Partial<TmEntityDeclarationInput<string>>);
@@ -797,7 +852,7 @@ export class TmSearchHost implements OnInit {
 
   /** The entity's three search preferences. */
   readonly #preferenceSignals = computed(() => {
-    const entity = this.#descriptor().name;
+    const entity = this.descriptor().name;
     return {
       columns: this.#preferences.get(tmSearchColumnsKey(entity)),
       view: this.#preferences.get(tmSearchViewKey(entity)),
@@ -809,12 +864,12 @@ export class TmSearchHost implements OnInit {
   readonly #setting = computed<TmSearchSetting>(() => {
     const preferences = this.#preferenceSignals();
     return {
-      mode: this.#mode,
-      descriptor: this.#descriptor(),
+      mode: this.mode,
+      descriptor: this.descriptor(),
       declaration: this.#declaration(),
       width: this.#width(),
       preferences: { columns: preferences.columns(), view: preferences.view(), pageSize: preferences.pageSize() },
-      ...(this.#mode === 'list' && this.#segment !== undefined && { segment: this.#segment }),
+      ...(this.mode === 'list' && this.#segment !== undefined && { segment: this.#segment }),
       injector: this.#injector,
       urls: this.#tenantUrls,
     };
@@ -824,14 +879,33 @@ export class TmSearchHost implements OnInit {
   // The query state, its canonical URL, its plan and its request
   // ---------------------------------------------------------------------------
 
-  /** The query state, resolved from the address when the page opens and changed by the page's controls. */
-  readonly #state = linkedSignal<string, TmSearchState>({
+  /**
+   * How the page opened: the query state resolved from the address and this
+   * page's snapshot in the tab's page state, as the router's last
+   * navigation came here (Back and Forward skip the snapshot's query unless
+   * it supersedes the address's), and the snapshot itself, whose selection
+   * and expansion restore whatever the query's source.
+   * A picker's advanced search has no page state.
+   */
+  readonly #resolution = linkedSignal<string, TmSearchResolution>({
     source: this.entity,
-    computation: () => untracked(() => tmSearchResolve(this.#setting(), this.#opening('open')).state),
+    computation: () =>
+      untracked(() => {
+        const navigation = this.#router.currentNavigation() ?? this.#router.lastSuccessfulNavigation();
+        // Only the return's code writes a snapshot, so a page that opens before it has loaded has none.
+        const snapshot = this.mode === 'picker' ? null : (returnModule?.ɵtmSearchRecall(this.#injector, this.from) ?? null);
+        return tmSearchResolve(this.#setting(), this.#opening(navigation?.trigger === 'popstate' ? 'history' : 'open', snapshot));
+      }),
+  });
+
+  /** The query state, resolved from the address when the page opens and changed by the page's controls. */
+  private readonly state = linkedSignal<TmSearchResolution, TmSearchState>({
+    source: this.#resolution,
+    computation: (opened) => opened.state,
   });
 
   /** The state's canonical URL: empty in picker mode and for a list's invalid payload. */
-  readonly #canonical = computed(() => tmSearchUrl(this.#setting(), this.#state()));
+  private readonly canonical = computed(() => tmSearchUrl(this.#setting(), this.state()));
 
   /**
    * What identifies the state's rows: the canonical URL's path and the
@@ -839,16 +913,19 @@ export class TmSearchHost implements OnInit {
    * shows of the rows but not which rows. Whether a changed column set needs
    * the rows again is the select comparison's to decide.
    */
-  readonly #identity = computed(() => {
-    const state = this.#state();
+  private readonly identity = computed(() => {
+    const state = this.state();
     // A member set to undefined drops out of the JSON.
     const rows = { ...state.query, cols: undefined, view: undefined };
-    const path = this.#canonical().split(/[?#]/)[0] ?? '';
+    const path = this.canonical().split(/[?#]/)[0] ?? '';
     return JSON.stringify({ path, query: rows, list: state.listFilter ?? null });
   });
 
   /** The shown columns, by identity: a change of anything else keeps them. */
-  readonly #columns = computed(() => this.#state().columns);
+  readonly #columns = computed(() => this.state().columns);
+
+  /** The refresh generation, which Refresh, Try again and a reconnect bump. */
+  private readonly generation = signal(0);
 
   /**
    * The select plan, built once per change of the columns, and again when
@@ -857,28 +934,34 @@ export class TmSearchHost implements OnInit {
    */
   readonly #plan = computed<TmSelectPlan>(() => {
     const columns = this.#columns();
-    const setting = { ...untracked(this.#setting), descriptor: this.#descriptor(), declaration: this.#declaration() };
-    return tmSearchPlan(tmSearchQuiet(setting), { ...untracked(this.#state), columns });
+    const setting = { ...untracked(this.#setting), descriptor: this.descriptor(), declaration: this.#declaration() };
+    return tmSearchPlan(tmSearchQuiet(setting), { ...untracked(this.state), columns });
   });
 
-  /** The rows request; `null` for a list whose payload is not valid, which reads nothing. */
-  readonly #request = computed<TmSearchRequest | null>(() => {
-    const state = this.#state();
-    return state.payloadInvalid ? null : tmSearchRequest(this.#setting(), state, this.#plan());
+  /**
+   * The rows request; `null` for a list whose payload is not valid, which
+   * reads nothing. A browse tree's names the remembered expansion's parents
+   * as they stand when the request is built, so a refresh reads them again;
+   * a rebuilt request that names other parents reads nothing.
+   */
+  private readonly request = computed<TmSearchRequest | null>(() => {
+    const state = this.state();
+    this.generation();
+    return state.payloadInvalid ? null : tmSearchRequest(this.#setting(), state, this.#plan(), { expanded: untracked(() => this.remembered()) });
   });
 
   // ---------------------------------------------------------------------------
   // The read: its key, its resource and what the host holds of it
   // ---------------------------------------------------------------------------
 
-  /** The refresh generation, which Refresh, Try again and a reconnect bump. */
-  readonly #generation = signal(0);
-
-  /** The anchor a restore applied: its key, which reads nothing, and the result that answers it. */
-  readonly #prefilled = signal<{ readonly key: TmSearchReadKey; readonly result: TmSearchResult } | null>(null);
+  /** The anchor or the return a restore applied: its key, which reads nothing, and the result that answers it. */
+  readonly #prefilled = signal<TmSearchPrefilled | null>(null);
 
   /** What started the next read, for its timing. */
   #source: TmSearchReadSource = 'load';
+
+  /** The rows a return restored from the page state, which the first result holds; `null` for none. */
+  private restored: TmSearchResult | null = null;
 
   /**
    * The read's key: a new one for a new identity (another page, or a query
@@ -888,15 +971,15 @@ export class TmSearchHost implements OnInit {
    * held key, so a column removal, a view toggle or a scalar order reads
    * nothing.
    */
-  readonly #key = linkedSignal<
+  private readonly key = linkedSignal<
     { readonly identity: string; readonly cols: string; readonly request: TmSearchRequest | null; readonly generation: number },
     TmSearchReadKey | null
   >({
     source: () => ({
-      identity: this.#identity(),
-      cols: JSON.stringify(this.#state().query.cols ?? null),
-      request: this.#request(),
-      generation: this.#generation(),
+      identity: this.identity(),
+      cols: JSON.stringify(this.state().query.cols ?? null),
+      request: this.request(),
+      generation: this.generation(),
     }),
     computation: (next, previous) => {
       if (next.request === null) {
@@ -928,15 +1011,16 @@ export class TmSearchHost implements OnInit {
 
   /** The read, from start to abort. */
   readonly #read = resource({
-    params: () => this.#key() ?? undefined,
+    params: () => this.key() ?? undefined,
     loader: ({ params, abortSignal }) => this.#load(params, abortSignal),
   });
 
-  /** The last result and the last failure, held while a new read runs. */
-  readonly #held = linkedSignal<TmSearchOutcome | undefined, TmSearchHeld>({
+  /** The last result and the last failure, held while a new read runs; a return's remembered rows before any read. */
+  private readonly held = linkedSignal<TmSearchOutcome | undefined, TmSearchHeld>({
     source: () => this.#read.value(),
     computation: (outcome, previous) => {
-      const held = previous?.value ?? NOTHING_HELD;
+      const restored = this.restored;
+      const held = previous?.value ?? (restored === null ? NOTHING_HELD : { result: restored, failure: null });
       if (outcome === undefined || (!outcome.ok && outcome.error.kind === 'cancelled')) {
         return held;
       }
@@ -961,43 +1045,93 @@ export class TmSearchHost implements OnInit {
     },
   });
 
-  /** Whether a read runs: an anchor restore's, which answers from memory, does not count. */
-  protected readonly loading = computed(() => this.#read.isLoading() && this.#key() !== this.#prefilled()?.key);
+  /** Whether a read runs: an anchor's or a return's restore, which answers from memory, does not count. */
+  protected readonly loading = computed(() => this.#read.isLoading() && this.key() !== this.#prefilled()?.key);
 
-  /** The rows on screen: the held result read through the current plan. */
-  readonly #rows = computed<readonly TmPlanRow[]>(() => {
-    const result = this.#held().result;
-    return result === null ? [] : this.#plan().rows(result.set);
+  /** Each row set's planned rows, built once per set while the plan stays, so a tree's appended children leave its other rows as they were. */
+  private readonly rowsOf = computed(() => {
+    const plan = this.#plan();
+    const cache = new WeakMap<TmQueryRowSet, readonly TmPlanRow[]>();
+    return (set: TmQueryRowSet): readonly TmPlanRow[] => {
+      let rows = cache.get(set);
+      if (rows === undefined) {
+        rows = plan.rows(set);
+        cache.set(set, rows);
+      }
+      return rows;
+    };
   });
+
+  /**
+   * The rows on screen, read through the current plan: a list's rows, or a
+   * tree's, which its model derives once it has loaded. Their wire cells
+   * line up with them for the tiles.
+   */
+  private readonly shown = computed<TmSearchShown>(() => {
+    const result = this.held().result;
+    if (result === null) {
+      return NOTHING_SHOWN;
+    }
+    if (result.key.request.tree !== null) {
+      return this.#tree()?.shown() ?? NOTHING_SHOWN;
+    }
+    const rows = this.rowsOf()(result.set);
+    return { form: null, rows, matches: rows, context: NO_IDS, set: result.set };
+  });
+
+  /** The rows on screen. */
+  readonly #rows = computed<readonly TmPlanRow[]>(() => this.shown().rows);
+
+  /** The rows the query matched: a search tree's context rows left out. */
+  readonly #matches = computed<readonly TmPlanRow[]>(() => this.shown().matches);
 
   /** The rows on screen, by id. */
   readonly #byId = computed(() => new Map(this.#rows().map((row) => [row.id, row])));
 
   /** The ancestors of a search tree's matches. */
   readonly #ancestors = computed<readonly TmPlanRow[]>(() => {
-    const ancestors = this.#held().result?.ancestors;
-    return ancestors ? this.#plan().rows(ancestors) : [];
+    const ancestors = this.held().result?.ancestors;
+    return ancestors ? this.rowsOf()(ancestors) : [];
   });
 
-  /** The total, `null` while unknown. */
-  readonly #total = computed(() => this.#held().result?.total ?? null);
+  /** The total, `null` while unknown: a browse tree's is its rows on screen, children loaded on expand included. */
+  readonly #total = computed(() => (this.shown().form === 'browse' ? this.#rows().length : (this.held().result?.total ?? null)));
 
   /** Whether the total is a lower bound. */
-  readonly #capped = computed(() => this.#held().result?.capped ?? false);
+  readonly #capped = computed(() => this.held().result?.capped ?? false);
 
   /** The read's state, as the context and the page context publish it. */
   readonly #status = computed<'loading' | 'ready' | 'error'>(() => {
-    if (this.#state().payloadInvalid) {
+    if (this.state().payloadInvalid) {
       return 'error';
     }
     if (this.loading()) {
       return 'loading';
     }
-    return this.#held().failure === null ? 'ready' : 'error';
+    return this.held().failure === null ? 'ready' : 'error';
   });
 
   /** The error the last read failed with. */
-  readonly #error = computed(() => this.#held().failure?.error ?? null);
+  readonly #error = computed(() => this.held().failure?.error ?? null);
+
+  // ---------------------------------------------------------------------------
+  // The tree: its model, loaded for a tree entity, and what the views bind of it
+  // ---------------------------------------------------------------------------
+
+  /** The tree's model, once its chunk has loaded for a tree entity; `null` for a flat one, and until then. */
+  readonly #tree = signal<ɵTmSearchTreeModel | null>(null);
+
+  /** The tree's model, whose parts the page renders: the Tree/List toggle, the too-large notice and the legend. */
+  protected readonly treeModel: Signal<ɵTmSearchTreeModel | null> = this.#tree.asReadonly();
+
+  /** The tree the views bind; `null` while the rows show as a list. */
+  protected readonly treeView = computed<ɵTmSearchTreeView | null>(() => this.#tree()?.view() ?? null);
+
+  /** The ids of the rows on screen in the order they show: a tree's visible rows, depth first through the expanded ones. */
+  private readonly visibleIds = computed<readonly TmId[]>(() => {
+    const shown = this.shown();
+    return shown.form === null ? shown.rows.map((row) => row.id) : (this.#tree()?.visibleIds() ?? []);
+  });
 
   // ---------------------------------------------------------------------------
   // The selection, the highlight and the targets
@@ -1011,7 +1145,7 @@ export class TmSearchHost implements OnInit {
 
   /** The target of a row: its declared link, else its details page while the user may open it; `null` for none. */
   readonly #targetOf = computed(() => {
-    const entity = this.#descriptor().name;
+    const entity = this.descriptor().name;
     const rowLink = this.#declared().rowLink;
     const details = this.#permissions.allows(entity, 'details')();
     const cache = new WeakMap<TmPlanRow, string | null>();
@@ -1032,7 +1166,7 @@ export class TmSearchHost implements OnInit {
 
   /** Whether rows open: a declared link, or the details page the user may open. */
   protected readonly activation = computed(() =>
-    this.#mode !== 'picker' && (this.#declared().rowLink !== undefined || this.#permissions.allows(this.#descriptor().name, 'details')()) ? 'row' : 'none',
+    this.mode !== 'picker' && (this.#declared().rowLink !== undefined || this.#permissions.allows(this.descriptor().name, 'details')()) ? 'row' : 'none',
   );
 
   // ---------------------------------------------------------------------------
@@ -1047,15 +1181,15 @@ export class TmSearchHost implements OnInit {
    */
   protected readonly fieldText = linkedSignal<string, string>({
     source: this.entity,
-    computation: () => untracked(this.#state).query.q ?? '',
+    computation: () => untracked(this.state).query.q ?? '',
   });
 
   /** The field's `maxlength`: the entity's longest search; none while the limits are unknown. */
-  protected readonly maxLength = computed(() => this.#descriptor().limits.maxSearchLength || null);
+  protected readonly maxLength = computed(() => this.descriptor().limits.maxSearchLength || null);
 
   /** The text the result on screen (or the failure in its place) answers; `null` before any read lands. */
   readonly #answered = computed(() => {
-    const held = this.#held();
+    const held = this.held();
     const key = (held.result ?? held.failure)?.key;
     return key === undefined ? null : String(key.request.body['search'] ?? '');
   });
@@ -1075,7 +1209,7 @@ export class TmSearchHost implements OnInit {
   });
 
   /** The field's text as the query would carry it. */
-  readonly #fieldQuery = computed(() => tmSearchText(this.fieldText(), this.#descriptor().limits.maxSearchLength));
+  readonly #fieldQuery = computed(() => tmSearchText(this.fieldText(), this.descriptor().limits.maxSearchLength));
 
   /** The field. */
   private readonly field = viewChild(TmSearchPageField);
@@ -1083,11 +1217,25 @@ export class TmSearchHost implements OnInit {
   /** The grid, while the page shows one. */
   private readonly grid = viewChild(TmGrid);
 
+  /** The tree grid's outlet, while the page shows a tree. */
+  private readonly treeGrid = viewChild<NgComponentOutlet<ɵTmSearchTreeGrid>>('treeGrid');
+
+  /** The grid or the tree grid on screen. */
+  readonly #table = computed(() => this.grid() ?? this.treeGrid()?.componentInstance?.grid());
+
+  /** The page as the tree grid reads it: its own members, by the names the tree grid's input lists. */
+  protected readonly gridPage = this as unknown as ɵTmSearchGridPage;
+
+  /** The tree grid's component, which has loaded whenever the rows show as a tree; `null` before. */
+  protected get treeGridComponent(): Type<ɵTmSearchTreeGrid> | null {
+    return treeGridType;
+  }
+
   /** The tiles view, while the page shows it and its chunk has landed. */
   private readonly tilesView = viewChild<ɵTmSearchTiles>('tiles');
 
-  /** The rows' view the field drives: the tiles while they show, else the grid. */
-  readonly #rowsView = computed<TmGridDriverTarget | undefined>(() => (this.view() === 'tiles' ? this.tilesView()?.tiles() : this.grid()));
+  /** The rows' view the field drives: the tiles while they show, else the grid or the tree grid. */
+  readonly #rowsView = computed<TmGridDriverTarget | undefined>(() => (this.view() === 'tiles' ? this.tilesView()?.tiles() : this.#table()));
 
   /**
    * What the field drives: the grid's or the tiles' highlight, every member
@@ -1112,12 +1260,24 @@ export class TmSearchHost implements OnInit {
   /** The tiles' offset an anchor restore applies once its rows land; `null` for none. */
   #restoreScroll: number | null = null;
 
+  /** The tiles' offset to apply once the tiles show the restored rows; `null` for none. */
+  readonly #scrollPending = signal<number | null>(null);
+
   /**
-   * The identity of the rows an anchor restore put back, until their outcome
-   * lands and settles: that result seeds no highlight, whether it came from
-   * memory or from a re-read.
+   * The identity of the rows an anchor restore or a return put back, until
+   * their outcome lands and settles: that result seeds no highlight, whether
+   * it came from memory or from a re-read.
    */
   #restoring: string | null = null;
+
+  /** The row the user last opened from this page, which a return highlights; `null` for none. */
+  private lastOpened: TmId | null = null;
+
+  /** The results read from the server, as against restored from memory. */
+  private readonly fetched = new WeakSet<TmSearchResult>();
+
+  /** The page's side of the tab's page state, once the return's code has loaded; `null` until then, and in picker mode. */
+  #returns: ɵTmSearchReturn | null = null;
 
   /** The page's keys: type-to-search, and the pause the live region waits for. */
   protected readonly keys = new TmSearchKeys();
@@ -1132,7 +1292,7 @@ export class TmSearchHost implements OnInit {
    */
   protected readonly rowMenu = computed<readonly TmMenuItem[]>(() => {
     // The grid's row ids are the rows' own, as the grid's `rowId` reads them.
-    const id = (this.grid()?.menuRowId() ?? null) as TmId | null;
+    const id = (this.#table()?.menuRowId() ?? null) as TmId | null;
     return this.activation() === 'none' || id === null
       ? []
       : [
@@ -1149,10 +1309,10 @@ export class TmSearchHost implements OnInit {
   protected readonly title = computed(() => this.#entities.label(this.entity(), true)());
 
   /** The grid's identity, so the widths survive navigation and a picker never shares a page's. */
-  protected readonly gridId = computed(() => `${this.#mode === 'list' ? 'list' : 'search'}.${this.#descriptor().name}`);
+  protected readonly gridId = computed(() => `${this.mode === 'list' ? 'list' : 'search'}.${this.descriptor().name}`);
 
   /** The grid's content key: the identity of the rows on screen, which changes when another result lands. */
-  protected readonly contentKey = computed(() => this.#held().result?.key.canonical ?? '');
+  protected readonly contentKey = computed(() => this.held().result?.key.canonical ?? '');
 
   /** The rows the grid binds: none while a failure or a first load shows. */
   protected readonly rows = this.#rows;
@@ -1169,7 +1329,7 @@ export class TmSearchHost implements OnInit {
   /** The columns as the grid binds them. */
   protected readonly gridColumns = computed<readonly TmSearchGridColumn[]>(() => {
     const plan = this.#plan();
-    const descriptor = this.#descriptor();
+    const descriptor = this.descriptor();
     const { displayName } = descriptor;
     const names = new Set([displayName.source, ...(displayName.prefix === undefined ? [] : [displayName.prefix])].map((key) => key.toLowerCase()));
     let linked = false;
@@ -1206,7 +1366,7 @@ export class TmSearchHost implements OnInit {
   protected readonly hatched = computed(() => this.#declared().search !== undefined);
 
   /** How the rows show: the query's view, else the width's default. */
-  protected readonly view = computed<TmSearchView>(() => tmSearchEffective(this.#setting(), this.#state().query).view);
+  protected readonly view = computed<TmSearchView>(() => tmSearchEffective(this.#setting(), this.state().query).view);
 
   /** The setting, for the tiles' layout. */
   protected readonly setting = this.#setting;
@@ -1214,11 +1374,11 @@ export class TmSearchHost implements OnInit {
   /** A row's target, for the tiles' title links. */
   protected readonly targetFn = this.#targetOf;
 
-  /** The row set the rows on screen were read from, whose wire rows name the tiles. */
-  protected readonly heldSet = computed(() => this.#held().result?.set ?? null);
+  /** The wire cells of the rows on screen, in their order, which name the tiles. */
+  protected readonly heldSet = computed(() => this.shown().set);
 
   /** Whether the invalid filter's and the calculation's states offer Edit filter: every mode but a drill-through list, which has no filter expression. */
-  protected readonly editable = this.#mode !== 'list';
+  protected readonly editable = this.mode !== 'list';
 
   /** The declared tabs, each with its label in the active language. */
   protected readonly tabs = computed<readonly TmSearchTabView[]>(() =>
@@ -1226,7 +1386,7 @@ export class TmSearchHost implements OnInit {
   );
 
   /** The shown tab's key; `null` when none is declared. */
-  protected readonly tabKey = computed(() => tmSearchEffective(this.#setting(), this.#state().query).tab?.key ?? null);
+  protected readonly tabKey = computed(() => tmSearchEffective(this.#setting(), this.state().query).tab?.key ?? null);
 
   /** The tabs' form, fixed by the width: in the Filters popup below `sm`, a menu button at `sm` and `md`, a segmented control from `lg`. */
   protected readonly tabsForm = computed<'popup' | 'menu' | 'segmented' | null>(() => {
@@ -1258,7 +1418,7 @@ export class TmSearchHost implements OnInit {
   protected readonly filtersLabelled = computed(() => this.#breakpoints.atLeast('md')());
 
   /** How many filters the query applies, as the Filters button counts them. */
-  protected readonly filterCount = computed(() => tmSearchFilterCount(this.#setting(), this.#state().query, this.tabsForm() === 'popup'));
+  protected readonly filterCount = computed(() => tmSearchFilterCount(this.#setting(), this.state().query, this.tabsForm() === 'popup'));
 
   /** Whether the filter expression is not valid: the held failure is the invalid filter's. */
   protected readonly filterInvalid = computed(() => this.region()?.kind === 'invalid-filter');
@@ -1273,7 +1433,7 @@ export class TmSearchHost implements OnInit {
   readonly #filtersPage: ɵTmSearchFiltersPage = {
     setting: this.#setting,
     columns: computed(() => this.#plan().columns),
-    query: computed(() => this.#state().query),
+    query: computed(() => this.state().query),
     drawer: computed(() => !this.#breakpoints.atLeast('sm')()),
     tabs: computed(() => (this.tabsForm() === 'popup' ? this.tabs() : [])),
     update: (patch) => this.#update(patch),
@@ -1284,7 +1444,7 @@ export class TmSearchHost implements OnInit {
 
   /** The grid's order: the order column's, while it shows. */
   protected readonly sort = computed<TmGridSort | null>(() => {
-    const order = this.#state().query.order;
+    const order = this.state().query.order;
     if (order === undefined) {
       return null;
     }
@@ -1296,8 +1456,8 @@ export class TmSearchHost implements OnInit {
   /** The paging: the page, the size, the sizes offered, the last page and whether the pager pages. */
   protected readonly paging = computed(() => {
     const setting = this.#setting();
-    const effective = tmSearchEffective(setting, this.#state().query);
-    const browse = this.#request()?.tree === 'browse';
+    const effective = tmSearchEffective(setting, this.state().query);
+    const browse = this.request()?.tree === 'browse';
     const total = this.#total();
     return {
       page: browse ? 1 : effective.page,
@@ -1325,13 +1485,17 @@ export class TmSearchHost implements OnInit {
    */
   protected readonly region = computed<TmSearchRegionState | null>(
     () => {
-      if (this.#state().payloadInvalid) {
+      if (this.state().payloadInvalid) {
         return { kind: 'invalid-link' };
       }
-      const held = this.#held();
+      const held = this.held();
       if (held.result !== null) {
         // A page past the end shows nothing while the last page with rows loads.
         return held.result.set.rows.length > 0 || tmSearchLastPage(held.result) !== null ? null : this.#emptyState(answered(held.result.key));
+      }
+      // A tree too large to load at once shows nothing while its list loads in its place.
+      if (held.failure?.error.kind === 'limit' && held.failure.key.request.tree === 'browse') {
+        return null;
       }
       return held.failure === null ? null : this.#failureState(held.failure);
     },
@@ -1339,13 +1503,13 @@ export class TmSearchHost implements OnInit {
   );
 
   /** Whether the first load's skeleton shows: a read runs with no rows and no state held. */
-  protected readonly firstLoad = computed(() => this.loading() && this.#held().result === null && this.region() === null);
+  protected readonly firstLoad = computed(() => this.loading() && this.held().result === null && this.region() === null);
 
   /** The Create control: its URL, label and disabled reason; `null` when the entity cannot create from this page. */
   protected readonly create = computed(() => {
-    const entity = this.#descriptor().name;
+    const entity = this.descriptor().name;
     const summary = this.#entities.summary(entity);
-    if (this.#mode !== 'page' || summary === undefined || !summary.operations.includes('save') || !this.#entities.ɵhasDetailsPage(summary)) {
+    if (this.mode !== 'page' || summary === undefined || !summary.operations.includes('save') || !this.#entities.ɵhasDetailsPage(summary)) {
       return null;
     }
     return {
@@ -1355,11 +1519,8 @@ export class TmSearchHost implements OnInit {
     };
   });
 
-  /** The page-state key of this page, which a row it opens finds it by. */
-  readonly #from = tmPageStateKey(this.#path);
-
   /** The router state a row opens with: this page's state key and the shown page, for the details page's stepping. */
-  protected readonly openState = computed(() => ({ tmFrom: this.#from, tmPage: this.#state().query.page ?? 1 }));
+  protected readonly openState = computed(() => ({ tmFrom: this.from, tmPage: this.state().query.page ?? 1 }));
 
   /** Create as a link, while the user may create. */
   protected readonly createLink = computed(() => {
@@ -1460,15 +1621,15 @@ export class TmSearchHost implements OnInit {
     this.running = this.#actions.running;
 
     // --- The context its parts read; its descriptor is the current one, rebuilt on a language switch ---
-    const descriptor = this.#descriptor;
+    const descriptor = this.descriptor;
     this.ɵcontext = {
-      mode: this.#mode,
+      mode: this.mode,
       get descriptor(): TmEntityDescriptor {
         return descriptor();
       },
-      query: computed(() => this.#state().query),
+      query: computed(() => this.state().query),
       plan: this.#plan,
-      rows: this.#rows,
+      rows: this.#matches,
       ancestors: this.#ancestors,
       total: this.#total,
       totalIsLowerBound: this.#capped,
@@ -1497,19 +1658,19 @@ export class TmSearchHost implements OnInit {
     // The preference's and the code default's columns are planned again (a
     // URL's columns dropped with the URL), tracking what the user may read.
     effect(() => {
-      const state = this.#state();
+      const state = this.state();
       if (untracked(() => this.#leaving())) {
         return;
       }
-      const setting = tmSearchQuiet({ ...untracked(this.#setting), descriptor: this.#descriptor(), declaration: this.#declaration() });
+      const setting = tmSearchQuiet({ ...untracked(this.#setting), descriptor: this.descriptor(), declaration: this.#declaration() });
       const { columns, from } = tmSearchColumnsOf(setting, state.columnsFrom === 'url' ? state.query.cols : undefined);
       const shown = new Set(state.columns.map(columnIdentity));
       if (columns.some((column) => !shown.has(columnIdentity(column)))) {
         untracked(() => {
           // A change of the columns ends the run of text changes.
           this.#dropAnchor();
-          this.#state.set({ ...state, query: tmSearchCanonical(setting, { ...state.query, cols: undefined }, columns), columns, columnsFrom: from });
-          this.#write(this.#canonical(), 'replace');
+          this.state.set({ ...state, query: tmSearchCanonical(setting, { ...state.query, cols: undefined }, columns), columns, columnsFrom: from });
+          this.#write(this.canonical(), 'replace');
         });
       }
     });
@@ -1523,7 +1684,7 @@ export class TmSearchHost implements OnInit {
       }
     });
     effect(() => {
-      const href = this.#held().result === null ? null : (this.createLink()?.href ?? null);
+      const href = this.held().result === null ? null : (this.createLink()?.href ?? null);
       if (href !== null) {
         untracked(() => this.#urls.preload(href));
       }
@@ -1559,7 +1720,7 @@ export class TmSearchHost implements OnInit {
     // --- A settled answer is announced; rows kept through an offline re-read say so ---
     let announced: TmSearchHeld = NOTHING_HELD;
     effect(() => {
-      const held = this.#held();
+      const held = this.held();
       if (held !== announced) {
         const previous = announced;
         announced = held;
@@ -1570,7 +1731,7 @@ export class TmSearchHost implements OnInit {
     // --- The offline view re-reads once the API is online again ---
     effect(() => {
       const online = this.#api.online();
-      const offline = this.#held().failure?.error.kind === 'offline';
+      const offline = this.held().failure?.error.kind === 'offline';
       if (!offline) {
         this.#awaitingOnline = false;
       } else if (!online) {
@@ -1581,27 +1742,44 @@ export class TmSearchHost implements OnInit {
       }
     });
 
+    // --- The tiles take back a restored offset once they show the restored rows; the grid restores its own ---
+    effect(() => {
+      const offset = this.#scrollPending();
+      const tiles = this.tilesView();
+      if (offset === null) {
+        return;
+      }
+      if (this.view() !== 'tiles') {
+        untracked(() => this.#scrollPending.set(null));
+      } else if (tiles !== undefined) {
+        untracked(() => {
+          this.#scrollPending.set(null);
+          afterNextRender(() => tiles.scrollTo(offset), { injector: this.#injector });
+        });
+      }
+    });
+
     // --- A page past the server's window loads the first page instead ---
     effect(() => {
-      const failure = this.#held().failure;
-      if (failure?.error.kind === 'limit' && failure.key.request.tree !== 'browse' && (untracked(this.#state).query.page ?? 1) > 1) {
-        untracked(() => this.#apply(tmSearchUpdate(this.#setting(), this.#state(), { page: undefined }), 'page', 'replace'));
+      const failure = this.held().failure;
+      if (failure?.error.kind === 'limit' && failure.key.request.tree !== 'browse' && (untracked(this.state).query.page ?? 1) > 1) {
+        untracked(() => this.apply(tmSearchUpdate(this.#setting(), this.state(), { page: undefined }), 'page', 'replace'));
       }
     });
 
     // --- A page past the end of the rows (rows deleted meanwhile, a stale link) loads the last page with rows ---
     effect(() => {
-      const result = this.#held().result;
+      const result = this.held().result;
       const last = result === null ? null : tmSearchLastPage(result);
       if (last !== null) {
-        untracked(() => this.#apply(tmSearchUpdate(this.#setting(), this.#state(), { page: last > 1 ? last : undefined }), 'page', 'replace'));
+        untracked(() => this.apply(tmSearchUpdate(this.#setting(), this.state(), { page: last > 1 ? last : undefined }), 'page', 'replace'));
       }
     });
 
     // --- A result that lands seeds the highlight while focus is in the field; a fresh result settles a pending Enter ---
     let landed: TmSearchResult | null = null;
     effect(() => {
-      const held = this.#held();
+      const held = this.held();
       const stale = this.stale();
       untracked(() => {
         if (held.result !== landed) {
@@ -1622,23 +1800,28 @@ export class TmSearchHost implements OnInit {
     // --- A permissions or settings move drops the anchor; a language switch keeps it, and its restore re-reads only
     // when the rebuilt request needs to (spec 0030 §5.2, §5.4) ---
     let language = untracked(this.#l10n.language);
+    let previous: TmEntityDescriptor | null = null;
     effect(() => {
-      this.#descriptor();
+      const next = this.descriptor();
       const current = this.#l10n.language();
       untracked(() => {
-        if (current === language) {
+        // The first run sees no move: a return's restore stays.
+        if (previous !== null && next !== previous && current === language) {
           this.#dropAnchor();
         }
+        previous = next;
         language = current;
       });
     });
 
     // --- Back, Forward and a link to this page with another query re-resolve the state; a navigation to another
-    // page or through history disarms a pending Enter, while the page's own address writes do not ---
+    // page or through history disarms a pending Enter, while the page's own address writes do not. The navigation
+    // that created the page resolved its state already, with the page state ---
+    const creating = this.#router.currentNavigation()?.id ?? null;
     this.#router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
-      if (event instanceof NavigationStart && (event.navigationTrigger === 'popstate' || tmPageStateKey(event.url) !== this.#from)) {
+      if (event instanceof NavigationStart && (event.navigationTrigger === 'popstate' || tmPageStateKey(event.url) !== this.from)) {
         this.disarm();
-      } else if (event instanceof NavigationEnd) {
+      } else if (event instanceof NavigationEnd && event.id !== creating) {
         this.#follow();
       }
     });
@@ -1648,10 +1831,14 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
-   * Loads the declaration's results component beside the first read, publishes the page's context and its page
-   * actions, and replaces the address with the canonical URL when they differ.
+   * Restores a return to the page from its snapshot, loads the declaration's results component beside the first
+   * read, publishes the page's context and its page actions, and replaces the address with the canonical URL when
+   * they differ.
    */
   ngOnInit(): void {
+    // --- A return: the remembered rows, with no request unless they are stale (the entity input is set by now) ---
+    this.#return();
+
     // --- The declaration's results component, loaded beside the first read (the entity input is set by now) ---
     const search = this.#declared().search;
     if (search !== undefined) {
@@ -1664,7 +1851,7 @@ export class TmSearchHost implements OnInit {
     this.#publish();
     this.#register();
     this.#listen();
-    this.#write(this.#canonical(), 'replace');
+    this.#write(this.canonical(), 'replace');
   }
 
   // ---------------------------------------------------------------------------
@@ -1692,24 +1879,32 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
-   * Preloads the target of the row under the pointer, once per route. The
-   * grid and the tiles never reorder the rows they bind, so a grid row's
-   * index among the rendered ones (its `aria-rowindex` past the header row)
-   * and a tile's `data-index` are indexes in the rows.
+   * Preloads the target of the row under the pointer, once per route.
    *
    * @param event - The pointer event.
    */
   protected hover(event: PointerEvent): void {
-    if (!(event.target instanceof Element)) {
-      return;
-    }
-    const tile = event.target.closest('.tm-tiles__item[data-index]');
-    const element = tile === null ? event.target.closest('[role="row"][aria-rowindex]') : null;
-    const index = tile !== null ? Number(tile.getAttribute('data-index')) : element !== null ? Number(element.getAttribute('aria-rowindex')) - 2 : -1;
-    const row = this.rows()[index];
+    const id = event.target instanceof Element ? this.#rowIdAt(event.target) : null;
+    const row = id === null ? undefined : this.#byId().get(id);
     if (row !== undefined) {
       this.#preload(row);
     }
+  }
+
+  /**
+   * The id of the row an element sits in: a grid row's by the key the grid
+   * stamps on it, a tile's by its place among the tiles shown, which are
+   * the rows in the order they show.
+   *
+   * @param element - The element.
+   * @returns The id, or `null` outside a row.
+   */
+  #rowIdAt(element: Element): TmId | null {
+    const tile = element.closest('.tm-tiles__item[data-index]');
+    if (tile !== null) {
+      return this.visibleIds()[Number(tile.getAttribute('data-index'))] ?? null;
+    }
+    return keyedId(element.closest('[role="row"][data-tm-key]')?.getAttribute('data-tm-key') ?? null);
   }
 
   /**
@@ -1730,7 +1925,7 @@ export class TmSearchHost implements OnInit {
    */
   protected activate(activation: TmGridRowActivation<TmPlanRow>): void {
     if (this.#open(activation.row.id, activation.newTab)) {
-      this.#opened(activation.via, activation.newTab);
+      this.#reportOpen(activation.via, activation.newTab);
     }
   }
 
@@ -1745,7 +1940,13 @@ export class TmSearchHost implements OnInit {
     if (link === null || event.button !== (event.type === 'auxclick' ? 1 : 0)) {
       return;
     }
-    this.#opened('link', event.type === 'auxclick' || event.ctrlKey || event.metaKey || event.shiftKey);
+    const newTab = event.type === 'auxclick' || event.ctrlKey || event.metaKey || event.shiftKey;
+    this.lastOpened = this.#rowIdAt(link) ?? this.lastOpened;
+    // The page remembers itself before the link opens the row here (spec 0030 §7.2).
+    if (!newTab) {
+      this.#returns?.remember();
+    }
+    this.#reportOpen('link', newTab);
   }
 
   /**
@@ -1855,7 +2056,7 @@ export class TmSearchHost implements OnInit {
     const setting = this.#setting();
     this.#telemetry.event('tm.search.view-changed', {
       view,
-      list: tmSearchIsTree(setting.descriptor) && !tmSearchEffective(setting, this.#state().query).tree,
+      list: tmSearchIsTree(setting.descriptor) && !tmSearchEffective(setting, this.state().query).tree,
     });
   }
 
@@ -1909,7 +2110,7 @@ export class TmSearchHost implements OnInit {
    * @returns Whether it is active.
    */
   protected filterActive(key: string): boolean {
-    return this.#state().query.columnFilters?.[key] !== undefined || this.#panels()?.columnOpen() === key;
+    return this.state().query.columnFilters?.[key] !== undefined || this.#panels()?.columnOpen() === key;
   }
 
   /**
@@ -1927,7 +2128,7 @@ export class TmSearchHost implements OnInit {
     const names = new Map<string, string>();
     for (const column of this.gridColumns()) {
       if (column.filterable) {
-        const active = this.#state().query.columnFilters?.[column.plan.key] !== undefined;
+        const active = this.state().query.columnFilters?.[column.plan.key] !== undefined;
         names.set(column.plan.key, this.#l10n.ɵtext('tm.search.filterButton', { label: column.plan.label(), active: active ? 'true' : 'false' })());
       }
     }
@@ -1946,7 +2147,7 @@ export class TmSearchHost implements OnInit {
   #update(patch: Partial<TmSearchQuery>): void {
     const source: TmSearchReadSource =
       'order' in patch ? 'order' : 'page' in patch || 'size' in patch ? 'page' : 'q' in patch && Object.keys(patch).length === 1 ? 'typing' : 'filter';
-    this.#apply(tmSearchUpdate(this.#setting(), this.#state(), patch), source);
+    this.apply(tmSearchUpdate(this.#setting(), this.state(), patch), source);
   }
 
   /**
@@ -2009,17 +2210,17 @@ export class TmSearchHost implements OnInit {
    * @param history - How the URL reaches history; the transition's own when omitted.
    * @param fromField - Whether the field's own text made the change, so the field already shows it.
    */
-  #apply(transition: TmSearchTransition, source: TmSearchReadSource, history = transition.history, fromField = false): void {
+  private apply(transition: TmSearchTransition, source: TmSearchReadSource, history = transition.history, fromField = false): void {
     if (source !== 'typing') {
       this.#dropAnchor();
     }
     this.#source = source;
-    this.#state.set(transition.state);
+    this.state.set(transition.state);
     if (!fromField) {
       this.#syncField();
     }
     // --- The preferences the change writes ---
-    const entity = this.#descriptor().name;
+    const entity = this.descriptor().name;
     const { columns, view, pageSize } = transition.preferences;
     if (columns !== undefined) {
       this.#preferences.set(tmSearchColumnsKey(entity), columns);
@@ -2039,7 +2240,7 @@ export class TmSearchHost implements OnInit {
   #refresh(): void {
     this.#dropAnchor();
     this.#source = 'refresh';
-    this.#generation.update((generation) => generation + 1);
+    this.generation.update((generation) => generation + 1);
   }
 
   /**
@@ -2052,13 +2253,13 @@ export class TmSearchHost implements OnInit {
    * @param fromField - Whether the field emitted it, so it shows there already.
    */
   #text(text: string, fromField: boolean): void {
-    const q = tmSearchText(text, this.#descriptor().limits.maxSearchLength);
+    const q = tmSearchText(text, this.descriptor().limits.maxSearchLength);
     const anchor = this.#anchor;
     if (anchor !== null && q === (anchor.query.q ?? '')) {
       this.#restore(anchor, fromField);
       return;
     }
-    const state = this.#state();
+    const state = this.state();
     if (q === (state.query.q ?? '')) {
       // Only spaces or stripped controls changed: the query stays, and so do its rows.
       if (!fromField) {
@@ -2069,7 +2270,7 @@ export class TmSearchHost implements OnInit {
     this.#anchor ??= this.#snapshot();
     this.#restoring = null;
     this.#prefilled.set(null);
-    this.#apply(tmSearchUpdate(this.#setting(), state, { q: q === '' ? undefined : q }), 'typing', undefined, fromField);
+    this.apply(tmSearchUpdate(this.#setting(), state, { q: q === '' ? undefined : q }), 'typing', undefined, fromField);
   }
 
   /**
@@ -2081,11 +2282,11 @@ export class TmSearchHost implements OnInit {
    * @returns The anchor.
    */
   #snapshot(): TmSearchAnchor {
-    const key = this.#key();
-    const held = this.#held();
+    const key = this.key();
+    const held = this.held();
     const answered = key !== null && held.failure === null && held.result?.key === key && !this.loading();
     const scroll = this.view() === 'tiles' ? (this.tilesView()?.scrollOffset() ?? null) : null;
-    return { query: this.#state().query, key, result: answered ? held.result : null, highlight: this.highlight(), scroll };
+    return { query: this.state().query, key, result: answered ? held.result : null, highlight: this.highlight(), scroll };
   }
 
   /**
@@ -2101,18 +2302,19 @@ export class TmSearchHost implements OnInit {
   #restore(anchor: TmSearchAnchor, fromField: boolean): void {
     this.#anchor = null;
     const { key, result } = anchor;
-    this.#prefilled.set(key === null || result === null ? null : { key, result });
-    this.#apply(tmSearchApply(this.#setting(), this.#state(), anchor.query), 'typing', undefined, fromField);
+    this.#prefilled.set(key === null || result === null ? null : { key, result, source: 'anchor' });
+    this.apply(tmSearchApply(this.#setting(), this.state(), anchor.query), 'typing', undefined, fromField);
     // The restore is known by the rows it reads, not by the result object:
     // a re-read, or an anchor taken while a read ran, lands a new one.
-    this.#restoring = untracked(this.#key)?.canonical ?? null;
+    this.#restoring = untracked(this.key)?.canonical ?? null;
     this.#restoreScroll = anchor.scroll;
     this.highlight.set(anchor.highlight);
   }
 
   /**
-   * Scrolls the tiles back to an anchor's offset once the restore's rows
-   * land, after they render.
+   * Scrolls the tiles back to an anchor's or a return's offset once the
+   * restore's rows land, after they render: at once when the tiles show,
+   * else once their chunk lands.
    *
    * @param result - The result that landed.
    */
@@ -2122,7 +2324,7 @@ export class TmSearchHost implements OnInit {
       return;
     }
     this.#restoreScroll = null;
-    afterNextRender(() => this.tilesView()?.scrollTo(offset), { injector: this.#injector });
+    this.#scrollPending.set(offset);
   }
 
   /** Ends the run of text changes: the next one takes a new anchor, and nothing restores from memory. */
@@ -2135,7 +2337,7 @@ export class TmSearchHost implements OnInit {
 
   /** Shows the query's text in the field when the field's own text no longer carries it. */
   #syncField(): void {
-    const q = this.#state().query.q ?? '';
+    const q = this.state().query.q ?? '';
     if (untracked(this.#fieldQuery) !== q) {
       this.fieldText.set(q);
     }
@@ -2152,7 +2354,7 @@ export class TmSearchHost implements OnInit {
    * @returns Whether Enter was taken; with no row to open on a fresh result, it stays the field's.
    */
   #enter(rowId: TmRowId | undefined, newTab: boolean): boolean {
-    const grid = this.grid();
+    const grid = this.#rowsView();
     if (grid === undefined) {
       return false;
     }
@@ -2207,7 +2409,7 @@ export class TmSearchHost implements OnInit {
     const id = rows[0]!.id;
     this.highlight.set(id);
     if (this.#open(id, pending.newTab)) {
-      this.#opened('pending', pending.newTab);
+      this.#reportOpen('pending', pending.newTab);
     }
   }
 
@@ -2231,7 +2433,7 @@ export class TmSearchHost implements OnInit {
    * @param via - How: a pointer or the keyboard on the row, its link, or a pending Enter.
    * @param newTab - Whether it opened in a new tab.
    */
-  #opened(via: 'pointer' | 'keyboard' | 'link' | 'pending', newTab: boolean): void {
+  #reportOpen(via: 'pointer' | 'keyboard' | 'link' | 'pending', newTab: boolean): void {
     this.#telemetry.event('tm.search.open', { via, newTab }, { sampled: true });
   }
 
@@ -2243,8 +2445,8 @@ export class TmSearchHost implements OnInit {
    */
   #listen(): void {
     this.keys.listen({
-      mode: this.#mode,
-      scope: (this.#mode === 'picker' ? this.#element.closest('.cdk-overlay-pane') : null) ?? this.#document,
+      mode: this.mode,
+      scope: (this.mode === 'picker' ? this.#element.closest('.cdk-overlay-pane') : null) ?? this.#document,
       field: () => this.field()?.input() ?? null,
       overlays: () => this.#contexts.overlays().length,
       typed: () => {
@@ -2261,7 +2463,7 @@ export class TmSearchHost implements OnInit {
    * @param from - The width class before.
    */
   #resize(from: 'narrow' | 'wide'): void {
-    this.#apply(tmSearchResize(this.#setting(), this.#state(), from), 'load');
+    this.apply(tmSearchResize(this.#setting(), this.state(), from), 'load');
   }
 
   /**
@@ -2294,9 +2496,13 @@ export class TmSearchHost implements OnInit {
     if (url === null) {
       return false;
     }
+    // A return highlights the row last opened (spec 0030 §7.2), in this tab or another.
+    this.lastOpened = id;
     if (newTab) {
       this.#window?.open(url, '_blank', 'noopener');
     } else {
+      // The page remembers itself, then opens the row with its way back (spec 0030 §4.4, §15.1).
+      this.#returns?.remember();
       void this.#router.navigateByUrl(url, { state: this.openState() });
     }
     return true;
@@ -2315,26 +2521,161 @@ export class TmSearchHost implements OnInit {
   }
 
   // ---------------------------------------------------------------------------
+  // The page state, the tree's model and its memory
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Restores a return to the page from its snapshot: the selection whatever
+   * the query's source, and a browse tree's expansion; and when the
+   * snapshot's rows answer the resolved query (the return's rule decides),
+   * those rows, the highlight and the tiles' offset, with no request, or
+   * under a read when the page state says they are stale or they were read
+   * in another order. Runs once, as the page initializes, before anything
+   * reads the rows. A snapshot exists only once this tab's search code wrote
+   * one, so the return's code and a tree's model are loaded by then.
+   */
+  #return(): void {
+    const returns = this.#returnNow();
+    const snapshot = untracked(this.#resolution).snapshot;
+    if (returns === null || snapshot === null) {
+      return;
+    }
+    this.selection.set(new Set(snapshot.selection));
+    if (tmSearchIsTree(untracked(this.descriptor))) {
+      this.#treeNow()?.restore(snapshot.expanded ?? null);
+    }
+
+    // --- The snapshot's rows, as the result of the resolved request's read, when they answer it ---
+    const restored = returns.restore(snapshot);
+    if (restored === null) {
+      return;
+    }
+    const { result } = restored;
+    this.restored = result;
+    if (restored.stale) {
+      // The rows show while a read refreshes them, and the read reports a restore.
+      this.#source = 'restore';
+    } else {
+      this.#prefilled.set({ key: result.key, result, source: 'restore' });
+    }
+    this.#restoring = result.key.canonical;
+    this.highlight.set(snapshot.highlight);
+    this.#restoreScroll = snapshot.scroll ?? null;
+  }
+
+  /**
+   * The page's side of the tab's page state, made the first time the page
+   * asks once the return's code has loaded, in the page's injection context:
+   * it remembers the page as it is left and before it opens a row. A
+   * picker's advanced search has none, and neither has a page left before
+   * the return's code loaded, whose next visit is then a first load.
+   *
+   * @returns The page's return, or `null` for none.
+   */
+  #returnNow(): ɵTmSearchReturn | null {
+    const module = returnModule;
+    if (this.#returns === null && module !== null && this.mode !== 'picker' && !this.#destroyRef.destroyed) {
+      this.#returns = runInInjectionContext(this.#injector, () => new module.ɵTmSearchReturn(this as unknown as ɵTmSearchReturnHost));
+    }
+    return this.#returns;
+  }
+
+  /** Loads the return's code beside a first read, once per tab; a failed load leaves the pages remembering nothing. */
+  #loadReturn(): void {
+    if (returnModule === null && this.mode !== 'picker') {
+      import('./tm-search-return').then(
+        (module) => {
+          returnModule = module;
+          this.#returnNow();
+        },
+        (error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }),
+      );
+    } else {
+      this.#returnNow();
+    }
+  }
+
+  /**
+   * The tree's model, made the first time a tree entity's page asks once its
+   * chunk has loaded, in the page's injection context. The page is the
+   * model's host: the model reads the members its interface names.
+   *
+   * @returns The model, or `null` while its chunk has not loaded.
+   */
+  #treeNow(): ɵTmSearchTreeModel | null {
+    const module = treeModule;
+    let tree = untracked(this.#tree);
+    if (tree === null && module !== null) {
+      tree = runInInjectionContext(this.#injector, () => new module.ɵTmSearchTreeModel(this as unknown as ɵTmSearchTreeHost));
+      this.#tree.set(tree);
+    }
+    return tree;
+  }
+
+  /**
+   * Loads the tree model's chunk, with the tree grid's beside it, once per
+   * tab, and makes the page's model. The rows keep the list's skeleton until
+   * both have landed, so the first load swaps once, to the tree grid's
+   * skeleton of the same geometry.
+   *
+   * @returns `null` once the model is made; the error when a chunk failed to load.
+   */
+  async #treeReady(): Promise<unknown> {
+    try {
+      if (treeModule === null) {
+        const [model, grid] = await Promise.all([import('./tm-search-tree-model'), import('./tm-search-tree-grid')]);
+        treeGridType = grid.ɵTmSearchTreeGrid;
+        treeModule = model;
+      }
+    } catch (error: unknown) {
+      return error;
+    }
+    this.#treeNow();
+    return null;
+  }
+
+  /**
+   * The expansion a browse tree's next read names: the page's remembered
+   * expansion, read where it is asked for, never tracked; a picker's own,
+   * which it remembers nowhere; none for a flat entity.
+   *
+   * @returns The expanded ids, oldest first.
+   */
+  private remembered(): ReadonlySet<TmId> {
+    if (!tmSearchIsTree(untracked(this.descriptor))) {
+      return NO_IDS;
+    }
+    if (this.mode === 'picker') {
+      return untracked(this.#tree)?.pickerExpanded ?? NO_IDS;
+    }
+    // The memory's service ships with the tree's code, which makes it. Before that code loads in this tab, the
+    // stored expansion is the whole of it: no change of this tab's can be waiting to be written.
+    return treeModule === null ? ɵtmStoredExpansion(this.#injector, this.from) : treeModule.ɵtmSearchExpanded(this.#injector, this.from);
+  }
+
+  // ---------------------------------------------------------------------------
   // The address
   // ---------------------------------------------------------------------------
 
   /**
-   * What the page opens over: the address's query and raw fragment.
+   * What the page opens over: the address's query and raw fragment, and
+   * when it first opens, this page's snapshot.
    *
    * @param navigation - Whether the page came here by Back or Forward.
+   * @param snapshot - This page's snapshot in the tab's page state; none once the page shows, as its own state is then the page's.
    * @returns The opening.
    */
-  #opening(navigation: 'open' | 'history'): TmSearchOpening {
+  #opening(navigation: 'open' | 'history', snapshot: TmSearchSnapshot | null = null): TmSearchOpening {
     // The location's own path keeps the raw fragment, which the router would decode.
     const address = new URL(this.#location.path(true), 'https://tellma.invalid');
-    return { params: address.searchParams, hash: address.hash, navigation };
+    return { params: address.searchParams, hash: address.hash, snapshot, navigation };
   }
 
   /** Re-resolves the state after a navigation that changed the address to another query. */
   #follow(): void {
     const navigation = this.#router.lastSuccessfulNavigation()?.trigger === 'popstate' ? 'history' : 'open';
     // Planned quietly first, so the page's own writes, which change nothing, report nothing.
-    if (tmSearchResolve(tmSearchQuiet(this.#setting()), this.#opening(navigation)).canonical === this.#canonical()) {
+    if (tmSearchResolve(tmSearchQuiet(this.#setting()), this.#opening(navigation)).canonical === this.canonical()) {
       return;
     }
     const resolution = tmSearchResolve(this.#setting(), this.#opening(navigation));
@@ -2342,7 +2683,7 @@ export class TmSearchHost implements OnInit {
     this.#dropAnchor();
     this.disarm();
     this.#source = 'load';
-    this.#state.set(resolution.state);
+    this.state.set(resolution.state);
     this.#syncField();
     this.#write(resolution.canonical, 'replace');
   }
@@ -2357,7 +2698,7 @@ export class TmSearchHost implements OnInit {
    */
   #leaving(): boolean {
     const navigation = this.#router.currentNavigation();
-    return navigation !== null && tmPageStateKey(this.#router.serializeUrl(navigation.finalUrl ?? navigation.extractedUrl)) !== this.#from;
+    return navigation !== null && tmPageStateKey(this.#router.serializeUrl(navigation.finalUrl ?? navigation.extractedUrl)) !== this.from;
   }
 
   /**
@@ -2390,21 +2731,34 @@ export class TmSearchHost implements OnInit {
    */
   async #load(key: TmSearchReadKey, signal: AbortSignal): Promise<TmSearchOutcome> {
     const started = performance.now();
-    // An anchor restore answers from memory: its result, with no request.
+    // An anchor's or a return's restore answers from memory: its result, with no request.
     const prefilled = untracked(this.#prefilled);
     if (prefilled !== null && prefilled.key === key) {
-      this.#time({ ...key, source: 'anchor' }, started, prefilled.result.set.rows.length === 0 ? 'empty' : 'ok');
+      this.#time({ ...key, source: prefilled.source }, started, prefilled.result.set.rows.length === 0 ? 'empty' : 'ok');
       return prefilled.result;
     }
-    const entity = untracked(this.#descriptor).name;
+    const descriptor = untracked(this.descriptor);
+    // A tree entity's model loads beside its read, so the rows show once both have landed; the return's code loads
+    // beside the first read too, so a row opened as soon as the rows land is remembered.
+    const tree = tmSearchIsTree(descriptor) ? this.#treeReady() : null;
+    this.#loadReturn();
     try {
       const wire = await this.#api.read<TmSearchWire>(key.request.route, key.request.body, { signal });
+      const missing = await tree;
+      if (missing !== null && missing !== undefined) {
+        throw missing;
+      }
       const { total, capped } = tmSearchTotal(key.request, wire);
       // A details page opened from these rows renders its title at once.
-      this.#names.remember(entity, wire.rows);
+      this.#names.remember(descriptor.name, wire.rows);
       this.#time(key, started, wire.rows.rows.length === 0 ? 'empty' : 'ok');
-      return { ok: true, key, set: wire.rows, ancestors: wire.ancestors ?? null, total, capped };
+      untracked(this.#tree)?.timeRead(key.request, performance.now() - started);
+      const result: TmSearchResult = { ok: true, key, set: wire.rows, ancestors: wire.ancestors ?? null, total, capped };
+      this.fetched.add(result);
+      return result;
     } catch (caught) {
+      // A tree's failure shows once its model has loaded, which says what a too-large tree shows instead.
+      await tree;
       const error = tmSearchApiError(caught);
       if (!(caught instanceof TmApiError)) {
         // Not the server's answer: a fault of the client's, reported as one.
@@ -2460,7 +2814,7 @@ export class TmSearchHost implements OnInit {
     if (reason !== null) {
       return { kind: 'calculation', reason };
     }
-    return tmSearchRefusedState(key.request, this.#mode, error) ?? { kind: 'error', error, entity: this.#descriptor().name };
+    return tmSearchRefusedState(key.request, this.mode, error) ?? { kind: 'error', error, entity: this.descriptor().name };
   }
 
   /**
@@ -2491,7 +2845,7 @@ export class TmSearchHost implements OnInit {
       this.#speak(message);
     }
     // A leaf or a named filter from code that the server refused is a distribution's bug.
-    if (held.failure !== null && held.failure !== previous.failure && tmSearchDiagnose(held.failure.key.request, this.#mode, held.failure.error)?.state === 'invalid-code') {
+    if (held.failure !== null && held.failure !== previous.failure && tmSearchDiagnose(held.failure.key.request, this.mode, held.failure.error)?.state === 'invalid-code') {
       this.#telemetry.event('tm.search.custom-filter-invalid');
     }
   }
@@ -2518,7 +2872,7 @@ export class TmSearchHost implements OnInit {
     }
     const setting = this.#setting();
     const extra = new Set([...tmSearchTilePaths(setting), ...tmSearchTreeKeys(setting.descriptor)]);
-    const from = this.#state().columnsFrom;
+    const from = this.state().columnsFrom;
     for (const { key, reason } of plan.dropped) {
       const id = `${key}\n${reason}`;
       if (!this.#reported.drops.has(id)) {
@@ -2556,11 +2910,11 @@ export class TmSearchHost implements OnInit {
   #publish(): void {
     const { ɵtemplate } = this.#data;
     const template =
-      ɵtemplate === undefined ? '/:t/:segment' : this.#mode === 'list' || this.#segment === undefined ? ɵtemplate : ɵtemplate.replace(':segment', this.#segment);
+      ɵtemplate === undefined ? '/:t/:segment' : this.mode === 'list' || this.#segment === undefined ? ɵtemplate : ɵtemplate.replace(':segment', this.#segment);
     this.#contexts.register(
       {
         kind: 'search',
-        entity: this.#descriptor().name,
+        entity: this.descriptor().name,
         routeTemplate: template,
         title: this.title,
         status: this.#status,
@@ -2576,7 +2930,7 @@ export class TmSearchHost implements OnInit {
   /** The page context's state: the query, the view, the list choice and the selection. */
   #contextState(): TmJson {
     const setting = this.#setting();
-    const query = this.#state().query;
+    const query = this.state().query;
     const effective = tmSearchEffective(setting, query);
     const selection = [...this.selection()];
     return {
@@ -2623,8 +2977,8 @@ export class TmSearchHost implements OnInit {
 
   /** The page context's errors: the invalid filter's diagnostics, else the read's error with its trace id. */
   #contextErrors(): readonly TmContextError[] {
-    const failure = this.#held().failure;
-    return failure === null ? [] : tmSearchContextErrors(failure.key.request, this.#mode, failure.error);
+    const failure = this.held().failure;
+    return failure === null ? [] : tmSearchContextErrors(failure.key.request, this.mode, failure.error);
   }
 
   /** Registers the host's own page actions and the declaration's. */
@@ -2636,7 +2990,7 @@ export class TmSearchHost implements OnInit {
     // --- Create, when the entity creates from this page ---
     const create = untracked(this.create);
     if (create !== null) {
-      const entity = this.#descriptor().name;
+      const entity = this.descriptor().name;
       const reason = this.#permissions.disabledReason(entity, 'save');
       actions.register(
         {

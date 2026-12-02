@@ -21,6 +21,7 @@ import {
   type OutputEmitterRef,
   type Signal,
   type Type,
+  type WritableSignal,
 } from '@angular/core';
 import {
   TmDisplayNames,
@@ -40,17 +41,22 @@ import type { TmGridRowActivation } from '@tellma/core-ui/grid';
 import { TmTileContent, TmTiles, TmTilesEmpty, type TmTileImage, type TmTileLayout, type TmTileText } from '@tellma/core-ui/tiles';
 
 import { tmSearchQuiet } from './tm-search-canonical';
+import type { ɵTmSearchTreeView } from './tm-search-grid-page';
 import type { TmSearchKeys } from './tm-search-keys';
 import { tmSearchIsActivatable, tmSearchTileParts, type TmSearchSetting } from './tm-search-model';
 import { TmSearchState as TmSearchStateView, type TmSearchRegionState } from './tm-search-state';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
+import { ɵTmSearchTreeTiles } from './tm-search-tree-tiles';
 
 // The tiles view (spec 0030 §2.3, §8): the same rows, selection and
 // highlight as the grid, each row a tile whose parts the declaration's
 // `tile` maps, or whose body its component draws. It loads in a chunk of its
 // own the first time the page shows tiles, so a page that only ever shows
 // the grid never downloads it. The region's states render in the tiles'
-// empty template; the first load shows the tiles' own skeleton.
+// empty template; the first load shows the tiles' own skeleton. A tree
+// entity's rows show as a tree of tiles (§16), drawn by a component of its
+// own that loads apart again, the first time the tiles show a tree, so flat
+// tiles never download it.
 
 /** The value types a tile's top-end text shows as a number: tabular digits, at the physical right. */
 const NUMERIC = new Set(['integer', 'decimal', 'float']);
@@ -72,36 +78,45 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
  */
 @Component({
   selector: 'tm-search-tiles',
-  imports: [NgComponentOutlet, TmSearchStateView, TmTileContent, TmTiles, TmTilesEmpty],
+  imports: [NgComponentOutlet, TmSearchStateView, TmTileContent, TmTiles, TmTilesEmpty, ɵTmSearchTreeTiles],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <tm-tiles
-      class="tm-search-tiles__tiles"
-      [data]="rows()"
-      [rowId]="rowId"
-      [layout]="layout()"
-      [ariaLabel]="label()"
-      [loading]="loading()"
-      selectable
-      [selectedIds]="selectedIds()"
-      (selectedIdsChange)="selectedIdsChange.emit($event)"
-      [(activeRowId)]="activeRowId"
-      (rowActivate)="rowActivate.emit($event)"
-    >
-      <!-- A declared tile component draws the body, once loaded; the mapped parts until then. -->
-      @if (body(); as component) {
-        <ng-template tmTileContent let-row let-id="rowId">
-          <ng-container *ngComponentOutlet="component; inputs: { value: id, row }" />
-        </ng-template>
+    @if (tree(); as shape) {
+      <!-- A tree of tiles, whose component loads the first time the tiles show a tree; the tiles' skeleton until it lands. -->
+      @defer (on immediate) {
+        <tm-search-tree-tiles #treeTiles [view]="this" [tree]="shape" />
+      } @placeholder {
+        <tm-tiles class="tm-search-tiles__tiles" [data]="[]" [rowId]="rowId" [layout]="layout()" [ariaLabel]="label()" [loading]="true" />
       }
-
-      <!-- No rows: the region's state in their place. -->
-      <div *tmTilesEmpty class="tm-search-tiles__state">
-        @if (state(); as shown) {
-          <tm-search-state [state]="shown" [speaker]="keys()" [editable]="editable()" (clear)="clear.emit($event)" (retry)="retry.emit()" (edit)="edit.emit()" />
+    } @else {
+      <tm-tiles
+        class="tm-search-tiles__tiles"
+        [data]="rows()"
+        [rowId]="rowId"
+        [layout]="layout()"
+        [ariaLabel]="label()"
+        [loading]="loading()"
+        selectable
+        [selectedIds]="selectedIds()"
+        (selectedIdsChange)="selectedIdsChange.emit($event)"
+        [(activeRowId)]="activeRowId"
+        (rowActivate)="rowActivate.emit($event)"
+      >
+        <!-- A declared tile component draws the body, once loaded; the mapped parts until then. -->
+        @if (body(); as component) {
+          <ng-template tmTileContent let-row let-id="rowId">
+            <ng-container *ngComponentOutlet="component; inputs: { value: id, row }" />
+          </ng-template>
         }
-      </div>
-    </tm-tiles>
+
+        <!-- No rows: the region's state in their place. -->
+        <div *tmTilesEmpty class="tm-search-tiles__state">
+          @if (state(); as shown) {
+            <tm-search-state [state]="shown" [speaker]="keys()" [editable]="editable()" (clear)="clear.emit($event)" (retry)="retry.emit()" (edit)="edit.emit()" />
+          }
+        </div>
+      </tm-tiles>
+    }
   `,
   styles: `
     :host {
@@ -158,6 +173,9 @@ export class ɵTmSearchTiles {
   /** Whether the states offer Edit filter. */
   readonly editable: InputSignal<boolean> = input(false);
 
+  /** The tree the rows show as; `null` for flat tiles. */
+  readonly tree: InputSignal<ɵTmSearchTreeView | null> = input<ɵTmSearchTreeView | null>(null);
+
   /** Emits the ids of the checked rows. */
   readonly selectedIdsChange: OutputEmitterRef<ReadonlySet<string | number>> = output<ReadonlySet<string | number>>();
 
@@ -173,14 +191,20 @@ export class ɵTmSearchTiles {
   /** Emits when a state asks to edit the filter expression. */
   readonly edit: OutputEmitterRef<void> = output<void>();
 
-  /** The tiles, which the search field drives. */
-  readonly tiles: Signal<TmTiles<TmPlanRow> | undefined> = viewChild<TmTiles<TmPlanRow>>(TmTiles);
+  /** The flat tiles, or the tree's stand-in while its component loads; `undefined` once a tree shows. */
+  private readonly flatTiles = viewChild<TmTiles<TmPlanRow>>(TmTiles);
 
-  /** A row's id. */
-  protected readonly rowId = (row: TmPlanRow): TmId => row.id;
+  /** The tree of tiles, once its component has loaded; `undefined` while flat tiles show. */
+  private readonly treeOfTiles = viewChild<ɵTmSearchTreeTiles>('treeTiles');
 
-  /** The declared tile component, once loaded; `null` for none, while it loads, or when it failed. */
-  protected readonly body = signal<Type<unknown> | null>(null);
+  /** The tiles, flat or a tree's, which the search field drives. */
+  readonly tiles: Signal<TmTiles<TmPlanRow> | undefined> = computed(() => this.flatTiles() ?? this.treeOfTiles()?.tiles());
+
+  /** A row's id, which the tree of tiles reads too. */
+  readonly rowId: (row: TmPlanRow) => TmId = (row) => row.id;
+
+  /** The declared tile component, once loaded, which the tree of tiles draws too; `null` for none, while it loads, or when it failed. */
+  readonly body: WritableSignal<Type<unknown> | null> = signal<Type<unknown> | null>(null);
 
   /** The declared tile component's loader, read once. */
   readonly #component = computed(() => {
@@ -194,7 +218,8 @@ export class ɵTmSearchTiles {
     const rows = this.rows();
     const objects = new WeakMap<TmPlanRow, TmJsonObject>();
     if (set !== null) {
-      // The rows are the set's rows in order, so a row and its wire object share an index.
+      // The rows are the set's rows in order, a tree's too, whose set the page aligns with them, so a row and its
+      // wire object share an index.
       tmRowsToObjects(this.setting().descriptor, set).forEach((object, index) => {
         const row = rows[index];
         if (row !== undefined) {
@@ -205,8 +230,8 @@ export class ɵTmSearchTiles {
     return objects;
   });
 
-  /** The tiles' layout, mapped from the declaration's tile and rebuilt when the setting or the targets move. */
-  protected readonly layout = computed(() => this.#layout(this.setting(), this.targetOf()));
+  /** The tiles' layout, mapped from the declaration's tile and rebuilt when the setting or the targets move; the tree of tiles builds on it. */
+  readonly layout: Signal<TmTileLayout<TmPlanRow>> = computed(() => this.#layout(this.setting(), this.targetOf()));
 
   /**
    * Registers the tiles' own strings, which ship with this chunk, and loads

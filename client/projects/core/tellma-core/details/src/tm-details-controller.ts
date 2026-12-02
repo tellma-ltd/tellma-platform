@@ -19,6 +19,7 @@ import {
   signal,
   type Type,
   untracked,
+  type WritableSignal,
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { TmConfirm } from '@tellma/core-ui/confirm';
@@ -37,6 +38,7 @@ import {
   type TmPageAction,
   TmPageContexts,
   TmPermissions,
+  type TmSecurableRef,
   TmServerText,
   TmUrls,
 } from '@tellma/core';
@@ -276,6 +278,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Whether a write is in flight. */
   readonly busy: Signal<boolean> = this.#busy.asReadonly();
 
+  /** Whether a write is in flight, which the record's actions set around theirs. Internal. */
+  readonly ɵbusy: WritableSignal<boolean> = this.#busy;
+
   /** Whether the host itself is navigating, which its leave guard never asks about. */
   readonly #navigating = signal(false);
 
@@ -396,18 +401,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Why Edit is disabled for a fact the user can act on, or `null`. */
   readonly editReason: Signal<string | null> = computed(() => {
     const source = this.source();
-    if (!source.can.edit()) {
-      return this.#reason(source);
-    }
-    const refusal = this.#record()?.refused()['save'];
-    if (refusal === undefined) {
-      return null;
-    }
-    if (refusal === 'outside-filter') {
-      const [resource, action] = source.editSecurable ?? source.saveSecurable?.() ?? [source.entity, 'Save'];
-      return this.#l10n.ɵtext('tm.details.outsideFilter', { permission: this.#permissions.label(resource, action)() })();
-    }
-    return this.#injector.get(TmServerText).message(refusal)();
+    return source.can.edit() ? this.#refusal('save', source.editSecurable ?? source.saveSecurable?.() ?? [source.entity, 'Save']) : this.#reason(source);
   });
 
   /** Why New is disabled for a fact the user can act on, or `null`. */
@@ -790,6 +784,25 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         this.#layoutFailure.set(LAYOUT_FAILED());
       }
     }
+  }
+
+  /**
+   * Why the record's own `permissions` extra refuses an ability:
+   * `outside-filter` names the securable's permission; any other reason is
+   * a server key.
+   *
+   * @param ability - The ability, such as `save`.
+   * @param securable - The securable an `outside-filter` refusal names.
+   * @returns The reason, or `null` when the record refuses nothing of it.
+   */
+  #refusal(ability: string, [resource, action]: TmSecurableRef): string | null {
+    const refusal = this.#record()?.refused()[ability];
+    if (refusal === undefined) {
+      return null;
+    }
+    return refusal === 'outside-filter'
+      ? this.#l10n.ɵtext('tm.details.outsideFilter', { permission: this.#permissions.label(resource, action)() })()
+      : this.#injector.get(TmServerText).message(refusal)();
   }
 
   /**

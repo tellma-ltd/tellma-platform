@@ -94,7 +94,7 @@ export async function ɵtmRunAction(
       sent?.(rows);
       return { body: await api.write<TmJson>(route, ɵtmActionBody(action, rows, options, descriptor.extras), { confirmations }) };
     },
-    { entity, ids },
+    { entity, ids, ...(options.answered && { answered: options.answered }) },
   );
 
   // --- The outcome, by what the action returns ---

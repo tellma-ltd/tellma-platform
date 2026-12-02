@@ -181,6 +181,8 @@ export async function ɵtmConfirmationRounds<T>(
     const offered = without.length > 0 && without.length < remaining.length ? without : [];
 
     const answer = await ask(injector, context.entity, warnings, error, offered.length);
+    // The caller hears each answer, as its telemetry records it.
+    context.answered?.({ choice: answer ?? 'cancel', warnings: warnings.length });
     if (answer === undefined) {
       return null;
     }

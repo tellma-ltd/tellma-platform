@@ -24,7 +24,7 @@ own.
 | `@tellma/core/column-filter` | `tm-column-filter`, the control that edits one column's filter: the operator, the values each column kind takes (a text input, exact number inputs, a date or a date range, an enum's checkboxes, multi-select or searchable multi-picker, true or false, related rows), Clear and Apply | lazy, when a column header's filter popover first opens |
 | `@tellma/core/expression-editor` | `tm-expression-editor`, the editor of one Queryex clause: a fixed-height box with the code drawn in colour under a native textarea, a status line with the problems list (F8 and Shift+F8 step through them), the clause's parameter chips, an insertion at the caret as one undo step (`insertAtCaret`) and a dropped path re-spaced, a form field control and a grid's popup cell editor; the draft its editors of one query share (`injectTmQueryexDraft`), which checks every clause with `queryex/discover` once the typing pauses; and the Queryex text it reads and writes beside the lexer: a text's parameters (`tmQxParameters`) and an insertion that never splits a token (`tmQxInsert`) | lazy, with the search page's advanced filter, the role editor's permission filters, the report studio and report parameters |
 | `@tellma/core/path-picker` | `tm-path-picker`, a root entity's fields as a tree: column keys or Queryex paths, navigations as branches, the multilingual twins, image and file navigations, date parts in the active calendar, a search three navigation steps deep, `tm.path` drags whose text is valid Queryex, activation and selection; paths the user cannot reach never show | lazy, with the search page's column chooser and advanced filter, the role editor and the report studio |
-| `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the host's page context and page actions. A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
+| `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the page state a return restores from with no request (the snapshot the page remembers as it is left and before it opens a row, and the rule that restores it when its rows still answer the query), loaded beside the first read; a tree entity's rows as a browse tree or, under a search, a search tree with its context rows and legend, with the Tree or List toggle, the remembered expansion and a too-large tree's list, whose model (with the toggle, the notice and the legend) and tree grid load beside a tree entity's first read and whose tree of tiles loads the first time it shows; the host's page context and page actions. A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
 | `@tellma/core/leader` | The leader election of the routed tenant over a Web Lock, and the leader tab's work: its realtime connection, the relay of hub events, the leader documents' reads and the polls of degraded mode; the app loads it with `import()` after its first render, and `TmLeader` reports what it decides | lazy, through `import()` after first render |
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
 | `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version and the update banner; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
@@ -1187,7 +1187,9 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   and Continue, which resends with the confirmed keys as `Tellma-Confirm`. When the warnings name
   fewer rows than `ids` holds, "Continue without these {n}" resends the others through the
   attempt's `skip`. Cancel resolves `null`; a fifth warning in one run, or more than 16 keys,
-  fails as a `server` error. Every action runs through it.
+  fails as a `server` error. Every action runs through it. `answered` hears each answer to the
+  dialog (`continue`, `skip` or `cancel`, with how many warnings it listed), such as for a page's
+  telemetry; `TmEntityActions.run` and `dialog` pass it on from their options.
 - **Error paths** (`@tellma/core/error-paths`). `tmSplitErrorPath('entities[0].lines[1].amount')` splits a server path into
   `['entities', 0, 'lines', 1, 'amount']`; `tmWalkErrorPath(form, segments, { entity, entities })`
   follows the segments through a Signal Forms tree by the wire's names, each child collection
@@ -1201,7 +1203,7 @@ the first details route and renders `TmDetailsHost` with the entity, the route's
 `new`) and `?clone=`; the host loads the entity's declared `details` layout and renders it in the
 page's band, under a header the host owns: the crumb back to the entity's search page, the
 record's display name (the entity's singular while it loads, "New {entity}" in create mode), the
-Active or Inactive badge of an activatable entity, Edit, New, Refresh and the actions menu, and
+Active or Inactive badge of an activatable entity, Edit, New, Refresh and the Actions menu, and
 Save and Cancel in edit mode. Edit and New are disabled with `TmPermissions.disabledReason` when the
 user lacks Save, and Edit is disabled again by the record's own refusals in the `permissions` extra.
 
@@ -1280,6 +1282,29 @@ export default class CustomerDetails {
   so far); a 404 on an update asks through `deleted()`, whose Discard changes goes to the search
   page; every other failure goes to `TmErrorPresenter` with the edit kept, Try again saving again
   where the write may have committed. Cancel clears the server errors and the summary.
+- **The record's actions.** Every action the metadata offers on the record is a page action, so
+  the toolbar, the Actions menu, the shortcuts and the assistant are views of the same ones:
+  Clone; Activate or Deactivate by the record's state on an activatable entity; Delete, and Delete
+  with descendants on a tree; and the entity's own actions as `<schema>.<entity-kebab>.<action>`,
+  in the declaration's order, where `button: true` promotes one to the toolbar and `visible`
+  hides it. Each is enabled in view mode over the routed record once it shows, a refresh of it
+  included, and disabled while a step loads another or a write runs (a dialog's included, and
+  from the invocation on, so Edit waits too); one runs at a time. A disabled one says why, the
+  first that applies: the tenant's read-only or
+  frozen state, the missing grant, then the record's own refusal in the `permissions` extra
+  (`outside-filter` names the permission, any other key is the server's text). The menu groups
+  them (the record's, the entity's own, then the deletes); below `lg`, New and the promoted
+  actions move into its first group. Delete asks first, then writes under the busy overlay at
+  once, marks the lists stale, forgets the record's snapshot, replaces the page with the list's
+  and says "{Entity} deleted."; Activate and Deactivate take the write's read-back as the server
+  copy; an entity action runs at once or in its dialog (generated, or declared), then takes its
+  read-back or reads the record again (and reads again when a read-back lands over a refresh),
+  and a background job it starts toasts. An action whose
+  label exists only as the metadata's fallback shows that fallback everywhere, its question's
+  button included. Their code loads just after the first frame, which holds the places of the
+  declaration's promoted buttons and the Actions trigger, and what they run loads on first use.
+  If that code cannot load, New stays on the toolbar at every width and the trigger says the
+  page is offline.
 - **Leaving.** `tmLeaveGuard({ dirty, busy, discard })` asks "Leave without saving?" through
   `TmDetailsDialogs.leave()` on a router navigation away from a dirty page (Discard changes clears
   the draft and leaves; Stay keeps the page and the history), refuses while a write runs, and
@@ -1289,7 +1314,8 @@ export default class CustomerDetails {
 - **Other sources.** A settings page renders `<tm-details-page [source]="source" [layout]="layout" />`
   over a `TmDetailsSource` of its own, with the same lifecycle and header, unrouted.
 - **Testing.** `TmDetailsPageHarness` in `@tellma/core-testing` reads and drives the header, the
-  mode, the progress bar and the error state, and hands out the error summary
+  mode, the progress bar and the error state, opens the Actions menu (`openActions()`), finds a
+  promoted action's button (`getActionButton(id)`), and hands out the error summary
   (`TmDetailsSummaryHarness`); `TmChildGridHarness` reads a child grid's frame,
   state, height and totals and hands out its grid; `tmFakeDetails()` gives a layout test a real record
   state over a fake host, with `providers` to give the layout and `rules` for the form's own rules.

@@ -303,7 +303,12 @@ class TmDetailsSaveRun<T> {
           .write({ model: body, base, concurrency, confirmations: attempt.confirmations })
           .finally(() => view?.removeEventListener('beforeunload', unload));
       },
-      { entity: source.entity, confirmations: confirmed },
+      {
+        entity: source.entity,
+        confirmations: confirmed,
+        // Spec 0031 §18: each answer to the warnings is recorded, by how many the dialog listed.
+        answered: ({ choice, warnings }) => this.#injector.get(TmTelemetry).event('tm.details.confirm', { choice, warnings: warnings > 1 ? '2+' : '1' }),
+      },
     );
     let saved: TmDetailsRecord<T> | null;
     try {

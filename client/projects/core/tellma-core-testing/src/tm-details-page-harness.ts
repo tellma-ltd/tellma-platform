@@ -4,15 +4,15 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ComponentHarness, HarnessPredicate } from '@angular/cdk/testing';
-import { TmButtonHarness, TmEmptyStateHarness, TmProgressBarHarness } from '@tellma/core-ui-testing';
+import { TmButtonHarness, TmEmptyStateHarness, TmMenuHarness, TmProgressBarHarness } from '@tellma/core-ui-testing';
 
 import { TmDetailsSummaryHarness } from './tm-details-summary-harness';
 
 // The harness of @tellma/core/details's page: the routed host and the
 // source page draw the same frame, so one harness reads both. It reads the
 // header (crumb, title, badges, toolbar), the band's busy and error states,
-// the error summary and the polite status, and drives the toolbar as a user
-// would.
+// the error summary and the polite status, and drives the toolbar, its
+// promoted actions and the Actions menu as a user would.
 
 /** The toolbar's buttons, by what they do. */
 export type TmDetailsPageButton = 'edit' | 'create' | 'save' | 'cancel' | 'refresh' | 'actions';
@@ -107,6 +107,28 @@ export class TmDetailsPageHarness extends ComponentHarness {
       throw new Error(`The details page shows no ${button} button in its current mode.`);
     }
     await harness.click();
+  }
+
+  /**
+   * A primary page action's toolbar button, such as an entity action its
+   * declaration promotes, or `null` while the toolbar does not show it, as
+   * below the large breakpoint, where it is in the Actions menu.
+   *
+   * @param id - The page action's id, such as `acme.customer.set-credit-limit`.
+   * @returns Its harness.
+   */
+  async getActionButton(id: string): Promise<TmButtonHarness | null> {
+    return this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: `[data-tm-action="${id}"]` }))();
+  }
+
+  /**
+   * Opens the Actions menu. Fails when the toolbar does not show it.
+   *
+   * @returns The open menu, whose items carry the record's actions and their disabled reasons.
+   */
+  async openActions(): Promise<TmMenuHarness> {
+    await this.click('actions');
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
   }
 
   /** The mode the toolbar shows: `view` with Edit or Refresh, `edit` with Save. */

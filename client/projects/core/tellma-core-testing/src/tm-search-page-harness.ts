@@ -14,6 +14,7 @@ import {
   TmProgressBarHarness,
   TmSegmentedHarness,
   TmTilesHarness,
+  TmTreeGridHarness,
 } from '@tellma/core-ui-testing';
 
 import { TmColumnFilterHarness } from './tm-column-filter-harness';
@@ -26,7 +27,9 @@ import { TmSearchFiltersHarness } from './tm-search-filters-harness';
 // the first load's skeleton, the progress bar of a re-read, and the state a
 // read shows in the rows' place with the way out it offers; the tiles in
 // the grid's place, the view toggle, the tabs in their segmented or menu
-// form, the Filters button and its popup, and each column's filter button.
+// form, the Filters button and its popup, and each column's filter button;
+// and a tree entity's tree grid, its Tree or List toggle, the notice of a
+// tree shown as a list, a search tree's context rows and their legend.
 
 /** What the Create control of a search page is: a link to the create page, or a button that says why it is disabled. */
 export interface TmSearchPageCreate {
@@ -89,6 +92,15 @@ export class TmSearchPageHarness extends ComponentHarness {
   /** The view toggle. */
   readonly #view = this.locatorForOptional(new HarnessPredicate(TmSegmentedHarness, { selector: '[data-tm-view]' }));
 
+  /** The Tree or List toggle of a tree entity. */
+  readonly #list = this.locatorForOptional(new HarnessPredicate(TmSegmentedHarness, { selector: '[data-tm-list]' }));
+
+  /** The notice of a tree too large to load at once, shown as a list. */
+  readonly #treeNotice = this.locatorForOptional('[data-tm-tree-notice]');
+
+  /** A search tree's legend. */
+  readonly #legend = this.locatorForOptional('[data-tm-tree-legend]');
+
   /** The tabs' segmented control, from `lg`. */
   readonly #tabsSegmented = this.locatorForOptional(new HarnessPredicate(TmSegmentedHarness, { selector: '[data-tm-tabs]' }));
 
@@ -120,6 +132,72 @@ export class TmSearchPageHarness extends ComponentHarness {
    */
   getTiles(): Promise<TmTilesHarness | null> {
     return this.locatorForOptional(TmTilesHarness)();
+  }
+
+  /**
+   * The tree grid of a tree entity's rows, in the grid's place while the
+   * rows show as a tree.
+   *
+   * @returns The tree grid's harness, or `null` while the rows show as a list or the tree grid's code loads.
+   */
+  getTreeGrid(): Promise<TmTreeGridHarness | null> {
+    return this.locatorForOptional(TmTreeGridHarness)();
+  }
+
+  /**
+   * The rows a search tree shows as context: the ancestors of its matches
+   * that did not match themselves, which the tree grid mutes.
+   *
+   * @returns The rows' 0-based indexes in the tree grid's visible rows, in order; empty without a tree grid.
+   */
+  async getContextRowIndexes(): Promise<number[]> {
+    const rows = await this.locatorForAll('tm-tree-grid [role="row"].tm-grid__row--muted')();
+    // The header row is row 1 of the grid's rows, so the first data row is 2.
+    const indexes = await Promise.all(rows.map(async (row) => Number(await row.getAttribute('aria-rowindex')) - 2));
+    return indexes.sort((a, b) => a - b);
+  }
+
+  /**
+   * What the Tree or List toggle of a tree entity shows checked.
+   *
+   * @returns The checked segment's label, or `null` when the page has no such toggle.
+   */
+  async getList(): Promise<string | null> {
+    return (await this.#list())?.getCheckedLabel() ?? null;
+  }
+
+  /**
+   * Shows a tree entity's rows as its tree or its list, from the toggle.
+   *
+   * @param label - The segment's label, such as "Tree" or "List".
+   */
+  async setList(label: string): Promise<void> {
+    const list = await this.#list();
+    if (list === null) {
+      throw new Error('The search page has no Tree or List toggle.');
+    }
+    return list.check(label);
+  }
+
+  /**
+   * The notice over the rows when a tree too large to load at once shows as
+   * a list.
+   *
+   * @returns The notice's text, or `null` when none shows.
+   */
+  async getTreeNotice(): Promise<string | null> {
+    const notice = await this.#treeNotice();
+    return notice === null ? null : (await notice.text()).trim();
+  }
+
+  /**
+   * The legend under a search tree's rows, which says what its muted rows are.
+   *
+   * @returns The legend's text, or `null` when none shows.
+   */
+  async getLegend(): Promise<string | null> {
+    const legend = await this.#legend();
+    return legend === null ? null : (await legend.text()).trim();
   }
 
   /**
