@@ -1921,24 +1921,31 @@ describe('TmSearchHost', () => {
       // global stylesheet, so nothing holds the page to the viewport's height, and the page's own block size outranks
       // a rule on its tag: the rule takes precedence as an inline height would.
       const sized = document.head.appendChild(document.createElement('style'));
-      sized.textContent = 'tm-search-host { block-size: 400px !important; }';
       try {
         const { location, rig } = await open('/17/customers', { width: 'xs', rows: customers(60) });
         const scroller = (): HTMLElement | null => host()?.querySelector<HTMLElement>('.tm-tiles__scroller') ?? null;
         await tmSettleUntil(() => host()?.querySelector('tm-tiles .tm-tiles__item[data-index]') != null, 'the tiles show');
+
+        // The header takes what it needs at xs and the tiles the rest, so the page's height is the header's plus
+        // room for several tiles: a fixed page height can leave the tiles less than one tile, or none at all.
+        const room = 400;
+        const chrome = host()!.getBoundingClientRect().height - scroller()!.getBoundingClientRect().height;
+        sized.textContent = `tm-search-host { block-size: ${Math.ceil(chrome) + room}px !important; }`;
+        await tmSettleUntil(() => scroller()!.getBoundingClientRect().height >= room, 'the tiles take their room');
         scroller()!.scrollTop = 300;
         scroller()!.dispatchEvent(new Event('scroll'));
         await tmSettle();
         const offset = scroller()!.scrollTop;
         expect(offset).toBeGreaterThan(0);
 
-        // The row opened is one in view, as a press or Enter opens one: the return highlights it, and a highlighted
-        // row out of view scrolls into it.
+        // The row opened is one the tiles render wholly in view at that offset, as a press or Enter opens one: the
+        // return highlights it, and a highlighted row out of view scrolls into it.
         const view = scroller()!.getBoundingClientRect();
         const shown = [...scroller()!.querySelectorAll<HTMLElement>('.tm-tiles__item[data-index]')].find((tile) => {
           const box = tile.getBoundingClientRect();
           return box.top >= view.top && box.bottom <= view.bottom;
         });
+        expect(shown).toBeDefined();
         const id = Number(shown!.getAttribute('data-index')) + 1;
 
         await tmSearchTestReturnLoads();
