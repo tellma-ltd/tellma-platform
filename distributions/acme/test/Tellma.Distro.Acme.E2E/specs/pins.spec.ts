@@ -246,13 +246,28 @@ test.describe('pins and the account', () => {
     // What could start a sync, so a sync the flow sees names its cause: each realtime event the
     // page received, and each sync's trigger, as the telemetry the page sends reports it.
     const received: string[] = [];
+    // The hub's handshake answer: the leader's connection is up.
+    let connected!: () => void;
+    const hubUp = new Promise<void>((resolve) => (connected = resolve));
     page.on('websocket', (socket) =>
       socket.on('framereceived', ({ payload }) => {
-        if (typeof payload === 'string' && payload.includes('"target":"event"')) {
+        if (typeof payload !== 'string') {
+          return;
+        }
+        if (payload.startsWith('{}')) {
+          connected();
+        } else if (payload.includes('"target":"event"')) {
           received.push(payload.replaceAll('\u001e', ''));
         }
       }),
     );
+    // Every request from the launch on, so the wait below sees the launch's own syncs end.
+    const launch: string[] = [];
+    page.context().on('request', (request) => {
+      if (request.serviceWorker() === null) {
+        launch.push(new URL(request.url()).pathname);
+      }
+    });
     const triggers: string[] = [];
     page.context().on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/api/client-telemetry')) {
@@ -270,6 +285,11 @@ test.describe('pins and the account', () => {
     await expect(sessionButton(page, lang)).toBeVisible();
     await launched;
     await page.waitForLoadState('networkidle');
+    // The leader connects to the hub once its chunk loads at idle, and on connecting it syncs to
+    // catch up on what it missed (spec 0025 §8.4). That sync is the launch's, not the switch's,
+    // so the switch starts once the hub is up and the refresher has nothing left to send.
+    await hubUp;
+    await refresherSettled(page, 1, launch);
 
     // Every request from here on: the switch's own, and anything it sets off.
     const paths: string[] = [];

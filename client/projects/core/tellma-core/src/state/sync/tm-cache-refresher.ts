@@ -157,9 +157,6 @@ const LAUNCH = ['settings', 'me', 'tenant'] as const;
 /** The shortest time between two syncs of a tenant in one browser. */
 const THROTTLE_MS = 2_000;
 
-/** How many tags an own write replaced the refresher keeps per tag name, to know a report of one as stale. */
-const SUPERSEDED_KEPT = 8;
-
 /** The first delay of an unchanged boundary, doubled up to {@link BACKOFF_MAX_MS}. */
 const BACKOFF_MS = 30_000;
 
@@ -198,12 +195,6 @@ export class TmCacheRefresher {
   readonly #pending = new Map<number, TmRun>();
   /** Each tenant's own writes in flight, each settling once its result is adopted or it failed. */
   readonly #writes = new Map<number, Set<Promise<void>>>();
-  /**
-   * The tags this tab's own adopted writes replaced, by partition and tag
-   * name: a tag never comes back once replaced, so a response or an event
-   * that reports one was produced before the write and asks for nothing.
-   */
-  readonly #superseded = new Map<string, Set<string>>();
   /** Each tenant's signal, aborted when the tab leaves the tenant or the page. */
   readonly #aborts = new Map<number, AbortController>();
   /** The jitter timers of hub events. */
@@ -380,9 +371,7 @@ export class TmCacheRefresher {
   /**
    * Stores a write's own results as server truth: this tab's documents show
    * them at once, so the write's response header finds its tags held, and
-   * the store writes them under the tenant's sync lock. The tags they
-   * replace are stale from then on: a response or an event produced before
-   * the write that reports one starts no sync.
+   * the store writes them under the tenant's sync lock.
    *
    * @param tenantId - The tenant.
    * @param docs - The write's results.
@@ -427,26 +416,11 @@ export class TmCacheRefresher {
       };
     }
     let release: () => void;
-    const before = this.#held(partition);
     try {
       release = this.#store.ɵshow(partition, updates);
     } catch (error) {
       this.#failed(error, partition.tenantId);
       return;
-    }
-    // --- The tags the write replaced, which a report produced before it can still name ---
-    const after = this.#held(partition);
-    for (const [name, tag] of Object.entries(before)) {
-      if (after[name] !== tag) {
-        const key = `${partition.sub}/${partition.tenantId}:${name}`;
-        const replaced = this.#superseded.get(key) ?? new Set<string>();
-        replaced.add(tag);
-        // A handful is plenty: a stale report trails its write by one round trip.
-        if (replaced.size > SUPERSEDED_KEPT) {
-          replaced.delete(replaced.values().next().value!);
-        }
-        this.#superseded.set(key, replaced);
-      }
     }
     // An out-of-order adoption may store an older bag; the next header repairs it.
     this.#locked(partition, () => this.#store.ɵwrite(partition, updates).finally(release));
@@ -564,15 +538,10 @@ export class TmCacheRefresher {
     return held;
   }
 
-  /**
-   * The reported client tags that differ from the held ones, other than a
-   * tag this tab's own write replaced: a report produced before that write.
-   */
+  /** The reported client tags that differ from the held ones. */
   #wanted(partition: TmTenantPartition, tags: Readonly<Record<string, string>>): [string, string][] {
     const held = this.#held(partition);
-    const stale = (name: string): boolean =>
-      this.#superseded.get(`${partition.sub}/${partition.tenantId}:${name}`)?.has(tags[name]!) === true;
-    return CLIENT_TAGS.filter((name) => tags[name] !== undefined && tags[name] !== held[name] && !stale(name))
+    return CLIENT_TAGS.filter((name) => tags[name] !== undefined && tags[name] !== held[name])
       .map((name) => [name, tags[name]!]);
   }
 
