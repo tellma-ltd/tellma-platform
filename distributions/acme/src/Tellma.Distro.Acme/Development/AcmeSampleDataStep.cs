@@ -62,11 +62,11 @@ namespace Tellma.Distro.Acme.Development
         public const int StepOrder = 200;
 
         /// <summary>
-        ///     The step's version: 2 added the customer editors' role and its editor, and 3 the
-        ///     pinned bar's end-to-end principals; a re-run at this version inserts what a tenant
-        ///     provisioned at an earlier version lacks.
+        ///     The step's version: 2 added the customer editors' role and its editor, 3 the pinned
+        ///     bar's end-to-end principals, and 4 the Arabic-reading administrator; a re-run at this
+        ///     version inserts what a tenant provisioned at an earlier version lacks.
         /// </summary>
-        public const int StepVersion = 3;
+        public const int StepVersion = 4;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -446,6 +446,7 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.CustomerEditor, editors),
                 (AcmeDevelopmentPrincipals.PinsEnglish, sales),
                 (AcmeDevelopmentPrincipals.PinsArabic, sales),
+                (AcmeDevelopmentPrincipals.AdministratorArabic, WellKnownIds.AdministratorRoleId),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {

@@ -8,7 +8,7 @@ import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TmApiError, type TmJsonObject, TmPageContexts } from '@tellma/core';
+import { TmApiError, type TmJsonObject, TmPageContexts, type TmSecurableMetadata } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
 import { type TmFakeDetails, TmFieldHarness, TmMembershipsHarness, tmFakeDetails } from '@tellma/core-testing';
@@ -24,11 +24,14 @@ import { TmUserDetails, TmUserStateBadge } from './tm-user-details';
 // details record: the tabs inside the card, the invitation state's badge,
 // the fields a person and a service account show, the memberships grid
 // with its Period words, its window editor writing both bounds as one undo
-// step on a stored row and on the placeholder row, the three places its
-// errors land, and the Sign-in tab with Check delivery. The Invite and Issue
-// credentials dialogs open through the entity's actions as the page opens
-// them, over the fake server: every invite outcome, and the credentials
-// shown once, never reaching a page context, storage or the telemetry.
+// step on a stored row and on the placeholder row, the places its errors
+// land and where a summary item takes the user, the Role picker's filter,
+// the signature on its paper, and the Sign-in tab in each state with every
+// delivery answer. The Invite and Issue credentials dialogs open through the
+// entity's actions as the page opens them, over the fake server: every
+// invite outcome, the sandbox and sensitive lines, and the credentials shown
+// once, never reaching a page context, storage, the telemetry or the
+// outcome, however the dialog closes.
 
 /** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
 const NOW = Date.parse('2026-11-20T09:00:00+03:00');
@@ -268,6 +271,23 @@ describe('the user page', () => {
       expect(signature.querySelector('.tm-signature-field__paper')).toBeNull();
       expect(signature.textContent).toContain('—');
     });
+
+    it('draws a signature on its 240 by 80 paper, in the paper colour', async () => {
+      await start();
+      const paper = 'rgb(1, 2, 3)';
+      document.documentElement.style.setProperty('--surface-paper', paper);
+      try {
+        const rendered = await render(user({ signatureId: 31 }));
+        const box = rendered.fixture.nativeElement.querySelector('tm-signature-field .tm-signature-field__paper') as HTMLElement;
+        expect(box.querySelector('img')!.getAttribute('src')).toBe('/17/blobs/user-signature/31');
+        expect(box.querySelector('img')!.getAttribute('alt')).toBe('Signature');
+        const { width, height } = box.getBoundingClientRect();
+        expect([width, height]).toEqual([240, 80]);
+        expect(getComputedStyle(box).backgroundColor).toBe(paper);
+      } finally {
+        document.documentElement.style.removeProperty('--surface-paper');
+      }
+    });
   });
 
   describe('the state badge', () => {
@@ -382,26 +402,56 @@ describe('the user page', () => {
       expect(await pane.isReadonly()).toBe(true);
     });
 
-    it("lands an overlap and an escalation on the row, and an end's errors on its Period", async () => {
+    it("lands an overlap and an escalation on the row's Role, an end's errors on its Period, and takes a summary item to the cell that shows it", async () => {
       await start();
       const rendered = await render();
       await edit(rendered);
       const rows = memberships(rendered);
+      // The server's paths: an overlap at the start, an escalation at the role, an end's error at the end.
       rendered.record.errors.set([
-        { segments: ['roleMemberships', 0], value: rows[0]!, error: { kind: 'server', message: 'This membership overlaps another of the same role.' } },
+        { segments: ['roleMemberships', 0, 'startsAt'], value: rows[0]!['startsAt']!, error: { kind: 'server', message: 'This membership overlaps another of the same role.' } },
         { segments: ['roleMemberships', 1, 'endsAt'], value: rows[1]!['endsAt']!, error: { kind: 'server', message: 'The end is before the start.' } },
-        { segments: ['roleMemberships', 2], value: rows[2]!, error: { kind: 'server', message: "You can't grant a role with more access than your own." } },
+        { segments: ['roleMemberships', 2, 'roleId'], value: rows[2]!['roleId']!, error: { kind: 'server', message: "You can't grant a role with more access than your own." } },
       ]);
       // A failed save touches the form, which shows its errors.
-      const form = rendered.record.form as unknown as Readonly<Record<string, Readonly<Record<number, Readonly<Record<string, () => { markAsTouched(): void }>>>>>>;
-      [0, 1, 2].forEach((row) => form['roleMemberships']![row]!['endsAt']!().markAsTouched());
+      rendered.record.form().markAsTouched();
       await tmSettle();
-      const grid = await rendered.loader.getHarness(TmMembershipsHarness);
-      expect(await grid.getErrorCells()).toEqual([
+      const memberGrid = await rendered.loader.getHarness(TmMembershipsHarness);
+      expect(await memberGrid.getErrorCells()).toEqual([
         { row: 0, col: 0 },
         { row: 1, col: 1 },
         { row: 2, col: 0 },
       ]);
+
+      // The save summary reveals a row at the error's member: the start's on Role, the end's on Period.
+      const collection = rendered.record.collections().get('RoleMemberships')!;
+      const grid = await memberGrid.getGrid();
+      collection.reveal(71, { column: 'StartsAt' });
+      await tmSettle();
+      expect(await grid.getActiveCell()).toEqual({ row: 0, col: 0 });
+      collection.reveal(72, { column: 'EndsAt' });
+      await tmSettle();
+      expect(await grid.getActiveCell()).toEqual({ row: 1, col: 1 });
+      collection.reveal(73, { column: 'RoleId' });
+      await tmSettle();
+      expect(await grid.getActiveCell()).toEqual({ row: 2, col: 0 });
+    });
+
+    it('offers active roles that are not public in the Role picker', async () => {
+      await start();
+      rig.api.respond('roles/query', { rows: { columns: [], rows: [] } });
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await (await rendered.loader.getHarness(TmMembershipsHarness)).getGrid();
+      await grid.openEditor(3, 0, 'type', 'Cl');
+      // The picker's search, not a display-name read.
+      const searches = (): string[] =>
+        rig.api
+          .calls()
+          .filter((call) => call.route === 'roles/query' && (call.body as { readonly search?: unknown }).search !== undefined)
+          .map((call) => JSON.stringify(call.body));
+      await tmSettleUntil(() => searches().length > 0, "the picker's search");
+      expect(searches()[0]).toContain('IsActive = true and IsPublic = false');
     });
 
     it('creates a user with a time-limited membership', async () => {
@@ -456,6 +506,70 @@ describe('the user page', () => {
       expect(tab().textContent).toContain('Deactivating this account deletes its credentials.');
     });
 
+    it("says when a person was invited, the invitation's status and its last error, and when a person joined", async () => {
+      await start();
+      const invited = await signIn(
+        user({ state: 'Invited', invitedAt: '2026-11-19T09:00:00+03:00', inviteStatus: 'Invited', lastInviteError: 'The mailbox does not exist.' }),
+      );
+      expect(invited.tab().textContent).toContain('Invited');
+      // The invitation's time and the last activity's.
+      expect(invited.tab().querySelectorAll('tm-relative-time').length).toBe(2);
+      expect(invited.tab().querySelector('tm-value')).not.toBeNull();
+      expect(invited.tab().querySelector('.tm-user-sign-in__error')?.textContent).toBe('The mailbox does not exist.');
+      invited.rendered.fixture.destroy();
+
+      const joined = await signIn(user());
+      expect(joined.tab().textContent).toContain('Joined');
+      expect(joined.tab().querySelectorAll('tm-relative-time').length).toBe(2);
+      expect(joined.tab().querySelector('.tm-user-sign-in__error')).toBeNull();
+      expect([...joined.tab().querySelectorAll('button')].map((button) => button.textContent?.trim())).not.toContain('Check delivery');
+    });
+
+    it.each([
+      ['Pending', {}, 'Waiting to send', false],
+      ['Sent', { expectsDeliveryEvents: true }, 'Sent', false],
+      ['Accepted', { expectsDeliveryEvents: false }, 'Sent', true],
+      ['Delivered', { updatedUtc: '2026-11-20T05:00:00Z' }, 'Delivered', false],
+      ['Bounced', { reason: 'Mailbox full' }, 'Bounced: Mailbox full', false],
+      ['Rejected', { reason: 'Blocked' }, 'Rejected: Blocked', false],
+      ['Complained', { reason: 'Marked as spam' }, 'Complained: Marked as spam', false],
+      ['Abandoned', { reason: 'Gave up' }, 'Abandoned: Gave up', false],
+      ['NotFound', {}, 'Sent by another application', false],
+      ['Queued', {}, 'Sent by another application', false],
+    ] as const)("reads a %s delivery as its line", async (state, delivery, line, untracked) => {
+      await start();
+      const { tab } = await signIn(user({ state: 'Invited', invitedAt: '2026-11-19T09:00:00+03:00', inviteStatus: 'Invited' }));
+      rig.api.respond('users/invitation-status', [{ id: 7, delivery: { state, ...delivery } }]);
+      [...tab().querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === 'Check delivery')!.click();
+      const answer = (): string => tab().querySelector('.tm-user-sign-in__line')?.textContent?.replace(/\s+/gu, ' ').trim() ?? '';
+      await tmSettleUntil(() => answer().startsWith(line), 'the answer shows');
+      expect(answer().includes("Delivery isn't tracked")).toBe(untracked);
+      // Delivered tells when.
+      expect(tab().querySelector('.tm-user-sign-in__line tm-relative-time') !== null).toBe(state === 'Delivered');
+      expect(telemetry('tm.admin.users.delivery').map((props) => props['outcome'])).toEqual([state]);
+    });
+
+    it('reads no delivery as sent by another application', async () => {
+      await start();
+      const { tab } = await signIn(user({ state: 'Invited', invitedAt: '2026-11-19T09:00:00+03:00', inviteStatus: 'Invited' }));
+      rig.api.respond('users/invitation-status', [{ id: 7, delivery: null }]);
+      [...tab().querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === 'Check delivery')!.click();
+      await tmSettleUntil(() => tab().textContent?.includes('Sent by another application') ?? false, 'the answer shows');
+    });
+
+    it('aborts a pending Check delivery when the user leaves', async () => {
+      await start();
+      const { rendered, tab } = await signIn(user({ state: 'Invited', invitedAt: '2026-11-19T09:00:00+03:00', inviteStatus: 'Invited' }));
+      rig.api.respond('users/invitation-status', () => new Promise(() => undefined));
+      [...tab().querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === 'Check delivery')!.click();
+      const call = (): { readonly signal?: AbortSignal } | undefined => rig.api.calls().find((candidate) => candidate.route === 'users/invitation-status')?.options;
+      await tmSettleUntil(() => call() !== undefined, 'the check is sent');
+      expect(call()!.signal!.aborted).toBe(false);
+      rendered.fixture.destroy();
+      expect(call()!.signal!.aborted).toBe(true);
+      expect(telemetry('tm.admin.users.delivery')).toEqual([]);
+    });
+
     it("checks an invitation's delivery, the answer replacing the button, and a failure offering Retry", async () => {
       await start();
       const { tab } = await signIn(user({ state: 'Invited', invitedAt: '2026-11-19T09:00:00+03:00', inviteStatus: 'Invited' }));
@@ -506,13 +620,32 @@ describe('the user page', () => {
       rig.api.respond('users/invite', [{ id: 7, status: 'Invited', error: null }]);
       const { closed } = await openInvite([7]);
       expect(dialogText()).toContain('Invite Huda?');
-      expect(dialogText()).toContain('Each person gets an email from the identity server');
+      expect(dialogText()).toContain('Each person gets an email from the identity server to set up their sign-in, and a welcome email with a link to Acme Trading.');
+      // Invite is not sensitive here, so the dialog does not warn of the identity check.
+      expect(dialogText()).not.toContain("You'll be asked to confirm it's you.");
 
       await choose(inviteLabel());
       const outcome = await closed;
       expect(outcome).toEqual({ kind: 'own', result: [{ id: 7, status: 'Invited', error: null }] });
       expect(modals()).toHaveLength(0);
       expect(telemetry('tm.admin.users.invite')).toEqual([{ count: '1', outcome: 'ok' }]);
+    });
+
+    it("says on a sandbox that no one is emailed, and warns of the identity check when Invite is sensitive", async () => {
+      const sensitive: TmSecurableMetadata = {
+        resource: 'core.User',
+        action: 'Invite',
+        isSensitive: true,
+        feature: 'core',
+        featureLabelKey: 'Feature',
+        resourceLabelKey: 'Users',
+        actionLabelKey: 'Action_Invite',
+      };
+      await start({ category: 'Sandbox', securables: [sensitive] });
+      await openInvite([7]);
+      expect(dialogText()).toContain('This is a sandbox. Only people who already have an account are added, and no one gets an invitation email.');
+      expect(dialogText()).not.toContain('Each person gets an email');
+      expect(dialogText()).toContain("You'll be asked to confirm it's you.");
     });
 
     it('lists the results of a bulk invite, a failed row by its error', async () => {
@@ -642,9 +775,35 @@ describe('the user page', () => {
       await choose('Close');
       const outcome = await closed;
       expect(JSON.stringify(outcome)).not.toContain(SECRET);
-      expect(outcome).toEqual({ kind: 'own', result: { id: 9, clientId: 'svc-9' } });
+      // No result leaves the dialog, so an assistant that ran it receives none.
+      expect(outcome).toEqual({ kind: 'own', result: null });
       expect(JSON.stringify(rig.telemetry.recent())).not.toContain(SECRET);
       expect(telemetry('tm.admin.users.credentials')).toEqual([{ rotation: true, copied: false, outcome: 'ok' }]);
+    });
+
+    it.each(['the close button', 'Escape', 'the backdrop'] as const)('reports no result, and asks nothing, when %s closes it after a copy', async (via) => {
+      await start();
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+      try {
+        const { closed } = await issue();
+        document.querySelector<HTMLButtonElement>('tm-credentials-dialog tm-copy-button button')!.click();
+        await tmSettleUntil(() => writeText.mock.calls.length > 0, 'the copy');
+        await tmSettle();
+        if (via === 'the close button') {
+          modals().at(-1)!.querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
+        } else if (via === 'Escape') {
+          document.querySelector('tm-credentials-dialog input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        } else {
+          [...document.querySelectorAll<HTMLElement>('.cdk-overlay-backdrop')].at(-1)!.click();
+        }
+        const outcome = await closed;
+        expect(outcome).toEqual({ kind: 'own', result: null });
+        expect(JSON.stringify(outcome)).not.toContain(SECRET);
+        await tmSettleUntil(() => telemetry('tm.admin.users.credentials').length > 0, 'the telemetry');
+        expect(telemetry('tm.admin.users.credentials')).toEqual([{ rotation: true, copied: true, outcome: 'ok' }]);
+      } finally {
+        writeText.mockRestore();
+      }
     });
 
     it('asks before closing when nothing was copied, and stays open on Keep open', async () => {

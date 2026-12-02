@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
-import { TmApi, TmDisplayNames, type TmId, type TmJson, type TmJsonObject, TmLocalization, TmTelemetry } from '@tellma/core';
+import { TmApi, TmDisplayNames, type TmId, type TmJson, TmLocalization, TmTelemetry } from '@tellma/core';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
@@ -24,8 +24,9 @@ import { tmRegisterAdminStrings } from '../tm-admin-strings';
 // "Credentials for {name}", showing the client id and the secret once,
 // each with Copy, and Copy both. Closing before any copy asks first. The
 // secret lives in this component's memory only: the outcome the dialog
-// reports, to the page and to an assistant, leaves it out, and the dialog
-// publishes no page context.
+// reports, to the page and to an assistant, carries no result (spec 0032
+// §4.4: an assistant never receives it; the page only re-reads the user),
+// and the dialog publishes no page context.
 
 /** A service account's members the dialog reads. */
 interface TmServiceFacts {
@@ -62,19 +63,16 @@ function credentialsOf(result: TmJson): TmCredentials | null {
     : null;
 }
 
+/** The outcome the dialog reports however it closes: a success with no result, so neither the secret nor the client id leaves it. */
+const REPORTED: TmEntityActionOutcome = { kind: 'own', result: null };
+
 /**
- * The outcome the dialog reports: the answer without its secret.
+ * The outcome the dialog reports in place of a run's.
  *
- * @param outcome - The run's outcome.
- * @returns The outcome without the secret.
+ * @returns {@link REPORTED}.
  */
-function withoutSecret(outcome: TmEntityActionOutcome): TmEntityActionOutcome {
-  if (outcome.kind !== 'own' || outcome.result === null || typeof outcome.result !== 'object' || Array.isArray(outcome.result)) {
-    return outcome;
-  }
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the secret is the member left out
-  const { clientSecret, ...rest } = outcome.result as TmJsonObject;
-  return { kind: 'own', result: rest };
+function withoutResult(): TmEntityActionOutcome {
+  return REPORTED;
 }
 
 /**
@@ -222,7 +220,7 @@ export class TmCredentialsDialog {
 
   /** Issues the credentials and shows them, guarding the dialog's close until one is copied. */
   protected async issue(): Promise<void> {
-    const outcome = await this.dialog.run({}, { keepOpen: true, report: withoutSecret, failed: () => (this.#outcome = 'error') });
+    const outcome = await this.dialog.run({}, { keepOpen: true, report: withoutResult, failed: () => (this.#outcome = 'error') });
     const credentials = outcome?.kind === 'own' ? credentialsOf(outcome.result) : null;
     if (credentials === null) {
       return;
@@ -238,11 +236,10 @@ export class TmCredentialsDialog {
     this.#copied = true;
   }
 
-  /** Closes the dialog, asking first when nothing was copied; it reports the outcome without the secret. */
+  /** Closes the dialog, asking first when nothing was copied; it reports a success with no result. */
   protected async done(): Promise<void> {
-    const credentials = this.shown();
-    if (credentials !== null && (await this.#mayClose())) {
-      this.dialog.close({ kind: 'own', result: { id: credentials.id, clientId: credentials.clientId } });
+    if (this.shown() !== null && (await this.#mayClose())) {
+      this.dialog.close(REPORTED);
     }
   }
 

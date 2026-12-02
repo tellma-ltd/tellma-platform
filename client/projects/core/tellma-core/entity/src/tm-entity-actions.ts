@@ -94,10 +94,11 @@ export interface TmActionDialogRunOptions<A> {
   /** The failures that reject with their `TmApiError`, for the dialog to read, rather than listing in the dialog's alert. */
   readonly rethrow?: readonly TmApiErrorKind[];
   /**
-   * The outcome the dialog reports when it closes without one of its own,
-   * in place of the run's: a dialog that shows a secret passes one without
-   * it, so the secret stays in the dialog. The run still resolves to the
-   * full outcome.
+   * The outcome the dialog reports in place of the run's, whether the run
+   * closes the dialog or, with `keepOpen`, a later close without an
+   * outcome of its own does: a dialog that shows a secret passes one
+   * without it, so the secret stays in the dialog. The run still resolves
+   * to the full outcome.
    */
   readonly report?: (outcome: TmEntityActionOutcome) => TmEntityActionOutcome;
   /** Told each failure the dialog shows rather than rethrows, such as for the dialog's telemetry. */

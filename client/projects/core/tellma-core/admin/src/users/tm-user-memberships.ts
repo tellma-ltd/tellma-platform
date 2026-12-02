@@ -668,8 +668,19 @@ export class TmUserMemberships {
     }
     this.#tab?.scope.reveal();
     const folded = options.column?.toLowerCase();
-    // Both bounds show in the Period cell, keyed by the end.
-    const key = folded === undefined ? undefined : folded === 'role' || folded === 'roleid' ? 'roleId' : folded === 'startsat' || folded === 'endsat' ? 'endsAt' : folded === 'notes' ? 'notes' : undefined;
+    // The Period cell is keyed by the end, so only an end's error marks it. An error at the start
+    // (an overlap, a lockout) has no column of its own and marks the row's first cell, Role, where
+    // the grid attributes it; the summary goes where the message shows.
+    const key =
+      folded === undefined
+        ? undefined
+        : folded === 'role' || folded === 'roleid' || folded === 'startsat'
+          ? 'roleId'
+          : folded === 'endsat'
+            ? 'endsAt'
+            : folded === 'notes'
+              ? 'notes'
+              : undefined;
     const found = grid.scrollToRow(rowId, { ...(options.flash !== undefined && { flash: options.flash }), ...(key !== undefined && { column: key }) });
     if (found && key !== undefined) {
       afterNextRender(() => grid.focus(), { injector: this.#injector });

@@ -1016,7 +1016,8 @@ closes it; otherwise it lists each user's result, and a 502 partial failure adds
 these" for the users the server never attempted. Issue credentials' dialog warns that a rotation
 stops the current secret, then shows the client id and the secret once, each with Copy, and asks
 before closing when nothing was copied. The secret stays in the dialog: the outcome it reports, to
-the page and to an assistant, leaves it out, and it reaches no page context, draft or telemetry.
+the page and to an assistant, carries no result, and the secret reaches no page context, draft or
+telemetry.
 
 ### The locale fields
 
@@ -1261,8 +1262,8 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   `rethrow` names, which reject for the dialog to read; a write whose answer never came reads as
   unconfirmed, apart from one never sent. A declined warning keeps the dialog open. `run`'s
   `failed` is told each failure the dialog shows, such as for the dialog's telemetry, and its
-  `report` gives the outcome a close without one reports in place of the run's, so a dialog that
-  shows a secret keeps it to itself. `guard(check)` asks `check` before the user's ways of closing
+  `report` gives the outcome the dialog reports in place of the run's, whether the run closes it or
+  a later close does, so a dialog that shows a secret keeps it to itself. `guard(check)` asks `check` before the user's ways of closing
   the dialog (its close button, Escape, the backdrop); `close()` is never guarded.
 - **Which actions appear.** `offered(entity, { record, bulk })` lists the entity's own actions,
   not built in, that take no arguments, declare a dialog, or list fields that each take a control,

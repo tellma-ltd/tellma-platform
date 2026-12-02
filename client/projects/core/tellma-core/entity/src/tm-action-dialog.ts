@@ -380,10 +380,11 @@ export class ɵTmActionDialog {
       );
       // A declined warning keeps the dialog open, as it was; a success is reported however the dialog closes.
       if (outcome.kind !== 'declined') {
-        // What a close without an outcome reports: the run's, or what the dialog reports in its place.
+        // What the dialog reports, whether this run closes it or a later close without an outcome
+        // does: the run's, or what the dialog reports in its place.
         this.data.ran.outcome = options.report?.(outcome) ?? outcome;
         if (!options.keepOpen) {
-          this.#ref.close(outcome);
+          this.#ref.close(this.data.ran.outcome);
         }
       }
       return outcome;
