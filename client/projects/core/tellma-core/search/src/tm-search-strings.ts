@@ -51,6 +51,7 @@ export const ɵTM_SEARCH_STRINGS_EN = {
   overflow: 'A result is too large.',
   failed: "The results couldn't be loaded.",
   editFilter: 'Edit filter',
+  columns: 'Columns',
   // The view toggle and the tabs.
   view: 'View',
   viewGrid: 'Grid',
@@ -64,5 +65,6 @@ export const ɵTM_SEARCH_STRINGS_EN = {
   filterButton: 'Filter {label}{active, select, true {, active} other {}}',
   // The page actions without a control of their own.
   query: 'Search',
+  setColumns: 'Set columns',
   open: 'Open',
 } as const satisfies TmStringTree;

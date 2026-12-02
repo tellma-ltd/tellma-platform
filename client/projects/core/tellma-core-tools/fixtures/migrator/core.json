@@ -42,10 +42,7 @@
   "calendars": [
     "gc"
   ],
-  "entities": [
-    {"name": "core.Job", "segment": "jobs", "labelKey": "Core_Job", "pluralLabelKey": "Core_Job_Plural", "newLabelKey": "Entity_New", "operations": ["query", "details"], "capabilities": [], "displayName": {"source": "Id", "multilingual": false}, "kind": "stack"},
-    {"name": "core.Notification", "segment": "notifications", "labelKey": "Core_Notification", "pluralLabelKey": "Core_Notification_Plural", "newLabelKey": "Entity_New", "operations": ["query", "details"], "capabilities": [], "displayName": {"source": "Id", "multilingual": false}, "kind": "stack"}
-  ],
+  "entities": [],
   "securables": [],
   "settingKeys": [],
   "settingCategories": [],

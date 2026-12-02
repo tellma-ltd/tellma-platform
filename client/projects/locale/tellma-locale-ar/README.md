@@ -55,8 +55,11 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   Notifications section of My settings, the Notifications and Jobs pages'
   cells and the job details page, in
   `attention-strings/strings-attention-ar.ts`, the
-  `@tellma/locale-ar/attention-strings` entry point), which `tmArabic()` merges
-  and hands the platform. `tmArabic()` loads the nine entry points at once on
+  `@tellma/locale-ar/attention-strings` entry point, and the stock admin
+  pages' part, their titles, the locale fields' names and default option
+  and the numbering systems' names, in `admin-strings/strings-admin-ar.ts`,
+  the `@tellma/locale-ar/admin-strings` entry point), which `tmArabic()` merges
+  and hands the platform. `tmArabic()` loads the eleven entry points at once on
   the first switch to Arabic, so an app's other languages never download
   them, and an app on the component library alone never downloads the
   platform's tables.
@@ -90,7 +93,7 @@ Copy this package's structure:
    if the language needs a non-Latin face; skip fonts entirely for
    Latin-script locales.
 3. `platform-strings/strings-tm-xx.ts` — translate every key of the platform's English
-   `tm` table (`tmEnglish()` in `@tellma/core`) but `home.title`; `shell-strings/strings-shell-xx.ts` —
+   `tm` table (`tmEnglish()` in `@tellma/core`) but `home.title` and the `admin` scope; `shell-strings/strings-shell-xx.ts` —
    the `shell`, `tenantless`, `tenantShell`, `shellOverlays`, `shellHistory`, `aboutDialog` and
    `shortcutsDialog` scopes the shell frame, the tenantless pages and the tenant
    shell register in English; `pins-strings/strings-pins-xx.ts` — the `pins`,
@@ -110,11 +113,13 @@ Copy this package's structure:
    `attentionRows`, `attentionPages`, `attentionCells` and `attentionJob`
    scopes the bell's and the tray's panels, the attention rows, the
    Notifications section, the attention list cells and the job details page
-   register in English.
+   register in English; `admin-strings/strings-admin-xx.ts` — the whole
+   `admin` scope (the `tm` table's titles and the keys the stock admin
+   pages register in English) and the `digits` scope.
 4. `provide-tellma-locale-xx.ts` — register the strings; `tm-xx.ts` — the
    language definition `tmXx()`, with its direction and its tables, loaded
    together with `import()` from the `platform-strings`, `shell-strings`,
-   `pins-strings`, `details-strings`, `dashboards-strings`, `queryex-strings`, `search-strings`, `support-strings`, `attention-strings` and `strings` entry points;
+   `pins-strings`, `details-strings`, `dashboards-strings`, `queryex-strings`, `search-strings`, `support-strings`, `attention-strings`, `admin-strings` and `strings` entry points;
    `styles.css` — import the pack's fonts.
 5. If the script's leading differs from Latin, add the language to the token
    preset's `leadingByLang`; if it needs a new face, add the family to the

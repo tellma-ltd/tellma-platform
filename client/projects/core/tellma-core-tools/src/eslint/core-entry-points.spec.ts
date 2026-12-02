@@ -77,6 +77,15 @@ describe('the @tellma/core entry-point table', () => {
     }
   });
 
+  it("lets the stock pages build on the details page's kit, the entity's values and the search page, and no eager entry point reach them", () => {
+    for (const used of ['./entity', './search', './details']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './admin').has(used)).toBe(true);
+    }
+    for (const other of ['.', './attention', './shell', './entity', './search', './details']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./admin')).toBe(false);
+    }
+  });
+
   it('lets the attention pages build the job details layout from the details kit, off the first frame', () => {
     expect(TM_CORE_ENTRY_POINTS['./attention-pages']).toEqual({ load: 'lazy', imports: ['./details'] });
     for (const eager of ['.', './attention', './shell']) {

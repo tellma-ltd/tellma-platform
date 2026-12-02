@@ -243,6 +243,20 @@ describe('TmNavigation', () => {
       ]);
     });
 
+    it("lists the stock pages under Administration at their orders, with a pack's centers among them", async () => {
+      const stock: readonly TmGrant[] = ['core.User', 'core.Role', 'core.Schedule', 'core.Export', 'core.Import', 'core.OutgoingEmail'].map((name) => [name, 'Read'] as const);
+      const { navigation } = await rig({
+        grants: [...ALL, ...stock],
+        // The GL pack's declaration places the centers between Access and Settings.
+        distro: { overrides: [tmEntity('gl.Center', { section: 'administration', order: 30 })] },
+      });
+
+      expect(outline(navigation).at(-1)).toBe(
+        'administration: core.User core.Role access gl.Center core.settings core.Schedule core.Export core.Import core.OutgoingEmail',
+      );
+      expect(navigation.sections().at(-1)!.entries.map((entry) => entry.order)).toEqual([10, 20, 25, 30, 40, 50, 70, 80, 90]);
+    });
+
     it('lists the entries without a section after the sections, by order and label', async () => {
       const { navigation } = await rig({ grants: [...ALL, ['acme.Currency', 'Read'], ['acme.SalesInvoiceLine', 'Read']] });
       expect(searchOnly(navigation)).toEqual([

@@ -91,20 +91,29 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // English strings it reads and the editable test it calls, which nothing
   // used before, land in that chunk. The level is that measure rounded up,
   // within 1.25 times the 110 KB the route was specified at.
-  // Raised from 113.5 KB to 114 KB for paging a details record through search
-  // results: Acme's build measured 112.76 before (112.75 on CI) and 113.65
-  // after (+0.89 KB), the fixture's 113.66 after. Almost all of it is a chunk
-  // split, not new code: the details page's paging chunk imports the pager
-  // too, so the build moves the pager out of the search host's chunk into a
-  // chunk of its own (16 files to 17), where it compresses alone and is
-  // reached through cross-chunk imports; the two chunks measure 31.70
+  // Raised from 113.5 KB to 114 KB for the search page's column editor:
+  // measured 113.62 after on the fixture's build. The editor itself loads in
+  // a lazy chunk on the first press of a Columns button; the route carries
+  // the host's side of it in @tellma/core/search's main chunk (27.83 before
+  // and 28.79 after, +0.96 KB): the Columns buttons' wiring, the calculation
+  // state's Columns action, the set-columns page action, and the column
+  // change's limit and list rules. The level is that measure rounded up,
+  // within 1.25 times the 110 KB the route was specified at.
+  // Raised from 114 KB to 114.5 KB for paging a details record through
+  // search results: on this work's own base Acme's build measured 112.76
+  // before (112.75 on CI) and 113.65 after (+0.89 KB). Almost all of it is a
+  // chunk split, not new code: the details page's paging chunk imports the
+  // pager too, so the build moves the pager out of the search host's chunk
+  // into a chunk of its own (16 files to 17), where it compresses alone and
+  // is reached through cross-chunk imports; the two chunks measure 31.70
   // together against the host's 30.81 before. The pager's previous and next
   // guards are paid for within its own line, and the form field's slot after
   // its label and the picker pages' depth token add about 0.01 KB. No saving
   // is left: any page that shares the pager with the search page splits it
-  // so. The level is that measure rounded up to the next 0.5 KB, within 1.25
-  // times the 110 KB the route was specified at.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 114 },
+  // so. With the column editor, Acme's build measured 114.46 (the
+  // fixture's 114.47); the level is that measure rounded up to the next
+  // 0.5 KB, within 1.25 times the 110 KB the route was specified at.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 114.5 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
@@ -137,19 +146,33 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // chunks the route never loads statically. The first review's fixes
   // measured 25.48 on the entry point (+0.15 KB), about 84.65 on Acme's
   // build by the same estimate, within the level.
-  // Raised from 85 KB to 86 KB for paging through search results, the entity
-  // picker's Create and Edit page and the page and form context: CI run
-  // 46871765596 measured 84.36 on Acme's build before them (84.37 on a local
-  // Release build); the details entry point measured 25.48 before and 26.56
-  // after on the linked measure (+1.08 KB), and a local Release build of
-  // Acme measured the route at 85.86 after them (+1.50 KB); the level is
-  // that measurement rounded up to the next 0.5 KB. The pager, the picker
-  // page and the context are lazy chunks the route never loads statically.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 86 },
+  // Raised from 85 KB to 85.5 KB for the core feature's stock admin pages:
+  // measured 85.05 on Acme's CI build, where the route is measured, against
+  // the estimated 84.65 before. The route loads none of the admin pages'
+  // code; the new @tellma/core/admin entry point shares the details, entity
+  // and editor code with it, so the app build splits that shared code into
+  // more pieces. The level is that measure rounded up to the next 0.5 KB.
+  // Raised from 85.5 KB to 86.5 KB for paging through search results,
+  // the entity picker's Create and Edit page and the page and form context:
+  // on this work's own base CI run 46871765596 measured 84.36 on Acme's
+  // build before them (84.37 on a local Release build), and a local Release
+  // build measured 85.86 after them (+1.50 KB); the details entry point
+  // measured 25.48 before and 26.56 after on the linked measure (+1.08 KB).
+  // With the stock admin pages, a local Release build of Acme measured the
+  // route at 86.49; the level is that measure rounded up to the next
+  // 0.5 KB. The pager, the picker page and the context are lazy chunks the
+  // route never loads statically.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 86.5 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55 },
+  // Raised from 55 KB to 55.5 KB for the core feature's stock admin pages'
+  // declarations: measured 55.07 on Acme's CI build (the fixture's 54.53),
+  // as the primary entry point grew by 1.06 KB to 56.71 against its 57 KB
+  // ceiling. The level is that measure rounded up to the next 0.5 KB, a
+  // deviation against the 55 KB spec 0024 sets for the primary, within the
+  // 1.25 x 55 = 68.75 KB the product owner allows.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55.5 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);

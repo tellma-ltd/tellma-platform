@@ -102,9 +102,6 @@
   <data name="Acme_Nav_Sales" xml:space="preserve">
     <value>Sales</value>
   </data>
-  <data name="Acme_Nav_Financials" xml:space="preserve">
-    <value>Financials</value>
-  </data>
   <data name="Acme_CreditReview" xml:space="preserve">
     <value>Credit review</value>
   </data>

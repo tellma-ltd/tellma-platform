@@ -31,6 +31,7 @@ import { tmEntityDocs, tmEntityRig, type TmEntityRig, type TmEntityRigOptions } 
 import { tmSettle, tmSettleUntil, tmWaitUntil } from '../../src/routes/tm-app.testing.util';
 import { TmSearchCell } from './tm-search-cell';
 import { ɵTM_SEARCH_ERROR_VIEWS } from './tm-search-state';
+import { ɵTM_SEARCH_COLUMNS_STRINGS_EN } from './tm-search-columns-strings';
 import { ɵTM_SEARCH_FILTERS_STRINGS_EN } from './tm-search-filters-strings';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
@@ -2237,7 +2238,7 @@ describe('TmSearchHost', () => {
           .actions()
           .map((action) => action.id)
           .sort(),
-      ).toEqual(['search.create', 'search.open', 'search.query', 'search.refresh']);
+      ).toEqual(['search.create', 'search.open', 'search.query', 'search.refresh', 'search.set-columns']);
       await contexts().invoke('search.query', { q: 'acme', page: 1 });
       await resettle();
       expect(address()).toBe('/17/customers?q=acme');
@@ -2267,6 +2268,7 @@ describe('the search strings', () => {
   const tables = [
     ['search', ɵTM_SEARCH_STRINGS_EN],
     ['searchFilters', ɵTM_SEARCH_FILTERS_STRINGS_EN],
+    ['searchColumns', ɵTM_SEARCH_COLUMNS_STRINGS_EN],
     ['searchTiles', ɵTM_SEARCH_TILES_STRINGS_EN],
     ['searchTree', ɵTM_SEARCH_TREE_STRINGS_EN],
   ] as const;

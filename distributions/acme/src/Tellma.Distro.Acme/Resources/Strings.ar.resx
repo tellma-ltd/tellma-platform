@@ -102,9 +102,6 @@
   <data name="Acme_Nav_Sales" xml:space="preserve">
     <value>المبيعات</value>
   </data>
-  <data name="Acme_Nav_Financials" xml:space="preserve">
-    <value>المالية</value>
-  </data>
   <data name="Acme_CreditReview" xml:space="preserve">
     <value>مراجعة الائتمان</value>
   </data>

@@ -23,10 +23,6 @@ function imperative(male: string, female: string): string {
  * same way: "ليست لديك صلاحية لذلك", "حاول مرة أخرى".
  */
 export const TM_STRINGS_AR: TmStringTree = {
-  admin: {
-    settings: { title: 'الإعدادات' },
-    me: { title: 'إعداداتي' },
-  },
   errors: {
     clientOutdated: {
       title: 'تم تحديث {displayName}',

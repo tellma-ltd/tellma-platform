@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { tmAppConfigOf } from '@tellma/core';
+import { tmGlCenters } from '@tellma/module-gl';
 
 import { appConfig } from './app.config';
 import { acmeFeature } from './app/acme.feature';
@@ -37,15 +38,18 @@ describe('Acme app configuration', () => {
     expect(typeof (await load!()).default).toBe('function');
   });
 
-  it("places GL's centers under Administration in the launcher", () => {
-    const centers = acmeFeature.entities?.find((entity) => entity.name === 'gl.Center');
+  it("composes the GL module's feature, whose centers sit under Administration in the launcher", () => {
+    const gl = tmAppConfigOf(appConfig)?.features.find((feature) => feature.key === 'gl');
 
-    expect([centers?.['section'], centers?.['order']]).toEqual(['administration', 30]);
+    expect(gl?.entities).toEqual([tmGlCenters]);
+    expect([tmGlCenters['section'], tmGlCenters['order']]).toEqual(['administration', 30]);
+    expect(gl?.sections?.map((section) => section.id)).toEqual(['financials']);
   });
 
   it("composes Acme's own feature last, under the server feature's name", () => {
     const config = tmAppConfigOf(appConfig);
 
+    expect(config?.features.map((feature) => feature.key)).toEqual(['gl', 'acme']);
     expect(config?.features.at(-1)).toBe(acmeFeature);
     expect(acmeFeature.key).toBe('acme');
   });

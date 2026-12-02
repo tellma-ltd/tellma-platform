@@ -117,6 +117,30 @@ export interface TmChildGridHarnessFilters extends BaseHarnessFilters {
 export type TmChildGridState = 'failed' | 'grid' | 'placeholder';
 
 // @public
+export class TmColumnEditorHarness extends ComponentHarness {
+    addExpression(): Promise<TmExpressionEditorHarness>;
+    canAddExpression(): Promise<boolean>;
+    cancelExpression(): Promise<void>;
+    canCommit(): Promise<boolean>;
+    commit(): Promise<void>;
+    done(): Promise<void>;
+    editExpression(index?: number): Promise<TmExpressionEditorHarness>;
+    getCount(): Promise<string>;
+    getExpressionEditor(): Promise<TmExpressionEditorHarness | null>;
+    getNotice(): Promise<string | null>;
+    getPanes(): Promise<TmSegmentedHarness | null>;
+    getPicker(): Promise<TmPathPickerHarness | null>;
+    getRefusal(): Promise<string | null>;
+    getShown(): Promise<TmReorderListHarness | null>;
+    getShownLabels(): Promise<string[]>;
+    static hostSelector: string;
+    isRemovable(index: number): Promise<boolean>;
+    removeAt(index: number): Promise<void>;
+    reset(): Promise<void>;
+    toggleField(key: string): Promise<void>;
+}
+
+// @public
 export class TmColumnFilterHarness extends ComponentHarness {
     apply(): Promise<void>;
     clear(): Promise<void>;
@@ -788,6 +812,7 @@ export interface TmSearchPageCreate {
 export class TmSearchPageHarness extends ComponentHarness {
     clearSearchField(): Promise<void>;
     clickStateAction(label: string): Promise<void>;
+    getColumnEditor(): Promise<TmColumnEditorHarness | null>;
     getColumnFilterNames(): Promise<string[]>;
     getContextRowIndexes(): Promise<number[]>;
     getCreate(): Promise<TmSearchPageCreate | null>;
@@ -820,6 +845,7 @@ export class TmSearchPageHarness extends ComponentHarness {
     isFirstLoad(): Promise<boolean>;
     isLoading(): Promise<boolean>;
     openColumnFilter(key: string): Promise<TmColumnFilterHarness>;
+    openColumns(): Promise<TmColumnEditorHarness>;
     openFilters(): Promise<TmSearchFiltersHarness>;
     refresh(): Promise<void>;
     selectTab(label: string): Promise<void>;
