@@ -119,6 +119,27 @@ function textOf(job: Job | undefined, member: string): string | null {
 }
 
 /**
+ * The warnings record a waiting job holds, `{ count, items }`, parsed as is:
+ * its items stay arrays of objects, which the message arguments' rules would
+ * flatten to text.
+ *
+ * @param json - The record's JSON, or `null`.
+ * @returns The record, or `undefined` when it is absent or not an object.
+ */
+function pendingRecord(json: string | null): TmJsonObject | undefined {
+  if (json === null) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as TmJsonObject) : undefined;
+}
+
+/**
  * The job details page's body: the progress block, the confirmation block,
  * the fields and the arguments, following the job while it runs. Internal:
  * the job details layout creates it in the record's context.
@@ -154,9 +175,12 @@ function textOf(job: Job | undefined, member: string): string | null {
             }
           }
         </p>
-        @if (owner(); as found) {
-          <a class="tm-job-details__owner" [attr.href]="found.href" (click)="openOwner($event, found)">{{ ownerLabel() }}</a>
-        }
+        <!-- The owner link's line is reserved from the start, so the link's arrival moves nothing. -->
+        <p class="tm-job-details__owner">
+          @if (owner(); as found) {
+            <a [attr.href]="found.href" (click)="openOwner($event, found)">{{ ownerLabel() }}</a>
+          }
+        </p>
       </div>
 
       <!-- The confirmation block: the initiator's warnings and Confirm. -->
@@ -236,7 +260,8 @@ function textOf(job: Job | undefined, member: string): string | null {
     }
 
     .tm-job-details__message,
-    .tm-job-details__started {
+    .tm-job-details__started,
+    .tm-job-details__owner {
       margin: 0;
       min-block-size: 1lh;
     }
@@ -458,7 +483,7 @@ export class TmJobDetailsBody {
     if (this.status() !== 'PendingConfirmation' || !this.#mine()) {
       return null;
     }
-    const record = tmIcuArguments(textOf(job, 'pendingConfirmationsJson'));
+    const record = pendingRecord(textOf(job, 'pendingConfirmationsJson'));
     // Each warning stored as `{ key, ids, arguments }`; anything else is skipped.
     const items = (Array.isArray(record?.['items']) ? record['items'] : []).filter(
       (item): item is TmJsonObject & { readonly key: string } =>
@@ -466,8 +491,14 @@ export class TmJobDetailsBody {
     );
     const count = typeof record?.['count'] === 'number' ? record['count'] : items.length;
     return {
-      // Each warning renders as a server message: its key's resource with its arguments.
-      items: items.map((item) => this.#serverText.error({ code: item.key, message: item.key, arguments: item['arguments'] ?? null }, 'core.Job')),
+      // Each warning renders as a server message: its key's resource with its
+      // arguments, normalized for the message as the notifications' are.
+      items: items.map((item) =>
+        this.#serverText.error(
+          { code: item.key, message: item.key, arguments: tmIcuArguments(JSON.stringify(item['arguments'] ?? null)) ?? null },
+          'core.Job',
+        ),
+      ),
       more: Math.max(0, count - items.length),
       keys: [...new Set(items.map((item) => item.key))],
     };

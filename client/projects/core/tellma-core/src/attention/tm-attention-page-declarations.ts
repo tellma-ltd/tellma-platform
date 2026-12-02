@@ -6,25 +6,25 @@
 import { inject, type Type } from '@angular/core';
 
 import { TmApi } from '../api/tm-api';
-import type { TmLazyComponent } from '../declarations/tm-declaration-types';
 import { tmPage } from '../declarations/tm-page';
 import { tmEntity, type TmPlanRow, type TmSearchPageActionDeclaration } from '../entity/tm-entity-declaration';
 import type { TmEntityType } from '../entity/tm-entity-types';
 import type { TmId } from '../json/tm-json';
 import { TmUrls } from '../urls/tm-urls';
 
-// The core feature's attention pages (spec 0028 §10): the Notifications,
-// Assignments and Jobs search pages, the notification open route and the
-// job details page, declared on the search and details frameworks. Every
-// component they name lives in @tellma/core/attention-pages, which the
-// declarations reach through import(), cast so that the package build does
-// not follow it: that entry point imports this one. The labels of the tabs,
-// the page actions and the confirmations are Core's shared resources, which
-// reach the client in the string packs beside the bundle, so the primary
-// carries none of their text.
+// The core feature's attention pages (spec 0028 §10): the Notifications and
+// Jobs search pages, the notification open route and the job details page,
+// declared on the search and details frameworks (the Assignments page has a
+// module of its own, which the primary does not load yet). Every component
+// they name lives in @tellma/core/attention-pages, which each layout member
+// reaches through an inline import() (spec 0024 §2.1), cast so that the
+// package build does not follow it: that entry point imports this one. The
+// labels of the tabs, the page actions, the confirmations and the open
+// route's title are Core's shared resources, which reach the client in the
+// string packs beside the bundle, so the primary carries none of their text.
 
 /** What `@tellma/core/attention-pages` holds for these declarations. Internal. */
-interface TmAttentionPageBodies {
+export interface TmAttentionPageBodies {
   /** The notification's severity, title and detail. */
   readonly ɵTmNotificationTextCell: Type<unknown>;
   /** The assignment's target: the entity's icon, its caption and its detail. */
@@ -37,16 +37,6 @@ interface TmAttentionPageBodies {
   readonly ɵTmJobDetails: Type<unknown>;
   /** The notification open route's page. */
   readonly ɵTmNotificationOpenPage: Type<unknown>;
-}
-
-/**
- * Loads one of the attention pages' components.
- *
- * @param name - The component's export.
- * @returns The loader.
- */
-function body(name: keyof TmAttentionPageBodies): TmLazyComponent {
-  return () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m[name]);
 }
 
 /**
@@ -74,7 +64,7 @@ export const tmNotifications = tmEntity('core.Notification', {
     {
       path: 'Type',
       select: ['Severity', 'ArgumentsJson', 'ReadAt', 'TargetResource', 'TargetId'],
-      display: body('ɵTmNotificationTextCell'),
+      display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmNotificationTextCell),
     },
     'ActorUser',
     'CreatedAt',
@@ -114,33 +104,8 @@ export const tmNotifications = tmEntity('core.Notification', {
  * its URL with the notification's target.
  */
 export const tmNotificationOpen = tmPage('notifications/:id/open', {
-  component: body('ɵTmNotificationOpenPage'),
+  component: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmNotificationOpenPage),
   titleKey: 'Core_Notification_Plural',
-});
-
-/**
- * The Assignments page: the open work assigned to the user and by the
- * user, and every assignment the user may read; a row opens its target.
- * Not yet in the core feature: it joins once the server composes the
- * assignments' entity, which the merge and the build's configuration
- * check would otherwise refuse as unknown.
- */
-export const tmAssignments = tmEntity('core.Assignment', {
-  columns: [
-    { path: 'Resource', select: ['TargetId', 'CaptionJson'], display: body('ɵTmAssignmentTargetCell') },
-    'Comment',
-    'Assignee',
-    'AssignedBy',
-    'AssignedAt',
-    'State',
-    'ClosedAt',
-  ],
-  tabs: [
-    { key: 'to-me', labelKey: 'Core_Assignment_Tab_ToMe', queryex: "AssigneeId = me() and State = 'Open'" },
-    { key: 'by-me', labelKey: 'Core_Assignment_Tab_ByMe', queryex: "AssignedById = me() and AssigneeId != me() and State = 'Open'" },
-    { key: 'all', labelKey: 'Core_Assignment_Tab_All' },
-  ],
-  rowLink: (row: TmPlanRow) => inject(TmUrls).target(String(row.get('Resource')), row.get('TargetId') as TmId),
 });
 
 /**
@@ -153,13 +118,17 @@ export const tmJobs = tmEntity('core.Job', {
   order: 60,
   icon: 'loader',
   columns: [
-    { path: 'HandlerKey', select: ['LabelKey', 'LabelArgumentsJson'], display: body('ɵTmJobLabelCell') },
+    {
+      path: 'HandlerKey',
+      select: ['LabelKey', 'LabelArgumentsJson'],
+      display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmJobLabelCell),
+    },
     'Status',
     {
       path: 'ProgressPercent',
       // The handler key too, which Review's owner lookup needs when the label column is hidden.
       select: ['Status', 'ProgressKey', 'ProgressArgumentsJson', 'ErrorCode', 'ErrorArgumentsJson', 'HandlerKey'],
-      display: body('ɵTmJobProgressCell'),
+      display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmJobProgressCell),
     },
     'RequestedBy',
     'CreatedAt',
@@ -176,5 +145,5 @@ export const tmJobs = tmEntity('core.Job', {
     // The details layout's own Confirm, which sends the warnings' keys.
     { name: 'confirm', visible: () => false },
   ],
-  details: body('ɵTmJobDetails'),
+  details: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmJobDetails),
 });

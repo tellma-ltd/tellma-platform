@@ -3,16 +3,20 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { tmTestMetadata } from '@tellma/core-testing';
+import { TestBed } from '@angular/core/testing';
+import { TmFakeApi, tmTestMetadata } from '@tellma/core-testing';
 
+import { TmApi } from '../api/tm-api';
 import { TM_CORE_FEATURE } from '../declarations/tm-core-feature';
 import { ɵtmMergeAppDeclarations } from '../declarations/tm-merge';
-import { tmAssignments, tmJobs, tmNotificationOpen, tmNotifications } from './tm-attention-page-declarations';
+import type { TmSearchPageActionDeclaration } from '../entity/tm-entity-declaration';
+import { tmAssignments } from './tm-assignments-page-declaration';
+import { tmJobs, tmNotificationOpen, tmNotifications } from './tm-attention-page-declarations';
 
 // The core feature's attention pages as the merge sees them: Jobs under
-// Administration, Notifications search-only with its open route, the job
-// actions' rules, and Assignments held back until the server composes its
-// entity.
+// Administration, Notifications search-only with its open route and the inbox
+// verbs' writes, the job actions' rules, and Assignments held back until the
+// server composes its entity.
 
 /** An entity's declared member. */
 function member(entity: object, name: string): unknown {
@@ -49,6 +53,30 @@ describe("the core feature's attention pages", () => {
       ['attention.notifications.clear', null, true, true],
     ]);
     expect(member(tmNotifications, 'rowLink')).toBeTypeOf('function');
+  });
+
+  it("send each inbox verb's write, with the selected rows' ids when it acts on them, then refresh the page", async () => {
+    TestBed.configureTestingModule({ providers: [TmFakeApi, { provide: TmApi, useExisting: TmFakeApi }] });
+    const api = TestBed.inject(TmFakeApi);
+    for (const route of ['inbox/read-all', 'inbox/clear-read', 'inbox/read', 'inbox/clear']) {
+      api.respond(route, {});
+    }
+    const actions = member(tmNotifications, 'pageActions') as readonly TmSearchPageActionDeclaration[];
+    const refresh = vi.fn();
+    const search = { refresh } as unknown as Parameters<TmSearchPageActionDeclaration['run']>[0];
+
+    // Each run in the search host's injection context, as the host runs it.
+    for (const action of actions) {
+      await TestBed.runInInjectionContext(() => action.run(search, action.selection === true ? [3, 5] : []));
+    }
+
+    expect(api.calls().map((call) => [call.route, call.body])).toEqual([
+      ['inbox/read-all', {}],
+      ['inbox/clear-read', {}],
+      ['inbox/read', { ids: [3, 5] }],
+      ['inbox/clear', { ids: [3, 5] }],
+    ]);
+    expect(refresh).toHaveBeenCalledTimes(4);
   });
 
   it('let Stop always confirm, Resume show for a held job alone, and the layout own Confirm', () => {

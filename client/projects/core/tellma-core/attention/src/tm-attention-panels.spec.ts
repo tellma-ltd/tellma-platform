@@ -496,7 +496,8 @@ describe("the bell's and the tray's panels", () => {
       await tmSettle();
       expect(rig.router.url).toBe('/17/centers/24');
 
-      // A handler with no result entity: the job's page opens at once.
+      // A handler with no result entity: the job's page opens at once, and reads the job.
+      rig.api.respond('jobs/get', { entities: [{ id: 5, handlerKey: 'core.export', status: 'PendingConfirmation' }], related: {}, extras: {} });
       bell = await openBell(rig);
       await bell.reviewJob(5);
       await tmSettleUntil(() => rig.router.url === '/17/jobs/5', "the job's page opens");

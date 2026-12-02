@@ -858,7 +858,8 @@ loads from `@tellma/core/attention-pages` with `import()`.
   (every 5 s when the event cannot reach this viewer, else every 30 s) run quiet refreshes, at most
   one in flight and one queued, and a status change is announced politely.
 
-The Assignments page is declared (`tmAssignments`) but joins the core feature only once the server
+The Assignments page is declared (`tmAssignments`) in a module of its own, which nothing in the
+primary imports yet, so the bundle drops it: it joins the core feature only once the server
 composes the assignments' entity, which the merge would otherwise refuse as unknown. The list cells
 ship in the entry point itself; the open route's and the job details page's bodies are chunks of
 their own, each behind a thin shell that draws a skeleton and, if the chunk does not load, the

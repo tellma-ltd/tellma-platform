@@ -9,6 +9,7 @@ import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { TmApiError, TmEntities, type TmJsonObject, type TmLaunchDocs, TmLeader } from '@tellma/core';
 import { type TmFakeDetails, tmFakeDetails } from '@tellma/core-testing';
+import type { MockInstance } from 'vitest';
 
 import { TM_T17_DOCS } from '../../src/routes/tm-app.testing.util';
 import { type TmAttentionRig, tmAttentionRig, tmSettle, tmSettleUntil } from '../../src/attention/tm-attention.testing.util';
@@ -119,8 +120,11 @@ function hub(state: 'connected' | 'reconnecting'): void {
 }
 
 describe('tm-job-details', () => {
+  /** The document's visibility, visible unless a test hides it. */
+  let visibility: MockInstance<() => DocumentVisibilityState>;
+
   beforeEach(() => {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   });
 
   afterEach(() => {
@@ -196,6 +200,30 @@ describe('tm-job-details', () => {
     expect(refreshes(details)).toBe(2);
   });
 
+  it('skips the poll while the document is hidden, and reads once when it becomes visible again', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { details } = await setUp(job({ requestedById: 7 }));
+    await tmSettle();
+
+    visibility.mockReturnValue('hidden');
+    vi.advanceTimersByTime(5000);
+    expect(refreshes(details)).toBe(0);
+
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(refreshes(details)).toBe(1);
+  });
+
+  it("waits for the 30 s poll, not the document's return, while the user's own job is followed by its event", async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { details } = await setUp(job());
+    hub('connected');
+    await tmSettle();
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(refreshes(details)).toBe(0);
+  });
+
   it('announces a status change politely, and not a percent change', async () => {
     const { details, announce } = await setUp(job());
 
@@ -212,9 +240,9 @@ describe('tm-job-details', () => {
     const { rig, fixture } = await setUp(job({ handlerKey: 'gl.center.post', status: 'Succeeded', progressPercent: 100 }), {}, (answered) =>
       answered.api.respond('centers/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, groupingKey: false }], rows: [[23]] } }),
     );
-    await tmSettleUntil(() => element(fixture).querySelector('a.tm-job-details__owner') !== null, "the owner's link shows");
+    await tmSettleUntil(() => element(fixture).querySelector('.tm-job-details__owner a') !== null, "the owner's link shows");
 
-    const link = element(fixture).querySelector<HTMLAnchorElement>('a.tm-job-details__owner')!;
+    const link = element(fixture).querySelector<HTMLAnchorElement>('.tm-job-details__owner a')!;
     expect(link.getAttribute('href')).toBe('/17/centers/23');
     expect(link.textContent).toMatch(/^Open /);
     expect(rig.api.calls().filter((call) => call.route === 'centers/query').map((call) => call.body)).toEqual([
@@ -225,20 +253,24 @@ describe('tm-job-details', () => {
   it("shows a failed job's error, with no owner link for a handler with no result", async () => {
     const { fixture } = await setUp(job({ status: 'Failed', errorCode: 'Jobs.Unknown.Failure', progressPercent: 30 }));
 
-    expect(element(fixture).querySelector('a.tm-job-details__owner')).toBeNull();
+    expect(element(fixture).querySelector('.tm-job-details__owner a')).toBeNull();
     expect(element(fixture).querySelector('.tm-job-details__message')?.textContent).toBe('Jobs.Unknown.Failure');
   });
 
   describe('a job waiting for confirmation', () => {
-    /** A job waiting on three warnings, two of them listed. */
+    /**
+     * A job waiting on four warnings, three of them listed under two keys, as
+     * the server stores them: items whose arguments hold objects and arrays.
+     */
     const waiting = (members: Readonly<Record<string, unknown>> = {}): TmJsonObject =>
       job({
         status: 'PendingConfirmation',
         pendingConfirmationsJson: JSON.stringify({
-          count: 3,
+          count: 4,
           items: [
-            { key: 'Import.Duplicates', ids: [1], arguments: { count: 2 } },
-            { key: 'Import.Duplicates', ids: [2], arguments: { count: 1 } },
+            { key: 'Import.Duplicates', ids: [1], arguments: { count: 2, rows: [3, 4] } },
+            { key: 'Import.Overwrites', ids: [2], arguments: null },
+            { key: 'Import.Duplicates', ids: [5], arguments: { count: 1, rows: [6] } },
           ],
         }),
         ...members,
@@ -248,13 +280,15 @@ describe('tm-job-details', () => {
       const { rig, details, fixture } = await setUp(waiting());
       rig.api.respond('jobs/confirm', { count: 1 });
 
-      expect(element(fixture).querySelectorAll('.tm-job-details__warnings li')).toHaveLength(2);
+      // A key no resource names renders as the key itself, the server's own message.
+      const listed = [...element(fixture).querySelectorAll('.tm-job-details__warnings li')].map((item) => item.textContent?.trim());
+      expect(listed).toEqual(['Import.Duplicates', 'Import.Overwrites', 'Import.Duplicates']);
       expect(element(fixture).querySelector('.tm-job-details__more')?.textContent).toBe('and 1 more');
       element(fixture).querySelector<HTMLButtonElement>('.tm-job-details__confirmation button')!.click();
       await tmSettleUntil(() => refreshes(details) === 1, 'the job is read again');
 
       expect(rig.api.calls().filter((call) => call.route === 'jobs/confirm').map((call) => call.body)).toEqual([
-        { ids: [4], arguments: { keys: ['Import.Duplicates'] } },
+        { ids: [4], arguments: { keys: ['Import.Duplicates', 'Import.Overwrites'] } },
       ]);
     });
 
