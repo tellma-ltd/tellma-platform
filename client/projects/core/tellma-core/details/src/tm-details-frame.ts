@@ -55,6 +55,7 @@ import X from 'lucide/dist/esm/icons/x.mjs';
 
 import { TmDetailsActions } from './tm-details-actions';
 import { TmDetailsController } from './tm-details-controller';
+import { TmDetailsNotice } from './tm-details-notice';
 
 // The details page's frame (spec 0031 §5.1–§5.3, §10.1): the header's two
 // rows (the crumb, the title and the badges; the toolbar), the body band
@@ -67,7 +68,9 @@ import { TmDetailsController } from './tm-details-controller';
 // lays the layout's cards out (half cards pair from md) beside the layout's
 // aside, a sticky column from lg; its rules reach the layout's own
 // elements, so the frame is not encapsulated and every selector is
-// namespaced under .tm-details.
+// namespaced under .tm-details. It follows the band's and each scroller's
+// offsets as the user scrolls, so a record the tab remembers returns where
+// it was left (spec 0031 §13).
 
 /** The icons the frame draws, registered when it first renders. */
 const ICONS = {
@@ -94,6 +97,7 @@ let nextFrame = 0;
     TmButton,
     TmCard,
     TmDetailsActions,
+    TmDetailsNotice,
     TmDisplayName,
     TmIcon,
     TmPageHeader,
@@ -275,9 +279,14 @@ let nextFrame = 0;
           <!-- A refresh that failed under the edit: the edit stays, and the strip says so. -->
           <p class="tm-details__notice" role="alert">{{ text('refreshFailed') }}</p>
           <button tmButton class="tm-details__retry" type="button" variant="ghost" size="sm" (click)="controller.refresh()">{{ text('retry') }}</button>
+        } @else if (controller.notice(); as notice) {
+          <!-- A restored draft's, a child-row link's or the step-up notice, whose code loads with the first one. -->
+          @defer (on immediate) {
+            <tm-details-notice [text]="notice" (dismissed)="controller.dismissNotice()" />
+          }
         }
       </div>
-      <section class="tm-details__band" [attr.aria-labelledby]="titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
+      <section #band class="tm-details__band" [attr.aria-labelledby]="titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
         @if (controller.status() === 'error') {
           <!-- The read's error state, with its way out to the list. -->
           <ng-container #errorSlot />
@@ -540,6 +549,9 @@ export class TmDetailsFrame implements OnInit {
   /** The layout's title extras, which follow the badges. */
   protected readonly titleExtras = computed(() => this.controller.record()?.titleExtras() ?? []);
 
+  /** The band, which scrolls the record's cards. */
+  protected readonly band = viewChild<ElementRef<HTMLElement>>('band');
+
   /** The aside column, while the layout has an aside. */
   protected readonly asideElement = viewChild<ElementRef<HTMLElement>>('aside');
 
@@ -664,6 +676,23 @@ export class TmDetailsFrame implements OnInit {
       }
     });
 
+    // --- The band's, the aside's and each card's scroll are followed as the user scrolls, for a return (spec 0031 §13) ---
+    // A scroll event does not bubble, so one listener in the capture phase sees every scroller's.
+    const follow = (event: Event): void => this.#follow(event.target);
+    element.addEventListener('scroll', follow, { capture: true, passive: true });
+    destroyRef.onDestroy(() => element.removeEventListener('scroll', follow, { capture: true }));
+
+    // --- A restored snapshot's offsets apply once the layout and each scroller have rendered ---
+    effect(() => {
+      const record = controller.record();
+      const band = this.band()?.nativeElement;
+      if (record === null || band === undefined || controller.layout() === null || !record.landed()) {
+        return;
+      }
+      const scrollers = record.view.scrollers();
+      untracked(() => controller.ɵrestoreScroll(record, band, scrollers));
+    });
+
     // --- The read's error state, from the error presenter, loaded on first use ---
     // A page gone before the presenter loads makes its pending run stale.
     destroyRef.onDestroy(() => this.#errorRun++);
@@ -779,6 +808,34 @@ export class TmDetailsFrame implements OnInit {
    */
   #href(url: string): string {
     return this.#injector.get(LocationStrategy).prepareExternalUrl(url);
+  }
+
+  /**
+   * Follows a scroll of the band, the aside or a scrollable card into the
+   * record's latest offsets.
+   *
+   * @param target - The element that scrolled.
+   */
+  #follow(target: EventTarget | null): void {
+    const record = untracked(this.controller.record);
+    if (record === null || !(target instanceof HTMLElement)) {
+      return;
+    }
+    const { scroll } = record.view;
+    if (target === untracked(this.band)?.nativeElement) {
+      scroll.body = target.scrollTop;
+      return;
+    }
+    for (const [id, element] of untracked(record.view.scrollers)) {
+      if (element === target) {
+        if (id === 'aside') {
+          scroll.aside = target.scrollTop;
+        } else {
+          scroll.panels[id] = target.scrollTop;
+        }
+        return;
+      }
+    }
   }
 
   /**

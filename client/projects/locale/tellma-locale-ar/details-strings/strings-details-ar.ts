@@ -14,11 +14,13 @@ import type { TmStringTree } from '@tellma/core';
 /**
  * The Arabic of the details page, under `tm`: the toolbar's buttons, the
  * Active, Inactive and Unsaved changes badges, the status lines, the
- * Discard changes question, the notice of a refresh that failed under an edit, Edit's reason for a record outside the
- * user's permission, and the layout kit's read-only lock, error names, audit card, aside and failed editor load, and
- * its child grids' totals and failed load and its child files' list; under `detailsSave`, the save's overlay labels and
- * error summary, under `detailsDialogs`, the concurrency, deletion and leave dialogs, and under `detailsActions`, the
- * record's actions, the delete questions and what a delete says. The same shape as its English.
+ * Discard changes question, the notice of a refresh that failed under an edit, the step-up notice and a notice's
+ * Dismiss, Edit's reason for a record outside the user's permission, and the layout kit's read-only lock, error names,
+ * audit card, aside and failed editor load, and its child grids' totals and failed load and its child files' list;
+ * under `detailsSave`, the save's overlay labels and error summary, under `detailsDialogs`, the concurrency, deletion
+ * and leave dialogs, under `detailsActions`, the record's actions, the delete questions and what a delete says, under
+ * `detailsDraft`, a restored draft's notices, and under `detailsRestore`, what a child-row link says. The same shape
+ * as its English.
  */
 export const TM_DETAILS_STRINGS_AR: TmStringTree = {
   details: {
@@ -37,6 +39,8 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     uploadsFailed: 'لم يُحفظ شيء: تعذّر رفع ملف.',
     refreshFailed: 'تعذّر تحديث هذا السجل. تغييراتك محفوظة.',
     retry: 'إعادة المحاولة',
+    stepUp: 'سيطلب منك الحفظ تأكيد هويتك.',
+    dismiss: 'إغلاق',
     discard: {
       title: 'تجاهل التغييرات؟',
       message: 'ستُفقد تغييراتك على هذا السجل.',
@@ -105,5 +109,19 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     confirmDeleteTreeMessage: 'لا يمكن التراجع عن ذلك.',
     deleting: 'جارٍ الحذف…',
     deleted: 'تم حذف {entity}.',
+  },
+  detailsDraft: {
+    saving: 'ربما اكتمل حفظك الأخير. تحقّق من السجل قبل الحفظ مرة أخرى.',
+    updated: 'حُدِّث {displayName} أثناء تعديلك. استُعيدت تغييراتك؛ راجعها قبل الحفظ.',
+    dropped:
+      '{count, plural, one {تعذّر نقل تغيير واحد.} two {تعذّر نقل تغييرين.} few {تعذّر نقل # تغييرات.} many {تعذّر نقل # تغييرًا.} other {تعذّر نقل # تغيير.}}',
+    changed: 'تغيّر هذا السجل منذ بدأت تعديله. سيسألك الحفظ عن طريقة حلّ ذلك.',
+    restored: 'استُعيدت تغييراتك غير المحفوظة.',
+  },
+  detailsRestore: {
+    showingLine: 'عرض السطر {id}',
+    showing: 'عرض {name}',
+    noTarget: 'لا تعرض هذه الصفحة {label}.',
+    rowMissing: 'لم يعد ذلك السطر موجودًا.',
   },
 };

@@ -114,7 +114,15 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // estimate of about +0.3 KB, about 81.95 in all, at the old line. Measured
   // after both: 82.14 on Acme's build and 81.40 on the fixture's (80.34
   // before the record actions).
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 82.5 },
+  // Raised from 82.5 KB to 85 KB for drafts, state restoration and the
+  // child-row link's part on the route: the details entry point measured
+  // 22.98 before and 25.33 after on the linked measure (+2.35 KB), so an
+  // estimate of about 84.5 on Acme's build from its 82.14, since the route is
+  // measured on CI only; the level is that estimate rounded up with half a
+  // KB for the estimate's error. The draft's writer, restore and reconcile,
+  // the snapshots with their page state, and the strip's notice are lazy
+  // chunks the route never loads statically.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 85 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.

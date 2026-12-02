@@ -5,10 +5,10 @@
 
 import { afterNextRender, computed, DestroyRef, DOCUMENT, effect, type Injector, type Signal, signal, untracked, type Type } from '@angular/core';
 import { type FieldTree, submit, type ValidationError } from '@angular/forms/signals';
-import { Router } from '@angular/router';
 import { TM_UI_TRANSLATE, tmResolveFieldErrors } from '@tellma/core-ui';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import {
+  TM_NOW,
   TmApiError,
   type TmDetailsDeclaration,
   type TmDetailsSnapshot,
@@ -122,25 +122,6 @@ interface TmSaveProblem {
  * twice blindly, and the presenter offers Close alone there.
  */
 const RETRIED: ReadonlySet<string> = new Set(['unavailable', 'server']);
-
-/**
- * Recalls the tab's fresh snapshot of the page being opened, under its own
- * route's key, as a create's Save remembers it for the URL it lands on.
- * Internal: the details host reads it through this chunk because only a
- * Save remembers a snapshot, so the page state stays off the route until
- * one has run.
- *
- * @param injector - An injector reaching the app's router and page state.
- * @returns The snapshot, or `undefined` when the tab holds none or a stale one.
- */
-export function ɵtmRecallDetailsSnapshot(injector: Injector): TmDetailsSnapshot | undefined {
-  const router = injector.get(Router);
-  const pageState = injector.get(TmPageState);
-  // The navigation that opens the page is still current while its route activates; the router's URL is the page's after.
-  const target = router.currentNavigation()?.finalUrl;
-  const key = tmPageStateKey(target === undefined ? router.url : router.serializeUrl(target));
-  return pageState.isStale(key) ? undefined : pageState.recall<TmDetailsSnapshot>(key);
-}
 
 /**
  * Runs one Save of a record. Internal: the details host calls it with its
@@ -299,9 +280,12 @@ class TmDetailsSaveRun<T> {
       (attempt) => {
         keys = attempt.confirmations;
         view?.addEventListener('beforeunload', unload);
-        return source
-          .write({ model: body, base, concurrency, confirmations: attempt.confirmations })
-          .finally(() => view?.removeEventListener('beforeunload', unload));
+        // Spec 0031 §8.1 step 4, §11.1: the draft on disk says a write is in flight until its answer arrives.
+        record.ɵdraft?.mark(this.#injector.get(TM_NOW)());
+        return source.write({ model: body, base, concurrency, confirmations: attempt.confirmations }).finally(() => {
+          view?.removeEventListener('beforeunload', unload);
+          record.ɵdraft?.mark(null);
+        });
       },
       {
         entity: source.entity,
@@ -428,6 +412,7 @@ class TmDetailsSaveRun<T> {
     const record = this.#record;
     const host = this.#host;
     this.#settle();
+    record.ɵgone = true;
     const entity = record.source.entity;
     const urls = this.#injector.get(TmUrls);
     const id = untracked(record.id);

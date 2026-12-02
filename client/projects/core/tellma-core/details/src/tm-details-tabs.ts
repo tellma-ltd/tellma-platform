@@ -262,7 +262,7 @@ export class TmDetailsTabs implements OnInit, AfterViewInit {
   /** Registers the tabs by id, and takes the remembered selection. */
   ngOnInit(): void {
     const id = this.id();
-    this.#record.registerTabs(id, { instantiate: () => this.group()?.instantiate() }, this.#destroyRef);
+    this.#record.registerTabs(id, { instantiate: () => this.group()?.instantiate(), show: (collection) => this.#show(collection) }, this.#destroyRef);
     const remembered = untracked(this.#record.view.tabs)[id];
     if (this.selected() === undefined && remembered !== undefined) {
       this.selected.set(remembered);
@@ -291,6 +291,22 @@ export class TmDetailsTabs implements OnInit, AfterViewInit {
    */
   select(id: string): void {
     this.selected.set(id);
+  }
+
+  /**
+   * Selects the tab that shows a child collection, as a child-row link does.
+   *
+   * @param collection - The collection's name, in any case.
+   * @returns Whether one of the tabs shows it.
+   */
+  #show(collection: string): boolean {
+    const folded = collection.toLowerCase();
+    const tab = untracked(this.tabs).find((candidate) => untracked(candidate.collection)?.toLowerCase() === folded);
+    if (tab === undefined) {
+      return false;
+    }
+    this.selected.set(untracked(tab.id));
+    return true;
   }
 
   /**
