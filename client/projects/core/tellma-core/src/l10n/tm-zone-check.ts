@@ -432,9 +432,15 @@ export class TmZoneCheck {
    * @param context - The check's facts.
    */
   async #write(context: TmZoneContext): Promise<void> {
-    const result = await this.#api.write<TmMeLocaleResult>(ROUTE, { timeZone: context.device }, { tenantId: context.tenantId });
-    if (!this.#app.destroyed) {
-      this.#refresher.adopt(context.tenantId, { locale: result });
+    // A sync the write's own hub event starts waits for its result.
+    const end = this.#refresher.ɵwriting(context.tenantId);
+    try {
+      const result = await this.#api.write<TmMeLocaleResult>(ROUTE, { timeZone: context.device }, { tenantId: context.tenantId });
+      if (!this.#app.destroyed) {
+        this.#refresher.adopt(context.tenantId, { locale: result });
+      }
+    } finally {
+      end();
     }
   }
 

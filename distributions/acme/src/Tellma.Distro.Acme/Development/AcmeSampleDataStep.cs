@@ -61,6 +61,13 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The step's order: after GL's sample centers.</summary>
         public const int StepOrder = 200;
 
+        /// <summary>
+        ///     The step's version: 2 added the customer editors' role and its editor, and 3 the
+        ///     pinned bar's end-to-end principals; a re-run at this version inserts what a tenant
+        ///     provisioned at an earlier version lacks.
+        /// </summary>
+        public const int StepVersion = 3;
+
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
 
@@ -94,10 +101,10 @@ namespace Tellma.Distro.Acme.Development
         /// <inheritdoc />
         public int Order => StepOrder;
 
-        // Version 2 adds the customer editors' role and its editor; a tenant provisioned at 1 gains
-        // them on its next migrate, and every row it holds stays as it is.
+        // Each version's additions reach a tenant provisioned at an earlier one on its next migrate,
+        // and every row it holds stays as it is.
         /// <inheritdoc />
-        public int Version => 2;
+        public int Version => StepVersion;
 
         /// <inheritdoc />
         public async Task RunAsync(TenantProvisioningContext context)
@@ -437,6 +444,8 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.SalesMember, sales),
                 (AcmeDevelopmentPrincipals.CenterReader, readers),
                 (AcmeDevelopmentPrincipals.CustomerEditor, editors),
+                (AcmeDevelopmentPrincipals.PinsEnglish, sales),
+                (AcmeDevelopmentPrincipals.PinsArabic, sales),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {

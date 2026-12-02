@@ -90,8 +90,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [sys].[table_types] WHERE [is_user_defined] = 1 AND [name] LIKE N'{type}[_]________';"));
                 }
 
-                // --- The steps that provisioned the tenant at their versions, the sample data's among them ---
-                foreach ((string step, int version) in (ValueTuple<string, int>[])[("core.bootstrap-administrator", 1), ("gl.sample-centers", 1), (AcmeSampleDataStep.StepName, 2)])
+                // --- The steps that provisioned the tenant, each at its version: the sample data's among them ---
+                foreach ((string step, int version) in ((string, int)[])[("core.bootstrap-administrator", 1), ("gl.sample-centers", 1), (AcmeSampleDataStep.StepName, AcmeSampleDataStep.StepVersion)])
                 {
                     Assert.Equal(version, await ScalarAsync<int>(db, $"SELECT [Version] FROM [dbo].[__TellmaProvisioning] WHERE [Step] = N'{step}';"));
                 }
