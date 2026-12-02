@@ -31,6 +31,7 @@
       "@tellma/locale-ar/platform-strings": ["../../../../client/projects/locale/tellma-locale-ar/platform-strings/public-api.ts"],
       "@tellma/locale-ar/details-strings": ["../../../../client/projects/locale/tellma-locale-ar/details-strings/public-api.ts"],
       "@tellma/locale-ar/queryex-strings": ["../../../../client/projects/locale/tellma-locale-ar/queryex-strings/public-api.ts"],
+      "@tellma/locale-ar/search-strings": ["../../../../client/projects/locale/tellma-locale-ar/search-strings/public-api.ts"],
       "@tellma/locale-ar/shell-strings": ["../../../../client/projects/locale/tellma-locale-ar/shell-strings/public-api.ts"],
       "@tellma/locale-ar/pins-strings": ["../../../../client/projects/locale/tellma-locale-ar/pins-strings/public-api.ts"],
       "@tellma/locale-ar/support-strings": ["../../../../client/projects/locale/tellma-locale-ar/support-strings/public-api.ts"],

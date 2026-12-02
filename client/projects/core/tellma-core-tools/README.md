@@ -200,7 +200,8 @@ Each problem prints to standard error as one line, `<code> <key> <feature> - <me
 key is the declaration or file concerned and the feature its owner (the distribution's slug for its
 own files). `label-missing` and `budget-warning` are warnings, which print and pass.
 
-**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (110),
+**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (112.5,
+raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after),
 `detailsRoute` (82.5), `echartsEngine` (170), `workerShell` (warn 1,536), `corePrimaryFirstFrame`
 (55), `codedReports` (16) and `bootScript` (3 KB for the script with English, plus 0.4 KB per
 further string table).

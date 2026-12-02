@@ -24,6 +24,7 @@ import { TM_TILES_TREE_STRINGS_EN } from '@tellma/core-ui/tiles-tree';
 import { provideTellmaLocaleAr } from './provide-tellma-locale-ar';
 import { TM_STRINGS_AR } from '@tellma/locale-ar/platform-strings';
 import { TM_QUERYEX_STRINGS_AR } from '@tellma/locale-ar/queryex-strings';
+import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 import { TM_SHELL_STRINGS_AR } from '@tellma/locale-ar/shell-strings';
 import { TM_PINS_STRINGS_AR } from '@tellma/locale-ar/pins-strings';
 import { TM_DETAILS_STRINGS_AR } from '@tellma/locale-ar/details-strings';
@@ -426,7 +427,7 @@ describe("the platform's Arabic plurals", () => {
 });
 
 describe('tmArabic', () => {
-  it("loads the platform's table, its shell's, pinned bar's, details page's, dashboards', Queryex tools', support tools' and attention panels' parts and the component library's, each from its own entry point", async () => {
+  it("loads the platform's table, its shell's, pinned bar's, details page's, dashboards', Queryex tools', search page's, support tools' and attention panels' parts and the component library's, each from its own entry point", async () => {
     const arabic = tmArabic();
     expect(arabic).toMatchObject({ code: 'ar', dir: 'rtl' });
     await expect(arabic.strings()).resolves.toEqual({
@@ -437,6 +438,7 @@ describe('tmArabic', () => {
         ...TM_DETAILS_STRINGS_AR,
         ...TM_DASHBOARDS_STRINGS_AR,
         ...TM_QUERYEX_STRINGS_AR,
+        ...TM_SEARCH_STRINGS_AR,
         ...TM_SUPPORT_STRINGS_AR,
         ...TM_ATTENTION_STRINGS_AR,
       },
@@ -444,7 +446,7 @@ describe('tmArabic', () => {
     });
   });
 
-  it("keeps the shell's, the pinned bar's, the details page's, the dashboards', the Queryex tools', the support tools' and the attention panels' parts apart from the platform's table and from each other", () => {
+  it("keeps the shell's, the pinned bar's, the details page's, the dashboards', the Queryex tools', the search page's, the support tools' and the attention panels' parts apart from the platform's table and from each other", () => {
     // The merge under `tm` is shallow, so a scope in two tables would lose one side.
     const scopes = [
       TM_STRINGS_AR,
@@ -453,6 +455,7 @@ describe('tmArabic', () => {
       TM_DETAILS_STRINGS_AR,
       TM_DASHBOARDS_STRINGS_AR,
       TM_QUERYEX_STRINGS_AR,
+      TM_SEARCH_STRINGS_AR,
       TM_SUPPORT_STRINGS_AR,
       TM_ATTENTION_STRINGS_AR,
     ].flatMap((table) => Object.keys(table));

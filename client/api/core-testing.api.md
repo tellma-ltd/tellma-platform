@@ -782,11 +782,14 @@ export class TmSearchPageHarness extends ComponentHarness {
     clearSearchField(): Promise<void>;
     clickStateAction(label: string): Promise<void>;
     getColumnFilterNames(): Promise<string[]>;
+    getContextRowIndexes(): Promise<number[]>;
     getCreate(): Promise<TmSearchPageCreate | null>;
     getFilterCount(): Promise<string>;
     getFilters(): Promise<TmSearchFiltersHarness | null>;
     getFiltersName(): Promise<string | null>;
     getGrid(): Promise<TmGridHarness | null>;
+    getLegend(): Promise<string | null>;
+    getList(): Promise<string | null>;
     getPager(): Promise<TmPagerHarness>;
     getSearchPlaceholder(): Promise<string | null>;
     getSearchText(): Promise<string>;
@@ -799,6 +802,8 @@ export class TmSearchPageHarness extends ComponentHarness {
     getTabsForm(): Promise<'menu' | 'segmented' | null>;
     getTiles(): Promise<TmTilesHarness | null>;
     getTitle(): Promise<string>;
+    getTreeGrid(): Promise<TmTreeGridHarness | null>;
+    getTreeNotice(): Promise<string | null>;
     getView(): Promise<string | null>;
     hasColumnsButton(): Promise<boolean>;
     hasMore(): Promise<boolean>;
@@ -811,6 +816,7 @@ export class TmSearchPageHarness extends ComponentHarness {
     openFilters(): Promise<TmSearchFiltersHarness>;
     refresh(): Promise<void>;
     selectTab(label: string): Promise<void>;
+    setList(label: string): Promise<void>;
     setView(label: string): Promise<void>;
 }
 
