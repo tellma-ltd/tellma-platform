@@ -95,8 +95,9 @@
   padding-inline: var(--space-4);
 }
 
-/* The More button's slot: no box of its own, so the button sits in the toolbar's row. */
-.tm-search-host__more {
+/* The More button's slot and the selection bar's: no box of their own, so their controls sit in the toolbar's row. */
+.tm-search-host__more,
+.tm-search-host__bulk {
   display: contents;
 }
 
