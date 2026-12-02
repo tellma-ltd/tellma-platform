@@ -31,7 +31,8 @@ import { TmSearchFiltersHarness } from './tm-search-filters-harness';
 // form, the Filters button and its popup, each column's filter button, the
 // Columns button and its column editor; and a tree entity's tree grid, its
 // Tree or List toggle, the notice of a tree shown as a list, a search
-// tree's context rows and their legend.
+// tree's context rows and their legend; and the selection bar, with its
+// count, its Actions menu and Clear selection.
 
 /** What the Create control of a search page is: a link to the create page, or a button that says why it is disabled. */
 export interface TmSearchPageCreate {
@@ -66,6 +67,15 @@ export class TmSearchPageHarness extends ComponentHarness {
 
   /** Refresh. */
   readonly #refresh = this.locatorFor('[data-tm-refresh]');
+
+  /** The selection bar's count, while rows are selected. */
+  readonly #selectionCount = this.locatorForOptional('[data-tm-selection-count]');
+
+  /** The selection bar's Actions button, while rows are selected. */
+  readonly #selectionActions = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-selection-actions]' }));
+
+  /** The selection bar's Clear selection button, while rows are selected. */
+  readonly #selectionClear = this.locatorForOptional('[data-tm-selection-clear]');
 
   /** The More button. */
   readonly #more = this.locatorForOptional('[data-tm-more]');
@@ -421,12 +431,75 @@ export class TmSearchPageHarness extends ComponentHarness {
   }
 
   /**
+   * Checks or unchecks a grid row's checkbox, as a click on it does: the
+   * row joins the selection or leaves it.
+   *
+   * @param rowIndex - The row's index among the grid's rows, from 0.
+   */
+  async toggleRowSelected(rowIndex: number): Promise<void> {
+    await (await this.locatorFor(`[data-tm-checkcell][data-row="${rowIndex}"]`)()).click();
+  }
+
+  /**
+   * The selection bar's count, such as "3 items selected", while rows are
+   * selected and the bar shows in the leading group's place.
+   *
+   * @returns The count's text, or `null` while the bar does not show.
+   */
+  async getSelectionText(): Promise<string | null> {
+    const count = await this.#selectionCount();
+    return count === null ? null : (await count.text()).trim();
+  }
+
+  /**
+   * Whether the selection bar's Actions button shows busy: a bulk action runs.
+   *
+   * @returns Whether it does.
+   */
+  async isSelectionBusy(): Promise<boolean> {
+    return (await this.#selectionBar()).isPending();
+  }
+
+  /**
+   * Opens the selection bar's Actions menu.
+   *
+   * @returns The open menu, whose groups and items read and click as any menu's.
+   */
+  async openSelectionActions(): Promise<TmMenuHarness> {
+    await (await this.#selectionBar()).click();
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /** Clears the selection with the selection bar's X. */
+  async clearSelection(): Promise<void> {
+    const clear = await this.#selectionClear();
+    if (clear === null) {
+      throw new Error("The search page's selection bar does not show.");
+    }
+    await clear.click();
+  }
+
+  /**
    * Whether the toolbar shows the More button.
    *
    * @returns Whether it does.
    */
   async hasMore(): Promise<boolean> {
     return (await this.#more()) !== null;
+  }
+
+  /**
+   * The selection bar's Actions button.
+   *
+   * @returns The button's harness.
+   * @throws Error while the bar does not show.
+   */
+  async #selectionBar(): Promise<TmButtonHarness> {
+    const button = await this.#selectionActions();
+    if (button === null) {
+      throw new Error("The search page's selection bar does not show.");
+    }
+    return button;
   }
 
   /**

@@ -112,6 +112,8 @@ import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
 import { tmSearchCanonical, tmSearchQuiet, tmSearchText, tmSearchUrl } from './tm-search-canonical';
 import { tmSearchApply, tmSearchResize, tmSearchSetColumns, tmSearchUpdate, type TmSearchTransition } from './tm-search-change';
+import { ɵTmSearchBulk } from './tm-search-bulk-bar';
+import type { ɵTmSearchBulkPage } from './tm-search-bulk-host';
 import type { ɵTmSearchColumnEditorApi, ɵTmSearchColumnsPage } from './tm-search-columns-host';
 import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
 import { tmSearchContextErrors, tmSearchDiagnose, tmSearchRefusedState } from './tm-search-diagnostics';
@@ -164,7 +166,7 @@ import type { ɵTmSearchReturn, ɵTmSearchReturnHost } from './tm-search-return'
 import type { ɵTmSearchTreeGrid } from './tm-search-tree-grid';
 import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-model';
 
-// The search host (spec 0030 §3, §5, §7, §13.1, §13.4, §14, §19): the page
+// The search host (spec 0030 §3, §5, §7, §12, §13.1, §13.4, §14, §19): the page
 // of an entity's search route. It resolves the query state from the URL,
 // plans its columns, and reads its rows through one resource keyed by the
 // canonical query and a refresh generation, so a new key aborts the read in
@@ -177,7 +179,10 @@ import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-m
 // them, show the same rows. The header holds the tabs (§2.4, in a form fixed
 // per width) and the Filters button (§10); the toolbar holds Create, the
 // declaration's page actions, Refresh, the pager and the view toggle (§3.4).
-// The filter panels load on the first click of a filter button. The host
+// While rows are selected, the selection bar (§12) takes the leading
+// group's place; it and the page actions over the selection load once the
+// first read has answered. The filter panels load on the first click of a filter
+// button. The host
 // publishes the page's context and its own page actions, and provides the
 // context its parts read through `injectTmSearch()`.
 //
@@ -433,6 +438,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     TmSegmented,
     TmSkeleton,
     TmValue,
+    ɵTmSearchBulk,
     ɵTmSearchTabsMenu,
     ɵTmSearchTiles,
   ],
@@ -510,8 +516,9 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       </button>
 
       <!-- Create: a link while the user may create, else a button that says why not; icon-only in the narrowest form.
-           Each block has one root element, which the header projects by its selector. -->
-      @if (createLink(); as action) {
+           Each block has one root element, which the header projects by its selector. While rows are selected, the
+           selection bar takes the leading group's place: Create, the page actions and More leave it. -->
+      @if (!selecting() && createLink(); as action) {
         <a tmButton tmPageToolbar variant="primary" data-tm-create [routerLink]="action.href" [attr.aria-label]="compact() ? action.label : null">
           @if (compact()) {
             <tm-icon [svg]="glyphs.create" />
@@ -520,7 +527,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           }
         </a>
       }
-      @if (createRefused(); as action) {
+      @if (!selecting() && createRefused(); as action) {
         <button
           tmButton
           tmPageToolbar
@@ -560,6 +567,20 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           <tm-menu #more [items]="menuActions()" [aria-label]="text.moreActions()" />
         }
       </span>
+
+      <!-- The selection bar while rows are selected, and the page actions over the selection: its code loads once the
+           first read has answered, since no row can be selected before, so the route's first load neither carries nor
+           waits on any of it. A picker's selection has no bar. The leading group gives way to the bar only once the
+           bar is there, so a chunk still loading, or one that failed to, leaves the leading group as it was. -->
+      @if (bulkPage !== null) {
+        <span tmPageToolbar class="tm-search-host__bulk">
+          @defer (when !firstLoad()) {
+            <tm-search-bulk [page]="bulkPage" />
+          } @error {
+            <!-- No bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
+          }
+        </span>
+      }
 
       <!-- Refresh re-reads the query; the pager ends the toolbar. Neither renders while the first load's
            skeleton shows: the pager's status takes its width only once the total is known, so the end slot
@@ -1191,6 +1212,12 @@ export class TmSearchHost implements OnInit {
   /** The selected rows' ids, across pages. */
   protected readonly selection = signal<ReadonlySet<TmId>>(new Set());
 
+  /** Whether the selection bar has rendered, so it can take the leading group's place. */
+  readonly #bulkReady = signal(false);
+
+  /** Whether rows are selected and the selection bar is there, so it takes the toolbar's leading group's place. */
+  protected readonly selecting = computed(() => this.#bulkReady() && this.selection().size > 0);
+
   /** The highlighted row's id. */
   protected readonly highlight: WritableSignal<TmId | null> = signal<TmId | null>(null);
 
@@ -1605,18 +1632,21 @@ export class TmSearchHost implements OnInit {
     ),
   );
 
-  /** The declared `primary` page actions, as buttons after Create; in the narrowest form, none. */
+  /** The declared `primary` page actions, as buttons after Create; in the narrowest form, and while rows are selected, none. */
   protected readonly primaryActions = computed(() =>
-    this.compact()
+    this.compact() || this.selecting()
       ? []
       : this.#declaredActions()
           .filter((action) => (action.group ?? 'primary') === 'primary')
           .map((action) => ({ id: action.id, icon: action.icon, label: this.#l10n.ɵtext(action.labelKey)() })),
   );
 
-  /** The More menu's items: the `menu` page actions, and in the narrowest form every declared one. */
+  /** The More menu's items: the `menu` page actions, and in the narrowest form every declared one; none while rows are selected. */
   protected readonly menuActions = computed<readonly TmMenuItem[]>(() => {
     const running = this.#actions.running();
+    if (this.selecting()) {
+      return [];
+    }
     return this.#declaredActions()
       .filter((action) => this.compact() || action.group === 'menu')
       .map((action) => ({
@@ -1674,6 +1704,9 @@ export class TmSearchHost implements OnInit {
   /** The page's context, which `injectTmSearch()` returns and the page actions receive. Internal. */
   readonly ɵcontext: TmSearchContext;
 
+  /** What the selection bar reads of the page; `null` in a picker, whose selection has no bar. */
+  protected readonly bulkPage: ɵTmSearchBulkPage | null;
+
   /** Creates the host: its strings and icons, the read's side effects, and the address it follows. */
   constructor() {
     this.#l10n.ɵregisterStrings('search', ɵTM_SEARCH_STRINGS_EN);
@@ -1710,6 +1743,18 @@ export class TmSearchHost implements OnInit {
         return row === undefined ? null : this.#targetOf()(row);
       },
     };
+    this.bulkPage =
+      this.mode === 'picker'
+        ? null
+        : {
+            context: this.ɵcontext,
+            compact: this.compact,
+            actions: computed(() => (this.#declared().pageActions ?? []).filter((action) => action.selection === true)),
+            injector: this.#injector,
+            region: this.ids.region,
+            speak: (message) => this.#speak(message),
+            ready: () => this.#bulkReady.set(true),
+          };
 
     // --- Each dropped column and extra path reported once per columns ---
     effect(() => {
@@ -3204,36 +3249,35 @@ export class TmSearchHost implements OnInit {
       destroyRef,
     );
 
-    // --- The declaration's page actions, each keeping its own id and group ---
+    // --- The declaration's page actions, each keeping its own id and group; the selection bar registers those over the selection ---
     for (const declared of untracked(this.#declared).pageActions ?? []) {
-      this.#registerDeclared(declared);
+      if (declared.selection !== true) {
+        this.#registerDeclared(declared);
+      }
     }
   }
 
   /**
-   * Registers one of the declaration's page actions: shown while its
-   * permission holds, over the selection when it says so, and run in the
-   * host's injection context with the page's context.
+   * Registers one of the declaration's page actions that does not act on
+   * the selection: shown while its permission holds, and run in the host's
+   * injection context with the page's context.
    *
    * @param declared - The declared action.
    */
   #registerDeclared(declared: TmSearchPageActionDeclaration): void {
     const permitted = declared.requires === undefined ? signal(true).asReadonly() : this.#permissions.can(declared.requires[0], declared.requires[1]);
-    const selection = declared.selection === true;
     this.#actions.register(
       {
         id: declared.id,
         labelKey: declared.labelKey,
         ...(declared.icon !== undefined && { icon: declared.icon }),
-        // An action over the selection is a menu action whatever its group.
-        group: selection ? 'menu' : (declared.group ?? 'primary'),
+        group: declared.group ?? 'primary',
         ...(declared.order !== undefined && { order: declared.order }),
         destructive: declared.destructive === true,
         ...(declared.confirm !== undefined && { confirm: declared.confirm }),
-        enabled: computed(() => permitted() && (!selection || this.selection().size > 0)),
+        enabled: permitted,
         invoke: async () => {
-          const ids = selection ? [...this.selection()] : [];
-          await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, ids));
+          await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
           return { outcome: 'done' };
         },
       },

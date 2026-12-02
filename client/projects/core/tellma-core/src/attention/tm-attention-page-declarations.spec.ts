@@ -55,7 +55,7 @@ describe("the core feature's attention pages", () => {
     expect(member(tmNotifications, 'rowLink')).toBeTypeOf('function');
   });
 
-  it("send each inbox verb's write, with the selected rows' ids when it acts on them, then refresh the page", async () => {
+  it("send each inbox verb's write, with the selected rows' ids and the confirmed warnings when it acts on them, then refresh the page", async () => {
     TestBed.configureTestingModule({ providers: [TmFakeApi, { provide: TmApi, useExisting: TmFakeApi }] });
     const api = TestBed.inject(TmFakeApi);
     for (const route of ['inbox/read-all', 'inbox/clear-read', 'inbox/read', 'inbox/clear']) {
@@ -67,14 +67,14 @@ describe("the core feature's attention pages", () => {
 
     // Each run in the search host's injection context, as the host runs it.
     for (const action of actions) {
-      await TestBed.runInInjectionContext(() => action.run(search, action.selection === true ? [3, 5] : []));
+      await TestBed.runInInjectionContext(() => action.run(search, action.selection === true ? [3, 5] : [], action.selection === true ? ['Core_Inbox_Warning'] : []));
     }
 
-    expect(api.calls().map((call) => [call.route, call.body])).toEqual([
-      ['inbox/read-all', {}],
-      ['inbox/clear-read', {}],
-      ['inbox/read', { ids: [3, 5] }],
-      ['inbox/clear', { ids: [3, 5] }],
+    expect(api.calls().map((call) => [call.route, call.body, (call.options as { readonly confirmations?: readonly string[] }).confirmations])).toEqual([
+      ['inbox/read-all', {}, []],
+      ['inbox/clear-read', {}, []],
+      ['inbox/read', { ids: [3, 5] }, ['Core_Inbox_Warning']],
+      ['inbox/clear', { ids: [3, 5] }, ['Core_Inbox_Warning']],
     ]);
     expect(refresh).toHaveBeenCalledTimes(4);
   });

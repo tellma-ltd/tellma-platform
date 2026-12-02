@@ -31,6 +31,7 @@ import { tmEntityDocs, tmEntityRig, type TmEntityRig, type TmEntityRigOptions } 
 import { tmSettle, tmSettleUntil, tmWaitUntil } from '../../src/routes/tm-app.testing.util';
 import { TmSearchCell } from './tm-search-cell';
 import { ɵTM_SEARCH_ERROR_VIEWS } from './tm-search-state';
+import { ɵTM_SEARCH_BULK_STRINGS_EN } from './tm-search-bulk-strings';
 import { ɵTM_SEARCH_COLUMNS_STRINGS_EN } from './tm-search-columns-strings';
 import { ɵTM_SEARCH_FILTERS_STRINGS_EN } from './tm-search-filters-strings';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
@@ -177,13 +178,22 @@ function host(): HTMLElement | null {
 }
 
 /**
- * Whether the page is settled: rendered, and no read runs.
+ * Whether the page is settled: rendered, no read runs, and the selection
+ * bar, which loads once the first read has answered, has landed where the
+ * page has one. A spec's faked clock then measures only what it drives.
  *
  * @returns Whether it is.
  */
 function settled(): boolean {
-  const region = host()?.querySelector('.tm-search-host__region');
-  return region !== null && region !== undefined && region.getAttribute('aria-busy') !== 'true';
+  const page = host();
+  const region = page?.querySelector('.tm-search-host__region');
+  const bar = page?.querySelector('.tm-search-host__bulk') ?? null;
+  return (
+    region !== null &&
+    region !== undefined &&
+    region.getAttribute('aria-busy') !== 'true' &&
+    (bar === null || bar.querySelector('tm-search-bulk') !== null)
+  );
 }
 
 /**
@@ -456,6 +466,13 @@ function typeKey(key: string): void {
 }
 
 describe('TmSearchHost', () => {
+  // The route's code and the chunks a first read loads (its return, and the selection bar, which a settled page
+  // waits for) load once up front: each file's first test waits on its page with a 4 s deadline, which a cold fetch
+  // of that code from the test server must not spend.
+  beforeAll(async () => {
+    await Promise.all([import('@tellma/core/search' as string), import('./tm-search-return'), import('./tm-search-bulk-bar')]);
+  });
+
   describe('the first load', () => {
     it('draws skeleton rows under the headers, then the rows the query reads', async () => {
       // The first read waits, so the skeleton shows before the rows land.
@@ -2231,14 +2248,25 @@ describe('TmSearchHost', () => {
       expect(current.visible?.total).toBe(3);
     });
 
-    it("registers the host's own page actions", async () => {
+    it("registers the host's own page actions, and those over the selection once the selection bar loads", async () => {
       const { api } = await open();
+      await tmSettleUntil(() => contexts().actions().some((action) => action.id === 'search.select'), 'the selection bar loads');
       expect(
         contexts()
           .actions()
           .map((action) => action.id)
           .sort(),
-      ).toEqual(['search.create', 'search.open', 'search.query', 'search.refresh', 'search.set-columns']);
+      ).toEqual([
+        'search.activate',
+        'search.create',
+        'search.deactivate',
+        'search.delete',
+        'search.open',
+        'search.query',
+        'search.refresh',
+        'search.select',
+        'search.set-columns',
+      ]);
       await contexts().invoke('search.query', { q: 'acme', page: 1 });
       await resettle();
       expect(address()).toBe('/17/customers?q=acme');
@@ -2271,6 +2299,7 @@ describe('the search strings', () => {
     ['searchColumns', ɵTM_SEARCH_COLUMNS_STRINGS_EN],
     ['searchTiles', ɵTM_SEARCH_TILES_STRINGS_EN],
     ['searchTree', ɵTM_SEARCH_TREE_STRINGS_EN],
+    ['searchBulk', ɵTM_SEARCH_BULK_STRINGS_EN],
   ] as const;
 
   it.each(tables)('have an Arabic for every English key under %s, and no other', (scope, english) => {

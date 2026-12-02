@@ -846,6 +846,7 @@ export interface TmSearchPageCreate {
 // @public
 export class TmSearchPageHarness extends ComponentHarness {
     clearSearchField(): Promise<void>;
+    clearSelection(): Promise<void>;
     clickStateAction(label: string): Promise<void>;
     getColumnEditor(): Promise<TmColumnEditorHarness | null>;
     getColumnFilterNames(): Promise<string[]>;
@@ -860,6 +861,7 @@ export class TmSearchPageHarness extends ComponentHarness {
     getPager(): Promise<TmPagerHarness>;
     getSearchPlaceholder(): Promise<string | null>;
     getSearchText(): Promise<string>;
+    getSelectionText(): Promise<string | null>;
     getState(): Promise<TmEmptyStateHarness | null>;
     getStateActions(): Promise<string[]>;
     getStateHeading(): Promise<string | null>;
@@ -879,13 +881,16 @@ export class TmSearchPageHarness extends ComponentHarness {
     isFiltersInvalid(): Promise<boolean>;
     isFirstLoad(): Promise<boolean>;
     isLoading(): Promise<boolean>;
+    isSelectionBusy(): Promise<boolean>;
     openColumnFilter(key: string): Promise<TmColumnFilterHarness>;
     openColumns(): Promise<TmColumnEditorHarness>;
     openFilters(): Promise<TmSearchFiltersHarness>;
+    openSelectionActions(): Promise<TmMenuHarness>;
     refresh(): Promise<void>;
     selectTab(label: string): Promise<void>;
     setList(label: string): Promise<void>;
     setView(label: string): Promise<void>;
+    toggleRowSelected(rowIndex: number): Promise<void>;
 }
 
 // @public

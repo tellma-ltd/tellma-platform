@@ -29,7 +29,7 @@ import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
-import { ɵtmDetailsActionRunLoader, ɵtmEntityActionPrefix } from './tm-details-actions';
+import { ɵtmDetailsActionRunLoader } from './tm-details-actions';
 import { injectTmDetails } from './tm-details-context';
 import {
   TM_SALES_INVOICE,
@@ -446,15 +446,6 @@ describe("the details page's record actions", () => {
   afterEach(async () => {
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPage));
     await browser.viewport(...viewport);
-  });
-
-  describe('the id prefix of an entity action', () => {
-    it("is the schema and the entity's name in kebab case, an acronym's run kept whole", () => {
-      expect(ɵtmEntityActionPrefix('acme.Customer')).toBe('acme.customer');
-      expect(ɵtmEntityActionPrefix('acme.SalesInvoice')).toBe('acme.sales-invoice');
-      expect(ɵtmEntityActionPrefix('gl.HTMLTemplate')).toBe('gl.html-template');
-      expect(ɵtmEntityActionPrefix('Acme.Line2Item')).toBe('acme.line2-item');
-    });
   });
 
   describe('the toolbar and the Actions menu', () => {
