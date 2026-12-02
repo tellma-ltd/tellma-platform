@@ -384,6 +384,96 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-441 — PC-158: Ahmad allows restoring the prettier-rewrapped files (2026-12-02)
+
+During PC-158's fix1 the implementer ran prettier --write over 10 whole files, which rewrapped them (+1783/−343 of churn). The permission classifier then blocked its git checkout of those files, so I paused it and notified Ahmad.
+- Ruling (Ahmad: "Allow PC-158 to restore"): the implementer restores those 10 files by path, never a directory, after saving their diff to the scratchpad. It then re-applies only its own fix lines and finishes R1-7.
+- No Review 2 (one major, off the two-review list), so fix1 is followed by merging platform-core and integrating.
+- The brief rule against running a formatter over whole files stands (D-434).
+
+### D-440 — PC-136: @tellma/core '.' 56 → 57, tm-launcher-icons 1.5 → 2, fixture initialJs warn 240.5 → 241.5 (2026-12-02)
+
+PC-136 (the /admin scaffold, stock declarations, the GL pack with Centers and the five locale fields) measured these on a clean build of its tree merged with platform-core 35d3b61d (PC-164 and PC-135 included).
+- Core '.' is 56.71 KB, against 55.65 before (+1.06), and its gzip-9 cap is 56.62 (+1.06). Both lines are raised to 57 under D-031. This is a deviation against 0024's 55 KB and is within D-414's 1.25×. It is also within 0032's 2 KB allowance for the stock declarations.
+- The tm-launcher-icons chunk is 1.56 KB with PC-164's loader glyph; its line goes from 1.5 to 2. No spec sets a figure for it.
+- The fixture initialJs is 241.09 against 240.13 before; its warn line goes from 240.5 to 241.5.
+- ./admin is set at 4.5 (measured 4.40), below 0032's 31 KB, as a ratchet.
+- Acme CI (46898167625) then measured detailsRoute 85.05 (error 85), corePrimaryFirstFrame 55.07 (error 55) and initialJs 242.83 (warn 240). These lines are only measurable in the Acme build, so they are raised to 85.5, 55.5 and warn 243 after the implementer confirms the growth is the checkpoint's own. PC-161's planned detailsRoute 86 is re-measured on its own merge.
+- Review 1 (R1-9) asked for a standing 2 KB gate on the primary declarations. None was added, because the size tool cannot measure modules inside an entry point. The commit message records the one-off measurement.
+
+### D-439 — PC-135: @tellma/core ./details 23 → 25.5 and detailsRoute 82.5 → 85 (2026-12-02)
+
+PC-135 (drafts, reconciliation, state restoration, the child-row deep link) measured ./details at 25.48 KB on its pushed tree, against 0031's 23 KB.
+- Review 1 confirmed that all of the 22.98 → 25.48 growth is the checkpoint's own details code and strings, and that the savings it names are real lazy chunks.
+- Ruling: 25.5 is a listed deviation within D-414's 28.75 ceiling.
+- detailsRoute was set to 85 on an estimate, and CI 46860595492 measured it on Acme: 84.55 KB on Linux, 84.56 on Windows. The line stands.
+- Headroom is now about 0.02 KB on ./details and about 0.45 KB on detailsRoute. The next checkpoint that touches the details page should expect a raise. It must measure that raise and take savings first.
+- PC-135's integrate went green on its first run. It was the first checkpoint to integrate after a full cycle under D-434.
+
+### D-438 — tm-page-visits' chrome-before-data test checks order, not a 150 ms wall clock (2026-12-02)
+
+PC-164's integrate CI 46850995766 failed one Linux unit test. tm-page-visits.spec.ts expects chromeMs < 150, and it measured 1017.
+- PC-164's agent compared the run against three green platform-core client jobs:
+  - Every rendering navigation in the file took about 1 s on the failed run, against under 300 ms on the green ones.
+  - The file took 11.3 s, against about 0.9 s.
+  - A test whose load is refused at once still took 70 ms, so the page itself wasn't throttled.
+- What it could not find:
+  - No PC-164 code runs on the measured navigation, and no chunk is fetched there.
+  - No one-second timer is on the path.
+  - Twelve local runs, four of them under full CPU load, measured chromeMs at 10–68 ms.
+  - The stall appears on no other head in the last 25 failed runs.
+- Root cause: a runner-wide stall, which the spec's absolute 150 ms bound turns into a failure. The property the spec owns is ordering: the chrome paints before the data.
+- Ruling: the spec holds the data until the chrome has painted, then releases it after DATA_MS. It asserts that the data lands at least DATA_MS after the chrome, after its release and within 1 s of it, and keeps the visit-length checks. A chrome that waits for its data still fails, because the test hangs.
+
+### D-437 — PC-164's integrate: @tellma/core '.' 55 → 56 and the fixture initialJs warn line 239 → 240.5 (2026-12-02)
+
+PC-164's integrate ran the targeted local checks (D-434) for the first time on its tree. They found:
+- a typecheck error;
+- 7 unit failures and 16 unhandled errors;
+- an undeclared fixture summary;
+- a missing lazy entry point in the fixture's tsconfig;
+- API golden drift.
+All of these were fixed before the push.
+- '.' measured 55.65 KB (cap line 55.56) against 54.96 KB on the same tree with PC-164's feature and icon registrations reverted, so +0.69 KB. The cost is the Notifications and Jobs declarations, the open route's page and two icons.
+  - Ruling: 56 is a listed deviation against 0024's 55 (D-414, ceiling 68.75), as planned at PC-164's start.
+- The fixture's initialJs measured 240.13 against the 239 warn line (D-435).
+  - The primary now carries the attention pages' declarations, and the app build splits out what their chunks share with it.
+  - Ruling: 240.5, the next 0.5 (D-031).
+- Acme's own initialJs warn line (240) is measured by CI. If CI warns there, the line follows by the same rule in a CI fix.
+
+### D-436 — searchRoute 112.5 → 113.5 for PC-134's live TmEntityActions (2026-12-02)
+
+Merging PC-134 onto PC-132 took searchRoute to 113.00 KB on Acme and 112.99 KB on the fixture, against 112.5 (CI 46828410379).
+- PC-134's CI fix 2 compared the two route file sets on the fixture build, platform-core 3bff340c against PC-134's head. Both load the same 17 files and the same modules.
+- All the growth is in the shared static chunk of @tellma/core/entity, 13.95 → 14.54 KB gzip, because PC-134's record actions make TmEntityActions live (offered, run, dialog). tm-entity-actions.ts alone went from 304 to 1635 bytes.
+- The search route reaches that entry point's static code, so the cost is real and not an accidental import. Avoiding it would mean restructuring a public service, which is outside the checkpoint.
+- Ruling: raise to 113.5, the measured figure rounded up to the next 0.5 (D-031). This is a listed deviation against 0030's 110 KB, within D-414's 137.5 ceiling.
+- Also measured: detailsRoute on Acme is 82.14 against 82.5, and the fixture's initialJs is 238.66 against the 239 warn line (D-435).
+- For Ahmad: the search route now pays for the entity actions' live code. Splitting TmEntityActions' run and dialog paths into a lazy chunk would give back about 0.6 KB on both routes. It is not ticketed.
+
+### D-435 — PC-134's fixture initialJs warn line 238.5 → 239 (2026-12-02)
+
+PC-134's first CI fix under D-434 ran the tools suite locally. The test-fixture app's initialJs measured 238.61 KB against its 238.5 warn line. platform-core's own build passes that test on the same machine, and the primary, shell and attention library builds are byte-identical between the two. So the cost is the app build splitting out modules that the lazy record actions share with the first frame. That was inferred, not isolated.
+- Ruling: accept 239. It is the measured figure rounded up to the next 0.5, so it is within D-031's cap.
+- Acme's own initialJs warn line (240) is measured by CI, and detailsRoute (82.5) is too.
+- The same local run also found a production defect that CI's lint failure had hidden: NG0950 on a warm second open of a record page. The actions chunk's `@defer (on immediate)` created TmDetailsActions before the router bound the host's inputs. The fix moved the source-derived ids into lazy computeds and the registration into ngOnInit.
+- ./details came down to 23 against its estimated 24, so 0031's 23 KB holds and the planned D-414 deviation is not needed.
+
+### D-434 — Ahmad: targeted local checks before an integrate push (2026-12-02)
+
+PC-132 needed eight red integrate runs. Six were compile, lint, typecheck, unit-test and API-golden errors that a local check finds in minutes, and two were size estimates that nothing local measured. CI stops at the client job's first failing step, so each run showed one layer. PC-169, PC-133 and PC-131 followed the same pattern. Ahmad ruled "Yes, targeted checks". This relaxes D-424's gate rule. The non-blocking-fix hold in D-424 stands.
+- Before an integrate push, and before the push that ends an impl or fix round, an implementer runs the targeted checks for what it touched:
+  - .NET: build the touched projects and read "Build succeeded"; `dotnet format` on them, grepping the output; the unit tests of the touched test projects with the PR-tier filter.
+  - Client: `pnpm run lint`, `pnpm run typecheck`, the unit suites of the touched projects (`pnpm exec ng test <project>`), `pnpm run lint:test` when tools/ changed, `pnpm run api:check` (and `api:approve` after reading the diff when a public surface changed), and `pnpm run size:check` when the change touches a budgeted entry point or route.
+- Still on GitHub only: the full .NET and client suites, the integration suites, e2e and axe specs, the Acme builds and browser suite, and Windows runs. Never an unfiltered `dotnet test Tellma.slnx`.
+- Reviewers still only read (D-424).
+- A red integrate CI is still fixed as "{PC}: integrate (CI fixes)", and the fix runs the targeted checks for the failing step before pushing.
+- D-431 is subsumed.
+
+### D-433 — Ahmad: raise @tellma/core ./search to 30 KB (2026-12-02)
+
+Ahmad, in chat, answering D-432: "Raise the search bundle to 30 KB." ./search's ceiling goes to 30, against the 27.83 measured on 37a9d758. That leaves about 2.2 KB of headroom, and the ruling sets the bound in place of D-031's rounding. It is a deviation against spec 0030's 16 KB, set by Ahmad. With it, the small lines from the same run go to their measured figures rounded up (D-031): @tellma/core/memory 1.68 to 1.7, the tm-search-return chunk 1.5 to 2, and the tm-search-tree-tiles chunk 1.5 to 2. PC-132 is unparked. It re-merges platform-core if PC-134 lands first, and lands when its CI is green.
+
 ### D-432 — PC-132 parks: @tellma/core ./search measures 27.83 KB against D-419's 26.5 (2026-12-02)
 
 PC-132's integrate CI (46814498658 on 37a9d758) passed every job except client size:check. It measures @tellma/core ./search at 27.83 KB, against the 26.5 Ahmad set in D-419 (spec 0030: 16 KB, and D-414's ceiling is 20). CI fixes 2 to 7 had already moved the tree model, the tree grid, the tree tiles, the return plumbing, the page state and the tree expansion off the route. Under D-419 the checkpoint stops and reports to Ahmad, so PC-132 parks in pc-3 and Ahmad is notified. The same run also measures four small lines over their estimates, which are settled once Ahmad rules: @tellma/core/memory 1.69 against 1.68 (the stored-expansion reader), the tm-search-return chunk 1.58 against 1.5, the tm-search-tree-tiles chunk 1.70 against 1.5, and core '.' at 54.96 of 55. PC-134 does not depend on PC-132 (DEPS: PC-133, PC-041), so it integrates next. PC-136 waits on both PC-132 and PC-134.

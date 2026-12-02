@@ -23,10 +23,11 @@ import { tmDetailsRouteId } from './tm-details-model';
 import { type TmDetailsSource, tmEntitySource } from './tm-details-source';
 
 // The routed details page (spec 0031 §3.1): the route host renders it on
-// `/{t}/{segment}/{id}` and `/{t}/{segment}/new`, with the entity, the id
-// and a create's `clone` query as inputs. A step to another id changes the
-// input in place, which re-keys the record and keeps the header; the
-// layout comes from the entity's `details` declaration.
+// `/{t}/{segment}/{id}` and `/{t}/{segment}/new`, with the entity, the id,
+// a create's `clone` query and a record's `child` query (spec 0031 §14.1)
+// as inputs. A step to another id changes the input in place, which
+// re-keys the record and keeps the header; the layout comes from the
+// entity's `details` declaration.
 
 /**
  * The layout an entity's `details` declaration names for a mode: the
@@ -44,6 +45,18 @@ function layoutOf(descriptor: TmEntityDescriptor, create: boolean): TmLazyCompon
   const layout = details === undefined ? undefined : create ? (details.create ?? details.page) : details.page;
   // The route table opens no details page without a layout; a load that cannot succeed shows the error state.
   return layout ?? (() => Promise.reject(new Error(`The entity '${descriptor.name}' declares no details page.`)));
+}
+
+/**
+ * Whether an entity's `details` declaration is a hatch, `{ page }`,
+ * rather than a layout of the kit.
+ *
+ * @param descriptor - The entity's descriptor.
+ * @returns Whether it is.
+ */
+function hatchOf(descriptor: TmEntityDescriptor): boolean {
+  const details = descriptor.declaration['details'];
+  return details !== undefined && details !== null && typeof details === 'object';
 }
 
 /**
@@ -74,6 +87,9 @@ export class TmDetailsHost {
 
   /** The create route's `clone` query: the id of the record a new one copies. */
   readonly clone: InputSignal<string | undefined> = input<string>();
+
+  /** The view route's `child` query: the child row to show, as `{Collection}:{id}`. */
+  readonly child: InputSignal<string | undefined> = input<string>();
 
   /** Sets the page up over the routed entity's source and layout. */
   constructor() {
@@ -111,6 +127,8 @@ export class TmDetailsHost {
       cloneSource,
       layout: computed(() => layoutOf(descriptor(), id() === null)),
       routed: true,
+      child: this.child,
+      hatch: computed(() => hatchOf(descriptor())),
     });
   }
 }

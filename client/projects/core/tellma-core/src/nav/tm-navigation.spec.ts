@@ -243,6 +243,20 @@ describe('TmNavigation', () => {
       ]);
     });
 
+    it("lists the stock pages under Administration at their orders, with a pack's centers among them", async () => {
+      const stock: readonly TmGrant[] = ['core.User', 'core.Role', 'core.Schedule', 'core.Export', 'core.Import', 'core.OutgoingEmail'].map((name) => [name, 'Read'] as const);
+      const { navigation } = await rig({
+        grants: [...ALL, ...stock],
+        // The GL pack's declaration places the centers between Access and Settings.
+        distro: { overrides: [tmEntity('gl.Center', { section: 'administration', order: 30 })] },
+      });
+
+      expect(outline(navigation).at(-1)).toBe(
+        'administration: core.User core.Role access gl.Center core.settings core.Schedule core.Export core.Import core.OutgoingEmail',
+      );
+      expect(navigation.sections().at(-1)!.entries.map((entry) => entry.order)).toEqual([10, 20, 25, 30, 40, 50, 70, 80, 90]);
+    });
+
     it('lists the entries without a section after the sections, by order and label', async () => {
       const { navigation } = await rig({ grants: [...ALL, ['acme.Currency', 'Read'], ['acme.SalesInvoiceLine', 'Read']] });
       expect(searchOnly(navigation)).toEqual([
@@ -254,6 +268,16 @@ describe('TmNavigation', () => {
         'core.me.notifications',
       ]);
       expect(item(navigation, 'core.me.profile')).toMatchObject({ href: '/17/me/profile', icon: 'user', order: 100, label: 'My profile' });
+    });
+
+    it("shows the core feature's Jobs under Administration after Settings, and Notifications search-only", async () => {
+      const { navigation } = await rig({ grants: [...ALL, ['core.Job', 'Read'], ['core.Notification', 'Read']] });
+      expect(outline(navigation)).toContain('administration: core.settings core.Job');
+      expect(item(navigation, 'core.Job')).toMatchObject({ kind: 'entity', href: '/17/jobs', icon: 'loader' });
+      expect(searchOnly(navigation)).toContain('core.Notification');
+      expect(item(navigation, 'core.Notification').href).toBe('/17/notifications');
+      // The open route has a parameter, so it derives no entry.
+      expect(navigation.items().map((entry) => entry.id)).not.toContain('notifications/:id/open');
     });
 
     it('derives no entry from a page with a parameter or a child entity, which no search page shows', async () => {

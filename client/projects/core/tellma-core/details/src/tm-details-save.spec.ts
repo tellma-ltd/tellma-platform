@@ -939,7 +939,6 @@ describe('the details save flow', () => {
     form()['name']!().value.set('Renamed');
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
-    drafts.save(key, { name: 'Renamed' });
     const at = new Date(Date.now() - 5 * 60_000).toISOString();
     rig.api.respond('customers/save', () => {
       throw conflict({ modifiedById: 42, modifiedByName: 'Farah', modifiedAt: at });
@@ -952,7 +951,7 @@ describe('the details save flow', () => {
     await escape();
 
     expect([writes().length, layout().details.mode(), layout().details.model()['name']]).toEqual([1, 'edit', 'Renamed']);
-    expect(drafts.load(key)).toEqual({ name: 'Renamed' });
+    expect(drafts.load(key)).toMatchObject({ mode: 'edit', model: { name: 'Renamed' } });
     expect(telemetry('tm.details.conflict')).toEqual([{ choice: 'dismiss', self: true }]);
 
     // --- The next Save sends the edit under Check again, with no key confirmed ---
@@ -998,11 +997,10 @@ describe('the details save flow', () => {
     expect(telemetry('tm.details.save')).toEqual([{ mode: 'edit', outcome: 'conflict', errors: '0' }]);
   });
 
-  it('keeps the edit and its draft, sending nothing more, when the warning is cancelled', async () => {
+  it('keeps the edit and its draft, sending nothing more, when the warning is cancelled, and records the answer', async () => {
     await start();
     const harness = await editCustomer();
     form()['name']!().value.set('Renamed');
-    TestBed.inject(TmDrafts).save(draftKey(), { name: 'Renamed' });
     rig.api.respond('customers/save', () => {
       throw warning('Acme.CreditAboveThreshold');
     });
@@ -1014,8 +1012,9 @@ describe('the details save flow', () => {
 
     expect(writes()).toHaveLength(1);
     expect([await harness.getMode(), layout().details.model()['name']]).toEqual(['edit', 'Renamed']);
-    expect(TestBed.inject(TmDrafts).load(draftKey())).toEqual({ name: 'Renamed' });
+    expect(TestBed.inject(TmDrafts).load(draftKey())).toMatchObject({ mode: 'edit', model: { name: 'Renamed' } });
     expect(telemetry('tm.details.save')).toEqual([{ mode: 'edit', outcome: 'declined', errors: '0' }]);
+    expect(telemetry('tm.details.confirm')).toEqual([{ choice: 'cancel', warnings: '1' }]);
   });
 
   it('resends Override with the keys confirmed so far once a conflict follows a warning', async () => {
@@ -1045,6 +1044,7 @@ describe('the details save flow', () => {
       ['Check', ['Acme.CreditAboveThreshold']],
       ['Override', ['Acme.CreditAboveThreshold']],
     ]);
+    expect(telemetry('tm.details.confirm')).toEqual([{ choice: 'continue', warnings: '1' }]);
   });
 
   it('asks again about a warning that follows an Overwrite, resending Override and the key', async () => {
@@ -1366,7 +1366,6 @@ describe('the details save flow', () => {
     const location = TestBed.inject(Location);
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
-    drafts.save(key, { name: 'Renamed' });
 
     // --- Stay, the focused choice: the navigation is refused, and the edit stays ---
     let leaving = appRouter.navigateByUrl('/17');
@@ -1378,7 +1377,7 @@ describe('the details save flow', () => {
     await choose('Stay');
     expect(await leaving).toBe(false);
     expect([location.path(), layout().details.mode(), layout().details.model()['name']]).toEqual(['/17/customers/5', 'edit', 'Renamed']);
-    expect(drafts.load(key)).toEqual({ name: 'Renamed' });
+    expect(drafts.load(key)).toMatchObject({ mode: 'edit', model: { name: 'Renamed' } });
 
     // --- Discard changes: the navigation goes on ---
     leaving = appRouter.navigateByUrl('/17');

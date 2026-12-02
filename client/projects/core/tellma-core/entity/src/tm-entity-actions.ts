@@ -21,6 +21,7 @@ import {
   type TmJsonObject,
 } from '@tellma/core';
 
+import type { TmConfirmationChoice } from './tm-confirmations';
 import { ɵtmEditable } from './tm-editor-kind';
 import { ɵTM_ENTITY_STRINGS_EN } from './tm-entity-strings';
 
@@ -78,6 +79,8 @@ export interface TmEntityActionOptions {
   readonly include?: readonly string[];
   /** Whether an action that returns entities returns them; `true` by default. A bulk caller passes `false` and re-reads its list. */
   readonly returnEntities?: boolean;
+  /** Told each answer the user gives the server's warnings, such as for the caller's telemetry. */
+  readonly answered?: (answer: TmConfirmationChoice) => void;
 }
 
 /** How an action dialog's {@link TmActionDialogContext.run} sends the action and shows what fails. */

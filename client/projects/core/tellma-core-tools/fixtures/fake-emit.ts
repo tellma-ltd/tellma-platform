@@ -15,6 +15,9 @@ import { tmNodeProcessRunner, type TmProcessOptions, type TmProcessRunner } from
 // `dotnet run … emit-client-assets <dir>` the emit starts by writing the
 // files the real emit writes, from the JSON in that folder, and passes
 // every other program to the real runner unless the spec intercepts it.
+// The core module's entities come from the server's recorded entity model,
+// which @tellma/core-testing ships, since the core feature declares pages
+// over them and every distribution composes the core module.
 
 /** The fixtures folder. */
 export const FIXTURES_DIR = dirname(fileURLToPath(import.meta.url));
@@ -34,9 +37,32 @@ export interface FakeEmitData {
   strings: Record<string, Record<string, string>>;
 }
 
+/** The server's recorded entity model, which @tellma/core-testing ships. */
+const ENTITY_MODEL_DIR = join(FIXTURES_DIR, '..', '..', 'tellma-core-testing', 'fixtures', 'entity-model');
+
 /** Reads one JSON file of the fake Migrator. */
 function readMigratorJson<T>(name: string): T {
   return JSON.parse(readFileSync(join(FIXTURES_DIR, 'migrator', name), 'utf8')) as T;
+}
+
+/** An entity's or an enum's name, as the recorded model writes it. */
+interface Named {
+  readonly name: string;
+}
+
+/**
+ * The core module's part of the recorded entity model: its summaries for
+ * the Core chunk, and its entities and enums for the Entities chunk.
+ */
+function coreEntityModel(): { readonly summaries: Named[]; readonly entities: Named[]; readonly enums: Named[] } {
+  const read = <T>(name: string): T => JSON.parse(readFileSync(join(ENTITY_MODEL_DIR, name), 'utf8')) as T;
+  const isCore = (item: Named): boolean => item.name.startsWith('core.');
+  const chunk = read<{ entities: Named[]; enums: Named[] }>('entities-chunk.json');
+  return {
+    summaries: read<Named[]>('core-entities.json').filter(isCore),
+    entities: chunk.entities.filter(isCore),
+    enums: chunk.enums.filter(isCore),
+  };
 }
 
 /** The fake Migrator's data, read fresh for each call so a spec may change it freely. */
@@ -48,9 +74,13 @@ export function fakeEmitData(): FakeEmitData {
       strings[match[1]!] = readMigratorJson(name);
     }
   }
+  // The stand-in files hold the fixture's own entities; the core module's join them.
+  const model = coreEntityModel();
+  const core = readMigratorJson<Record<string, unknown>>('core.json');
+  const entities = readMigratorJson<{ entities: Named[]; enums: Named[] }>('entities.json');
   return {
-    core: readMigratorJson('core.json'),
-    entities: readMigratorJson('entities.json'),
+    core: { ...core, entities: [...model.summaries, ...(core['entities'] as Named[])] },
+    entities: { entities: [...model.entities, ...entities.entities], enums: [...model.enums, ...entities.enums] },
     contracts: readMigratorJson('contracts.json'),
     strings,
   };

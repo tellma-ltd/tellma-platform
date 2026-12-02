@@ -223,6 +223,8 @@ export type TmDetailsPageButton = 'actions' | 'cancel' | 'create' | 'edit' | 're
 // @public
 export class TmDetailsPageHarness extends ComponentHarness {
     click(button: TmDetailsPageButton): Promise<void>;
+    dismissNotice(): Promise<void>;
+    getActionButton(id: string): Promise<TmButtonHarness | null>;
     getBadges(): Promise<string[]>;
     getButton(button: TmDetailsPageButton): Promise<TmButtonHarness | null>;
     getCrumb(): Promise<string | null>;
@@ -232,6 +234,7 @@ export class TmDetailsPageHarness extends ComponentHarness {
     getErrorState(): Promise<TmEmptyStateHarness | null>;
     getErrorSummary(): Promise<TmDetailsSummaryHarness | null>;
     getMode(): Promise<'edit' | 'view'>;
+    getNotice(): Promise<string | null>;
     getStatus(): Promise<string>;
     getTitle(): Promise<string>;
     static hostSelector: string;
@@ -239,6 +242,7 @@ export class TmDetailsPageHarness extends ComponentHarness {
     isEnabled(button: TmDetailsPageButton): Promise<boolean>;
     isProgressShown(): Promise<boolean>;
     isTitleLoading(): Promise<boolean>;
+    openActions(): Promise<TmMenuHarness>;
 }
 
 // @public
@@ -416,6 +420,9 @@ export interface TmFakeDetails<T> extends TmDetailsContext<T> {
     readonly error: WritableSignal<TmApiError | null>;
     land(record: TmDetailsRecord<T>): void;
     readonly providers: Provider[];
+    readonly refreshes: Signal<readonly ({
+        readonly quiet?: boolean;
+    } | undefined)[]>;
     readonly status: WritableSignal<TmDetailsStatus>;
 }
 

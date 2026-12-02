@@ -37,6 +37,7 @@ import {
   type TmApiError,
   TmDisplayName,
   TmEntities,
+  type TmEntityActionDeclaration,
   type TmJsonObject,
   TmLocalization,
   TmPageActions,
@@ -52,17 +53,24 @@ import Plus from 'lucide/dist/esm/icons/plus.mjs';
 import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
 import X from 'lucide/dist/esm/icons/x.mjs';
 
+import { TmDetailsActions } from './tm-details-actions';
 import { TmDetailsController } from './tm-details-controller';
+import { TmDetailsNotice } from './tm-details-notice';
 
 // The details page's frame (spec 0031 §5.1–§5.3, §10.1): the header's two
 // rows (the crumb, the title and the badges; the toolbar), the body band
 // with its progress bar and status strip, the layout in the record's own
 // injector or the read's error state, and the one polite status region. It
-// registers the page actions the toolbar's buttons are views of. The band
+// registers the page actions the toolbar's buttons are views of; the
+// record's own actions, their promoted buttons and the Actions menu load in
+// a deferred block just after the first frame; if they cannot load, New
+// stays on the toolbar and the menu's trigger says why it is off. The band
 // lays the layout's cards out (half cards pair from md) beside the layout's
 // aside, a sticky column from lg; its rules reach the layout's own
 // elements, so the frame is not encapsulated and every selector is
-// namespaced under .tm-details.
+// namespaced under .tm-details. It follows the band's and each scroller's
+// offsets as the user scrolls, so a record the tab remembers returns where
+// it was left (spec 0031 §13).
 
 /** The icons the frame draws, registered when it first renders. */
 const ICONS = {
@@ -88,6 +96,8 @@ let nextFrame = 0;
     TmBadge,
     TmButton,
     TmCard,
+    TmDetailsActions,
+    TmDetailsNotice,
     TmDisplayName,
     TmIcon,
     TmPageHeader,
@@ -139,6 +149,24 @@ let nextFrame = 0;
 
       <!-- Row 2, leading: Edit, New and the Actions menu in view mode; Save and Cancel in edit and create mode. -->
       <div tmPageToolbar class="tm-details__group">
+        <!-- New as the toolbar renders it: from lg, and below it too when the Actions menu that would hold it cannot load. -->
+        <ng-template #createButton>
+          @if (controller.createReason(); as reason) {
+            <!-- A refused New is a button that says why: a link cannot be disabled. -->
+            <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
+              <tm-icon name="plus" />
+              @if (wide()) {
+                {{ text('create') }}
+              }
+            </button>
+          } @else if (wide()) {
+            <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
+          } @else {
+            <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
+              <tm-icon name="plus" />
+            </a>
+          }
+        </ng-template>
         @if (writes()) {
           @if (mode() === 'view') {
             <button
@@ -154,22 +182,9 @@ let nextFrame = 0;
             >
               <tm-icon name="pencil" />{{ text('edit') }}
             </button>
-            @if (creates()) {
-              @if (controller.createReason(); as reason) {
-                <!-- A refused New is a button that says why: a link cannot be disabled. -->
-                <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
-                  <tm-icon name="plus" />
-                  @if (wide()) {
-                    {{ text('create') }}
-                  }
-                </button>
-              } @else if (wide()) {
-                <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
-              } @else {
-                <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
-                  <tm-icon name="plus" />
-                </a>
-              }
+            <!-- Below lg, New moves into the Actions menu's first group (spec 0031 §5.2). -->
+            @if (creates() && lg()) {
+              <ng-container [ngTemplateOutlet]="createButton" />
             }
           } @else {
             <button
@@ -202,9 +217,36 @@ let nextFrame = 0;
             }
           }
         }
-        @if (mode() === 'view') {
-          <!-- The Actions menu's place; its items arrive with the record's actions. -->
-          <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+        <!-- The record's actions, the promoted buttons and the Actions menu: their code loads just after the first
+             frame, which holds their places with disabled buttons of the same geometry: one per action the
+             declaration promotes (from lg, labelled as the toolbar labels it), then the Actions trigger. -->
+        @defer (on immediate) {
+          <tm-details-actions [width]="width()" />
+        } @placeholder {
+          @if (mode() === 'view') {
+            @if (lg()) {
+              @for (action of promoted(); track action.name) {
+                <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
+                  @if (action.declaration?.icon; as icon) {
+                    <tm-icon [name]="icon" />
+                  }
+                  @if (wide() || !action.declaration?.icon) {
+                    {{ action.label() }}
+                  }
+                </button>
+              }
+            }
+            <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+          }
+        } @error {
+          <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
+               the menu that holds it there cannot open, and the trigger says why it is disabled. -->
+          @if (mode() === 'view') {
+            @if (creates() && !lg()) {
+              <ng-container [ngTemplateOutlet]="createButton" />
+            }
+            <button tmButton class="tm-details__actions" type="button" [disabledReason]="offlineReason()">{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+          }
         }
       </div>
       <!-- Row 2, trailing: Refresh in view mode, then the pager's place, packed to the inline end. -->
@@ -237,9 +279,14 @@ let nextFrame = 0;
           <!-- A refresh that failed under the edit: the edit stays, and the strip says so. -->
           <p class="tm-details__notice" role="alert">{{ text('refreshFailed') }}</p>
           <button tmButton class="tm-details__retry" type="button" variant="ghost" size="sm" (click)="controller.refresh()">{{ text('retry') }}</button>
+        } @else if (controller.notice(); as notice) {
+          <!-- A restored draft's, a child-row link's or the step-up notice, whose code loads with the first one. -->
+          @defer (on immediate) {
+            <tm-details-notice [text]="notice" (dismissed)="controller.dismissNotice()" />
+          }
         }
       </div>
-      <section class="tm-details__band" [attr.aria-labelledby]="titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
+      <section #band class="tm-details__band" [attr.aria-labelledby]="titleId" [attr.aria-busy]="controller.loud() ? 'true' : null">
         @if (controller.status() === 'error') {
           <!-- The read's error state, with its way out to the list. -->
           <ng-container #errorSlot />
@@ -475,14 +522,35 @@ export class TmDetailsFrame implements OnInit {
   /** The ids being invoked, which the buttons show busy. */
   protected readonly running = this.#actions.running;
 
-  /** The header's width, which labels the buttons; wide until measured. */
-  readonly #width = signal(Number.POSITIVE_INFINITY);
+  /** The header's width, which labels the buttons and which the record's actions lay theirs out by; wide until measured. */
+  protected readonly width = signal(Number.POSITIVE_INFINITY);
 
   /** Whether every button is labelled: the header reaches `xl`. */
-  protected readonly wide = computed(() => this.#width() >= TM_BREAKPOINTS.xl);
+  protected readonly wide = computed(() => this.width() >= TM_BREAKPOINTS.xl);
+
+  /** Whether New stays on the toolbar: the header reaches `lg`; below it, New is in the Actions menu. */
+  protected readonly lg = computed(() => this.width() >= TM_BREAKPOINTS.lg);
+
+  /**
+   * The entity's actions its declaration promotes to the toolbar, in the
+   * declaration's order as the toolbar shows them, whose places the first
+   * frame holds until the record's actions load.
+   */
+  protected readonly promoted = computed(() => {
+    if (this.controller.source().kind !== 'details') {
+      return [];
+    }
+    const { declaration, actions } = this.controller.descriptor();
+    const entries = declaration['actions'];
+    const names = Array.isArray(entries) ? (entries as readonly TmEntityActionDeclaration<string>[]).filter((entry) => entry.button === true).map((entry) => entry.name) : [];
+    return names.flatMap((name) => actions.filter((action) => action.name === name));
+  });
 
   /** The layout's title extras, which follow the badges. */
   protected readonly titleExtras = computed(() => this.controller.record()?.titleExtras() ?? []);
+
+  /** The band, which scrolls the record's cards. */
+  protected readonly band = viewChild<ElementRef<HTMLElement>>('band');
 
   /** The aside column, while the layout has an aside. */
   protected readonly asideElement = viewChild<ElementRef<HTMLElement>>('aside');
@@ -534,10 +602,13 @@ export class TmDetailsFrame implements OnInit {
   /** Whether the record is in view mode. */
   readonly #viewing = computed(() => this.controller.mode() === 'view');
 
-  /** Whether Edit may run now: in view mode, over a record that has landed and may be edited. */
+  /** Whether Edit may run now: in view mode, over a record that has landed and may be edited, with no write in flight. */
   protected readonly editEnabled = computed(
-    () => this.#viewing() && this.controller.status() === 'ready' && (this.controller.record()?.can.edit() ?? false),
+    () => this.#viewing() && !this.controller.busy() && this.controller.status() === 'ready' && (this.controller.record()?.can.edit() ?? false),
   );
+
+  /** Why the Actions trigger is disabled when the record's actions could not load. */
+  protected readonly offlineReason = computed(() => this.#l10n.ɵtext('tm.errors.offline.title')());
 
   /** Whether Save may run now: in edit or create mode, over a record that has landed, with no write in flight. */
   protected readonly saveEnabled = computed(() => !this.#viewing() && !this.controller.busy() && (this.controller.record()?.landed() ?? false));
@@ -587,7 +658,7 @@ export class TmDetailsFrame implements OnInit {
     const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
-      const observer = new ResizeObserver(([entry]) => this.#width.set(entry?.contentRect.width ?? element.clientWidth));
+      const observer = new ResizeObserver(([entry]) => this.width.set(entry?.contentRect.width ?? element.clientWidth));
       observer.observe(element);
       destroyRef.onDestroy(() => observer.disconnect());
     });
@@ -603,6 +674,23 @@ export class TmDetailsFrame implements OnInit {
           onCleanup(() => lifetime.destroy());
         });
       }
+    });
+
+    // --- The band's, the aside's and each card's scroll are followed as the user scrolls, for a return (spec 0031 §13) ---
+    // A scroll event does not bubble, so one listener in the capture phase sees every scroller's.
+    const follow = (event: Event): void => this.#follow(event.target);
+    element.addEventListener('scroll', follow, { capture: true, passive: true });
+    destroyRef.onDestroy(() => element.removeEventListener('scroll', follow, { capture: true }));
+
+    // --- A restored snapshot's offsets apply once the layout and each scroller have rendered ---
+    effect(() => {
+      const record = controller.record();
+      const band = this.band()?.nativeElement;
+      if (record === null || band === undefined || controller.layout() === null || !record.landed()) {
+        return;
+      }
+      const scrollers = record.view.scrollers();
+      untracked(() => controller.ɵrestoreScroll(record, band, scrollers));
     });
 
     // --- The read's error state, from the error presenter, loaded on first use ---
@@ -720,6 +808,34 @@ export class TmDetailsFrame implements OnInit {
    */
   #href(url: string): string {
     return this.#injector.get(LocationStrategy).prepareExternalUrl(url);
+  }
+
+  /**
+   * Follows a scroll of the band, the aside or a scrollable card into the
+   * record's latest offsets.
+   *
+   * @param target - The element that scrolled.
+   */
+  #follow(target: EventTarget | null): void {
+    const record = untracked(this.controller.record);
+    if (record === null || !(target instanceof HTMLElement)) {
+      return;
+    }
+    const { scroll } = record.view;
+    if (target === untracked(this.band)?.nativeElement) {
+      scroll.body = target.scrollTop;
+      return;
+    }
+    for (const [id, element] of untracked(record.view.scrollers)) {
+      if (element === target) {
+        if (id === 'aside') {
+          scroll.aside = target.scrollTop;
+        } else {
+          scroll.panels[id] = target.scrollTop;
+        }
+        return;
+      }
+    }
   }
 
   /**

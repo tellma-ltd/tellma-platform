@@ -19,11 +19,13 @@ import {
   signal,
   type Type,
   untracked,
+  type WritableSignal,
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { TmConfirm } from '@tellma/core-ui/confirm';
 import {
   TmApiError,
+  type TmDetailsDraft,
   TmDisplayNames,
   type TmDisplayNameParts,
   type TmEntityDescriptor,
@@ -37,15 +39,19 @@ import {
   type TmPageAction,
   TmPageContexts,
   TmPermissions,
+  type TmSecurableRef,
   TmServerText,
+  TmTelemetry,
   TmUrls,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
 
 import type { TmDetailsMode, TmDetailsStatus } from './tm-details-context';
-import { tmDetailsCloneStrip, tmDetailsCreateModel } from './tm-details-model';
+import type { TmDetailsDraftHost } from './tm-details-draft';
+import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
 import { type TmDetailsHostView, TmDetailsRecordState } from './tm-details-record';
+import type { TmDetailsLinkHost, TmDetailsRecall } from './tm-details-restore';
 import type { TmDetailsSaveHost, TmDetailsSummaryView } from './tm-details-save';
 import type { TmDetailsRecord, TmDetailsSource } from './tm-details-source';
 import { TM_DETAILS_STRINGS_EN } from './tm-details-strings';
@@ -67,6 +73,10 @@ export interface TmDetailsSetup<T> {
   readonly layout: Signal<TmLazyComponent | Type<unknown>>;
   /** Whether the host is the routed details page, with a crumb and New; a source page elsewhere has neither. */
   readonly routed: boolean;
+  /** The routed page's `child` query, `{Collection}:{id}`, naming the child row a link shows; absent elsewhere. */
+  readonly child?: Signal<string | undefined>;
+  /** Whether the layout is a `page` hatch, which shows a link's child row itself; a layout of the kit otherwise. */
+  readonly hatch?: Signal<boolean>;
 }
 
 /** The routed record: its key, its id, the record a create copies, and the sources. */
@@ -112,12 +122,28 @@ export interface TmDetailsTitle {
 /** A failed layout load, as an error the page's error state describes. */
 const LAYOUT_FAILED = (): TmApiError => new TmApiError({ kind: 'offline', code: 'layout-not-loaded' });
 
-// Spec 0031 §8.3: only a Save remembers a record's snapshot, and the page
-// state is held in memory per tab, so no snapshot exists before the save
-// chunk has loaded; the recall comes with that chunk, which keeps the page
-// state's code off the route.
-/** The save chunk's snapshot recall, once the chunk has loaded; `null` before. */
-let recallSnapshot: typeof import('./tm-details-save').ɵtmRecallDetailsSnapshot | null = null;
+// Spec 0031 §13: the page state is held in memory per tab, and a snapshot is
+// only ever remembered through the restore chunk, which the host loads
+// beside its first read; so no snapshot exists before that chunk has
+// loaded, and the page state's code stays off the route.
+/** The restore chunk, once it has loaded; `null` before. */
+let restoreModule: typeof import('./tm-details-restore') | null = null;
+
+/**
+ * Loads the restore chunk: the snapshots' remember, recall and forget, and the child-row link.
+ *
+ * @returns The chunk's exports.
+ */
+const loadRestore = (): Promise<typeof import('./tm-details-restore')> =>
+  import('./tm-details-restore').then((chunk) => (restoreModule = chunk));
+
+/**
+ * Loads the draft's chunk, which a record loads as it enters edit or create
+ * mode, and an open whose key holds a draft.
+ *
+ * @returns The chunk's exports.
+ */
+const loadDraft = (): Promise<typeof import('./tm-details-draft')> => import('./tm-details-draft');
 
 /** The save flow's chunk loader, which a test may replace to fail the load. Internal. */
 export const ɵtmDetailsSaveLoader: {
@@ -127,15 +153,11 @@ export const ɵtmDetailsSaveLoader: {
 
 /**
  * Loads the save flow's chunk, which a record prefetches as it enters edit or
- * create mode, and takes its snapshot recall.
+ * create mode.
  *
  * @returns The chunk's exports.
  */
-const loadSave = (): Promise<typeof import('./tm-details-save')> =>
-  ɵtmDetailsSaveLoader.load().then((chunk) => {
-    recallSnapshot = chunk.ɵtmRecallDetailsSnapshot;
-    return chunk;
-  });
+const loadSave = (): Promise<typeof import('./tm-details-save')> => ɵtmDetailsSaveLoader.load();
 
 /**
  * A read's failure as the API error the page describes: itself, or a server
@@ -194,29 +216,49 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** The refresh generation, and whether the refresh that set it is quiet, for the record it asked about. */
   readonly #generation = signal<{ readonly count: number; readonly quiet: boolean; readonly key: string }>({ count: 0, quiet: false, key: '' });
 
-  // Spec 0031 §8.3, §13: the page of a record the tab remembers, such as a
-  // create's saved copy, renders it with no request; a stale one, and every
-  // refresh, reads it. The snapshot sits under the page's own route, so a
-  // create that lands on another route, such as a studio's, finds its own.
-  /** The record's remembered snapshot, with the generation it stands for; `null` when there is none. */
-  readonly #snapshot = computed(() => {
+  // Spec 0031 §8.3, §13: the page of a record the tab remembers renders it
+  // with no request; a stale one renders too, and a read refreshes it, as
+  // every refresh does. The snapshot sits under the page's own route, so a
+  // create that lands on another route, such as a studio's, finds its own;
+  // a clone takes its source from the source's routed page (spec 0031 §3.6).
+  /** The record's remembered snapshot, or a clone's source's, with the generation it stands for; `null` when there is none. */
+  readonly #snapshot = computed<(TmDetailsRecall & { readonly key: string; readonly generation: number }) | null>(() => {
     const routed = this.#routed();
-    const recall = recallSnapshot;
-    if (routed.id === null || recall === null) {
+    const restore = restoreModule;
+    if ((routed.id === null && routed.clone === null) || restore === null) {
       return null;
     }
     return untracked(() => {
-      const snapshot = recall(this.#environment);
-      return snapshot === undefined ? null : { key: routed.key, generation: this.#generation().count, snapshot };
+      const url = routed.clone === null ? undefined : this.#urls.details(routed.source.entity, routed.clone);
+      const recalled = restore.ɵtmRecallDetailsSnapshot(this.#environment, url);
+      return recalled === undefined ? null : { ...recalled, key: routed.key, generation: this.#generation().count };
     });
   });
 
-  /** The read's request: none for a new record that copies nothing, or for a record its snapshot shows. */
+  // Spec 0031 §11.2: what an open does with the draft its key holds, decided
+  // once per routed record, before its read: a create that resumes its draft
+  // reads nothing, not even the record it copies.
+  /** The routed record's draft, its key and its fate. */
+  readonly #draft = computed<TmDetailsDraftFate & { readonly key: string | null; readonly routed: string }>(() => {
+    const routed = this.#routed();
+    return untracked(() => {
+      const key = routed.source.draftKey();
+      const fate = key === null ? ({ fate: 'none' } as const) : tmDetailsDraftFate(this.#drafts.load(key), routed);
+      return { ...fate, key, routed: routed.key };
+    });
+  });
+
+  /** The read's request: none for a new record that copies nothing or resumes its draft, or for a record its fresh snapshot shows. */
   readonly #params = computed<TmReadParams<T> | undefined>(() => {
     const routed = this.#routed();
     const generation = this.#generation();
     const snapshot = this.#snapshot();
-    if ((routed.id === null && routed.cloneSource === null) || (snapshot?.key === routed.key && snapshot.generation === generation.count)) {
+    const resumes = this.#draft().fate === 'apply';
+    if (routed.id === null && (routed.cloneSource === null || resumes)) {
+      return undefined;
+    }
+    // A draft wins for the working copy, and the read still runs for the stamp check (spec 0031 §13).
+    if (!resumes && snapshot?.key === routed.key && !snapshot.stale && snapshot.generation === generation.count) {
       return undefined;
     }
     return { routed, generation: generation.count, quiet: generation.quiet && generation.key === routed.key };
@@ -276,11 +318,61 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Whether a write is in flight. */
   readonly busy: Signal<boolean> = this.#busy.asReadonly();
 
+  /** Whether a write is in flight, which the record's actions set around theirs. Internal. */
+  readonly ɵbusy: WritableSignal<boolean> = this.#busy;
+
   /** Whether the host itself is navigating, which its leave guard never asks about. */
   readonly #navigating = signal(false);
 
   /** The error summary of the last failed Save, which the status strip shows; `null` when there is none. */
   readonly summary = signal<TmDetailsSummaryView | null>(null);
+
+  /** A restored draft's notice, until dismissed or the edit ends. */
+  readonly #draftNotice = signal<Signal<string> | null>(null);
+
+  /** A child-row link's notice, until dismissed or the record changes. */
+  readonly #linkNotice = signal<Signal<string> | null>(null);
+
+  /** The record whose step-up notice was dismissed. */
+  readonly #stepUpDismissed = signal<TmDetailsRecordState<T> | null>(null);
+
+  /** The step-up notice: in edit and create mode, while saving needs a recent sign-in. */
+  readonly #stepUp = computed(() => {
+    const record = this.#record();
+    if (record === null || record.mode() === 'view' || this.#stepUpDismissed() === record) {
+      return null;
+    }
+    const securable = record.source.saveSecurable?.() ?? null;
+    return securable !== null && this.#permissions.sensitive(securable[0], securable[1]) ? this.#l10n.ɵtext('tm.details.stepUp') : null;
+  });
+
+  /**
+   * The notice the status strip shows below the error summary, the first of
+   * them: a restored draft's, a child-row link's, then the step-up notice;
+   * `null` for none.
+   */
+  readonly notice: Signal<string | null> = computed(() => (this.#draftNotice() ?? this.#linkNotice() ?? this.#stepUp())?.() ?? null);
+
+  /** The page's URL of each routed record, under whose key its snapshot is remembered. */
+  readonly #pages = new WeakMap<TmDetailsRecordState<T>, string>();
+
+  /** The server copy each record took from a snapshot, which a landing never remembers again. */
+  readonly #recalled = new WeakMap<TmDetailsRecordState<T>, unknown>();
+
+  /** The edit draft each record resumes once its read lands. */
+  readonly #resuming = new WeakMap<TmDetailsRecordState<T>, TmDetailsDraft>();
+
+  /** The records whose child-row link has run. */
+  readonly #linked = new WeakSet<TmDetailsRecordState<T>>();
+
+  /** The `child` query each record's link last took, so a later link to the same record runs again. */
+  readonly #linkValues = new WeakMap<TmDetailsRecordState<T>, string | undefined>();
+
+  /** The records a refresh refused, whose snapshot was forgotten: none is remembered again until a new server copy lands. */
+  readonly #refusedRecords = new WeakSet<TmDetailsRecordState<T>>();
+
+  /** The routed record's load being timed, and where its data comes from; `null` once recorded. */
+  #loading: { readonly key: string; readonly at: number; readonly source: 'network' | 'stale' } | null = null;
 
   /** The record's mode; `view` while no record shows. */
   readonly mode: Signal<TmDetailsMode> = computed(() => this.#record()?.mode() ?? 'view');
@@ -396,18 +488,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Why Edit is disabled for a fact the user can act on, or `null`. */
   readonly editReason: Signal<string | null> = computed(() => {
     const source = this.source();
-    if (!source.can.edit()) {
-      return this.#reason(source);
-    }
-    const refusal = this.#record()?.refused()['save'];
-    if (refusal === undefined) {
-      return null;
-    }
-    if (refusal === 'outside-filter') {
-      const [resource, action] = source.editSecurable ?? source.saveSecurable?.() ?? [source.entity, 'Save'];
-      return this.#l10n.ɵtext('tm.details.outsideFilter', { permission: this.#permissions.label(resource, action)() })();
-    }
-    return this.#injector.get(TmServerText).message(refusal)();
+    return source.can.edit() ? this.#refusal('save', source.editSecurable ?? source.saveSecurable?.() ?? [source.entity, 'Save']) : this.#reason(source);
   });
 
   /** Why New is disabled for a fact the user can act on, or `null`. */
@@ -419,6 +500,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Registers the page's strings and sets up the host's effects. */
   constructor() {
     this.#l10n.ɵregisterStrings('details', TM_DETAILS_STRINGS_EN);
+
+    // --- The snapshots' and the child-row link's code, loaded beside the first read ---
+    void loadRestore().catch(() => undefined);
+
+    // --- Each routed record's load is timed from its open (spec 0031 §18) ---
+    effect(() => {
+      const routed = this.#routed();
+      untracked(() => this.#time(routed));
+    });
 
     // --- The record on screen follows the routed one ---
     // A read over a landed record in view mode holds it until the new one
@@ -433,14 +523,17 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         const current = this.#record();
         if (failed) {
           if (current !== null && (current.mode() === 'view' || !current.landed())) {
-            this.#replace(null);
+            // A record its own read refused is not remembered: the refusal forgets its snapshot instead.
+            this.#replace(null, !(current.key === routed.key && this.#refused()));
           }
           return;
         }
         if (current?.key === routed.key) {
           return;
         }
-        if (current !== null && current.landed() && current.mode() === 'view' && read === 'loading') {
+        // A record the tab remembers shows at once, even while a read refreshes it; another is held meanwhile.
+        const remembered = this.#snapshot()?.key === routed.key && this.#draft().fate !== 'apply';
+        if (current !== null && current.landed() && current.mode() === 'view' && read === 'loading' && !remembered) {
           return;
         }
         this.#replace(this.#start(routed, routed.cloneSource === null && routed.id === null));
@@ -456,6 +549,46 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       const result = snapshot.value;
       this.#adopted = result;
       untracked(() => this.#land(result));
+    });
+
+    // --- A failed read is recorded; a refusal forgets the record's snapshot, so the next return reads it (spec 0031 §13) ---
+    effect(() => {
+      if (!this.#readFailed()) {
+        return;
+      }
+      untracked(() => {
+        const kind = apiErrorOf(this.#read.error()).kind;
+        this.#loaded(this.#routed().key, kind === 'not-found' || kind === 'forbidden' ? kind : 'error');
+        if (this.#refused() && this.routed) {
+          // A record the refusal leaves on screen, under an edit, is not remembered as it leaves.
+          const record = this.#record();
+          if (record !== null && record.key === this.#routed().key) {
+            this.#refusedRecords.add(record);
+          }
+          const url = this.#environment.get(Router).url;
+          void loadRestore().then(
+            (chunk) => {
+              // The app can be torn down while the chunk loads; its page state is gone with it.
+              if (!this.#environment.destroyed) {
+                chunk.ɵtmForgetDetailsSnapshot(this.#environment, url);
+              }
+            },
+            () => undefined,
+          );
+        }
+      });
+    });
+
+    // --- A landing that brings the server's latest copy refreshes the snapshot the tab holds of it ---
+    effect(() => {
+      const record = this.#record();
+      if (record?.entity() !== undefined) {
+        untracked(() => {
+          // A new server copy ends a refusal's hold: the record may be remembered again.
+          this.#refusedRecords.delete(record);
+          this.#keep(record, 'land');
+        });
+      }
     });
 
     // --- A refresh that fails under an edit keeps the edit and shows in the status strip ---
@@ -486,11 +619,64 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       untracked(() => void this.#loadLayout(layout));
     });
 
-    // --- The save flow loads as a record enters edit or create mode, so Save starts in the click's frame ---
+    // --- The save flow and the draft writer load as a record enters edit or create mode, so Save starts in the click's frame ---
     effect(() => {
-      if (this.mode() !== 'view') {
-        untracked(() => void loadSave().catch(() => undefined));
+      const record = this.#record();
+      if (record === null || record.mode() === 'view') {
+        return;
       }
+      untracked(() => {
+        void loadSave().catch(() => undefined);
+        void loadDraft().then(
+          (chunk) => {
+            if (!this.#destroyed && this.#record() === record) {
+              chunk.ɵtmDetailsDraftWriter(this.#draftHost(), record);
+            }
+          },
+          () => undefined,
+        );
+      });
+    });
+
+    // --- A restored draft's notice goes with the edit ---
+    effect(() => {
+      if (this.mode() === 'view') {
+        untracked(() => this.#draftNotice.set(null));
+      }
+    });
+
+    // --- A child-row link runs once its record is ready and its layout has loaded (spec 0031 §14.1) ---
+    effect(() => {
+      const record = this.#record();
+      if (record === null || record.ɵlink() === null || this.status() !== 'ready' || this.#layout() === null || this.#linked.has(record)) {
+        return;
+      }
+      this.#linked.add(record);
+      untracked(() => void this.#showChild(record));
+    });
+
+    // --- A link to the record already on screen: the `child` query changes while the routed key stays ---
+    effect(() => {
+      const value = this.#setupOf().child?.();
+      untracked(() => {
+        const record = this.#record();
+        const routed = this.#routed();
+        if (record === null || routed.id === null || record.key !== routed.key) {
+          return;
+        }
+        const previous = this.#linkValues.get(record);
+        this.#linkValues.set(record, value);
+        if (value === undefined || value === previous) {
+          return;
+        }
+        // A malformed value is ignored, as at an open; the run effect takes a new link once the record is ready.
+        const link = tmDetailsChildLink(value, record.descriptor, (entity) => this.#keyType(entity));
+        if (link !== null) {
+          this.#linked.delete(record);
+          this.#linkNotice.set(null);
+          record.ɵlink.set(link);
+        }
+      });
     });
 
     // --- Leaving with unsaved changes asks; a write in flight refuses; the host's own navigations pass (spec 0031 §11.3) ---
@@ -506,10 +692,28 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     });
 
     inject(DestroyRef).onDestroy(() => {
+      // --- Leaving remembers the record as it shows, for a return (spec 0031 §13) ---
+      const record = this.#record();
+      if (record !== null && untracked(this.status) === 'ready' && record.key === untracked(this.#routed).key) {
+        this.#keep(record, 'leave');
+      }
       this.#destroyed = true;
       this.#layoutRun++;
-      this.#record()?.dispose();
+      record?.dispose();
     });
+  }
+
+  /**
+   * Applies a restored snapshot's scroll once the layout has rendered,
+   * through the restore chunk, which recalled the snapshot. Internal: the
+   * frame calls it as the record lands and as each scroller registers.
+   *
+   * @param record - The record on screen.
+   * @param band - The band.
+   * @param scrollers - The record's scrollers, by id.
+   */
+  ɵrestoreScroll(record: TmDetailsRecordState<T>, band: HTMLElement, scrollers: ReadonlyMap<string, HTMLElement>): void {
+    restoreModule?.ɵtmRestoreDetailsScroll(record, band, scrollers);
   }
 
   /**
@@ -575,8 +779,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     // Spec 0031 §3.4, §8.5: the server errors and the summary go with the edit.
     record.errors.set([]);
     this.summary.set(null);
-    // The working copy returns to the base, so the page is clean whether it leaves or shows the server copy.
-    record.model.set(record.base() ?? record.model());
+    // The working copy returns to the base, so the page is clean whether it leaves or shows the server copy;
+    // an edit's base may carry a resumed draft's older stamp, so view mode shows the server copy itself.
+    record.model.set((record.mode() === 'edit' ? record.entity() : undefined) ?? record.base() ?? record.model());
     record.form().reset();
     if (record.mode() === 'create') {
       await this.#leave(record);
@@ -661,8 +866,21 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     record.model.update(recipe);
   }
 
+  /** Dismisses the notice the status strip shows; the next one, if any, shows in its place. */
+  dismissNotice(): void {
+    if (untracked(this.#draftNotice) !== null) {
+      this.#draftNotice.set(null);
+    } else if (untracked(this.#linkNotice) !== null) {
+      this.#linkNotice.set(null);
+    } else {
+      this.#stepUpDismissed.set(untracked(this.#record));
+    }
+  }
+
   /**
-   * Starts the routed record: a new record's model, or `{}` until its read lands.
+   * Starts the routed record: a new record's model, or `{}` until its read
+   * lands or its draft resumes. A draft the open resumes sets the tabs
+   * before the layout renders; a remembered snapshot lands at once.
    *
    * @param routed - The routed record.
    * @param landed - Whether its data is in hand: a new record that copies nothing.
@@ -670,13 +888,20 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    */
   #start(routed: TmRouted<T>, landed: boolean): TmDetailsRecordState<T> {
     const descriptor = untracked(this.descriptor);
-    const model = (routed.id === null && landed ? tmDetailsCreateModel(descriptor) : {}) as T;
+    // --- The draft its key holds: resumed, or deleted when it belongs to another create (spec 0031 §11.2) ---
+    const fate = untracked(this.#draft);
+    const draft = fate.routed === routed.key && fate.fate === 'apply' ? fate.draft : null;
+    if (fate.routed === routed.key && fate.fate === 'discard' && fate.key !== null) {
+      this.#drafts.clear(fate.key);
+    }
+    const fresh = landed && draft === null;
+    const model = (routed.id === null && fresh ? tmDetailsCreateModel(descriptor) : {}) as T;
     const record = new TmDetailsRecordState<T>({
       key: routed.key,
       id: routed.id,
       mode: routed.id === null ? 'create' : 'view',
       model,
-      landed,
+      landed: fresh,
       source: routed.source,
       descriptor,
       host: this,
@@ -687,15 +912,52 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (routed.id === null) {
       record.base.set(model);
     }
-    // --- A remembered snapshot lands at once, with no read; a create's saved copy says so and focuses Edit ---
+    if (routed.id !== null) {
+      if (this.routed) {
+        // The snapshot sits under the page's URL as it opened: the navigation's own while it runs.
+        const router = this.#environment.get(Router);
+        const opening = router.currentNavigation()?.finalUrl;
+        this.#pages.set(record, opening === undefined ? router.url : router.serializeUrl(opening));
+      }
+      // --- The child row a link names (spec 0031 §14.1); a malformed value is ignored ---
+      const value = untracked(() => this.#setupOf().child?.());
+      this.#linkValues.set(record, value);
+      record.ɵlink.set(tmDetailsChildLink(value, descriptor, (entity) => this.#keyType(entity)));
+    }
+    if (draft !== null) {
+      // --- A resumed draft wins over a snapshot: an edit's lands with its read, a create's at once ---
+      record.view.tabs.set(draft.tabs ?? {});
+      if (routed.id === null) {
+        void this.#resume(record, draft, null);
+      } else {
+        this.#resuming.set(record, draft);
+        void loadDraft().catch(() => undefined);
+      }
+      return record;
+    }
+    // --- A clone's source the tab remembers is copied at once, with no read; a stale one is read again ---
     const restored = untracked(this.#snapshot);
+    if (routed.id === null) {
+      if (restored?.key === routed.key && !restored.stale) {
+        const source = restored.snapshot.entity;
+        this.#remember(routed.source.entity, { entity: source as T, related: restored.snapshot.related, extras: restored.snapshot.extras });
+        record.start(tmDetailsCloneStrip(source, descriptor, (entity) => this.#entities.get(entity)) as T);
+      }
+      return record;
+    }
+    // --- A remembered snapshot lands at once, with no read; a create's saved copy says so and focuses Edit ---
     if (restored?.key === routed.key) {
-      const { entity, related, extras } = restored.snapshot;
+      const { entity, related, extras, scroll } = restored.snapshot;
       const saved = { entity: entity as T, related, extras };
       this.#remember(routed.source.entity, saved);
       record.land(saved);
+      this.#recalled.set(record, untracked(record.entity));
       record.view.tabs.set(restored.snapshot.tabs);
       record.view.cards.set(restored.snapshot.cards);
+      // The scroll applies once each scroller renders, and is what a leave without scrolling remembers again.
+      Object.assign(record.view.scroll, { body: scroll.body, aside: scroll.aside });
+      Object.assign(record.view.scroll.panels, scroll.panels);
+      record.view.restore = { body: scroll.body, aside: scroll.aside, panels: { ...scroll.panels } };
       // The save's own navigation says so; a later Back or Forward to the entry, which restores its state, does not.
       const router = this.#environment.get(Router);
       // The navigation that opened the page: still current while the route activates, the last one after.
@@ -723,6 +985,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       record = this.#start(routed, false);
       this.#replace(record);
     }
+    this.#loaded(routed.key, 'ok');
     if (routed.cloneSource !== null) {
       // The copy starts the new record once: a later read of the source never replaces its edits.
       if (record.landed()) {
@@ -733,18 +996,216 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       record.start(copy as T);
       return;
     }
+    // --- An edit draft resumes over the fresh read, which lands with it (spec 0031 §11.2) ---
+    const draft = this.#resuming.get(record);
+    if (draft !== undefined) {
+      this.#resuming.delete(record);
+      void this.#resume(record, draft, result.record);
+      return;
+    }
     record.land(result.record);
   }
 
   /**
-   * Puts a record on screen and ends the one before.
+   * Puts a record on screen and ends the one before, which is remembered
+   * for a return as it leaves.
    *
    * @param record - The record, or `null` for none.
+   * @param keep - Whether the record before is remembered; `false` when its own read refused it.
    */
-  #replace(record: TmDetailsRecordState<T> | null): void {
+  #replace(record: TmDetailsRecordState<T> | null, keep = true): void {
     const previous = this.#record();
+    if (previous !== null && keep) {
+      this.#keep(previous, 'leave');
+    }
     this.#record.set(record);
+    this.#linkNotice.set(null);
+    this.#draftNotice.set(null);
     previous?.dispose();
+  }
+
+  /**
+   * Resumes a draft once the draft's chunk has loaded; if it cannot load,
+   * the record opens as if there were none, and the draft stays for a later
+   * open.
+   *
+   * @param record - The record.
+   * @param draft - The draft.
+   * @param fresh - The fresh read of an edited record; `null` for a create.
+   */
+  async #resume(record: TmDetailsRecordState<T>, draft: TmDetailsDraft, fresh: TmDetailsRecord<T> | null): Promise<void> {
+    let chunk: typeof import('./tm-details-draft');
+    try {
+      chunk = await loadDraft();
+    } catch {
+      if (!this.#destroyed && this.#record() === record) {
+        if (fresh === null) {
+          record.start(tmDetailsCreateModel(record.descriptor) as T);
+        } else {
+          record.land(fresh);
+        }
+      }
+      return;
+    }
+    if (!this.#destroyed && this.#record() === record) {
+      await chunk.ɵtmDetailsRestoreDraft(this.#draftHost(), record, draft, fresh);
+    }
+  }
+
+  /**
+   * Remembers a record's snapshot through the restore chunk: as it leaves,
+   * or as a landing brings the server's latest copy of a record the tab
+   * already remembers. Only a routed page's stored records are remembered,
+   * once landed, and never one that is gone.
+   *
+   * @param record - The record.
+   * @param on - Whether the page leaves it or a landing refreshed it.
+   */
+  #keep(record: TmDetailsRecordState<T>, on: 'leave' | 'land'): void {
+    const url = this.#pages.get(record);
+    const entity = untracked(record.entity);
+    if (
+      url === undefined ||
+      entity === undefined ||
+      record.ɵgone ||
+      this.#refusedRecords.has(record) ||
+      !untracked(record.landed) ||
+      (on === 'land' && this.#recalled.get(record) === entity)
+    ) {
+      return;
+    }
+    const remember = (chunk: typeof import('./tm-details-restore')): void => {
+      // A leave that waited on the chunk can outlive the app (a torn-down app or test); its page state is gone with it.
+      if (!this.#environment.destroyed) {
+        chunk.ɵtmRememberDetailsSnapshot(this.#environment, url, record, on);
+      }
+    };
+    if (restoreModule !== null) {
+      remember(restoreModule);
+    } else if (on === 'leave') {
+      void loadRestore().then(remember, () => undefined);
+    }
+  }
+
+  /**
+   * Starts timing the routed record's load: at once from a fresh snapshot,
+   * else until its read lands or fails.
+   *
+   * @param routed - The routed record.
+   */
+  #time(routed: TmRouted<T>): void {
+    this.#loading = null;
+    if (routed.id === null && routed.cloneSource === null) {
+      return;
+    }
+    const snapshot = this.#draft().fate === 'apply' ? null : this.#snapshot();
+    if (snapshot?.key === routed.key && !snapshot.stale) {
+      this.#injector.get(TmTelemetry).timing('tm.details.load', 0, { source: 'state', outcome: 'ok' });
+      return;
+    }
+    this.#loading = { key: routed.key, at: performance.now(), source: snapshot?.key === routed.key ? 'stale' : 'network' };
+  }
+
+  /**
+   * Records the routed record's load once its read has answered.
+   *
+   * @param key - The record's key.
+   * @param outcome - How the read ended.
+   */
+  #loaded(key: string, outcome: 'ok' | 'not-found' | 'forbidden' | 'error'): void {
+    const loading = this.#loading;
+    if (loading?.key === key) {
+      this.#loading = null;
+      this.#injector.get(TmTelemetry).timing('tm.details.load', performance.now() - loading.at, { source: loading.source, outcome });
+    }
+  }
+
+  /**
+   * Whether the latest read failed with `forbidden` or `not-found`, which forgets the record's snapshot.
+   *
+   * @returns Whether it did.
+   */
+  #refused(): boolean {
+    if (untracked(this.#read.status) !== 'error') {
+      return false;
+    }
+    const kind = apiErrorOf(untracked(this.#read.error)).kind;
+    return kind === 'not-found' || kind === 'forbidden';
+  }
+
+  /**
+   * The key type of an entity, for a child row's id.
+   *
+   * @param entity - The entity's name.
+   * @returns Its key type, or `undefined` for an entity the metadata lacks.
+   */
+  #keyType(entity: string): 'int' | 'long' | undefined {
+    try {
+      return untracked(() => this.#entities.get(entity)).key.type;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Shows the child row a link names, through the restore chunk.
+   *
+   * @param record - The record.
+   */
+  async #showChild(record: TmDetailsRecordState<T>): Promise<void> {
+    const chunk = await loadRestore().catch(() => null);
+    if (chunk === null || this.#destroyed || this.#record() !== record) {
+      return;
+    }
+    await chunk.ɵtmDetailsShowChild(this.#linkHost(record), record);
+  }
+
+  /**
+   * What the draft's writer and restore read from the host and ask of it.
+   *
+   * @returns The draft host.
+   */
+  #draftHost(): TmDetailsDraftHost {
+    return {
+      injector: this.#environment,
+      clonedFrom: untracked(this.#routed).clone,
+      current: () => untracked(this.#record) as TmDetailsRecordState<unknown> | null,
+      notice: (text) => this.#draftNotice.set(text),
+    };
+  }
+
+  /**
+   * What the child-row link reads from the host and asks of it.
+   *
+   * @param record - The record the link shows a row of.
+   * @returns The link host.
+   */
+  #linkHost(record: TmDetailsRecordState<T>): TmDetailsLinkHost {
+    return {
+      injector: this.#environment,
+      live: () => !this.#destroyed && untracked(this.#record) === record,
+      hatch: untracked(() => this.#setupOf().hatch?.() ?? false),
+      announce: (message) => this.#announce(message),
+      notice: (text) => this.#linkNotice.set(text),
+      clear: () => this.#clearChild(),
+    };
+  }
+
+  /**
+   * Removes `child` from the page's URL, replacing its history entry and
+   * keeping its state, as the host's own navigation, which moves no focus.
+   *
+   * @returns Whether the navigation succeeded.
+   */
+  #clearChild(): Promise<boolean> {
+    const router = this.#environment.get(Router);
+    const tree = router.parseUrl(router.url);
+    if (this.#destroyed || tree.queryParams['child'] === undefined) {
+      return Promise.resolve(true);
+    }
+    tree.queryParams = Object.fromEntries(Object.entries(tree.queryParams).filter(([name]) => name !== 'child'));
+    const state = router.lastSuccessfulNavigation()?.extras.state;
+    return this.#navigate(router.serializeUrl(tree), { replaceUrl: true, state: { ...state, tmPageFocus: false } });
   }
 
   /**
@@ -790,6 +1251,25 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         this.#layoutFailure.set(LAYOUT_FAILED());
       }
     }
+  }
+
+  /**
+   * Why the record's own `permissions` extra refuses an ability:
+   * `outside-filter` names the securable's permission; any other reason is
+   * a server key.
+   *
+   * @param ability - The ability, such as `save`.
+   * @param securable - The securable an `outside-filter` refusal names.
+   * @returns The reason, or `null` when the record refuses nothing of it.
+   */
+  #refusal(ability: string, [resource, action]: TmSecurableRef): string | null {
+    const refusal = this.#record()?.refused()[ability];
+    if (refusal === undefined) {
+      return null;
+    }
+    return refusal === 'outside-filter'
+      ? this.#l10n.ɵtext('tm.details.outsideFilter', { permission: this.#permissions.label(resource, action)() })()
+      : this.#injector.get(TmServerText).message(refusal)();
   }
 
   /**
@@ -918,6 +1398,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (key !== null) {
       this.#drafts.clear(key);
     }
+    // A restored "write in flight" mark ends with the edit: the next edit's draft starts unmarked.
+    record.ɵdraft?.reset();
   }
 
   /**

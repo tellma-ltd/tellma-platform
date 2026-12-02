@@ -82,7 +82,16 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // toggle, notice, legend and grid render through. The level is that measure
   // rounded up, within 1.25 times the 110 KB the route was specified at; the
   // overage is a listed deviation.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 112.5 },
+  // Raised from 112.5 KB to 113.5 KB for @tellma/core/entity's TmEntityActions
+  // service, which the details page's record actions use: measured 112.39
+  // before and 113.00 after (+0.61 KB) on the fixture's build, and 113.00
+  // after on Acme's. The route loads no new modules; it loads the entity
+  // entry point's static code in one chunk it shares with the details route,
+  // so the service's code (offered, confirmation, run and dialog), the
+  // English strings it reads and the editable test it calls, which nothing
+  // used before, land in that chunk. The level is that measure rounded up,
+  // within 1.25 times the 110 KB the route was specified at.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 113.5 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
@@ -91,11 +100,47 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // Raised from 80.5 KB to 81.5 KB for the details page's save flow (the
   // error summary, the error dialog paths and the save controller's on-use
   // code): measured 80.12 before and 81.09 after (+0.97 KB).
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 81.5 },
+  // Raised from 81.5 KB to 82 KB for the details page's record actions'
+  // part on the route: the frame's deferred block that loads them, its
+  // placeholder holding the places of the declaration's promoted buttons and
+  // the Actions trigger, New's move into the Actions menu below lg, and the
+  // controller's busy state the actions set. An estimate of about +0.55 KB
+  // over 81.09, since no local build ran and the gate measures on CI; the
+  // actions themselves, their enablement and reasons, the menu and their
+  // runs are lazy chunks the route never loads statically.
+  // Raised from 82 KB to 82.5 KB for the deferred block's error state (New
+  // kept on the toolbar below lg and the trigger's offline reason when the
+  // actions' code cannot load) and Edit waiting for a write in flight: an
+  // estimate of about +0.3 KB, about 81.95 in all, at the old line. Measured
+  // after both: 82.14 on Acme's build and 81.40 on the fixture's (80.34
+  // before the record actions).
+  // Raised from 82.5 KB to 85 KB for drafts, state restoration and the
+  // child-row link's part on the route: the details entry point measured
+  // 22.98 before and 25.33 after on the linked measure (+2.35 KB), so an
+  // estimate of about 84.5 on Acme's build from its 82.14, since the route is
+  // measured on CI only; the level is that estimate rounded up with half a
+  // KB for the estimate's error. The draft's writer, restore and reconcile,
+  // the snapshots with their page state, and the strip's notice are lazy
+  // chunks the route never loads statically. The first review's fixes
+  // measured 25.48 on the entry point (+0.15 KB), about 84.65 on Acme's
+  // build by the same estimate, within the level.
+  // Raised from 85 KB to 85.5 KB for the core feature's stock admin pages:
+  // measured 85.05 on Acme's CI build, where the route is measured, against
+  // the estimated 84.65 before. The route loads none of the admin pages'
+  // code; the new @tellma/core/admin entry point shares the details, entity
+  // and editor code with it, so the app build splits that shared code into
+  // more pieces. The level is that measure rounded up to the next 0.5 KB.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 85.5 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55 },
+  // Raised from 55 KB to 55.5 KB for the core feature's stock admin pages'
+  // declarations: measured 55.07 on Acme's CI build (the fixture's 54.53),
+  // as the primary entry point grew by 1.06 KB to 56.71 against its 57 KB
+  // ceiling. The level is that measure rounded up to the next 0.5 KB, a
+  // deviation against the 55 KB spec 0024 sets for the primary, within the
+  // 1.25 x 55 = 68.75 KB the product owner allows.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55.5 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);
