@@ -318,6 +318,9 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
         drafts.ɵflush();
       }
     },
+    reset: () => {
+      savingAt = null;
+    },
   };
 
   // --- Every change while dirty saves the draft; nothing is saved before the contract is known ---

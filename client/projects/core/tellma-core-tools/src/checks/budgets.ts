@@ -121,7 +121,9 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // measured on CI only; the level is that estimate rounded up with half a
   // KB for the estimate's error. The draft's writer, restore and reconcile,
   // the snapshots with their page state, and the strip's notice are lazy
-  // chunks the route never loads statically.
+  // chunks the route never loads statically. The first review's fixes
+  // measured 25.48 on the entry point (+0.15 KB), about 84.65 on Acme's
+  // build by the same estimate, within the level.
   { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 85 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },

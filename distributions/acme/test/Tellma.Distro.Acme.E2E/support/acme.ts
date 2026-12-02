@@ -141,6 +141,10 @@ export interface AcmeText {
   readonly reloadSaved: string;
   /** The concurrency dialog's Overwrite button. */
   readonly overwrite: string;
+  /** The Discard changes question's button that discards the edit. */
+  readonly discard: string;
+  /** What a details page's status strip says when a reload restores an edit's draft. */
+  readonly draftRestored: string;
 }
 
 /** The texts in each language, as the app's string packs word them; an Arabic imperative takes either gender's form. */
@@ -165,6 +169,8 @@ export const ACME_TEXT: Readonly<Record<AcmeLanguage, AcmeText>> = {
     conflictSelf: 'You saved this record in another tab or window',
     reloadSaved: 'Reload saved version',
     overwrite: 'Overwrite',
+    discard: 'Discard changes',
+    draftRestored: 'Your unsaved changes were restored.',
   },
   ar: {
     home: /^(?:صباح|مساء) الخير، \S/,
@@ -186,6 +192,8 @@ export const ACME_TEXT: Readonly<Record<AcmeLanguage, AcmeText>> = {
     conflictSelf: 'حفظتَ هذا السجل في علامة تبويب أو نافذة أخرى',
     reloadSaved: 'تحميل النسخة المحفوظة',
     overwrite: 'استبدال',
+    discard: 'تجاهل التغييرات',
+    draftRestored: 'استُعيدت تغييراتك غير المحفوظة.',
   },
 };
 

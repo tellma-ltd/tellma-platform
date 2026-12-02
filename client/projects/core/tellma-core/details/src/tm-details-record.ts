@@ -150,6 +150,9 @@ export interface TmDetailsDraftMark {
    * @param savingAt - When the write began, in epoch milliseconds; `null` once it answered.
    */
   mark(savingAt: number | null): void;
+
+  /** Drops the mark without writing, as the edit ends: the next edit's draft starts unmarked. */
+  reset(): void;
 }
 
 /** Where a layout renders a child collection: what a failed save's summary opens and scrolls to before it reveals a row. */
@@ -320,14 +323,8 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The child row a link asked to show, which the host sets and clears. Internal. */
   readonly ɵlink = signal<TmDetailsChildTarget | null>(null);
 
-  /** Whether the layout read {@link TmDetailsRecordState.childTarget}: a page hatch that shows the row itself. Internal. */
-  ɵlinkTaken = false;
-
-  /** The child row a link asked to show; a layout that reads it shows the row itself. */
-  readonly childTarget: Signal<TmDetailsChildTarget | null> = computed(() => {
-    this.ɵlinkTaken = true;
-    return this.ɵlink();
-  });
+  /** The child row a link asked to show, until the host has shown it or a page hatch has rendered with it. */
+  readonly childTarget: Signal<TmDetailsChildTarget | null> = this.ɵlink.asReadonly();
 
   /** The draft writer, once the draft's chunk has started it in edit or create mode. Internal. */
   ɵdraft: TmDetailsDraftMark | null = null;

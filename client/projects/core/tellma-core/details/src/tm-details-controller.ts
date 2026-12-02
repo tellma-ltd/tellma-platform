@@ -75,6 +75,8 @@ export interface TmDetailsSetup<T> {
   readonly routed: boolean;
   /** The routed page's `child` query, `{Collection}:{id}`, naming the child row a link shows; absent elsewhere. */
   readonly child?: Signal<string | undefined>;
+  /** Whether the layout is a `page` hatch, which shows a link's child row itself; a layout of the kit otherwise. */
+  readonly hatch?: Signal<boolean>;
 }
 
 /** The routed record: its key, its id, the record a create copies, and the sources. */
@@ -363,6 +365,12 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** The records whose child-row link has run. */
   readonly #linked = new WeakSet<TmDetailsRecordState<T>>();
 
+  /** The `child` query each record's link last took, so a later link to the same record runs again. */
+  readonly #linkValues = new WeakMap<TmDetailsRecordState<T>, string | undefined>();
+
+  /** The records a refresh refused, whose snapshot was forgotten: none is remembered again until a new server copy lands. */
+  readonly #refusedRecords = new WeakSet<TmDetailsRecordState<T>>();
+
   /** The routed record's load being timed, and where its data comes from; `null` once recorded. */
   #loading: { readonly key: string; readonly at: number; readonly source: 'network' | 'stale' } | null = null;
 
@@ -552,6 +560,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         const kind = apiErrorOf(this.#read.error()).kind;
         this.#loaded(this.#routed().key, kind === 'not-found' || kind === 'forbidden' ? kind : 'error');
         if (this.#refused() && this.routed) {
+          // A record the refusal leaves on screen, under an edit, is not remembered as it leaves.
+          const record = this.#record();
+          if (record !== null && record.key === this.#routed().key) {
+            this.#refusedRecords.add(record);
+          }
           const url = this.#environment.get(Router).url;
           void loadRestore().then(
             (chunk) => {
@@ -570,7 +583,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     effect(() => {
       const record = this.#record();
       if (record?.entity() !== undefined) {
-        untracked(() => this.#keep(record, 'land'));
+        untracked(() => {
+          // A new server copy ends a refusal's hold: the record may be remembered again.
+          this.#refusedRecords.delete(record);
+          this.#keep(record, 'land');
+        });
       }
     });
 
@@ -636,6 +653,30 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       }
       this.#linked.add(record);
       untracked(() => void this.#showChild(record));
+    });
+
+    // --- A link to the record already on screen: the `child` query changes while the routed key stays ---
+    effect(() => {
+      const value = this.#setupOf().child?.();
+      untracked(() => {
+        const record = this.#record();
+        const routed = this.#routed();
+        if (record === null || routed.id === null || record.key !== routed.key) {
+          return;
+        }
+        const previous = this.#linkValues.get(record);
+        this.#linkValues.set(record, value);
+        if (value === undefined || value === previous) {
+          return;
+        }
+        // A malformed value is ignored, as at an open; the run effect takes a new link once the record is ready.
+        const link = tmDetailsChildLink(value, record.descriptor, (entity) => this.#keyType(entity));
+        if (link !== null) {
+          this.#linked.delete(record);
+          this.#linkNotice.set(null);
+          record.ɵlink.set(link);
+        }
+      });
     });
 
     // --- Leaving with unsaved changes asks; a write in flight refuses; the host's own navigations pass (spec 0031 §11.3) ---
@@ -879,12 +920,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         this.#pages.set(record, opening === undefined ? router.url : router.serializeUrl(opening));
       }
       // --- The child row a link names (spec 0031 §14.1); a malformed value is ignored ---
-      const link = tmDetailsChildLink(
-        untracked(() => this.#setupOf().child?.()),
-        descriptor,
-        (entity) => this.#keyType(entity),
-      );
-      record.ɵlink.set(link);
+      const value = untracked(() => this.#setupOf().child?.());
+      this.#linkValues.set(record, value);
+      record.ɵlink.set(tmDetailsChildLink(value, descriptor, (entity) => this.#keyType(entity)));
     }
     if (draft !== null) {
       // --- A resumed draft wins over a snapshot: an edit's lands with its read, a create's at once ---
@@ -1026,7 +1064,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   #keep(record: TmDetailsRecordState<T>, on: 'leave' | 'land'): void {
     const url = this.#pages.get(record);
     const entity = untracked(record.entity);
-    if (url === undefined || entity === undefined || record.ɵgone || !untracked(record.landed) || (on === 'land' && this.#recalled.get(record) === entity)) {
+    if (
+      url === undefined ||
+      entity === undefined ||
+      record.ɵgone ||
+      this.#refusedRecords.has(record) ||
+      !untracked(record.landed) ||
+      (on === 'land' && this.#recalled.get(record) === entity)
+    ) {
       return;
     }
     const remember = (chunk: typeof import('./tm-details-restore')): void => {
@@ -1139,6 +1184,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     return {
       injector: this.#environment,
       live: () => !this.#destroyed && untracked(this.#record) === record,
+      hatch: untracked(() => this.#setupOf().hatch?.() ?? false),
       announce: (message) => this.#announce(message),
       notice: (text) => this.#linkNotice.set(text),
       clear: () => this.#clearChild(),
@@ -1352,6 +1398,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (key !== null) {
       this.#drafts.clear(key);
     }
+    // A restored "write in flight" mark ends with the edit: the next edit's draft starts unmarked.
+    record.ɵdraft?.reset();
   }
 
   /**

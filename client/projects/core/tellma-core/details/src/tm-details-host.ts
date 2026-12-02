@@ -48,6 +48,18 @@ function layoutOf(descriptor: TmEntityDescriptor, create: boolean): TmLazyCompon
 }
 
 /**
+ * Whether an entity's `details` declaration is a hatch, `{ page }`,
+ * rather than a layout of the kit.
+ *
+ * @param descriptor - The entity's descriptor.
+ * @returns Whether it is.
+ */
+function hatchOf(descriptor: TmEntityDescriptor): boolean {
+  const details = descriptor.declaration['details'];
+  return details !== undefined && details !== null && typeof details === 'object';
+}
+
+/**
  * The routed details page of an entity's record, in view, edit and create
  * mode. Internal: the route table renders it; a distribution names the
  * layout with the entity's `details` declaration.
@@ -116,6 +128,7 @@ export class TmDetailsHost {
       layout: computed(() => layoutOf(descriptor(), id() === null)),
       routed: true,
       child: this.child,
+      hatch: computed(() => hatchOf(descriptor())),
     });
   }
 }

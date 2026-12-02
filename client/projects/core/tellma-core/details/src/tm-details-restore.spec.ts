@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, effect, ElementRef, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { FieldTree } from '@angular/forms/signals';
 import { manualChangeDetection } from '@angular/cdk/testing';
@@ -15,13 +15,14 @@ import { TmApiError, type TmJson, type TmJsonObject, TmPermissions } from '@tell
 import { TmDrafts } from '@tellma/core/drafts';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmChildGridHarness, TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmCardHarness, TmConfirmHarness, TmTabGroupHarness } from '@tellma/core-ui-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 
-import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { injectTmDetails, type TmDetailsContext } from './tm-details-context';
 import { TmDetailsKit } from './tm-details-kit';
-import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-record';
+import { TM_DETAILS_RECORD, type TmDetailsChildTarget, type TmDetailsRecordState } from './tm-details-record';
 
 // The routed details host's returns over the recorded customer model, in a
 // kit layout whose contacts sit on a tab not yet visited, above a tall
@@ -30,7 +31,11 @@ import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-recor
 // step-up failure, another contract, a changed record), a remembered
 // record's return with no request and its scroll, a stale one read again
 // under the bar, a refreshed copy remembered over an older one, a clone
-// copied from a remembered record, the child-row link (found, missing, not shown), and the step-up notice.
+// copied from a remembered record, a stale mark that outlives a leave, a
+// refusal that forgets the record, a re-key that remembers the one before,
+// a resumed clone's draft, the tabs, cards and scrollers as left, the
+// child-row link (found, missing, not shown, to the record on screen, a
+// page hatch's, a grid that never registers), and the step-up notice.
 
 /** A kit layout: Code and Name in a card, a tab, then the contacts' tab, which is not visited, and a tall spacer. */
 @Component({
@@ -50,6 +55,7 @@ import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-recor
       </tm-details-tab>
     </tm-details-tabs>
     <div class="tm-test-restore__spacer"></div>
+    <span class="tm-test-restore__target">{{ details.childTarget()?.id }}</span>
   `,
 })
 class TmTestRestoreLayout {
@@ -77,6 +83,75 @@ class TmTestRestoreLayout {
 class TmTestPlainLayout {
   /** The record. */
   readonly details: TmDetailsContext<TmJsonObject> = injectTmDetails<TmJsonObject>();
+}
+
+/** A layout of collapsible and scrollable cards, tabs and an aside, whose view state a return restores. */
+@Component({
+  selector: 'tm-test-view-layout',
+  imports: [TmDetailsKit],
+  template: `
+    <tm-details-card id="main" titleKey="Name" collapsible>
+      <tm-field path="Name" />
+    </tm-details-card>
+    <tm-details-tabs>
+      <tm-details-tab id="general" labelKey="Name">
+        <ng-template tmDetailsTabContent><p>General</p></ng-template>
+      </tm-details-tab>
+      <tm-details-tab id="contacts" collection="Contacts">
+        <ng-template tmDetailsTabContent><p>The contacts</p></ng-template>
+      </tm-details-tab>
+    </tm-details-tabs>
+    <tm-details-card id="notes" [scrollable]="120"><div class="tm-test-restore__tall"></div></tm-details-card>
+    <tm-details-aside><div class="tm-test-restore__tall"></div></tm-details-aside>
+  `,
+})
+class TmTestViewLayout {
+  /** The latest instance. */
+  static latest: TmTestViewLayout | null = null;
+
+  /** The record. */
+  readonly details: TmDetailsContext<TmJsonObject> = injectTmDetails<TmJsonObject>();
+
+  /** Keeps itself for the test. */
+  constructor() {
+    TmTestViewLayout.latest = this;
+  }
+}
+
+/** A page hatch that shows a link's row itself, keeping every target it rendered with. */
+@Component({
+  selector: 'tm-test-hatch-page',
+  template: `<p class="tm-test-hatch">{{ details.entity()?.['name'] }}</p>`,
+})
+class TmTestHatchPage {
+  /** The targets the hatch rendered with, in order. */
+  static seen: (TmDetailsChildTarget | null)[] = [];
+
+  /** The record. */
+  readonly details: TmDetailsContext<TmJsonObject> = injectTmDetails<TmJsonObject>();
+
+  /** Keeps each target it renders with. */
+  constructor() {
+    effect(() => TmTestHatchPage.seen.push(this.details.childTarget()));
+  }
+}
+
+/** A layout whose contacts' grid never registers, as one whose chunk cannot load. */
+@Component({
+  selector: 'tm-test-dead-grid-layout',
+  template: `<div class="tm-test-dead-grid"></div>`,
+})
+class TmTestDeadGridLayout {
+  /** The record. */
+  readonly details: TmDetailsContext<TmJsonObject> = injectTmDetails<TmJsonObject>();
+
+  /** Registers the contacts' place as a grid's. */
+  constructor() {
+    inject(TM_DETAILS_RECORD).registerPlace(
+      { name: () => 'Contacts', scope: null, element: inject<ElementRef<HTMLElement>>(ElementRef).nativeElement, grid: true },
+      inject(DestroyRef),
+    );
+  }
 }
 
 /** The stamp the server sent with customer 5. */
@@ -126,6 +201,9 @@ beforeAll(() => {
     tmEmitCss(tmTokensDefault),
     '.tm-shell-frame__main { block-size: 760px !important; } .tm-details { block-size: 100% !important; }',
     '.tm-test-restore__spacer { block-size: 2400px; }',
+    '.tm-test-restore__tall { block-size: 600px; }',
+    // The aside scrolls on its own from lg; the unit page is narrower, so it scrolls here at any width.
+    '.tm-details__aside { overflow: auto !important; max-block-size: 160px !important; }',
   ].join('\n');
   document.head.appendChild(sheet);
 });
@@ -138,9 +216,13 @@ describe('the details restore', () => {
   /** The name the server's copy of customer 5 has now. */
   let serverName: string;
 
-  /** Starts the app with Read and Save on customers. */
-  async function start(): Promise<void> {
-    rig = await tmEntityRig({ access: { securables: [grant('Read'), grant('Save')] } });
+  /**
+   * Starts the app with Read and Save on customers.
+   *
+   * @param declaration - The customer declaration's overrides, such as a page hatch.
+   */
+  async function start(declaration?: TmEntityRigOptions['customer']): Promise<void> {
+    rig = await tmEntityRig({ access: { securables: [grant('Read'), grant('Save')] }, ...(declaration && { customer: declaration }) });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {
       const id = (call.body as { readonly id: number }).id;
       return customer(id, id === 5 ? serverName : undefined);
@@ -269,9 +351,34 @@ describe('the details restore', () => {
     await tmSettleUntil(() => TestBed.inject(Location).path() === url && TmTestRestoreLayout.latest?.details.status() === 'ready', 'the page returns');
   }
 
+  /** Whether the refusal {@link refuseNextRead} set up has answered. */
+  let refused = false;
+
+  /**
+   * Answers the next read of customer 5 with a refusal, and later reads as before.
+   */
+  function refuseNextRead(): void {
+    rig.api.respond('customers/get', (call: TmFakeApiCall) => {
+      const id = (call.body as { readonly id: number }).id;
+      if (id === 5 && !refused) {
+        refused = true;
+        throw new TmApiError({ kind: 'not-found', status: 404, code: 'not-found' });
+      }
+      return customer(id, id === 5 ? serverName : undefined);
+    });
+  }
+
+  /** The reads of customer 5 so far. */
+  function readsOf5(): number {
+    return reads().filter((call) => (call.body as { readonly id: number }).id === 5).length;
+  }
+
   beforeEach(() => {
     serverName = 'Customer 5';
+    refused = false;
     TmTestRestoreLayout.latest = null;
+    TmTestViewLayout.latest = null;
+    TmTestHatchPage.seen = [];
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestRestoreLayout));
   });
 
@@ -476,6 +583,151 @@ describe('the details restore', () => {
     expect([reads().length, layout().details.mode(), layout().details.id(), layout().details.model()['code']]).toEqual([1, 'create', null, 'C-005']);
   });
 
+  it('keeps a stale mark when the page is left before its read lands, so the next return reads again', async () => {
+    await start();
+    await open('/17/customers/5');
+    TestBed.inject(Router).setUpLocationChangeListener();
+    await router.navigateByUrl('/17');
+    await tmSettle();
+    TestBed.inject(TmPageState).markStale({ tenantId: 17, entity: 'acme.Customer' });
+    // The stale return's read never answers: the page is left before it lands.
+    rig.api.respond('customers/get', () => new Promise(() => undefined));
+    TmTestRestoreLayout.latest = null;
+    TestBed.inject(Location).back();
+    await tmSettleUntil(
+      () => TmTestRestoreLayout.latest?.details.entity()?.['name'] === 'Customer 5' && reads().length === 2,
+      'the remembered record shows while its read runs',
+    );
+    await router.navigateByUrl('/17');
+    await tmSettle();
+    rig.api.respond('customers/get', () => customer(5));
+
+    await back('/17/customers/5');
+
+    await tmSettleUntil(() => reads().length === 3, 'the record is read again');
+    expect(layout().details.entity()?.['name']).toBe('Customer 5');
+  });
+
+  it('remembers a record stepped away from in place, and not one a refresh refused', async () => {
+    await start();
+    await open('/17/customers/5');
+    TestBed.inject(Router).setUpLocationChangeListener();
+    await open('/17/customers/6');
+
+    // --- The step back shows customer 5 as it was left, with no request ---
+    await back('/17/customers/5');
+    expect([readsOf5(), layout().details.entity()?.['name']]).toEqual([1, 'Customer 5']);
+
+    // --- A refresh the server refuses forgets it: the next return reads it again ---
+    refuseNextRead();
+    await (await page()).click('refresh');
+    await tmSettleUntil(() => readsOf5() === 2 && refused, 'the refresh is refused');
+    await tmSettle();
+    await router.navigateByUrl('/17/customers/6');
+    await tmSettleUntil(() => layout().details.entity()?.['id'] === 6, 'customer 6 shows');
+
+    await back('/17/customers/5');
+    expect(readsOf5()).toBe(3);
+  });
+
+  it('does not remember a record a refresh refused under an edit as the page leaves it', async () => {
+    await start();
+    await open('/17/customers/5');
+    TestBed.inject(Router).setUpLocationChangeListener();
+    await (await page()).click('edit');
+    refuseNextRead();
+    layout().details.refresh();
+    await tmSettleUntil(() => readsOf5() === 2 && refused, 'the refresh is refused');
+    await tmSettle();
+    // The edit keeps the record on screen.
+    expect([layout().details.mode(), layout().details.status()]).toEqual(['edit', 'ready']);
+
+    await router.navigateByUrl('/17');
+    await tmSettle();
+    await back('/17/customers/5');
+
+    expect(readsOf5()).toBe(3);
+  });
+
+  it('returns to the tab, the cards and the scrollers as they were left, with no request', async () => {
+    tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestViewLayout));
+    await start();
+    await router.navigateByUrl('/17/customers/5');
+    await tmSettleUntil(() => TmTestViewLayout.latest?.details.status() === 'ready', 'the record lands');
+    TestBed.inject(Router).setUpLocationChangeListener();
+    const loader = TestbedHarnessEnvironment.loader(router.fixture);
+    // The second tab shows the contacts.
+    const contacts = (await (await loader.getHarness(TmTabGroupHarness)).getTabs())[1]!;
+    const label = await contacts.getLabel();
+    await contacts.select();
+    const [main] = await loader.getAllHarnesses(TmCardHarness);
+    await main!.toggle();
+    await tmSettle();
+    const notes = document.querySelector<HTMLElement>('.tm-details-card__body--scrolls')!;
+    const aside = document.querySelector<HTMLElement>('.tm-details__aside')!;
+    notes.scrollTop = 80;
+    notes.dispatchEvent(new Event('scroll'));
+    aside.scrollTop = 90;
+    aside.dispatchEvent(new Event('scroll'));
+    TmTestViewLayout.latest = null;
+    await router.navigateByUrl('/17');
+    await tmSettle();
+
+    TestBed.inject(Location).back();
+    await tmSettleUntil(() => TmTestViewLayout.latest?.details.status() === 'ready', 'the page returns');
+    await tmSettleUntil(
+      () =>
+        document.querySelector<HTMLElement>('.tm-details-card__body--scrolls')?.scrollTop === 80 &&
+        document.querySelector<HTMLElement>('.tm-details__aside')?.scrollTop === 90,
+      'the scrollers return',
+    );
+
+    expect(reads()).toHaveLength(1);
+    expect(await (await (await loader.getHarness(TmTabGroupHarness)).getSelectedTab())?.getLabel()).toBe(label);
+    expect(await (await loader.getAllHarnesses(TmCardHarness))[0]!.isExpanded()).toBe(false);
+  });
+
+  it("resumes a clone's draft of the same source with no request, and drops one of another source to copy afresh", async () => {
+    await start();
+    await router.navigateByUrl('/17/customers/new?clone=5');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Customer 5', 'the copy starts');
+    form()['name']!().value.set('Copied');
+    await tmSettleUntil(() => stored()?.['clonedFrom'] === 5, 'the draft is written');
+    const key = draftKey();
+    const draft = stored() as TmJsonObject;
+
+    // --- The same source: the draft resumes, and nothing is read, not even the source ---
+    await reload(key, draft);
+    await router.navigateByUrl('/17/customers/new?clone=5');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Copied', 'the draft resumes');
+    expect([layout().details.mode(), reads()]).toEqual(['create', []]);
+
+    // --- Another source: the draft is dropped, and the source is read and copied ---
+    await reload(key, { ...draft, clonedFrom: 6 });
+    await router.navigateByUrl('/17/customers/new?clone=5');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Customer 5', 'the copy starts');
+    expect([reads().length, stored()]).toEqual([1, undefined]);
+  });
+
+  it("drops a restored mark of a write in flight on Cancel, so the next edit's draft is unmarked", async () => {
+    await start();
+    const key = await editCustomer();
+    const draft = { ...stored(), savingAt: Date.parse('2026-11-20T09:00:00Z') };
+    await reload(key, draft as TmJson);
+    const harness = await resume();
+    expect(await harness.getNotice()).toBe('Your last save may have finished. Check the record before saving again.');
+
+    await harness.click('cancel');
+    await (await TestbedHarnessEnvironment.documentRootLoader(router.fixture).getHarness(TmConfirmHarness)).choose('Discard changes');
+    await tmSettleUntil(() => layout().details.mode() === 'view', 'the edit ends');
+    await harness.click('edit');
+    await tmSettleUntil(() => document.querySelector('[data-tm-field="Name"] tm-form-field') !== null, 'the controls load');
+    form()['name']!().value.set('Renamed again');
+    await tmSettleUntil(() => (stored()?.['model'] as TmJsonObject | undefined)?.['name'] === 'Renamed again', 'the draft is written');
+
+    expect(stored()).not.toHaveProperty('savingAt');
+  });
+
   // --- The child-row link ---
 
   it("opens the tab of a link's child row, flashes the row, names it and takes the link out of the URL", async () => {
@@ -508,6 +760,39 @@ describe('the details restore', () => {
     const label = rig.entities.get('acme.Customer').child('Contacts')!.label();
     expect(await (await page()).getNotice()).toBe(`This page doesn't show ${label}.`);
     expect(telemetry('tm.details.child-link')).toEqual([{ outcome: 'no-target' }]);
+  });
+
+  it('shows the row a link names on the record already on screen, and takes the link out of the URL', async () => {
+    await start();
+    await open('/17/customers/5');
+
+    await router.navigateByUrl('/17/customers/5?child=Contacts:105');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/customers/5', 'the link leaves the URL');
+
+    const child = await TestbedHarnessEnvironment.loader(router.fixture).getHarness(TmChildGridHarness);
+    expect(await (await child.getGrid()).isRowFlashing(0)).toBe(true);
+    expect([live(), reads().length, telemetry('tm.details.child-link')]).toEqual(['Showing line 105', 1, [{ outcome: 'found' }]]);
+  });
+
+  it("leaves a link's row to a page hatch, which renders with the target before the host clears it", async () => {
+    tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestHatchPage));
+    await start({ details: { page: tmLoadTestPage } });
+    await router.navigateByUrl('/17/customers/5?child=Contacts:105');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/customers/5', 'the link leaves the URL');
+    await tmSettle();
+
+    expect(TmTestHatchPage.seen).toContainEqual({ collection: 'Contacts', id: 105 });
+    expect(TmTestHatchPage.seen.at(-1)).toBeNull();
+    expect([await (await page()).getNotice(), telemetry('tm.details.child-link')]).toEqual([null, []]);
+  });
+
+  it("finishes a link whose collection's grid never becomes ready, taking it out of the URL", async () => {
+    tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestDeadGridLayout));
+    await start();
+    await router.navigateByUrl('/17/customers/5?child=Contacts:105');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/customers/5', 'the link leaves the URL');
+
+    expect([await (await page()).getNotice(), telemetry('tm.details.child-link')]).toEqual([null, []]);
   });
 
   // --- The step-up notice ---

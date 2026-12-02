@@ -47,6 +47,8 @@ export interface TmDetailsLinkHost {
   readonly injector: Injector;
   /** Whether the record is still on screen. */
   live(): boolean;
+  /** Whether the layout is a `page` hatch, which shows the row itself. */
+  readonly hatch: boolean;
   /** Says something in the polite status region. */
   announce(message: string): void;
   /** Shows a notice in the status strip. */
@@ -210,10 +212,10 @@ export function ɵtmForgetDetailsSnapshot(injector: Injector, url: string): void
  * the tab that shows its collection opens, else the collection's grid
  * outside tabs is found; the grid scrolls to the row and flashes it once,
  * focus staying where it is, and the polite region names the row. A
- * missing tab and grid, or a missing row, shows a notice instead. A layout
- * that read the target itself, a page hatch, shows the row on its own.
- * Either way `child` then leaves the URL. Internal: the details host
- * calls it once per record.
+ * missing tab and grid, or a missing row, shows a notice instead. A page
+ * hatch shows the row on its own, reading the target as it renders. Either
+ * way the target then clears and `child` leaves the URL. Internal: the
+ * details host calls it once per link.
  *
  * @typeParam T - The record's type.
  * @param host - The details host.
@@ -225,18 +227,22 @@ export async function ɵtmDetailsShowChild<T>(host: TmDetailsLinkHost, record: T
     return;
   }
   host.injector.get(TmLocalization).ɵregisterStrings('detailsRestore', TM_DETAILS_RESTORE_STRINGS_EN);
-  // The layout renders the record first, and a hatch reads the target as it does.
+  // The layout renders the record first, and a hatch reads the target as it does (spec 0031 §14.3).
   await rendered(record);
   if (!host.live()) {
     return;
   }
-  if (!record.ɵlinkTaken) {
+  if (!host.hatch) {
     const outcome = await show(host, record, target);
     if (!host.live()) {
       return;
     }
-    host.injector.get(TmTelemetry).event('tm.details.child-link', { outcome });
-    // Spec 0031 §14.1 step 4: a reload, pin or recent never shows the row again.
+    if (outcome !== null) {
+      host.injector.get(TmTelemetry).event('tm.details.child-link', { outcome });
+    }
+  }
+  // Spec 0031 §14.1 step 4: a reload, pin or recent never shows the row again; a later link sets a new target.
+  if (untracked(record.ɵlink) === target) {
     record.ɵlink.set(null);
   }
   await host.clear();
@@ -248,9 +254,9 @@ export async function ɵtmDetailsShowChild<T>(host: TmDetailsLinkHost, record: T
  * @param host - The details host.
  * @param record - The record.
  * @param target - The row.
- * @returns How the link ended.
+ * @returns How the link ended; `null` when the collection's grid never became ready, which shows its own failure.
  */
-async function show<T>(host: TmDetailsLinkHost, record: TmDetailsRecordState<T>, target: TmDetailsChildTarget): Promise<TmChildLinkOutcome> {
+async function show<T>(host: TmDetailsLinkHost, record: TmDetailsRecordState<T>, target: TmDetailsChildTarget): Promise<TmChildLinkOutcome | null> {
   const { injector } = host;
   const l10n = injector.get(TmLocalization);
   const text = (key: keyof typeof TM_DETAILS_RESTORE_STRINGS_EN, args?: Readonly<Record<string, string>>): Signal<string> =>
@@ -287,7 +293,11 @@ async function show<T>(host: TmDetailsLinkHost, record: TmDetailsRecordState<T>,
     await rendered(record);
     place.element.scrollIntoView({ block: 'nearest' });
     if (place.grid) {
-      if (!(await revealed(record, target))) {
+      const found = await revealed(record, target);
+      if (found === null) {
+        return null;
+      }
+      if (!found) {
         host.notice(text('rowMissing'));
         return 'row-missing';
       }
@@ -319,6 +329,9 @@ function placeOf<T>(record: TmDetailsRecordState<T>, collection: string): TmDeta
   return [...record.places].find((place) => untracked(place.name).toLowerCase() === folded);
 }
 
+/** How long the link waits for the collection's grid to become ready, in milliseconds: a grid whose chunk cannot load never does. */
+const GRID_WAIT = 1000;
+
 /**
  * Reveals and flashes the row once the collection's grid has rendered its
  * rows and registered: from an after-render effect, since the grid's own
@@ -326,18 +339,21 @@ function placeOf<T>(record: TmDetailsRecordState<T>, collection: string): TmDeta
  *
  * @param record - The record.
  * @param target - The row.
- * @returns Whether the grid found the row; `false` once the record has gone.
+ * @returns Whether the grid found the row; `false` once the record has gone; `null` when the grid was not ready in time.
  */
-function revealed<T>(record: TmDetailsRecordState<T>, target: TmDetailsChildTarget): Promise<boolean> {
+function revealed<T>(record: TmDetailsRecordState<T>, target: TmDetailsChildTarget): Promise<boolean | null> {
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (found: boolean): void => {
+    const finish = (found: boolean | null): void => {
       if (!settled) {
         settled = true;
+        clearTimeout(timer);
         watch.destroy();
         resolve(found);
       }
     };
+    // A grid that is not ready in time, such as one whose chunk failed to load, ends the wait: the link still finishes.
+    const timer = setTimeout(() => finish(null), GRID_WAIT);
     const watch = afterRenderEffect(
       () => {
         const grid = record.collections().get(target.collection);
