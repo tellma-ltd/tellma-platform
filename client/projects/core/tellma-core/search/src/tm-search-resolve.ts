@@ -8,6 +8,7 @@ import { TmUrls, type TmColumnInput, type TmColumnSource, type TmSearchQuery, ty
 import { tmSearchCanonical, tmSearchPlanColumns, tmSearchQuiet, tmSearchShownDefaults, tmSearchUrl } from './tm-search-canonical';
 import {
   TM_SEARCH_DEFAULT_PAGE_SIZE,
+  TM_SEARCH_MAX_COLUMNS,
   tmSearchDefaultColumns,
   tmSearchPageSizes,
   tmSearchSameColumns,
@@ -225,11 +226,12 @@ function stateOf(setting: TmSearchSetting, query: TmSearchQuery, origin: TmState
           view: viewed ? query.view : preferences.view[width],
           list: query.list ?? preferences.view.list,
         };
-  const { columns, from } = tmSearchColumnsOf(setting, query.cols);
+  const { columns, from, capped } = tmSearchColumnsOf(setting, query.cols);
   return {
     query: tmSearchCanonical(setting, filled, columns),
     columns,
     columnsFrom: from,
+    ...(capped && { columnsCapped: true }),
     ...(setting.mode === 'list' && { listFilter: list.filter ?? null }),
     ...(list.invalid && { payloadInvalid: true }),
   };
@@ -240,28 +242,34 @@ function stateOf(setting: TmSearchSetting, query: TmSearchQuery, origin: TmState
  * default, else in page mode the preference's, else the code default. A picker always shows the code
  * default. Each source's keys are planned once, so a key that does not
  * resolve or that the user may not read drops and is reported under its
- * source, and the rest take their canonical case. The host plans them again
- * as the user's access moves, so a column read again returns.
+ * source, and the rest take their canonical case. At most 50 show: a URL or
+ * a preference that names more shows its first 50, and says it was capped.
+ * The host plans them again as the user's access moves, so a column read
+ * again returns.
  *
  * @param setting - The page's setting.
  * @param cols - The query's columns.
- * @returns The columns and their source.
+ * @returns The columns, their source, and whether more were named than show.
  */
-export function tmSearchColumnsOf(setting: TmSearchSetting, cols: readonly string[] | undefined): { columns: readonly TmColumnInput<string>[]; from: TmColumnSource } {
+export function tmSearchColumnsOf(
+  setting: TmSearchSetting,
+  cols: readonly string[] | undefined,
+): { columns: readonly TmColumnInput<string>[]; from: TmColumnSource; capped: boolean } {
   const { mode, declaration, preferences } = setting;
   const defaults = tmSearchDefaultColumns(setting.descriptor, declaration);
   if (mode !== 'picker' && cols !== undefined) {
     const columns = tmSearchPlanColumns(setting, cols, 'url');
     // Columns at the code default, as the user may read it, read as left out, as the canonical URL leaves them out.
     if (columns.length > 0 && !tmSearchSameColumns(columns, tmSearchShownDefaults(setting))) {
-      return { columns, from: 'url' };
+      return { columns: columns.slice(0, TM_SEARCH_MAX_COLUMNS), from: 'url', capped: columns.length > TM_SEARCH_MAX_COLUMNS };
     }
   }
   if (mode === 'page' && preferences.columns !== null) {
     const columns = tmSearchPlanColumns(setting, tmSearchColumnsFromPreference(declaration, preferences.columns), 'preference');
     if (columns.length > 0) {
-      return { columns, from: 'preference' };
+      // A preference written elsewhere may hold more than a page shows (spec 0030 §11.2).
+      return { columns: columns.slice(0, TM_SEARCH_MAX_COLUMNS), from: 'preference', capped: columns.length > TM_SEARCH_MAX_COLUMNS };
     }
   }
-  return { columns: tmSearchPlanColumns(setting, defaults, 'declaration'), from: 'declaration' };
+  return { columns: tmSearchPlanColumns(setting, defaults, 'declaration'), from: 'declaration', capped: false };
 }

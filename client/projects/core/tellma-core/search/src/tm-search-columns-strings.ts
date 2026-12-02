@@ -32,6 +32,8 @@ export const ɵTM_SEARCH_COLUMNS_STRINGS_EN = {
   expression: 'Expression',
   oneValue: 'An expression column shows one value, with no parameters.',
   alreadyShown: 'This expression is already shown.',
+  fieldShown: 'This field is already shown: it is checked under Available.',
+  shownAsExpression: '{label} is already shown as an expression column.',
   add: 'Add',
   save: 'Save',
   cancel: 'Cancel',

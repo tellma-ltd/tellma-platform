@@ -7,7 +7,6 @@ import type { TmColumnInput, TmColumnPreference, TmSearchQuery } from '@tellma/c
 
 import { tmSearchCanonical, tmSearchPlanColumns, tmSearchQuiet, tmSearchShownDefaults, tmSearchUrl } from './tm-search-canonical';
 import {
-  TM_SEARCH_EXPRESSION_LABEL,
   TM_SEARCH_MAX_COLUMNS,
   tmSearchDefaultColumns,
   tmSearchEffective,
@@ -135,10 +134,12 @@ export function tmSearchApply(setting: TmSearchSetting, state: TmSearchState, qu
 /**
  * Changes the shown columns: the page is kept, the URL replaced when its
  * `cols` change, and in page mode the column preference written, deleted
- * when the columns are the code default again, as the user may read it. A
- * drill-through list keeps its columns in its payload, which carries only
- * paths: it never writes the preference and shows none of the user's
- * expression columns. At most 50 columns show; the rest are left out.
+ * when the columns are the code default again, as the user may read it,
+ * whether or not they were shown already: Reset to default ends a stored
+ * preference that shows the default. A drill-through list keeps its columns
+ * in its payload, which carries only paths: it never writes the preference,
+ * and any columns but its default show their paths alone, so that they
+ * travel. At most 50 columns show; the rest are left out.
  *
  * @param setting - The page's setting.
  * @param state - The current state.
@@ -151,9 +152,11 @@ export function tmSearchApply(setting: TmSearchSetting, state: TmSearchState, qu
  * ```
  */
 export function tmSearchSetColumns(setting: TmSearchSetting, state: TmSearchState, columns: readonly TmColumnInput<string>[]): TmSearchTransition {
-  // A list's payload carries no expression of the user's (spec 0030 §17); a declared one is the declaration's own.
-  const kept = setting.mode === 'list' ? columns.filter((column) => !tmSearchIsExpression(column) || column.labelKey !== TM_SEARCH_EXPRESSION_LABEL) : columns;
-  return columnsTransition(setting, state, shownColumns(setting, kept.slice(0, TM_SEARCH_MAX_COLUMNS)));
+  const shown = shownColumns(setting, columns.slice(0, TM_SEARCH_MAX_COLUMNS));
+  // A list's payload carries path keys only (spec 0030 §17): a list other than its default drops every expression,
+  // the declaration's too, so its columns print as `cols` and read back as they show.
+  const paths = setting.mode === 'list' && shown.some(tmSearchIsExpression) && !tmSearchSameColumns(shown, tmSearchShownDefaults(setting));
+  return columnsTransition(setting, state, paths ? shownColumns(setting, shown.filter((column) => !tmSearchIsExpression(column))) : shown);
 }
 
 /**
@@ -225,7 +228,13 @@ function columnsState(setting: TmSearchSetting, state: TmSearchState, columns: r
  * @returns The transition.
  */
 function columnsTransition(setting: TmSearchSetting, state: TmSearchState, columns: readonly TmColumnInput<string>[]): TmSearchTransition {
-  const next: TmSearchState = { ...state, query: tmSearchCanonical(setting, state.query, columns), ...columnsState(setting, state, columns) };
+  // A change of the columns ends the notice that the page opened with more columns than it shows.
+  const next: TmSearchState = {
+    ...state,
+    query: tmSearchCanonical(setting, state.query, columns),
+    ...columnsState(setting, state, columns),
+    columnsCapped: undefined,
+  };
   return transition(setting, state, next, next.query, {});
 }
 
@@ -250,7 +259,8 @@ function transition(setting: TmSearchSetting, state: TmSearchState, next: TmSear
 
   // --- The preferences the change writes ---
   const preferences: { -readonly [K in keyof TmSearchPreferenceWrites]: TmSearchPreferenceWrites[K] } = {};
-  if (!tmSearchSameColumns(state.columns, next.columns) && setting.mode === 'page') {
+  // A change of the columns' source alone writes too: Reset to default over a stored preference that shows the default.
+  if (setting.mode === 'page' && (!tmSearchSameColumns(state.columns, next.columns) || state.columnsFrom !== next.columnsFrom)) {
     preferences.columns = next.columnsFrom === 'declaration' ? null : tmSearchColumnsToPreference(next.columns);
   }
   if (before.size !== after.size) {

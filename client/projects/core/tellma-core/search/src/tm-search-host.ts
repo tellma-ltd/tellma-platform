@@ -128,6 +128,7 @@ import {
   tmSearchIsExpression,
   tmSearchIsTree,
   tmSearchMaxPage,
+  tmSearchOneValue,
   tmSearchPageSizes,
   tmSearchSameColumns,
   tmSearchTilePaths,
@@ -1487,6 +1488,7 @@ export class TmSearchHost implements OnInit {
     columns: this.#columns,
     plan: this.#filtersPage.columns,
     drawer: this.#filtersPage.drawer,
+    capped: computed(() => this.state().columnsCapped === true),
     setColumns: (columns) => this.#setColumns(columns),
   };
 
@@ -2224,8 +2226,9 @@ export class TmSearchHost implements OnInit {
   /**
    * Shows other columns, from the column editor or `search.set-columns`:
    * the URL replaced and the preference written; an addition reads again,
-   * and a removal or a move re-renders the held rows. Each change reports
-   * `columns-changed`.
+   * and a removal or a move re-renders the held rows. Each change of the
+   * shown columns reports `columns-changed`; the same columns at the code
+   * default only end the stored preference.
    *
    * @param columns - The columns, in their order.
    */
@@ -2233,10 +2236,15 @@ export class TmSearchHost implements OnInit {
     const state = this.state();
     const transition = tmSearchSetColumns(this.#setting(), state, columns);
     const shown = transition.state.columns;
-    if (tmSearchSameColumns(shown, state.columns)) {
+    const same = tmSearchSameColumns(shown, state.columns);
+    // The same columns from another source still apply: Reset to default ends a preference that shows the default.
+    if (same && transition.state.columnsFrom === state.columnsFrom) {
       return;
     }
     this.apply(transition, 'filter');
+    if (same) {
+      return;
+    }
     const count = shown.length;
     this.#telemetry.event('tm.search.columns-changed', {
       count: count > 10 ? '11+' : count > 5 ? '6-10' : '1-5',
@@ -3254,7 +3262,8 @@ function columnIdentity(column: TmColumnInput<string>): string {
 
 /**
  * The columns `search.set-columns`'s arguments name: each column key and
- * each expression, the rest left out.
+ * each expression that is one value with no parameter, as the column
+ * editor's form takes them; the rest left out.
  *
  * @param args - The arguments.
  * @returns The columns, as a preference stores them.
@@ -3264,7 +3273,12 @@ function columnsArgs(args: TmJson): readonly TmColumnPreference[] {
   return (Array.isArray(given) ? given : []).filter(
     (entry): entry is TmColumnPreference =>
       (typeof entry === 'string' && entry !== '') ||
-      (typeof entry === 'object' && entry !== null && !Array.isArray(entry) && typeof entry['expression'] === 'string' && entry['expression'] !== ''),
+      (typeof entry === 'object' &&
+        entry !== null &&
+        !Array.isArray(entry) &&
+        typeof entry['expression'] === 'string' &&
+        entry['expression'].trim() !== '' &&
+        tmSearchOneValue(entry['expression'])),
   );
 }
 

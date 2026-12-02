@@ -43,7 +43,10 @@ import { tmSearchTestPayload } from './tm-search.testing.util';
 // limits; expression columns, checked by the fake discover, headed by
 // their text and kept out of the URL; a declared expression column's label
 // through a change; the drawer below sm; a drill-through list's editor;
-// and `search.set-columns`.
+// and `search.set-columns`. Then the edges: closing, the limit on every
+// path and on open, a field and an expression of the same key, Reset over
+// a preference that shows the default, a list over a declared expression,
+// and the page action's refusals.
 
 /** One customer as the fake server holds it, by select term. */
 type TmCustomerRow = Readonly<Record<string, TmJson>>;
@@ -246,6 +249,44 @@ async function expressionForm(editor: TmColumnEditorHarness): Promise<TmExpressi
   return (await editor.getExpressionEditor()) ?? editor.addExpression();
 }
 
+/**
+ * Drags a field from the editor's tree and drops it at the top of the Shown pane, as the user does.
+ *
+ * @param key - The field's column key.
+ */
+async function dropField(key: string): Promise<void> {
+  const field = document.querySelector<HTMLElement>(`tm-search-columns-form .tm-tree__item[data-key="${key}"] [draggable="true"]`)!;
+  const frame = document.querySelector<HTMLElement>('tm-search-columns-form .tm-reorder-list__frame')!;
+  const at = frame.querySelector('.tm-reorder-list__row')!.getBoundingClientRect().top + 2;
+  const data = new DataTransfer();
+  const drag = (type: string, clientY = 0): DragEvent => new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientY });
+  field.dispatchEvent(drag('dragstart'));
+  frame.dispatchEvent(drag('dragenter', at));
+  frame.dispatchEvent(drag('dragover', at));
+  await tmSettle();
+  frame.dispatchEvent(drag('drop', at));
+  field.dispatchEvent(drag('dragend'));
+}
+
+/**
+ * A columns preference of the code and the user's expressions.
+ *
+ * @param count - How many columns; 50 when omitted.
+ * @returns The preference.
+ */
+function preferenceOf(count = 50): TmColumnPreference[] {
+  return ['Code', ...Array.from({ length: count - 1 }, (_, index) => ({ expression: `${index + 1}` }))];
+}
+
+/**
+ * Whether the column editor is open.
+ *
+ * @returns Whether it is.
+ */
+function editorOpen(): boolean {
+  return document.querySelector('tm-search-columns-form') !== null;
+}
+
 /** Waits until the expression form's check finds no problem, which enables its Add (or Save). */
 async function checkedClean(): Promise<void> {
   await tmSettleUntil(() => document.querySelector<HTMLButtonElement>('[data-tm-columns-commit]')?.disabled === false, 'the check finds no problem');
@@ -311,18 +352,7 @@ describe('the column editor', () => {
   it('takes a field dropped from the tree at the drop index', async () => {
     const { page } = await open();
     const editor = await page.openColumns();
-    const field = document.querySelector<HTMLElement>('tm-search-columns-form .tm-tree__item[data-key="CreditLimit"] [draggable="true"]')!;
-    const frame = document.querySelector<HTMLElement>('tm-search-columns-form .tm-reorder-list__frame')!;
-    const first = frame.querySelector('.tm-reorder-list__row')!.getBoundingClientRect();
-    const at = first.top + 2;
-    const data = new DataTransfer();
-    const drag = (type: string, clientY = 0): DragEvent => new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientY });
-    field.dispatchEvent(drag('dragstart'));
-    frame.dispatchEvent(drag('dragenter', at));
-    frame.dispatchEvent(drag('dragover', at));
-    await tmSettle();
-    frame.dispatchEvent(drag('drop', at));
-    field.dispatchEvent(drag('dragend'));
+    await dropField('CreditLimit');
     await resettle();
     expect(await editor.getShownLabels()).toEqual(['Credit limit', 'Code', 'Name', 'Currency']);
     expect(address()).toBe('/17/customers?cols=CreditLimit,Code,Name,Currency');
@@ -366,7 +396,7 @@ describe('the column editor', () => {
     const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
     onTestFinished(() => announce.mockRestore());
     // Fifty columns: the code and 49 expressions of the user's.
-    const fifty: TmColumnPreference[] = ['Code', ...Array.from({ length: 49 }, (_, index) => ({ expression: `${index + 1}` }))];
+    const fifty = preferenceOf();
     const { page } = await open('/17/customers', { preference: fifty });
     const editor = await page.openColumns();
     expect(await editor.getCount()).toBe('50 shown');
@@ -520,5 +550,108 @@ describe('the column editor', () => {
     // Arguments that name no column change nothing.
     await TestBed.inject(TmPageContextHarness).invoke('search.set-columns', { columns: [] });
     expect(preference()).toEqual(['Name', { expression: 'CreditLimit * 2' }]);
+  });
+
+  it('closes on Escape, focus back on the Columns button, and on an outside click', async () => {
+    const { page } = await open();
+    await page.openColumns();
+    const button = host().querySelector<HTMLElement>('[data-tm-columns]')!;
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tmSettleUntil(() => !editorOpen(), 'Escape closes the editor');
+    expect(document.activeElement).toBe(button);
+
+    // An outside click closes it, and the next press opens it again.
+    await page.openColumns();
+    host().querySelector<HTMLElement>('.tm-search-host__region')!.click();
+    await tmSettleUntil(() => !editorOpen(), 'an outside click closes the editor');
+    expect(await (await page.openColumns()).getCount()).toBe('3 shown');
+  });
+
+  it('closes the drawer on Done, focus back on the Columns button', async () => {
+    const { page } = await open('/17/customers?view=grid', { width: 'xs' });
+    await (await page.openColumns()).done();
+    await tmSettleUntil(() => !editorOpen(), 'the drawer closes');
+    expect(document.activeElement).toBe(host().querySelector('[data-tm-columns]'));
+  });
+
+  it('refuses a 51st column dropped from the tree or added as an expression', async () => {
+    const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+    onTestFinished(() => announce.mockRestore());
+    const fifty = preferenceOf();
+    const { page } = await open('/17/customers', { preference: fifty });
+    const editor = await page.openColumns();
+    await dropField('Name');
+    await tmSettle();
+    expect(await editor.getCount()).toBe('50 shown');
+    expect(await editor.getNotice()).toBe('You can show up to 50 columns');
+
+    await (await expressionForm(editor)).setValue('CreditLimit * 3');
+    await checkedClean();
+    await editor.commit();
+    await tmSettle();
+    expect(await editor.getCount()).toBe('50 shown');
+    expect(await editor.getNotice()).toBe('You can show up to 50 columns');
+    expect(announce.mock.calls.filter(([message]) => message === 'You can show up to 50 columns')).toHaveLength(2);
+    expect(preference()).toEqual(fifty);
+  });
+
+  it('shows the first 50 of more columns stored, says so, and a move keeps all 50', async () => {
+    const { page } = await open('/17/customers', { preference: preferenceOf(60) });
+    const editor = await page.openColumns();
+    expect(await editor.getCount()).toBe('50 shown');
+    expect(await editor.getNotice()).toBe('You can show up to 50 columns');
+    await (await editor.getShown())!.press(0, 'ArrowDown', { alt: true });
+    await tmSettle();
+    expect(await editor.getCount()).toBe('50 shown');
+    expect(await editor.getNotice()).toBeNull();
+    expect(preference()).toEqual([{ expression: '1' }, 'Code', ...preferenceOf().slice(2)]);
+  });
+
+  it('refuses a field shown as an expression, and an expression that is a shown field', async () => {
+    const { page } = await open('/17/customers', { preference: ['Code', { expression: 'Name' }] });
+    const editor = await page.openColumns();
+    await editor.toggleField('Name');
+    await tmSettle();
+    expect(await editor.getShownLabels()).toEqual(['Code', 'ƒName']);
+    expect(await editor.getNotice()).toBe('Name is already shown as an expression column.');
+    expect(await (await (await editor.getPicker())!.getNode('Name')).isSelected()).toBe(false);
+
+    await (await expressionForm(editor)).setValue('code');
+    expect(await editor.getRefusal()).toBe('This field is already shown: it is checked under Available.');
+    expect(await editor.canCommit()).toBe(false);
+  });
+
+  it('ends a stored preference that shows the code default on Reset to default', async () => {
+    const { page } = await open('/17/customers', { preference: ['Code', 'Bogus', 'Name', 'Currency'] });
+    const editor = await page.openColumns();
+    expect(await editor.getShownLabels()).toEqual(['Code', 'Name', 'Currency']);
+    await editor.reset();
+    await tmSettle();
+    expect(preference()).toBeNull();
+    expect(address()).toBe('/17/customers');
+  });
+
+  it("keeps a drill-through list's columns in its link over a declared expression column", async () => {
+    const list = (): string => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`;
+    const { page } = await open(list, { customer: DOUBLED, labels: DOUBLE_CREDIT });
+    const editor = await page.openColumns();
+    expect(await editor.getShownLabels()).toEqual(['Code', 'Name', 'Double credit']);
+    await editor.removeAt(1);
+    await resettle();
+    // The link carries paths only, so the declaration's expression leaves with the change.
+    expect(await editor.getShownLabels()).toEqual(['Code']);
+    expect(await headers(page)).toEqual(['Code']);
+    expect(address()).toBe(`/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0', cols: ['Code'] })}`);
+    expect(preference()).toBeNull();
+  });
+
+  it('leaves out an expression of `search.set-columns` that is more than one value or has a parameter', async () => {
+    await open();
+    await TestBed.inject(TmPageContextHarness).invoke('search.set-columns', {
+      columns: ['Code', { expression: 'Code, Name' }, { expression: 'CreditLimit * @x' }, { expression: 'CreditLimit * 3' }],
+    });
+    await tmSettle();
+    await resettle();
+    expect(preference()).toEqual(['Code', { expression: 'CreditLimit * 3' }]);
   });
 });

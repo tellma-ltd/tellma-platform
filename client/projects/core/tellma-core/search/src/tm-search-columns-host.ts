@@ -28,9 +28,12 @@ export interface ɵTmSearchColumnsPage {
   readonly plan: Signal<readonly TmColumnPlan[]>;
   /** Whether the editor opens as an end drawer: below `sm`. */
   readonly drawer: Signal<boolean>;
+  /** Whether the page opened with more columns named than it shows, the rest left out, until the columns change. */
+  readonly capped: Signal<boolean>;
   /**
    * Shows other columns, at once: the URL replaced and, in page mode, the
-   * preference written.
+   * preference written. Columns equal to what shows still end a stored
+   * preference when they are the code default, as Reset to default does.
    *
    * @param columns - The columns, in their order.
    */

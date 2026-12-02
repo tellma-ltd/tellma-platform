@@ -26,7 +26,6 @@ import {
 import Pencil from 'lucide/dist/esm/icons/pencil.mjs';
 import Plus from 'lucide/dist/esm/icons/plus.mjs';
 import { TmLocalization, type TmColumnInput } from '@tellma/core';
-import { tmQxLex } from '@tellma/core/entity';
 import { injectTmQueryexDraft, TmExpressionEditor } from '@tellma/core/expression-editor';
 import { TmPathPicker, type TmPathNode } from '@tellma/core/path-picker';
 import { TmButton } from '@tellma/core-ui/button';
@@ -43,6 +42,7 @@ import {
   TM_SEARCH_MAX_COLUMNS,
   tmSearchColumnKey,
   tmSearchIsExpression,
+  tmSearchOneValue,
   tmSearchSameColumns,
 } from './tm-search-model';
 import { tmSearchColumnsFromPreference } from './tm-search-preferences';
@@ -72,30 +72,6 @@ interface TmShownColumn {
 interface TmExpressionForm {
   /** The column it edits; `null` while it adds one. */
   readonly editing: TmShownColumn | null;
-}
-
-/**
- * Whether a Queryex text is one value an expression column can show: no
- * comma outside the parentheses, which would select several, and no
- * parameter, which a search reads with no value for.
- *
- * @param text - The text.
- * @returns Whether it is.
- */
-function oneValue(text: string): boolean {
-  let depth = 0;
-  for (const token of tmQxLex(text).tokens) {
-    if (token.kind === 'parameter') {
-      return false;
-    }
-    if (token.kind === 'punctuator') {
-      depth += token.text === '(' ? 1 : token.text === ')' ? -1 : 0;
-      if (token.text === ',' && depth <= 0) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 /**
@@ -388,8 +364,12 @@ export class ɵTmSearchColumnsForm {
   /** The pane the drawer shows. */
   protected readonly pane = signal<'available' | 'shown'>('available');
 
-  /** The last refusal's text, shown until the next change; `null` for none. */
-  protected readonly notice = signal<string | null>(null);
+  /**
+   * The last refusal's text, shown until the next change; `null` for none.
+   * It opens with the limit's when the page opened with more columns named
+   * than it shows (spec 0030 §11.2).
+   */
+  protected readonly notice = linkedSignal<string | null>(() => (this.page().capped() ? this.#limit() : null));
 
   /** The header's count of the shown columns. */
   protected readonly count = computed(() => this.#l10n.ɵtext('tm.searchColumns.count', { count: this.items().length })());
@@ -422,14 +402,18 @@ export class ɵTmSearchColumnsForm {
     if (text === '') {
       return null;
     }
-    if (!oneValue(text)) {
+    if (!tmSearchOneValue(text)) {
       return this.text.oneValue();
     }
     const editing = this.form()?.editing?.input;
-    const shown = this.page()
-      .columns()
-      .some((column) => column !== editing && tmSearchIsExpression(column) && column.expression === text);
-    return shown ? this.text.alreadyShown() : null;
+    const columns = this.page().columns();
+    if (columns.some((column) => column !== editing && tmSearchIsExpression(column) && column.expression === text)) {
+      return this.text.alreadyShown();
+    }
+    // A shown field's key as an expression is the same select term, which the plan keeps once.
+    const lower = text.toLowerCase();
+    const field = columns.some((column) => !tmSearchIsExpression(column) && tmSearchColumnKey(column).toLowerCase() === lower);
+    return field ? this.text.fieldShown() : null;
   });
 
   /** Whether Add (or Save) is enabled: once the check of the current text finds no problem. */
@@ -456,6 +440,7 @@ export class ɵTmSearchColumnsForm {
     expression: this.#l10n.ɵtext('tm.searchColumns.expression'),
     oneValue: this.#l10n.ɵtext('tm.searchColumns.oneValue'),
     alreadyShown: this.#l10n.ɵtext('tm.searchColumns.alreadyShown'),
+    fieldShown: this.#l10n.ɵtext('tm.searchColumns.fieldShown'),
     add: this.#l10n.ɵtext('tm.searchColumns.add'),
     save: this.#l10n.ɵtext('tm.searchColumns.save'),
     cancel: this.#l10n.ɵtext('tm.searchColumns.cancel'),
@@ -469,7 +454,8 @@ export class ɵTmSearchColumnsForm {
 
   /**
    * Takes the tree's checked keys: an unchecked field leaves, unless it is
-   * the last column; a checked one joins at the end, up to the limit.
+   * the last column; a checked one joins at the end, up to the limit,
+   * unless a shown expression column's text is its key.
    *
    * @param keys - The checked keys.
    */
@@ -480,19 +466,24 @@ export class ɵTmSearchColumnsForm {
     if (next.length === 0) {
       next = columns;
     }
-    let refused = false;
+    let refusal: string | null = null;
     for (const key of keys) {
       if (!shown.has(key)) {
+        const expression = this.#asExpression(key);
+        if (expression !== null) {
+          refusal = expression;
+          continue;
+        }
         if (next.length >= TM_SEARCH_MAX_COLUMNS) {
-          refused = true;
+          refusal = this.#limit();
           break;
         }
         next = [...next, key];
       }
     }
     this.#set(next);
-    if (refused) {
-      this.#refuse();
+    if (refusal !== null) {
+      this.#refuse(refusal);
     }
   }
 
@@ -532,8 +523,9 @@ export class ɵTmSearchColumnsForm {
     const at = columns.findIndex((column) => !tmSearchIsExpression(column) && tmSearchColumnKey(column).toLowerCase() === key.toLowerCase());
     const next = [...columns];
     if (at === -1) {
-      if (columns.length >= TM_SEARCH_MAX_COLUMNS) {
-        this.#refuse();
+      const refusal = this.#asExpression(key) ?? (columns.length >= TM_SEARCH_MAX_COLUMNS ? this.#limit() : null);
+      if (refusal !== null) {
+        this.#refuse(refusal);
         return;
       }
       next.splice(index, 0, key);
@@ -545,9 +537,16 @@ export class ɵTmSearchColumnsForm {
     this.#set(next);
   }
 
-  /** Reset to default: the code default as the user may read it, which deletes the preference and drops `cols` from the URL. */
+  /**
+   * Reset to default: the code default as the user may read it, which
+   * deletes the preference and drops `cols` from the URL, even when a stored
+   * preference already shows the default (spec 0030 §11.4).
+   */
   protected reset(): void {
-    this.#set(tmSearchShownDefaults(untracked(this.page().setting)));
+    const page = this.page();
+    this.notice.set(null);
+    page.setColumns(tmSearchShownDefaults(untracked(page.setting)));
+    this.picked.set(this.#pathKeys());
   }
 
   /**
@@ -582,7 +581,7 @@ export class ɵTmSearchColumnsForm {
     const columns = untracked(page.columns);
     const editing = this.form()?.editing ?? null;
     if (editing === null && columns.length >= TM_SEARCH_MAX_COLUMNS) {
-      this.#refuse();
+      this.#refuse(this.#limit());
       return;
     }
     this.#set(editing === null ? [...columns, column] : columns.map((shown) => (shown === editing.input ? column : shown)));
@@ -614,11 +613,36 @@ export class ɵTmSearchColumnsForm {
     this.picked.set(this.#pathKeys());
   }
 
-  /** Refuses a column past the limit: says why, politely, and shows it. */
-  #refuse(): void {
-    const message = this.#l10n.ɵtext('tm.searchColumns.limit', { max: TM_SEARCH_MAX_COLUMNS })();
+  /**
+   * Refuses a column: says why, politely, and shows it until the next change.
+   *
+   * @param message - Why.
+   */
+  #refuse(message: string): void {
     this.notice.set(message);
     void this.#announcer.announce(message, 'polite');
+  }
+
+  /**
+   * The limit's notice.
+   *
+   * @returns "You can show up to 50 columns", in the user's language.
+   */
+  #limit(): string {
+    return this.#l10n.ɵtext('tm.searchColumns.limit', { max: TM_SEARCH_MAX_COLUMNS })();
+  }
+
+  /**
+   * Why a field cannot join: a shown expression column's text is its key,
+   * the same select term, which the plan keeps once.
+   *
+   * @param key - The field's column key.
+   * @returns The notice, or `null` when the field can join.
+   */
+  #asExpression(key: string): string | null {
+    const lower = key.toLowerCase();
+    const column = untracked(this.page().columns).find((shown) => tmSearchIsExpression(shown) && shown.expression.toLowerCase() === lower);
+    return column === undefined ? null : this.#l10n.ɵtext('tm.searchColumns.shownAsExpression', { label: key })();
   }
 
   /**

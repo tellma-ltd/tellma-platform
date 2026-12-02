@@ -75,6 +75,8 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     expression: 'التعبير',
     oneValue: 'يعرض عمود التعبير قيمة واحدة، بلا معاملات.',
     alreadyShown: 'هذا التعبير معروض بالفعل.',
+    fieldShown: 'هذا الحقل معروض بالفعل: وهو محدد ضمن المتاحة.',
+    shownAsExpression: '{label} معروض بالفعل كعمود تعبير.',
     add: 'إضافة',
     save: 'حفظ',
     cancel: 'إلغاء',

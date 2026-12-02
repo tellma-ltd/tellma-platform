@@ -201,15 +201,51 @@ describe('search changes', () => {
       expect(changed.preferences).toEqual({});
     });
 
-    it('keep none of the user’s expressions in a drill-through list, and at most 50 columns anywhere', () => {
+    it('keep only path columns in a drill-through list other than its default, and at most 50 columns anywhere', () => {
       const list = tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS_WITH_EXPRESSION, { mode: 'list', segment: 'customers' });
       const state = opened(list, `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
+      const declared = state.columns[2]!;
       const mine: TmColumnInput<string> = { expression: 'CreditLimit * 3', labelKey: TM_SEARCH_EXPRESSION_LABEL };
       expect(tmSearchSetColumns(list, state, ['Code', mine]).state.columns).toEqual(['Code']);
+      // The declaration's expression drops too, so the columns print in the payload and read back as they show.
+      const removed = tmSearchSetColumns(list, state, ['Code', declared]);
+      expect(removed.state.columns).toEqual(['Code']);
+      expect(removed.state.columnsFrom).toBe('url');
+      expect(removed.canonical).toBe(`/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0', cols: ['Code'] })}`);
+      // The default keeps its expression: it travels as no `cols` at all.
+      const back = tmSearchSetColumns(list, removed.state, state.columns);
+      expect(back.state.columns).toEqual(state.columns);
+      expect(back.state.columnsFrom).toBe('declaration');
+      expect(back.canonical).toBe(`/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
 
       const page = tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS);
       const many = Array.from({ length: 60 }, (_, index): TmColumnInput<string> => ({ expression: `${index + 1}`, labelKey: TM_SEARCH_EXPRESSION_LABEL }));
       expect(tmSearchSetColumns(page, opened(page, '/17/customers'), many).state.columns).toHaveLength(50);
+    });
+
+    it('delete a stored preference that shows the code default when the default is set again', () => {
+      // A stored key that no longer resolves leaves the default showing, from the preference.
+      const stored = ['Code', 'Name', 'Bogus', 'CustomerType', 'Currency', 'CreditLimit', 'IsActive'];
+      const setting = tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS, { preferences: { columns: stored, view: {}, pageSize: 50 } });
+      const state = opened(setting, '/17/customers');
+      expect(state.columnsFrom).toBe('preference');
+      const reset = tmSearchSetColumns(setting, state, state.columns);
+      expect(reset.state.columns).toEqual(state.columns);
+      expect(reset.state.columnsFrom).toBe('declaration');
+      expect(reset.preferences).toEqual({ columns: null });
+    });
+
+    it('show at most 50 columns that a URL or a preference names as the page opens, and say they were capped', () => {
+      const many = Array.from({ length: 60 }, (_, index) => ({ expression: `${index + 1}` }));
+      const setting = tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS, { preferences: { columns: many, view: {}, pageSize: 50 } });
+      const state = opened(setting, '/17/customers');
+      expect(state.columns).toHaveLength(50);
+      expect(state.columnsCapped).toBe(true);
+      // A move keeps all 50 and ends the notice.
+      const moved = tmSearchSetColumns(setting, state, [...state.columns.slice(1), state.columns[0]!]);
+      expect(moved.state.columns).toHaveLength(50);
+      expect(moved.state.columnsCapped).toBeUndefined();
+      expect(opened(tmSearchTestSetting('acme.Customer', TM_TEST_CUSTOMERS), '/17/customers').columnsCapped).toBeUndefined();
     });
 
     it('delete the preference at the code default as the user may read it', async () => {
