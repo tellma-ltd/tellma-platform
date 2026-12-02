@@ -200,10 +200,11 @@ Each problem prints to standard error as one line, `<code> <key> <feature> - <me
 key is the declaration or file concerned and the feature its owner (the distribution's slug for its
 own files). `label-missing` and `budget-warning` are warnings, which print and pass.
 
-**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (113.5,
+**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (114,
 raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
 for the entity actions service the details page's record actions use, which lands in the entity
-code the route shares with the details route: 112.39 before, 113.00 after),
+code the route shares with the details route: 112.39 before, 113.00 after; then for the column
+editor's host side in the search entry point's main chunk: 113.62 after),
 `detailsRoute` (85.5, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build), `echartsEngine` (170),
