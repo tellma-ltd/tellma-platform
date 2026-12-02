@@ -17,6 +17,7 @@ import {
   TmTreeGridHarness,
 } from '@tellma/core-ui-testing';
 
+import { TmColumnEditorHarness } from './tm-column-editor-harness';
 import { TmColumnFilterHarness } from './tm-column-filter-harness';
 import { TmSearchFiltersHarness } from './tm-search-filters-harness';
 
@@ -27,9 +28,10 @@ import { TmSearchFiltersHarness } from './tm-search-filters-harness';
 // the first load's skeleton, the progress bar of a re-read, and the state a
 // read shows in the rows' place with the way out it offers; the tiles in
 // the grid's place, the view toggle, the tabs in their segmented or menu
-// form, the Filters button and its popup, and each column's filter button;
-// and a tree entity's tree grid, its Tree or List toggle, the notice of a
-// tree shown as a list, a search tree's context rows and their legend.
+// form, the Filters button and its popup, each column's filter button, the
+// Columns button and its column editor; and a tree entity's tree grid, its
+// Tree or List toggle, the notice of a tree shown as a list, a search
+// tree's context rows and their legend.
 
 /** What the Create control of a search page is: a link to the create page, or a button that says why it is disabled. */
 export interface TmSearchPageCreate {
@@ -454,6 +456,29 @@ export class TmSearchPageHarness extends ComponentHarness {
    */
   async hasColumnsButton(): Promise<boolean> {
     return (await this.#columns()) !== null;
+  }
+
+  /**
+   * Clicks the Columns button, which opens the column editor (or closes it when it is open).
+   *
+   * @returns The column editor's harness.
+   */
+  async openColumns(): Promise<TmColumnEditorHarness> {
+    const button = await this.#columns();
+    if (button === null) {
+      throw new Error('The page shows no Columns button.');
+    }
+    await button.click();
+    return this.documentRootLocatorFactory().locatorFor(TmColumnEditorHarness)();
+  }
+
+  /**
+   * The column editor, while it is open.
+   *
+   * @returns Its harness, or `null` while it is closed.
+   */
+  getColumnEditor(): Promise<TmColumnEditorHarness | null> {
+    return this.documentRootLocatorFactory().locatorForOptional(TmColumnEditorHarness)();
   }
 
   /**

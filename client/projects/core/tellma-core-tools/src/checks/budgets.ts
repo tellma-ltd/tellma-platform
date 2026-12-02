@@ -91,7 +91,15 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // English strings it reads and the editable test it calls, which nothing
   // used before, land in that chunk. The level is that measure rounded up,
   // within 1.25 times the 110 KB the route was specified at.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 113.5 },
+  // Raised from 113.5 KB to 114 KB for the search page's column editor:
+  // measured 113.62 after on the fixture's build. The editor itself loads in
+  // a lazy chunk on the first press of a Columns button; the route carries
+  // the host's side of it in @tellma/core/search's main chunk (27.83 before
+  // and 28.79 after, +0.96 KB): the Columns buttons' wiring, the calculation
+  // state's Columns action, the set-columns page action, and the column
+  // change's limit and list rules. The level is that measure rounded up,
+  // within 1.25 times the 110 KB the route was specified at.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 114 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details

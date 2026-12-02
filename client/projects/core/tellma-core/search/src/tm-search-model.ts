@@ -16,6 +16,7 @@ import {
   type TmTabDeclaration,
   type TmTenantUrls,
 } from '@tellma/core';
+import { tmQxLex } from '@tellma/core/entity';
 
 // The search page's model (spec 0030 §1-§4): the setting a host opens with,
 // the state it shows, and the facts both derive from the entity and its
@@ -106,6 +107,12 @@ export interface TmSearchState {
    * to write, and no request is built from it.
    */
   readonly payloadInvalid?: true;
+  /**
+   * Set when the URL or the preference named more columns than a page shows
+   * and the rest were left out as it opened; the column editor says so. Any
+   * change of the columns clears it.
+   */
+  readonly columnsCapped?: true;
 }
 
 /** A query state's every field at its value, the code defaults filled in. */
@@ -138,6 +145,9 @@ export const TM_SEARCH_DEFAULT_PAGE_SIZE = 50;
 
 /** The string key that labels a user's expression column. */
 export const TM_SEARCH_EXPRESSION_LABEL = 'tm.search.expressionColumn';
+
+/** The most columns a search page shows. */
+export const TM_SEARCH_MAX_COLUMNS = 50;
 
 // -----------------------------------------------------------------------------
 // Derived facts
@@ -265,6 +275,36 @@ export function tmSearchColumnKey(column: TmColumnInput<string>): string {
  */
 export function tmSearchIsExpression(column: TmColumnInput<string>): column is Extract<TmColumnInput<string>, { readonly expression: string }> {
   return typeof column === 'object' && 'expression' in column;
+}
+
+/**
+ * Whether a Queryex text is one value an expression column can show: no
+ * comma outside the parentheses, which would select several values, and no
+ * parameter, which a search has no value for.
+ *
+ * @param text - The text.
+ * @returns Whether it is.
+ *
+ * @example
+ * ```ts
+ * tmSearchOneValue('CreditLimit * 2'); // true
+ * tmSearchOneValue('Code, Name'); // false
+ * ```
+ */
+export function tmSearchOneValue(text: string): boolean {
+  let depth = 0;
+  for (const token of tmQxLex(text).tokens) {
+    if (token.kind === 'parameter') {
+      return false;
+    }
+    if (token.kind === 'punctuator') {
+      depth += token.text === '(' ? 1 : token.text === ')' ? -1 : 0;
+      if (token.text === ',' && depth <= 0) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 /**

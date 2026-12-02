@@ -384,6 +384,38 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-443 — PC-158: searchRoute 113.5 → 114 (2026-12-02)
+
+PC-158 (column editor, expression columns, the columns preference) measured the fixture's searchRoute at 113.62 KB on its tree merged with platform-core (PC-136 included). The Acme Release build measured searchRoute 113.59 locally (D-442).
+- The growth is the checkpoint's own: the column editor's host code in the ./search main chunk, +0.96 KB (27.83 → 28.79).
+- Ruling: the line goes to 114, the measured cost rounded up under D-031. It is the same kind of raise as D-430 and D-436, and a listed deviation within D-414's 1.25 × 110 = 137.5.
+- ./search measures 28.79 against its 30 line (D-433). The tm-search-columns chunk is 5.20 against 5.5.
+
+### D-442 — Implementers measure Acme budgets locally; only the full gate stays on GitHub (2026-12-02)
+
+I had read D-434 as leaving every Acme build to CI. So the Acme-only size lines were first measured in CI, and PC-136 took two red runs to find detailsRoute 85.05, corePrimaryFirstFrame 55.07 and Acme initialJs 242.83. These lines are detailsRoute, searchRoute, corePrimaryFirstFrame and the Acme initialJs.
+- Ruling (Ahmad): D-434 moved only the full gate to GitHub (about 90 minutes locally against 25 on GitHub) to raise throughput. It did not mean waiting on GitHub for every check of code the agent touched. An agent that has touched bundle size checks the limits locally.
+- The brief template now lists the Acme Release build among the targeted local checks, after the client build: pnpm --dir distributions/acme/src/Tellma.Distro.Acme.Client run build. It applies whenever a change can move bundle size, and its budgets step measures the Acme-only lines that size:check cannot.
+- On GitHub only: the full suites, integration, e2e and axe, the Acme browser suites and dotnet publish, Windows, and an unfiltered dotnet test.
+- PC-137, PC-158 and PC-161 were told mid-flight.
+
+### D-441 — PC-158: Ahmad allows restoring the prettier-rewrapped files (2026-12-02)
+
+During PC-158's fix1 the implementer ran prettier --write over 10 whole files, which rewrapped them (+1783/−343 of churn). The permission classifier then blocked its git checkout of those files, so I paused it and notified Ahmad.
+- Ruling (Ahmad: "Allow PC-158 to restore"): the implementer restores those 10 files by path, never a directory, after saving their diff to the scratchpad. It then re-applies only its own fix lines and finishes R1-7.
+- No Review 2 (one major, off the two-review list), so fix1 is followed by merging platform-core and integrating.
+- The brief rule against running a formatter over whole files stands (D-434).
+
+### D-440 — PC-136: @tellma/core '.' 56 → 57, tm-launcher-icons 1.5 → 2, fixture initialJs warn 240.5 → 241.5 (2026-12-02)
+
+PC-136 (the /admin scaffold, stock declarations, the GL pack with Centers and the five locale fields) measured these on a clean build of its tree merged with platform-core 35d3b61d (PC-164 and PC-135 included).
+- Core '.' is 56.71 KB, against 55.65 before (+1.06), and its gzip-9 cap is 56.62 (+1.06). Both lines are raised to 57 under D-031. This is a deviation against 0024's 55 KB and is within D-414's 1.25×. It is also within 0032's 2 KB allowance for the stock declarations.
+- The tm-launcher-icons chunk is 1.56 KB with PC-164's loader glyph; its line goes from 1.5 to 2. No spec sets a figure for it.
+- The fixture initialJs is 241.09 against 240.13 before; its warn line goes from 240.5 to 241.5.
+- ./admin is set at 4.5 (measured 4.40), below 0032's 31 KB, as a ratchet.
+- Acme CI (46898167625) then measured detailsRoute 85.05 (error 85), corePrimaryFirstFrame 55.07 (error 55) and initialJs 242.83 (warn 240). These lines are only measurable in the Acme build, so they are raised to 85.5, 55.5 and warn 243 after the implementer confirms the growth is the checkpoint's own. PC-161's planned detailsRoute 86 is re-measured on its own merge.
+- Review 1 (R1-9) asked for a standing 2 KB gate on the primary declarations. None was added, because the size tool cannot measure modules inside an entry point. The commit message records the one-off measurement.
+
 ### D-439 — PC-135: @tellma/core ./details 23 → 25.5 and detailsRoute 82.5 → 85 (2026-12-02)
 
 PC-135 (drafts, reconciliation, state restoration, the child-row deep link) measured ./details at 25.48 KB on its pushed tree, against 0031's 23 KB.

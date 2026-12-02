@@ -167,9 +167,17 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
           </tm-grid-column>
         }
 
-        <!-- The Columns button heads the row-end column in every state. -->
+        <!-- The Columns button heads the row-end column in every state, and opens the column editor. -->
         <ng-template tmGridRowEndHeader>
-          <button tmGridHeaderAction type="button" data-tm-columns [attr.aria-label]="chooseColumns()" [title]="chooseColumns()">
+          <button
+            tmGridHeaderAction
+            type="button"
+            data-tm-columns
+            [active]="search.columnsOpen()"
+            [attr.aria-label]="chooseColumns()"
+            [title]="chooseColumns()"
+            (click)="search.openColumns($event)"
+          >
             <tm-icon [svg]="glyphs.columns" />
           </button>
         </ng-template>
@@ -194,9 +202,11 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
               [state]="shown"
               [speaker]="search.keys"
               [editable]="search.editable"
+              [choosesColumns]="true"
               (clear)="search.clear($event)"
               (retry)="search.retry()"
               (edit)="search.editFilter()"
+              (chooseColumns)="search.chooseColumns()"
             />
           }
         </div>
