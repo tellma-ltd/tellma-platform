@@ -192,13 +192,13 @@ export class ɵTmSearchTiles {
   readonly edit: OutputEmitterRef<void> = output<void>();
 
   /** The flat tiles, or the tree's stand-in while its component loads; `undefined` once a tree shows. */
-  readonly #flat = viewChild<TmTiles<TmPlanRow>>(TmTiles);
+  private readonly flatTiles = viewChild<TmTiles<TmPlanRow>>(TmTiles);
 
   /** The tree of tiles, once its component has loaded; `undefined` while flat tiles show. */
-  readonly #tree = viewChild<ɵTmSearchTreeTiles>('treeTiles');
+  private readonly treeOfTiles = viewChild<ɵTmSearchTreeTiles>('treeTiles');
 
   /** The tiles, flat or a tree's, which the search field drives. */
-  readonly tiles: Signal<TmTiles<TmPlanRow> | undefined> = computed(() => this.#flat() ?? this.#tree()?.tiles());
+  readonly tiles: Signal<TmTiles<TmPlanRow> | undefined> = computed(() => this.flatTiles() ?? this.treeOfTiles()?.tiles());
 
   /** A row's id, which the tree of tiles reads too. */
   readonly rowId: (row: TmPlanRow) => TmId = (row) => row.id;

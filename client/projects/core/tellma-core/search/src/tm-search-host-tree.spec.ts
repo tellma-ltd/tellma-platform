@@ -453,7 +453,7 @@ describe('tm-search-host, a tree entity', () => {
     });
 
     it('highlights the row it opened when Back returns to it', async () => {
-      const { api, page, rig } = await openCenters();
+      const { api, page } = await openCenters();
       await tmSearchTestReturnLoads();
       const location = TestBed.inject(Location) as SpyLocation;
       await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 });

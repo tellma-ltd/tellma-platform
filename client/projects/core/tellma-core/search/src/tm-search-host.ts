@@ -1817,16 +1817,16 @@ export class TmSearchHost implements OnInit {
     // --- A permissions or settings move drops the anchor; a language switch keeps it, and its restore re-reads only
     // when the rebuilt request needs to (spec 0030 §5.2, §5.4) ---
     let language = untracked(this.#l10n.language);
-    let descriptor: TmEntityDescriptor | null = null;
+    let previous: TmEntityDescriptor | null = null;
     effect(() => {
       const next = this.descriptor();
       const current = this.#l10n.language();
       untracked(() => {
         // The first run sees no move: a return's restore stays.
-        if (descriptor !== null && next !== descriptor && current === language) {
+        if (previous !== null && next !== previous && current === language) {
           this.#dropAnchor();
         }
-        descriptor = next;
+        previous = next;
         language = current;
       });
     });
