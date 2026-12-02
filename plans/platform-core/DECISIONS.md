@@ -384,6 +384,21 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-434 — Ahmad: targeted local checks before an integrate push (2026-12-02)
+
+PC-132 needed eight red integrate runs. Six were compile, lint, typecheck, unit-test and API-golden errors that a local check finds in minutes, and two were size estimates that nothing local measured. CI stops at the client job's first failing step, so each run showed one layer. PC-169, PC-133 and PC-131 followed the same pattern. Ahmad ruled "Yes, targeted checks". This relaxes D-424's gate rule. The non-blocking-fix hold in D-424 stands.
+- Before an integrate push, and before the push that ends an impl or fix round, an implementer runs the targeted checks for what it touched:
+  - .NET: build the touched projects and read "Build succeeded"; `dotnet format` on them, grepping the output; the unit tests of the touched test projects with the PR-tier filter.
+  - Client: `pnpm run lint`, `pnpm run typecheck`, the unit suites of the touched projects (`pnpm exec ng test <project>`), `pnpm run lint:test` when tools/ changed, `pnpm run api:check` (and `api:approve` after reading the diff when a public surface changed), and `pnpm run size:check` when the change touches a budgeted entry point or route.
+- Still on GitHub only: the full .NET and client suites, the integration suites, e2e and axe specs, the Acme builds and browser suite, and Windows runs. Never an unfiltered `dotnet test Tellma.slnx`.
+- Reviewers still only read (D-424).
+- A red integrate CI is still fixed as "{PC}: integrate (CI fixes)", and the fix runs the targeted checks for the failing step before pushing.
+- D-431 is subsumed.
+
+### D-433 — Ahmad: raise @tellma/core ./search to 30 KB (2026-12-02)
+
+Ahmad, in chat, answering D-432: "Raise the search bundle to 30 KB." ./search's ceiling goes to 30, against the 27.83 measured on 37a9d758. That leaves about 2.2 KB of headroom, and the ruling sets the bound in place of D-031's rounding. It is a deviation against spec 0030's 16 KB, set by Ahmad. With it, the small lines from the same run go to their measured figures rounded up (D-031): @tellma/core/memory 1.68 to 1.7, the tm-search-return chunk 1.5 to 2, and the tm-search-tree-tiles chunk 1.5 to 2. PC-132 is unparked. It re-merges platform-core if PC-134 lands first, and lands when its CI is green.
+
 ### D-432 — PC-132 parks: @tellma/core ./search measures 27.83 KB against D-419's 26.5 (2026-12-02)
 
 PC-132's integrate CI (46814498658 on 37a9d758) passed every job except client size:check. It measures @tellma/core ./search at 27.83 KB, against the 26.5 Ahmad set in D-419 (spec 0030: 16 KB, and D-414's ceiling is 20). CI fixes 2 to 7 had already moved the tree model, the tree grid, the tree tiles, the return plumbing, the page state and the tree expansion off the route. Under D-419 the checkpoint stops and reports to Ahmad, so PC-132 parks in pc-3 and Ahmad is notified. The same run also measures four small lines over their estimates, which are settled once Ahmad rules: @tellma/core/memory 1.69 against 1.68 (the stored-expansion reader), the tm-search-return chunk 1.58 against 1.5, the tm-search-tree-tiles chunk 1.70 against 1.5, and core '.' at 54.96 of 55. PC-134 does not depend on PC-132 (DEPS: PC-133, PC-041), so it integrates next. PC-136 waits on both PC-132 and PC-134.
