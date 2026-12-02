@@ -18,8 +18,10 @@ import { tmRegisterAttentionCellsStrings } from './tm-attention-cells-strings';
 // The Notifications page's text cell (spec 0028 §10.2): the severity's icon,
 // the title and the detail on the row's one line, as the bell renders them
 // (§11.1), bold with a dot while unread. Its column is the notification's
-// type, which the cell renders through the reader's strings, so the column
-// is neither sortable nor filterable on the server.
+// type, which the cell renders through the reader's strings. The spec asks
+// that such a column be neither sortable nor filterable; the column's inputs
+// cannot say so yet, so the server still sorts and filters it by the raw
+// type key.
 
 /**
  * Each severity's icon, as the bell draws it: those the banner draws come

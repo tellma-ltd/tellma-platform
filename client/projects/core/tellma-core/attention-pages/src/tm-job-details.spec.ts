@@ -47,9 +47,13 @@ class TmTestJobHost {
 
 /** What a test drives. */
 interface Setup {
+  /** The test app entered into tenant 17, with its fake API. */
   readonly rig: TmAttentionRig;
+  /** The fake details context the layout renders in, which records its refreshes. */
   readonly details: TmFakeDetails<TmJsonObject>;
+  /** The host that renders the layout. */
   readonly fixture: ComponentFixture<TmTestJobHost>;
+  /** The live announcer's `announce`, spied. */
   readonly announce: ReturnType<typeof vi.spyOn>;
 }
 
@@ -151,6 +155,8 @@ describe('tm-job-details', () => {
     changed(5);
     await tmSettle();
     expect(refreshes(details)).toBe(1);
+    // Quiet: the record stays on screen while it is read again.
+    expect(details.refreshes()).toEqual([{ quiet: true }]);
 
     details.land({ entity: job({ status: 'Succeeded', progressPercent: 100 }), related: {}, extras: {} });
     await tmSettle();
@@ -172,6 +178,7 @@ describe('tm-job-details', () => {
     details.status.set('ready');
     await tmSettle();
     expect(refreshes(details)).toBe(1);
+    expect(details.refreshes()).toEqual([{ quiet: true }]);
   });
 
   it('polls every 5 s a job someone else requested, whatever the hub', async () => {
@@ -182,6 +189,7 @@ describe('tm-job-details', () => {
 
     vi.advanceTimersByTime(5000);
     expect(refreshes(details)).toBe(1);
+    expect(details.refreshes()).toEqual([{ quiet: true }]);
   });
 
   it("polls the user's own job every 5 s while the hub is down, and every 30 s once it connects", async () => {
@@ -236,6 +244,24 @@ describe('tm-job-details', () => {
     expect(announce).toHaveBeenCalledWith('Job finished.', 'polite');
   });
 
+  it('announces a failure with its message, a stop and a wait for confirmation, each in its own words', async () => {
+    const { details, announce } = await setUp(job());
+
+    // A code no resource names renders as the code itself, the server's own message.
+    details.land({ entity: job({ status: 'Failed', errorCode: 'Jobs.Unknown.Failure' }), related: {}, extras: {} });
+    await tmSettle();
+    details.land({ entity: job({ status: 'Cancelled' }), related: {}, extras: {} });
+    await tmSettle();
+    details.land({ entity: job({ status: 'PendingConfirmation', pendingConfirmationsJson: '{"count":0,"items":[]}' }), related: {}, extras: {} });
+    await tmSettle();
+
+    expect(announce.mock.calls).toEqual([
+      ['Job failed: Jobs.Unknown.Failure', 'polite'],
+      ['Job stopped.', 'polite'],
+      ['Job waiting for confirmation.', 'polite'],
+    ]);
+  });
+
   it('links to the record that owns the job once it ended', async () => {
     const { rig, fixture } = await setUp(job({ handlerKey: 'gl.center.post', status: 'Succeeded', progressPercent: 100 }), {}, (answered) =>
       answered.api.respond('centers/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, groupingKey: false }], rows: [[23]] } }),
@@ -248,6 +274,21 @@ describe('tm-job-details', () => {
     expect(rig.api.calls().filter((call) => call.route === 'centers/query').map((call) => call.body)).toEqual([
       { select: 'Id', filters: ['Job = 4'], take: 1, includeInactive: true },
     ]);
+  });
+
+  it('links to the record that owns the job while it waits for confirmation, beside the confirmation block', async () => {
+    const waiting = job({
+      handlerKey: 'gl.center.post',
+      status: 'PendingConfirmation',
+      pendingConfirmationsJson: JSON.stringify({ count: 1, items: [{ key: 'Import.Duplicates', ids: [1], arguments: null }] }),
+    });
+    const { fixture } = await setUp(waiting, {}, (answered) =>
+      answered.api.respond('centers/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, groupingKey: false }], rows: [[23]] } }),
+    );
+    await tmSettleUntil(() => element(fixture).querySelector('.tm-job-details__owner a') !== null, "the owner's link shows");
+
+    expect(element(fixture).querySelector('.tm-job-details__owner a')?.getAttribute('href')).toBe('/17/centers/23');
+    expect(element(fixture).querySelector('.tm-job-details__confirmation')).not.toBeNull();
   });
 
   it("shows a failed job's error, with no owner link for a handler with no result", async () => {

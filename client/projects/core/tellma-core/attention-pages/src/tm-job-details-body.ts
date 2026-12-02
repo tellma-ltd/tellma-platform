@@ -270,6 +270,15 @@ function pendingRecord(json: string | null): TmJsonObject | undefined {
       color: var(--text-secondary);
     }
 
+    /* The message changes with every refresh and status: one line, cut with an
+       ellipsis, so it never wraps and moves what follows. The full error shows
+       in the fields below. */
+    .tm-job-details__message {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .tm-job-details__confirmation {
       display: flex;
       flex-direction: column;

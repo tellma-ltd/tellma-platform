@@ -60,7 +60,9 @@ function inboxVerb(route: string): TmSearchPageActionDeclaration['run'] {
  */
 export const tmNotifications = tmEntity('core.Notification', {
   columns: [
-    // The client-rendered text: neither sortable nor filterable.
+    // The client-rendered text. Spec 0028 §10.2 asks that it be neither
+    // sortable nor filterable, which a column's inputs cannot say yet, so its
+    // header still sorts, and its filter still matches, by the raw type key.
     {
       path: 'Type',
       select: ['Severity', 'ArgumentsJson', 'ReadAt', 'TargetResource', 'TargetId'],

@@ -8,6 +8,7 @@ import { Router } from '@angular/router';
 import { TmApiError, type TmClientMetadata } from '@tellma/core';
 import type { TmFakeApiCall } from '@tellma/core-testing';
 
+import { TM_T17_DOCS } from '../../src/routes/tm-app.testing.util';
 import {
   type TmAttentionRig,
   tmAttentionRig,
@@ -20,8 +21,8 @@ import {
 // The notification open route in a whole test app entered into tenant 17:
 // the row from the stored inbox, else from the server; the read sent
 // without waiting; the URL replaced with the target, a held-jobs notice's
-// own jobs, a job notice's owning record, else its job; and the not-found
-// view for a row gone or hidden.
+// own jobs, a job notice's owning record, else its job; no read where the
+// inbox cannot be written; and the not-found view for a row gone or hidden.
 
 /** The job notification types beside the rig's own. */
 const TYPES: TmClientMetadata['notificationTypes'] = [
@@ -132,6 +133,58 @@ describe('the notification open route', () => {
 
     await open(rig, 5);
     expect(rig.router.url).toBe('/17/jobs/9');
+  });
+
+  it("opens a confirmation-waiting job's owning record, as a failed one's", async () => {
+    const rig = await tmAttentionRig({}, { notificationTypes: TYPES, jobHandlers: HANDLERS });
+    answerTargets(rig);
+    rig.api.respond('centers/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, groupingKey: false }], rows: [[23]] } });
+    rig.api.respond('notifications/get', {
+      entities: [
+        tmTestNotification(6, {
+          type: 'core.job.pending-confirmation',
+          targetResource: 'core.Job',
+          targetId: 9,
+          argumentsJson: JSON.stringify({ handlerKey: 'gl.center.post', count: 2 }),
+        }),
+      ],
+    });
+
+    await open(rig, 6);
+
+    expect(rig.router.url).toBe('/17/centers/23');
+    expect(callsTo(rig, 'centers/query').map((call) => call.body)).toEqual([{ select: 'Id', filters: ['Job = 9'], take: 1, includeInactive: true }]);
+  });
+
+  it('opens the target of an unread row without marking it read when the tenant is frozen', async () => {
+    const rig = await tmAttentionRig({ tenant: { ...TM_T17_DOCS.tenant, state: 'Frozen' } }, { notificationTypes: TYPES });
+    answerTargets(rig);
+    await rig.put('inbox', {
+      unseen: 0,
+      unread: 1,
+      latest: [tmTestNotification(3, { type: 'gl.center.flagged', targetResource: 'gl.Center', targetId: 23 })],
+      running: [],
+      related: {},
+      version: tmVersion(1),
+    });
+
+    await open(rig, 3);
+
+    expect(rig.router.url).toBe('/17/centers/23');
+    expect(callsTo(rig, 'inbox/read')).toEqual([]);
+  });
+
+  it('shows the not-found view, not an error, for a row the server forbids', async () => {
+    const rig = await tmAttentionRig({}, { notificationTypes: TYPES });
+    rig.api.respond('notifications/get', () => {
+      throw new TmApiError({ kind: 'forbidden', status: 403, code: 'forbidden' });
+    });
+
+    await rig.router.navigateByUrl('/17/notifications/12/open');
+    await tmSettleUntil(() => document.querySelector('tm-notification-open-body tm-route-error') !== null, 'the not-found view shows');
+
+    expect(rig.router.url).toBe('/17/notifications/12/open');
+    expect(document.querySelector('tm-notification-open-body tm-error-state')).toBeNull();
   });
 
   it('shows the not-found view in place for a row gone or hidden', async () => {
