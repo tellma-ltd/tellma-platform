@@ -9,7 +9,16 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { type TmActionMetadata, TmApiError, type TmEntitiesChunk, type TmEntityActionDeclaration, type TmJsonObject, TmUrls } from '@tellma/core';
+import {
+  type TmActionMetadata,
+  TmApiError,
+  type TmEntitiesChunk,
+  tmEntity,
+  type TmEntityActionDeclaration,
+  type TmJsonObject,
+  TmPageActions,
+  TmUrls,
+} from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
 import { injectTmActionDialog, type TmActionDialogContext } from '@tellma/core/entity';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
@@ -21,6 +30,13 @@ import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../sr
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { ɵtmEntityActionPrefix } from './tm-details-actions';
 import { injectTmDetails } from './tm-details-context';
+import {
+  TM_SALES_INVOICE,
+  TM_SALES_INVOICE_LABELS,
+  TM_SALES_INVOICE_RELATED,
+  tmSalesInvoiceChunk,
+  tmSalesInvoiceSummaries,
+} from './tm-sales-invoice.testing.util';
 
 // The record's actions on the routed details host over the recorded
 // customer model, with Acme's own customer actions: every metadata action
@@ -33,7 +49,11 @@ import { injectTmDetails } from './tm-details-context';
 // announcement, a server warning's answer, a record already gone) and
 // delete with descendants on a tree, activate's read-back, clone, and the
 // entity actions: the generated dialog, a declared dialog, a destructive
-// action with no declaration asking the default question, and a job's toast.
+// action with no declaration asking the default question, and a job's toast;
+// a write that disables every other record action while it runs, from the
+// menu or from a dialog; `visible` hiding a record action and an entity
+// action; and a sales invoice's promoted action, whose toolbar button shows
+// busy in the click's frame and whose scrim follows after 200 ms.
 
 /** A layout over the record: the server copy's name and credit limit. */
 @Component({
@@ -201,6 +221,37 @@ function warning(key: string): TmApiError {
   });
 }
 
+/**
+ * The sales invoice's Entities chunk, whose invoice takes a promoted Close
+ * that returns the invoice.
+ *
+ * @returns The chunk.
+ */
+function invoiceChunk(): TmEntitiesChunk {
+  const chunk = tmSalesInvoiceChunk();
+  return {
+    ...chunk,
+    entities: chunk.entities.map((entity) =>
+      entity.name === 'acme.SalesInvoice' ? { ...entity, actions: [action('close', { labelKey: 'Acme_SalesInvoice_Action_close', labelFallback: 'Close', result: 'entities' })] } : entity,
+    ),
+  };
+}
+
+/**
+ * The sales invoice as `sales-invoices/get` and its Close return it.
+ *
+ * @param patch - What differs from the recorded invoice.
+ * @returns The result.
+ */
+function invoice(patch: TmJsonObject = {}): TmJsonObject {
+  return { ids: [7], entities: [{ ...TM_SALES_INVOICE, ...patch }], related: TM_SALES_INVOICE_RELATED, extras: {} };
+}
+
+/** Whether the page behind the overlay is inert. */
+function blocked(): boolean {
+  return [...document.body.children].some((child) => (child as HTMLElement).inert);
+}
+
 /** A 404, as the API client raises it. */
 function notFound(): TmApiError {
   return new TmApiError({ kind: 'not-found', status: 404, code: 'not-found' });
@@ -302,6 +353,41 @@ describe("the details page's record actions", () => {
       .map(({ props }) => props);
   }
 
+  /**
+   * Opens the sales invoice, waits for it to land and for the record's actions to load.
+   *
+   * @returns The page's harness.
+   */
+  async function openInvoice(): Promise<TmDetailsPageHarness> {
+    rig = await tmEntityRig({
+      access: { isSystem: true },
+      chunk: invoiceChunk(),
+      summaries: tmSalesInvoiceSummaries(),
+      labels: { en: TM_SALES_INVOICE_LABELS },
+      entities: [tmEntity('acme.SalesInvoice', { details: tmLoadTestPage, actions: [{ name: 'close', button: true }] })],
+    });
+    rig.api.respond('sales-invoices/get', invoice());
+    await rig.router.navigateByUrl(TestBed.inject(TmUrls).details('acme.SalesInvoice', 7));
+    await tmSettleUntil(() => TmTestActionsLayout.latest?.details.status() === 'ready', 'the invoice lands');
+    await tmSettleUntil(() => document.querySelector('tm-details-actions') !== null, "the record's actions load");
+    return TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+  }
+
+  /**
+   * Invokes a page action as the assistant does.
+   *
+   * @param id - The action's id.
+   * @returns How it ended.
+   */
+  function invoke(id: string): ReturnType<TmPageActions['invoke']> {
+    return TestBed.inject(TmPageActions).invoke(id, {}, 'assistant');
+  }
+
+  /** Whether the Actions trigger is natively disabled. */
+  function actionsDisabled(): boolean {
+    return document.querySelector<HTMLButtonElement>('.tm-details__actions')?.disabled ?? true;
+  }
+
   /** The open confirmation dialog. */
   function confirmation(): Promise<TmConfirmHarness> {
     return TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness);
@@ -360,6 +446,8 @@ describe("the details page's record actions", () => {
       await browser.viewport(800, 900);
       await start();
       const page = await openCustomer(5);
+      // The header is wide until measured; wait for the measure that moves New and the promoted action.
+      await tmSettleUntil(() => document.querySelector('.tm-details__create') === null && document.querySelector('[data-tm-action]') === null, 'the header measures below lg');
 
       expect(await page.getButton('create')).toBeNull();
       expect(await page.getActionButton(SET_CREDIT_LIMIT)).toBeNull();
@@ -452,6 +540,54 @@ describe("the details page's record actions", () => {
 
       expect(await page.getButton('actions')).toBeNull();
       expect(await page.getActionButton(SET_CREDIT_LIMIT)).toBeNull();
+      // The dispatcher refuses them too, as a shortcut or the assistant reaches them.
+      for (const id of ['details.delete', 'details.deactivate', 'details.clone', 'acme.customer.archive']) {
+        expect(await invoke(id)).toEqual({ outcome: 'refused', reason: 'disabled' });
+      }
+      expect(calls('customers/delete')).toEqual([]);
+    });
+
+    it("leave out a record action and an entity action the declaration's visible hides for the record", async () => {
+      await start({
+        actions: [...DECLARATIONS, { name: 'deactivate', visible: () => false }, { name: 'archive', visible: (record) => (record as { code?: string }).code !== 'C-005' }],
+      });
+      const page = await openCustomer(5);
+
+      const menu = await page.openActions();
+      const groups = await menu.getGroups();
+      expect(await Promise.all(groups.map((group) => group.getItemLabels()))).toEqual([['Clone'], ['Invite', 'Run now'], ['Delete']]);
+      expect(await invoke('details.deactivate')).toEqual({ outcome: 'refused', reason: 'not-found' });
+    });
+
+    it('disable every other record action while one write runs, and enable them once it ends', async () => {
+      await start();
+      const page = await openCustomer(5);
+      const answers: ((value: unknown) => void)[] = [];
+      rig.api.respond('customers/deactivate', () => new Promise((resolve) => answers.push(resolve)));
+
+      await page.openActions();
+      await manualChangeDetection(async () => {
+        await clickRow('Deactivate');
+        await tmSettleUntil(() => answers.length === 1 && actionsDisabled(), 'the write is sent with the page busy');
+        expect(await invoke('details.delete')).toEqual({ outcome: 'refused', reason: 'disabled' });
+        expect(await invoke(SET_CREDIT_LIMIT)).toEqual({ outcome: 'refused', reason: 'disabled' });
+        expect(calls('customers/delete')).toEqual([]);
+
+        answers[0]!(customer(5, { isActive: false }));
+        await tmSettleUntil(() => TmTestActionsLayout.latest!.details.entity()?.['isActive'] === false && !actionsDisabled(), 'the read-back lands');
+      });
+    });
+
+    it("expose a sales invoice's actions: its promoted Close on the toolbar, Clone and Delete in the menu", async () => {
+      const page = await openInvoice();
+
+      const close = (await page.getActionButton('acme.sales-invoice.close'))!;
+      expect([await close.getText(), await close.isDisabled()]).toEqual(['Close', false]);
+      const menu = await page.openActions();
+      const groups = await menu.getGroups();
+      expect(await Promise.all(groups.map((group) => group.getItemLabels()))).toEqual([['Clone'], ['Delete']]);
+      expect(await menu.getDisabledReason('Clone')).toBeNull();
+      expect(await menu.getDisabledReason('Delete')).toBeNull();
     });
   });
 
@@ -470,7 +606,7 @@ describe("the details page's record actions", () => {
       await (await page.openActions()).clickItem('Delete');
       const confirm = await confirmation();
       expect([await confirm.getTitle(), await confirm.getMessage()]).toEqual(['Delete this record?', `${title} will be deleted. This can't be undone.`]);
-      expect(await confirm.getChoiceLabels()).toEqual(['Delete', 'Cancel']);
+      expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Delete']);
 
       await manualChangeDetection(async () => {
         const chosen = performance.now();
@@ -571,7 +707,7 @@ describe("the details page's record actions", () => {
       await menu.clickItem('Delete with descendants');
       const confirm = await confirmation();
       expect([await confirm.getTitle(), await confirm.getMessage()]).toEqual([`Delete ${title} and everything under it?`, "This can't be undone."]);
-      expect(await confirm.getChoiceLabels()).toEqual(['Delete with descendants', 'Cancel']);
+      expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Delete with descendants']);
       await confirm.choose('Delete with descendants');
       await tmSettleUntil(() => TestBed.inject(Router).url === TestBed.inject(TmUrls).search('gl.Center'), 'the list replaces the page');
 
@@ -635,6 +771,49 @@ describe("the details page's record actions", () => {
   });
 
   describe("the entity's own actions", () => {
+    it("shows a promoted button busy in the click's frame and the scrim only after 200 ms, then takes the read-back", async () => {
+      const page = await openInvoice();
+      const answers: ((value: unknown) => void)[] = [];
+      rig.api.respond('sales-invoices/close', () => new Promise((resolve) => answers.push(resolve)));
+
+      await manualChangeDetection(async () => {
+        const button = document.querySelector<HTMLButtonElement>('[data-tm-action="acme.sales-invoice.close"]')!;
+        button.click();
+        // A frame callback asked for after the click runs after the render the click scheduled, before the paint.
+        const frame = await new Promise<boolean>((resolve) => requestAnimationFrame(() => resolve(button.getAttribute('aria-busy') === 'true')));
+        expect(frame).toBe(true);
+        await tmSettleUntil(() => answers.length === 1 && blocked(), 'the action is sent with the page blocked');
+        expect(scrim()).toBe(false);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        TestBed.tick();
+        expect(scrim()).toBe(true);
+
+        answers[0]!(invoice({ name: 'March retainer (closed)' }));
+        await tmSettleUntil(() => TmTestActionsLayout.latest!.details.entity()?.['name'] === 'March retainer (closed)', 'the read-back lands');
+      });
+      expect(calls('sales-invoices/close').map((call) => call.body)).toEqual([{ ids: [7], returnEntities: true, include: [] }]);
+      expect(calls('sales-invoices/get')).toHaveLength(1);
+      expect(await (await page.getActionButton('acme.sales-invoice.close'))!.isDisabled()).toBe(false);
+    });
+
+    it("keeps the page busy while a dialog's write runs, so the other record actions wait for it", async () => {
+      await start();
+      const page = await openCustomer(5);
+      const answers: ((value: unknown) => void)[] = [];
+      rig.api.respond('customers/invite', () => new Promise((resolve) => answers.push(resolve)));
+
+      await (await page.openActions()).clickItem('Invite');
+      await tmSettleUntil(() => invite !== null, 'the declared dialog opens');
+      const ran = invite!.run({ message: 'Hi' });
+      await tmSettleUntil(() => answers.length === 1 && actionsDisabled(), 'the write runs with the page busy');
+      expect(await invoke('details.delete')).toEqual({ outcome: 'refused', reason: 'disabled' });
+
+      answers[0]!({ invited: 1 });
+      await ran;
+      invite!.close();
+      await tmSettleUntil(() => calls('customers/get').length === 2 && !actionsDisabled(), 'the record is read again and the page is idle');
+    });
+
     beforeAll(async () => {
       // The dialogs' editors load once, before the first test waits on a modal.
       await import('@tellma/core/entity-editing' as string);
@@ -687,7 +866,7 @@ describe("the details page's record actions", () => {
       await (await page.openActions()).clickItem('Archive');
       const confirm = await confirmation();
       expect([await confirm.getTitle(), await confirm.getMessage()]).toEqual(['Run “Archive” on this item?', "This can't be undone."]);
-      expect(await confirm.getChoiceLabels()).toEqual(['Archive', 'Cancel']);
+      expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Archive']);
 
       await manualChangeDetection(async () => {
         const chosen = performance.now();

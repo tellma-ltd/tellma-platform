@@ -43,6 +43,7 @@ import {
   type TmPermissionOperation,
   TmPermissions,
   type TmSecurableRef,
+  TmServerText,
   type TmStringTree,
   TmTelemetry,
   TmUrls,
@@ -171,7 +172,7 @@ export function ɵtmEntityActionPrefix(entity: string): string {
               class="tm-details__promoted"
               type="button"
               [attr.data-tm-action]="action.id"
-              [disabled]="!action.enabled"
+              [disabled]="!action.enabled && !running().has(action.id)"
               [pending]="running().has(action.id)"
               (click)="invoke(action.id)"
             >
@@ -186,7 +187,7 @@ export function ɵtmEntityActionPrefix(entity: string): string {
               class="tm-details__promoted"
               type="button"
               [attr.data-tm-action]="action.id"
-              [disabled]="!action.enabled"
+              [disabled]="!action.enabled && !running().has(action.id)"
               [pending]="running().has(action.id)"
               [attr.aria-label]="action.label"
               [tmTooltip]="action.label"
@@ -239,9 +240,6 @@ export class TmDetailsActions {
 
   /** The ids of the actions the frame shows itself. */
   readonly #frame = new Set(FRAME_ACTIONS.map((name) => `${this.#kind}.${name}`));
-
-  /** The labels of the entity's own actions, by page action id, which follow the metadata's fallbacks. */
-  readonly #labels = new Map<string, Signal<string>>();
 
   /** The ids of the record actions in the menu's record group, in order. */
   readonly #record = ['clone', 'activate', 'deactivate'].map((name) => `${this.#kind}.${name}`);
@@ -343,10 +341,34 @@ export class TmDetailsActions {
     const controller = this.#controller;
     const descriptor = untracked(controller.descriptor);
     const { name: entity, operations, capabilities } = descriptor;
-    // In edit and create mode, and while the routed record is not the one shown, every record action is disabled with no reason.
-    const live = computed(() => this.viewing() && controller.shown());
-    const reason = (operation: TmPermissionOperation, securable: TmSecurableRef): Signal<string | null> =>
-      computed(() => (live() ? controller.ɵreason(operation, securable) : null));
+    const permissions = this.#permissions;
+    // Spec 0031 §10.1: the routed record shown is the routed record, landed: `ready`, or a read over
+    // that same record (a refresh, a stale return). On a step the held record is another one.
+    const shown = computed(() => {
+      const record = controller.record();
+      const source = controller.source();
+      return record !== null && record.source === source && String(record.id()) === String(source.id()) && record.landed() && controller.status() !== 'error';
+    });
+    // In edit and create mode, while a write runs and while the routed record is not the one shown,
+    // every record action is disabled with no reason: those causes are transient.
+    const live = computed(() => this.viewing() && !controller.busy() && shown());
+    // The first reason that applies: the tenant's state or a missing grant, then the record's own refusal.
+    const reason = (operation: TmPermissionOperation, [resource, permission]: TmSecurableRef): Signal<string | null> =>
+      computed(() => {
+        if (!live()) {
+          return null;
+        }
+        if (!permissions.allows(entity, operation)()) {
+          return permissions.disabledReason(entity, operation)();
+        }
+        const refusal = controller.record()?.refused()[operation];
+        if (refusal === undefined) {
+          return null;
+        }
+        return refusal === 'outside-filter'
+          ? this.#l10n.ɵtext('tm.details.outsideFilter', { permission: permissions.label(resource, permission)() })()
+          : this.#injector.get(TmServerText).message(refusal)();
+      });
     const can = (ability: 'create' | 'delete' | 'activate'): Signal<boolean> => computed(() => live() && (controller.record()?.can[ability]() ?? false));
     const register = (action: TmPageActionInput, destroyRef: DestroyRef = this.#destroyRef): void => this.#actions.register(action, destroyRef);
 
@@ -426,11 +448,10 @@ export class TmDetailsActions {
       actions.forEach((action, index) => {
         const id = `${prefix}.${action.name.replaceAll('/', '.')}`;
         const operation = `action:${action.name}` as const;
-        this.#labels.set(id, action.label);
         register(
           {
             id,
-            labelKey: action.labelKey,
+            labelKey: this.#labelKey(entity, action),
             ...(action.declaration?.icon !== undefined && { icon: action.declaration.icon }),
             // Spec 0031 §10.1: a declaration's button promotes the action to the toolbar.
             group: action.declaration?.button === true ? 'primary' : 'menu',
@@ -438,7 +459,7 @@ export class TmDetailsActions {
             destructive: action.destructive,
             ...(action.destructive && { confirm: entityActions.confirmation(entity, action.name, 1) }),
             ...(action.arguments !== undefined && { params: action.arguments }),
-            enabled: computed(() => live() && this.#permissions.allows(entity, operation)() && controller.record()?.refused()[operation] === undefined),
+            enabled: computed(() => live() && permissions.allows(entity, operation)() && controller.record()?.refused()[operation] === undefined),
             disabledReason: reason(operation, [entity, action.action ?? '']),
             invoke: (args, origin) => this.#entityAction(action, id, args, origin),
           },
@@ -591,13 +612,31 @@ export class TmDetailsActions {
   }
 
   /**
-   * A page action's label in the active language: an entity action's from
-   * its metadata, with its fallback; any other's from its key.
+   * A page action's label in the active language.
    *
    * @param action - The action.
    * @returns The label.
    */
   #label(action: TmPageAction): string {
-    return this.#labels.get(action.id)?.() ?? this.#l10n.ɵtext(action.labelKey)();
+    return this.#l10n.ɵtext(action.labelKey)();
+  }
+
+  /**
+   * The key an entity action registers its label under: the metadata's own
+   * when a language holds it; otherwise a key of this chunk's own, holding
+   * the metadata's fallback as its English, so every view of the action and
+   * the dispatcher's question read the label rather than the bare key.
+   *
+   * @param entity - The entity's name.
+   * @param action - The action.
+   * @returns The key.
+   */
+  #labelKey(entity: string, action: TmEntityActionDescriptor): string {
+    if (this.#l10n.ɵhas(action.labelKey)) {
+      return action.labelKey;
+    }
+    const scope = `detailsActionLabel_${`${entity}_${action.name}`.replace(/[^A-Za-z0-9]/g, '_')}`;
+    this.#l10n.ɵregisterStrings(scope, { label: untracked(action.label) });
+    return `tm.${scope}.label`;
   }
 }

@@ -998,7 +998,7 @@ describe('the details save flow', () => {
     expect(telemetry('tm.details.save')).toEqual([{ mode: 'edit', outcome: 'conflict', errors: '0' }]);
   });
 
-  it('keeps the edit and its draft, sending nothing more, when the warning is cancelled', async () => {
+  it('keeps the edit and its draft, sending nothing more, when the warning is cancelled, and records the answer', async () => {
     await start();
     const harness = await editCustomer();
     form()['name']!().value.set('Renamed');
@@ -1016,6 +1016,7 @@ describe('the details save flow', () => {
     expect([await harness.getMode(), layout().details.model()['name']]).toEqual(['edit', 'Renamed']);
     expect(TestBed.inject(TmDrafts).load(draftKey())).toEqual({ name: 'Renamed' });
     expect(telemetry('tm.details.save')).toEqual([{ mode: 'edit', outcome: 'declined', errors: '0' }]);
+    expect(telemetry('tm.details.confirm')).toEqual([{ choice: 'cancel', warnings: '1' }]);
   });
 
   it('resends Override with the keys confirmed so far once a conflict follows a warning', async () => {
@@ -1045,6 +1046,7 @@ describe('the details save flow', () => {
       ['Check', ['Acme.CreditAboveThreshold']],
       ['Override', ['Acme.CreditAboveThreshold']],
     ]);
+    expect(telemetry('tm.details.confirm')).toEqual([{ choice: 'continue', warnings: '1' }]);
   });
 
   it('asks again about a warning that follows an Overwrite, resending Override and the key', async () => {

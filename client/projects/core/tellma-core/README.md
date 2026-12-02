@@ -1251,7 +1251,7 @@ export default class CustomerDetails {
   with descendants on a tree; and the entity's own actions as `<schema>.<entity-kebab>.<action>`,
   in the declaration's order, where `button: true` promotes one to the toolbar and `visible`
   hides it. Each is enabled in view mode over the routed record once it shows, and disabled while a
-  step loads another; a disabled one says why, the first that applies: the tenant's read-only or
+  step loads another or a write runs (a dialog's included); a disabled one says why, the first that applies: the tenant's read-only or
   frozen state, the missing grant, then the record's own refusal in the `permissions` extra
   (`outside-filter` names the permission, any other key is the server's text). The menu groups
   them (the record's, the entity's own, then the deletes); below `lg`, New and the promoted
@@ -1259,8 +1259,10 @@ export default class CustomerDetails {
   once, marks the lists stale, forgets the record's snapshot, replaces the page with the list's
   and says "{Entity} deleted."; Activate and Deactivate take the write's read-back as the server
   copy; an entity action runs at once or in its dialog (generated, or declared), then takes its
-  read-back or reads the record again, and a background job it starts toasts. Their code loads
-  just after the first frame, and what they run loads on first use.
+  read-back or reads the record again, and a background job it starts toasts. An action whose
+  label exists only as the metadata's fallback shows that fallback everywhere, its question's
+  button included. Their code loads just after the first frame, which holds the places of the
+  declaration's promoted buttons and the Actions trigger, and what they run loads on first use.
 - **Leaving.** `tmLeaveGuard({ dirty, busy, discard })` asks "Leave without saving?" through
   `TmDetailsDialogs.leave()` on a router navigation away from a dirty page (Discard changes clears
   the draft and leaves; Stay keeps the page and the history), refuses while a write runs, and

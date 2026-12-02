@@ -32,7 +32,13 @@ import type { TmAccessSummary, TmLaunchDocs, TmMeResult, TmTenantFacts, TmTenant
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TmDisplayNames } from './tm-display-names';
 import { TmEntities } from './tm-entities';
-import { tmEntity, type TmEntityActionDeclaration, type TmEntityDeclarationInput, type TmPickerDeclaration } from './tm-entity-declaration';
+import {
+  tmEntity,
+  type TmEntityActionDeclaration,
+  type TmEntityDeclaration,
+  type TmEntityDeclarationInput,
+  type TmPickerDeclaration,
+} from './tm-entity-declaration';
 import type { TmEntitySummary } from './tm-entity-metadata';
 import { TmPermissions } from './tm-permissions';
 
@@ -167,6 +173,8 @@ export interface TmEntityRigOptions {
   readonly calendarDefinitions?: readonly TmCalendarDefinition[];
   /** The pages the feature declares beside its entities, such as a studio over a customer; none when omitted. */
   readonly pages?: readonly TmPageDeclaration[];
+  /** The entities the feature declares beside the rig's own, such as a patched chunk's sales invoice; none when omitted. */
+  readonly entities?: readonly TmEntityDeclaration[];
 }
 
 /** What an entity registry spec drives and inspects. */
@@ -267,6 +275,7 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
               }),
               tmEntity('gl.Center', { details: { page: tmLoadTestPage }, ...(pickers['gl.Center'] && { picker: pickers['gl.Center'] as never }) }),
               tmEntity('acme.Currency', { ...(pickers['acme.Currency'] && { picker: pickers['acme.Currency'] as never }) }),
+              ...(options.entities ?? []),
             ],
           }),
         ],

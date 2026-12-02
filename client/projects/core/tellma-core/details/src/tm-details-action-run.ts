@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { type Injector, untracked } from '@angular/core';
+import { effect, type Injector, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import {
@@ -180,7 +180,16 @@ export async function ɵtmDetailsEntityAction<T>(
   try {
     if (dialog) {
       const filled = origin === 'assistant' && args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as TmJsonObject) : undefined;
-      outcome = await actions.dialog(entity, action.name, ids, { ...options, ...(filled && { arguments: filled }) });
+      // Spec 0031 §10.1: the dialog's write runs under the busy overlay, which the host's busy state
+      // follows while the dialog is open, so the other actions, Edit and the leave guard see it.
+      const overlay = injector.get(TmBusyOverlay);
+      const follow = effect(() => host.busy(overlay.active()), { injector });
+      try {
+        outcome = await actions.dialog(entity, action.name, ids, { ...options, ...(filled && { arguments: filled }) });
+      } finally {
+        follow.destroy();
+        host.busy(false);
+      }
     } else {
       host.busy(true);
       try {

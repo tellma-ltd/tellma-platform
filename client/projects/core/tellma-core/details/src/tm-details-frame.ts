@@ -37,6 +37,7 @@ import {
   type TmApiError,
   TmDisplayName,
   TmEntities,
+  type TmEntityActionDeclaration,
   type TmJsonObject,
   TmLocalization,
   TmPageActions,
@@ -208,11 +209,24 @@ let nextFrame = 0;
           }
         }
         <!-- The record's actions, the promoted buttons and the Actions menu: their code loads just after the first
-             frame, which holds the menu's place with a disabled button of the same geometry. -->
+             frame, which holds their places with disabled buttons of the same geometry: one per action the
+             declaration promotes (from lg, labelled as the toolbar labels it), then the Actions trigger. -->
         @defer (on immediate) {
           <tm-details-actions [width]="width()" />
         } @placeholder {
           @if (mode() === 'view') {
+            @if (lg()) {
+              @for (action of promoted(); track action.name) {
+                <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
+                  @if (action.declaration?.icon; as icon) {
+                    <tm-icon [name]="icon" />
+                  }
+                  @if (wide() || !action.declaration?.icon) {
+                    {{ action.label() }}
+                  }
+                </button>
+              }
+            }
             <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
           }
         }
@@ -485,17 +499,29 @@ export class TmDetailsFrame implements OnInit {
   /** The ids being invoked, which the buttons show busy. */
   protected readonly running = this.#actions.running;
 
-  /** The header's width, which labels the buttons; wide until measured. */
-  readonly #width = signal(Number.POSITIVE_INFINITY);
-
-  /** The header's width, which the record's actions lay their buttons out by. */
-  protected readonly width = this.#width.asReadonly();
+  /** The header's width, which labels the buttons and which the record's actions lay theirs out by; wide until measured. */
+  protected readonly width = signal(Number.POSITIVE_INFINITY);
 
   /** Whether every button is labelled: the header reaches `xl`. */
-  protected readonly wide = computed(() => this.#width() >= TM_BREAKPOINTS.xl);
+  protected readonly wide = computed(() => this.width() >= TM_BREAKPOINTS.xl);
 
   /** Whether New stays on the toolbar: the header reaches `lg`; below it, New is in the Actions menu. */
-  protected readonly lg = computed(() => this.#width() >= TM_BREAKPOINTS.lg);
+  protected readonly lg = computed(() => this.width() >= TM_BREAKPOINTS.lg);
+
+  /**
+   * The entity's actions its declaration promotes to the toolbar, in the
+   * declaration's order as the toolbar shows them, whose places the first
+   * frame holds until the record's actions load.
+   */
+  protected readonly promoted = computed(() => {
+    if (this.controller.source().kind !== 'details') {
+      return [];
+    }
+    const { declaration, actions } = this.controller.descriptor();
+    const entries = declaration['actions'];
+    const names = Array.isArray(entries) ? (entries as readonly TmEntityActionDeclaration<string>[]).filter((entry) => entry.button === true).map((entry) => entry.name) : [];
+    return names.flatMap((name) => actions.filter((action) => action.name === name));
+  });
 
   /** The layout's title extras, which follow the badges. */
   protected readonly titleExtras = computed(() => this.controller.record()?.titleExtras() ?? []);
@@ -603,7 +629,7 @@ export class TmDetailsFrame implements OnInit {
     const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
-      const observer = new ResizeObserver(([entry]) => this.#width.set(entry?.contentRect.width ?? element.clientWidth));
+      const observer = new ResizeObserver(([entry]) => this.width.set(entry?.contentRect.width ?? element.clientWidth));
       observer.observe(element);
       destroyRef.onDestroy(() => observer.disconnect());
     });

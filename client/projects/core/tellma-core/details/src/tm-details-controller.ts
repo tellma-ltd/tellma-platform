@@ -37,7 +37,6 @@ import {
   TmLocalization,
   type TmPageAction,
   TmPageContexts,
-  type TmPermissionOperation,
   TmPermissions,
   type TmSecurableRef,
   TmServerText,
@@ -397,16 +396,6 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return { parts, text: cached?.text() ?? '' };
     }
     return this.status() === 'error' ? { parts: null, text: this.#entities.label(source.entity)() } : { parts: null, text: '' };
-  });
-
-  /**
-   * Whether the routed record is the one on screen, landed: `ready`, or a
-   * read over that same record, such as a refresh or a stale return. On a
-   * step the held record is another one, so the record's actions wait.
-   */
-  readonly shown: Signal<boolean> = computed(() => {
-    const record = this.#record();
-    return record !== null && record.key === this.#routed().key && record.landed() && this.status() !== 'error';
   });
 
   /** Why Edit is disabled for a fact the user can act on, or `null`. */
@@ -795,21 +784,6 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         this.#layoutFailure.set(LAYOUT_FAILED());
       }
     }
-  }
-
-  /**
-   * Why an operation on the entity's record is disabled, the first that
-   * applies: the tenant's state or a missing grant, then the record's own
-   * refusal in the `permissions` extra. Internal: the record's actions read
-   * it inside their reasons' computeds.
-   *
-   * @param operation - The operation, which is also the refused ability's key, such as `delete` or `action:archive`.
-   * @param securable - The securable an `outside-filter` refusal names.
-   * @returns The reason, or `null` while the operation is allowed.
-   */
-  ɵreason(operation: TmPermissionOperation, securable: TmSecurableRef): string | null {
-    const entity = this.source().entity;
-    return this.#permissions.allows(entity, operation)() ? this.#refusal(operation, securable) : this.#permissions.disabledReason(entity, operation)();
   }
 
   /**

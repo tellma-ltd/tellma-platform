@@ -488,6 +488,8 @@ describe('the details host', () => {
   });
 
   it('renders the layout over an empty record while loading with nothing held: busy, with no bar, a title skeleton and Edit disabled', async () => {
+    // From lg New is on the toolbar, so the Actions menu holds only the record's actions, which wait for the read.
+    await widen();
     await start();
     hold = true;
 
@@ -501,6 +503,7 @@ describe('the details host', () => {
       expect(await page.isBusy()).toBe(true);
       expect(await page.getStatus()).toBe('Loading');
       expect(await page.isEnabled('edit')).toBe(false);
+      await tmSettleUntil(() => document.querySelector('.tm-details__create') !== null, 'New is on the toolbar');
       expect(await page.isEnabled('actions')).toBe(false);
 
       pending[0]!.resolve(5);
