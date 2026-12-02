@@ -38,8 +38,29 @@ namespace Tellma.Distro.Acme.Development
         public static readonly AcmeDevelopmentPrincipal SandboxOnly = new(
             "sandbox@localhost", "00000000-0000-0000-0000-000000000004", "Sandbox Tester", "مختبر البيئة التجريبية");
 
+        /// <summary>
+        ///     A user whose one role reads and saves the customers, in every development tenant: the
+        ///     Arabic project's editor, whose account the end-to-end setup sets to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal CustomerEditor = new(
+            "editor@localhost", "00000000-0000-0000-0000-000000000005", "Customer Editor", "محرر العملاء");
+
+        /// <summary>
+        ///     A member of the <c>Sales</c> role in every development tenant whose pins only the English
+        ///     end-to-end flows of the pinned bar write, so no other flow sees its pins change.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal PinsEnglish = new(
+            "pins-en@localhost", "00000000-0000-0000-0000-000000000006", "Pins Tester", "مختبر التثبيت");
+
+        /// <summary>
+        ///     A member of the <c>Sales</c> role in every development tenant whose pins only the Arabic
+        ///     end-to-end flows of the pinned bar write; those flows set its account to Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal PinsArabic = new(
+            "pins-ar@localhost", "00000000-0000-0000-0000-000000000007", "Arabic Pins Tester", "مختبرة التثبيت");
+
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
-        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly];
+        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic];
     }
 
     /// <summary>An individual of Acme's development tenants, bound to the subject the development identity server seeds for its address.</summary>

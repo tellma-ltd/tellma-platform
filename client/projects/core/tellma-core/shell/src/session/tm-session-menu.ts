@@ -127,7 +127,7 @@ const THEMES: readonly (readonly [TmThemeSetting, string])[] = [
     }
 
     .tm-session-menu__email {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-xs);
     }
   `,

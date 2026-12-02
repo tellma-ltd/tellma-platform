@@ -147,14 +147,18 @@ interface TmPagerReplay {
              as soon as the user points at, focuses or presses the stand-in
              below. -->
         @defer (when sizeSelectWanted()) {
+          <!-- Inert from its first render, by a static attribute the
+               handover removes: the block inserts the select before its
+               bindings land, unnamed, and an attribute binding would only
+               apply with them. -->
           <tm-select
             #sizeSelect
             class="tm-pager__select"
+            inert
             [value]="pageSize()"
             [size]="resolvedSize()"
             [disabled]="disabled()"
             [aria-label]="pageSizeLabel()"
-            [attr.inert]="sizeSelectReady() ? null : ''"
             (selectionChange)="onPageSize($event)"
           >
             @for (option of sizeOptions(); track option.value) {
@@ -428,6 +432,8 @@ export class TmPager {
         this.sizeSelectReady.set(true);
         return;
       }
+      // The render that removed the stand-in is in: the select becomes interactive.
+      (untracked(this.sizeSelectHost)?.nativeElement as HTMLElement | undefined)?.removeAttribute('inert');
       const { open, text } = this.replay;
       this.replay = { open: false, text: '' };
       if (text !== '') {

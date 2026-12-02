@@ -427,6 +427,55 @@ describe('the size select before it loads', () => {
     });
   }
 
+  it('keeps the select inert from the moment it enters the page until it takes over', async () => {
+    const { element, land } = await held();
+    // Each select the block inserts, as it is at the insertion: the block's first render inserts
+    // its nodes before their bindings are applied, and in a browser a later task applies them, so
+    // an assistive technology or an accessibility check may read the select in between.
+    const inserted: { inert: boolean; label: string | null }[] = [];
+    const record = (node: Node): void => {
+      const select =
+        node instanceof HTMLElement
+          ? node.localName === 'tm-select'
+            ? node
+            : node.querySelector('tm-select')
+          : null;
+      if (select !== null) {
+        inserted.push({
+          inert: select.hasAttribute('inert'),
+          label: select.querySelector('.tm-select__trigger')?.getAttribute('aria-label') ?? null,
+        });
+      }
+    };
+    const insertBefore = Node.prototype.insertBefore;
+    const appendChild = Node.prototype.appendChild;
+    const inserts = vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <T extends Node>(
+      this: Node,
+      node: T,
+      child: Node | null,
+    ): T {
+      record(node);
+      return insertBefore.call(this, node, child) as T;
+    });
+    const appends = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(
+      this: Node,
+      node: T,
+    ): T {
+      record(node);
+      return appendChild.call(this, node) as T;
+    });
+    try {
+      await land();
+    } finally {
+      inserts.mockRestore();
+      appends.mockRestore();
+    }
+
+    // Inserted unnamed, and inert; inert no longer once it took over.
+    expect(inserted).toEqual([{ inert: true, label: null }]);
+    expect(element.querySelector('tm-select')!.hasAttribute('inert')).toBe(false);
+  });
+
   it('keeps the stand-in under a press, then opens the select on its click', async () => {
     const { host, proxy, land, select, trigger } = await held();
     const standIn = proxy()!;

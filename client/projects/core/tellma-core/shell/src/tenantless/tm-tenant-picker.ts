@@ -303,7 +303,7 @@ interface TmRowView {
 
     .tm-tenant-picker__more {
       overflow: hidden;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -318,7 +318,7 @@ interface TmRowView {
 
     .tm-tenant-picker__no-match {
       margin: 0;
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     /* The failure's own line, while the error views cannot load. */

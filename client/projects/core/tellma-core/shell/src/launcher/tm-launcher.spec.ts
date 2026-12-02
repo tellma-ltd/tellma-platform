@@ -1199,6 +1199,17 @@ describe('the launcher', () => {
       expect([launcher().state(), launcher().query()]).toEqual(['closed', 'cent']);
     });
 
+    it('fills the viewport with the Menu modal below sm, its listbox scrolling inside it', async () => {
+      await start({ width: 420 });
+      await shell.openLauncher('search');
+      const sheet = document.querySelector<HTMLElement>('.tm-launcher__sheet')!;
+      const scroll = sheet.querySelector<HTMLElement>('[role="listbox"]')!;
+      // Layout sizes, which the modal's entrance motion leaves alone.
+      expect([sheet.offsetWidth, sheet.offsetHeight]).toEqual([window.innerWidth, window.innerHeight]);
+      // The listbox, which scrolls, runs to the sheet's foot, whatever its content.
+      expect(scroll.getBoundingClientRect().bottom).toBeCloseTo(sheet.getBoundingClientRect().bottom, 0);
+    });
+
     it('gives focus back to the Menu button as the Menu modal closes when the tap left focus nowhere', async () => {
       await start({ width: 420 });
       (document.activeElement as HTMLElement | null)?.blur();

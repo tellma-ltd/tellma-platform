@@ -313,6 +313,8 @@ export class TmLocaleWrite {
     entry.sending = members;
     // A write that starts supersedes an earlier offline wait.
     entry.awaitingOnline = false;
+    // A sync the write's own hub event starts waits for its result.
+    const end = this.#refresher.ɵwriting(tenantId);
     this.#api
       .write<TmMeLocaleResult>(ROUTE, tmLocaleWriteBody(members), { tenantId })
       .then(
@@ -337,6 +339,7 @@ export class TmLocaleWrite {
         },
       )
       .finally(() => {
+        end();
         entry.sending = undefined;
         // Changes made during the write follow it, unless their own timer is still running.
         if (entry.timer === undefined && !entry.awaitingOnline) {
