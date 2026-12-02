@@ -381,6 +381,22 @@ function later(ms: number, respond: (call: TmFakeApiCall) => TmJsonObject): (cal
   };
 }
 
+/** The browser's own timer, taken before any spec fakes the timers, for an answer that takes real time. */
+const realSetTimeout = globalThis.setTimeout;
+
+/**
+ * A responder that answers after a delay of real time, which no fake clock
+ * moves: a busy machine or a slow chunk, during which the page's clock must
+ * stand still.
+ *
+ * @param ms - The delay, in real milliseconds.
+ * @param respond - The answer.
+ * @returns The responder.
+ */
+function slowly(ms: number, respond: (call: TmFakeApiCall) => TmJsonObject): (call: TmFakeApiCall) => Promise<TmJsonObject> {
+  return (call) => new Promise((resolve) => realSetTimeout(() => resolve(respond(call)), ms));
+}
+
 /**
  * Fakes the page's timers and both its clocks, so a spec counts the
  * milliseconds between keys. `Date` is faked with `performance`: the
@@ -1137,10 +1153,12 @@ describe('TmSearchHost', () => {
       expect(field().getAttribute('aria-activedescendant')).not.toBeNull();
     });
 
-    it('holds the bar for at least its minimum time when the result lands at once', async () => {
+    it('holds the bar for at least its minimum time when the result lands at once, however long that takes in real time', async () => {
       const { api } = await open();
       fakeClock();
-      api.respond('customers/query', searched(customers(3)));
+      // The answer takes 200 ms of real time and none on the page's clock: a wait that moved the
+      // clock per turn, or a hold measured on a real clock, would spend the hold before it lands.
+      api.respond('customers/query', slowly(200, searched(customers(3))));
       field().focus();
       typeKey('2');
       TestBed.tick();
