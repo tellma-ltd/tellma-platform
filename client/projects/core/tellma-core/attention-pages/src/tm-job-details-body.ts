@@ -233,7 +233,7 @@ function pendingRecord(json: string | null): TmJsonObject | undefined {
     </tm-details-card>
 
     <!-- The arguments, as indented JSON, collapsed. -->
-    <tm-details-card titleKey="Core_Job_ArgumentsJson" collapsible collapsed>
+    <tm-details-card id="arguments" titleKey="Core_Job_ArgumentsJson" collapsible collapsed>
       <pre class="tm-job-details__json">{{ argumentsText() }}</pre>
     </tm-details-card>
   `,
@@ -550,7 +550,7 @@ export class TmJobDetailsBody {
     // --- Following: `job.changed` naming this job, while it is pending or running ---
     const events = this.#leader.events('job.changed').subscribe((event) => {
       const payload = event.payload;
-      const jobId = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? payload['jobId'] : undefined;
+      const jobId = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as TmJsonObject)['jobId'] : undefined;
       if (FOLLOWED.has(untracked(this.status)) && jobId !== undefined && String(jobId) === String(untracked(this.#details.id))) {
         this.#refresh();
       }

@@ -8,6 +8,6 @@ characters of its SHA-256, and the `tellma-metadata.ts` loaders module naming th
 
 | File | Emitted as |
 |---|---|
-| `core.json` | The Core chunk: the distribution `fixture`, the features `core` and `fixture`, English and Arabic, and the platform's routing words |
+| `core.json` | The Core chunk: the distribution `fixture`, the features `core` and `fixture`, English and Arabic, the platform's routing words, and the summaries of `core.Job` and `core.Notification`, the entities the core feature's attention pages declare |
 | `entities.json`, `contracts.json` | The Entities and Contracts chunks, empty |
 | `strings-en.json`, `strings-ar.json` | The string packs: the boot page's strings, and Arabic's localized display and short names |

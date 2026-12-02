@@ -56,6 +56,20 @@ function callsTo(rig: TmAttentionRig, route: string): readonly TmFakeApiCall[] {
 }
 
 /**
+ * The bodies of the queries that look up the record owning a job: those
+ * filtered by a job, apart from the list the rig's own centers page reads.
+ *
+ * @param rig - The rig.
+ * @returns The lookups' bodies, in call order.
+ */
+function ownerLookups(rig: TmAttentionRig): readonly unknown[] {
+  return rig.api
+    .calls()
+    .filter((call) => call.route.endsWith('/query') && ((call.body as { readonly filters?: readonly string[] }).filters ?? []).some((term) => term.startsWith('Job = ')))
+    .map((call) => call.body);
+}
+
+/**
  * Opens a notification through its route, and waits until the URL leaves it.
  *
  * @param rig - The rig.
@@ -84,6 +98,8 @@ describe('the notification open route', () => {
 
     expect(rig.router.url).toBe('/17/centers/23');
     expect(callsTo(rig, 'notifications/get')).toEqual([]);
+    // The write goes once the attention calls' chunk has loaded, which may be after the URL moved on.
+    await tmSettleUntil(() => callsTo(rig, 'inbox/read').length > 0, 'the read reaches the server');
     expect(callsTo(rig, 'inbox/read').map((call) => call.body)).toEqual([{ ids: [3] }]);
     expect(navigate).toHaveBeenCalledWith('/17/centers/23', { replaceUrl: true });
   });
@@ -129,7 +145,7 @@ describe('the notification open route', () => {
 
     await open(rig, 4);
     expect(rig.router.url).toBe('/17/centers/23');
-    expect(callsTo(rig, 'centers/query').map((call) => call.body)).toEqual([{ select: 'Id', filters: ['Job = 9'], take: 1, includeInactive: true }]);
+    expect(ownerLookups(rig)).toEqual([{ select: 'Id', filters: ['Job = 9'], take: 1, includeInactive: true }]);
 
     await open(rig, 5);
     expect(rig.router.url).toBe('/17/jobs/9');
@@ -153,7 +169,7 @@ describe('the notification open route', () => {
     await open(rig, 6);
 
     expect(rig.router.url).toBe('/17/centers/23');
-    expect(callsTo(rig, 'centers/query').map((call) => call.body)).toEqual([{ select: 'Id', filters: ['Job = 9'], take: 1, includeInactive: true }]);
+    expect(ownerLookups(rig)).toEqual([{ select: 'Id', filters: ['Job = 9'], take: 1, includeInactive: true }]);
   });
 
   it('opens the target of an unread row without marking it read when the tenant is frozen', async () => {

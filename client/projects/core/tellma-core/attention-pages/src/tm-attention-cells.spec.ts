@@ -56,6 +56,20 @@ async function cell<C>(type: Type<C>, value: unknown, row: TmPlanRow): Promise<C
   return fixture;
 }
 
+/**
+ * The bodies of the queries that look up the record owning a job: those
+ * filtered by a job, apart from the list the rig's own centers page reads.
+ *
+ * @param rig - The rig.
+ * @returns The lookups' bodies, in call order.
+ */
+function ownerLookups(rig: TmAttentionRig): readonly unknown[] {
+  return rig.api
+    .calls()
+    .filter((call) => call.route.endsWith('/query') && ((call.body as { readonly filters?: readonly string[] }).filters ?? []).some((term) => term.startsWith('Job = ')))
+    .map((call) => call.body);
+}
+
 /** A cell's element. */
 function element(fixture: ComponentFixture<unknown>): HTMLElement {
   return fixture.nativeElement as HTMLElement;
@@ -162,9 +176,7 @@ describe('the attention list cells', () => {
       expect(link.getAttribute('href')).toBe('/17/jobs/4');
       link.click();
       await tmSettleUntil(() => rig.router.url === '/17/centers/23', "the owner's page opens");
-      expect(rig.api.calls().filter((call) => call.route === 'centers/query').map((call) => call.body)).toEqual([
-        { select: 'Id', filters: ['Job = 4'], take: 1, includeInactive: true },
-      ]);
+      expect(ownerLookups(rig)).toEqual([{ select: 'Id', filters: ['Job = 4'], take: 1, includeInactive: true }]);
     });
 
     it("opens the job's own page when its handler declares no result", async () => {
@@ -173,7 +185,7 @@ describe('the attention list cells', () => {
 
       element(fixture).querySelector<HTMLAnchorElement>('a.tm-job-progress-cell__link')!.click();
       await tmSettleUntil(() => rig.router.url === '/17/jobs/5', "the job's page opens");
-      expect(rig.api.calls().some((call) => call.route.endsWith('/query') && (call.body as { readonly select?: string }).select === 'Id')).toBe(false);
+      expect(ownerLookups(rig)).toEqual([]);
     });
   });
 });

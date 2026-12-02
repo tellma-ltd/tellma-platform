@@ -103,6 +103,20 @@ async function setUp(row: TmJsonObject, docs: Partial<TmLaunchDocs> = {}, answer
   return { rig, details, fixture, announce };
 }
 
+/**
+ * The bodies of the queries that look up the record owning a job: those
+ * filtered by a job, apart from the list the rig's own centers page reads.
+ *
+ * @param rig - The rig.
+ * @returns The lookups' bodies, in call order.
+ */
+function ownerLookups(rig: TmAttentionRig): readonly unknown[] {
+  return rig.api
+    .calls()
+    .filter((call) => call.route.endsWith('/query') && ((call.body as { readonly filters?: readonly string[] }).filters ?? []).some((term) => term.startsWith('Job = ')))
+    .map((call) => call.body);
+}
+
 /** The host's element. */
 function element(fixture: ComponentFixture<unknown>): HTMLElement {
   return fixture.nativeElement as HTMLElement;
@@ -271,9 +285,7 @@ describe('tm-job-details', () => {
     const link = element(fixture).querySelector<HTMLAnchorElement>('.tm-job-details__owner a')!;
     expect(link.getAttribute('href')).toBe('/17/centers/23');
     expect(link.textContent).toMatch(/^Open /);
-    expect(rig.api.calls().filter((call) => call.route === 'centers/query').map((call) => call.body)).toEqual([
-      { select: 'Id', filters: ['Job = 4'], take: 1, includeInactive: true },
-    ]);
+    expect(ownerLookups(rig)).toEqual([{ select: 'Id', filters: ['Job = 4'], take: 1, includeInactive: true }]);
   });
 
   it('links to the record that owns the job while it waits for confirmation, beside the confirmation block', async () => {
