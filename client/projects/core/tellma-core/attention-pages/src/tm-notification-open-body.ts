@@ -73,7 +73,7 @@ interface NotificationResult {
 }
 
 /** A string member of a row, else `undefined`. */
-function textOf(row: TmEntityType<'core.Notification'>, member: string): string | undefined {
+function textOf(row: TmEntityType<'core.Notification'>, member: keyof TmEntityType<'core.Notification'> & string): string | undefined {
   const value = row[member];
   return typeof value === 'string' && value !== '' ? value : undefined;
 }

@@ -113,7 +113,7 @@ interface Owner {
 }
 
 /** A string member of a job, else `null`. */
-function textOf(job: Job | undefined, member: string): string | null {
+function textOf(job: Job | undefined, member: keyof Job & string): string | null {
   const value = job?.[member];
   return typeof value === 'string' && value !== '' ? value : null;
 }
