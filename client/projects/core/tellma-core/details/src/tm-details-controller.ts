@@ -540,20 +540,25 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     return (view ?? current)?.actions() ?? [];
   });
 
-  /** The last write that failed for a reason other than its form's, until the next Save or the edit ends. */
+  /**
+   * The last write that failed for a reason other than its form's, until the
+   * next write starts a Save or succeeds, the edit ends or another record
+   * shows.
+   */
   readonly #writeFailure = signal<TmApiError | null>(null);
 
   /** The last write that failed for a reason other than its form's, which the page context lists. Internal. */
   readonly ɵwriteFailure: Signal<TmApiError | null> = this.#writeFailure.asReadonly();
 
   /**
-   * Records a write that failed, a Save's or a record action's, as the last
-   * write failure the page context lists. Internal.
+   * Records a write's end, a Save's or a record action's: its failure, as the
+   * last write failure the page context lists, or `null` for a success, which
+   * clears it. Internal.
    *
-   * @param error - The failure.
+   * @param failure - The failure, or `null`.
    */
-  ɵwriteFailed(error: TmApiError): void {
-    this.#writeFailure.set(error);
+  ɵwrote(failure: TmApiError | null): void {
+    this.#writeFailure.set(failure);
   }
 
   /** What the polite status region says. */
@@ -1196,6 +1201,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     this.#record.set(record);
     this.#linkNotice.set(null);
     this.#draftNotice.set(null);
+    // The last write's failure was the record before's.
+    this.#writeFailure.set(null);
     previous?.dispose();
   }
 
@@ -1707,7 +1714,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   async #present(error: TmApiError, kind: 'read' | 'save', retry?: () => void): Promise<void> {
     if (kind === 'save') {
       // Spec 0031 §16: the page context lists the last write's failure, with its trace id.
-      this.ɵwriteFailed(error);
+      this.ɵwrote(error);
     }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...(retry && { retry }) });

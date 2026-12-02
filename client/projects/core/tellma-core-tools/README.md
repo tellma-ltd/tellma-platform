@@ -204,12 +204,12 @@ own files). `label-missing` and `budget-warning` are warnings, which print and p
 raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
 for the entity actions service the details page's record actions use, which lands in the entity
 code the route shares with the details route: 112.39 before, 113.00 after; then for paging a
-details record through search results, the pager's guards, the form field's label slot and the
-picker pages' depth token: 113.66 on the fixture's build after),
+details record through search results, which moves the pager it shares with the details page's
+paging chunk into a chunk of its own: 112.76 before, 113.65 after on Acme's build),
 `detailsRoute` (86, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB, then from 85 for paging through
-search results, the picker's Create and Edit page and the page context, an estimate from the
-entry point's +1.08 KB over CI's 84.55, measured 85.86 on a local Release build of Acme),
+search results, the picker's Create and Edit page and the page context: 84.36 before on CI,
+85.86 after on a local Release build of Acme),
 `echartsEngine` (170),
 `workerShell` (warn 1,536), `corePrimaryFirstFrame` (55), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).

@@ -431,6 +431,52 @@ describe('the details pager', () => {
     expect(await position()).toBe('100 / 293');
   });
 
+  it('stands on the record a Forward reaches while a Back’s page is read, its arrows live once the read lets go', async () => {
+    await search(2);
+    await openRow(100);
+    await next(101);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    rig.api.respond('customers/query', (call: TmFakeApiCall) => held.then(() => answer(call)));
+    await back(100);
+
+    // --- Forward before page 2 lands: record 101, on the page-3 snapshot it belongs to ---
+    TestBed.inject(Location).forward();
+    await landed(101);
+    expect(await position()).toBe('101 / 293');
+
+    // --- The abandoned read settles, and leaves the pager and its actions on record 101 ---
+    release();
+    await held;
+    await tmSettle();
+    expect([await (await page()).isPagerShown(), await position()]).toEqual([true, '101 / 293']);
+    const actions = TestBed.inject(TmPageContextHarness);
+    expect([actions.action('details.previous')?.enabled(), actions.action('details.next')?.enabled()]).toEqual([true, true]);
+    expect(snapshot()).toMatchObject({ query: { page: 3 }, highlight: 101 });
+  });
+
+  it('hides the pager on a second Back during a Back’s page read, then stands on its record once the page lands', async () => {
+    await search(2);
+    await openRow(99);
+    await next(100);
+    await next(101);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    rig.api.respond('customers/query', (call: TmFakeApiCall) => held.then(() => answer(call)));
+    await back(100);
+    expect(await position()).toBe('100 / 293');
+
+    // --- Record 99 is not next to the page-3 snapshot's edge, so no position shows until page 2 lands ---
+    TestBed.inject(Location).back();
+    await tmSettleUntil(() => shows(99), 'customer 99 lands');
+    expect(await (await page()).isPagerShown()).toBe(false);
+
+    release();
+    await tmSettleUntil(() => snapshot()?.query.page === 2, 'page 2 is read again');
+    expect(await position()).toBe('99 / 293');
+    expect(snapshot()?.highlight).toBe(99);
+  });
+
   it('moves the position on an edge step at once, and refuses another step until the page lands', async () => {
     TestBed.inject(TmPageState).remember(tmPageStateKey(FROM), paged(1, ALL.slice(0, 50).map((row) => row.Id), 293));
     await openWithState(50);

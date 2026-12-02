@@ -319,6 +319,9 @@ export class TmDetailsPaging {
   /** Aborts the page read under way. */
   #abort: AbortController | null = null;
 
+  /** The record the last navigation routed to, whatever the pager stood on while its page was read. */
+  #routed: TmId | null = null;
+
   /** Where the record sits, while a snapshot holds it. */
   readonly view: Signal<TmDetailsPagerView | null> = computed(() => {
     const snapshot = this.#snapshot();
@@ -406,10 +409,15 @@ export class TmDetailsPaging {
    * @param page - The list page the record's entry belongs to.
    */
   sync(id: TmId | null, from: string | null, page: number | null): void {
+    // The read under way is let go at once, so its end, whenever it settles, leaves this navigation's state alone.
     this.#abort?.abort();
+    this.#abort = null;
+    this.#reading.set(false);
     this.#moving.set(0);
-    // The record the pager stood on, whose place a return across an edge keeps until the entry's page lands.
-    const before = (untracked(this.view)?.position ?? null) === null ? null : untracked(this.#target);
+    // The record the previous navigation routed to, while the pager showed, whose place a return across an edge
+    // keeps until the entry's page lands; not the edge record the pager stands on while a return's page is read.
+    const before = (untracked(this.view)?.position ?? null) === null ? null : this.#routed;
+    this.#routed = id;
     this.#target.set(id);
     if (!same(this.#landing(), id)) {
       this.#landing.set(null);

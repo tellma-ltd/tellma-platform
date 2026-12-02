@@ -176,11 +176,10 @@ interface TmPagerReplay {
             role="combobox"
             aria-haspopup="listbox"
             aria-expanded="false"
-            [class.tm-pager__proxy--disabled]="disabled()"
             [attr.tabindex]="disabled() ? -1 : 0"
             [attr.aria-label]="pageSizeLabel()"
             [attr.aria-disabled]="disabled() ? 'true' : null"
-            (pointerenter)="wantSizeSelect()"
+            (pointerenter)="sizeSelectWanted.set(true)"
             (focus)="onProxyFocus(true)"
             (blur)="onProxyFocus(false)"
             (pointerdown)="onProxyPress($event)"
@@ -241,7 +240,7 @@ export class TmPager {
    * Previous where the position alone cannot tell, as at the start of the
    * items a host holds. Default `true`: Previous follows the position.
    */
-  readonly hasPrevious = input(true, { transform: booleanAttribute });
+  readonly hasPrevious = input(true);
 
   /**
    * Item mode: whether an item follows the current one. `false` disables
@@ -249,7 +248,7 @@ export class TmPager {
    * host holds or past a page it could not read. Default `true`: Next
    * follows the total.
    */
-  readonly hasNext = input(true, { transform: booleanAttribute });
+  readonly hasNext = input(true);
 
   /** The number of items, in both modes; `null` when unknown (the status hides and Next stays enabled). */
   readonly total = input<number | null>(null);
@@ -290,7 +289,7 @@ export class TmPager {
   /** The stand-in's caret, the select's own. */
   protected readonly caretGlyph = ChevronDown;
 
-  /** Whether the size select should load now: set by the stand-in's first pointer, focus or key. */
+  /** Whether the size select should load now: set at idle, or by the stand-in's first pointer, focus or key. */
   protected readonly sizeSelectWanted = signal(false);
 
   /** Whether the size select has landed and replaced its stand-in. */
@@ -345,12 +344,11 @@ export class TmPager {
    * Whether Previous is disabled: at the first page or item, before an item
    * mode's first item (`hasPrevious`), or while the pager is disabled.
    */
-  protected readonly previousDisabled = computed(() => {
-    if (this.disabled()) {
-      return true;
-    }
-    return this.mode() === 'range' ? this.page() <= 1 : this.index() <= 1 || !this.hasPrevious();
-  });
+  protected readonly previousDisabled = computed(
+    () =>
+      this.disabled() ||
+      (this.mode() === 'range' ? this.page() <= 1 : this.index() <= 1 || !this.hasPrevious()),
+  );
 
   /**
    * Whether Next is disabled: at `maxPage` (range mode), at the end of a
@@ -497,11 +495,6 @@ export class TmPager {
     const firstRow = (Math.max(1, this.page()) - 1) * Math.max(1, previous);
     this.pageSize.set(size);
     this.page.set(Math.floor(firstRow / size) + 1);
-  }
-
-  /** Starts loading the size select: a pointer over the stand-in, or focus on it. */
-  protected wantSizeSelect(): void {
-    this.sizeSelectWanted.set(true);
   }
 
   /**

@@ -92,11 +92,18 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // used before, land in that chunk. The level is that measure rounded up,
   // within 1.25 times the 110 KB the route was specified at.
   // Raised from 113.5 KB to 114 KB for paging a details record through search
-  // results: the pager's previous and next guards, the form field's slot
-  // after its label and the picker pages' depth token, all on entry points
-  // the route shares, measured 113.66 on the fixture's build after them, and
-  // 112.75 on Acme's before them. The level is that measure rounded up to
-  // the next 0.5 KB, within 1.25 times the 110 KB the route was specified at.
+  // results: Acme's build measured 112.76 before (112.75 on CI) and 113.65
+  // after (+0.89 KB), the fixture's 113.66 after. Almost all of it is a chunk
+  // split, not new code: the details page's paging chunk imports the pager
+  // too, so the build moves the pager out of the search host's chunk into a
+  // chunk of its own (16 files to 17), where it compresses alone and is
+  // reached through cross-chunk imports; the two chunks measure 31.70
+  // together against the host's 30.81 before. The pager's previous and next
+  // guards are paid for within its own line, and the form field's slot after
+  // its label and the picker pages' depth token add about 0.01 KB. No saving
+  // is left: any page that shares the pager with the search page splits it
+  // so. The level is that measure rounded up to the next 0.5 KB, within 1.25
+  // times the 110 KB the route was specified at.
   { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 114 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
@@ -132,12 +139,12 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // build by the same estimate, within the level.
   // Raised from 85 KB to 86 KB for paging through search results, the entity
   // picker's Create and Edit page and the page and form context: CI run
-  // 46860595492 measured 84.55 on Acme's build before them; the details
-  // entry point measured 25.48 before and 26.56 after on the linked measure
-  // (+1.08 KB), and a local Release build of Acme measured the route at
-  // 85.86 after them; the level is that measurement rounded up to the next
-  // 0.5 KB. The pager, the picker page and the context are lazy chunks the
-  // route never loads statically.
+  // 46871765596 measured 84.36 on Acme's build before them (84.37 on a local
+  // Release build); the details entry point measured 25.48 before and 26.56
+  // after on the linked measure (+1.08 KB), and a local Release build of
+  // Acme measured the route at 85.86 after them (+1.50 KB); the level is
+  // that measurement rounded up to the next 0.5 KB. The pager, the picker
+  // page and the context are lazy chunks the route never loads statically.
   { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 86 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },

@@ -31,7 +31,7 @@ import { TmDetailsKit } from './tm-details-kit';
 // their glyph. The entity field and the error presenter are entry points
 // this one reaches only through import(), so the suite loads them so too.
 
-/** A customer layout: a name input it registers, the code in the kit, the contacts' grid, and a customer field of its own. */
+/** A customer layout: a name input it registers, the code and the read-only credit limit in the kit, the contacts' grid, and a customer field of its own. */
 @Component({
   selector: 'tm-test-picker-layout',
   imports: [NgComponentOutlet, TmDetailsKit],
@@ -40,7 +40,7 @@ import { TmDetailsKit } from './tm-details-kit';
       Name
       <input #name class="tm-test-picker__name" [readOnly]="details.mode() === 'view'" [value]="details.model()['name'] ?? ''" (input)="write($event)" />
     </label>
-    <tm-details-card><tm-field path="Code" /></tm-details-card>
+    <tm-details-card><tm-field path="Code" /><tm-field path="CreditLimit" readonly /></tm-details-card>
     <tm-details-card><tm-child-grid collection="Contacts" [columns]="['Name']" /></tm-details-card>
     <div class="tm-test-picker__parent">
       <ng-container *ngComponentOutlet="field; inputs: { entity: 'acme.Customer', 'aria-label': 'Parent', value: chosen() }" />
@@ -114,6 +114,7 @@ function customer(id: number): TmJsonObject {
         name: `Customer ${id}`,
         customerType: 'Retail',
         creditLimit: '0',
+        centerId: null,
         isActive: true,
         modifiedAt: STAMP,
         contacts: [{ id: 100 + id, customerId: id, name: 'Huda' }],
@@ -452,6 +453,7 @@ describe('the details picker page', () => {
       expect.arrayContaining([
         { path: 'Name', labelKey: 'Name', label: 'Name', value: 'Customer 5', errors: [], editable: true },
         expect.objectContaining({ path: 'Code', value: 'C-005', editable: true }),
+        expect.objectContaining({ path: 'CreditLimit', value: '0', editable: false }),
         expect.objectContaining({ path: 'Contacts[0].Name', value: 'Huda' }),
       ]),
     );
@@ -463,9 +465,12 @@ describe('the details picker page', () => {
     expect(document.querySelector('[data-tm-field="Code"] .tm-field-editor__assisted')?.getAttribute('aria-label')).toBeTruthy();
     expect(saves()).toEqual([]);
 
-    // --- Refused: an unknown path and a read-only node ---
+    // --- Refused: an unknown path, a read-only node, a field the layout shows read-only and a member no field shows ---
     expect(form.propose('Nothing', 'x')).toBe(false);
     expect(form.propose('Id', 99)).toBe(false);
+    expect(form.propose('CreditLimit', '5')).toBe(false);
+    expect(form.propose('CenterId', 3)).toBe(false);
+    expect([routed().details.model()['creditLimit'], routed().details.model()['centerId'], [...form.assisted()]]).toEqual(['0', null, ['Code']]);
 
     // --- The user's own edit drops the mark and the glyph ---
     routed().details.update((model) => ({ ...model, code: 'C-778' }));

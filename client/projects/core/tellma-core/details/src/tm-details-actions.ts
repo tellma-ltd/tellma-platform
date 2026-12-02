@@ -583,7 +583,7 @@ export class TmDetailsActions implements OnInit {
         chunk = await ɵtmLoad(() => ɵtmDetailsActionRunLoader.load());
       } catch (error) {
         controller.ɵbusy.set(false);
-        controller.ɵwriteFailed(error as TmApiError);
+        controller.ɵwrote(error as TmApiError);
         const { TmErrorPresenter } = await import('@tellma/core/errors');
         void environment.get(TmErrorPresenter).present(error as TmApiError, { kind: 'action', entity: record.descriptor.name });
         return { outcome: 'failed', error };
@@ -598,7 +598,7 @@ export class TmDetailsActions implements OnInit {
         busy: (busy) => controller.ɵbusy.set(busy),
         reading: () => untracked(controller.status) === 'loading',
         refresh: () => controller.refresh(),
-        failed: (error) => controller.ɵwriteFailed(error),
+        wrote: (failure) => controller.ɵwrote(failure),
       };
       return await work(chunk, host, record);
     } finally {

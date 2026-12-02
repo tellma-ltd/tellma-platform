@@ -235,7 +235,9 @@ function formOf<T>(host: TmDetailsController<T>, lifetime: EnvironmentInjector):
     assisted: computed(() => new Set(host.record()?.ɵassisted().keys() ?? [])),
     propose: (path, value) => {
       const record = untracked(host.record);
-      if (record === null || untracked(record.mode) === 'view') {
+      // Only a field the form lists as editable takes a proposal: the layout's read-only fields and the
+      // members no field shows are refused, as the user could not edit them back.
+      if (record === null || untracked(record.mode) === 'view' || untracked(fields).find((listed) => listed.path === path)?.editable !== true) {
         return false;
       }
       const state = untracked(() => stateAt(record, path, entities));

@@ -879,6 +879,44 @@ describe("the details page's record actions", () => {
       ]);
     });
 
+    it("drops a failed action from the page context's errors once another record shows", async () => {
+      await start();
+      await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      rig.api.respond('customers/deactivate', () => {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-8' });
+      });
+      const contexts = TestBed.inject(TmPageContextHarness);
+      expect((await invoke('details.deactivate')).outcome).toBe('failed');
+      expect(contexts.current()?.errors).toEqual([expect.objectContaining({ traceId: 'trace-8' })]);
+
+      // Customer 6's context carries nothing of customer 5's failure.
+      await openCustomer(6);
+      await tmSettleUntil(() => TmTestActionsLayout.latest?.details.entity()?.['id'] === 6, 'customer 6 shows');
+      expect(contexts.current()?.errors).toEqual([]);
+    });
+
+    it("drops a failed action from the page context's errors once a write succeeds", async () => {
+      await start();
+      await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      const answers: (() => unknown)[] = [
+        () => {
+          throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-8' });
+        },
+        () => customer(5, { isActive: false }),
+      ];
+      rig.api.respond('customers/deactivate', () => answers.shift()!());
+      const contexts = TestBed.inject(TmPageContextHarness);
+      expect((await invoke('details.deactivate')).outcome).toBe('failed');
+      expect(contexts.current()?.errors).toEqual([expect.objectContaining({ traceId: 'trace-8' })]);
+
+      expect(await invoke('details.deactivate')).toEqual({ outcome: 'done' });
+      expect(contexts.current()?.errors).toEqual([]);
+    });
+
     it('offers Delete with descendants on a tree, asking about everything under the record', async () => {
       await start();
       rig.api.respond('centers/get', (call: TmFakeApiCall) => ({
