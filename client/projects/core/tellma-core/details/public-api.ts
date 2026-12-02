@@ -4,8 +4,10 @@
  * the source page over any other source, the context a layout reads with
  * `injectTmDetails()`, the layout kit a layout is written in, and the
  * validation schema every record's form gets. It loads with the first
- * details route; the edit controls load on the first edit, and a child
- * grid's grid once it nears the viewport.
+ * details route; the edit controls load on the first edit, a child grid's
+ * grid once it nears the viewport, the pager with the first record opened
+ * from a search page, and the entity picker's Create and Edit page when a
+ * picker opens it.
  *
  * @packageDocumentation
  */
@@ -15,8 +17,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-// --- The routed host and the source page ---
-export { TmDetailsHost } from './src/tm-details-host';
+// --- The routed host, the source page, and the loader of the picker's Create and Edit page ---
+export { TmDetailsHost, ɵtmDetailsPickerPage } from './src/tm-details-host';
 export { TmDetailsPage } from './src/tm-details-page';
 
 // --- The record's context, as its layout sees it ---

@@ -78,6 +78,12 @@ describe('TmPageVisits', () => {
       const columns = terms.map((term) => ({ name: term, type: 'String', nullable: true, groupingKey: false, path: term.split('.') }));
       return { rows: { columns, rows: [] }, count: 0 };
     });
+    // A center's page is the details host, which publishes its own context, ready once the record's read answers.
+    rig.api.respond('centers/get', (call: TmFakeApiCall) => ({
+      entities: [{ id: (call.body as { readonly id: number }).id, name: 'Center' }],
+      related: {},
+      extras: { permissions: [] },
+    }));
   });
 
   afterEach(() => {
@@ -195,6 +201,8 @@ describe('TmPageVisits', () => {
     const harness = await tmNavigate('/17/centers/5');
     await shown();
     const contexts = TestBed.inject(TmPageContexts);
+    // The details host's own context, which replaces the route host's once its code has loaded.
+    await tmSettleUntil(() => contexts.current()?.entity === 'gl.Center', 'the details host publishes its context');
     const kept = contexts.current();
     await harness.navigateByUrl('/17/centers/6');
     await shown();

@@ -22,7 +22,7 @@ import {
 import { TmOutcomeToasts } from '@tellma/core/attention';
 import { injectTmActionDialog, type TmActionDialogContext } from '@tellma/core/entity';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
-import { TmDetailsPageHarness, type TmFakeApiCall, tmTestEntities } from '@tellma/core-testing';
+import { TmDetailsPageHarness, type TmFakeApiCall, TmPageContextHarness, tmTestEntities } from '@tellma/core-testing';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
@@ -858,6 +858,63 @@ describe("the details page's record actions", () => {
       expect(calls('customers/get')).toHaveLength(1);
       expect(telemetry('tm.details.action')).toEqual([{ action: 'details.delete', outcome: 'error' }]);
       expect(await page.isEnabled('actions')).toBe(true);
+    });
+
+    it("lists a failed delete in the page context's errors, with its trace id", async () => {
+      await start();
+      const page = await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      rig.api.respond('customers/delete', () => {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-8' });
+      });
+
+      await (await page.openActions()).clickItem('Delete');
+      await (await confirmation()).choose('Delete');
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
+
+      // A support dump or an assistant reading the page sees the failed write, not a clean record.
+      expect(TestBed.inject(TmPageContextHarness).current()?.errors).toEqual([
+        expect.objectContaining({ source: 'request', code: 'server-error', traceId: 'trace-8' }),
+      ]);
+    });
+
+    it("drops a failed action from the page context's errors once another record shows", async () => {
+      await start();
+      await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      rig.api.respond('customers/deactivate', () => {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-8' });
+      });
+      const contexts = TestBed.inject(TmPageContextHarness);
+      expect((await invoke('details.deactivate')).outcome).toBe('failed');
+      expect(contexts.current()?.errors).toEqual([expect.objectContaining({ traceId: 'trace-8' })]);
+
+      // Customer 6's context carries nothing of customer 5's failure.
+      await openCustomer(6);
+      await tmSettleUntil(() => TmTestActionsLayout.latest?.details.entity()?.['id'] === 6, 'customer 6 shows');
+      expect(contexts.current()?.errors).toEqual([]);
+    });
+
+    it("drops a failed action from the page context's errors once a write succeeds", async () => {
+      await start();
+      await openCustomer(5);
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+      const answers: (() => unknown)[] = [
+        () => {
+          throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-8' });
+        },
+        () => customer(5, { isActive: false }),
+      ];
+      rig.api.respond('customers/deactivate', () => answers.shift()!());
+      const contexts = TestBed.inject(TmPageContextHarness);
+      expect((await invoke('details.deactivate')).outcome).toBe('failed');
+      expect(contexts.current()?.errors).toEqual([expect.objectContaining({ traceId: 'trace-8' })]);
+
+      expect(await invoke('details.deactivate')).toEqual({ outcome: 'done' });
+      expect(contexts.current()?.errors).toEqual([]);
     });
 
     it('offers Delete with descendants on a tree, asking about everything under the record', async () => {

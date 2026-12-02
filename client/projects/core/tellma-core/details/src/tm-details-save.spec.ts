@@ -14,7 +14,7 @@ import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmBlobDescriptor, TmEntities, type TmJsonObject, tmPage, TmUrls } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
-import { TmDetailsPageHarness, type TmDetailsSummaryHarness, type TmFakeApiCall, TmFieldHarness } from '@tellma/core-testing';
+import { TmDetailsPageHarness, type TmDetailsSummaryHarness, type TmFakeApiCall, TmFieldHarness, TmPageContextHarness } from '@tellma/core-testing';
 
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 
@@ -1387,6 +1387,45 @@ describe('the details save flow', () => {
     expect(location.path()).toBe('/17');
     expect(drafts.load(key)).toBeUndefined();
     expect(telemetry('tm.details.leave-guard')).toEqual([{ choice: 'stay' }, { choice: 'discard' }]);
+  });
+
+  it('registers each question as a dialog context while it is open, and drops it once answered', async () => {
+    await start();
+    const harness = await editCustomer();
+    form()['name']!().value.set('Renamed');
+    const contexts = TestBed.inject(TmPageContextHarness);
+    const dialogs = (): unknown[] => contexts.overlays().map(({ routeTemplate, title, status, state }) => ({ routeTemplate, title, status, state }));
+
+    // --- The concurrency question ---
+    rig.api.respond('customers/save', () => {
+      throw conflict();
+    });
+    await harness.click('save');
+    await tmSettleUntil(() => modals().length === 1, 'the concurrency dialog opens');
+    expect(dialogs()).toEqual([
+      { routeTemplate: 'dialog:conflict', title: 'This record changed while you were editing', status: 'ready', state: { choices: ['overwrite', 'reload'] } },
+    ]);
+    await escape();
+    expect(contexts.overlays()).toEqual([]);
+
+    // --- The deletion question ---
+    rig.api.respond('customers/save', () => {
+      throw new TmApiError({ kind: 'not-found', status: 404, code: 'not-found' });
+    });
+    await harness.click('save');
+    await tmSettleUntil(() => modals().length === 1, 'the deletion dialog opens');
+    expect(dialogs()).toEqual([{ routeTemplate: 'dialog:deleted', title: 'This record was deleted', status: 'ready', state: { choices: ['discard'] } }]);
+    await escape();
+    expect(contexts.overlays()).toEqual([]);
+
+    // --- The leave question ---
+    const leaving = TestBed.inject(Router).navigateByUrl('/17');
+    await tmSettleUntil(() => modals().length === 1, 'the leave question opens');
+    expect(dialogs()).toEqual([{ routeTemplate: 'dialog:leave', title: 'Leave without saving?', status: 'ready', state: { choices: ['discard', 'stay'] } }]);
+    await choose('Stay');
+    expect(await leaving).toBe(false);
+    expect(contexts.overlays()).toEqual([]);
+    expect(contexts.current()).toMatchObject({ routeTemplate: '/:t/customers/:id', state: { id: 5, mode: 'edit' } });
   });
 
   it('leaves a clean edit without asking', async () => {

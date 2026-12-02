@@ -3,8 +3,19 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, inject, type Injector, type Signal } from '@angular/core';
-import { TmApiError, TmDisplayNames, TmLocalization, TmServerText, type TmId, type TmJson, type TmJsonObject, type TmStringTree } from '@tellma/core';
+import { ChangeDetectionStrategy, Component, inject, type Injector, signal, type Signal } from '@angular/core';
+import {
+  provideTmPageScope,
+  TmApiError,
+  TmDisplayNames,
+  TmLocalization,
+  TmPageContexts,
+  TmServerText,
+  type TmId,
+  type TmJson,
+  type TmJsonObject,
+  type TmStringTree,
+} from '@tellma/core';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TM_MODAL_DATA, TmModal, TmModalFooter, TmModalRef } from '@tellma/core-ui/modal';
@@ -65,6 +76,12 @@ interface TmConfirmationsData {
   readonly skip: Signal<string> | null;
   /** The warning list's id, the dialog's description. */
   readonly listId: string;
+  /** The dialog's title. */
+  readonly title: Signal<string>;
+  /** The warnings' keys, which the dialog's page context lists. */
+  readonly keys: readonly string[];
+  /** The entity the warnings' rows belong to, when the write names one. */
+  readonly entity?: string;
 }
 
 /** The dialog's answers: confirm every warning, or leave out the rows they name. */
@@ -81,6 +98,7 @@ let nextId = 0;
 @Component({
   selector: 'tm-confirmations-dialog',
   imports: [TmButton, TmModalFooter],
+  providers: [provideTmPageScope()],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .tm-confirmations {
@@ -143,6 +161,23 @@ export class ɵTmConfirmationsDialog {
 
   /** Continue's label. */
   protected readonly continue = inject(TmLocalization).ɵtext('tm.confirmations.continue');
+
+  /** Registers the dialog's overlay page context. */
+  constructor() {
+    // --- The dialog's overlay context (spec 0031 §16): the warnings it asks about and its choices, above the page ---
+    const { title, keys, skip, entity } = this.data;
+    inject(TmPageContexts).register({
+      kind: 'details',
+      ...(entity !== undefined && { entity }),
+      routeTemplate: 'dialog:confirmation',
+      overlay: true,
+      title,
+      status: signal('ready' as const).asReadonly(),
+      state: signal<TmJson>({ warnings: [...keys], choices: skip === null ? ['cancel', 'continue'] : ['cancel', 'skip', 'continue'] }).asReadonly(),
+      errors: signal([]).asReadonly(),
+      actions: signal([]).asReadonly(),
+    });
+  }
 }
 
 /**
@@ -240,12 +275,20 @@ async function ask(
     };
   });
   const listId = `tm-confirmations-${nextId++}`;
+  const title = localization.ɵtext('tm.confirmations.title');
   const ref = injector.get(TmModal).open<TmConfirmationAnswer>(ɵTmConfirmationsDialog, {
     size: 'sm',
     role: 'alertdialog',
     describedBy: listId,
-    title: localization.ɵtext('tm.confirmations.title')(),
-    data: { warnings: views, skip: skip > 0 ? localization.ɵtext('tm.confirmations.skip', { n: skip }) : null, listId } satisfies TmConfirmationsData,
+    title: title(),
+    data: {
+      warnings: views,
+      skip: skip > 0 ? localization.ɵtext('tm.confirmations.skip', { n: skip }) : null,
+      listId,
+      title,
+      keys: warnings.map((warning) => warning.key),
+      ...(entity !== undefined && { entity }),
+    } satisfies TmConfirmationsData,
   });
   const result = await ref.closed;
   return result.via === 'api' ? result.value : undefined;

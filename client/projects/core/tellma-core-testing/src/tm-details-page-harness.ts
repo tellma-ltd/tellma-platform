@@ -4,13 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ComponentHarness, HarnessPredicate } from '@angular/cdk/testing';
-import { TmButtonHarness, TmEmptyStateHarness, TmMenuHarness, TmProgressBarHarness } from '@tellma/core-ui-testing';
+import { TmButtonHarness, TmEmptyStateHarness, TmMenuHarness, TmPagerHarness, TmProgressBarHarness } from '@tellma/core-ui-testing';
 
 import { TmDetailsSummaryHarness } from './tm-details-summary-harness';
 
 // The harness of @tellma/core/details's page: the routed host and the
 // source page draw the same frame, so one harness reads both. It reads the
-// header (crumb, title, badges, toolbar), the band's busy and error states,
+// header (crumb, title, badges, toolbar, pager), the band's busy and error states,
 // the error summary, the strip's notice and the polite status, and drives
 // the toolbar, its promoted actions, the Actions menu and the notice's
 // Dismiss as a user would.
@@ -150,6 +150,20 @@ export class TmDetailsPageHarness extends ComponentHarness {
   /** What the polite status region says, such as "Loading". */
   async getStatus(): Promise<string> {
     return (await (await this.live()).text()).trim();
+  }
+
+  /**
+   * The pager of a record opened from a search page, such as "52 / 293",
+   * or `null` on a record opened elsewhere.
+   */
+  async getPager(): Promise<TmPagerHarness | null> {
+    return this.locatorForOptional(new HarnessPredicate(TmPagerHarness, { ancestor: 'tm-details-pager' }))();
+  }
+
+  /** Whether the pager shows the record's position: `false` while the search results do not hold the record, or with no pager. */
+  async isPagerShown(): Promise<boolean> {
+    const pager = await this.locatorForOptional('tm-details-pager')();
+    return pager !== null && !(await pager.hasClass('tm-details-pager--hidden'));
   }
 
   /** The band's error state, or `null` while the record shows. */
