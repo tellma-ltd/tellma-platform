@@ -18,6 +18,7 @@ import {
   Injector,
   input,
   type InputSignal,
+  type OnInit,
   type Signal,
   signal,
   untracked,
@@ -212,7 +213,7 @@ export function ɵtmEntityActionPrefix(entity: string): string {
     }
   `,
 })
-export class TmDetailsActions {
+export class TmDetailsActions implements OnInit {
   readonly #injector = inject(Injector);
   readonly #l10n = inject(TmLocalization);
   readonly #urls = inject(TmUrls);
@@ -244,17 +245,19 @@ export class TmDetailsActions {
   /** The ids being invoked, which the buttons show busy. */
   protected readonly running = this.#actions.running;
 
+  // The ids follow the source, read once the host's inputs are set: with its chunk already loaded, the
+  // deferred block creates this component while the host itself is created, before the router binds them.
   /** The prefix of the page's action ids: `details`, or `settings` on a settings page. */
-  readonly #kind = untracked(this.#controller.source).kind;
+  readonly #kind = computed(() => this.#controller.source().kind);
 
   /** The ids of the actions the frame shows itself. */
-  readonly #frame = new Set(FRAME_ACTIONS.map((name) => `${this.#kind}.${name}`));
+  readonly #frame = computed(() => new Set(FRAME_ACTIONS.map((name) => `${this.#kind()}.${name}`)));
 
   /** The ids of the record actions in the menu's record group, in order. */
-  readonly #record = ['clone', 'activate', 'deactivate'].map((name) => `${this.#kind}.${name}`);
+  readonly #record = computed(() => ['clone', 'activate', 'deactivate'].map((name) => `${this.#kind()}.${name}`));
 
   /** The ids of the menu's last group, the deletes, in order. */
-  readonly #deletes = ['delete', 'delete-with-descendants'].map((name) => `${this.#kind}.${name}`);
+  readonly #deletes = computed(() => ['delete', 'delete-with-descendants'].map((name) => `${this.#kind()}.${name}`));
 
   /** The ids of the entity's own actions, in their offered order. */
   readonly #offered = signal<readonly string[]>([]);
@@ -263,7 +266,7 @@ export class TmDetailsActions {
   protected readonly toolbar = computed<readonly TmToolbarAction[]>(() =>
     this.#controller
       .actions()
-      .filter((action) => action.group === 'primary' && !this.#frame.has(action.id))
+      .filter((action) => action.group === 'primary' && !this.#frame().has(action.id))
       .map((action) => {
         const enabled = action.enabled();
         return { id: action.id, label: this.#label(action), icon: action.icon, enabled, reason: enabled ? null : action.disabledReason() };
@@ -279,20 +282,20 @@ export class TmDetailsActions {
     // --- Below lg, New and the other primary actions are the first group ---
     const page: (TmMenuItem | TmMenuLink)[] = [];
     if (!this.lg()) {
-      const create = byId.get(`${this.#kind}.create`);
+      const create = byId.get(`${untracked(this.#kind)}.create`);
       if (create !== undefined) {
         page.push(this.#createLink(create));
       }
-      page.push(...actions.filter((action) => action.group === 'primary' && !this.#frame.has(action.id)).map(item));
+      page.push(...actions.filter((action) => action.group === 'primary' && !this.#frame().has(action.id)).map(item));
     }
     // --- The entity's own actions in their offered order, then any other menu action the page registers ---
     const offered = this.#offered();
-    const placed = new Set([...this.#record, ...this.#deletes, ...offered]);
+    const placed = new Set([...this.#record(), ...this.#deletes(), ...offered]);
     const others = [
       ...pick(offered.filter((id) => byId.get(id)?.group === 'menu')),
       ...actions.filter((action) => action.group === 'menu' && !placed.has(action.id)).map(item),
     ];
-    return [page, pick(this.#record), others, pick(this.#deletes)].filter((items) => items.length > 0).map((items): TmMenuGroup => ({ group: true, items }));
+    return [page, pick(this.#record()), others, pick(this.#deletes())].filter((items) => items.length > 0).map((items): TmMenuGroup => ({ group: true, items }));
   });
 
   /** Whether the menu has an item that can run or says why it cannot, so it opens. */
@@ -306,7 +309,7 @@ export class TmDetailsActions {
    */
   protected readonly text: (key: string) => string = (key) => this.#l10n.ɵtext(key)();
 
-  /** Registers the strings, the icons and the record's page actions. */
+  /** Registers the strings and the icons. */
   constructor() {
     this.#destroyRef.onDestroy(() => (this.#destroyed = true));
     this.#l10n.ɵregisterStrings('detailsActions', TM_DETAILS_ACTIONS_STRINGS_EN);
@@ -315,8 +318,12 @@ export class TmDetailsActions {
     if (missing.length > 0) {
       icons.register(Object.fromEntries(missing));
     }
+  }
+
+  /** Registers the record's page actions, once the host's inputs, which name the source, are set. */
+  ngOnInit(): void {
     // A settings page's record has none of an entity's actions.
-    if (untracked(this.#controller.source).kind === 'details') {
+    if (untracked(this.#kind) === 'details') {
       this.#registerRecordActions();
     }
   }
@@ -384,7 +391,7 @@ export class TmDetailsActions {
     // --- Clone, beside New on the routed page: the create page over a copy of the record ---
     if (controller.routed && operations.has('save')) {
       register({
-        id: `${this.#kind}.clone`,
+        id: `${untracked(this.#kind)}.clone`,
         labelKey: 'tm.detailsActions.clone',
         icon: 'copy',
         order: 10,
@@ -408,13 +415,13 @@ export class TmDetailsActions {
       this.#follow(which, (name, destroyRef) =>
         register(
           {
-            id: `${this.#kind}.${name}`,
+            id: `${untracked(this.#kind)}.${name}`,
             labelKey: `tm.detailsActions.${name}`,
             icon: name === 'activate' ? 'circle-check' : 'circle-off',
             order: 20,
             enabled: can('activate'),
             disabledReason: reason('activate', [entity, ACTIVATE]),
-            invoke: () => this.#run((chunk, host, record) => chunk.ɵtmDetailsActivate(host, record, name === 'activate', `${this.#kind}.${name}`)),
+            invoke: () => this.#run((chunk, host, record) => chunk.ɵtmDetailsActivate(host, record, name === 'activate', `${untracked(this.#kind)}.${name}`)),
           },
           destroyRef,
         ),
@@ -425,7 +432,7 @@ export class TmDetailsActions {
     if (controller.routed && operations.has('delete')) {
       const name = computed(() => this.#controller.title().text);
       for (const tree of capabilities.has('tree') ? [false, true] : [false]) {
-        const id = `${this.#kind}.${tree ? 'delete-with-descendants' : 'delete'}`;
+        const id = `${untracked(this.#kind)}.${tree ? 'delete-with-descendants' : 'delete'}`;
         register({
           id,
           labelKey: tree ? 'tm.detailsActions.deleteTree' : 'tm.detailsActions.delete',
@@ -518,7 +525,7 @@ export class TmDetailsActions {
     }
     const url = this.#urls.create(record.source.entity, { clone: id });
     const moved = await this.#injector.get(Router).navigateByUrl(url);
-    this.#injector.get(TmTelemetry).event('tm.details.action', { action: `${this.#kind}.clone`, outcome: moved ? 'ok' : 'dismissed' });
+    this.#injector.get(TmTelemetry).event('tm.details.action', { action: `${untracked(this.#kind)}.clone`, outcome: moved ? 'ok' : 'dismissed' });
     return moved ? { outcome: 'done' } : { outcome: 'cancelled' };
   }
 

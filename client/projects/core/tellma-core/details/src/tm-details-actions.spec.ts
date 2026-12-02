@@ -6,8 +6,8 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { manualChangeDetection } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { ChangeDetectionStrategy, Component, DeferBlockState } from '@angular/core';
-import { type DeferBlockFixture, TestBed } from '@angular/core/testing';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { type DeferBlockFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import {
   type TmActionMetadata,
@@ -23,11 +23,11 @@ import { TmOutcomeToasts } from '@tellma/core/attention';
 import { injectTmActionDialog, type TmActionDialogContext } from '@tellma/core/entity';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmDetailsPageHarness, type TmFakeApiCall, tmTestEntities } from '@tellma/core-testing';
+import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
-import { TM_APPLE_PLATFORM } from '../../src/nav/tm-shortcuts';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { ɵtmDetailsActionRunLoader, ɵtmEntityActionPrefix } from './tm-details-actions';
 import { injectTmDetails } from './tm-details-context';
@@ -420,8 +420,9 @@ describe("the details page's record actions", () => {
     return document.querySelector<HTMLButtonElement>('.tm-details__actions')?.disabled ?? true;
   }
 
-  /** The open confirmation dialog. */
-  function confirmation(): Promise<TmConfirmHarness> {
+  /** The open confirmation dialog, once its code has loaded and it shows. */
+  async function confirmation(): Promise<TmConfirmHarness> {
+    await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-confirm-content') !== null, 'the question opens');
     return TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness);
   }
 
@@ -728,14 +729,15 @@ describe("the details page's record actions", () => {
       expect(await deactivated).toEqual({ outcome: 'done' });
     });
 
-    it("expose a sales invoice's actions: its promoted Close on the toolbar, Clone and Delete in the menu", async () => {
+    it("expose a sales invoice's actions: its promoted Close on the toolbar, Clone, Deactivate and Delete in the menu", async () => {
       const page = await openInvoice();
 
       const close = (await page.getActionButton('acme.sales-invoice.close'))!;
       expect([await close.getText(), await close.isDisabled()]).toEqual(['Close', false]);
       const menu = await page.openActions();
       const groups = await menu.getGroups();
-      expect(await Promise.all(groups.map((group) => group.getItemLabels()))).toEqual([['Clone'], ['Delete']]);
+      // The invoice is activatable, so Deactivate joins Clone in the record's group.
+      expect(await Promise.all(groups.map((group) => group.getItemLabels()))).toEqual([['Clone', 'Deactivate'], ['Delete']]);
       expect(await menu.getDisabledReason('Clone')).toBeNull();
       expect(await menu.getDisabledReason('Delete')).toBeNull();
     });
@@ -1132,7 +1134,7 @@ describe("the details page's record actions", () => {
      * @returns The key.
      */
     function modS(): KeyboardEventInit {
-      return { key: 's', code: 'KeyS', ...(TestBed.inject(TM_APPLE_PLATFORM) ? { metaKey: true } : { ctrlKey: true }) };
+      return { key: 's', code: 'KeyS', ...(tmIsApplePlatform() ? { metaKey: true } : { ctrlKey: true }) };
     }
 
     it('enter edit mode on F2 and save on Mod+S, which does nothing in view mode', async () => {
