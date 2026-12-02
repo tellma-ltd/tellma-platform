@@ -195,9 +195,18 @@ export class ɵTmTooltipController {
     }
   };
 
-  /** Losing focus hides immediately (WCAG 1.4.13 dismissable). */
+  /**
+   * Losing focus hides at once (WCAG 1.4.13 dismissable), a microtask
+   * later: a host disabled while Angular renders it, such as a Save button
+   * that its own click disables, loses focus inside that render, where no
+   * signal may change. Focus that comes straight back keeps it open.
+   */
   private readonly onBlur = (): void => {
-    this.hideNow();
+    queueMicrotask(() => {
+      if (document.activeElement !== this.host) {
+        this.hideNow();
+      }
+    });
   };
 
   /** Armed by a touch show: the next press anywhere dismisses. */

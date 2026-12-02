@@ -59,6 +59,7 @@ import { TmDetailsActions } from './tm-details-actions';
 import { TmDetailsController } from './tm-details-controller';
 import { TmDetailsNotice } from './tm-details-notice';
 import { TmPageActionBar } from './tm-page-action-bar';
+import { type ɵTmPageActionBarHost, ɵTM_PAGE_ACTION_BAR_HOST } from './tm-page-action-bar-host';
 
 // The details page's frame (spec 0031 §5.1–§5.3, §10.1): the header's two
 // rows (the crumb, the title and the badges; the toolbar), the body band
@@ -96,6 +97,28 @@ const ICONS = {
 /** Counts the frames, so each title gets its own id. */
 let nextFrame = 0;
 
+/**
+ * The details host's seam for its action bar: the More actions menu the
+ * record's actions supply in their groups, and Save and Cancel hidden while
+ * the record is in view mode, where they stay registered, disabled.
+ *
+ * @returns The seam.
+ */
+function tmDetailsBarHost(): ɵTmPageActionBarHost {
+  const controller = inject(TmDetailsController);
+  const none: ReadonlySet<string> = new Set();
+  return {
+    menu: signal(null),
+    hidden: computed(() => {
+      if (controller.mode() !== 'view') {
+        return none;
+      }
+      const kind = controller.source().kind;
+      return new Set([`${kind}.save`, `${kind}.cancel`]);
+    }),
+  };
+}
+
 /** The details page's header, band and status, over the host's state. Internal: the routed host and the source page render it. */
 @Component({
   selector: 'tm-details-frame',
@@ -121,6 +144,60 @@ let nextFrame = 0;
   template: `
     <!-- Rows 1 and 2: the header; in the picker's modal, the modal's title and footer stand for it. -->
     @if (!picker) {
+      <!-- New as the toolbar renders it: from lg, and below it too when the Actions menu that would hold it cannot load. -->
+      <ng-template #createButton>
+        @if (controller.createReason(); as reason) {
+          <!-- A refused New is a button that says why: a link cannot be disabled. -->
+          <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
+            <tm-icon name="plus" />
+            @if (wide()) {
+              {{ text('create') }}
+            }
+          </button>
+        } @else if (wide()) {
+          <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
+        } @else {
+          <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
+            <tm-icon name="plus" />
+          </a>
+        }
+      </ng-template>
+      <ng-template #recordActions>
+        <!-- The record's actions, the promoted buttons and the Actions menu: their code loads just after the first
+             frame, which holds their places with disabled buttons of the same geometry: one per action the
+             declaration promotes (from lg, labelled as the toolbar labels it), then the Actions trigger. One block
+             serves both headers: the toolbar renders it, and under the compact header, which has no toolbar, it
+             renders after the header and draws nothing, while the actions still register for the action bar, the
+             shortcuts and the assistant. -->
+        @defer (on immediate) {
+          <tm-details-actions [width]="width()" />
+        } @placeholder {
+          @if (mode() === 'view' && !compact()) {
+            @if (lg()) {
+              @for (action of promoted(); track action.name) {
+                <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
+                  @if (action.declaration?.icon; as icon) {
+                    <tm-icon [name]="icon" />
+                  }
+                  @if (wide() || !action.declaration?.icon) {
+                    {{ action.label() }}
+                  }
+                </button>
+              }
+            }
+            <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+          }
+        } @error {
+          <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
+               the menu that holds it there cannot open, and the trigger says why it is disabled. -->
+          @if (mode() === 'view' && !compact()) {
+            @if (creates() && !lg()) {
+              <ng-container [ngTemplateOutlet]="createButton" />
+            }
+            <button tmButton class="tm-details__actions" type="button" [disabledReason]="offlineReason()">{{ text('actions') }}<tm-icon name="chevron-down" /></button>
+          }
+        }
+      </ng-template>
       <tm-page-header>
         <!-- The crumb: the entity's list. -->
         @if (crumb(); as back) {
@@ -171,24 +248,6 @@ let nextFrame = 0;
         <!-- Row 2, leading: Edit, New and the Actions menu in view mode; Save and Cancel in edit and create mode. -->
         @if (!compact()) {
           <div tmPageToolbar class="tm-details__group">
-            <!-- New as the toolbar renders it: from lg, and below it too when the Actions menu that would hold it cannot load. -->
-            <ng-template #createButton>
-              @if (controller.createReason(); as reason) {
-                <!-- A refused New is a button that says why: a link cannot be disabled. -->
-                <button tmButton class="tm-details__create" type="button" [disabledReason]="reason" [attr.aria-label]="wide() ? null : text('create')">
-                  <tm-icon name="plus" />
-                  @if (wide()) {
-                    {{ text('create') }}
-                  }
-                </button>
-              } @else if (wide()) {
-                <a tmButton class="tm-details__create" [attr.href]="createHref()" (click)="create($event)"><tm-icon name="plus" />{{ text('create') }}</a>
-              } @else {
-                <a tmButton class="tm-details__create" [attr.href]="createHref()" [attr.aria-label]="text('create')" [tmTooltip]="text('create')" (click)="create($event)">
-                  <tm-icon name="plus" />
-                </a>
-              }
-            </ng-template>
             @if (writes()) {
               @if (mode() === 'view') {
                 <!-- A hatch that edits on its own route has no Edit here (spec 0031 §3.7). -->
@@ -242,37 +301,7 @@ let nextFrame = 0;
                 }
               }
             }
-            <!-- The record's actions, the promoted buttons and the Actions menu: their code loads just after the first
-                 frame, which holds their places with disabled buttons of the same geometry: one per action the
-                 declaration promotes (from lg, labelled as the toolbar labels it), then the Actions trigger. -->
-            @defer (on immediate) {
-              <tm-details-actions [width]="width()" />
-            } @placeholder {
-              @if (mode() === 'view') {
-                @if (lg()) {
-                  @for (action of promoted(); track action.name) {
-                    <button tmButton class="tm-details__promoted" type="button" disabled [attr.aria-label]="action.label()">
-                      @if (action.declaration?.icon; as icon) {
-                        <tm-icon [name]="icon" />
-                      }
-                      @if (wide() || !action.declaration?.icon) {
-                        {{ action.label() }}
-                      }
-                    </button>
-                  }
-                }
-                <button tmButton class="tm-details__actions" type="button" disabled>{{ text('actions') }}<tm-icon name="chevron-down" /></button>
-              }
-            } @error {
-              <!-- Their code could not load (offline, or a deploy replaced it): below lg New stays on the toolbar, since
-                   the menu that holds it there cannot open, and the trigger says why it is disabled. -->
-              @if (mode() === 'view') {
-                @if (creates() && !lg()) {
-                  <ng-container [ngTemplateOutlet]="createButton" />
-                }
-                <button tmButton class="tm-details__actions" type="button" [disabledReason]="offlineReason()">{{ text('actions') }}<tm-icon name="chevron-down" /></button>
-              }
-            }
+            <ng-container [ngTemplateOutlet]="recordActions" />
           </div>
         }
         <!-- Row 2, trailing: Refresh in view mode, then the pager's place, packed to the inline end; while the pager's
@@ -302,12 +331,9 @@ let nextFrame = 0;
           </div>
         }
       </tm-page-header>
-      <!-- Under the compact header no toolbar shows the record's actions, which still register, just after the
-           first frame, for the action bar, the shortcuts and the assistant. -->
+      <!-- Under the compact header, which has no toolbar, the record's actions render after it and draw nothing. -->
       @if (compact()) {
-        @defer (on immediate) {
-          <tm-details-actions [width]="width()" />
-        }
+        <ng-container [ngTemplateOutlet]="recordActions" />
       }
     }
 
@@ -583,6 +609,9 @@ let nextFrame = 0;
     }
   `,
   host: { class: 'tm-details', '[class.tm-details--picker]': 'picker' },
+  // The action bar's seam: the record's actions supply the More actions menu in its groups, and Save and Cancel
+  // show only while the record is edited (spec 0031 §5.4).
+  providers: [{ provide: ɵTM_PAGE_ACTION_BAR_HOST, useFactory: tmDetailsBarHost }],
 })
 export class TmDetailsFrame implements OnInit {
   readonly #injector = inject(Injector);
@@ -603,7 +632,8 @@ export class TmDetailsFrame implements OnInit {
   /** The page hatch's shape: whether the layout is one, and whether it edits and refreshes itself. */
   protected readonly page = this.controller.ɵpage;
 
-  /** Whether the header is the compact one: one title row ending in the action bar, and the hatch's band (spec 0031 §5.4). */
+  // Spec 0031 §5.4.
+  /** Whether the header is the compact one: one title row ending in the action bar, and the hatch's band. */
   protected readonly compact = computed(() => this.page().compact);
 
   /** The hatch's header band under the compact header, or `null` for none. */
@@ -623,7 +653,8 @@ export class TmDetailsFrame implements OnInit {
     return { id, enabled: action?.enabled ?? this.#viewing };
   });
 
-  /** A hatch's inputs: the route's query parameters it declares as inputs (spec 0031 §3.7). */
+  // Spec 0031 §3.7: the route's query reaches a hatch's inputs.
+  /** A hatch's inputs: the route's query parameters it declares as inputs. */
   protected readonly hatchInputs = computed(() => {
     const layout = this.controller.layout();
     const declared = new Set(layout === null ? [] : (reflectComponentType(layout)?.inputs.map((input) => input.templateName) ?? []));
@@ -715,7 +746,7 @@ export class TmDetailsFrame implements OnInit {
   /**
    * The Active or Inactive badge's state, on an activatable entity outside
    * create mode: `loading` holds its box while the record loads. The compact
-   * header shows Inactive alone, never Active (spec 0031 §5.4).
+   * header shows Inactive alone, never Active.
    */
   protected readonly activity = computed<'active' | 'inactive' | 'loading' | null>(() => {
     const descriptor = this.controller.descriptor();
@@ -784,10 +815,22 @@ export class TmDetailsFrame implements OnInit {
     }
 
     // --- Cancel and Save return focus to Edit ---
-    controller.ɵfocusEdit = () => this.editButton()?.nativeElement.focus();
+    // Spec 0031 §18 names Edit, which the compact header holds in the action bar's menu: focus goes to the menu's
+    // trigger, or to the title while the bar's trigger cannot take it.
+    const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    controller.ɵfocusEdit = () => {
+      if (!untracked(this.compact)) {
+        this.editButton()?.nativeElement.focus();
+        return;
+      }
+      const target = element.querySelector<HTMLElement>('.tm-page-action-bar__more:not(:disabled)') ?? element.querySelector<HTMLElement>('[tmPageTitle]');
+      if (target !== null && !target.matches('button')) {
+        target.setAttribute('tabindex', '-1');
+      }
+      target?.focus();
+    };
 
     // --- The header's width labels the buttons, as a container query would ---
-    const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
       const observer = new ResizeObserver(([entry]) => this.width.set(entry?.contentRect.width ?? element.clientWidth));
@@ -846,10 +889,10 @@ export class TmDetailsFrame implements OnInit {
     const viewing = this.#viewing;
     const editing = computed(() => !viewing());
     const page = untracked(this.page);
-    // Spec 0031 §5.4: under the compact header, Edit and New open the action bar's menu, and Save and Cancel are
-    // registered only while the record is edited, so the bar shows them only then.
+    // Spec 0031 §5.4: under the compact header, Edit and New open the action bar's menu; Save and Cancel stay
+    // registered in view mode too, disabled, so Mod+S never reaches the browser, and the bar hides them there.
     const group = page.compact ? 'menu' : 'primary';
-    const register = (action: TmPageActionInput, destroyRef: DestroyRef = this.#destroyRef): void => this.#actions.register(action, destroyRef);
+    const register = (action: TmPageActionInput): void => this.#actions.register(action, this.#destroyRef);
     if (untracked(this.writes)) {
       // Spec 0031 §3.7: a hatch that edits on its own route has no in-place edit mode.
       if (!page.edit) {
@@ -885,46 +928,24 @@ export class TmDetailsFrame implements OnInit {
           },
         });
       }
-      const editors = (destroyRef: DestroyRef): void => {
-        register(
-          {
-            id: ids.save,
-            labelKey: 'tm.details.save',
-            group: 'primary',
-            order: 10,
-            shortcut: 'Mod+S',
-            enabled: this.saveEnabled,
-            invoke: async () => ((await controller.save()) ? { outcome: 'done' } : { outcome: 'cancelled' }),
-          },
-          destroyRef,
-        );
-        register(
-          {
-            id: ids.cancel,
-            labelKey: 'tm.details.cancel',
-            icon: 'x',
-            group: 'primary',
-            order: 20,
-            enabled: computed(() => editing() && !controller.busy()),
-            invoke: async () => ((await controller.cancel()) ? { outcome: 'done' } : { outcome: 'cancelled' }),
-          },
-          destroyRef,
-        );
-      };
-      if (page.compact) {
-        effect(
-          (onCleanup) => {
-            if (editing()) {
-              const lifetime = Injector.create({ providers: [], parent: this.#injector });
-              untracked(() => editors(lifetime.get(DestroyRef)));
-              onCleanup(() => lifetime.destroy());
-            }
-          },
-          { injector: this.#injector },
-        );
-      } else {
-        editors(this.#destroyRef);
-      }
+      register({
+        id: ids.save,
+        labelKey: 'tm.details.save',
+        group: 'primary',
+        order: 10,
+        shortcut: 'Mod+S',
+        enabled: this.saveEnabled,
+        invoke: async () => ((await controller.save()) ? { outcome: 'done' } : { outcome: 'cancelled' }),
+      });
+      register({
+        id: ids.cancel,
+        labelKey: 'tm.details.cancel',
+        icon: 'x',
+        group: 'primary',
+        order: 20,
+        enabled: computed(() => editing() && !controller.busy()),
+        invoke: async () => ((await controller.cancel()) ? { outcome: 'done' } : { outcome: 'cancelled' }),
+      });
     }
     // Spec 0031 §3.7: a hatch that owns Refresh registers its own in its place.
     if (!page.refresh) {

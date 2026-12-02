@@ -22,11 +22,13 @@ import { TmTooltip } from './tm-tooltip';
     <div style="padding-inline: 200px">
       <button class="first" [tmTooltip]="firstText()" style="--tooltip-delay: 0ms">Refresh</button>
       <button class="second" tmTooltip="Second tooltip" style="--tooltip-delay: 0ms">Post</button>
+      <button class="third" tmTooltip="Save the record" [disabled]="busy()" style="--tooltip-delay: 0ms">Save</button>
     </div>
   `,
 })
 class Host {
   readonly firstText = signal('Refresh the list');
+  readonly busy = signal(false);
 }
 
 async function setup(): Promise<{ fixture: ComponentFixture<Host>; host: Host; root: HTMLElement }> {
@@ -211,6 +213,21 @@ describe('tmTooltip', () => {
 
     button.dispatchEvent(new FocusEvent('blur'));
     await tick(fixture);
+    expect(panel()).toBeNull();
+  });
+
+  it('hides when its focused host is disabled while it renders', async () => {
+    const { fixture, host, root } = await setup();
+    const button = root.querySelector('.third') as HTMLElement;
+    button.focus();
+    pointerEnter(button);
+    await tick(fixture);
+    expect(panel()).not.toBeNull();
+
+    // Disabling the focused button blurs it inside the render that disables it.
+    host.busy.set(true);
+    await tick(fixture);
+    expect(document.activeElement).not.toBe(button);
     expect(panel()).toBeNull();
   });
 

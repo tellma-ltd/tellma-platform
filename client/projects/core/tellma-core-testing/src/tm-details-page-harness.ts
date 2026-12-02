@@ -67,7 +67,9 @@ export class TmDetailsPageHarness extends ComponentHarness {
 
   /**
    * A toolbar button, or `null` when the toolbar does not show it in the
-   * current mode, such as Save in view mode.
+   * current mode, such as Save in view mode. The compact header has no
+   * toolbar, so this is always `null` there: its buttons are the action
+   * bar's ({@link TmDetailsPageHarness.getActionBar}).
    *
    * @param button - The button.
    * @returns Its harness.
@@ -100,7 +102,8 @@ export class TmDetailsPageHarness extends ComponentHarness {
   }
 
   /**
-   * Clicks a toolbar button. Fails when the toolbar does not show it.
+   * Clicks a toolbar button. Fails when the toolbar does not show it, as
+   * always under the compact header, whose buttons are the action bar's.
    *
    * @param button - The button.
    */
@@ -125,7 +128,8 @@ export class TmDetailsPageHarness extends ComponentHarness {
   }
 
   /**
-   * Opens the Actions menu. Fails when the toolbar does not show it.
+   * Opens the Actions menu. Fails when the toolbar does not show it, as
+   * under the compact header, whose More actions menu the action bar opens.
    *
    * @returns The open menu, whose items carry the record's actions and their disabled reasons.
    */
@@ -150,9 +154,10 @@ export class TmDetailsPageHarness extends ComponentHarness {
     return band === null ? null : (await band.text()).trim();
   }
 
-  /** The mode the toolbar shows: `view` with Edit or Refresh, `edit` with Save. */
+  /** The mode the header shows: `edit` while the toolbar, or the compact header's action bar, shows Save; `view` otherwise. */
   async getMode(): Promise<'view' | 'edit'> {
-    return (await this.getButton('save')) === null ? 'view' : 'edit';
+    const save = await this.locatorForOptional('.tm-details__save, tm-page-action-bar [data-tm-action$=".save"]')();
+    return save === null ? 'view' : 'edit';
   }
 
   /** Whether the progress bar shows over the band: a read runs over a held record. */

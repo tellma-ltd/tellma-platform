@@ -58,6 +58,7 @@ import Trash from 'lucide/dist/esm/icons/trash.mjs';
 import type { TmDetailsActionHost } from './tm-details-action-run';
 import { TmDetailsController } from './tm-details-controller';
 import type { TmDetailsRecordState } from './tm-details-record';
+import { ɵTM_PAGE_ACTION_BAR_HOST } from './tm-page-action-bar-host';
 
 // The record's actions on the details page (spec 0031 §5.2, §10.1), which
 // the frame loads in a deferred block just after its first frame, so the
@@ -279,7 +280,11 @@ export class TmDetailsActions implements OnInit {
       }),
   );
 
-  /** The Actions menu's groups: the page's (below lg), the record's, the entity's own and the others, then the deletes. */
+  /**
+   * The Actions menu's groups: the page's (below lg; Edit and New under the
+   * compact header), the record's, the entity's own and the others, then the
+   * deletes.
+   */
   protected readonly menu = computed<readonly TmMenuGroup[]>(() => {
     const actions = this.#controller.actions();
     const byId = new Map(actions.map((action) => [action.id, action]));
@@ -287,7 +292,14 @@ export class TmDetailsActions implements OnInit {
     const pick = (ids: readonly string[]): TmMenuItem[] => ids.flatMap((id) => (byId.has(id) ? [item(byId.get(id)!)] : []));
     // --- Below lg, New and the other primary actions are the first group ---
     const page: (TmMenuItem | TmMenuLink)[] = [];
-    if (!this.lg()) {
+    if (this.compact()) {
+      // Spec 0031 §5.4: the action bar's menu starts with Edit, then New, as a link.
+      page.push(...pick([`${untracked(this.#kind)}.edit`]));
+      const create = byId.get(`${untracked(this.#kind)}.create`);
+      if (create !== undefined) {
+        page.push(this.#createLink(create));
+      }
+    } else if (!this.lg()) {
       const create = byId.get(`${untracked(this.#kind)}.create`);
       if (create !== undefined) {
         page.push(this.#createLink(create));
@@ -296,7 +308,7 @@ export class TmDetailsActions implements OnInit {
     }
     // --- The entity's own actions in their offered order, then any other menu action the page registers ---
     const offered = this.#offered();
-    const placed = new Set([...this.#record(), ...this.#deletes(), ...offered]);
+    const placed = new Set([...this.#frame(), ...this.#record(), ...this.#deletes(), ...offered]);
     const others = [
       ...pick(offered.filter((id) => byId.get(id)?.group === 'menu')),
       ...actions.filter((action) => action.group === 'menu' && !placed.has(action.id)).map(item),
@@ -328,6 +340,12 @@ export class TmDetailsActions implements OnInit {
 
   /** Registers the record's page actions, once the host's inputs, which name the source, are set. */
   ngOnInit(): void {
+    // Spec 0031 §5.4: under the compact header, the action bar's More actions menu is this menu, in its groups.
+    const bar = this.#injector.get(ɵTM_PAGE_ACTION_BAR_HOST, null);
+    if (bar !== null && untracked(this.compact)) {
+      bar.menu.set(this.menu);
+      this.#destroyRef.onDestroy(() => bar.menu.set(null));
+    }
     // A settings page's record has none of an entity's actions.
     if (untracked(this.#kind) === 'details') {
       this.#registerRecordActions();

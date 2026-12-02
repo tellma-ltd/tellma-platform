@@ -1161,6 +1161,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       entities: this.#entities,
       rules: this.#rules,
       gridPrefix: picker?.gridPrefix,
+      hatch: untracked(this.ɵpage).hatch,
     });
     if (routed.id === null) {
       record.base.set(model);

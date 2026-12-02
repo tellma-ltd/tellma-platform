@@ -3,8 +3,9 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ChangeDetectionStrategy, Component, computed, type DestroyRef, inject, input, type InputSignal, signal } from '@angular/core';
+import { DeferBlockBehavior, type DeferBlockFixture, DeferBlockState, TestBed } from '@angular/core/testing';
+import { HarnessPredicate } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Router } from '@angular/router';
 import {
@@ -13,36 +14,53 @@ import {
   type TmJsonObject,
   TmLocalization,
   TmPageActions,
+  type TmPageContext,
   TmPageContexts,
   tmPage,
   type TmEntitiesChunk,
+  TmUrls,
 } from '@tellma/core';
+import { tmIsApplePlatform } from '@tellma/core-ui/keys';
+import { TmPageHeader } from '@tellma/core-ui/page-header';
+import { TmButtonHarness } from '@tellma/core-ui-testing';
 import { TmDrafts } from '@tellma/core/drafts';
-import { TmDetailsPageHarness, type TmFakeApiCall, tmTestEntities } from '@tellma/core-testing';
+import { TmDetailsPageHarness, type TmFakeApiCall, TmPageActionBarHarness, tmTestEntities } from '@tellma/core-testing';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
+import { tmLoadTestPage, tmPageRegistry, tmSettle, tmSettleUntil, TmTestPage, tmUnhandled } from '../../src/routes/tm-app.testing.util';
 import { injectTmDetails } from './tm-details-context';
+import { ɵtmDetailsContextLoader } from './tm-details-controller';
 import { TmDetailsKit } from './tm-details-kit';
 import { TmDetailsPage } from './tm-details-page';
 import { type TmDetailsSource, tmEntitySource } from './tm-details-source';
+import { TmPageActionBar } from './tm-page-action-bar';
 
 // The page hatch on the routed details host over the recorded customer
 // model: the hatch as the whole body region with the route's query as its
-// inputs; its own page-context kind, current over the host's through edit
-// mode, with the host's actions after its own; the compact header (no
-// toolbar row and no pager, the header band, Inactive alone among the
-// badges, the action bar's buttons in order, its menu in the host's order
-// with the record's actions registered without a toolbar, its below-sm
-// move, and Save and Cancel only in edit mode); a hatch that edits on its
-// own route (no Edit, no edit mode, its drafts left alone) beside a source
-// page over the same entity on another route that still edits; and a hatch
-// that owns Refresh, whose action is the toolbar's Refresh, never a
-// promoted button, and the compact bar's.
+// inputs; its own page-context kind, current over the host's as the
+// context's code lands and through edit mode, with the host's actions after
+// its own, and neither left registered once the page is left; the compact
+// header (no toolbar row and no pager, the header band or none, Inactive
+// alone among the badges, the action bar's buttons in order, its menu in
+// the host's groups with the record's actions registered without a toolbar,
+// its labels from md and its below-sm move, its places held before its code
+// lands and its offline fallback, Save and Cancel only in edit mode, focus
+// after them, and Mod+S held from the browser in view mode); a hatch that
+// edits on its own route (no Edit, no edit mode, its drafts left alone)
+// beside a source page over the same entity on another route that still
+// edits; a hatch that owns Refresh, whose action is the toolbar's Refresh,
+// never a promoted button, and the compact bar's; an aside a hatch cannot
+// render; and the action bar on a page outside the details host.
+
+/** A deferred block's internals, which locate its anchor in the page. */
+interface TmDeferBlockInternals {
+  /** The block as the fixture holds it. */
+  readonly block: { readonly lContainer: readonly unknown[] };
+}
 
 /** What the test hatch registers of its own, set before each test opens it. */
-const setup = { refresh: false, extra: false };
+const setup = { refresh: false, extra: false, band: true, aside: false };
 
 /** A report-like page hatch: its own page context, its own actions, a header band, and a `root` input from the query. */
 @Component({
@@ -51,7 +69,12 @@ const setup = { refresh: false, extra: false };
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p class="tm-test-hatch">{{ details.entity()?.['name'] ?? '' }}|{{ root() ?? '' }}</p>
-    <ng-template tmDetailsHeaderBand><span class="tm-test-band">Parameters</span></ng-template>
+    @if (band) {
+      <ng-template tmDetailsHeaderBand><span class="tm-test-band">Parameters</span></ng-template>
+    }
+    @if (aside) {
+      <tm-details-aside title="Related"><p>Related</p></tm-details-aside>
+    }
   `,
 })
 class TmTestReportHatch {
@@ -66,6 +89,12 @@ class TmTestReportHatch {
 
   /** How many times its own Refresh ran its own work. */
   refreshed = 0;
+
+  /** Whether it declares a header band. */
+  protected readonly band = setup.band;
+
+  /** Whether it renders an aside, which a hatch cannot. */
+  protected readonly aside = setup.aside;
 
   /** Registers its context and its actions. */
   constructor() {
@@ -155,6 +184,56 @@ class TmTestStudioPage {
   readonly layout: typeof TmTestStudioLayout = TmTestStudioLayout;
 }
 
+/** How many times the plain page's actions ran, by id. */
+const ran: string[] = [];
+
+/** A coded page outside the details host: its own header with the action bar over its own page context and actions. */
+@Component({
+  selector: 'tm-test-plain-page',
+  imports: [TmPageActionBar, TmPageHeader],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <tm-page-header>
+      <h1 tmPageTitle>Aging</h1>
+      <tm-page-action-bar tmPageHeaderEnd />
+    </tm-page-header>
+  `,
+})
+class TmTestPlainPage {
+  /** Registers the page's context and its two primary and two menu actions. */
+  constructor() {
+    inject(TmPageContexts).register({
+      kind: 'report',
+      routeTemplate: '/:t/aging',
+      title: computed(() => 'Aging'),
+      status: signal('ready'),
+      state: computed(() => ({})),
+      errors: signal([]),
+      actions: signal([]),
+    });
+    const actions = inject(TmPageActions);
+    for (const [name, group, order] of [
+      ['refresh', 'primary', 10],
+      ['export', 'primary', 20],
+      ['print', 'menu', 30],
+      ['share', 'menu', 40],
+    ] as const) {
+      actions.register({
+        id: `report.${name}`,
+        labelKey: `tm.testHatch.${name}`,
+        ...(name === 'refresh' && { icon: 'refresh-cw' }),
+        group,
+        order,
+        enabled: signal(true),
+        invoke: () => {
+          ran.push(name);
+          return Promise.resolve({ outcome: 'done' });
+        },
+      });
+    }
+  }
+}
+
 /**
  * The recorded Entities chunk, with the customer's built-in actions and one
  * of its own with no arguments, Review, which the rig's declaration promotes.
@@ -228,17 +307,22 @@ describe("the details page's hatch", () => {
    * Starts the app with the customer's details declared as the hatch.
    *
    * @param details - The hatch's declaration, beside its page.
+   * @param deferBlocks - How the app's deferred blocks render; on their own when omitted.
    */
-  async function start(details: Omit<TmDetailsDeclaration<'acme.Customer'>, 'page'>): Promise<void> {
+  async function start(details: Omit<TmDetailsDeclaration<'acme.Customer'>, 'page'>, deferBlocks?: DeferBlockBehavior): Promise<void> {
     rig = await tmEntityRig({
+      deferBlocks,
       access: { isSystem: true },
       chunk: reviewChunk(),
       actions: [{ name: 'review', button: true }],
       customer: { details: { page: tmLoadTestPage, ...details } },
-      pages: [tmPage('customer-studio/:id', { component: () => Promise.resolve(TmTestStudioPage), titleKey: 'Name' })],
+      pages: [
+        tmPage('customer-studio/:id', { component: () => Promise.resolve(TmTestStudioPage), titleKey: 'Name' }),
+        tmPage('aging', { component: () => Promise.resolve(TmTestPlainPage), titleKey: 'Name' }),
+      ],
     });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => customer((call.body as { readonly id: number }).id, !inactive));
-    TestBed.inject(TmLocalization).ɵregisterStrings('testHatch', { export: 'Export', print: 'Print' });
+    TestBed.inject(TmLocalization).ɵregisterStrings('testHatch', { export: 'Export', print: 'Print', refresh: 'Refresh', share: 'Share' });
   }
 
   /**
@@ -285,11 +369,35 @@ describe("the details page's hatch", () => {
     return (await page.getActionBar())!;
   }
 
+  /**
+   * The deferred block of the compact header's action bar, as the router's
+   * fixture holds it: the one whose anchor sits in the bar's element.
+   *
+   * @returns The block.
+   */
+  async function barBlock(): Promise<DeferBlockFixture> {
+    const blocks: DeferBlockFixture[] = [];
+    const collect = async (found: readonly DeferBlockFixture[]): Promise<void> => {
+      for (const block of found) {
+        blocks.push(block);
+        await collect(await block.getDeferBlocks());
+      }
+    };
+    await collect(await rig.router.fixture.getDeferBlocks());
+    // The block's anchor comment is its container's native node.
+    const found = blocks.filter((block) => ((block as unknown as TmDeferBlockInternals).block.lContainer[7] as Node).parentElement?.localName === 'tm-page-action-bar');
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  }
+
   beforeEach(async () => {
     TmTestReportHatch.latest = null;
     TmTestStudioLayout.latest = null;
     setup.refresh = false;
     setup.extra = false;
+    setup.band = true;
+    setup.aside = false;
+    ran.length = 0;
     inactive = false;
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestReportHatch));
     viewport = [window.innerWidth, window.innerHeight];
@@ -302,6 +410,53 @@ describe("the details page's hatch", () => {
   });
 
   describe('as the body region', () => {
+    // This test runs first, before any page in this file has loaded the context's code, which then stays loaded.
+    it("keeps the hatch's own kind current as the context's code lands, and leaves neither context registered", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const load = ɵtmDetailsContextLoader.load;
+      let landed = false;
+      ɵtmDetailsContextLoader.load = async () => {
+        await held;
+        const chunk = await load();
+        landed = true;
+        return chunk;
+      };
+      try {
+        await start({});
+        // Every routed context registered from here on, and whether it has ended.
+        const registry = tmPageRegistry();
+        const register = registry.ɵregister.bind(registry);
+        const registered: { readonly context: TmPageContext; ended: boolean }[] = [];
+        vi.spyOn(registry, 'ɵregister').mockImplementation((context: TmPageContext, scope, destroyRef: DestroyRef, previous?: TmPageContext) => {
+          const entry = { context, ended: false };
+          registered.push(entry);
+          destroyRef.onDestroy(() => (entry.ended = true));
+          register(context, scope, destroyRef, previous);
+        });
+        await open('/17/customers/5');
+        expect([landed, current()?.kind]).toEqual([false, 'report']);
+
+        // The full context takes the minimal one's place, under the hatch's.
+        release();
+        await tmSettleUntil(() => landed && current()!.actions().some((action) => action.id === 'details.edit'), "the context's code lands");
+        await tmSettle();
+        expect(current()?.kind).toBe('report');
+        // Live: the route host's own, the hatch's, and the full context in the minimal one's place, which ended.
+        expect(registered.filter((entry) => !entry.ended).map((entry) => entry.context.kind)).toEqual(['details', 'report', 'details']);
+        expect(registered.filter((entry) => entry.ended).map((entry) => entry.context.kind)).toEqual(['details']);
+
+        // Leaving the page ends both.
+        const left = [...registered];
+        await TestBed.inject(Router).navigateByUrl('/17/aging');
+        await tmSettleUntil(() => document.querySelector('tm-test-plain-page') !== null, 'the next page opens');
+        expect(left.filter((entry) => !entry.ended).map((entry) => entry.context.kind)).toEqual([]);
+      } finally {
+        ɵtmDetailsContextLoader.load = load;
+        release();
+      }
+    });
+
     it("renders the hatch as the whole band, in no card column, with the route's query as its inputs", async () => {
       await start({});
       await open('/17/customers/5?root=Lines');
@@ -315,6 +470,25 @@ describe("the details page's hatch", () => {
       await TestBed.inject(Router).navigateByUrl('/17/customers/5?root=Contacts');
       await tmSettle();
       expect([TmTestReportHatch.latest, hatch!.root()]).toEqual([hatch, 'Contacts']);
+    });
+
+    it('refuses an aside in development, which a hatch lays out itself', async () => {
+      setup.aside = true;
+      await start({});
+      // The render throws: to the window as an unhandled error, or out of the wait that drives the render.
+      const thrown: unknown[] = [];
+      const unhandled = await tmUnhandled(async () => {
+        try {
+          await TestBed.inject(Router).navigateByUrl('/17/customers/5');
+          await tmSettleUntil(() => TmTestReportHatch.latest !== null, 'the hatch renders');
+          await tmSettle();
+        } catch (error) {
+          thrown.push(error);
+        }
+      });
+
+      expect([...unhandled, ...thrown].map((error) => (error as Error).message)).toContain('A page hatch renders no tm-details-aside: lay the aside out in the hatch itself.');
+      expect(document.querySelector('.tm-details__aside')).toBeNull();
     });
 
     it("publishes the hatch's own kind over the host's, through edit mode, with the host's actions after its own", async () => {
@@ -363,7 +537,16 @@ describe("the details page's hatch", () => {
       expect(await page.getBadges()).toEqual(['Inactive']);
     });
 
-    it("shows the primary actions in order, and the host's and the record's others in the menu, Delete last", async () => {
+    it('draws no band for a hatch that declares none', async () => {
+      setup.band = false;
+      await start({ header: 'compact' });
+      const page = await open('/17/customers/5');
+      await bar(page);
+
+      expect(await page.getHeaderBand()).toBeNull();
+    });
+
+    it("shows the primary actions in order, and the record's actions in the menu's groups, New as a link", async () => {
       setup.extra = true;
       await start({ header: 'compact' });
       const page = await open('/17/customers/5');
@@ -375,9 +558,8 @@ describe("the details page's hatch", () => {
       // The record's actions register with no toolbar: the promoted one is in the menu, not on the bar.
       const menu = await actionBar.openMenu();
       const groups = await Promise.all((await menu.getGroups()).map((group) => group.getItemLabels()));
-      expect(groups[0]!.slice(0, 4)).toEqual(['Edit', 'New', 'Clone', 'Deactivate']);
-      expect(groups.flat()).toContain('Review');
-      expect(groups.at(-1)!.at(-1)).toBe('Delete');
+      expect(groups).toEqual([['Edit', 'New'], ['Clone', 'Deactivate'], ['Review'], ['Delete']]);
+      expect(await menu.getLinkHref('New')).toContain(TestBed.inject(TmUrls).create('acme.Customer'));
       expect(current()!.actions().find((action) => action.id === 'acme.customer.review')?.group).toBe('menu');
     });
 
@@ -386,11 +568,16 @@ describe("the details page's hatch", () => {
       await start({ header: 'compact' });
       const page = await open('/17/customers/5');
       let actionBar = await bar(page);
-      expect(document.querySelector('[data-tm-action="report.export"]')?.getAttribute('aria-label')).toBeNull();
+      /** Whether the export button shows its label. */
+      const labelled = (): boolean => getComputedStyle(document.querySelector('[data-tm-action="report.export"] .tm-page-action-bar__label')!).display !== 'none';
+      expect(labelled()).toBe(true);
 
+      // Below md the header's container query hides the label, and a tooltip names the icon; the label-less Print keeps its own.
       await browser.viewport(700, 900);
-      await tmSettleUntil(() => document.querySelector('[data-tm-action="report.export"]')?.getAttribute('aria-label') === 'Export', 'the bar measures below md');
+      await tmSettleUntil(() => !labelled(), 'the header narrows below md');
+      expect(getComputedStyle(document.querySelector('[data-tm-action="report.print"] .tm-page-action-bar__label')!).display).not.toBe('none');
       expect(await actionBar.getButtonIds()).toEqual(['details.refresh', 'report.export', 'report.print']);
+      expect(await actionBar.getButtonNames()).toEqual(['Refresh', 'Export', 'Print']);
 
       await browser.viewport(500, 900);
       await tmSettleUntil(() => document.querySelector('[data-tm-action="report.print"]') === null, 'the bar measures below sm');
@@ -412,9 +599,83 @@ describe("the details page's hatch", () => {
       expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel', 'details.refresh']);
       expect(await (await actionBar.getButton('details.refresh'))!.isDisabled()).toBe(true);
 
+      expect(await page.getMode()).toBe('edit');
+
       await (await actionBar.getButton('details.cancel'))!.click();
       await tmSettle();
-      expect([TmTestReportHatch.latest!.details.mode(), await actionBar.getButtonIds()]).toEqual(['view', ['details.refresh']]);
+      expect([TmTestReportHatch.latest!.details.mode(), await actionBar.getButtonIds(), await page.getMode()]).toEqual(['view', ['details.refresh'], 'view']);
+      // Save and Cancel stay registered in view mode, disabled, for the assistant and Mod+S.
+      expect(await invoke('details.save')).toEqual(expect.objectContaining({ outcome: 'refused' }));
+    });
+
+    it('moves focus to the More actions trigger after Save and after Cancel', async () => {
+      await start({ header: 'compact' });
+      const page = await open('/17/customers/5');
+      const actionBar = await bar(page);
+      const more = (): Element | null => document.querySelector('.tm-page-action-bar__more');
+
+      await invoke('details.edit');
+      await tmSettle();
+      await (await actionBar.getButton('details.cancel'))!.click();
+      await tmSettleUntil(() => document.activeElement === more(), 'focus moves after Cancel');
+
+      await invoke('details.edit');
+      await tmSettle();
+      await (await actionBar.getButton('details.save'))!.click();
+      await tmSettleUntil(() => TmTestReportHatch.latest!.details.mode() === 'view' && document.activeElement === more(), 'focus moves after Save');
+    });
+
+    it("keeps Mod+S from the browser's save dialog in view mode", async () => {
+      await start({ header: 'compact' });
+      const page = await open('/17/customers/5');
+      await bar(page);
+
+      const apple = tmIsApplePlatform();
+      const event = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: !apple, metaKey: apple, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(TmTestReportHatch.latest!.details.mode()).toBe('view');
+    });
+
+    it('holds the bar\'s places before its code lands, in the geometry it then draws', async () => {
+      setup.extra = true;
+      // Every deferred block holds its placeholder until the test renders it.
+      await start({ header: 'compact' }, DeferBlockBehavior.Manual);
+      await open('/17/customers/5');
+      const block = await barBlock();
+      const end = (): DOMRect => document.querySelector('.tm-page-header__title-row > .tm-page-header__end')!.getBoundingClientRect();
+
+      await tmSettle();
+      expect(document.querySelector('tm-page-action-bar-view')).toBeNull();
+      expect(document.querySelectorAll('tm-page-action-bar .tm-page-action-bar__button:disabled')).toHaveLength(3);
+      expect((document.querySelector('.tm-page-action-bar__more') as HTMLButtonElement).disabled).toBe(true);
+      const held = end();
+
+      await block.render(DeferBlockState.Complete);
+      await tmSettle();
+      expect(document.querySelector('tm-page-action-bar-view')).not.toBeNull();
+      const drawn = end();
+      expect([drawn.left, drawn.width]).toEqual([held.left, held.width]);
+    });
+
+    it("keeps Save and Cancel usable, and says why the menu is disabled, when the bar's code cannot load", async () => {
+      await start({ header: 'compact' });
+      const page = await open('/17/customers/5');
+      await bar(page);
+      await invoke('details.edit');
+      await tmSettle();
+
+      await (await barBlock()).render(DeferBlockState.Error);
+      await tmSettle();
+      const actionBar = (await page.getActionBar())!;
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel', 'details.refresh']);
+      const loader = TestbedHarnessEnvironment.loader(rig.router.fixture);
+      const trigger = await loader.getHarness(new HarnessPredicate(TmButtonHarness, { selector: '.tm-page-action-bar__more' }));
+      expect(await trigger.getDisabledReason()).toBe("You're offline");
+
+      await (await actionBar.getButton('details.cancel'))!.click();
+      await tmSettle();
+      expect(TmTestReportHatch.latest!.details.mode()).toBe('view');
     });
 
     it("shows a hatch's own Refresh in the host's place, which runs the hatch's work", async () => {
@@ -483,6 +744,24 @@ describe("the details page's hatch", () => {
       TmTestReportHatch.latest!.details.refresh();
       await tmSettleUntil(() => reads() === before + 2, 'the record is read again');
       expect(TmTestReportHatch.latest!.refreshed).toBe(1);
+    });
+  });
+
+  describe('as a page outside the details host', () => {
+    it('shows the page\'s primary actions, opens its menu actions, and invokes them', async () => {
+      await start({});
+      await TestBed.inject(Router).navigateByUrl('/17/aging');
+      await tmSettleUntil(() => document.querySelector('tm-page-action-bar-view') !== null, 'the bar loads');
+      const actionBar = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmPageActionBarHarness);
+
+      expect(await actionBar.getButtonIds()).toEqual(['report.refresh', 'report.export']);
+      expect(await actionBar.getButtonNames()).toEqual(['Refresh', 'Export']);
+      await (await actionBar.getButton('report.export'))!.click();
+      const menu = await actionBar.openMenu();
+      expect(await Promise.all((await menu.getGroups()).map((group) => group.getItemLabels()))).toEqual([['Print', 'Share']]);
+      await menu.clickItem('Share');
+      await tmSettle();
+      expect(ran).toEqual(['export', 'share']);
     });
   });
 });

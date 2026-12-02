@@ -5,7 +5,7 @@
 
 import { provideLocationMocks } from '@angular/common/testing';
 import { ApplicationInitStatus, type Provider } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import type { RouterTestingHarness } from '@angular/router/testing';
 import {
   provideTellmaStateTesting,
@@ -175,6 +175,8 @@ export interface TmEntityRigOptions {
   readonly pages?: readonly TmPageDeclaration[];
   /** The entities the feature declares beside the rig's own, such as a patched chunk's sales invoice; none when omitted. */
   readonly entities?: readonly TmEntityDeclaration[];
+  /** How the app's deferred blocks render: `Manual` holds each one's placeholder until the test renders it; on their own when omitted. */
+  readonly deferBlocks?: DeferBlockBehavior;
 }
 
 /** What an entity registry spec drives and inspects. */
@@ -248,6 +250,7 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
   const base = tmRouteTestConfig();
   const pickers = options.pickers ?? {};
   TestBed.configureTestingModule({
+    ...(options.deferBlocks !== undefined && { deferBlockBehavior: options.deferBlocks }),
     providers: [
       provideTellma({
         metadata: {

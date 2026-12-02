@@ -1380,13 +1380,17 @@ export default class CustomerDetails {
   no `details.refresh` registers, and the toolbar's Refresh button (or the compact bar) runs the
   hatch's action, never shown twice. `header: 'compact'` draws one title row: the crumb, the
   title, Inactive alone among the badges, and `tm-page-action-bar` at its end, which shows the
-  primary actions as buttons in their order (labelled from `md`, icon-only below it, the first
-  two alone below `sm`) and a More actions menu holding the menu actions in their order: Edit,
-  New, Clone, Activate or Deactivate, the entity's own (promoted ones included), then Delete in a
-  group of its own. Save and Cancel join the bar in edit mode. A hatch's
+  primary actions as buttons in their order (labelled from `md` and icon-only below it, by the
+  header's container query; the first two alone below `sm`) and a More actions menu in the
+  record menu's groups: Edit and New (a link), Clone and Activate or Deactivate, the entity's own
+  (promoted ones included) with the hatch's menu actions, then Delete. Save and Cancel join the
+  bar in edit mode; in view mode they stay registered, disabled, so `Mod+S` never opens the
+  browser's save dialog. After Save or Cancel, focus goes to the More actions trigger. A hatch's
   `<ng-template tmDetailsHeaderBand>` renders under the title row, such as a report's
-  parameters; there is no toolbar row and no pager. The bar's buttons and menu load just after
-  the first frame.
+  parameters; there is no toolbar row and no pager. A hatch renders no `tm-details-aside`
+  (development says so). The bar's buttons and menu load just after the first frame, which holds
+  their places with disabled buttons of the same geometry; when their code cannot load, the
+  primary actions stay usable as plain buttons and the trigger says the page is offline.
 - **Paging through search results.** A record the search page opened carries the page's state key
   and its list page in its navigation's state (`tmFrom`, `tmPage`); the host then loads the pager
   in its own chunk and shows the record's position in the results ("52 / 293", "52 / 10,000+")
