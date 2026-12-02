@@ -12,7 +12,10 @@ import { expect, test } from '../support/acme';
 // group's root, which expands into its business units.
 
 test.describe('centers', () => {
-  test('opens as a tree of the sample centers, which expands into the children', async ({ page, cast }) => {
+  test('opens as a tree of the sample centers, which expands into the children', async ({
+    page,
+    cast,
+  }) => {
     await signInAs(page, cast.user);
     await page.goto('/1/centers');
 
