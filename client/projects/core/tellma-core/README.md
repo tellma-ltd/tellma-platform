@@ -34,7 +34,7 @@ own.
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
 | `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by | with the code that imports it |
 | `@tellma/core/search-normalize` | `tmSearchNormalize`, the one text folding the launcher, the shortcuts filter, the field tree and the reports list match with | with the code that imports it |
-| `@tellma/core/private` | Wiring shared by the platform's own entry points and packages; no API goldens, no stability guarantee, never imported by app code | — |
+| `@tellma/core/private` | Wiring shared by the platform's own entry points and packages, such as the page action id and label key of an entity's own action, which the details page and the search page's selection bar share; no API goldens, no stability guarantee, never imported by app code | with the code that imports it |
 
 The other entry points of the framework arrive with the features they hold, each in the folder of
 its name. The package also ships plain assets: `boot/tm-boot.template.js`, the boot script's

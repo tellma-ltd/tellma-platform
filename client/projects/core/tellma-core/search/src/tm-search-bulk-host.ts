@@ -35,4 +35,6 @@ export interface ɵTmSearchBulkPage {
    * @param message - The message.
    */
   speak(message: string): void;
+  /** Tells the host the bar is there, so the bar takes the toolbar's leading group's place while rows are selected. */
+  ready(): void;
 }

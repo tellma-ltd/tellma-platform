@@ -559,11 +559,14 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
 
       <!-- The selection bar while rows are selected, and the page actions over the selection: its code loads once the
            first read has answered, since no row can be selected before, so the route's first load neither carries nor
-           waits on any of it. A picker's selection has no bar. -->
+           waits on any of it. A picker's selection has no bar. The leading group gives way to the bar only once the
+           bar is there, so a chunk still loading, or one that failed to, leaves the leading group as it was. -->
       @if (bulkPage !== null) {
         <span tmPageToolbar class="tm-search-host__bulk">
           @defer (when !firstLoad()) {
             <tm-search-bulk [page]="bulkPage" />
+          } @error {
+            <!-- No bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
           }
         </span>
       }
@@ -1198,8 +1201,11 @@ export class TmSearchHost implements OnInit {
   /** The selected rows' ids, across pages. */
   protected readonly selection = signal<ReadonlySet<TmId>>(new Set());
 
-  /** Whether rows are selected, so the selection bar takes the toolbar's leading group's place. */
-  protected readonly selecting = computed(() => this.selection().size > 0);
+  /** Whether the selection bar has rendered, so it can take the leading group's place. */
+  readonly #bulkReady = signal(false);
+
+  /** Whether rows are selected and the selection bar is there, so it takes the toolbar's leading group's place. */
+  protected readonly selecting = computed(() => this.#bulkReady() && this.selection().size > 0);
 
   /** The highlighted row's id. */
   protected readonly highlight: WritableSignal<TmId | null> = signal<TmId | null>(null);
@@ -1736,6 +1742,7 @@ export class TmSearchHost implements OnInit {
             injector: this.#injector,
             region: this.ids.region,
             speak: (message) => this.#speak(message),
+            ready: () => this.#bulkReady.set(true),
           };
 
     // --- Each dropped column and extra path reported once per columns ---

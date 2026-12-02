@@ -53,8 +53,6 @@ export {
   type TmEntityActionOptions,
   type TmEntityActionOutcome,
   type TmOfferedActionsOptions,
-  ɵtmEntityActionId,
-  ɵtmEntityActionLabelKey,
   ɵtmLoad,
 } from './src/tm-entity-actions';
 export { TmConfirmations, type TmConfirmationAttempt, type TmConfirmationChoice, type TmConfirmationContext } from './src/tm-confirmations';

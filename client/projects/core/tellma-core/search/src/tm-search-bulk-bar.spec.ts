@@ -10,13 +10,16 @@ import { TestBed } from '@angular/core/testing';
 import {
   TmApiError,
   TmUrls,
+  type TmActionMetadata,
   type TmEntitiesChunk,
+  type TmEntityActionDeclaration,
   type TmEntityDeclarationInput,
   type TmJson,
   type TmJsonObject,
   type TmQueryRowSet,
   type TmSearchPageActionDeclaration,
 } from '@tellma/core';
+import { TmOutcomeToasts } from '@tellma/core/attention';
 import { TmPageState } from '@tellma/core/memory';
 import { TmPageContextHarness, TmSearchPageHarness, tmTestEntities, type TmFakeApi, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
@@ -39,7 +42,12 @@ import { ɵtmSearchBulkRunLoader } from './tm-search-bulk-bar';
 // answered without some rows, and a warning declined; the maxIds cap and a
 // missing grant, each disabling the actions with its reason; a second
 // action refused while one runs; a declared action over the selection,
-// through the warnings; `search.select`; and the telemetry.
+// through the warnings, and one hidden while its grant is missing;
+// `search.select`; the selection kept through a change of query and view,
+// and made in the tiles; the entity's own actions over the selection (their
+// group and icons, one run at once, one asking first, one opening its
+// dialog, one starting a job, and the rows kept after a warning); and the
+// telemetry.
 
 /** One customer as the fake server holds it, by select term. */
 type TmCustomerRow = Readonly<Record<string, TmJson>>;
@@ -290,7 +298,109 @@ function capped(maxIds: number): TmEntitiesChunk {
   };
 }
 
+/**
+ * An entity action's metadata, with the defaults the customers' actions share.
+ *
+ * @param name - The action's name.
+ * @param patch - What differs from the defaults.
+ * @returns The metadata.
+ */
+function action(name: string, patch: Partial<TmActionMetadata>): TmActionMetadata {
+  return {
+    name,
+    kind: 'entity',
+    builtIn: false,
+    action: null,
+    labelKey: `Acme_Customer_Action_${name}`,
+    mutation: true,
+    idempotent: false,
+    destructive: false,
+    singleTarget: false,
+    supportsFilter: false,
+    result: 'own',
+    ...patch,
+  };
+}
+
+/**
+ * The recorded Entities chunk, the customers with actions of their own in
+ * place of the recorded ones: an archive that asks first, a refresh of the
+ * terms that runs at once, an invite with an argument, a recalculation that
+ * starts a job, a single-target run-now and a rename declared `bulk: false`.
+ *
+ * @returns The chunk.
+ */
+function actionsChunk(): TmEntitiesChunk {
+  const { chunk } = tmTestEntities();
+  return {
+    ...chunk,
+    entities: chunk.entities.map((entity) =>
+      entity.name !== 'acme.Customer'
+        ? entity
+        : {
+            ...entity,
+            actions: [
+              ...entity.actions.filter((candidate) => candidate.builtIn),
+              action('archive', { labelFallback: 'Archive', destructive: true, result: 'none' }),
+              action('rename', { labelFallback: 'Rename', result: 'none' }),
+              action('refresh-terms', { labelFallback: 'Refresh terms', result: 'entities' }),
+              action('invite', {
+                labelFallback: 'Invite',
+                arguments: { type: 'object' },
+                fields: [{ name: 'message', labelKey: 'Invite_Message', labelFallback: 'Message', required: false, value: { type: 'string', nullable: true } }],
+              }),
+              action('recalculate', { labelFallback: 'Recalculate' }),
+              action('run-now', { labelFallback: 'Run now', singleTarget: true }),
+            ],
+          },
+    ),
+  };
+}
+
+/** The customers' action declarations: the archive with its icon first, and the rename kept off a selection. */
+const ACTIONS: readonly TmEntityActionDeclaration<'acme.Customer'>[] = [
+  { name: 'archive', icon: 'trash' },
+  { name: 'rename', bulk: false },
+];
+
+/**
+ * Opens the customers' search page with actions of their own.
+ *
+ * @param options - The rig's other options, the rows and the width.
+ * @returns What the spec drives.
+ */
+function openWithActions(options: TmOpenOptions = {}): Promise<TmOpened> {
+  return open({ chunk: actionsChunk(), actions: ACTIONS, ...options });
+}
+
+/**
+ * A 422 whose `Fk.InUse` sits at rows of the request's ids.
+ *
+ * @param rows - The rows' indexes in the ids sent.
+ * @returns The error.
+ */
+function inUse(...rows: number[]): TmApiError {
+  return new TmApiError({
+    kind: 'validation',
+    status: 422,
+    code: 'validation',
+    problem: {
+      code: 'validation',
+      status: 422,
+      instance: 'trace-5',
+      errors: rows.map((row) => ({ path: `ids[${row}]`, code: 'Fk.InUse', message: 'An invoice uses this customer.' })),
+    },
+  });
+}
+
 describe("the search page's selection bar and bulk actions", () => {
+  // The route's code and the chunks a first read loads (its return, and the selection bar, which a settled page
+  // waits for) load once up front: each file's first test waits on its page with a 4 s deadline, which a cold fetch
+  // of that code from the test server must not spend.
+  beforeAll(async () => {
+    await Promise.all([import('@tellma/core/search' as string), import('./tm-search-return'), import('./tm-search-bulk-bar'), import('./tm-search-bulk-run')]);
+  });
+
   describe('the selection bar', () => {
     it("takes the leading group's place while rows are selected, and Clear selection gives it back with focus on the results", async () => {
       const { page } = await open();
@@ -330,6 +440,30 @@ describe("the search page's selection bar and bulk actions", () => {
       await run(page, 'Deactivate');
       await tmSettleUntil(() => calls(api, 'customers/deactivate').length === 1, 'the write is sent');
       expect(calls(api, 'customers/deactivate')[0]!.body).toEqual({ ids: [1, 52], returnEntities: false });
+    });
+
+    it('keeps the selection through a change of text, filter, tab and order, and of the view', async () => {
+      const { page } = await open({ customer: { ...CUSTOMER, tabs: [{ key: 'all', labelKey: 'Acme_Customer_TabAll' }, { key: 'open', labelKey: 'Acme_Customer_TabOpen', queryex: 'CreditLimit > 0' }] } });
+      await select(page, 0, 2);
+      const patches: TmJsonObject[] = [{ q: 'Customer' }, { filter: 'CreditLimit > 0' }, { tab: 'open' }, { order: 'Name desc' }];
+      for (const patch of patches) {
+        expect(await contexts().invoke('search.query', patch)).toEqual(expect.objectContaining({ outcome: 'done' }));
+        await tmSettleUntil(settled, 'the page reads again');
+        expect(await page.getSelectionText()).toBe('2 items selected');
+      }
+      await page.setView('Tiles');
+      await tmSettleUntil(() => host().querySelector('tm-tiles .tm-tiles__item[data-index]') !== null, 'the tiles show');
+      expect(await page.getSelectionText()).toBe('2 items selected');
+      expect(contexts().current()?.state).toEqual(expect.objectContaining({ selectedIds: [1, 3] }));
+    });
+
+    it('selects in the tiles view, by each tile\'s check', async () => {
+      const { page } = await open({ width: 'xs' });
+      await tmSettleUntil(() => host().querySelector('tm-tiles .tm-tiles__item[data-index]') !== null, 'the tiles show');
+      host().querySelector<HTMLElement>('.tm-tiles__item[data-index="1"] [data-tm-check]')!.click();
+      await tmSettle();
+      expect(await page.getSelectionText()).toBe('1 selected');
+      expect(contexts().current()?.state).toEqual(expect.objectContaining({ selectedIds: [2] }));
     });
 
     it("lists its groups in order: Export's stubs, the state, the entity's actions, the declared ones, then Delete", async () => {
@@ -375,6 +509,8 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(toasts).not.toHaveBeenCalled();
       expect(stale).toHaveBeenCalledWith({ tenantId: TestBed.inject(TmUrls).tenantId(), entity: 'acme.Customer' });
       expect(events(rig, 'tm.search.bulk')).toEqual([{ action: 'search.deactivate', count: '2-10', outcome: 'ok' }]);
+      // The bar left with the selection, so focus moves to the results.
+      await tmSettleUntil(() => document.activeElement?.closest('.tm-search-host__region') != null, 'focus moves to the results');
     });
 
     it('deletes after asking "Delete 2 items?", sending the ids alone', async () => {
@@ -409,6 +545,24 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(shown.items).toEqual(['C-002 - Customer 2']);
       expect(await page.getSelectionText()).toBe('2 items selected');
       expect(events(rig, 'tm.search.bulk')).toEqual([{ action: 'search.deactivate', count: '2-10', outcome: 'not-found' }]);
+    });
+
+    it('lists every row sent when a 404 names none', async () => {
+      const { api, page } = await open();
+      api.respond('customers/deactivate', () => {
+        throw new TmApiError({
+          kind: 'not-found',
+          status: 404,
+          code: 'not-found',
+          problem: { code: 'not-found', status: 404, instance: 'trace-8', arguments: { resource: 'acme.Customer' } },
+        });
+      });
+      await select(page, 0, 1);
+
+      await run(page, 'Deactivate');
+      const shown = await errorDialog();
+      expect(shown.title).toBe('2 items no longer exist');
+      expect(shown.items).toEqual(['C-001 - Customer 1', 'C-002 - Customer 2']);
     });
 
     it('lists the rows a 422 Fk.InUse names at their ids, and keeps the selection', async () => {
@@ -484,6 +638,120 @@ describe("the search page's selection bar and bulk actions", () => {
     });
   });
 
+  describe("the entity's own actions", () => {
+    it('list those a selection can run after the state, with their declared icons, leaving out single-target ones and those declared bulk: false', async () => {
+      const { page } = await openWithActions();
+      await select(page, 0);
+      const groups = await (await page.openSelectionActions()).getGroups();
+      const labels = await Promise.all(groups.map((group) => group.getItemLabels()));
+      expect(labels).toEqual([['Export', 'Export for import'], ['Activate', 'Deactivate'], ['Archive', 'Refresh terms', 'Invite', 'Recalculate'], ['Delete']]);
+      expect(contexts().action('acme.customer.archive')).toEqual(expect.objectContaining({ icon: 'trash', destructive: true }));
+      expect(contexts().action('acme.customer.run-now')).toBeUndefined();
+      expect(contexts().action('acme.customer.rename')).toBeUndefined();
+    });
+
+    it('run one with no arguments at once over the selection: announced with no toast, and the page read again', async () => {
+      const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+      onTestFinished(() => announce.mockRestore());
+      const { api, page, rig } = await openWithActions();
+      const toasts = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      api.respond('customers/refresh-terms', null);
+      await select(page, 0, 1, 2);
+      const before = calls(api, 'customers/query').length;
+
+      await run(page, 'Refresh terms');
+      await tmSettleUntil(() => calls(api, 'customers/query').length === before + 1, 'the page reads again');
+      expect(calls(api, 'customers/refresh-terms').map((call) => call.body)).toEqual([expect.objectContaining({ ids: [1, 2, 3], returnEntities: false })]);
+      expect(await page.getSelectionText()).toBeNull();
+      expect(announce).toHaveBeenCalledWith('Refresh terms ran on 3 items.', 'polite');
+      expect(toasts).not.toHaveBeenCalled();
+      expect(events(rig, 'tm.search.bulk')).toEqual([{ action: 'acme.customer.refresh-terms', count: '2-10', outcome: 'ok' }]);
+    });
+
+    it('ask a destructive one\'s default question first, "Run “Archive” on 2 items?"', async () => {
+      const { api, page, rig } = await openWithActions();
+      api.respond('customers/archive', null);
+      await select(page, 0, 1);
+
+      await run(page, 'Archive');
+      const confirm = await confirmation(rig);
+      expect([await confirm.getTitle(), await confirm.getMessage()]).toEqual(['Run “Archive” on 2 items?', 'This can\'t be undone.']);
+      await confirm.choose('Archive');
+      await tmSettleUntil(() => calls(api, 'customers/archive').length === 1, 'the action is sent');
+      expect(calls(api, 'customers/archive')[0]!.body).toEqual({ ids: [1, 2] });
+    });
+
+    it('open the dialog of one with arguments, whose dismissal changes nothing and keeps the selection', async () => {
+      const { api, page, rig } = await openWithActions();
+      await select(page, 0, 1);
+
+      await run(page, 'Invite');
+      await tmSettleUntil(() => modals().at(-1)?.querySelector('tm-form-field') != null, 'the dialog opens');
+      await choose('Cancel');
+      await tmSettleUntil(() => events(rig, 'tm.search.bulk').length === 1, 'the action ends');
+      expect(events(rig, 'tm.search.bulk')).toEqual([{ action: 'acme.customer.invite', count: '2-10', outcome: 'dismissed' }]);
+      expect(calls(api, 'customers/invite')).toHaveLength(0);
+      expect(await page.getSelectionText()).toBe('2 items selected');
+    });
+
+    it("toast a job one starts, which tracks it, with no announcement", async () => {
+      const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+      onTestFinished(() => announce.mockRestore());
+      const { api, page } = await openWithActions();
+      const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+      api.respond('customers/recalculate', { jobId: 12 });
+      await select(page, 0, 1);
+
+      await run(page, 'Recalculate');
+      await tmSettleUntil(() => started.mock.calls.length === 1, 'the job toasts');
+      expect(started).toHaveBeenCalledWith(12);
+      await tmSettleUntil(() => document.querySelector('[data-tm-selection-count]') === null, 'the selection clears');
+      expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('Recalculate'), 'polite');
+    });
+
+    it('count the rows kept after a warning, and place a row error against them', async () => {
+      const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+      onTestFinished(() => announce.mockRestore());
+      const { api, page } = await openWithActions();
+      const answers: (() => unknown)[] = [
+        () => {
+          throw warning('Acme_Customer_HasOpenInvoices', [2]);
+        },
+        () => null,
+        () => {
+          throw warning('Acme_Customer_HasOpenInvoices', [2]);
+        },
+        () => {
+          throw inUse(1);
+        },
+      ];
+      api.respond('customers/refresh-terms', () => answers.shift()!());
+
+      // Continued without the second row: two rows ran.
+      await select(page, 0, 1, 2);
+      await run(page, 'Refresh terms');
+      await tmSettleUntil(() => modals().length === 1, 'the warning asks');
+      await choose('Continue without this one');
+      await tmSettleUntil(() => document.querySelector('[data-tm-selection-count]') === null, 'the selection clears');
+      expect(announce).toHaveBeenCalledWith('Refresh terms ran on 2 items.', 'polite');
+
+      // Continued without the second row again: the in-use row at ids[1] of the rows kept is the third.
+      await tmSettleUntil(settled, 'the page settles');
+      await select(page, 0, 1, 2);
+      await run(page, 'Refresh terms');
+      await tmSettleUntil(() => modals().length === 1, 'the warning asks');
+      await choose('Continue without this one');
+      const shown = await errorDialog();
+      expect(shown.items).toEqual(['C-003 - Customer 3']);
+      expect(calls(api, 'customers/refresh-terms').map((call) => (call.body as TmJsonObject)['ids'])).toEqual([
+        [1, 2, 3],
+        [1, 3],
+        [1, 2, 3],
+        [1, 3],
+      ]);
+    });
+  });
+
   describe('the disabled reasons', () => {
     it('disable every action past the entity\'s maxIds, saying "Select at most {max} items"', async () => {
       const { page } = await open({ chunk: capped(2) });
@@ -530,6 +798,7 @@ describe("the search page's selection bar and bulk actions", () => {
         },
       };
       const { page } = await open({ customer: { ...CUSTOMER, pageActions: [flag] }, labels: { en: { Acme_Flag: 'Flag' } } });
+      const stale = vi.spyOn(TestBed.inject(TmPageState), 'markStale');
       await select(page, 0, 1);
 
       await run(page, 'Flag');
@@ -540,6 +809,27 @@ describe("the search page's selection bar and bulk actions", () => {
         { ids: [1, 2], confirmations: [] },
         { ids: [1, 2], confirmations: ['Acme_Customer_Flagged'] },
       ]);
+      // The entity's other remembered pages are stale too.
+      expect(stale).toHaveBeenCalledWith({ tenantId: TestBed.inject(TmUrls).tenantId(), entity: 'acme.Customer' });
+    });
+
+    it("hide a declared action over the selection while the grant it requires is missing", async () => {
+      const declared = (id: string, labelKey: string, requires: readonly [string, string]): TmSearchPageActionDeclaration => ({
+        id,
+        labelKey,
+        selection: true,
+        requires,
+        run: () => Promise.resolve(),
+      });
+      const { page } = await open({
+        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] },
+        customer: { ...CUSTOMER, pageActions: [declared('acme.customer.flag', 'Acme_Flag', ['acme.Customer', 'Update']), declared('acme.customer.note', 'Acme_Note', ['acme.Customer', 'Read'])] },
+        labels: { en: { Acme_Flag: 'Flag', Acme_Note: 'Note' } },
+      });
+      await select(page, 0);
+      const labels = await (await page.openSelectionActions()).getItemLabels();
+      expect(labels).toContain('Note');
+      expect(labels).not.toContain('Flag');
     });
 
     it('change the selection through search.select', async () => {

@@ -49,7 +49,8 @@ import {
   TmTelemetry,
   TmUrls,
 } from '@tellma/core';
-import { TmEntityActions, ɵtmEntityActionId, ɵtmEntityActionLabelKey, ɵtmLoad } from '@tellma/core/entity';
+import { TmEntityActions, ɵtmLoad } from '@tellma/core/entity';
+import { ɵtmEntityActionId, ɵtmEntityActionLabelKey } from '@tellma/core/private';
 import CircleCheck from 'lucide/dist/esm/icons/circle-check.mjs';
 import CircleOff from 'lucide/dist/esm/icons/circle-off.mjs';
 import Copy from 'lucide/dist/esm/icons/copy.mjs';

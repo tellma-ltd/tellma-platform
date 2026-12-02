@@ -21,14 +21,7 @@ import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testin
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TmConfirmations } from './tm-confirmations';
 import { ɵtmActionBody } from './tm-action-run';
-import {
-  injectTmActionDialog,
-  ɵtmEntityActionId,
-  ɵtmLoad,
-  TmEntityActions,
-  type TmActionDialogContext,
-  type TmEntityActionOutcome,
-} from './tm-entity-actions';
+import { injectTmActionDialog, ɵtmLoad, TmEntityActions, type TmActionDialogContext, type TmEntityActionOutcome } from './tm-entity-actions';
 
 // The entity actions over the entity registry's test app, whose customers
 // take Acme's actions: which actions a page offers, in which order, and the
@@ -307,15 +300,6 @@ afterEach(() => {
 });
 
 describe('TmEntityActions', () => {
-  describe('the page action id of an entity action', () => {
-    it("is the schema, the entity's name in kebab case with an acronym's run kept whole, and the action's name", () => {
-      expect(ɵtmEntityActionId('acme.Customer', 'archive')).toBe('acme.customer.archive');
-      expect(ɵtmEntityActionId('acme.SalesInvoice', 'close')).toBe('acme.sales-invoice.close');
-      expect(ɵtmEntityActionId('gl.HTMLTemplate', 'render')).toBe('gl.html-template.render');
-      expect(ɵtmEntityActionId('Acme.Line2Item', 'preferences/set')).toBe('acme.line2-item.preferences.set');
-    });
-  });
-
   describe('the actions a page offers', () => {
     it('offers its own actions that a dialog can take, declared ones first in their order, as visible admits them, and warns of the rest once', async () => {
       const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

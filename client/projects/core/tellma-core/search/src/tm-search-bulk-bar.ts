@@ -10,8 +10,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  type DestroyableInjector,
   DestroyRef,
   DOCUMENT,
+  effect,
   ElementRef,
   EnvironmentInjector,
   inject,
@@ -28,6 +30,7 @@ import {
   type TmActionResult,
   type TmApiError,
   type TmEntityActionDescriptor,
+  type TmEntityDescriptor,
   type TmId,
   type TmJson,
   type TmJsonObject,
@@ -37,8 +40,10 @@ import {
   TmPageActions,
   type TmPermissionOperation,
   TmPermissions,
+  type TmSearchPageActionDeclaration,
 } from '@tellma/core';
-import { TmEntityActions, ɵtmEntityActionId, ɵtmEntityActionLabelKey, ɵtmLoad } from '@tellma/core/entity';
+import { TmEntityActions, ɵtmLoad } from '@tellma/core/entity';
+import { ɵtmEntityActionId, ɵtmEntityActionLabelKey } from '@tellma/core/private';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import { TmMenu, type TmMenuGroup, type TmMenuItem, TmMenuTrigger } from '@tellma/core-ui/menu';
@@ -106,6 +111,22 @@ interface TmBulkEntry {
 
 /** The Actions menu's groups after Export, in order. */
 type TmBulkGroup = 'state' | 'entity' | 'page' | 'delete';
+
+/** What the bulk actions rest on: the entity's metadata, its own actions over a selection and the declared ones. */
+interface TmBulkPlan {
+  /** The entity's resource segment; `null` for one with no endpoint. */
+  readonly segment: TmEntityDescriptor['segment'];
+  /** The operations the entity's endpoint takes. */
+  readonly operations: TmEntityDescriptor['operations'];
+  /** The entity's capabilities, such as `tree` and `activatable`. */
+  readonly capabilities: TmEntityDescriptor['capabilities'];
+  /** The most rows one request may name; 0 for no limit. */
+  readonly maxIds: number;
+  /** The entity's own actions a selection may run, in their order. */
+  readonly offered: readonly TmEntityActionDescriptor[];
+  /** The declaration's page actions over the selection, in declaration order. */
+  readonly declared: readonly TmSearchPageActionDeclaration[];
+}
 
 /**
  * The search page's selection bar: the count of the selected rows, the
@@ -235,18 +256,57 @@ export class ɵTmSearchBulk implements OnInit {
     }
   }
 
-  /** Registers the page actions over the selection, once the host's input is set. */
+  /** Registers the page actions over the selection, once the host's input is set, and tells the host the bar is there. */
   ngOnInit(): void {
-    const { context, actions: declared } = untracked(this.page);
-    const descriptor = untracked(() => context.descriptor);
-    const { name: entity, operations, capabilities, segment, limits } = descriptor;
-    const permissions = this.#permissions;
+    const page = untracked(this.page);
+    const { context, actions: declared } = page;
+    const entity = untracked(() => context.descriptor).name;
     const size = computed(() => context.selection().size);
+    const entityActions = this.#injector.get(TmEntityActions);
+
+    // --- search.select: the assistant's way to change the selection ---
+    this.#actions.register(
+      {
+        id: 'search.select',
+        labelKey: 'tm.searchBulk.select',
+        params: SELECT_PARAMS,
+        invoke: (args) => {
+          const { ids, mode } = args as { readonly ids: readonly TmId[]; readonly mode: 'add' | 'remove' | 'replace' };
+          context.select(ids, mode);
+          return Promise.resolve({ outcome: 'done', data: { selected: untracked(size) } });
+        },
+      },
+      this.#destroyRef,
+    );
+
+    // --- The bulk actions, registered again whenever the entity's metadata, its actions or the declared ones change ---
+    const plan = computed<TmBulkPlan>(
+      () => {
+        const { segment, operations, capabilities, limits } = context.descriptor;
+        return { segment, operations, capabilities, maxIds: limits.maxIds, offered: entityActions.offered(entity, { bulk: true }), declared: declared() };
+      },
+      { equal: samePlan },
+    );
+    this.#follow(plan, (current, destroyRef) => this.#register(current, entity, entityActions, size, destroyRef));
+    page.ready();
+  }
+
+  /**
+   * Registers the bulk actions of one plan, for as long as it stands, and
+   * lists them in the Actions menu.
+   *
+   * @param plan - The entity's metadata and actions the bulk actions rest on.
+   * @param entity - The entity's name.
+   * @param entityActions - The entity actions.
+   * @param size - How many rows are selected.
+   * @param destroyRef - The plan's lifetime, which removes its registrations.
+   */
+  #register(plan: TmBulkPlan, entity: string, entityActions: TmEntityActions, size: Signal<number>, destroyRef: DestroyRef): void {
+    const { segment, operations, capabilities, maxIds } = plan;
+    const permissions = this.#permissions;
 
     // --- The gate every bulk action shares: rows selected, no more than the entity's maxIds, and the grant ---
-    const tooMany = computed(() =>
-      limits.maxIds > 0 && size() > limits.maxIds ? this.#l10n.ɵtext('tm.searchBulk.tooMany', { max: limits.maxIds })() : null,
-    );
+    const tooMany = computed(() => (maxIds > 0 && size() > maxIds ? this.#l10n.ɵtext('tm.searchBulk.tooMany', { max: maxIds })() : null));
     const gate = (allowed: Signal<boolean>, refusal: Signal<string | null>): Pick<TmBulkEntry, 'enabled' | 'reason'> => ({
       enabled: computed(() => size() > 0 && tooMany() === null && allowed()),
       // An empty selection is transient, and says nothing.
@@ -272,24 +332,9 @@ export class ɵTmSearchBulk implements OnInit {
           disabledReason: entry.reason,
           ...action,
         },
-        this.#destroyRef,
+        destroyRef,
       );
     };
-
-    // --- search.select: the assistant's way to change the selection ---
-    this.#actions.register(
-      {
-        id: 'search.select',
-        labelKey: 'tm.searchBulk.select',
-        params: SELECT_PARAMS,
-        invoke: (args) => {
-          const { ids, mode } = args as { readonly ids: readonly TmId[]; readonly mode: 'add' | 'remove' | 'replace' };
-          context.select(ids, mode);
-          return Promise.resolve({ outcome: 'done', data: { selected: untracked(size) } });
-        },
-      },
-      this.#destroyRef,
-    );
 
     // --- Activate and Deactivate, on an activatable entity ---
     if (segment !== null && capabilities.has('activatable') && operations.has('save')) {
@@ -303,12 +348,12 @@ export class ɵTmSearchBulk implements OnInit {
     }
 
     // --- The entity's own actions over a selection: neither single-target nor declared `bulk: false` ---
-    const entityActions = this.#injector.get(TmEntityActions);
-    entityActions.offered(entity, { bulk: true }).forEach((action, index) => {
+    plan.offered.forEach((action, index) => {
       const id = ɵtmEntityActionId(entity, action.name);
+      const icon = action.declaration?.icon;
       register(
         'entity',
-        { id, labelKey: ɵtmEntityActionLabelKey(this.#l10n, entity, action), ...permitted(`action:${action.name}`) },
+        { id, labelKey: ɵtmEntityActionLabelKey(this.#l10n, entity, action), ...(icon !== undefined && { icon }), ...permitted(`action:${action.name}`) },
         {
           order: 100 + index,
           destructive: action.destructive,
@@ -320,7 +365,7 @@ export class ɵTmSearchBulk implements OnInit {
     });
 
     // --- The declaration's page actions over the selection, in declaration order, each shown while its requires holds ---
-    for (const action of untracked(declared)) {
+    for (const action of plan.declared) {
       const required = action.requires;
       const shown = required === undefined ? always : permissions.can(required[0], required[1]);
       register(
@@ -356,6 +401,30 @@ export class ɵTmSearchBulk implements OnInit {
       }
     }
     this.#entries.set(entries);
+  }
+
+  /**
+   * Makes what a value calls for, for as long as the value stands: each
+   * change ends the previous lifetime, removing its registrations, and
+   * starts a new one.
+   *
+   * @param value - The value.
+   * @param make - Makes what the value calls for, tied to the lifetime it is handed.
+   */
+  #follow<V>(value: Signal<V>, make: (value: V, destroyRef: DestroyRef) => void): void {
+    let lifetime: DestroyableInjector | null = null;
+    this.#destroyRef.onDestroy(() => lifetime?.destroy());
+    effect(
+      () => {
+        const current = value();
+        untracked(() => {
+          lifetime?.destroy();
+          lifetime = Injector.create({ providers: [], parent: this.#injector });
+          make(current, lifetime.get(DestroyRef));
+        });
+      },
+      { injector: this.#injector },
+    );
   }
 
   /** Clears the selection: the bar leaves with it, and focus moves to the results. */
@@ -448,6 +517,27 @@ export class ɵTmSearchBulk implements OnInit {
       { injector: this.#injector },
     );
   }
+}
+
+/**
+ * Whether two plans register the same bulk actions: the same segment, cap,
+ * operations and capabilities, and the same actions in the same order.
+ *
+ * @param a - One plan.
+ * @param b - The other.
+ * @returns Whether they are the same.
+ */
+function samePlan(a: TmBulkPlan, b: TmBulkPlan): boolean {
+  const sameSet = <T>(x: ReadonlySet<T>, y: ReadonlySet<T>): boolean => x.size === y.size && [...x].every((item) => y.has(item));
+  const sameList = <T>(x: readonly T[], y: readonly T[]): boolean => x.length === y.length && x.every((item, index) => item === y[index]);
+  return (
+    a.segment === b.segment &&
+    a.maxIds === b.maxIds &&
+    sameSet(a.operations, b.operations) &&
+    sameSet(a.capabilities, b.capabilities) &&
+    sameList(a.offered, b.offered) &&
+    sameList(a.declared, b.declared)
+  );
 }
 
 /**

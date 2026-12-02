@@ -466,6 +466,13 @@ function typeKey(key: string): void {
 }
 
 describe('TmSearchHost', () => {
+  // The route's code and the chunks a first read loads (its return, and the selection bar, which a settled page
+  // waits for) load once up front: each file's first test waits on its page with a 4 s deadline, which a cold fetch
+  // of that code from the test server must not spend.
+  beforeAll(async () => {
+    await Promise.all([import('@tellma/core/search' as string), import('./tm-search-return'), import('./tm-search-bulk-bar')]);
+  });
+
   describe('the first load', () => {
     it('draws skeleton rows under the headers, then the rows the query reads', async () => {
       // The first read waits, so the skeleton shows before the rows land.

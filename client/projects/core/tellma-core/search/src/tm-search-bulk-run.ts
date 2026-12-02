@@ -37,7 +37,8 @@ import { TmErrorDialog } from '@tellma/core-ui/error-dialog';
 // goes to the error presenter. An entity action with arguments opens its
 // dialog instead (spec 0031 §10.4). A declared page action over the
 // selection runs in the host's injection context and refreshes the page
-// itself, and announces nothing: the page shows the change.
+// itself, and announces nothing: the page shows the change; it marks the
+// entity's remembered pages stale like every other bulk action.
 
 /** What a bulk action reads from the selection bar and asks of it. Internal: the selection bar builds it over the search host. */
 export interface ɵTmSearchBulkHost {
@@ -98,7 +99,7 @@ export async function ɵtmSearchBulkRun(host: ɵTmSearchBulkHost, id: string, re
       const { action, args } = request;
       const outcome = await injector
         .get(TmEntityActions)
-        .dialog(entity, action.name, ids, { returnEntities: false, ...(args !== undefined && { arguments: args }) });
+        .dialog(entity, action.name, ids, { returnEntities: false, ...(args !== undefined && { arguments: args }), ɵsent: (rows) => (sent = rows) });
       if (outcome === null || outcome.kind === 'declined') {
         track(outcome === null ? 'dismissed' : 'declined');
         return { outcome: 'cancelled' };
@@ -108,7 +109,7 @@ export async function ɵtmSearchBulkRun(host: ɵTmSearchBulkHost, id: string, re
         injector.get(TmOutcomeToasts).jobStarted(outcome.jobId);
         data = { jobId: outcome.jobId };
       } else {
-        message = l10n.ɵtext('tm.searchBulk.ran', { n: ids.length, action: untracked(action.label) })();
+        message = l10n.ɵtext('tm.searchBulk.ran', { n: sent.length, action: untracked(action.label) })();
         data = outcome.kind === 'own' ? outcome.result : undefined;
       }
     } else {
@@ -141,13 +142,14 @@ export async function ɵtmSearchBulkRun(host: ɵTmSearchBulkHost, id: string, re
     return failed(injector, entity, sent, error, track);
   }
 
-  // --- Success: the selection clears and the bar leaves with it; the lists refetch and this page reads again ---
+  // --- Success: the selection clears and the bar leaves with it; the entity's remembered pages turn stale and this page reads again ---
   context.select([], 'replace');
+  const tenantId = injector.get(TmUrls).tenantId();
+  if (tenantId !== null) {
+    injector.get(TmPageState).markStale({ tenantId, entity });
+  }
+  // A declared action refreshes what it changes itself.
   if (request.kind !== 'page') {
-    const tenantId = injector.get(TmUrls).tenantId();
-    if (tenantId !== null) {
-      injector.get(TmPageState).markStale({ tenantId, entity });
-    }
     context.refresh();
   }
   if (message !== null) {
