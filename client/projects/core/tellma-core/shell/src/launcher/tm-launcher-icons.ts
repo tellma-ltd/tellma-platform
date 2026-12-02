@@ -14,6 +14,7 @@ import Globe from 'lucide/dist/esm/icons/globe.mjs';
 import LayoutDashboard from 'lucide/dist/esm/icons/layout-dashboard.mjs';
 import Link from 'lucide/dist/esm/icons/link.mjs';
 import List from 'lucide/dist/esm/icons/list.mjs';
+import Loader from 'lucide/dist/esm/icons/loader.mjs';
 import Pin from 'lucide/dist/esm/icons/pin.mjs';
 import Plus from 'lucide/dist/esm/icons/plus.mjs';
 import Settings from 'lucide/dist/esm/icons/settings.mjs';
@@ -43,6 +44,7 @@ const ICONS: Readonly<Record<string, TmIconSource>> = {
   'layout-dashboard': LayoutDashboard,
   link: Link,
   list: List,
+  loader: Loader,
   pin: Pin,
   plus: Plus,
   settings: Settings,

@@ -8,8 +8,10 @@ import type { TmStringTree } from '@tellma/core';
 // The Arabic of the attention panels, rows and pages: the bell's and the
 // tray's panels, under `tm.attentionPanels`, the attention rows (an
 // assignment's caption title and the assignment list's lines), under
-// `tm.attentionRows`, and the Notifications section of My settings, under
-// `tm.attentionPages`. It is a table of its own beside the platform's main
+// `tm.attentionRows`, the Notifications section of My settings, under
+// `tm.attentionPages`, the Notifications and Jobs pages' cells, under
+// `tm.attentionCells`, and the job details page, under `tm.attentionJob`.
+// It is a table of its own beside the platform's main
 // one, so each one's ceiling holds; `tmArabic()` merges it under `tm` on the
 // first switch to Arabic. Labels and button names are verbal nouns, as
 // Arabic interfaces write them; the questions conjugate for the addressee.
@@ -29,8 +31,9 @@ function addressed(male: string, female: string): string {
 /**
  * The Arabic of the attention panels, rows and pages, under `tm`: the
  * bell's panel, its In progress section and the tray's panel, the
- * assignment captions and list lines, and the Notifications section of My
- * settings. The same shape as their English.
+ * assignment captions and list lines, the Notifications section of My
+ * settings, the Notifications and Jobs pages' cells, and the job details
+ * page. The same shape as their English.
  */
 export const TM_ATTENTION_STRINGS_AR: TmStringTree = {
   attentionPanels: {
@@ -127,5 +130,22 @@ export const TM_ATTENTION_STRINGS_AR: TmStringTree = {
       set: 'تشغيل قناة إشعار أو إيقافها',
       test: 'إرسال رسالة تجريبية',
     },
+  },
+  // The Notifications and Jobs pages' cells: a notification's unread mark and a job's progress words.
+  attentionCells: {
+    unread: 'غير مقروء',
+    waiting: 'بانتظار البدء',
+    review: 'مراجعة',
+  },
+  // The job details page: the progress block, the owning record's link, the confirmation block and the announcements.
+  attentionJob: {
+    started: 'بدأت {time}',
+    open: 'فتح {entity}',
+    warnings: 'توقفت المهمة لتسأل قبل أن تتابع رغم هذه التحذيرات:',
+    more: 'و{count, number} غيرها',
+    finished: 'اكتملت المهمة.',
+    failed: 'فشلت المهمة: {message}',
+    stopped: 'أُوقفت المهمة.',
+    awaiting: 'المهمة بانتظار التأكيد.',
   },
 };
