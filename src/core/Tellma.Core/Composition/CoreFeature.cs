@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Client;
@@ -20,6 +21,7 @@ using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Sharing;
+using Tellma.Core.Abstractions.Support;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
@@ -39,6 +41,7 @@ using Tellma.Core.Outbox;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Reports;
 using Tellma.Core.Settings;
+using Tellma.Core.Support;
 using Tellma.Core.Users;
 
 namespace Tellma.Core.Composition
@@ -300,6 +303,23 @@ namespace Tellma.Core.Composition
                 .Entity<Import, ImportService>()
                 .Model<ImportConfiguration>()
                 .Singleton<IAccessCriteriaProvider, ImportAccessCriteria>();
+
+            // --- Support requests: the rows and their stack, the self-scope, the screenshots' kind and
+            // the administrators' notice ---
+            // spec 0026 §12.3, §12.4, §12.6. A Query | Details | Delete | Enlist stack whose rows arrive
+            // only through its submit action, which enlists them with its own frame. Every member reads
+            // the requests they sent; administrators read and delete them all through roles. The
+            // screenshot's kind comes from the row's blob reference, narrowed to the three image types
+            // the support dialog sends; its thumbnail stays, for the details page.
+            _ = contribution
+                .Entity<SupportRequest, SupportRequestService>()
+                .Model<SupportRequestConfiguration>()
+                .Singleton<IAccessCriteriaProvider, SupportRequestAccessCriteria>()
+                .BlobKind(SupportRequest.ScreenshotKind, static policy => policy with
+                {
+                    AllowedContentTypes = Array.AsReadOnly([BlobContentTypes.Png, BlobContentTypes.Jpeg, BlobContentTypes.WebP]),
+                })
+                .NotificationType(SupportNotices.RequestedDescriptor);
 
             // --- Background jobs: the job and schedule tables, their machinery's tables and table types,
             // and the notices and client event a completion raises ---

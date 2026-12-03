@@ -620,6 +620,42 @@ export interface CoreSettings {
   digits?: CoreDigitStyle | null;
 }
 
+/** A row of the entity `core.SupportRequest`, as the wire carries it. */
+export interface CoreSupportRequest {
+  /** The property `Id`. */
+  id: number;
+  /** The property `CreatedAt`. */
+  createdAt: string;
+  /** The property `CreatedById`. */
+  createdById: number;
+  /** The property `ModifiedAt`. */
+  modifiedAt: string;
+  /** The property `ModifiedById`. */
+  modifiedById: number;
+  /** The property `Message`. */
+  message?: string | null;
+  /** The property `UiVersion`. */
+  uiVersion: string;
+  /** The property `ServerVersion`. */
+  serverVersion: string;
+  /** The property `RouteTemplate`. */
+  routeTemplate?: string | null;
+  /** The property `PageUrl`. */
+  pageUrl?: string | null;
+  /** The property `TraceIds`. */
+  traceIds?: string | null;
+  /** The property `UserAgent`. */
+  userAgent?: string | null;
+  /** The property `IncludesPageData`. */
+  includesPageData: boolean;
+  /** The property `DumpJson`. */
+  dumpJson: TmJson;
+  /** The property `ScreenshotId`. */
+  screenshotId?: number | null;
+  /** The property `ExpiresAt`. */
+  expiresAt: string;
+}
+
 /** A row of the entity `core.User`, as the wire carries it. */
 export interface CoreUser {
   /** The property `Id`. */
@@ -765,6 +801,8 @@ declare module '@tellma/core' {
     'core.SettingEntry': CoreSettingEntry;
     /** The entity `core.Settings`. */
     'core.Settings': CoreSettings;
+    /** The entity `core.SupportRequest`. */
+    'core.SupportRequest': CoreSupportRequest;
     /** The entity `core.User`. */
     'core.User': CoreUser;
     /** The entity `core.UserStamp`. */
@@ -899,6 +937,13 @@ declare module '@tellma/core' {
       scalars: 'Id' | 'CreatedAt' | 'CreatedById' | 'ModifiedAt' | 'ModifiedById' | 'TenantId' | 'Name' | 'Name2' | 'Name3' | 'PrimaryLanguage' | 'SecondaryLanguage' | 'TertiaryLanguage' | 'PrimaryCalendar' | 'SecondaryCalendar' | 'TimeZone' | 'Region' | 'Digits';
       groups: 'Name';
       navigations: { CreatedBy: 'core.User'; ModifiedBy: 'core.User' };
+      children: {};
+    };
+    /** The path shape of the entity `core.SupportRequest`. */
+    'core.SupportRequest': {
+      scalars: 'Id' | 'CreatedAt' | 'CreatedById' | 'ModifiedAt' | 'ModifiedById' | 'Message' | 'UiVersion' | 'ServerVersion' | 'RouteTemplate' | 'PageUrl' | 'TraceIds' | 'UserAgent' | 'IncludesPageData' | 'ScreenshotId' | 'ExpiresAt';
+      groups: never;
+      navigations: { CreatedBy: 'core.User'; ModifiedBy: 'core.User'; Screenshot: 'core.Blob' };
       children: {};
     };
     /** The path shape of the entity `core.User`. */

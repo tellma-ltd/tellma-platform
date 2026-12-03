@@ -28,6 +28,7 @@ using Tellma.Core.Outbox;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Reports;
 using Tellma.Core.Sharing;
+using Tellma.Core.Support;
 using Tellma.Core.Tenancy;
 using Tellma.Core.Users;
 
@@ -208,6 +209,9 @@ namespace Tellma.Core.Composition
 
             // --- Stored reports: the options, the dashboards' read-through and the service's collaborators (spec 0033 §2, §5.7, §14) ---
             ReportsComposition.Register(services, _record, options);
+
+            // --- Support requests: the options, the instrument and the service's collaborators (spec 0026 §12.1, §12.3) ---
+            SupportComposition.Register(services, options);
 
             // --- Server-built links (spec 0011 §5.10), over the stack registry's routes ---
             services.AddSingleton<ITellmaLinks, TellmaLinks>();
