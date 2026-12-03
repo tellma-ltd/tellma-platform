@@ -7,11 +7,10 @@ import type { Page } from '@playwright/test';
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { readsBeforeBarrier, recordEntityReads } from '../support/entity';
 import {
   codeOf,
   gridRows,
-  recordDataRequests,
-  requestsBeforeBarrier,
   searchField,
   settleRead,
   tiles,
@@ -73,7 +72,7 @@ test.describe('view toggle', () => {
     await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
 
     // --- To tiles: the same page, the highlight and the selection on their tiles, nothing read ---
-    const requests = recordDataRequests(page);
+    const requests = recordEntityReads(page);
     await toggleTo(page, 'tiles');
     await expect(page).toHaveURL('/1/customers?page=2&view=tiles');
     await expect(page.locator('tm-search-host .tm-tiles__item--active')).toContainText(code);
@@ -81,7 +80,7 @@ test.describe('view toggle', () => {
     await expect(page.locator('tm-search-host .tm-tiles__item--selected')).toContainText(
       selectedCode,
     );
-    expect(await requestsBeforeBarrier(page, requests), 'the toggle to tiles').toEqual([]);
+    expect(await readsBeforeBarrier(page, requests), 'the toggle to tiles').toEqual([]);
 
     // --- Back to the grid: the same rows, highlight and selection, nothing read ---
     await toggleTo(page, 'grid');
@@ -92,7 +91,7 @@ test.describe('view toggle', () => {
       gridRows(page).nth(2).locator('[data-tm-checkcell] [role="checkbox"]'),
     ).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
-    expect(await requestsBeforeBarrier(page, requests), 'the toggle back').toEqual([]);
+    expect(await readsBeforeBarrier(page, requests), 'the toggle back').toEqual([]);
   });
 
   for (const width of [390, 768] as const) {
@@ -111,12 +110,12 @@ test.describe('view toggle', () => {
       await expect(viewToggle(page)).toBeVisible({ timeout: VIEW_TOGGLE_MS });
 
       // --- The other view, from the toggle, over the rows the page holds ---
-      const requests = recordDataRequests(page);
+      const requests = recordEntityReads(page);
       await toggleTo(page, other);
       await expect(page).toHaveURL(`/1/customers?view=${other}`);
       await expect(shown(other).first()).toBeVisible();
       await expect(shown(other).first()).toContainText('C-001');
-      expect(await requestsBeforeBarrier(page, requests), 'the toggle').toEqual([]);
+      expect(await readsBeforeBarrier(page, requests), 'the toggle').toEqual([]);
     });
   }
 });

@@ -7,11 +7,11 @@ import { signInAs } from '@tellma/core-testing/e2e';
 import type { Page } from '@playwright/test';
 
 import { expect, holdSelectChunks, test } from '../support/acme';
+import { columnKeys } from '../support/entity';
 import {
   SEARCH_TEXT,
   codeOf,
   columnHeader,
-  columnKeys,
   gridRows,
   recordReadSignals,
   recordedReads,
@@ -126,6 +126,11 @@ test.describe("Acme's search declarations", () => {
     const cell = gridRows(page).first().locator('acme-credit-cell');
     await expect(cell.locator('.acme-credit-cell__text')).toHaveText(/250[,٬]000|٢٥٠[,٬]٠٠٠/);
     await expect(cell.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+
+    // --- The number sits physically right of the bar in either direction, where the grid aligns numbers ---
+    const text = (await cell.locator('.acme-credit-cell__text').boundingBox())!;
+    const bar = (await cell.locator('.acme-credit-cell__bar').boundingBox())!;
+    expect(text.x).toBeGreaterThanOrEqual(bar.x + bar.width);
   });
 
   test("the customers' tiles show the picture, the code under the name and the active badge", async ({

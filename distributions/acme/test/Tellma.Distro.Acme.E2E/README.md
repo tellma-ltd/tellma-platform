@@ -18,6 +18,7 @@ Tellma.Distro.Acme.E2E/
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
 ├── support/acme.ts          # the fixture (the CSP watch), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
+├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 └── specs/                   # the flows
 ```
@@ -132,12 +133,13 @@ the development host on `ACME_WEB` or with another worktree.
 - `support/search.ts` holds the search pages' texts in both languages (`SEARCH_TEXT`), their parts
   (the rows, the headers, the tiles, the field, the progress bar), the wait for a read to settle
   (`settleRead`, `settled`), the record of the reads the app sends and aborts
-  (`recordReadSignals`), the count of the data requests a flow sets off, closed by a barrier
-  request (`recordDataRequests`, `requestsBeforeBarrier`), the boxes of the controls the
-  geometry flows hold still (`controlBoxes`), the wait for a popup's finite animations
-  (`animationsFinished`) and the keyboard helpers (`pressUntilFocused`, `chooseMenuItem`,
-  `highlighted`). A search flow warms the app up first (`warmUp`), so its lazy chunks come from the
-  service worker's cache: a cold load's chunk fetches can abort and leave the page loading.
+  (`recordReadSignals`), the boxes of the controls the geometry flows hold still
+  (`controlBoxes`) and the keyboard helpers (`pressUntilFocused`, `chooseMenuItem`,
+  `highlighted`); a search flow that pins "no request", or waits for a popup's finite
+  animations, takes `recordEntityReads`, `readsBeforeBarrier` and `animationsFinished` from
+  `support/entity.ts`. A new search flow warms the app up first (`warmUp`), so its lazy chunks come
+  from the service worker's cache: a cold load's chunk fetches can abort and leave the page
+  loading. `search-page.spec.ts` stays cold on purpose, so the cold load it covers keeps a flow.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's

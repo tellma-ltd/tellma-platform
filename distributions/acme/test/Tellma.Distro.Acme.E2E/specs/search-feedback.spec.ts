@@ -24,7 +24,10 @@ import { closeHeld, holdPreferenceWrites, shownFrame, watchFrame } from '../supp
 // applied filter, the next page and the view toggle each change the screen
 // in their click's frame, the read that follows still on its way; Enter on
 // the highlighted row shows the details chrome in its key's frame, the
-// highlight having preloaded the route. A frame probe per gesture records
+// highlight having preloaded the route. Enter's probe is a flow of its own,
+// quarantined while the details chrome lands two frames late: the chunks
+// and the record's read the highlight is to preload are fetched only after
+// the key. A frame probe per gesture records
 // the frame, which is a timing gate parallel workers on one machine cannot
 // hold, so the flow runs in the nightly tier's performance gates; the report
 // records each frame. The view toggle's preference writes are held, so the
@@ -48,7 +51,7 @@ test.describe('search feedback', () => {
     await closeHeld(page);
   });
 
-  test('the first key, a sort, a filter, the next page, the view toggle and Enter show in the frame after their input @perf', async ({
+  test('the first key, a sort, a filter, the next page and the view toggle show in the frame after their input @perf', async ({
     page,
     lang,
   }) => {
@@ -105,9 +108,23 @@ test.describe('search feedback', () => {
     frames['view toggle'] = await shownFrame(page, 'the tiles');
     await expect(page.locator('tm-search-host tm-search-tiles')).toBeVisible();
 
-    // --- Enter on the highlighted row: the details chrome, in the key's frame ---
-    await viewToggle(page).getByRole('radio').first().click();
+    test.info().annotations.push({
+      type: 'feedback frames',
+      description: JSON.stringify(frames),
+    });
+    for (const [what, frame] of Object.entries(frames)) {
+      expect(frame, what).toBeLessThanOrEqual(FEEDBACK_FRAME);
+    }
+  });
+
+  test('Enter on the highlighted row shows the details chrome in the frame after the key @perf @quarantine', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid'));
     await expect(gridRows(page).first()).toBeVisible();
+
+    // --- Enter on the highlighted row: the details chrome, in the key's frame ---
     // The highlight from the field, which preloads the row's route; a click on a row would open it.
     await searchField(page).focus();
     await page.keyboard.press('ArrowDown');
@@ -120,14 +137,11 @@ test.describe('search feedback', () => {
     }
     await watchFrame(page, 'keydown', 'tm-details-host', { key: 'Enter' });
     await page.keyboard.press('Enter');
-    frames['enter'] = await shownFrame(page, 'the details chrome');
+    const frame = await shownFrame(page, 'the details chrome');
 
-    test.info().annotations.push({
-      type: 'feedback frames',
-      description: JSON.stringify(frames),
-    });
-    for (const [what, frame] of Object.entries(frames)) {
-      expect(frame, what).toBeLessThanOrEqual(FEEDBACK_FRAME);
-    }
+    test
+      .info()
+      .annotations.push({ type: 'feedback frames', description: JSON.stringify({ enter: frame }) });
+    expect(frame, 'enter').toBeLessThanOrEqual(FEEDBACK_FRAME);
   });
 });

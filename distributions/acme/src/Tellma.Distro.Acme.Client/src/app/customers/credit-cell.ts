@@ -24,7 +24,7 @@ const ACME_CREDIT_FULL = 1_000_000;
   imports: [TmProgressBar],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- The bar first, so the number keeps the end of the cell, where the grid aligns numbers. -->
+    <!-- The bar first, so the number keeps the cell's physical right, where the grid aligns numbers in either direction. -->
     <tm-progress-bar class="acme-credit-cell__bar" [value]="percent()" [label]="text()" />
     <span class="acme-credit-cell__text">{{ text() }}</span>
   `,
@@ -35,6 +35,11 @@ const ACME_CREDIT_FULL = 1_000_000;
       align-items: center;
       max-inline-size: 100%;
       vertical-align: middle;
+    }
+
+    /* Right to left, the row turns round, so the number stays physically right of the bar. */
+    :host(:dir(rtl)) {
+      flex-direction: row-reverse;
     }
 
     .acme-credit-cell__bar {

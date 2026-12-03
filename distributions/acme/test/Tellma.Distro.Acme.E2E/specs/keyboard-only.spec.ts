@@ -6,11 +6,11 @@
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
+import { columnKeys } from '../support/entity';
 import {
   SEARCH_TEXT,
   chooseMenuItem,
   codeOf,
-  columnKeys,
   gridRows,
   highlighted,
   pressUntilFocused,
@@ -165,7 +165,7 @@ test.describe('keyboard only', () => {
 
   test.describe('the selection', () => {
     /** The customer the flow deactivates, by its id, once known. */
-    let bulkId: string | null = null;
+    let bulkId: number | null = null;
     /** The `Tellma-Client` header the app sends, which a direct call to the API needs. */
     let client: string | null = null;
 
@@ -189,7 +189,7 @@ test.describe('keyboard only', () => {
             'Tellma-Client': client,
           },
           data: JSON.stringify({
-            ids: [Number(bulkId)],
+            ids: [bulkId],
             returnEntities: false,
           }),
         });
@@ -212,8 +212,12 @@ test.describe('keyboard only', () => {
         await page.keyboard.press('ArrowDown');
       }
       await expect(highlighted(page)).toHaveCount(1);
-      bulkId = await highlighted(page).getAttribute('data-tm-key');
-      expect(bulkId, "the highlighted row's id").not.toBeNull();
+      // The row's key in the grid, and its id from its link to its details page.
+      const bulkKey = await highlighted(page).getAttribute('data-tm-key');
+      expect(bulkKey, "the highlighted row's key").not.toBeNull();
+      const href = await highlighted(page).locator('a.tm-search-host__link').getAttribute('href');
+      bulkId = Number(/\/customers\/(\d+)$/.exec(href ?? '')?.[1]);
+      expect(bulkId, "the highlighted row's id").toBeGreaterThan(0);
 
       for (const [action, verb] of [
         [text.deactivate, 'deactivate'],
@@ -231,7 +235,10 @@ test.describe('keyboard only', () => {
           'focus is on the highlighted row',
         ).toBe(true);
         await page.keyboard.press('Space');
-        await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
+        // One row selected: the count in English, the word for one in Arabic.
+        await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveText(
+          text.oneSelected,
+        );
 
         // --- Shift+Tab reaches the selection bar's Actions; Enter opens it, and the action runs ---
         await pressUntilFocused(page, 'Shift+Tab', 'tm-search-host [data-tm-selection-actions]');
@@ -242,12 +249,17 @@ test.describe('keyboard only', () => {
             new URL(response.url()).pathname === `/2/api/web/customers/${verb}`,
         );
         await chooseMenuItem(page, action);
-        expect((await written).ok(), `the ${verb} write`).toBe(true);
+        const response = await written;
+        expect(response.ok(), `the ${verb} write`).toBe(true);
+        // The write carries the highlighted row alone.
+        expect(response.request().postDataJSON()).toEqual(
+          expect.objectContaining({ ids: [bulkId] }),
+        );
 
         // --- The selection clears, and the page reads again, the row still highlighted ---
         await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveCount(0);
         await settled(page);
-        await expect(highlighted(page)).toHaveAttribute('data-tm-key', bulkId!);
+        await expect(highlighted(page)).toHaveAttribute('data-tm-key', bulkKey!);
       }
       bulkId = null;
     });

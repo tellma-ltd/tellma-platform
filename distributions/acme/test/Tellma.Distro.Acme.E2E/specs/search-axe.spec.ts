@@ -7,8 +7,9 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { expectNoAxeViolations, fakeProblem, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { animationsFinished } from '../support/entity';
 import {
-  animationsFinished,
+  SEARCH_TEXT,
   cellOf,
   gridRows,
   isRead,
@@ -101,7 +102,9 @@ test.describe('the search page under axe', () => {
 
       test('the first load, the rows, a reload, no data, no matches, an invalid filter, a calculation error and a failure pass axe', async ({
         page,
+        lang,
       }) => {
+        const text = SEARCH_TEXT[lang];
         // --- The first load: the skeleton under the drawn headers, the read held ---
         const reads = (url: URL): boolean => isRead(url, 'customers');
         const held: Route[] = [];
@@ -131,12 +134,12 @@ test.describe('the search page under axe', () => {
 
         // --- No matches ---
         await settleRead(page, 'customers', () => searchField(page).fill('zzzz'));
-        await expect(shownState(page)).toBeVisible();
+        await expect(shownState(page)).toContainText(text.noMatches);
         await scan(page);
 
         // --- An invalid advanced filter ---
         await page.goto(`/1/customers?view=grid${advanced('NoSuchColumn = 1')}`);
-        await expect(shownState(page)).toBeVisible();
+        await expect(shownState(page)).toContainText(text.invalidFilter);
         await scan(page);
 
         // --- No data: the server's page, emptied in the browser ---
@@ -152,14 +155,14 @@ test.describe('the search page under axe', () => {
         };
         await page.context().route(reads, empty);
         await page.goto('/1/customers?view=grid');
-        await expect(shownState(page)).toBeVisible();
+        await expect(shownState(page)).toContainText(text.noData);
         await scan(page);
         await page.context().unroute(reads, empty);
 
         // --- A calculation error ---
         const arithmetic = await fakeProblem(page, 'web/customers/query', {
           status: 422,
-          code: 'Query.ArithmeticFailed',
+          code: 'validation',
           extensions: {
             errors: [
               {
@@ -170,7 +173,7 @@ test.describe('the search page under axe', () => {
           },
         });
         await page.goto('/1/customers?view=grid');
-        await expect(shownState(page)).toBeVisible();
+        await expect(shownState(page)).toContainText(text.calculation);
         await scan(page);
         await arithmetic();
 
@@ -180,7 +183,7 @@ test.describe('the search page under axe', () => {
           code: 'internal-error',
         });
         await page.goto('/1/customers?view=grid');
-        await expect(shownState(page)).toBeVisible();
+        await expect(shownState(page)).toContainText(text.failed);
         await scan(page);
         await failure();
       });

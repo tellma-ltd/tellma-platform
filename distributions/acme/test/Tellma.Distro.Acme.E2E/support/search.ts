@@ -4,7 +4,6 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { tmIsServerPath } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect } from './acme';
 
@@ -33,6 +32,16 @@ export interface SearchText {
   readonly createdByMe: string;
   /** The region's state when a filter or a search matches nothing. */
   readonly noMatches: string;
+  /** The region's state when the entity has no rows at all. */
+  readonly noData: string;
+  /** The selection bar's count of one selected row, at the wider widths. */
+  readonly oneSelected: string;
+  /** The region's state when the address's filter expression is not valid. */
+  readonly invalidFilter: string;
+  /** The region's state when a column or filter fails to calculate. */
+  readonly calculation: string;
+  /** The heading of the error view the region shows when the read fails otherwise. */
+  readonly failed: string;
   /** The selection bar's Actions menu. */
   readonly actions: string;
   /** The Actions menu's Activate. */
@@ -56,6 +65,11 @@ export const SEARCH_TEXT: Readonly<Record<AcmeLanguage, SearchText>> = {
     creditHigh: 'High',
     createdByMe: 'Created by me',
     noMatches: 'No matches',
+    noData: 'Nothing here yet',
+    oneSelected: '1 item selected',
+    invalidFilter: 'This filter expression is not valid',
+    calculation: "A column or filter can't be calculated for some rows",
+    failed: 'Something went wrong',
     actions: 'Actions',
     activate: 'Activate',
     deactivate: 'Deactivate',
@@ -71,6 +85,11 @@ export const SEARCH_TEXT: Readonly<Record<AcmeLanguage, SearchText>> = {
     creditHigh: 'مرتفع',
     createdByMe: 'من إنشائي',
     noMatches: 'لا توجد نتائج مطابقة',
+    noData: 'لا يوجد شيء هنا بعد',
+    oneSelected: 'عنصر واحد محدد',
+    invalidFilter: 'تعبير التصفية هذا غير صالح',
+    calculation: 'يتعذّر حساب عمود أو عامل تصفية لبعض الصفوف',
+    failed: 'حدث خطأ ما',
     actions: 'الإجراءات',
     activate: 'تنشيط',
     deactivate: 'إلغاء التنشيط',
@@ -197,18 +216,6 @@ export async function cellOf(page: Page, row: Locator, key: string): Promise<Loc
  */
 export async function codeOf(page: Page, row: Locator): Promise<string> {
   return (await (await cellOf(page, row, 'Code')).innerText()).trim();
-}
-
-/**
- * The column keys the grid shows, in order.
- *
- * @param page - The page.
- * @returns The keys.
- */
-export function columnKeys(page: Page): Promise<string[]> {
-  return page
-    .locator('tm-search-host .tm-grid [role="columnheader"][data-key]')
-    .evaluateAll((headers) => headers.map((header) => header.getAttribute('data-key') ?? ''));
 }
 
 // --- Reads ---
@@ -339,64 +346,6 @@ export function recordedReads(page: Page): Promise<readonly RecordedRead[]> {
   );
 }
 
-/**
- * The paths of the shell's own traffic, which runs whatever the page shows:
- * syncs, the inbox summary, the hub, the user's own reads and writes,
- * telemetry, and the session and distribution reads.
- */
-const SHELL_TRAFFIC =
-  /\/(?:client\/sync|inbox\/summary|users\/me\/|client-telemetry|distribution-info)|^\/(?:\d+\/hub|\d+\/blobs|bff)\//;
-
-/** The query parameter that marks a barrier request as the flow's own. */
-const BARRIER = 'e2e-barrier';
-
-/**
- * Records the paths of the server requests the context's pages send from
- * now on for data: every server request but the shell's own traffic and the
- * files the rows name (a tile's picture is a file, not a read). The
- * service worker's own fetch of a page's request is that request again, so
- * only the pages' count.
- *
- * @param page - The page.
- * @returns The paths, as they are sent; a barrier shows as its token.
- */
-export function recordDataRequests(page: Page): string[] {
-  const paths: string[] = [];
-  page.context().on('request', (request) => {
-    if (request.serviceWorker() !== null) {
-      return;
-    }
-    const url = new URL(request.url());
-    if (url.searchParams.has(BARRIER)) {
-      paths.push(`${BARRIER}:${url.searchParams.get(BARRIER)}`);
-    } else if (tmIsServerPath(url.pathname) && !SHELL_TRAFFIC.test(url.pathname)) {
-      paths.push(url.pathname);
-    }
-  });
-  return paths;
-}
-
-/**
- * The data requests {@link recordDataRequests} recorded before a barrier: a
- * request the page sends now, which the browser reports after every request
- * the page sent before it. So a read an earlier action set off is among
- * them, however late its report.
- *
- * @param page - The page.
- * @param paths - The recorded paths.
- * @returns The paths recorded before the barrier, the earlier barriers left out.
- */
-export async function requestsBeforeBarrier(page: Page, paths: string[]): Promise<string[]> {
-  const token = Math.random().toString(36).slice(2);
-  await page.evaluate(
-    (url) => fetch(url).then((response) => response.text()),
-    `/api/distribution-info?${BARRIER}=${token}`,
-  );
-  const marker = `${BARRIER}:${token}`;
-  await expect.poll(() => paths.includes(marker)).toBe(true);
-  return paths.slice(0, paths.indexOf(marker)).filter((path) => !path.startsWith(`${BARRIER}:`));
-}
-
 // --- Keys ---
 
 /** The most Tab or arrow presses a flow spends reaching a control before it fails. */
@@ -506,23 +455,4 @@ export function controlBoxes(page: Page): Promise<Readonly<Record<FixedControl, 
     }
     return found as Record<FixedControl, ControlBox>;
   }, FIXED_CONTROLS);
-}
-
-/**
- * Waits until every finite animation on the page has finished, so a popup
- * that fades in is measured or scanned as it rests. An endless one, such as
- * the skeleton's shimmer or the progress bar's sweep, never finishes, so it
- * is left running.
- *
- * @param page - The page.
- */
-export async function animationsFinished(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
 }
