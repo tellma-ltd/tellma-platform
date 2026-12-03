@@ -2106,7 +2106,7 @@
     <value>This app does not accept problem reports.</value>
   </data>
   <data name="SupportRequests_DailyLimit" xml:space="preserve">
-    <value>You reached today’s limit of {max} problem reports. Try again tomorrow, or download the diagnostic file instead.</value>
+    <value>You reached today’s limit of problem reports. Try again tomorrow, or download the diagnostic file instead.</value>
   </data>
   <data name="SupportRequests_TraceId" xml:space="preserve">
     <value>This is not a trace id, or there are more than {max}.</value>
@@ -2115,7 +2115,7 @@
     <value>The diagnostic file is damaged or does not match this report.</value>
   </data>
   <data name="SupportRequests_DumpTooLarge" xml:space="preserve">
-    <value>The diagnostic file is too large to send. Download it instead.</value>
+    <value>The diagnostic file is larger than the {maxBytes} bytes a report may carry. Download it instead.</value>
   </data>
   <data name="NotificationCategory_support" xml:space="preserve">
     <value>Support</value>

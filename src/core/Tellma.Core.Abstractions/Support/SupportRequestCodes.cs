@@ -16,7 +16,8 @@ namespace Tellma.Core.Abstractions.Support
 
         /// <summary>
         ///     The sender already sent the most requests a user may send since midnight in the tenant's
-        ///     zone. At the body's root. Arguments: <c>max</c>.
+        ///     zone, whether the validation counted it or the persist re-counted it under the sender's
+        ///     lock. At the body's root. No arguments.
         /// </summary>
         public const string DailyLimit = "SupportRequests.DailyLimit";
 

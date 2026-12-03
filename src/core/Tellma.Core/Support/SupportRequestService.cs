@@ -59,6 +59,12 @@ namespace Tellma.Core.Support
         /// <summary>The users' select a submit loads the sender with: the name in three content languages.</summary>
         private static readonly string SenderSelect3 = string.Join(",", SenderSelect2, nameof(User.Name3));
 
+        /// <summary>The prefix of the lock a submit's persist batch takes on its sender, followed by the user's id.</summary>
+        private const string LockPrefix = "tellma.support:";
+
+        /// <summary>How long a submit's persist batch waits for its sender's lock before failing as transient, which the executor retries.</summary>
+        private const int LockTimeoutMilliseconds = 5000;
+
         /// <summary>The submit in flight in this scope, which its enlisted save's hooks read; null outside a submit.</summary>
         private PendingSubmission? _pending;
 
@@ -152,7 +158,8 @@ namespace Tellma.Core.Support
             // --- The day's limit, at the body's root ---
             if (sent.Value >= pending.Limit)
             {
-                context.Errors.Add(ValidationPath.Root, SupportRequestCodes.DailyLimit, AccessRefusals.Arguments(("max", pending.Limit)));
+                // No argument: the persist batch's re-count refuses with the code alone, and both read alike.
+                context.Errors.Add(ValidationPath.Root, SupportRequestCodes.DailyLimit, AccessRefusals.Arguments());
             }
 
             // The notice names the sender by their names; a sender whose row did not load is named by id.
@@ -178,6 +185,7 @@ namespace Tellma.Core.Support
                 case SavePersistContext<SupportRequest> save when _pending is PendingSubmission pending:
                     foreach (SupportRequest row in save.Entities)
                     {
+                        LimitGuard(save.Batch, row.Id, pending);
                         foreach (NotificationRequest notice in SupportNotices.Requested(
                             row.Id, pending.Sender, pending.SenderName, pending.Recipients, dependencies.Notifications.MaxRecipientsPerRequest))
                         {
@@ -192,6 +200,33 @@ namespace Tellma.Core.Support
             }
 
             return Task.CompletedTask;
+        }
+
+        // The validation round's count runs before the insert and reads only committed rows, so two
+        // submits by one sender at the limit could both pass it. The persist batch takes a lock on
+        // the sender, held until the transaction ends, and counts again: a second submit waits for
+        // the first to commit or roll back, then sees its row. The batch's own row is excluded,
+        // whichever side of the insert this statement lands on.
+        /// <summary>
+        ///     Appends the day's limit, re-counted under an exclusive lock on the sender that the
+        ///     transaction holds until it ends, so concurrent submits by one sender never pass it together.
+        /// </summary>
+        /// <param name="batch">The persist batch.</param>
+        /// <param name="requestId">The id of the row the batch stores.</param>
+        /// <param name="pending">The submit in flight.</param>
+        private static void LimitGuard(IDataBatch batch, int requestId, PendingSubmission pending)
+        {
+            string resource = string.Create(CultureInfo.InvariantCulture, $"{LockPrefix}{pending.Sender}");
+            _ = batch.Sql(
+                $"""
+                DECLARE @supportLock int;
+                EXEC @supportLock = sp_getapplock @Resource = {resource}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = {LockTimeoutMilliseconds};
+                IF @supportLock < 0 THROW 50503, N'SupportRequests.LockTimeout', 1;
+                IF (SELECT COUNT(*) FROM [core].[SupportRequests]
+                    WHERE [CreatedById] = {pending.Sender} AND [CreatedAt] >= {pending.DayStart} AND [Id] <> {requestId}) >= {pending.Limit}
+                    THROW 50422, N'SupportRequests.DailyLimit', 1;
+                """,
+                options: null);
         }
 
         /// <summary>The row a submit stores: the body's members, cut and derived as the server stores them.</summary>

@@ -3,11 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging.Testing;
 using System.Diagnostics.Metrics;
 using System.Globalization;
+using System.Security.Claims;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
@@ -20,6 +22,7 @@ using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Support;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.AspNetCore.Authentication;
 using Tellma.Core.AspNetCore.Surfaces;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Core.Support;
@@ -168,7 +171,7 @@ namespace Tellma.Core.IntegrationTests.Support
                 ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => SubmitAsync(scope, Body()));
                 ValidationError error = Assert.Single(refused.Errors);
                 Assert.Equal((ValidationPath.Root, SupportRequestCodes.DailyLimit), (error.Path, error.Code));
-                Assert.Equal(SupportDatabase.DailyLimit, error.Arguments["max"]);
+                Assert.DoesNotContain("max", error.Arguments.Keys);
             }
 
             Assert.Equal(SupportDatabase.DailyLimit, await CountAsync(ConnectDatabase.TenantA, sender));
@@ -176,6 +179,78 @@ namespace Tellma.Core.IntegrationTests.Support
             {
                 _ = await SubmitAsync(scope, Body());
             }
+        }
+
+        [Fact]
+        public async Task The_daily_limit_counts_from_midnight_in_the_tenants_zone_a_request_at_midnight_included()
+        {
+            (int sender, string subject) = await fixture.SeedMemberAsync(ConnectDatabase.TenantA, "Mid Night");
+            await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
+            for (int index = 0; index < SupportDatabase.DailyLimit; index++)
+            {
+                _ = await SubmitAsync(scope, Body());
+            }
+
+            // --- Midnight in the tenant's zone, worked out here rather than by the service ---
+            RequestContext context = scope.ServiceProvider.GetRequiredService<IRequestContextAccessor>().Current;
+            TimeZoneInfo zone = context.TenantSettings?.TimeZone ?? TimeZoneInfo.FindSystemTimeZoneById(context.TenantTimeZone);
+            DateTime midnight = TimeZoneInfo.ConvertTime(context.Now, zone).Date;
+            DateTimeOffset dayStart = new(midnight, zone.GetUtcOffset(midnight));
+
+            // --- All but one of the day's requests move to just before midnight, the last to midnight itself ---
+            await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, string.Create(CultureInfo.InvariantCulture, $"""
+                UPDATE R SET [CreatedAt] = CASE WHEN R.[Id] = (SELECT MAX([Id]) FROM [core].[SupportRequests] WHERE [CreatedById] = {sender})
+                    THEN CAST(N'{dayStart:yyyy-MM-ddTHH:mm:ss.fffffffzzz}' AS datetimeoffset(7))
+                    ELSE CAST(N'{dayStart.AddSeconds(-1):yyyy-MM-ddTHH:mm:ss.fffffffzzz}' AS datetimeoffset(7)) END
+                FROM [core].[SupportRequests] AS R WHERE R.[CreatedById] = {sender};
+                """));
+
+            // --- Only the request at midnight counts, so the day takes as many more as the limit leaves ---
+            for (int index = 1; index < SupportDatabase.DailyLimit; index++)
+            {
+                _ = await SubmitAsync(scope, Body());
+            }
+
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => SubmitAsync(scope, Body()));
+            Assert.Equal(SupportRequestCodes.DailyLimit, Assert.Single(refused.Errors).Code);
+            Assert.Equal((2 * SupportDatabase.DailyLimit) - 1, await CountAsync(ConnectDatabase.TenantA, sender));
+        }
+
+        [Fact]
+        public async Task Concurrent_submits_by_one_member_never_store_more_than_the_daily_limit()
+        {
+            (int sender, string subject) = await fixture.SeedMemberAsync(ConnectDatabase.TenantA, "Con Current");
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
+            {
+                _ = await SubmitAsync(scope, Body());
+            }
+
+            // --- Several submits at once, each in its own scope, with room for the limit's rest alone ---
+            const int attempts = 6;
+            Task<Exception?>[] submits = [.. Enumerable.Range(0, attempts).Select(attempt => Task.Run(async () =>
+            {
+                await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
+                try
+                {
+                    _ = await SubmitAsync(scope, Body());
+                    return (Exception?)null;
+                }
+                catch (ValidationException refused)
+                {
+                    return refused;
+                }
+            }))];
+            Exception?[] outcomes = await Task.WhenAll(submits);
+
+            // --- Exactly the limit's rest pass; every other is refused for the day's limit ---
+            Assert.Equal(SupportDatabase.DailyLimit - 1, outcomes.Count(static outcome => outcome is null));
+            Assert.All(outcomes.OfType<ValidationException>(), refused =>
+            {
+                ValidationError error = Assert.Single(refused.Errors);
+                Assert.Equal((ValidationPath.Root, SupportRequestCodes.DailyLimit), (error.Path, error.Code));
+                Assert.DoesNotContain("max", error.Arguments.Keys);
+            });
+            Assert.Equal(SupportDatabase.DailyLimit, await CountAsync(ConnectDatabase.TenantA, sender));
         }
 
         // --- The screenshot ---
@@ -282,11 +357,13 @@ namespace Tellma.Core.IntegrationTests.Support
                 Assert.Equal("Mia Member", arguments.RootElement.GetProperty("actorName")[0].GetString());
             });
 
-            // --- An administrator's request: every other administrator is told ---
+            // --- An administrator's request, with its own screenshot: every other administrator is told ---
             SupportRequestReceipt fromAli;
+            BlobDescriptor aliScreenshot;
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(aliSubject, tenant))
             {
-                fromAli = await SubmitAsync(scope, Body());
+                aliScreenshot = await StagePngAsync(scope, 40);
+                fromAli = await SubmitAsync(scope, Body() with { ScreenshotId = aliScreenshot.Id });
             }
 
             Assert.True(fromAli.AdministratorsNotified);
@@ -302,13 +379,15 @@ namespace Tellma.Core.IntegrationTests.Support
             Assert.Equal(nameof(BlobState.Released), await BlobStateAsync(tenant, screenshot.Id));
             Assert.NotEmpty(await NoticesAsync(tenant, fromAli.Id));
 
-            // --- The system user's delete, as the retention handler's, withdraws too ---
+            // --- The system user's delete, as the retention handler's, withdraws too and releases the screenshot ---
+            Assert.Equal(nameof(BlobState.Committed), await BlobStateAsync(tenant, aliScreenshot.Id));
             await using (AsyncServiceScope scope = await fixture.SystemScopeAsync(tenant))
             {
                 _ = await Service(scope).DeleteByIdsAsync([fromAli.Id], cancellationToken: Token);
             }
 
             Assert.Empty(await NoticesAsync(tenant, fromAli.Id));
+            Assert.Equal(nameof(BlobState.Released), await BlobStateAsync(tenant, aliScreenshot.Id));
             Assert.Equal(0, await fixture.Connect.ScalarAsync<int>(tenant, string.Create(CultureInfo.InvariantCulture, $"SELECT COUNT(*) FROM [core].[SupportRequests] WHERE [Id] IN ({fromMember.Id}, {fromAli.Id});")));
         }
 
@@ -415,15 +494,14 @@ namespace Tellma.Core.IntegrationTests.Support
             IReadOnlyList<AdminSupportRequest> below = await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: second, take: 1, ControlPlane, Token);
             Assert.Equal([first], below.Select(static request => request.Id));
 
-            // --- The document as stored, and the screenshot's bytes under its own type ---
-            Assert.Equal(withPage, await AdminSupportRequests.DumpAsync(fixture.Instance, tenant, first, ControlPlane, Token));
+            // --- The document as stored, and the screenshot's bytes under its own type, each an
+            // attachment the browser neither caches, sniffs nor frames ---
+            await AssertDumpAsync(tenant, first, withPage);
+            await AssertScreenshotAsync(tenant, first, png);
             (BlobDownload blob, BlobContent content) = await AdminSupportRequests.ScreenshotAsync(fixture.Instance, tenant, first, ControlPlane, Token);
             await using (content)
             {
-                using MemoryStream read = new();
-                await content.Content.CopyToAsync(read, Token);
                 Assert.Equal((screenshotId, BlobContentTypes.Png), (blob.Id, blob.ContentType));
-                Assert.Equal(png, read.ToArray());
             }
 
             // --- Not found: a request without a screenshot, and a request that does not exist ---
@@ -437,20 +515,23 @@ namespace Tellma.Core.IntegrationTests.Support
                 && record.GetStructuredStateValue("ClientId") == ControlPlane)];
             string listed = string.Join(",", page.Select(static request => request.Id.ToString(CultureInfo.InvariantCulture)));
             Assert.Contains(audits, record => record.GetStructuredStateValue("RequestIds") == listed);
-            Assert.Equal(3, audits.Count(record => record.GetStructuredStateValue("RequestIds") == first.ToString(CultureInfo.InvariantCulture)));
+            Assert.Equal(4, audits.Count(record => record.GetStructuredStateValue("RequestIds") == first.ToString(CultureInfo.InvariantCulture)));
 
             // --- The states: read-only and frozen serve the support team; the others answer as absent or suspended ---
             try
             {
                 fixture.Registry.Set(tenant, TenantState.ReadOnly);
-                Assert.Equal(withPage, await AdminSupportRequests.DumpAsync(fixture.Instance, tenant, first, ControlPlane, Token));
+                await AssertListAsync(tenant, second);
+                await AssertDumpAsync(tenant, first, withPage);
+                await AssertScreenshotAsync(tenant, first, png);
 
                 fixture.Registry.Set(tenant, TenantState.Frozen);
                 await fixture.Connect.SetReadOnlyAsync(tenant, readOnly: true);
                 try
                 {
-                    Assert.Contains(await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: null, take: 10, ControlPlane, Token), request => request.Id == second);
-                    Assert.Equal(withPage, await AdminSupportRequests.DumpAsync(fixture.Instance, tenant, first, ControlPlane, Token));
+                    await AssertListAsync(tenant, second);
+                    await AssertDumpAsync(tenant, first, withPage);
+                    await AssertScreenshotAsync(tenant, first, png);
                 }
                 finally
                 {
@@ -544,6 +625,79 @@ namespace Tellma.Core.IntegrationTests.Support
             }
 
             return bytes;
+        }
+
+        /// <summary>Answers an admin route's request as the control plane, through the route's own handler.</summary>
+        /// <param name="handler">The handler, given the request.</param>
+        /// <returns>The answer, its body read back from the start.</returns>
+        private async Task<HttpResponse> AnswerAsync(Func<HttpContext, Task> handler)
+        {
+            DefaultHttpContext context = new()
+            {
+                RequestServices = fixture.Instance,
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(TellmaClaimTypes.AuthorizedParty, ControlPlane)], "Bearer")),
+            };
+            context.Response.Body = new MemoryStream();
+            await handler(context);
+            context.Response.Body.Position = 0;
+            return context.Response;
+        }
+
+        /// <summary>Asserts the list route answers a page that holds a request, as JSON nobody stores.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="requestId">A request the page holds.</param>
+        /// <returns>A task that completes when the answer is checked.</returns>
+        private async Task AssertListAsync(int tenantId, int requestId)
+        {
+            HttpResponse response = await AnswerAsync(context => AdminEndpoints.SupportRequestsAsync(context, tenantId, before: null, take: 10));
+            Assert.Equal(StatusCodes.Status200OK, response.StatusCode);
+            Assert.StartsWith("application/json", response.ContentType, StringComparison.Ordinal);
+            Assert.Equal("no-store", response.Headers.CacheControl.ToString());
+            using JsonDocument page = await JsonDocument.ParseAsync(response.Body, cancellationToken: Token);
+            Assert.Contains(page.RootElement.EnumerateArray(), request => request.GetProperty("id").GetInt32() == requestId);
+        }
+
+        /// <summary>Asserts the dump route answers a request's document as stored, as a JSON attachment.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="requestId">The request.</param>
+        /// <param name="dump">The document as stored.</param>
+        /// <returns>A task that completes when the answer is checked.</returns>
+        private async Task AssertDumpAsync(int tenantId, int requestId, string dump)
+        {
+            HttpResponse response = await AnswerAsync(context => AdminEndpoints.SupportRequestDumpAsync(context, tenantId, requestId));
+            Assert.Equal(StatusCodes.Status200OK, response.StatusCode);
+            Assert.Equal("application/json; charset=utf-8", response.ContentType);
+            AssertAttachment(response, string.Create(CultureInfo.InvariantCulture, $"support-request-{tenantId}-{requestId}.json"));
+            using StreamReader reader = new(response.Body);
+            Assert.Equal(dump, await reader.ReadToEndAsync(Token));
+        }
+
+        /// <summary>Asserts the screenshot route answers a request's image under its type, as an attachment of its length.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="requestId">The request.</param>
+        /// <param name="png">The image's bytes.</param>
+        /// <returns>A task that completes when the answer is checked.</returns>
+        private async Task AssertScreenshotAsync(int tenantId, int requestId, byte[] png)
+        {
+            HttpResponse response = await AnswerAsync(context => AdminEndpoints.SupportRequestScreenshotAsync(context, tenantId, requestId));
+            Assert.Equal(StatusCodes.Status200OK, response.StatusCode);
+            Assert.Equal(BlobContentTypes.Png, response.ContentType);
+            Assert.Equal(png.Length, response.ContentLength);
+            AssertAttachment(response, string.Create(CultureInfo.InvariantCulture, $"support-request-{tenantId}-{requestId}.png"));
+            Assert.Equal(png, ((MemoryStream)response.Body).ToArray());
+        }
+
+        /// <summary>Asserts a download's headers: an attachment under its name that is never stored, sniffed or framed.</summary>
+        /// <param name="response">The answer.</param>
+        /// <param name="fileName">The file name.</param>
+        private static void AssertAttachment(HttpResponse response, string fileName)
+        {
+            string disposition = response.Headers.ContentDisposition.ToString();
+            Assert.StartsWith("attachment", disposition, StringComparison.Ordinal);
+            Assert.Contains(fileName, disposition, StringComparison.Ordinal);
+            Assert.Equal("no-store", response.Headers.CacheControl.ToString());
+            Assert.Equal("nosniff", response.Headers.XContentTypeOptions.ToString());
+            Assert.Equal("frame-ancestors 'self'", response.Headers.ContentSecurityPolicy.ToString());
         }
 
         /// <summary>How many support requests a user stored.</summary>

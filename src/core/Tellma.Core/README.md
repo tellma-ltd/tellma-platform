@@ -2862,12 +2862,16 @@ answers a `SupportRequestReceipt` with the new id and whether any administrator 
   submit with `SupportRequests.Disabled`.
 - The server fills the rest: its distribution version, the browser's user agent from the request
   context, the expiry (`RetentionDays` after the submit) and the page address, which keeps its query
-  and fragment only when the request includes page data and the whole address fits. Every text is cut
-  to its column without splitting a surrogate pair; the document is stored as sent.
+  and fragment only when the request includes page data and the whole address fits. The user agent
+  and the page address are cut to their columns without splitting a surrogate pair; a message, UI
+  version or route template longer than its column is refused at its member by the save's length
+  check. The document is stored as sent.
 - The row is inserted through an enlisted save, so the blob reference's attach rules hold for the
   screenshot (kind `support-screenshot`: PNG, JPEG or WebP, at most 8 MiB, read by its owner alone),
   and the validation round counts the sender's requests since the start of the day in the tenant's
-  zone: `MaxRequestsPerUserPerDay` refuses the next with `SupportRequests.DailyLimit`.
+  zone: `MaxRequestsPerUserPerDay` refuses the next with `SupportRequests.DailyLimit`. The persist
+  batch counts again under an exclusive application lock on the sender, held until the transaction
+  ends, so concurrent submits by one member never store more than the limit between them.
 - In the same transaction every administrator but the sender receives a `core.support.requested`
   notice (category `support`, a warning shown as a toast and in the inbox, not mutable), deduplicated
   by the request and naming the sender in the tenant's languages. A delete of the row withdraws it.

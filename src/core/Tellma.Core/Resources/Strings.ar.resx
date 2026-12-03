@@ -2106,7 +2106,7 @@
     <value>لا يستقبل هذا التطبيق بلاغات المشكلات.</value>
   </data>
   <data name="SupportRequests_DailyLimit" xml:space="preserve">
-    <value>بلغت الحد اليومي لبلاغات المشكلات ({max}). حاول مرة أخرى غدًا، أو نزّل ملف التشخيص بدلًا من ذلك.</value>
+    <value>بلغت الحد اليومي لبلاغات المشكلات. حاول مرة أخرى غدًا، أو نزّل ملف التشخيص بدلًا من ذلك.</value>
   </data>
   <data name="SupportRequests_TraceId" xml:space="preserve">
     <value>هذا ليس معرّف تتبع صالحًا، أو أن المعرّفات أكثر من {max}.</value>
@@ -2115,7 +2115,7 @@
     <value>ملف التشخيص تالف أو لا يطابق هذا البلاغ.</value>
   </data>
   <data name="SupportRequests_DumpTooLarge" xml:space="preserve">
-    <value>ملف التشخيص أكبر من أن يُرسَل. نزّله بدلًا من ذلك.</value>
+    <value>ملف التشخيص أكبر من {maxBytes} بايت، وهو أقصى ما يحمله البلاغ. نزّله بدلًا من ذلك.</value>
   </data>
   <data name="NotificationCategory_support" xml:space="preserve">
     <value>الدعم</value>
