@@ -41,15 +41,16 @@ export interface TmAttentionPageBodies {
 
 /**
  * An inbox verb as a page action: its write, with the selected rows' ids
- * when it acts on the selection, then the page's refresh.
+ * when it acts on the selection and the warnings the user confirmed, then
+ * the page's refresh.
  *
  * @param route - The verb's route, such as `inbox/read-all`.
  * @returns The action's run.
  */
 function inboxVerb(route: string): TmSearchPageActionDeclaration['run'] {
-  return async (search, ids: readonly TmId[]) => {
+  return async (search, ids: readonly TmId[], confirmations: readonly string[]) => {
     // Injected before the first await, while the host's injection context holds.
-    await inject(TmApi).write(route, ids.length > 0 ? { ids } : {});
+    await inject(TmApi).write(route, ids.length > 0 ? { ids } : {}, { confirmations });
     search.refresh();
   };
 }

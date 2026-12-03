@@ -384,6 +384,22 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-447 — PC-159: searchRoute 114.5 → 115, detailsRoute 86.5 → 87 (2026-12-02)
+
+PC-159 (selection, selection bar, bulk actions, declared page actions) measured these on its tree merged with platform-core e03729ca (PC-161 included), with the fixture build and a local Acme Release build (D-442).
+- R1-1's saving came first. The entity-action helpers left the static /entity for the shared /private entry point, which only lazy chunks reach. That took ./entity back to its base (14.90, line 15), Acme searchRoute 113.92 → 113.77 and detailsRoute 85.22 → 85.04.
+- searchRoute is 114.62 (fixture and Acme), +0.20 in the search main chunk for the deferred bar block, its error branch, the ready hand-off and the leading group's swap. The line goes to 115, a listed deviation within 1.25 × 110 = 137.5.
+- detailsRoute is 86.55 in Acme, +0.06 over PC-161's 86.49, from shared chunks splitting further; the route loads no new module. The line goes to 87, a listed deviation within 1.25 × its spec figure.
+- The core-ui pager did not grow (4.09 of 4.1).
+- For Ahmad (deviation 1): spec 0030 §3.1's run contract and its Notifications example need the new confirmations parameter.
+
+### D-446 — PC-161's Windows-only Acme unit failure: PC-F122, failed jobs re-run (2026-12-02)
+
+CI 46949828494 on pc/PC-161 bf5b9314 was green except acme-client (windows-latest). Its Acme unit step reported "page error: Cannot connect to the server in 60 seconds" with test files not finished. The same step passed on Ubuntu, and PC-161's own Acme Release build passed locally.
+- It is not PC-161's code. It is a new form of the Windows Acme unit instability (compare PC-F110's hang).
+- Under D-011 it gets a root-cause item, PC-F122: non-blocking, and blocking if it recurs.
+- Rather than push an empty integrate commit, I re-ran only the failed jobs of the same run (gh run rerun --failed). The commit and the tree under test are unchanged, so the rerun's verdict counts for land under D-154.
+
 ### D-445 — PC-F121 becomes blocking: the search-host helper defeats local checks (2026-12-02)
 
 PC-F121 (tm-search-host.spec's `until` helper burns 10 ms of fake time on each real-time poll) was non-blocking, and was to become blocking only if it failed a CI run.

@@ -92,6 +92,7 @@ export async function ɵtmRunAction(
     async ({ confirmations, skip }) => {
       const rows = skip.length === 0 ? ids : ids.filter((id) => !skip.some((skipped) => String(skipped) === String(id)));
       sent?.(rows);
+      options.ɵsent?.(rows);
       return { body: await api.write<TmJson>(route, ɵtmActionBody(action, rows, options, descriptor.extras), { confirmations }) };
     },
     { entity, ids, ...(options.answered && { answered: options.answered }) },

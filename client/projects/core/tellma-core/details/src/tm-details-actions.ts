@@ -50,6 +50,7 @@ import {
   TmUrls,
 } from '@tellma/core';
 import { TmEntityActions, ɵtmLoad } from '@tellma/core/entity';
+import { ɵtmEntityActionId, ɵtmEntityActionLabelKey } from '@tellma/core/private';
 import CircleCheck from 'lucide/dist/esm/icons/circle-check.mjs';
 import CircleOff from 'lucide/dist/esm/icons/circle-off.mjs';
 import Copy from 'lucide/dist/esm/icons/copy.mjs';
@@ -119,24 +120,6 @@ interface TmToolbarAction {
   readonly enabled: boolean;
   /** Why it is disabled, for a fact the user can act on; `null` otherwise. */
   readonly reason: string | null;
-}
-
-/**
- * The page action id prefix of an entity's own actions: the schema, then the
- * entity's name in kebab case, such as `acme.sales-invoice`.
- *
- * @param entity - The entity's name, such as `acme.SalesInvoice`.
- * @returns The prefix.
- */
-export function ɵtmEntityActionPrefix(entity: string): string {
-  const dot = entity.indexOf('.');
-  const kebab = entity
-    .slice(dot + 1)
-    // An acronym's run ends before the next word's capital: HTMLTemplate is html-template.
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .toLowerCase();
-  return `${entity.slice(0, dot).toLowerCase()}.${kebab}`;
 }
 
 /**
@@ -482,7 +465,6 @@ export class TmDetailsActions implements OnInit {
 
     // --- The entity's own actions, as offered for the record, re-registered when that list changes ---
     const entityActions = this.#injector.get(TmEntityActions);
-    const prefix = ɵtmEntityActionPrefix(entity);
     const offered = computed(
       () => {
         const record = controller.record()?.entity();
@@ -491,14 +473,14 @@ export class TmDetailsActions implements OnInit {
       { equal: (a, b) => a.length === b.length && a.every((action, index) => action === b[index]) },
     );
     this.#follow(offered, (actions, destroyRef) => {
-      this.#offered.set(actions.map((action) => `${prefix}.${action.name.replaceAll('/', '.')}`));
+      this.#offered.set(actions.map((action) => ɵtmEntityActionId(entity, action.name)));
       actions.forEach((action, index) => {
-        const id = `${prefix}.${action.name.replaceAll('/', '.')}`;
+        const id = ɵtmEntityActionId(entity, action.name);
         const operation = `action:${action.name}` as const;
         register(
           {
             id,
-            labelKey: this.#labelKey(entity, action),
+            labelKey: ɵtmEntityActionLabelKey(this.#l10n, entity, action),
             ...(action.declaration?.icon !== undefined && { icon: action.declaration.icon }),
             // Spec 0031 §10.1: a declaration's button promotes the action to the toolbar; the compact header's
             // menu holds the promoted ones too (spec 0031 §5.4).
@@ -686,24 +668,5 @@ export class TmDetailsActions implements OnInit {
    */
   #label(action: TmPageAction): string {
     return this.#l10n.ɵtext(action.labelKey)();
-  }
-
-  /**
-   * The key an entity action registers its label under: the metadata's own
-   * when a language holds it; otherwise a key of this chunk's own, holding
-   * the metadata's fallback as its English, so every view of the action and
-   * the dispatcher's question read the label rather than the bare key.
-   *
-   * @param entity - The entity's name.
-   * @param action - The action.
-   * @returns The key.
-   */
-  #labelKey(entity: string, action: TmEntityActionDescriptor): string {
-    if (this.#l10n.ɵhas(action.labelKey)) {
-      return action.labelKey;
-    }
-    const scope = `detailsActionLabel_${`${entity}_${action.name}`.replace(/[^A-Za-z0-9]/g, '_')}`;
-    this.#l10n.ɵregisterStrings(scope, { label: untracked(action.label) });
-    return `tm.${scope}.label`;
   }
 }

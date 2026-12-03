@@ -113,7 +113,19 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // so. With the column editor, Acme's build measured 114.46 (the
   // fixture's 114.47); the level is that measure rounded up to the next
   // 0.5 KB, within 1.25 times the 110 KB the route was specified at.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 114.5 },
+  // Raised from 114.5 KB to 115 KB for the search page's selection bar:
+  // @tellma/core/search's main chunk measured 28.79 before and 28.99 after
+  // (+0.20 KB) for the deferred block that loads the bar once the first read
+  // has answered, its error branch, the page it is handed with the ready
+  // signal, and the leading group's swap. The bar, its page actions and the
+  // bulk runs are lazy chunks the route never loads statically, and the
+  // entity actions' ids and label keys they share with the details page
+  // live in @tellma/core/private, which only those lazy chunks import. On
+  // the tree merged with the column editor and paging, Acme's build
+  // measured 114.62 and the fixture's 114.62; the level is that measure
+  // rounded up to the next 0.5 KB, within 1.25 times the 110 KB the route
+  // was specified at.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 115 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
@@ -162,14 +174,24 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // route at 86.49; the level is that measure rounded up to the next
   // 0.5 KB. The pager, the picker page and the context are lazy chunks the
   // route never loads statically.
-  // Raised from 86.5 KB to 88 KB for the page hatch, the compact header and
-  // the page action bar's element: a local Release build of Acme measured
-  // the route at 86.49 before them and 87.56 after (+1.07 KB), as the
-  // details entry point measured 26.56 before and 27.70 after on the linked
-  // measure (+1.14 KB). The level is that measure rounded up to the next
-  // 0.5 KB. The bar's buttons and menu are a lazy chunk the route never
-  // loads statically.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 88 },
+  // Raised from 86.5 KB to 87 KB with the search page's selection bar:
+  // Acme's Release build measured 86.55 against 86.49 before (+0.06 KB).
+  // The route loads no new module: the details page's record actions are a
+  // lazy chunk, and the entity actions' ids and label keys it now shares
+  // with the search page's selection bar are @tellma/core/private's, which
+  // only lazy chunks import. The growth is the shared chunks splitting
+  // further with the new lazy chunks. The level is that measure rounded up to the next 0.5 KB,
+  // within 1.25 times the 80 KB the route was specified at.
+  // Raised from 87 KB to 89 KB for the page hatch, the compact header
+  // and the page action bar's element, with its placeholder and offline
+  // fallback: on the tree merged with the selection bar, a local Release
+  // build of Acme measured the route at 88.60 against 86.55 before
+  // (+2.05 KB), as the details entry point measured 26.56 before and 28.60
+  // after on the linked measure (+2.04 KB). The level is that measure
+  // rounded up to the next 0.5 KB, within 1.25 times the 80 KB the route
+  // was specified at. The bar's buttons and menu are a lazy chunk the route
+  // never loads statically.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.

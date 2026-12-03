@@ -293,6 +293,13 @@ async function checkedClean(): Promise<void> {
 }
 
 describe('the column editor', () => {
+  // The route's code and the chunks a first read loads (its return, the column editor's, and the selection bar, which
+  // a settled page waits for) load once up front: each file's first test waits on its page with a 4 s deadline, which
+  // a cold fetch of that code from the test server must not spend.
+  beforeAll(async () => {
+    await Promise.all([import('@tellma/core/search' as string), import('./tm-search-return'), import('./tm-search-columns'), import('./tm-search-bulk-bar')]);
+  });
+
   it('opens from the Columns button over the shown columns, which the tree checks', async () => {
     const { page } = await open();
     const editor = await page.openColumns();

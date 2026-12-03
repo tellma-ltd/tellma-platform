@@ -200,21 +200,23 @@ Each problem prints to standard error as one line, `<code> <key> <feature> - <me
 key is the declaration or file concerned and the feature its owner (the distribution's slug for its
 own files). `label-missing` and `budget-warning` are warnings, which print and pass.
 
-**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (114.5,
+**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (115,
 raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
 for the entity actions service the details page's record actions use, which lands in the entity
 code the route shares with the details route: 112.39 before, 113.00 after; then for the column
 editor's host side in the search entry point's main chunk: 113.62 after; then to 114.5 for paging
 a details record through search results, which moves the pager it shares with the details page's
 paging chunk into a chunk of its own: 112.76 before, 113.65 after on Acme's build, 114.46 with the
-column editor),
-`detailsRoute` (88, raised from 82.5 for the details page's drafts, state restoration and
+column editor; then to 115 for the selection bar's deferred block and the leading group's swap in the
+search entry point's main chunk: 114.62 on Acme's build and the fixture's),
+`detailsRoute` (89, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through
 search results, the picker's Create and Edit page and the page context: 84.36 before on CI, 85.86
-after on a local Release build of Acme, 86.49 with the admin pages; then for the page hatch,
-the compact header and the page action bar's element: 87.56 on a local Release build of Acme),
-`echartsEngine` (170),
+after on a local Release build of Acme, 86.49 with the admin pages; then to 87 with the search
+page's selection bar, whose new lazy chunks split the shared chunks further: 86.55 on Acme's build;
+then for the page hatch, the compact header and the page action bar's element: 88.60 on a
+local Release build of Acme), `echartsEngine` (170),
 `workerShell` (warn 1,536), `corePrimaryFirstFrame` (55.5, raised from 55 for the stock admin
 pages' declarations: 55.07 KB measured on Acme's build), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).
