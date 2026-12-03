@@ -88,6 +88,7 @@
     <Project Path="test/core/Tellma.Core.EntityFrameworkCore.IntegrationTests/Tellma.Core.EntityFrameworkCore.IntegrationTests.csproj" />
     <Project Path="test/core/Tellma.Core.IntegrationTests/Tellma.Core.IntegrationTests.csproj" />
     <Project Path="test/core/Tellma.Core.Imaging.Tests/Tellma.Core.Imaging.Tests.csproj" />
+    <Project Path="test/core/Tellma.Core.Mcp.IntegrationTests/Tellma.Core.Mcp.IntegrationTests.csproj" />
     <Project Path="test/core/Tellma.Core.Mcp.Tests/Tellma.Core.Mcp.Tests.csproj" />
     <Project Path="test/core/Tellma.Core.Queryex.Tests/Tellma.Core.Queryex.Tests.csproj" />
     <Project Path="test/core/Tellma.Core.Queryex.IntegrationTests/Tellma.Core.Queryex.IntegrationTests.csproj" />

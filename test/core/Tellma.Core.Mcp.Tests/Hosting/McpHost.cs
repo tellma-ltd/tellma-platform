@@ -20,12 +20,15 @@ namespace Tellma.Core.Mcp.Tests.Hosting
 {
     /// <summary>
     ///     The web test host with the tenant MCP server composed, over tenant 1 of the in-memory
-    ///     catalog, the scripted user connection and the test issuer, with a distribution tool type
+    ///     catalog and a read-only tenant 2, the scripted user connection and the test issuer, with a distribution tool type
     ///     whose tools fail on purpose, a probe on the public API's surface, and a door that is slow for
     ///     one member. Started once per class.
     /// </summary>
     public sealed class McpHost : IAsyncLifetime
     {
+        /// <summary>The catalog's read-only tenant.</summary>
+        internal const int ReadOnlyTenant = 2;
+
         /// <summary>The member whose door takes longer than the SDK's default discover probe allows.</summary>
         internal const string ColdDoor = "sub-cold-door";
 
@@ -99,6 +102,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             {
                 // --- The server with one distribution tool type, and a probe on the public API's surface ---
                 options.MapProbes = false;
+                options.AddTenant(ReadOnlyTenant, "ReadOnly");
                 options.ComposeWeb = static tellma =>
                 {
                     _ = tellma.AddMcp(static mcp => mcp.ToolTypes.Add(typeof(FaultyTools)));

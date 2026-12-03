@@ -104,5 +104,24 @@ namespace Tellma.Core.Mcp.Tools
                 ? stack
                 : throw ToolArguments.Invalid(argument, $"The entity '{stack.Resource}' does not serve {tool}.");
         }
+
+        /// <summary>
+        ///     Finds a visible stack a write tool's argument names, or refuses the call: a stack agents
+        ///     may only read is refused as read-only for agents before whether it serves the write is
+        ///     asked, since no grant changes that answer.
+        /// </summary>
+        /// <param name="name">The name.</param>
+        /// <param name="argument">The argument that named it.</param>
+        /// <param name="operation">The write the stack must serve.</param>
+        /// <param name="tool">The tool, as the refusal names it.</param>
+        /// <returns>The stack.</returns>
+        /// <exception cref="BadRequestException">No visible entity has the name, it is a child entity, or its stack does not serve the write.</exception>
+        /// <exception cref="Hosting.McpProblemException">The stack is read-only for agents.</exception>
+        public StackDescriptor RequireWritable(string name, string argument, StackOperations operation, string tool)
+        {
+            StackDescriptor stack = RequireStack(name, argument, StackOperations.None, tool);
+            WriteGates.EnsureAgentsMayWrite(stack);
+            return RequireStack(name, argument, operation, tool);
+        }
     }
 }

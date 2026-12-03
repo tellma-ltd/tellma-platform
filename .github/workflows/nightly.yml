@@ -1,8 +1,9 @@
 name: Nightly live connector suites
 
 # The live SendGrid, ACS, Marmin UAE and Azure SignalR Service suites talk to real third-party
-# APIs, so they are never a PR gate: an external service on the merge path is a permanent
-# flakiness tax, and fork PRs cannot read the secrets anyway — they would only ever skip. A daily
+# APIs, and the tenant MCP server's live cases to a running identity server, so they are never a
+# PR gate: an external service on the merge path is a permanent flakiness tax, and fork PRs cannot
+# read the secrets anyway — they would only ever skip. A daily
 # pulse plus the offline vectors detects API or credential drift within a day.
 on:
   schedule:
@@ -168,10 +169,45 @@ jobs:
           dotnet test Tellma.slnx -c Release
           --filter "Live=true&FullyQualifiedName~Tellma.Defaults.Azure.AspNetCore.IntegrationTests"
 
+  mcp-live:
+    # Off until a platform identity server is reachable from the runners, rather than red by
+    # design. Provisioning switches it on: create the live-mcp-tests environment, give it the
+    # MCP_LIVE_AUTHORITY variable (the identity server's authority, such as https://id.example.com),
+    # then set the repository variable MCP_LIVE_ENABLED to 'true'. From then on a missing authority
+    # fails the require step below.
+    if: github.repository == 'tellma-ltd/tellma-platform' && vars.MCP_LIVE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    # Its own environment: the identity server the tenant MCP server trusts has nothing to do with
+    # the connectors' or the realtime hub's.
+    environment: live-mcp-tests
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      # The suite gates itself on this variable being present, so a missing one would otherwise
+      # skip every test and report a green run.
+      - name: Require the identity server's authority
+        env:
+          TELLMA_MCP_LIVE_AUTHORITY: ${{ vars.MCP_LIVE_AUTHORITY }}
+        run: |
+          set -euo pipefail
+          : "${TELLMA_MCP_LIVE_AUTHORITY:?MCP_LIVE_AUTHORITY is not set on the live-mcp-tests environment}"
+      - name: Tenant MCP server live suite (discovery, and the tenant endpoint's challenge against the identity server)
+        env:
+          TELLMA_MCP_LIVE_AUTHORITY: ${{ vars.MCP_LIVE_AUTHORITY }}
+        # Solution-wide and filtered by trait, for the same reason the suites above are; the name
+        # filter is the MCP server's integration project, which holds the live issuer cases. The
+        # challenge case migrates an Acme deployment on a Testcontainers SQL Server, which the
+        # runner's Docker serves, and points the host's bearer at the identity server.
+        run: >
+          dotnet test Tellma.slnx -c Release
+          --filter "Live=true&FullyQualifiedName~Tellma.Core.Mcp.IntegrationTests"
+
   # A nightly that fails silently is a nightly that does not exist.
   report-failure:
     if: ${{ always() && github.repository == 'tellma-ltd/tellma-platform' && contains(needs.*.result, 'failure') }}
-    needs: [sendgrid-live, acs-live, marminae-live, signalr-live]
+    needs: [sendgrid-live, acs-live, marminae-live, signalr-live, mcp-live]
     runs-on: ubuntu-latest
     permissions:
       issues: write
