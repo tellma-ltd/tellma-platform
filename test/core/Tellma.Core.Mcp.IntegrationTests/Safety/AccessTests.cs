@@ -26,18 +26,18 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             await using McpClient client = await deployment.ConnectAsync(McpDeployment.ReadOnlyTenant);
 
             // --- Its reads run ---
-            string centers = await McpCalls.CallAsync(client, McpToolNames.Query, """{"entity":"gl.Center","select":"Id, Code","top":1}""");
+            string centers = await McpCalls.CallAsync(client, McpToolNames.Query, /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id, Code","top":1}""");
             Assert.Contains("| Id | Code |", centers, StringComparison.Ordinal);
 
             // --- A save is refused before any service call ---
             JsonObject refused = await McpCalls.RefusedAsync(
                 client,
                 McpToolNames.Save,
-                """{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-READONLY","name":"Never saved","centerType":"Sale"}]}""");
+                /*lang=json,strict*/ """{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-READONLY","name":"Never saved","centerType":"Sale"}]}""");
             Assert.Equal("tenant-read-only", McpCalls.Code(refused));
 
             // --- An action the read-only state admits still runs ---
-            _ = await McpCalls.CallAsync(client, McpToolNames.Action, """{"entity":"core.User","action":"me/preferences/set","input":{"items":[{"key":"mcpSuite","value":"read-only"}]}}""");
+            _ = await McpCalls.CallAsync(client, McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.User","action":"me/preferences/set","input":{"items":[{"key":"mcpSuite","value":"read-only"}]}}""");
         }
 
         [Fact]
@@ -62,7 +62,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
             }
 
             // --- The description names none of them ---
-            string described = await McpCalls.CallAsync(client, McpToolNames.Describe, """{"entity":"core.User"}""");
+            string described = await McpCalls.CallAsync(client, McpToolNames.Describe, /*lang=json,strict*/ """{"entity":"core.User"}""");
             foreach (string action in (string[])["### invite", "### issue-credentials", "### activate", "### deactivate"])
             {
                 Assert.DoesNotContain(action, described, StringComparison.Ordinal);

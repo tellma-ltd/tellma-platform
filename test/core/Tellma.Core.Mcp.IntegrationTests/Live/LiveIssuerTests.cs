@@ -100,7 +100,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Live
                 }
 
                 // --- Under the live issuer's name, signed by a key it never published: invalid ---
-                using RSA rsa = RSA.Create(2048);
+                using var rsa = RSA.Create(2048);
                 RsaSecurityKey stranger = new(rsa) { KeyId = "stranger" };
                 using (HttpResponseMessage forged = await PostAsync(client, Forge(issuer, stranger)))
                 {
@@ -109,11 +109,9 @@ namespace Tellma.Core.Mcp.IntegrationTests.Live
                 }
 
                 // --- Naming another issuer: invalid, whatever the key ---
-                using (HttpResponseMessage foreign = await PostAsync(client, Forge(Authority + "/elsewhere", stranger)))
-                {
-                    Assert.Equal(HttpStatusCode.Unauthorized, foreign.StatusCode);
-                    Assert.Equal($"Bearer error=\"invalid_token\", resource_metadata=\"{metadata}\"", foreign.Headers.WwwAuthenticate.ToString());
-                }
+                using HttpResponseMessage foreign = await PostAsync(client, Forge(Authority + "/elsewhere", stranger));
+                Assert.Equal(HttpStatusCode.Unauthorized, foreign.StatusCode);
+                Assert.Equal($"Bearer error=\"invalid_token\", resource_metadata=\"{metadata}\"", foreign.Headers.WwwAuthenticate.ToString());
             }
             finally
             {

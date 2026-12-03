@@ -205,7 +205,7 @@ namespace Tellma.Core.Mcp.Tools
         private static async Task<string> RunAsync(
             IServiceProvider services, StackDescriptor stack, ActionDescriptor action, IReadOnlyList<long> ids, JsonElement? input, McpOptions options, CancellationToken cancellationToken)
         {
-            StackWriter writer = StackWriter.For(stack);
+            var writer = StackWriter.For(stack);
             switch (action)
             {
                 // --- An entity action answering its targets: their ids and names ---

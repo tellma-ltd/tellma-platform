@@ -66,7 +66,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             // --- whoami and describe ---
             string whoami = await McpCalls.CallAsync(client, McpToolNames.Whoami);
             Assert.Contains("\"category\":\"Live\"", whoami, StringComparison.Ordinal);
-            string describe = await McpCalls.CallAsync(client, McpToolNames.Describe, """{"entity":"GL.CENTER"}""");
+            string describe = await McpCalls.CallAsync(client, McpToolNames.Describe, /*lang=json,strict*/ """{"entity":"GL.CENTER"}""");
             Assert.Contains("# gl.Center", describe, StringComparison.Ordinal);
             Assert.Contains("### deactivate", describe, StringComparison.Ordinal);
             Assert.Contains("### " + DrillRuns.Action, describe, StringComparison.Ordinal);
@@ -111,7 +111,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
 
             // --- an API action: its body in input, its own result returned ---
             JsonObject preferences = McpCalls.Json(await McpCalls.CallAsync(
-                client, McpToolNames.Action, """{"entity":"core.User","action":"me/preferences/set","input":{"items":[{"key":"mcpSuite","value":"1"}]}}"""));
+                client, McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.User","action":"me/preferences/set","input":{"items":[{"key":"mcpSuite","value":"1"}]}}"""));
             Assert.Equal("1", preferences["result"]!["preferences"]!["mcpSuite"]!.GetValue<string>());
 
             // --- delete: a preview, then the delete it confirmed ---
@@ -123,7 +123,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             Assert.Contains("| 0 |", gone, StringComparison.Ordinal);
 
             // --- every tool's result size, recorded by tool and written for the run's record ---
-            Dictionary<string, long[]> sizes = chars.GetMeasurementSnapshot()
+            var sizes = chars.GetMeasurementSnapshot()
                 .GroupBy(static measurement => (string)measurement.Tags[McpTelemetryNames.ToolTag]!, StringComparer.Ordinal)
                 .ToDictionary(static group => group.Key, static group => group.Select(static measurement => measurement.Value).ToArray(), StringComparer.Ordinal);
             foreach (string tool in (string[])[McpToolNames.Whoami, McpToolNames.Describe, McpToolNames.Query, McpToolNames.Aggregate, McpToolNames.Get, McpToolNames.Save, McpToolNames.Delete, McpToolNames.Action])
@@ -151,16 +151,16 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             Assert.Contains(structured.GetProperty("access").EnumerateArray(), static entry => entry.GetProperty("entity").GetString() == "gl.Center");
 
             // --- describe narrowed by search: the invoices listed, the centers not ---
-            CallToolResult catalogue = await McpCalls.RawAsync(client, McpToolNames.Describe, """{"search":"invoice"}""");
+            CallToolResult catalogue = await McpCalls.RawAsync(client, McpToolNames.Describe, /*lang=json,strict*/ """{"search":"invoice"}""");
             Assert.Contains("acme.SalesInvoice", McpCalls.Text(catalogue), StringComparison.Ordinal);
             Assert.DoesNotContain("gl.Center ", McpCalls.Text(catalogue), StringComparison.Ordinal);
 
             // --- a child entity, queried under its owner's read ---
-            CallToolResult lines = await McpCalls.RawAsync(client, McpToolNames.Query, """{"entity":"acme.SalesInvoiceLine","top":1}""");
+            CallToolResult lines = await McpCalls.RawAsync(client, McpToolNames.Query, /*lang=json,strict*/ """{"entity":"acme.SalesInvoiceLine","top":1}""");
             Assert.Contains("returned: 1 rows from skip 0", McpCalls.Text(lines), StringComparison.Ordinal);
 
             // --- aggregate over the centers ---
-            CallToolResult count = await McpCalls.RawAsync(client, McpToolNames.Aggregate, """{"entity":"gl.Center","select":"count()"}""");
+            CallToolResult count = await McpCalls.RawAsync(client, McpToolNames.Aggregate, /*lang=json,strict*/ """{"entity":"gl.Center","select":"count()"}""");
             Assert.True(count.IsError != true, McpCalls.Text(count));
 
             // --- get: the record as JSON, and an id that names none reported as absent ---
@@ -172,7 +172,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             Assert.All((CallToolResult[])[catalogue, lines, count, get], static result => Assert.Null(result.StructuredContent));
 
             // --- An unknown entity: an error result with the web surface's code ---
-            JsonObject unknown = await McpCalls.RefusedAsync(client, McpToolNames.Query, """{"entity":"nope.Nothing"}""");
+            JsonObject unknown = await McpCalls.RefusedAsync(client, McpToolNames.Query, /*lang=json,strict*/ """{"entity":"nope.Nothing"}""");
             Assert.Equal("bad-request", McpCalls.Code(unknown));
 
             // --- The Queryex reference, read over the wire ---
@@ -188,7 +188,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
             // The second host caps a result far below a page of every center's names.
             await using McpClient client = await deployment.ConnectAsync(host: deployment.Second);
 
-            string text = await McpCalls.CallAsync(client, McpToolNames.Query, """{"entity":"gl.Center","select":"Id, Code, Name, Name2","orderBy":"Code","top":200,"includeInactive":true}""");
+            string text = await McpCalls.CallAsync(client, McpToolNames.Query, /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id, Code, Name, Name2","orderBy":"Code","top":200,"includeInactive":true}""");
 
             Assert.True(text.Length <= McpDeployment.SecondMaxToolResultChars, $"The result has {text.Length} characters.");
             Assert.Contains("truncated: true", text, StringComparison.Ordinal);

@@ -33,6 +33,9 @@ namespace Tellma.Core.Mcp.Hosting
         /// <summary>The problem code of a sensitive operation, which counts as denied.</summary>
         public const string SensitiveOperationCode = "sensitive-operation";
 
+        /// <summary>The outcome tag of a call answered by a form the client puts to its user.</summary>
+        private static readonly string ConfirmTag = McpMetrics.Tag(McpToolOutcome.Confirm);
+
         /// <summary>The filter around a tool call.</summary>
         /// <param name="next">The call's handler: the tool.</param>
         /// <returns>The filtered handler.</returns>
@@ -79,7 +82,7 @@ namespace Tellma.Core.Mcp.Hosting
                     {
                         // --- A form the client puts to its user (spec 0016 §11.6): the protocol's own
                         // answer, which the SDK writes; counted as a confirmation asked for ---
-                        McpLog.ToolCalled(logger, tool, McpMetrics.Tag(McpToolOutcome.Confirm), 0);
+                        McpLog.ToolCalled(logger, tool, ConfirmTag, 0);
                         services.GetRequiredService<McpMetrics>().RecordCall(tool, McpToolOutcome.Confirm, Stopwatch.GetElapsedTime(started), 0);
                         throw;
                     }
@@ -153,7 +156,7 @@ namespace Tellma.Core.Mcp.Hosting
         private static (CallToolResult Result, McpToolOutcome Outcome) Problem(IServiceProvider services, Exception exception, string tool, ILogger logger)
         {
             // --- A problem the tool described itself, or the web surface's mapping of what escaped ---
-            McpProblemException? described = exception as McpProblemException;
+            var described = exception as McpProblemException;
             ProblemDescription problem = described?.Problem ?? ProblemMapper.Map(exception, ProblemMappingContext.Default);
             if (problem.IsUnhandled)
             {

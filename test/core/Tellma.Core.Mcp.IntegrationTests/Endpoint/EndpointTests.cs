@@ -132,7 +132,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
         [Fact]
         public async Task A_member_deactivated_while_connected_is_refused_by_the_next_call_though_the_token_is_still_valid()
         {
-            const string Read = """{"entity":"gl.Center","select":"Id","top":1}""";
+            const string Read = /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id","top":1}""";
             string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: McpDeployment.DeactivationSubject);
             await using McpClient member = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
 

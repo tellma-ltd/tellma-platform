@@ -60,7 +60,7 @@ namespace Tellma.Core.Mcp.Tools
             // --- The records, and their descendants on a tree alone ---
             IReadOnlyList<long> ids = arguments.Ids(IdsArgument, 1, Math.Min(options.MaxIdsPerCall, stack.Limits.MaxIds));
             bool withDescendants = arguments.Boolean(DescendantsArgument);
-            StackWriter writer = StackWriter.For(stack);
+            var writer = StackWriter.For(stack);
             if (withDescendants && !writer.IsTree)
             {
                 throw ToolArguments.Invalid(DescendantsArgument, $"The entity '{stack.Resource}' is not a tree, so its records have no descendants.");

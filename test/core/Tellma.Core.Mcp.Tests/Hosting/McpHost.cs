@@ -14,7 +14,6 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore;
 using Tellma.Core.Mcp.Tests.Rendering;
-using Tellma.Core.Tests.Infrastructure;
 using Tellma.Testing.WebHost;
 
 namespace Tellma.Core.Mcp.Tests.Hosting
@@ -103,7 +102,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             {
                 // --- The server with one distribution tool type, and a probe on the public API's surface ---
                 options.MapProbes = false;
-                options.Rows.Add(FakeCatalogReader.Row(ReadOnlyTenant, "ReadOnly"));
+                options.AddTenant(ReadOnlyTenant, "ReadOnly");
                 options.ComposeWeb = static tellma =>
                 {
                     _ = tellma.AddMcp(static mcp => mcp.ToolTypes.Add(typeof(FaultyTools)));

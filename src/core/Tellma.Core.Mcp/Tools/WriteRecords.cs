@@ -37,7 +37,7 @@ namespace Tellma.Core.Mcp.Tools
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(stack);
             ArgumentNullException.ThrowIfNull(written);
-            Renderer renderer = Renderer.Of(services, stack);
+            var renderer = Renderer.Of(services, stack);
 
             // --- Each record's display-name values, read off the record by the columns' properties ---
             EntityMetadata metadata = services.GetRequiredService<IEntityMetadataProvider>().Get(stack.EntityType);
@@ -67,7 +67,7 @@ namespace Tellma.Core.Mcp.Tools
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(stack);
             ArgumentNullException.ThrowIfNull(ids);
-            Renderer renderer = Renderer.Of(services, stack);
+            var renderer = Renderer.Of(services, stack);
             QueryRequest request = new()
             {
                 Select = string.Join(", ", renderer.Columns),

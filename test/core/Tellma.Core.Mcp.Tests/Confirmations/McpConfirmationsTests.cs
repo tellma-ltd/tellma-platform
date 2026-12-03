@@ -170,7 +170,7 @@ namespace Tellma.Core.Mcp.Tests.Confirmations
             Assert.NotEqual(ConfirmationHashes.Of([1, 2, 3], first.RootElement), ConfirmationHashes.Of([1, 2, 3], swapped.RootElement));
             Assert.NotEqual(ConfirmationHashes.Of([1, 2, 3], first.RootElement), ConfirmationHashes.Of([1, 2, 3], null));
             Assert.NotEqual(ConfirmationHashes.Of([1, 2], null), ConfirmationHashes.Of([1, 2, 3], null));
-            Assert.Equal("""{"a":{"x":1.50,"y":"x"},"b":[1,2]}""", ConfirmationHashes.Canonical(first.RootElement));
+            Assert.Equal(/*lang=json,strict*/ """{"a":{"x":1.50,"y":"x"},"b":[1,2]}""", ConfirmationHashes.Canonical(first.RootElement));
         }
 
         /// <summary>An instance over the shared ring and clock, with the default lifetime.</summary>

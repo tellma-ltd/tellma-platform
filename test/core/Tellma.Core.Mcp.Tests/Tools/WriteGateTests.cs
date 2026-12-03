@@ -26,7 +26,7 @@ namespace Tellma.Core.Mcp.Tests.Tools
         [Fact]
         public async Task A_user_s_save_is_refused_as_a_web_app_operation()
         {
-            string refused = await RefusedAsync(1, McpToolNames.Save, """{"entity":"core.User","entities":[{"id":0,"name":"Agent made"}]}""");
+            string refused = await RefusedAsync(1, McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.User","entities":[{"id":0,"name":"Agent made"}]}""");
 
             Assert.Contains("\"code\":\"sensitive-operation\"", refused, StringComparison.Ordinal);
             Assert.Contains("\"status\":403", refused, StringComparison.Ordinal);
@@ -34,9 +34,9 @@ namespace Tellma.Core.Mcp.Tests.Tools
         }
 
         [Theory]
-        [InlineData("""{"entity":"core.User","action":"invite","ids":[1]}""")]
-        [InlineData("""{"entity":"core.User","action":"issue-credentials","id":1}""")]
-        [InlineData("""{"entity":"core.User","action":"deactivate","ids":[1]}""")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.User","action":"invite","ids":[1]}""")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.User","action":"issue-credentials","id":1}""")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.User","action":"deactivate","ids":[1]}""")]
         public async Task A_user_s_invite_credentials_and_activation_are_refused_as_web_app_operations(string arguments)
         {
             string refused = await RefusedAsync(1, McpToolNames.Action, arguments);
@@ -47,17 +47,17 @@ namespace Tellma.Core.Mcp.Tests.Tools
         [Fact]
         public async Task A_user_s_delete_is_refused_as_a_web_app_operation_without_a_preview()
         {
-            string refused = await RefusedAsync(1, McpToolNames.Delete, """{"entity":"core.User","ids":[1]}""");
+            string refused = await RefusedAsync(1, McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.User","ids":[1]}""");
 
             Assert.Contains("\"code\":\"sensitive-operation\"", refused, StringComparison.Ordinal);
             Assert.DoesNotContain("\"confirmation\"", refused, StringComparison.Ordinal);
         }
 
         [Theory]
-        [InlineData(McpToolNames.Save, """{"entity":"core.OutgoingEmail","entities":[{"id":0}]}""")]
-        [InlineData(McpToolNames.Delete, """{"entity":"core.OutgoingEmail","ids":[1]}""")]
-        [InlineData(McpToolNames.Action, """{"entity":"core.OutgoingEmail","action":"retry","ids":[1]}""")]
-        [InlineData(McpToolNames.Action, """{"entity":"core.OutgoingEmail","action":"cancel","ids":[1]}""")]
+        [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","entities":[{"id":0}]}""")]
+        [InlineData(McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","ids":[1]}""")]
+        [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","action":"retry","ids":[1]}""")]
+        [InlineData(McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.OutgoingEmail","action":"cancel","ids":[1]}""")]
         public async Task A_stack_read_only_for_agents_refuses_every_write(string tool, string arguments)
         {
             string refused = await RefusedAsync(1, tool, arguments);
@@ -70,7 +70,7 @@ namespace Tellma.Core.Mcp.Tests.Tools
         public async Task Describe_flags_as_not_served_the_mutating_actions_the_action_tool_refuses_on_a_stack_read_only_for_agents()
         {
             await using McpClient client = await fixture.ConnectAsync(1, McpHost.Token(McpHost.Resource(1)));
-            CallToolResult describe = await client.CallToolAsync(McpToolNames.Describe, Arguments("""{"entity":"core.OutgoingEmail"}"""), cancellationToken: Token);
+            CallToolResult describe = await client.CallToolAsync(McpToolNames.Describe, Arguments(/*lang=json,strict*/ """{"entity":"core.OutgoingEmail"}"""), cancellationToken: Token);
             string text = Text(describe);
             Assert.True(describe.IsError != true, text);
 
@@ -84,16 +84,19 @@ namespace Tellma.Core.Mcp.Tests.Tools
         [Fact]
         public async Task A_hidden_action_is_answered_as_an_unknown_one()
         {
-            string refused = await RefusedAsync(1, McpToolNames.Action, """{"entity":"core.Job","action":"confirm","ids":[1]}""");
+            string refused = await RefusedAsync(1, McpToolNames.Action, /*lang=json,strict*/ """{"entity":"core.Job","action":"confirm","ids":[1]}""");
 
-            Assert.Contains("\"code\":\"bad-request\"", refused, StringComparison.Ordinal);
-            Assert.Contains("has no action 'confirm'", refused, StringComparison.Ordinal);
-            Assert.Contains("cancel", refused, StringComparison.Ordinal);
+            // The problem's JSON escapes the quotes, so its detail is read back as text.
+            using var problem = JsonDocument.Parse(refused);
+            string detail = problem.RootElement.GetProperty("detail").GetString()!;
+            Assert.Equal("bad-request", problem.RootElement.GetProperty("code").GetString());
+            Assert.Contains("has no action 'confirm'", detail, StringComparison.Ordinal);
+            Assert.Contains("cancel", detail, StringComparison.Ordinal);
         }
 
         [Theory]
-        [InlineData("""{"entity":"core.Job","action":"cancel","id":1}""", "\"path\":\"id\"")]
-        [InlineData("""{"entity":"core.Job","action":"cancel"}""", "\"path\":\"ids\"")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.Job","action":"cancel","id":1}""", "\"path\":\"id\"")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.Job","action":"cancel"}""", "\"path\":\"ids\"")]
         public async Task An_action_s_targets_follow_its_kind(string arguments, string path)
         {
             string refused = await RefusedAsync(1, McpToolNames.Action, arguments);
@@ -107,8 +110,8 @@ namespace Tellma.Core.Mcp.Tests.Tools
         {
             (string Tool, string Arguments)[] calls =
             [
-                (McpToolNames.Save, """{"entity":"core.Report","entities":[{"id":0}]}"""),
-                (McpToolNames.Delete, """{"entity":"core.Report","ids":[1]}"""),
+                (McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Report","entities":[{"id":0}]}"""),
+                (McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.Report","ids":[1]}"""),
             ];
             foreach ((string tool, string arguments) in calls)
             {
@@ -123,7 +126,7 @@ namespace Tellma.Core.Mcp.Tests.Tools
         {
             await using McpClient client = await fixture.ConnectAsync(McpHost.ReadOnlyTenant, McpHost.Token(McpHost.Resource(McpHost.ReadOnlyTenant)));
 
-            CallToolResult describe = await client.CallToolAsync(McpToolNames.Describe, Arguments("""{"entity":"core.Report"}"""), cancellationToken: Token);
+            CallToolResult describe = await client.CallToolAsync(McpToolNames.Describe, Arguments(/*lang=json,strict*/ """{"entity":"core.Report"}"""), cancellationToken: Token);
 
             Assert.True(describe.IsError != true, Text(describe));
         }

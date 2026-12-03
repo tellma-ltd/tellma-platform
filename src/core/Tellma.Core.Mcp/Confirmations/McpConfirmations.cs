@@ -261,23 +261,20 @@ namespace Tellma.Core.Mcp.Confirmations
             {
                 using var document = JsonDocument.Parse(bytes);
                 JsonElement root = document.RootElement;
-                if (root.GetProperty("v").GetInt32() != PayloadVersion)
-                {
-                    return null;
-                }
-
-                return new Payload(
-                    new ConfirmationBinding(
-                        root.GetProperty("sub").GetString()!,
-                        root.GetProperty("tenant").GetInt32(),
-                        root.GetProperty("tool").GetString()!,
-                        root.GetProperty("entity").GetString()!,
-                        root.TryGetProperty("action", out JsonElement action) ? action.GetString() : null,
-                        root.GetProperty("hash").GetString()!,
-                        root.GetProperty("descendants").GetBoolean()),
-                    [.. root.GetProperty("keys").EnumerateArray().Select(static key => key.GetString()!)],
-                    DateTimeOffset.FromUnixTimeMilliseconds(root.GetProperty("exp").GetInt64()),
-                    root.GetProperty("nonce").GetString()!);
+                return root.GetProperty("v").GetInt32() != PayloadVersion
+                    ? null
+                    : new Payload(
+                        new ConfirmationBinding(
+                            root.GetProperty("sub").GetString()!,
+                            root.GetProperty("tenant").GetInt32(),
+                            root.GetProperty("tool").GetString()!,
+                            root.GetProperty("entity").GetString()!,
+                            root.TryGetProperty("action", out JsonElement action) ? action.GetString() : null,
+                            root.GetProperty("hash").GetString()!,
+                            root.GetProperty("descendants").GetBoolean()),
+                        [.. root.GetProperty("keys").EnumerateArray().Select(static key => key.GetString()!)],
+                        DateTimeOffset.FromUnixTimeMilliseconds(root.GetProperty("exp").GetInt64()),
+                        root.GetProperty("nonce").GetString()!);
             }
             catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentOutOfRangeException)
             {
