@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { tmOneLine, tmPageReport, tmTelemetryItems } from './tm-page-report';
+import { tmOneLine, tmPageReport, tmTelemetryItems, tmWorkerState } from './tm-page-report';
 
 describe('the page watch report', () => {
   // --- One line of bounded length ---
@@ -82,6 +82,64 @@ describe('the page watch report', () => {
     expect(lines).not.toContain('    0.004s event 4');
     expect(lines).toContain('    0.005s event 5');
     expect(lines.at(-1)).toBe('    0.124s event 124');
-    expect(lines.find((line) => line.startsWith('  xxx'))).toBe(`  ${'x'.repeat(3_000)}…`);
+    expect(lines.find((line) => line.startsWith('  xxx'))).toBe(`  ${'x'.repeat(2_999)}…`);
+  });
+
+  it('lists the oldest 40 unanswered requests and counts the rest', () => {
+    const report = tmPageReport({
+      elapsed: 10_000,
+      state: [],
+      worker: '',
+      pending: Array.from({ length: 45 }, (_, index) => ({
+        at: 1_000 - index,
+        method: 'GET',
+        url: `https://localhost/chunk-${index}.js`,
+        worker: true,
+      })),
+      events: [],
+    });
+    const lines = report.split('\n');
+    expect(lines).toContain('Unanswered requests: 45');
+    // The oldest is the last one sent in the list above.
+    expect(lines).toContain(
+      '  sent 0.956s, waited 9.044s: GET https://localhost/chunk-44.js (by the worker)',
+    );
+    expect(lines.some((line) => line.includes('chunk-0.js'))).toBe(false);
+    expect(lines).toContain('  … 5 more');
+  });
+
+  // --- The worker's state ---
+  it("keeps the worker's state whole when it fits, without blank lines", () => {
+    expect(
+      tmWorkerState(
+        'NGSW Debug Info:\n\nDriver state: NORMAL ((nominal))\n\nDebug log:\n[1s2u] Error: a  \nat x',
+      ),
+    ).toEqual([
+      'NGSW Debug Info:',
+      'Driver state: NORMAL ((nominal))',
+      'Debug log:',
+      '[1s2u] Error: a',
+      'at x',
+    ]);
+  });
+
+  it("keeps the head, the debug log's first entry and its last when the log does not fit", () => {
+    const entry = (age: string): string => `[${age}] Error: ${age}\n${'  at frame\n'.repeat(150)}`;
+    const text = `Driver state: NORMAL ((nominal))\nDebug log:\n${entry('9s1u')}${entry('5s2u')}${entry('1s3u')}`;
+    const lines = tmWorkerState(text);
+    expect(lines.slice(0, 2)).toEqual(['Driver state: NORMAL ((nominal))', 'Debug log:']);
+    expect(lines[2]).toBe('[9s1u] Error: 9s1u');
+    expect(lines.some((line) => line.includes('5s2u'))).toBe(false);
+    const gap = lines.findIndex((line) =>
+      /^… \d+ characters of the debug log left out …$/.test(line),
+    );
+    expect(gap).toBeGreaterThan(2);
+    expect(lines[gap + 1]).toBe('[1s3u] Error: 1s3u');
+    expect(lines.join('\n').length).toBeLessThanOrEqual(3_100);
+  });
+
+  it('keeps the start of a long head before the debug log', () => {
+    const lines = tmWorkerState(`${'h'.repeat(2_000)}\nDebug log:\n[1u] Error: e`);
+    expect(lines).toEqual([`${'h'.repeat(1_499)}…`, '[1u] Error: e']);
   });
 });

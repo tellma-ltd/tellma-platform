@@ -23,9 +23,13 @@ import {
 /** A watch over a page and its context's service worker. */
 export interface TmPageWatch {
   /**
-   * Reads the page, the store and the worker, and writes the report with
-   * what the watch recorded. Each read gives up after a few seconds, so a
-   * stuck page still gets its report.
+   * Reads the page, the store (timing the read) and the worker, then
+   * dispatches a `pagehide` in the page so the app sends the telemetry it
+   * holds, waits for it a short while, and writes the report with what the
+   * watch recorded. Each read gives up after a few seconds, so a stuck page
+   * still gets its report, in about 22 s at most. The `pagehide` makes the
+   * app act as if the page were going away, so a report is meant for a page
+   * whose test has ended.
    *
    * @returns The report, in plain text lines.
    */
@@ -36,6 +40,9 @@ export interface TmPageWatch {
 
 /** How long one read of the page may take before the report says it did not answer. */
 const PROBE_TIMEOUT_MS = 5_000;
+
+/** How long the report waits for the telemetry the app sends on the watch's pagehide. */
+const TELEMETRY_WAIT_MS = 2_000;
 
 /** The path the app posts its telemetry batches to, under a tenant or not. */
 const TELEMETRY_PATH = /\/api\/client-telemetry$/;
@@ -74,6 +81,8 @@ export function tmWatchPage(page: Page): TmPageWatch {
   const since = (): number => Date.now() - started;
   const events: TmPageEvent[] = [];
   const pending = new Map<Request, TmPendingRequest>();
+  // Who waits for the app's next telemetry post: the report, after it asked the app to send.
+  const telemetryWaiters: (() => void)[] = [];
   const record = (text: string): void => {
     events.push({ at: since(), text });
   };
@@ -124,6 +133,9 @@ export function tmWatchPage(page: Page): TmPageWatch {
     if (TELEMETRY_PATH.test(new URL(request.url()).pathname)) {
       for (const item of tmTelemetryItems(request.postData())) {
         record(`telemetry: ${item}`);
+      }
+      for (const resolve of telemetryWaiters.splice(0)) {
+        resolve();
       }
     }
   };
@@ -177,9 +189,9 @@ export function tmWatchPage(page: Page): TmPageWatch {
   return {
     stop,
     report: async () => {
+      // The requests unanswered so far: the report's own reads below are not the test's.
       const elapsed = since();
       const waiting = [...pending.values()];
-      const recorded = [...events];
       const state: string[] = [`url: ${page.url()}`];
 
       // --- The document: the boot's decision, the worker in control, what rendered ---
@@ -213,11 +225,17 @@ export function tmWatchPage(page: Page): TmPageWatch {
           `visible text: ${facts.text || '(none)'}`,
         );
       }
+      // The context's running workers need no page: they tell "a worker that does not control the page" from "no worker".
+      const workers = context.serviceWorkers().map((worker) => worker.url());
+      state.push(`service workers: ${workers.length > 0 ? workers.join(', ') : 'none'}`);
 
-      // --- The store: each partition and the documents it holds ---
+      // --- The store: each partition and its documents, and how long the read took ---
+      // The app gives up on an open that takes 3 s and runs in memory, so a slow open is evidence in itself.
+      const reading = Date.now();
       const docs = await within(() => tmStoredDocs(page));
+      const took = `read in ${Date.now() - reading} ms`;
       if (typeof docs === 'string') {
-        state.push(`store: ${docs}`);
+        state.push(`store (${took}): ${docs}`);
       } else {
         const partitions = new Map<string, string[]>();
         for (const [partition, name] of docs) {
@@ -225,25 +243,56 @@ export function tmWatchPage(page: Page): TmPageWatch {
         }
         state.push(
           partitions.size === 0
-            ? 'store: no documents'
-            : `store: ${[...partitions].map(([partition, names]) => `${partition} [${names.join(', ')}]`).join('; ')}`,
+            ? `store (${took}): no documents`
+            : `store (${took}): ${[...partitions].map(([partition, names]) => `${partition} [${names.join(', ')}]`).join('; ')}`,
         );
       }
 
-      // --- The worker's own account, asked through the page, which it controls ---
-      const controlled = typeof facts !== 'string' && facts.controller !== null;
-      const worker = controlled
-        ? await within(() =>
-            page.evaluate(async (timeout) => {
-              const response = await fetch('/ngsw/state', { signal: AbortSignal.timeout(timeout) });
-              return response.text();
-            }, PROBE_TIMEOUT_MS),
-          )
-        : 'not asked: no worker controls the page';
+      // --- The worker's own account, asked through the page ---
+      // A document that did not answer is asked anyway: a stuck page is when the worker's account matters most.
+      const worker =
+        typeof facts !== 'string' && facts.controller === null
+          ? 'not asked: no worker controls the page'
+          : `${typeof facts === 'string' ? 'the document did not answer; asked anyway: ' : ''}${await within(
+              () =>
+                page.evaluate(async (timeout) => {
+                  const response = await fetch('/ngsw/state', {
+                    signal: AbortSignal.timeout(timeout),
+                  });
+                  return response.text();
+                }, PROBE_TIMEOUT_MS),
+            )}`;
 
-      return tmPageReport({ elapsed, state, worker, pending: waiting, events: recorded });
+      // --- The app's queued telemetry: a synthetic pagehide sends it, and the watch waits a while ---
+      // An event such as the store's fall to memory waits up to 30 s in the app's
+      // queue; a pagehide sends it at once. Recording goes on until it shows.
+      const sentTelemetry = new Promise<void>((resolve) => telemetryWaiters.push(resolve));
+      const hidden = await within(() =>
+        page.evaluate(() => {
+          window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+          return true;
+        }),
+      );
+      if (hidden === true) {
+        record('the watch dispatched a pagehide, so the app sends its queued telemetry');
+        await Promise.race([sentTelemetry, delay(TELEMETRY_WAIT_MS)]);
+      } else {
+        record(`the watch could not dispatch a pagehide: ${hidden}`);
+      }
+
+      return tmPageReport({ elapsed, state, worker, pending: waiting, events: [...events] });
     },
   };
+}
+
+/**
+ * Waits.
+ *
+ * @param ms - How long.
+ * @returns A promise that settles once the time has passed.
+ */
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**

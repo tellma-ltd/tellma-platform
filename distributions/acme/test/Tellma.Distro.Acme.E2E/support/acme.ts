@@ -231,12 +231,14 @@ export const test = base.extend<AcmeFixtures>({
   page: async ({ page }, use, testInfo) => {
     const watch = tmWatchPage(page);
     await use(page);
-    watch.stop();
     if (testInfo.status !== testInfo.expectedStatus) {
-      const report = await watch.report();
+      // The list reporter prints stdout raw, so the header names the project and the attempt.
+      const header = `The page watch of "${testInfo.titlePath.join(' › ')}" [${testInfo.project.name}, attempt ${testInfo.retry + 1}]:`;
+      const report = `${header}\n${await watch.report()}`;
       await testInfo.attach('page-watch', { body: report, contentType: 'text/plain' });
-      console.log(`The page watch of "${testInfo.titlePath.join(' › ')}":\n${report}`);
+      console.log(report);
     }
+    watch.stop();
   },
   lang: async ({ locale }, use) => {
     await use(locale?.startsWith('ar') === true ? 'ar' : 'en');

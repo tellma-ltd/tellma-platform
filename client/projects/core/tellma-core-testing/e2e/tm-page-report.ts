@@ -48,11 +48,20 @@ export interface TmPageReportInput {
 /** The most events a report lists: the latest ones. */
 const MAX_EVENTS = 120;
 
+/** The most unanswered requests a report lists: the oldest ones. */
+const MAX_PENDING = 40;
+
 /** The most characters of the worker's state a report keeps. */
 const MAX_WORKER_CHARS = 3_000;
 
+/** The most characters of the worker's state before its debug log that a report keeps. */
+const MAX_WORKER_HEAD_CHARS = 1_500;
+
 /** The most characters one line keeps. */
 const MAX_LINE_CHARS = 300;
+
+/** The start of an entry of the worker's debug log: its age in brackets, such as `[2s752u]`. */
+const DEBUG_ENTRY = /^\[[0-9a-z]+\] /;
 
 /**
  * Shortens a text to one line of at most `max` characters: line breaks and
@@ -101,6 +110,60 @@ export function tmTelemetryItems(body: string | null): readonly string[] {
 }
 
 /**
+ * Cuts the worker's `/ngsw/state` page to a bounded size. The part before
+ * its debug log (the driver's state, the versions and their clients, the
+ * idle queue) is kept first. The debug log lists its entries oldest first,
+ * each with its error's stack, so when the log does not fit, its first entry
+ * and its last one, the closest to the end of the test, are kept, each cut
+ * to half of what is left, with a line that counts what was left out.
+ *
+ * @param text - The page's text, or why it could not be read.
+ * @returns Its lines, without blank ones.
+ */
+export function tmWorkerState(text: string): readonly string[] {
+  const cut = (part: string, max: number): string =>
+    part.length > max ? `${part.slice(0, Math.max(0, max - 1))}…` : part;
+  const all = text
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== '');
+  const marker = all.findIndex((line) => line.trim() === 'Debug log:');
+  const head = cut(
+    (marker < 0 ? all : all.slice(0, marker + 1)).join('\n'),
+    marker < 0 ? MAX_WORKER_CHARS : MAX_WORKER_HEAD_CHARS,
+  );
+  if (marker < 0) {
+    return head.split('\n');
+  }
+
+  // --- The debug log's entries: each starts with its age in brackets ---
+  const entries: string[] = [];
+  for (const line of all.slice(marker + 1)) {
+    if (DEBUG_ENTRY.test(line) || entries.length === 0) {
+      entries.push(line);
+    } else {
+      entries[entries.length - 1] += `\n${line}`;
+    }
+  }
+  const room = MAX_WORKER_CHARS - head.length;
+  const log = entries.join('\n');
+  if (log.length <= room) {
+    return [...head.split('\n'), ...(log ? log.split('\n') : [])];
+  }
+
+  // --- A log that does not fit: its first entry and its last, each in half the room ---
+  const first = cut(entries[0], Math.floor(room / 2));
+  const last = entries.length > 1 ? cut(entries[entries.length - 1], Math.floor(room / 2)) : '';
+  const left = Math.max(0, log.length - first.length - last.length);
+  return [
+    ...head.split('\n'),
+    ...first.split('\n'),
+    `… ${left} characters of the debug log left out …`,
+    ...(last ? last.split('\n') : []),
+  ];
+}
+
+/**
  * Writes the report: the page's state, the worker's state, the requests
  * still unanswered with how long each waited, and the latest events.
  *
@@ -115,20 +178,19 @@ export function tmPageReport(input: TmPageReportInput): string {
   lines.push(...input.state.map((line) => `  ${tmOneLine(line)}`));
 
   // --- The service worker's own account, cut to a bounded size ---
-  const worker = input.worker.replace(/\n\s*\n/g, '\n').trim();
   lines.push('The service worker (/ngsw/state):');
-  lines.push(
-    ...(worker.length > MAX_WORKER_CHARS ? `${worker.slice(0, MAX_WORKER_CHARS)}…` : worker)
-      .split('\n')
-      .map((line) => `  ${line}`),
-  );
+  lines.push(...tmWorkerState(input.worker).map((line) => `  ${line}`));
 
-  // --- The requests that never got an answer, the oldest first ---
+  // --- The requests that never got an answer: the oldest ones, with a count of the rest ---
   lines.push(`Unanswered requests: ${input.pending.length}`);
-  for (const request of [...input.pending].sort((a, b) => a.at - b.at)) {
+  const pending = [...input.pending].sort((a, b) => a.at - b.at);
+  for (const request of pending.slice(0, MAX_PENDING)) {
     lines.push(
       `  sent ${seconds(request.at)}, waited ${seconds(input.elapsed - request.at)}: ${request.method} ${tmOneLine(request.url)}${request.worker ? ' (by the worker)' : ''}`,
     );
+  }
+  if (pending.length > MAX_PENDING) {
+    lines.push(`  … ${pending.length - MAX_PENDING} more`);
   }
 
   // --- The latest events, with a count of the ones left out ---

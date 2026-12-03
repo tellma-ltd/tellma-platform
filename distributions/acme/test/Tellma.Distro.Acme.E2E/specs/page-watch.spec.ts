@@ -1,0 +1,95 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import type { Route } from '@playwright/test';
+import { signInAs, tmWatchPage, warmUp } from '@tellma/core-testing/e2e';
+
+import { expect, test } from '../support/acme';
+
+// The page watch, whose report the suite's fixture prints for a failed test:
+// on a page stuck on its boot script the report still comes back within its
+// bounds and names the document's state and the held request, and on a warm
+// app it lists none of the requests the service worker answered as
+// unanswered.
+
+/** The longest a report may take: four reads capped at 5 s each, and the 2 s telemetry wait. */
+const REPORT_BOUND_MS = 25_000;
+
+/**
+ * The report's lines under one of its headings, up to the next heading.
+ *
+ * @param report - The report.
+ * @param heading - The heading's start, such as `Unanswered requests`.
+ * @returns The section's lines, without the heading.
+ */
+function section(report: string, heading: string): readonly string[] {
+  const lines = report.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(heading));
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => !line.startsWith(' '));
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+test.describe('the page watch', () => {
+  test('reports a page stuck on its boot script within its bounds, with the held request', async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+
+    // --- No worker yet, so the context's route holds the boot script itself ---
+    const held: Route[] = [];
+    await page.context().route('**/tm-boot.js', (route) => {
+      held.push(route);
+    });
+    const watch = tmWatchPage(page);
+    try {
+      await page.goto('/1', { waitUntil: 'commit' });
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+
+      const started = Date.now();
+      const report = await watch.report();
+      expect(Date.now() - started, 'the report settles within its bounds').toBeLessThan(
+        REPORT_BOUND_MS,
+      );
+      expect(report).toContain('document: loading; boot not run');
+      expect(report).toMatch(/navigated to https:\/\/[^/]+\/1/);
+      expect(section(report, 'Unanswered requests').join('\n')).toMatch(
+        /: GET https:\/\/[^/]+\/tm-boot\.js$/m,
+      );
+    } finally {
+      watch.stop();
+      await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
+      await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });
+
+  test('lists none of the files the worker answered as unanswered', async ({ page, cast }) => {
+    await signInAs(page, cast.user);
+    await warmUp(page, '/1');
+
+    // --- A warm launch: the worker answers the document and the shell's files ---
+    const watch = tmWatchPage(page);
+    try {
+      await page.goto('/1');
+      await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();
+      // The shell's prefetched chunks are in flight for a moment after the render; once the
+      // network is quiet, every one the worker answered must have left the unanswered list.
+      await page.waitForLoadState('networkidle');
+      const report = await watch.report();
+      expect(report).toMatch(/answered 200: GET https:\/\/[^/]+\/1 \(answered by the worker\)/);
+      expect(report).toMatch(/^ {2}controller: https:\/\/[^/]+\/ngsw-worker\.js$/m);
+      expect(report).toContain('Driver state: NORMAL');
+      // Static files: the worker answered every one, so none waits.
+      expect(
+        section(report, 'Unanswered requests').filter((line) =>
+          /: GET \S+\.(?:js|css|json|woff2|svg)(?:\?\S*)?(?: \(by the worker\))?$/.test(line),
+        ),
+      ).toEqual([]);
+    } finally {
+      watch.stop();
+    }
+  });
+});
