@@ -215,26 +215,43 @@ jobs:
       # The publish builds the client app once; the e2e host serves its wwwroot.
       - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: Acme nightly gates
+        id: gates
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
-      # The Firefox and WebKit projects select the @cross-engine flows themselves. It runs after
-      # the gates even when they failed, so one night reports both.
-      - name: Acme cross-engine flows
-        if: ${{ !cancelled() }}
-        env:
-          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
-          TELLMA_E2E_CONFIGURATION: Release
-        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine" --pass-with-no-tests
+      # Uploaded before the cross-engine run, whose host rewrites the host's log in the same folder.
       - name: Upload the Playwright report on failure
-        if: failure()
+        if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
           name: nightly-acme-e2e-report
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
           if-no-files-found: ignore
           # The report's folder is hidden, which the action skips unless told otherwise.
+          include-hidden-files: true
+      # The Firefox and WebKit projects select the @cross-engine flows themselves. It runs after
+      # the gates even when they failed, so one night reports both, and writes its results and
+      # report to folders of its own (paths relative to the suite's package), so the gates' stay
+      # as they were.
+      - name: Acme cross-engine flows
+        id: cross-engine
+        if: ${{ !cancelled() }}
+        env:
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+          PLAYWRIGHT_HTML_OUTPUT_DIR: .artifacts/cross-engine/report
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine" --pass-with-no-tests --output .artifacts/cross-engine/results
+      # Its own results and report, with the host's log of its run.
+      - name: Upload the cross-engine report on failure
+        if: ${{ !cancelled() && steps.cross-engine.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-acme-cross-engine-report
+          path: |
+            distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/cross-engine
+            distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/host/host.log
+          if-no-files-found: ignore
           include-hidden-files: true
 
   # The Acme browser suite on Windows (spec 0024 §14: the e2e host runs on Ubuntu and Windows):

@@ -26,12 +26,13 @@ import { shownFrame, watchFrame } from '../support/shell';
 // instant feedback): its mirror draws a typed token in the frame after the
 // key; its status line names the first problem and counts the rest, whose
 // list selects each one's span, as F8 does; and a field dragged from the
-// column editor's path tree drops into the expression at the caret, which
-// one native undo takes back (the re-spacing of a drop, when it re-spaces,
-// being the first of two). The drop runs in Chromium, Firefox and WebKit,
-// since each implements a text drop and its undo itself. The column editor
-// is the page that hosts the tree beside an editor, the expression form's;
-// its column changes are held from the user's stored preferences.
+// column editor's path tree drops into the expression at the caret, is
+// re-spaced where it would run into a name, and takes two native undo steps
+// to take back: the spaces, then the drop. The drop runs in Chromium,
+// Firefox and WebKit, since each implements a text drop and its undo
+// itself. The column editor is the page that hosts the tree beside an
+// editor, the expression form's; its column changes are held from the
+// user's stored preferences.
 
 /** The token the mirror draws for a number. */
 const NUMBER_TOKEN =
@@ -115,11 +116,16 @@ test.describe('expression editor', () => {
 
   test('a field dragged from the path tree drops at the caret, and undo takes it back @cross-engine', async ({
     page,
+    browserName,
   }) => {
+    // A known gap: in WebKit, the first undo after a re-spaced drop leaves neither the text as it
+    // fell nor the text before it, but a mangled line ("Codet").
+    test.fail(browserName === 'webkit', 'undo after a re-spaced drop mangles the text in WebKit');
     await settleSearch(page, 'customers', () => page.goto('/1/customers'));
     const editor = await openColumnEditor(page);
     const parts = await openExpressionForm(editor);
-    const before = '1 +\n+ 2';
+    // A first line that ends in a name, so the dropped name needs a space before it.
+    const before = 'Code\n= 1';
     await parts.textarea.fill(before);
 
     // --- The drop lands where the pointer leaves it: the end of the first line ---
@@ -127,16 +133,15 @@ test.describe('expression editor', () => {
     await treeItem(editor, 'CreditLimit')
       .locator('> .tm-tree__row')
       .dragTo(parts.textarea, { targetPosition: { x: box.width - 8, y: 8 } });
-    await expect(parts.textarea).toHaveValue(/^1 \+ ?CreditLimit ?\n\+ 2$/);
+    // The editor re-spaces the drop as an insert from the tree would place it: a space between the names.
+    await expect(parts.textarea).toHaveValue('Code CreditLimit\n= 1');
     await expect(parts.mirror.locator('.tm-expression-editor__inserted')).toHaveText('CreditLimit');
 
-    // --- Undo: a re-spaced drop takes two steps, the spaces and then the drop; a drop as it fell, one ---
+    // --- Undo takes two steps: first the spaces, back to the text as it fell, then the drop ---
     await parts.textarea.focus();
     await page.keyboard.press('ControlOrMeta+Z');
-    if ((await parts.textarea.inputValue()) !== before) {
-      await expect(parts.textarea).toHaveValue(/^1 \+CreditLimit\n\+ 2$/);
-      await page.keyboard.press('ControlOrMeta+Z');
-    }
+    await expect(parts.textarea).toHaveValue('CodeCreditLimit\n= 1');
+    await page.keyboard.press('ControlOrMeta+Z');
     await expect(parts.textarea).toHaveValue(before);
   });
 });

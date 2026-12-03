@@ -6,13 +6,11 @@
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { expect, removeWebLocks, test } from '../support/acme';
+import { BIDI_CONTROLS } from '../support/entity';
 
 // Bidi-free text (spec 0024 §14): no text the app writes holds a
 // bidirectional control character; direction comes from markup. Both
 // projects run it, so the Arabic one checks the texts in Arabic.
-
-/** The bidirectional control characters no text may hold: ALM, LRM, RLM, the embeddings, overrides and isolates. */
-const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
 test.describe('bidi-free', () => {
   test('the boot page and its title hold no bidirectional control character', async ({ page }) => {

@@ -10,6 +10,7 @@ import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
   columnHeaders,
   expressionEditor,
+  gridRows,
   holdUserWrites,
   openColumnEditor,
   openFilters,
@@ -23,7 +24,11 @@ import {
 // toward the inline end; a slash label's segments read in the page's
 // direction, the first at the inline start; and an expression stays left to
 // right in a right-to-left page, while its status line follows the page.
-// Both projects run it, so each direction is checked against its own.
+// The content beside them keeps its own direction (§18 RTL): a name's
+// input in each language slot takes that language's direction, a number is
+// set against the cell's physical right, and a filter's argument is
+// isolated in a <bdi>. Both projects run it, so each direction is checked
+// against its own.
 
 /** The Parent center / Code column's label, as each language words its segments. */
 const PARENT_CODE: Readonly<Record<AcmeLanguage, readonly [string, string]>> = {
@@ -144,5 +149,64 @@ test.describe('path picker rtl', () => {
     const text = parts.mirror.locator('.tm-expression-editor__string').first();
     await expect(text).toBeVisible();
     expect((await span(identifier)).right).toBeLessThanOrEqual((await span(text)).left);
+  });
+});
+
+test.describe('content direction', () => {
+  test.beforeEach(async ({ page, cast }) => {
+    await signInAs(page, cast.admin);
+    await holdUserWrites(page.context());
+  });
+
+  // The page closes while the column writes are held, so none reaches the user's stored preferences.
+  test.afterEach(async ({ page }) => {
+    await releaseUserWrites(page);
+  });
+
+  test("a name's input in each language slot takes that language's direction", async ({
+    page,
+    text,
+  }) => {
+    await settleSearch(page, 'customers', () => page.goto('/1/customers?order=Code'));
+    const record = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/customers/get'),
+    );
+    await gridRows(page).first().locator('a').first().click();
+    expect((await record).status()).toBe(200);
+    await page.getByRole('button', { name: text.edit, exact: true }).click();
+
+    // Name is the English slot and Name2 the Arabic one, in either page direction.
+    const direction = (field: string): Promise<string> =>
+      page
+        .locator(`[data-tm-field="${field}"] input`)
+        .evaluate((element) => getComputedStyle(element).direction);
+    await expect(page.locator('[data-tm-field="Name2"] input')).toBeVisible();
+    expect(await direction('Name')).toBe('ltr');
+    expect(await direction('Name2')).toBe('rtl');
+    await page.getByRole('button', { name: text.cancel, exact: true }).click();
+    await expect(page.getByRole('button', { name: text.edit, exact: true })).toBeVisible();
+  });
+
+  test("a number is set against its cell's physical right", async ({ page }) => {
+    await settleSearch(page, 'customers', () =>
+      page.goto('/1/customers?order=Code&cols=Code,Name,CreditLimit'),
+    );
+    const index = await columnHeaders(page)
+      .and(page.locator('[data-key="CreditLimit"]'))
+      .getAttribute('aria-colindex');
+    const cell = gridRows(page).first().locator(`[role="gridcell"][aria-colindex="${index}"]`);
+    const [box, value] = [await span(cell), await span(cell.locator('.tm-grid__text'))];
+    expect(box.right - value.right, 'nearer the right edge than the left').toBeLessThan(
+      value.left - box.left,
+    );
+  });
+
+  test("a filter's argument is isolated in a <bdi>", async ({ page }) => {
+    await settleSearch(page, 'customers', () => page.goto('/1/customers?f.Code=contains:C-00'));
+    await openFilters(page);
+    const chip = page.locator(
+      'tm-search-filters-form [data-tm-filters-applied] tm-filter-description',
+    );
+    await expect(chip.locator('bdi').filter({ hasText: /^C-00$/ })).toHaveCount(1);
   });
 });

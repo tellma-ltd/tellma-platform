@@ -3,10 +3,16 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { holdNetwork, signInAs, tmIsServerPath, warmUp } from '@tellma/core-testing/e2e';
+import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
-import { columnHeaders, gridRows, settleSearch } from '../support/entity';
+import {
+  columnHeaders,
+  gridRows,
+  readsBeforeBarrier,
+  recordEntityReads,
+  settleSearch,
+} from '../support/entity';
 
 // The entity model loads from the device (spec 0029 §4, §18 instant warm
 // launch): a warm launch reads the Entities chunk once, from the service
@@ -18,8 +24,12 @@ import { columnHeaders, gridRows, settleSearch } from '../support/entity';
 /** The Entities chunk's path, whatever its hash. */
 const ENTITIES_CHUNK = /^\/tm-metadata\/entities-[^/]+\.json$/;
 
-/** What a request for entity metadata from the server would look like. */
-const METADATA_CALL = /metadata|descriptor|entities|definitions/i;
+/** The flow's own data reads: the customers' list and record, and the centers' tree. */
+const DATA_READS = [
+  '/1/api/web/customers/query',
+  '/1/api/web/customers/get',
+  '/1/api/web/centers/get-by-parent-ids',
+];
 
 test.describe('entities load', () => {
   test.beforeEach(async ({ page, cast }) => {
@@ -30,17 +40,14 @@ test.describe('entities load', () => {
   test('a warm launch reads the Entities chunk once from the worker cache and no metadata from the server', async ({
     page,
   }) => {
-    // --- Every page request and whether the worker answered it ---
+    // --- Whether the worker answered each read of the chunk, and every read the page sends ---
     const chunks: boolean[] = [];
-    const calls: string[] = [];
     page.on('response', (response) => {
-      const path = new URL(response.url()).pathname;
-      if (ENTITIES_CHUNK.test(path)) {
+      if (ENTITIES_CHUNK.test(new URL(response.url()).pathname)) {
         chunks.push(response.fromServiceWorker());
-      } else if (tmIsServerPath(path) && METADATA_CALL.test(path)) {
-        calls.push(path);
       }
     });
+    const reads = recordEntityReads(page);
 
     // --- A launch, then a customer's details through its link, then the centers routed in the app ---
     await settleSearch(page, 'customers', () => page.goto('/1/customers'));
@@ -56,7 +63,11 @@ test.describe('entities load', () => {
     await expect(columnHeaders(page).first()).toBeVisible();
 
     expect(chunks, 'the Entities chunk was read once, from the worker').toEqual([true]);
-    expect(calls, 'no metadata call').toEqual([]);
+    // Any other read, under whatever name, would be one for metadata.
+    const others = (await readsBeforeBarrier(page, reads)).filter(
+      (path) => !ENTITIES_CHUNK.test(path) && !DATA_READS.includes(path),
+    );
+    expect(others, 'no read but the data the pages show').toEqual([]);
   });
 
   test('with every server request held, the page renders its column headers and filter buttons', async ({

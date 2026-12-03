@@ -15,7 +15,7 @@ import { deleteIds, openReadingClient, queryIds } from '../support/entity';
 // the flow deletes the center it created, so the sample centers stay as
 // they were. The new center sits under the group, so the tree keeps its one
 // root. Advanced search opens the search page in its picker mode (spec 0030
-// §11), which this build does not provide yet: the modal says the page is
+// §17), which this build does not provide yet: the modal says the page is
 // not available.
 
 test.describe('entity picker', () => {
@@ -65,12 +65,12 @@ test.describe('entity picker', () => {
       await expect(field).toHaveValue(name);
       await expect(field).toBeFocused();
 
-      // --- The outer edit is cancelled: the Retail center keeps its parent ---
+      // --- The outer edit is cancelled, its change discarded: the Retail center keeps its parent ---
       await page.getByRole('button', { name: text.cancel, exact: true }).click();
-      const discard = page.getByRole('button', { name: text.discard });
-      if (await discard.isVisible()) {
-        await discard.click();
-      }
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: text.discard, exact: true })
+        .click();
       await expect(page.getByRole('button', { name: text.edit, exact: true })).toBeVisible();
     } finally {
       const created = await queryIds(page, client, 'centers', `Code = '${code}'`);
@@ -80,6 +80,6 @@ test.describe('entity picker', () => {
     }
   });
 
-  // The search page's picker mode (spec 0030 §11) provides the modal's Advanced search page.
+  // The search page's picker mode (spec 0030 §17) provides the modal's Advanced search page.
   test.fixme('Advanced search picks a center from the search page in its modal, and the field takes it', async () => {});
 });

@@ -148,19 +148,21 @@ test.describe('keyboard insert', () => {
     const before = await columnKeys(page);
     const editor = await openFromKeyboard(page);
 
-    // --- Add expression, from the keyboard; its editor takes the focus or the next Tab ---
-    await tabTo(page, editor.locator('[data-tm-columns-add-expression]'));
+    // --- Add expression, from the keyboard: the form opens and its editor takes the focus ---
+    const add = editor.locator('[data-tm-columns-add-expression]');
+    await tabTo(page, add);
     await page.keyboard.press('Enter');
     const parts = expressionEditor(editor.locator('[data-tm-columns-form]'));
-    await tabTo(page, parts.textarea);
+    await expect(parts.textarea).toBeFocused();
     await page.keyboard.type('CreditLimit * 2');
     await expect(parts.status).toHaveText(ENTITY_TEXT[lang].noProblems);
     await expect(editor.locator('[data-tm-columns-commit]')).toBeEnabled();
 
-    // --- Mod+Enter commits it to the shown columns ---
+    // --- Mod+Enter commits it to the shown columns; the focus returns to Add expression ---
     await page.keyboard.press('ControlOrMeta+Enter');
     await expect(editor.locator('[data-tm-columns-form]')).toBeHidden();
     await expect(editor.locator('[data-tm-columns-shown]')).toContainText('CreditLimit * 2');
+    await expect(add).toBeFocused();
 
     await tabTo(page, editor.locator('[data-tm-columns-done]'));
     await page.keyboard.press('Enter');

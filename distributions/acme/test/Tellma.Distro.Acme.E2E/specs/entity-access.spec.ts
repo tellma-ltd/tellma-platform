@@ -27,6 +27,9 @@ import {
 // flows match the columns by their keys. The column writes are held from
 // the user's stored preferences.
 
+/** The paths through a center's parent that the centers' related select holds. */
+const RELATED_SELECT = ['Parent.Id', 'Parent.Code', 'Parent.Name', 'Parent.Name2', 'Parent.Name3'];
+
 /** Paths through a center's parent, outside the centers' related select. */
 const UNREACHABLE = [
   'Parent.CenterType',
@@ -69,9 +72,31 @@ test.describe('entity access', () => {
       const editor = await parentBranch(page);
       await expect(treeItem(editor, 'Parent.Code')).toBeVisible();
       await expect(treeItem(editor, 'Parent.Name')).toBeVisible();
-      for (const path of UNREACHABLE) {
-        await expect(treeItem(editor, path), path).toHaveCount(0);
+      // Every path the branch offers, whatever its name, is one of the related select's.
+      const offered = await editor
+        .locator('[role="treeitem"][data-key^="Parent."]')
+        .evaluateAll((items) => items.map((item) => item.getAttribute('data-key')!));
+      for (const path of offered) {
+        expect(RELATED_SELECT, path).toContain(path);
       }
+    });
+
+    test('settles the centers tree promptly when it reads no root', async ({ page }) => {
+      // A known gap (fix item PC-F123): the tree's read answers at once, but the region stays
+      // busy, with no tree, for some five seconds (until the shell's next sync), so a screen
+      // reader hears a page that has not finished loading. Any settled read takes far less.
+      test.fail();
+      const answered = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/centers/get-by-parent-ids'),
+      );
+      await page.goto('/1/centers');
+      expect((await answered).status()).toBe(200);
+      await expect(page.locator('tm-search-host .tm-search-host__region')).not.toHaveAttribute(
+        'aria-busy',
+        'true',
+        { timeout: 3_000 },
+      );
+      await expect(page.locator('tm-search-host tm-search-tree-grid')).toBeVisible();
     });
 
     test('loads a URL naming an unreachable column with the readable ones, without a 403', async ({

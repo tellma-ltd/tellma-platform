@@ -39,7 +39,7 @@ export const ENTITY_TEXT: Readonly<Record<AcmeLanguage, EntityText>> = {
 };
 
 /** The bidirectional control characters no text may hold: ALM, LRM, RLM, the embeddings, overrides and isolates. */
-export const BIDI_CONTROLS = /[؜‎‏‪-‮⁦-⁩]/u;
+export const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
 /** The first customer by code, as each language's display name and Name column read it. */
 export const FIRST_CUSTOMER: Readonly<
