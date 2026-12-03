@@ -899,6 +899,57 @@
   <data name="Core_Notification_Clear_Message" xml:space="preserve">
     <value>تُحذف من قائمتك.</value>
   </data>
+  <data name="Core_Assignment" xml:space="preserve">
+    <value>إسناد</value>
+  </data>
+  <data name="Core_Assignment_Plural" xml:space="preserve">
+    <value>الإسنادات</value>
+  </data>
+  <data name="Core_Assignment_Resource" xml:space="preserve">
+    <value>نوع السجل</value>
+  </data>
+  <data name="Core_Assignment_TargetId" xml:space="preserve">
+    <value>معرّف السجل</value>
+  </data>
+  <data name="Core_Assignment_State" xml:space="preserve">
+    <value>الحالة</value>
+  </data>
+  <data name="Core_Assignment_AssigneeId" xml:space="preserve">
+    <value>المُسنَد إليه</value>
+  </data>
+  <data name="Core_Assignment_AssignedById" xml:space="preserve">
+    <value>أسنده</value>
+  </data>
+  <data name="Core_Assignment_AssignedAt" xml:space="preserve">
+    <value>تاريخ الإسناد</value>
+  </data>
+  <data name="Core_Assignment_IsReturn" xml:space="preserve">
+    <value>مُعاد</value>
+  </data>
+  <data name="Core_Assignment_Comment" xml:space="preserve">
+    <value>تعليق</value>
+  </data>
+  <data name="Core_Assignment_CaptionJson" xml:space="preserve">
+    <value>العنوان</value>
+  </data>
+  <data name="Core_Assignment_ClosedAt" xml:space="preserve">
+    <value>تاريخ الإغلاق</value>
+  </data>
+  <data name="Core_Assignment_ClosedById" xml:space="preserve">
+    <value>أغلقه</value>
+  </data>
+  <data name="Core_AssignmentState_Open" xml:space="preserve">
+    <value>مفتوح</value>
+  </data>
+  <data name="Core_AssignmentState_Handed" xml:space="preserve">
+    <value>مُسلَّم</value>
+  </data>
+  <data name="Core_AssignmentState_Completed" xml:space="preserve">
+    <value>مكتمل</value>
+  </data>
+  <data name="Core_AssignmentState_Withdrawn" xml:space="preserve">
+    <value>مسحوب</value>
+  </data>
   <data name="Core_Assignment_Tab_ToMe" xml:space="preserve">
     <value>المسندة إليّ</value>
   </data>
@@ -1498,6 +1549,12 @@
   </data>
   <data name="Sharing_OwnerInvalid" xml:space="preserve">
     <value>يجب أن يكون المالك الجديد عضوًا فرديًا نشطًا.</value>
+  </data>
+  <data name="Assignments_AssigneeInvalid" xml:space="preserve">
+    <value>لا يمكن إسناد السجلات إلا إلى الأعضاء الأفراد النشطين.</value>
+  </data>
+  <data name="Assignments_Concurrent" xml:space="preserve">
+    <value>أسند شخص آخر هذا السجل في اللحظة نفسها. حاول مرة أخرى.</value>
   </data>
   <data name="Core_Dashboard_DefaultTitle" xml:space="preserve">
     <value>لوحة معلومات بلا عنوان</value>

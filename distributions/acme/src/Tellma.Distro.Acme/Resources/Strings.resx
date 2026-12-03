@@ -142,6 +142,24 @@
   <data name="Acme_SalesInvoice_Action_Close" xml:space="preserve">
     <value>Close</value>
   </data>
+  <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
+    <value>Assign</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Assignee" xml:space="preserve">
+    <value>Assign to</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Comment" xml:space="preserve">
+    <value>Comment</value>
+  </data>
+  <data name="Acme_SalesInvoice_Assignee" xml:space="preserve">
+    <value>Assignee</value>
+  </data>
+  <data name="Acme_SalesInvoice_Comment" xml:space="preserve">
+    <value>Comment</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Post" xml:space="preserve">
+    <value>Post</value>
+  </data>
   <data name="Acme_SalesInvoiceLine" xml:space="preserve">
     <value>Invoice line</value>
   </data>
@@ -229,5 +247,15 @@
   </data>
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>An invoice number shows between 1 and 12 digits.</value>
+  </data>
+  <!-- The notice an invoice's assignee receives by email, and its category in the notification settings -->
+  <data name="NotificationCategory_sales" xml:space="preserve">
+    <value>Sales</value>
+  </data>
+  <data name="NotificationType_acme_invoice_assigned" xml:space="preserve">
+    <value>A sales invoice is assigned to you</value>
+  </data>
+  <data name="Notification_acme_invoice_assigned" xml:space="preserve">
+    <value>Sales invoice {number} was assigned to you</value>
   </data>
 </root>

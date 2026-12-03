@@ -12,6 +12,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
@@ -31,9 +32,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
     /// <summary>
     ///     Acme's development data as <c>migrate</c> writes it from a fresh checkout, and the
     ///     feature's actions and related-documents extra over it: the counts in both seed tenants,
-    ///     the principals bound and signing in, none of it outside Development, the set-credit-limit
-    ///     and close actions, and the invoices' related documents, read by the platform and by
-    ///     members of filtered and denied invoice reads.
+    ///     the principals bound and signing in, none of it outside Development, the set-credit-limit,
+    ///     close, assign and post actions, and the invoices' related documents, read by the platform
+    ///     and by members of filtered and denied invoice reads.
     /// </summary>
     /// <remarks>
     ///     The class migrates one deployment for all its tests but the one outside Development. The
@@ -73,9 +74,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     <c>migrate</c> writes the sample data into both seed tenants: the forty centers with
         ///     four inactive, two currencies, sixty customers with pictures and contacts, the roles,
         ///     the principals bound to their seeded subjects with their catalog hints, and twenty
-        ///     invoices, six of them closed; running the step again inserts nothing and records a hint
-        ///     the catalog lost; a tenant provisioned at the step's first version, which has no
-        ///     customer editors, gains their role, its editor and the editor's hint on the next run,
+        ///     invoices, six of them closed and the three newest assigned to the administrator;
+        ///     running the step again inserts nothing and records a hint the catalog lost; a tenant
+        ///     provisioned at the step's first version, which has no customer editors, gains their
+        ///     role, its editor and the editor's hint on the next run,
         ///     every other row kept; and a tenant provisioned before the pin keepers gains them, their
         ///     memberships and their hints on the next run, every other row kept.
         /// </summary>
@@ -181,6 +183,16 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 Assert.Equal(
                     AcmeSampleData.Invoices.Sum(static invoice => invoice.Lines.Count),
                     await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [acme].[SalesInvoiceLines] AS L JOIN [gl].[Centers] AS C ON C.[Id] = L.[CenterId] WHERE C.[CenterType] = 'Sale' AND C.[IsActive] = 1;"));
+
+                // --- The three newest invoices, open and assigned to the administrator, captioned by serial number ---
+                Assert.Equal(
+                    AcmeSampleData.AssignedInvoices.Select(static serial => string.Create(CultureInfo.InvariantCulture, $$"""{{serial}}|{"code":"{{serial}}"}""")),
+                    await ColumnAsync(db, $"""
+                        SELECT CONCAT(I.[SerialNumber], '|', A.[CaptionJson]) FROM [core].[Assignments] AS A
+                        JOIN [acme].[SalesInvoices] AS I ON I.[Id] = A.[TargetId] JOIN [core].[Users] AS U ON U.[Id] = A.[AssigneeId]
+                        WHERE A.[Resource] = 'acme.SalesInvoice' AND A.[State] = 'Open' AND U.[Email] = N'{AcmeSignIn.Administrator}' ORDER BY I.[SerialNumber];
+                        """));
+                Assert.Equal(AcmeSampleData.AssignedInvoices.Count, await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [core].[Assignments];"));
             }
 
             // --- The step run again, as a bumped version runs it, inserts nothing and restores a lost hint ---
@@ -370,6 +382,47 @@ namespace Tellma.Distro.Acme.IntegrationTests
             int[] open = [.. await IdsAsync(invoices, "SerialNumber", 20)];
             EntitiesResult<SalesInvoice> closed = await invoices.ExecuteActionAsync(SalesInvoiceService.CloseAction, open, null, new ActionOptions(ReturnEntities: true), Token);
             Assert.True(Assert.Single(closed.Entities).IsClosed);
+        }
+
+        /// <summary>
+        ///     Assign hands invoices to a member with a comment, captioned by serial number, refuses an
+        ///     assignee who is not an active individual and writes nothing, and post posts the invoices
+        ///     and completes their assignments.
+        /// </summary>
+        /// <returns>A task that completes when the actions are checked.</returns>
+        [Fact]
+        public async Task Assign_hands_invoices_to_a_member_and_post_completes_their_assignments()
+        {
+            await using TenantScope scope = await SystemScopeAsync(development.Host, Sandbox);
+            EntityService<SalesInvoice, int> invoices = scope.Services.GetRequiredService<EntityService<SalesInvoice, int>>();
+            int[] targets = [.. await IdsAsync(invoices, "SerialNumber", 16, 17)];
+            string db = development.Acme.TenantConnectionString(Sandbox);
+            int member = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.SalesMember.Email}';");
+            int service = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}';");
+            string rows = string.Create(CultureInfo.InvariantCulture, $"""
+                SELECT CONCAT(I.[SerialNumber], '|', A.[State], '|', A.[AssigneeId], '|', A.[Comment], '|', A.[CaptionJson]) FROM [core].[Assignments] AS A
+                JOIN [acme].[SalesInvoices] AS I ON I.[Id] = A.[TargetId] WHERE A.[Resource] = 'acme.SalesInvoice' AND A.[TargetId] IN ({targets[0]}, {targets[1]}) ORDER BY A.[Id];
+                """);
+
+            // --- Assign: one open row per invoice, for the member ---
+            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(member, "Please review"), new ActionOptions(), Token);
+            Assert.Equal(
+                [
+                    string.Create(CultureInfo.InvariantCulture, $$"""16|Open|{{member}}|Please review|{"code":"16"}"""),
+                    string.Create(CultureInfo.InvariantCulture, $$"""17|Open|{{member}}|Please review|{"code":"17"}"""),
+                ],
+                await ColumnAsync(db, rows));
+
+            // --- A service account: refused at the root, the open rows kept ---
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => invoices.ExecuteActionAsync(
+                SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(service, null), new ActionOptions(), Token));
+            Assert.Equal(AssignmentsValidationCodes.AssigneeInvalid, Assert.Single(refused.Errors).Code);
+            Assert.Equal(2, (await ColumnAsync(db, rows)).Count(static row => row.Contains("|Open|", StringComparison.Ordinal)));
+
+            // --- Post: the invoices posted, their assignments completed ---
+            EntitiesResult<SalesInvoice> posted = await invoices.ExecuteActionAsync(SalesInvoiceService.PostAction, targets, null, new ActionOptions(ReturnEntities: true), Token);
+            Assert.All(posted.Entities, static invoice => Assert.True(invoice.IsPosted));
+            Assert.All(await ColumnAsync(db, rows), static row => Assert.Contains("|Completed|", row, StringComparison.Ordinal));
         }
 
         /// <summary>

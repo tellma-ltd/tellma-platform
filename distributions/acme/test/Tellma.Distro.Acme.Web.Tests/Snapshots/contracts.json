@@ -127,6 +127,8 @@
     "POST /{tenantId}/api/web/sales-invoices/delete": "lisU15N3Oj5S",
     "POST /{tenantId}/api/web/sales-invoices/delete-by-query": "qslFj3HofcDO",
     "POST /{tenantId}/api/web/sales-invoices/close": "-Es8LOunrjU-",
+    "POST /{tenantId}/api/web/sales-invoices/assign": "GufJqpTZVZ2G",
+    "POST /{tenantId}/api/web/sales-invoices/post": "-Es8LOunrjU-",
     "POST /{tenantId}/api/web/sales-invoices/export": "Fy5vEZu1-Mqy",
     "POST /{tenantId}/api/web/sales-invoices/export-for-import": "EaMkiCeHi04-",
     "POST /{tenantId}/api/web/sales-invoices/inspect-import": "CROEU7gfsOlj",

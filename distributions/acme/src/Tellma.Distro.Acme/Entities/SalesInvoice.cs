@@ -5,26 +5,28 @@
 
 using System.ComponentModel.DataAnnotations.Schema;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Entities;
 
 namespace Tellma.Distro.Acme.Entities
 {
     // Spec 0018 §1.4: acme.SalesInvoice exercises a scalar display name, the child query surface
-    // acme.SalesInvoiceLine (spec 0015 §2.2) and file attachments. Its assignments (spec 0028) join
-    // with that spec.
+    // acme.SalesInvoiceLine (spec 0015 §2.2), file attachments and assignments (spec 0028 §3.5).
     /// <summary>
     ///     A sales invoice: a customer billed on a posting date, its lines analysed by responsibility
     ///     center, and the files attached to it. Shown by its serial number.
     /// </summary>
     /// <remarks>
     ///     Whether the invoice is closed or posted is server-owned: the <c>close</c> action closes it,
-    ///     and no save changes either.
+    ///     the <c>post</c> action posts it, and no save changes either. An invoice is assignable: the
+    ///     <c>assign</c> action hands it to a user, and posting it completes the assignment.
     /// </remarks>
     [Table("SalesInvoices", Schema = AcmeFeature.Schema)]
     [TableType]
     [DisplayNameSource(nameof(SerialNumber))]
     [TableIndex(nameof(CustomerId), nameof(PostingDate))]
     [ApiResource(Description = "Sales invoices")]
+    [Assignable]
     public class SalesInvoice : TopLevelEntity
     {
         /// <summary>The serial number, unique: the natural key the invoice is shown and found by.</summary>
@@ -42,7 +44,7 @@ namespace Tellma.Distro.Acme.Entities
         [ServerOwned]
         public bool IsClosed { get; set; }
 
-        /// <summary>Whether the invoice is posted to the ledger; server-owned.</summary>
+        /// <summary>Whether the invoice is posted to the ledger; server-owned, set by the <c>post</c> action.</summary>
         [ServerOwned]
         public bool IsPosted { get; set; }
 
