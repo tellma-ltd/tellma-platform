@@ -484,18 +484,19 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
            label at sm and md; below sm they sit in the Filters popup. -->
       <!-- Each form's code (the segmented control with the form-field contract it implements, the menu button
            with its menu) loads apart from the route's, right after the first render, over a stand-in of its
-           height. -->
+           height. The segmented control's wrapper hands its size step down, and its stand-in sits beside the
+           block: the block inserts the control before its first update, which the control sits out of layout
+           until, and the global styles hide the stand-in only then. -->
       @if (tabsForm() === 'segmented') {
-        <span tmPageTitleExtra class="tm-search-host__deferred">
+        <span tmPageTitleExtra class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
             <tm-segmented data-tm-tabs [ariaLabel]="text.tabs()" [value]="tabKey()" (valueChange)="selectTab($event)">
               @for (tab of tabs(); track tab.key) {
                 <tm-segment [value]="tab.key" [label]="tab.label" />
               }
             </tm-segmented>
-          } @placeholder {
-            <span class="tm-search-host__segmented-placeholder"></span>
           }
+          <span class="tm-search-host__segmented-placeholder"></span>
         </span>
       }
       @if (tabsForm() === 'menu') {
@@ -664,23 +665,23 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         </span>
       }
       @if (!firstLoad() && !hatched()) {
-        <span tmPageToolbarEnd class="tm-search-host__deferred">
+        <span tmPageToolbarEnd class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
             <tm-segmented data-tm-view labels="xl" [ariaLabel]="text.view()" [value]="view()" (valueChange)="setView($event)">
               <tm-segment value="grid" icon="table-2" [label]="text.viewGrid()" />
               <tm-segment value="tiles" icon="layout-grid" [label]="text.viewTiles()" />
             </tm-segmented>
-          } @placeholder {
-            <!-- The toggle's stand-in in its exact geometry, from the global styles: the track, two segments that
-                 draw an icon's box each, and their labels under the toggle's own container rule; so the swap moves
-                 nothing. -->
-            <span class="tm-search-view-standin" [attr.data-size]="viewSize()" aria-hidden="true">
-              <span>
-                <span>{{ text.viewGrid() }}</span>
-                <span>{{ text.viewTiles() }}</span>
-              </span>
-            </span>
           }
+          <!-- The toggle's stand-in in its exact geometry, from the global styles: the track, two segments that draw
+               an icon's box each, and their labels under the toggle's own container rule; so the swap moves nothing.
+               It sits beside the block, not in its placeholder, which the block drops before the toggle's first
+               update: it keeps the place until that update, and then gives way in the same frame. -->
+          <span class="tm-search-view-standin" aria-hidden="true">
+            <span>
+              <span>{{ text.viewGrid() }}</span>
+              <span>{{ text.viewTiles() }}</span>
+            </span>
+          </span>
         </span>
       }
     </tm-page-header>
@@ -1615,7 +1616,7 @@ export class TmSearchHost implements OnInit {
     return !this.#breakpoints.atLeast('sm')() ? 'popup' : !this.#breakpoints.atLeast('lg')() ? 'menu' : 'segmented';
   });
 
-  /** The view toggle's size, by the controls' own rule, which its stand-in takes. */
+  /** The segmented controls' size step, by the controls' own rule, which their wrappers hand down to the stand-ins. */
   protected readonly viewSize = ɵtmControlSize(signal(undefined));
 
   /** The Filters button. */

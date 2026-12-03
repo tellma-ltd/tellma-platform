@@ -2065,6 +2065,69 @@ describe('TmSearchHost', () => {
     });
   });
 
+  describe('the segmented controls, whose code loads apart', () => {
+    it('inserts each control out of layout beside a stand-in that alone gives its wrapper its box', async () => {
+      const box = (element: Element): string => JSON.stringify(element.getBoundingClientRect());
+      // Each control as it enters the page: the block inserts it before its bindings, and its segments, are
+      // applied, and in a browser a frame may paint before the later task that applies them.
+      const inserted: { control: string; laidOut: boolean; held: boolean }[] = [];
+      const record = (node: Node): void => {
+        const controls =
+          node instanceof HTMLElement
+            ? node.localName === 'tm-segmented'
+              ? [node]
+              : [...node.querySelectorAll<HTMLElement>('tm-segmented')]
+            : [];
+        for (const control of controls.filter((each) => each.isConnected)) {
+          const wrapper = control.closest('.tm-search-host__deferred')!;
+          const standIn = wrapper.querySelector('.tm-search-view-standin, .tm-search-host__segmented-placeholder');
+          inserted.push({
+            control: control.hasAttribute('data-tm-tabs') ? 'tabs' : 'view',
+            laidOut: control.getClientRects().length > 0,
+            held: standIn !== null && box(standIn) === box(wrapper),
+          });
+        }
+      };
+      const insertBefore = Node.prototype.insertBefore;
+      const appendChild = Node.prototype.appendChild;
+      const inserts = vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <T extends Node>(
+        this: Node,
+        node: T,
+        child: Node | null,
+      ): T {
+        const result = insertBefore.call(this, node, child) as T;
+        record(node);
+        return result;
+      });
+      const appends = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(
+        this: Node,
+        node: T,
+      ): T {
+        const result = appendChild.call(this, node) as T;
+        record(node);
+        return result;
+      });
+      try {
+        await open('/17/customers', { customer: DECLARED });
+        await tmSettleUntil(() => host()!.querySelectorAll('tm-segmented[data-labels]').length === 2, 'both controls land');
+      } finally {
+        inserts.mockRestore();
+        appends.mockRestore();
+      }
+
+      // Both controls entered out of layout, with their stand-ins holding the place.
+      expect([...new Set(inserted.map((each) => each.control))].sort()).toEqual(['tabs', 'view']);
+      expect(inserted.filter((each) => each.laidOut || !each.held)).toEqual([]);
+      // Once whole they are laid out, and each wrapper hands down the size step the controls resolve.
+      const controls = [...host()!.querySelectorAll('tm-segmented')];
+      expect(controls.map((control) => control.getClientRects().length)).toEqual([1, 1]);
+      expect(controls.map((control) => control.closest('.tm-search-host__deferred')!.getAttribute('data-size'))).toEqual([
+        'sm',
+        'sm',
+      ]);
+    });
+  });
+
   describe('the tabs', () => {
     it('show as a segmented control from lg: a leaf tab filters the read and a named tab names its filter', async () => {
       const { api, page, rig } = await open('/17/customers', { customer: DECLARED });

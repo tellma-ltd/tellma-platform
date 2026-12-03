@@ -169,7 +169,8 @@ test.describe('layout shift', () => {
         const earlier = (await settledShifts(page)).length;
 
         await segmented.release();
-        await expect(standIn).toHaveCount(0);
+        // The stand-in stays beside the toggle, hidden once the toggle is whole.
+        await expect(standIn).toBeHidden();
         const toggle = page.locator('tm-segmented[data-tm-view]');
         await expect(toggle).toBeVisible();
         // From xl the toggle shows its labels, as its stand-in did.
