@@ -78,8 +78,9 @@ test.describe('users', () => {
     await page.keyboard.press('Enter');
     const pane = page.locator('[data-tm-popup]');
     await expect(pane).toBeVisible();
-    await pane.getByText(words.timeLimited, { exact: true }).click();
-    await pane.getByText(words.day, { exact: true }).click();
+    // A segmented control's native radio lies over its label, so each choice is checked through the radio itself.
+    await pane.getByRole('radio', { name: words.timeLimited, exact: true }).check();
+    await pane.getByRole('radio', { name: words.day, exact: true }).check();
     await page.keyboard.press('Control+Enter');
     await expect(row.locator('[role="gridcell"]').nth(1)).toContainText(words.activeUntil);
 
