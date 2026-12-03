@@ -33,7 +33,7 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, NavigationEnd, NavigationStart, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, NavigationStart, Router, RouterLink, type UrlTree } from '@angular/router';
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import Columns3 from 'lucide/dist/esm/icons/columns-3.mjs';
 import Ellipsis from 'lucide/dist/esm/icons/ellipsis.mjs';
@@ -78,6 +78,7 @@ import {
   type TmSearchQuery,
   type TmSearchSnapshot,
   type TmSelectPlan,
+  type TmTenantUrls,
   type TmVisibleData,
   type ɵTmRouteDataInternal,
   ɵtmRoutedTenant,
@@ -133,16 +134,16 @@ import {
   tmSearchOneValue,
   tmSearchPageSizes,
   tmSearchSameColumns,
-  tmSearchTilePaths,
-  tmSearchTreeKeys,
   type TmSearchDeclaration,
   type TmSearchMode,
   type TmSearchSetting,
   type TmSearchState,
+  type TmSearchTarget,
   type TmSearchView,
   type TmSearchWidth,
 } from './tm-search-model';
 import { TmSearchPageField } from './tm-search-page-field';
+import { ɵTM_SEARCH_PICKER } from './tm-search-picker';
 import { tmSearchColumnsFromPreference, tmSearchColumnsKey, tmSearchPageSizeKey, tmSearchViewKey } from './tm-search-preferences';
 import {
   tmSearchApiError,
@@ -156,7 +157,7 @@ import {
   type TmSearchResult,
   type TmSearchWire,
 } from './tm-search-read';
-import { tmSearchPlan, tmSearchRequest, type TmSearchRequest } from './tm-search-request';
+import { tmSearchExtraPaths, tmSearchPlan, tmSearchRequest, type TmSearchRequest } from './tm-search-request';
 import { tmSearchColumnsOf, tmSearchResolve, type TmSearchOpening, type TmSearchResolution } from './tm-search-resolve';
 import { TmSearchState as TmSearchStateView, tmSearchStateMessage, type TmSearchRegionState } from './tm-search-state';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
@@ -259,6 +260,17 @@ let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 
 /** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
 let returnModule: typeof import('./tm-search-return') | null = null;
+
+/**
+ * The owner's module and its loader, which a test may replace to fail the
+ * load. Internal.
+ */
+export const ɵtmSearchOwnerLoader: {
+  /** The module, once a child entity's list of this tab loaded it: the next such list reads at once. */
+  module: typeof import('./tm-search-owner') | null;
+  /** Loads the owner's chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-search-owner')>;
+} = { module: null, load: () => import('./tm-search-owner') };
 
 /**
  * Whether a page of this tab has loaded the return's module and taken its
@@ -389,6 +401,17 @@ const OPEN_PARAMS: TmJsonSchema = {
 };
 
 /**
+ * Loads the entity picker's advanced search page, the search page in the
+ * picker's modal, from a chunk of its own. Internal: the picker page loads
+ * it through the search entry point.
+ *
+ * @returns The page's component.
+ */
+export function ɵtmSearchPickerPage(): Promise<Type<unknown>> {
+  return import('./tm-search-picker-page').then((chunk) => chunk.TmSearchPickerPage);
+}
+
+/**
  * The component a lazy component's module holds.
  *
  * @param load - The lazy component.
@@ -446,26 +469,34 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- The header: the title and the search field, then Create and the page actions at the toolbar's start, Refresh
-         and the pager at its end. -->
+         and the pager at its end. A picker's modal title stands for the page's, and its toolbar keeps the pager, the
+         page size and the view toggle alone. -->
     <tm-page-header>
-      <h1 tmPageTitle tabindex="-1" [id]="ids.title">{{ title() }}</h1>
+      @if (crumb; as back) {
+        <!-- A drill-through list's crumb: back to the page the drill came from. -->
+        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ back.fromTitle }}</a>
+      }
+      @if (mode !== 'picker') {
+        <h1 tmPageTitle tabindex="-1" [id]="ids.title">{{ title() }}</h1>
+      }
 
       <!-- The tabs, in the form the width fixes: a segmented control from lg, a menu button sized to the widest
            label at sm and md; below sm they sit in the Filters popup. -->
       <!-- Each form's code (the segmented control with the form-field contract it implements, the menu button
            with its menu) loads apart from the route's, right after the first render, over a stand-in of its
-           height. -->
+           height. The segmented control's wrapper hands its size step down, and its stand-in sits beside the
+           block: the block inserts the control before its first update, which the control sits out of layout
+           until, and the global styles hide the stand-in only then. -->
       @if (tabsForm() === 'segmented') {
-        <span tmPageTitleExtra class="tm-search-host__deferred">
+        <span tmPageTitleExtra class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
             <tm-segmented data-tm-tabs [ariaLabel]="text.tabs()" [value]="tabKey()" (valueChange)="selectTab($event)">
               @for (tab of tabs(); track tab.key) {
                 <tm-segment [value]="tab.key" [label]="tab.label" />
               }
             </tm-segmented>
-          } @placeholder {
-            <span class="tm-search-host__segmented-placeholder"></span>
           }
+          <span class="tm-search-host__segmented-placeholder"></span>
         </span>
       }
       @if (tabsForm() === 'menu') {
@@ -484,7 +515,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         [driver]="driver"
         [(text)]="fieldText"
         [maxLength]="maxLength()"
-        [titleId]="ids.title"
+        [titleId]="titleId"
         (searched)="typed($event)"
         (key)="fieldKey($event)"
         (left)="disarm()"
@@ -582,11 +613,17 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         </span>
       }
 
+      <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. -->
+      @if (!selecting() && openIn(); as link) {
+        <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
+      }
+
       <!-- Refresh re-reads the query; the pager ends the toolbar. Neither renders while the first load's
            skeleton shows: the pager's status takes its width only once the total is known, so the end slot
            would widen and move. The empty slot draws no box, and the pair arrives with the first answer in
-           its final geometry. Each block has one root element, which the header projects by its selector. -->
-      @if (!firstLoad()) {
+           its final geometry. Each block has one root element, which the header projects by its selector. A
+           picker has no Refresh. -->
+      @if (!firstLoad() && mode !== 'picker') {
         <button
           tmButton
           tmPageToolbarEnd
@@ -617,34 +654,34 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         />
       }
       <!-- A separator, then the tree entity's Tree/List toggle and the view toggle, with the pager; a declared results
-           component has no views. -->
+           component has no views, and a picker no Tree/List toggle. -->
       @if (!firstLoad() && !hatched()) {
         <span tmPageToolbarEnd class="tm-search-host__separator" aria-hidden="true"></span>
       }
-      @if (!firstLoad() && !hatched() && treeModel(); as tree) {
+      @if (!firstLoad() && !hatched() && mode !== 'picker' && treeModel(); as tree) {
         <!-- The toggle ships with the tree's model, which a tree entity's first read waits for, so it shows with the rows. -->
         <span tmPageToolbarEnd class="tm-search-host__deferred">
           <ng-container *ngComponentOutlet="tree.part; inputs: { part: 'toggle', model: tree }" />
         </span>
       }
       @if (!firstLoad() && !hatched()) {
-        <span tmPageToolbarEnd class="tm-search-host__deferred">
+        <span tmPageToolbarEnd class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
             <tm-segmented data-tm-view labels="xl" [ariaLabel]="text.view()" [value]="view()" (valueChange)="setView($event)">
               <tm-segment value="grid" icon="table-2" [label]="text.viewGrid()" />
               <tm-segment value="tiles" icon="layout-grid" [label]="text.viewTiles()" />
             </tm-segmented>
-          } @placeholder {
-            <!-- The toggle's stand-in in its exact geometry, from the global styles: the track, two segments that
-                 draw an icon's box each, and their labels under the toggle's own container rule; so the swap moves
-                 nothing. -->
-            <span class="tm-search-view-standin" [attr.data-size]="viewSize()" aria-hidden="true">
-              <span>
-                <span>{{ text.viewGrid() }}</span>
-                <span>{{ text.viewTiles() }}</span>
-              </span>
-            </span>
           }
+          <!-- The toggle's stand-in in its exact geometry, from the global styles: the track, two segments that draw
+               an icon's box each, and their labels under the toggle's own container rule; so the swap moves nothing.
+               It sits beside the block, not in its placeholder, which the block drops before the toggle's first
+               update: it keeps the place until that update, and then gives way in the same frame. -->
+          <span class="tm-search-view-standin" aria-hidden="true">
+            <span>
+              <span>{{ text.viewGrid() }}</span>
+              <span>{{ text.viewTiles() }}</span>
+            </span>
+          </span>
         </span>
       }
     </tm-page-header>
@@ -682,6 +719,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             [targetOf]="targetFn()"
             [label]="title()"
             [loading]="firstLoad()"
+            [selectable]="selectable"
             [selectedIds]="selection()"
             (selectedIdsChange)="selected($event)"
             [(activeRowId)]="highlight"
@@ -715,7 +753,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           [loading]="firstLoad()"
           [rowHeaders]="false"
           [rowActivation]="activation()"
-          selectable
+          [selectable]="selectable"
           [selectedIds]="selection()"
           (selectedIdsChange)="selected($event)"
           [(activeRowId)]="highlight"
@@ -795,20 +833,23 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             </tm-grid-column>
           }
 
-          <!-- The Columns button heads the row-end column in every state, and opens the column editor. -->
-          <ng-template tmGridRowEndHeader>
-            <button
-              tmGridHeaderAction
-              type="button"
-              data-tm-columns
-              [active]="columnsOpen()"
-              [attr.aria-label]="text.chooseColumns()"
-              [title]="text.chooseColumns()"
-              (click)="openColumns($event)"
-            >
-              <tm-icon [svg]="glyphs.columns" />
-            </button>
-          </ng-template>
+          <!-- The Columns button heads the row-end column in every state, and opens the column editor; a picker shows
+               the code default's columns, with no editor and no row-end column. -->
+          @if (choosesColumns) {
+            <ng-template tmGridRowEndHeader>
+              <button
+                tmGridHeaderAction
+                type="button"
+                data-tm-columns
+                [active]="columnsOpen()"
+                [attr.aria-label]="text.chooseColumns()"
+                [title]="text.chooseColumns()"
+                (click)="openColumns($event)"
+              >
+                <tm-icon [svg]="glyphs.columns" />
+              </button>
+            </ng-template>
+          }
 
           <!-- The first load: skeleton rows in the grid's place, under its header. -->
           <div *tmGridLoading class="tm-search-host__skeleton" data-tm-skeleton>
@@ -830,7 +871,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
                 [state]="shown"
                 [speaker]="keys"
                 [editable]="editable"
-                [choosesColumns]="true"
+                [choosesColumns]="choosesColumns"
                 (clear)="clear($event)"
                 (retry)="retry()"
                 (edit)="editFilter()"
@@ -869,7 +910,14 @@ export class TmSearchHost implements OnInit {
   readonly #location = inject(Location);
   readonly #route = inject(ActivatedRoute);
 
-  /** The page's path, such as `/17/customers`. */
+  /** The picker page's setup, when the page runs as an entity picker's advanced search; `null` on a route. */
+  readonly #picker = inject(ɵTM_SEARCH_PICKER, { optional: true });
+
+  /**
+   * The page's path, such as `/17/customers`. In picker mode it is `/`: the
+   * modal opens outside the routes, under the root route, so it names no
+   * tenant and the picker's tenant is never read from it.
+   */
   readonly #path =
     '/' +
     this.#route.snapshot.pathFromRoot
@@ -882,8 +930,9 @@ export class TmSearchHost implements OnInit {
 
   // The page's own tenant's URL builders: the app may navigate out of the
   // tenant while the page still shows, and its links keep their tenant. The
-  // page routes under a tenant, the first segment of its path.
-  readonly #tenantUrls = this.#urls.forTenant(ɵtmRoutedTenant(this.#path)!);
+  // page routes under a tenant, the first segment of its path; a picker's
+  // modal opens outside the routes, over the routed tenant, and links nowhere.
+  readonly #tenantUrls: TmTenantUrls = this.#picker !== null ? this.#urls : this.#urls.forTenant(ɵtmRoutedTenant(this.#path)!);
 
   readonly #document = inject(DOCUMENT);
   readonly #window = this.#document.defaultView;
@@ -901,8 +950,8 @@ export class TmSearchHost implements OnInit {
   /** The route's data, read once: the page's mode and its context's template. */
   readonly #data = this.#route.snapshot.data as ɵTmRouteDataInternal;
 
-  /** Where the page runs: a drill-through list on the list route, else the entity's search page. */
-  private readonly mode: TmSearchMode = this.#data.ɵentity === 'list' ? 'list' : 'page';
+  /** Where the page runs: a picker's advanced search under a picker page, a drill-through list on the list route, else the entity's search page. */
+  protected readonly mode: TmSearchMode = this.#picker !== null ? 'picker' : this.#data.ɵentity === 'list' ? 'list' : 'page';
 
   /** The routed segment, such as `centers` or `sales-invoice-lines`. */
   readonly #segment: string | undefined = this.#route.snapshot.params['segment'] as string | undefined;
@@ -942,6 +991,8 @@ export class TmSearchHost implements OnInit {
       width: this.#width(),
       preferences: { columns: preferences.columns(), view: preferences.view(), pageSize: preferences.pageSize() },
       ...(this.mode === 'list' && this.#segment !== undefined && { segment: this.#segment }),
+      fixedLeaves: this.#picker?.fixedLeaves,
+      ownerPaths: this.#ownerWay()?.paths,
       injector: this.#injector,
       urls: this.#tenantUrls,
     };
@@ -957,15 +1008,19 @@ export class TmSearchHost implements OnInit {
    * navigation came here (Back and Forward skip the snapshot's query unless
    * it supersedes the address's), and the snapshot itself, whose selection
    * and expansion restore whatever the query's source.
-   * A picker's advanced search has no page state.
+   * A picker's advanced search has no address and no page state: it opens
+   * over the text its field held.
    */
   readonly #resolution = linkedSignal<string, TmSearchResolution>({
     source: this.entity,
     computation: () =>
       untracked(() => {
+        if (this.#picker !== null) {
+          return tmSearchResolve(this.#setting(), { text: this.#picker.text });
+        }
         const navigation = this.#router.currentNavigation() ?? this.#router.lastSuccessfulNavigation();
         // Only the return's code writes a snapshot, so a page that opens before it has loaded has none.
-        const snapshot = this.mode === 'picker' ? null : (returnModule?.ɵtmSearchRecall(this.#injector, this.from) ?? null);
+        const snapshot = returnModule?.ɵtmSearchRecall(this.#injector, this.from) ?? null;
         return tmSearchResolve(this.#setting(), this.#opening(navigation?.trigger === 'popstate' ? 'history' : 'open', snapshot));
       }),
   });
@@ -1002,24 +1057,29 @@ export class TmSearchHost implements OnInit {
   /**
    * The select plan, built once per change of the columns, and again when
    * the descriptor rebuilds; nothing else in the state or the setting
-   * builds it. It is built quietly: the host reports its drops once each.
+   * builds it, but the owner's code landing does, which adds a child
+   * entity's owner keys. It is built quietly: the host reports its drops
+   * once each.
    */
   readonly #plan = computed<TmSelectPlan>(() => {
     const columns = this.#columns();
+    // A child entity's list plans its owner's keys once the owner's code has landed.
+    this.#ownerWay();
     const setting = { ...untracked(this.#setting), descriptor: this.descriptor(), declaration: this.#declaration() };
     return tmSearchPlan(tmSearchQuiet(setting), { ...untracked(this.state), columns });
   });
 
   /**
    * The rows request; `null` for a list whose payload is not valid, which
-   * reads nothing. A browse tree's names the remembered expansion's parents
+   * reads nothing, and for a child entity's list until the owner's code has
+   * landed, so its rows arrive with their links. A browse tree's names the remembered expansion's parents
    * as they stand when the request is built, so a refresh reads them again;
    * a rebuilt request that names other parents reads nothing.
    */
   private readonly request = computed<TmSearchRequest | null>(() => {
     const state = this.state();
     this.generation();
-    return state.payloadInvalid ? null : tmSearchRequest(this.#setting(), state, this.#plan(), { expanded: untracked(() => this.remembered()) });
+    return state.payloadInvalid || this.#ownerPending() ? null : tmSearchRequest(this.#setting(), state, this.#plan(), { expanded: untracked(() => this.remembered()) });
   });
 
   // ---------------------------------------------------------------------------
@@ -1117,8 +1177,11 @@ export class TmSearchHost implements OnInit {
     },
   });
 
-  /** Whether a read runs: an anchor's or a return's restore, which answers from memory, does not count. */
-  protected readonly loading = computed(() => this.#read.isLoading() && this.key() !== this.#prefilled()?.key);
+  /**
+   * Whether a read runs, or waits for the owner's code: an anchor's or a
+   * return's restore, which answers from memory, does not count.
+   */
+  protected readonly loading = computed(() => (this.#read.isLoading() && this.key() !== this.#prefilled()?.key) || this.#ownerPending());
 
   /** Each row set's planned rows, built once per set while the plan stays, so a tree's appended children leave its other rows as they were. */
   private readonly rowsOf = computed(() => {
@@ -1221,30 +1284,70 @@ export class TmSearchHost implements OnInit {
   /** The highlighted row's id. */
   protected readonly highlight: WritableSignal<TmId | null> = signal<TmId | null>(null);
 
-  /** The target of a row: its declared link, else its details page while the user may open it; `null` for none. */
+  /**
+   * The owner's module, which a child entity's list loads: `null` until it
+   * lands, `false` when it failed to load (the rows then read without their
+   * owner's links).
+   */
+  readonly #ownerModule = signal<typeof import('./tm-search-owner') | null | false>(ɵtmSearchOwnerLoader.module);
+
+  /** Whether a child entity's list waits for the owner's code before it reads. */
+  readonly #ownerPending = computed(() => this.mode === 'list' && this.descriptor().owner !== undefined && this.#ownerModule() === null);
+
+  /** In a drill-through list of a child entity, the way its rows reach their top-level owner, once the owner's code has landed; `null` otherwise. */
+  readonly #ownerWay = computed(() => {
+    const module = this.#ownerModule();
+    // The owner's module finds no way up for an entity that is no child.
+    return module && this.mode === 'list' ? module.tmSearchOwnerOf(this.descriptor(), this.#entities) : null;
+  });
+
+  /** The way up while the user may open the owner's details page (which also requires that the owner has one); `null` otherwise. */
+  readonly #owner = computed(() => {
+    const owner = this.#ownerWay();
+    return owner !== null && this.#permissions.allows(owner.entity, 'details')() ? owner : null;
+  });
+
+  /** Whether a row opens its own details page: the user may open it, outside a picker, for an entity that is no child. */
+  readonly #details = computed(() => this.mode !== 'picker' && this.descriptor().owner === undefined && this.#permissions.allows(this.descriptor().name, 'details')());
+
+  /**
+   * The target of a row: its declared link, else its details page while the
+   * user may open it, else in a drill-through list a child row's owner;
+   * `null` for none, and always in a picker, whose rows link nowhere. Each
+   * row's is built once: its URL, and the URL parsed as the links bind it,
+   * since a target may carry a query, which a string link would encode into
+   * its path.
+   */
   readonly #targetOf = computed(() => {
     const entity = this.descriptor().name;
-    const rowLink = this.#declared().rowLink;
-    const details = this.#permissions.allows(entity, 'details')();
-    const cache = new WeakMap<TmPlanRow, string | null>();
-    return (row: TmPlanRow): string | null => {
+    const rowLink = this.mode === 'picker' ? undefined : this.#declared().rowLink;
+    const details = this.#details();
+    const owner = this.#owner();
+    const module = this.#ownerModule();
+    const cache = new WeakMap<TmPlanRow, TmSearchTarget | null>();
+    return (row: TmPlanRow): TmSearchTarget | null => {
       let target = cache.get(row);
       if (target === undefined) {
         // A declared link runs in the host's injection context, so it may inject the URLs.
-        target = rowLink
+        const url = rowLink
           ? untracked(() => runInInjectionContext(this.#injector, () => rowLink(row)))
           : details
             ? this.#tenantUrls.details(entity, row.id)
-            : null;
+            : owner !== null && module
+              ? module.tmSearchOwnerTarget(owner, row, this.#tenantUrls)
+              : null;
+        target = url === null ? null : { url, tree: this.#router.parseUrl(url) };
         cache.set(row, target);
       }
       return target;
     };
   });
 
-  /** Whether rows open: a declared link, or the details page the user may open. */
+  /** Whether rows open: a picker's pick, a declared link, the details page the user may open, or a list's child row's owner. */
   protected readonly activation = computed(() =>
-    this.mode !== 'picker' && (this.#declared().rowLink !== undefined || this.#permissions.allows(this.descriptor().name, 'details')()) ? 'row' : 'none',
+    this.mode === 'picker' || this.#declared().rowLink !== undefined || this.#details() || this.#owner() !== null
+      ? 'row'
+      : 'none',
   );
 
   // ---------------------------------------------------------------------------
@@ -1366,12 +1469,13 @@ export class TmSearchHost implements OnInit {
   /**
    * The row context menu's own items, after the grid's copy items: they open
    * or copy the target of the row the menu was opened on, and a menu opened
-   * on a header, on the row-end cell or with no rows offers neither.
+   * on a header, on the row-end cell or with no rows offers neither, nor
+   * does a picker's, whose rows link nowhere.
    */
   protected readonly rowMenu = computed<readonly TmMenuItem[]>(() => {
     // The grid's row ids are the rows' own, as the grid's `rowId` reads them.
     const id = (this.#table()?.menuRowId() ?? null) as TmId | null;
-    return this.activation() === 'none' || id === null
+    return this.mode === 'picker' || this.activation() === 'none' || id === null
       ? []
       : [
           { id: 'search.open-in-new-tab', label: this.text.openInNewTab(), icon: this.glyphs.newTab, action: () => void this.#open(id, true) },
@@ -1386,8 +1490,46 @@ export class TmSearchHost implements OnInit {
   /** The page's title: the entity's plural label. */
   protected readonly title = computed(() => this.#entities.label(this.entity(), true)());
 
-  /** The grid's identity, so the widths survive navigation and a picker never shares a page's. */
-  protected readonly gridId = computed(() => `${this.mode === 'list' ? 'list' : 'search'}.${this.descriptor().name}`);
+  /**
+   * The grid's identity, so the widths survive navigation and a picker never
+   * shares a page's: `picker.search.<entity>`, or `picker.2.search.<entity>`
+   * in a picker modal opened from inside another.
+   */
+  protected readonly gridId = computed(() => `${this.#picker?.gridPrefix ?? ''}${this.mode === 'list' ? 'list' : 'search'}.${this.descriptor().name}`);
+
+  /** Whether the rows show checkboxes: everywhere but a single picker's page, whose activation is its pick. */
+  protected readonly selectable = this.#picker?.multiple !== false;
+
+  /** Whether the columns can be chosen: everywhere but a picker, which shows the code default's. */
+  protected readonly choosesColumns = this.mode !== 'picker';
+
+  /** The id of the title the search field is described by: the page's, or a picker's modal title. */
+  protected titleId = this.ids.title;
+
+  /**
+   * A drill-through list's crumb: the title and the URL of the page the
+   * drill came from, from the history entry's drill state; `null` for none.
+   */
+  protected readonly crumb: { readonly fromUrl: string; readonly fromTitle: string } | null = this.#drillState();
+
+  /** The crumb's `href`, which a modified click or the browser's own menu follows; `null` without a crumb. */
+  protected readonly crumbHref: string | null = this.crumb && this.#location.prepareExternalUrl(this.crumb.fromUrl);
+
+  /**
+   * A drill-through list's link to the entity's own search page over the
+   * same filter and columns: for a top-level entity with a search page,
+   * while the link's filter is valid (neither a payload that does not
+   * decode nor a fixed leaf the server refused); `null` otherwise.
+   */
+  protected readonly openIn = computed(() => {
+    const state = this.state();
+    const summary = this.#entities.summary(this.entity());
+    if (this.mode !== 'list' || this.region()?.kind === 'invalid-link' || summary?.kind !== 'stack') {
+      return null;
+    }
+    const url = this.#tenantUrls.search(summary.name, { ...(state.listFilter && { filter: state.listFilter }), cols: state.query.cols });
+    return { url: this.#router.parseUrl(url), label: this.#l10n.ɵtext('tm.search.openIn', { plural: this.title() })() };
+  });
 
   /** The grid's content key: the identity of the rows on screen, which changes when another result lands. */
   protected readonly contentKey = computed(() => this.held().result?.key.canonical ?? '');
@@ -1474,7 +1616,7 @@ export class TmSearchHost implements OnInit {
     return !this.#breakpoints.atLeast('sm')() ? 'popup' : !this.#breakpoints.atLeast('lg')() ? 'menu' : 'segmented';
   });
 
-  /** The view toggle's size, by the controls' own rule, which its stand-in takes. */
+  /** The segmented controls' size step, by the controls' own rule, which their wrappers hand down to the stand-ins. */
   protected readonly viewSize = ɵtmControlSize(signal(undefined));
 
   /** The Filters button. */
@@ -1625,9 +1767,9 @@ export class TmSearchHost implements OnInit {
     return action !== null && action.reason !== null ? { label: action.label, reason: action.reason } : null;
   });
 
-  /** The declared page actions the toolbar shows: not over the selection, and permitted. */
+  /** The declared page actions the toolbar shows: not over the selection, and permitted; none in a picker. */
   readonly #declaredActions = computed(() =>
-    (this.#declared().pageActions ?? []).filter(
+    (this.mode === 'picker' ? [] : (this.#declared().pageActions ?? [])).filter(
       (action) => action.selection !== true && (action.requires === undefined || this.#permissions.can(action.requires[0], action.requires[1])()),
     ),
   );
@@ -1740,7 +1882,7 @@ export class TmSearchHost implements OnInit {
       open: (id, options) => void this.#open(id, options?.newTab === true),
       url: (id) => {
         const row = this.#byId().get(id);
-        return row === undefined ? null : this.#targetOf()(row);
+        return row === undefined ? null : (this.#targetOf()(row)?.url ?? null);
       },
     };
     this.bulkPage =
@@ -1755,6 +1897,21 @@ export class TmSearchHost implements OnInit {
             speak: (message) => this.#speak(message),
             ready: () => this.#bulkReady.set(true),
           };
+
+    // --- A child entity's list loads the owner's code, once per tab; its rows read once it has landed ---
+    effect(() => {
+      if (this.#ownerPending()) {
+        ɵtmSearchOwnerLoader.load().then(
+          // The module stays for the tab's next child list.
+          (module) => this.#ownerModule.set((ɵtmSearchOwnerLoader.module = module)),
+          (error: unknown) => {
+            // The rows then read without their owner's links.
+            this.#telemetry.error(error, { area: 'tm.search' });
+            this.#ownerModule.set(false);
+          },
+        );
+      }
+    });
 
     // --- Each dropped column and extra path reported once per columns ---
     effect(() => {
@@ -1945,6 +2102,12 @@ export class TmSearchHost implements OnInit {
    * they differ.
    */
   ngOnInit(): void {
+    // --- A picker's field is described by its modal's title, which stands for the page's (the page is in the DOM by now) ---
+    this.titleId = this.#picker?.titleId() ?? this.titleId;
+
+    // --- A picker page takes the page's view, its context and its rows, once the entity input is set ---
+    this.#picker?.attach({ context: this.ɵcontext, shown: this.shown });
+
     // --- A return: the remembered rows, with no request unless they are stale (the entity input is set by now) ---
     this.#return();
 
@@ -1981,10 +2144,30 @@ export class TmSearchHost implements OnInit {
    * A row's target, for its link.
    *
    * @param row - The row, as the grid passes it.
-   * @returns The URL, or `null`.
+   * @returns The URL, parsed, or `null`.
    */
-  protected targetOf(row: unknown): string | null {
-    return this.#targetOf()(row as TmPlanRow);
+  protected targetOf(row: unknown): UrlTree | null {
+    return this.#targetOf()(row as TmPlanRow)?.tree ?? null;
+  }
+
+  /**
+   * Follows a drill-through list's crumb: back through history when the
+   * entry before is the page the drill came from, else to its URL.
+   *
+   * @param event - The crumb's click.
+   */
+  protected goBack(event: MouseEvent): void {
+    // Only the crumb, which shows only with a drill, binds this; a modified click is the browser's.
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    // The drill navigated here with its state, which the list's own address writes keep (spec 0034 §8.3).
+    if (this.#drillState() !== null && (this.#window?.history.length ?? 0) > 1) {
+      this.#location.back();
+    } else {
+      void this.#router.navigateByUrl(this.crumb!.fromUrl);
+    }
   }
 
   /**
@@ -2673,6 +2856,11 @@ export class TmSearchHost implements OnInit {
    * @returns Whether the row had a target.
    */
   #open(id: TmId, newTab: boolean): boolean {
+    // A picker's activation is its pick, or a multi-picker's toggle, which the picker page makes (spec 0030 §17).
+    if (this.#picker !== null) {
+      this.#picker.activate(id);
+      return true;
+    }
     const url = this.ɵcontext.url(id);
     if (url === null) {
       return false;
@@ -2697,7 +2885,7 @@ export class TmSearchHost implements OnInit {
   #preload(row: TmPlanRow): void {
     const target = this.#targetOf()(row);
     if (target !== null) {
-      this.#urls.preload(target);
+      this.#urls.preload(target.url);
     }
   }
 
@@ -2894,7 +3082,27 @@ export class TmSearchHost implements OnInit {
     if (this.#leaving() || canonical === '' || normalize(canonical) === normalize(this.#location.path(true))) {
       return;
     }
-    void this.#router.navigateByUrl(canonical, { replaceUrl: history === 'replace' });
+    // A list's replaced entry keeps the drill it came from, so its crumb still steps back to the source page; a pushed one does not.
+    const drill = history === 'replace' ? this.#drillState() : null;
+    void this.#router.navigateByUrl(canonical, { replaceUrl: history === 'replace', ...(drill !== null && { state: { tmDrill: drill } }) });
+  }
+
+  /**
+   * The drill state the history entry carries in a drill-through list: the
+   * page the drill came from, which its crumb returns to.
+   *
+   * @returns The state, or `null` outside a list or for an entry with none.
+   */
+  #drillState(): { readonly fromUrl: string; readonly fromTitle: string } | null {
+    // The entry's `tmDrill` (spec 0034 §8.2).
+    const entry = this.mode === 'list' ? (this.#location.getState() as { readonly tmDrill?: unknown } | null) : null;
+    const drill = entry?.tmDrill as { readonly fromUrl?: unknown; readonly fromTitle?: unknown } | undefined;
+    // Only an app path returns: a single "/" with no backslash or control character after it, since a
+    // browser reads a backslash as "/" and drops a tab or a newline, either of which could make a URL that
+    // leaves the app.
+    return typeof drill?.fromUrl === 'string' && /^\/(?!\/)[^\\\p{Cc}]*$/u.test(drill.fromUrl) && typeof drill.fromTitle === 'string' && drill.fromTitle !== ''
+      ? (drill as { readonly fromUrl: string; readonly fromTitle: string })
+      : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -3041,8 +3249,9 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
-   * Reports each drop of a plan once per shown columns: a tile path or a
-   * tree key under the declaration, a column under the columns' source.
+   * Reports each drop of a plan once per shown columns: a tile path, a
+   * tree key or an owner's key under the declaration, a column under the
+   * columns' source.
    *
    * @param plan - The plan.
    * @param columns - The shown columns it was built for.
@@ -3052,7 +3261,7 @@ export class TmSearchHost implements OnInit {
       this.#reported = { columns, drops: new Set() };
     }
     const setting = this.#setting();
-    const extra = new Set([...tmSearchTilePaths(setting), ...tmSearchTreeKeys(setting.descriptor)]);
+    const extra = new Set(tmSearchExtraPaths(setting));
     const from = this.state().columnsFrom;
     for (const { key, reason } of plan.dropped) {
       const id = `${key}\n${reason}`;
@@ -3087,16 +3296,22 @@ export class TmSearchHost implements OnInit {
   // The page context and the page actions
   // ---------------------------------------------------------------------------
 
-  /** Registers the page's context, which replaces the route host's default one. */
+  /** Registers the page's context, which replaces the route host's default one; a picker's is an overlay above the page beneath. */
   #publish(): void {
     const { ɵtemplate } = this.#data;
     const template =
-      ɵtemplate === undefined ? '/:t/:segment' : this.mode === 'list' || this.#segment === undefined ? ɵtemplate : ɵtemplate.replace(':segment', this.#segment);
+      ɵtemplate === undefined
+        ? '/:t/:segment'
+        : this.mode === 'list' || this.#segment === undefined
+          ? ɵtemplate
+          : ɵtemplate.replace(':segment', this.#segment);
     this.#contexts.register(
       {
         kind: 'search',
         entity: this.descriptor().name,
         routeTemplate: template,
+        // A picker's is an overlay above the page beneath, under the picker's own template.
+        ...this.#picker?.context,
         title: this.title,
         status: this.#status,
         state: computed(() => this.#contextState()),
@@ -3249,9 +3464,10 @@ export class TmSearchHost implements OnInit {
       destroyRef,
     );
 
-    // --- The declaration's page actions, each keeping its own id and group; the selection bar registers those over the selection ---
+    // --- The declaration's page actions, each keeping its own id and group; the selection bar registers those over the
+    // selection, and a picker has none ---
     for (const declared of untracked(this.#declared).pageActions ?? []) {
-      if (declared.selection !== true) {
+      if (declared.selection !== true && this.mode !== 'picker') {
         this.#registerDeclared(declared);
       }
     }

@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Injector } from '@angular/core';
+import type { UrlTree } from '@angular/router';
 import {
   TmEntities,
   type TmColumnInput,
@@ -77,6 +78,8 @@ export interface TmSearchSetting {
   readonly fixedLeaves?: readonly string[];
   /** In list mode, the list's segment, such as `sales-invoice-lines`. */
   readonly segment?: string;
+  /** In a child entity's list, the paths its rows open their top-level owner by, read beside the shown columns. */
+  readonly ownerPaths?: readonly string[];
   /** The injector the entity registry, the URLs, the localization and the telemetry are read through. */
   readonly injector: Injector;
   /**
@@ -85,6 +88,14 @@ export interface TmSearchSetting {
    * The routed tenant's when absent.
    */
   readonly urls?: TmTenantUrls;
+}
+
+/** Where a row opens: its URL, and the URL parsed as a row's link binds it. */
+export interface TmSearchTarget {
+  /** The URL, which a tile's link, a new tab and the page context's row URL take. */
+  readonly url: string;
+  /** The URL parsed: a string link would encode a query the URL carries into its path. */
+  readonly tree: UrlTree;
 }
 
 /** The query state a search page shows. */

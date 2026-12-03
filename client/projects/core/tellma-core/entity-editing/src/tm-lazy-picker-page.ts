@@ -22,9 +22,15 @@ import { ɵTM_PICKER_STRINGS_EN } from './tm-entity-editing-strings';
 // it there, the picker's data and the modal's ref reaching it through the
 // modal's injector. Which page a kind loads is a seam each page family
 // provides its own half of (the search pages Advanced search, the details
-// pages Create and Edit); the details half is built in, and a family that
-// provides no half has its page say it is not available. Each page learns
-// how deep in nested picker modals it sits.
+// pages Create and Edit); both halves are built in, and a provided half
+// replaces the built-in one. Each page learns how deep in nested picker
+// modals it sits.
+
+/** The search entry point, as far as the picker page reads it. */
+interface TmSearchPickerModule {
+  /** Loads the search page's picker mode, its Advanced search page. */
+  readonly ɵtmSearchPickerPage: () => Promise<Type<unknown>>;
+}
 
 /** The details entry point, as far as the picker page reads it. */
 interface TmDetailsPickerModule {
@@ -33,16 +39,18 @@ interface TmDetailsPickerModule {
 }
 
 /**
- * The details family's half, built in, so an app provides nothing for
- * Create and Edit: its page loads with the details entry point, before any
- * provided half, so a provider of the same half replaces it. The specifier
- * is cast so that TypeScript does not resolve it: the details entry point
- * loads this one with `import()` itself, and the package build would
- * report the dynamic import back as a cycle between the two. The emitted
- * code keeps the literal `import('@tellma/core/details')`, which the app's
- * build splits into the details chunk.
+ * The search and details families' halves, built in, so an app provides
+ * nothing for Advanced search, Create and Edit: each page loads with its
+ * family's entry point, before any provided half, so a provider of the same
+ * half replaces it. The specifiers are cast so that TypeScript does not
+ * resolve them: both entry points load this one with `import()` themselves,
+ * and the package build would report the dynamic imports back as cycles.
+ * The emitted code keeps the literal `import('@tellma/core/search')` and
+ * `import('@tellma/core/details')`, which the app's build splits into the
+ * search and details chunks.
  */
-const BUILT_IN: ɵTmPickerPages = {
+const BUILT_IN: Required<ɵTmPickerPages> = {
+  search: () => (import('@tellma/core/search' as string) as Promise<TmSearchPickerModule>).then((search) => search.ɵtmSearchPickerPage()),
   details: () =>
     (import('@tellma/core/details' as string) as Promise<TmDetailsPickerModule>).then((details) => details.ɵtmDetailsPickerPage()),
 };
@@ -64,10 +72,10 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
  * record or the chosen record's details. It loads the page its context
  * names and renders it in place, under the modal's injector, which also
  * gives the page its depth in nested picker modals; the page reads the
- * picker's data and closes the modal itself. The details pages' Create and
- * Edit are built in; while no page family provides a kind, it says the
- * page is not available; a page that fails to load offers a retry. Each
- * page it shows is reported once, with how the modal closed.
+ * picker's data and closes the modal itself. The search page's Advanced
+ * search and the details pages' Create and Edit are built in, and a page
+ * that fails to load offers a retry. Each page it shows is reported once,
+ * with how the modal closed.
  *
  * @example
  * ```ts
@@ -87,8 +95,12 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
     '[attr.aria-busy]': "state() === 'loading' ? 'true' : null",
   },
   styles: `
+    /* The page fills the modal's body, which bounds it, so a page whose rows scroll inside it has a definite height. */
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
+      block-size: 100%;
+      min-block-size: 0;
     }
     .tm-lazy-picker-page__loading {
       display: flex;
@@ -107,13 +119,6 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
       @case ('loading') {
         <div class="tm-lazy-picker-page__loading"><tm-spinner /></div>
       }
-      <!-- No page family provides the kind yet -->
-      @case ('unavailable') {
-        <tm-empty-state size="panel" live="polite" [heading]="unavailableText()" />
-        <div tmModalFooter>
-          <button tmButton type="button" variant="primary" (click)="close()">{{ closeText() }}</button>
-        </div>
-      }
       <!-- The page's code failed to load: a retry -->
       @case ('failed') {
         <tm-empty-state size="panel" tone="error" live="polite" [heading]="failedText()" />
@@ -127,7 +132,7 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
 })
 export class TmLazyPickerPage {
   readonly #ref: TmModalRef<unknown> = inject(TmModalRef);
-  readonly #pages: readonly ɵTmPickerPages[] = [BUILT_IN, ...(inject(ɵTM_PICKER_PAGES, { optional: true }) ?? [])];
+  readonly #pages: readonly ɵTmPickerPages[] = inject(ɵTM_PICKER_PAGES, { optional: true }) ?? [];
   readonly #telemetry = inject(TmTelemetry);
   readonly #context = (inject(TM_MODAL_DATA) as TmEntityPickerPageData).context as TmEntityPickerContext;
 
@@ -137,14 +142,11 @@ export class TmLazyPickerPage {
   /** Whether a page was shown, so its modal's outcome is reported. */
   #shown = false;
 
-  /** Where the shim is: loading the page, showing it, or explaining why it shows none. */
-  protected readonly state = signal<'loading' | 'ready' | 'unavailable' | 'failed'>('loading');
+  /** Where the shim is: loading the page, showing it, or offering a retry. */
+  protected readonly state = signal<'loading' | 'ready' | 'failed'>('loading');
 
   /** The loaded page. */
   protected readonly page = signal<Type<unknown> | null>(null);
-
-  /** The not-available message. */
-  protected readonly unavailableText: ReturnType<TmLocalization['ɵtext']>;
 
   /** The load-failure message. */
   protected readonly failedText: ReturnType<TmLocalization['ɵtext']>;
@@ -161,7 +163,6 @@ export class TmLazyPickerPage {
   constructor() {
     const localization = inject(TmLocalization);
     ɵtmRegisterPickerStrings(localization);
-    this.unavailableText = localization.ɵtext('tm.picker.unavailable');
     this.failedText = localization.ɵtext('tm.picker.loadFailed');
     this.retryText = localization.ɵtext('tm.errors.retry');
     // --- The page's depth: one more than the picker pages open beneath it ---
@@ -175,7 +176,7 @@ export class TmLazyPickerPage {
     // --- Each shown page is reported once, with how its modal closed ---
     void this.#ref.closed.then((result) => {
       if (!this.#shown) {
-        return; // Nothing was shown: an unavailable page is no use of one.
+        return; // Nothing was shown: a page that never loaded is no use of one.
       }
       // A page closes with its pick; `null` (a record gone) and a bare close pick nothing.
       const picked = result.via === 'api' && result.value !== null && result.value !== undefined;
@@ -184,15 +185,15 @@ export class TmLazyPickerPage {
     void this.load();
   }
 
-  /** Loads the page the context names, showing it, or why there is none. */
+  /** Loads the page the context names and shows it, or offers a retry when it fails to load. */
   protected async load(): Promise<void> {
     this.state.set('loading');
-    // Advanced search is the search family's; Create and Edit the details family's, the last provider's.
+    // Advanced search is the search family's; Create and Edit the details family's: the last provider's, else the built-in one.
     const family = this.#context.kind === 'search' ? 'search' : 'details';
-    const loader = this.#pages.reduce<(() => Promise<Type<unknown>>) | undefined>((found, pages) => pages[family] ?? found, undefined);
-    let page: Type<unknown> | null;
+    const loader = this.#pages.reduce<() => Promise<Type<unknown>>>((found, pages) => pages[family] ?? found, BUILT_IN[family]);
+    let page: Type<unknown>;
     try {
-      page = loader === undefined ? null : await loader();
+      page = await loader();
     } catch {
       if (!this.#destroyed) {
         this.state.set('failed');
@@ -202,9 +203,9 @@ export class TmLazyPickerPage {
     if (this.#destroyed) {
       return;
     }
-    this.#shown ||= page !== null;
+    this.#shown = true;
     this.page.set(page);
-    this.state.set(page === null ? 'unavailable' : 'ready');
+    this.state.set('ready');
   }
 
   /** Closes the modal with no pick. */

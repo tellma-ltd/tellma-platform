@@ -22,6 +22,15 @@
   font-family: var(--font-ui);
 }
 
+/* Before its first update pass the control has no segments, no size step
+   and no label rule: a deferred block inserts it so, and a frame may paint
+   before that pass runs. Until the pass binds `data-labels`, which it always
+   does, together with the segments and the size, the control takes no room,
+   and a stand-in beside it keeps the place. */
+:host(:not([data-labels])) {
+  display: none;
+}
+
 :host(.tm-segmented--sm) {
   --tm-segmented-height: var(--field-height-sm);
   --tm-segmented-font-size: var(--field-font-size-sm);

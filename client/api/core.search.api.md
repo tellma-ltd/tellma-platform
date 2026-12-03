@@ -27,6 +27,7 @@ import { SchemaPathTree } from '@angular/forms/signals';
 import { Signal } from '@angular/core';
 import { TemplateRef } from '@angular/core';
 import { Type } from '@angular/core';
+import { UrlTree } from '@angular/router';
 import { ValidationError } from '@angular/forms/signals';
 import { ViewContainerRef } from '@angular/core';
 import { WritableSignal } from '@angular/core';
@@ -53,6 +54,7 @@ export class TmSearchHost implements OnInit {
     protected readonly capped: Signal<boolean>;
     protected cellText(column: TmColumnPlan, row: unknown): string;
     protected chooseColumns(): void;
+    protected readonly choosesColumns: boolean;
     protected clear(what: 'filters' | 'search'): void;
     protected readonly columnsOpen: Signal<boolean>;
     protected readonly compact: Signal<boolean>;
@@ -71,6 +73,11 @@ export class TmSearchHost implements OnInit {
         label: string;
         reason: string;
     } | null>;
+    protected readonly crumb: {
+        readonly fromUrl: string;
+        readonly fromTitle: string;
+    } | null;
+    protected readonly crumbHref: string | null;
     protected disarm(): void;
     protected displayOf(column: TmSearchGridColumn): Type<unknown> | null;
     protected readonly driver: TmGridDriverTarget;
@@ -100,6 +107,7 @@ export class TmSearchHost implements OnInit {
         };
         link: lucide.IconNode;
     };
+    protected goBack(event: MouseEvent): void;
     protected goTo(page: number): void;
     protected readonly gridColumns: Signal<readonly TmSearchGridColumn[]>;
     protected readonly gridId: Signal<string>;
@@ -117,10 +125,15 @@ export class TmSearchHost implements OnInit {
     protected readonly loading: Signal<boolean>;
     protected readonly maxLength: Signal<number | null>;
     protected readonly menuActions: Signal<readonly TmMenuItem[]>;
+    protected readonly mode: TmSearchMode;
     ngOnInit(): void;
     protected openColumnFilter(key: string, event: MouseEvent): void;
     protected openColumns(event: MouseEvent): void;
     protected openFilters(button: HTMLElement, focusEditor: boolean): void;
+    protected readonly openIn: Signal<{
+        url: UrlTree;
+        label: string;
+    } | null>;
     protected readonly openState: Signal<{
         tmFrom: _tellma_core_memory.TmPageStateKey;
         tmPage: number;
@@ -145,6 +158,7 @@ export class TmSearchHost implements OnInit {
     protected readonly rowMenu: Signal<readonly TmMenuItem[]>;
     protected readonly rows: Signal<readonly TmPlanRow[]>;
     protected readonly running: Signal<ReadonlySet<string>>;
+    protected readonly selectable: boolean;
     protected selected(ids: ReadonlySet<number | string>): void;
     protected readonly selecting: Signal<boolean>;
     protected readonly selection: WritableSignal<ReadonlySet<TmId>>;
@@ -158,8 +172,8 @@ export class TmSearchHost implements OnInit {
     protected readonly tabKey: Signal<string | null>;
     protected readonly tabs: Signal<readonly TmSearchTabView[]>;
     protected readonly tabsForm: Signal<"menu" | "popup" | "segmented" | null>;
-    protected readonly targetFn: Signal<(row: TmPlanRow) => string | null>;
-    protected targetOf(row: unknown): string | null;
+    protected readonly targetFn: Signal<(row: TmPlanRow) => TmSearchTarget | null>;
+    protected targetOf(row: unknown): UrlTree | null;
     protected readonly text: {
         refresh: Signal<string>;
         more: Signal<string>;
@@ -175,6 +189,7 @@ export class TmSearchHost implements OnInit {
         filters: Signal<string>;
     };
     protected readonly title: Signal<string>;
+    protected titleId: string;
     protected readonly total: Signal<number | null>;
     protected get treeGridComponent(): Type<ɵTmSearchTreeGrid> | null;
     protected readonly treeModel: Signal<ɵTmSearchTreeModel | null>;
@@ -184,6 +199,18 @@ export class TmSearchHost implements OnInit {
     protected readonly viewSize: Signal<_tellma_core_ui.TmControlSize>;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSearchHost, "tm-search-host", never, { "entity": { "alias": "entity"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSearchHost, never>;
+}
+
+// @public
+export class TmSearchPickerPage {
+    constructor();
+    protected done(): void;
+    protected readonly doneText: _angular_core.Signal<string>;
+    protected readonly entity: string;
+    protected readonly multiple: boolean;
+    protected readonly overLimit: _angular_core.Signal<string | null>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSearchPickerPage, "tm-search-picker-page", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSearchPickerPage, never>;
 }
 
 ```

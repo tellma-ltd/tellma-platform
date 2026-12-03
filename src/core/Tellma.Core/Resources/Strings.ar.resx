@@ -1006,6 +1006,24 @@
   <data name="Problem_tenant_frozen_Detail" xml:space="preserve">
     <value>يمكنك عرض البيانات دون تغييرها حتى تنتهي الصيانة.</value>
   </data>
+  <data name="Problem_sensitive_operation" xml:space="preserve">
+    <value>هذه العملية متاحة في تطبيق الويب فقط</value>
+  </data>
+  <data name="Problem_sensitive_operation_Detail" xml:space="preserve">
+    <value>تتطلب تطبيق الويب {displayName}.</value>
+  </data>
+  <data name="Problem_agent_read_only" xml:space="preserve">
+    <value>هذا الكيان للقراءة فقط بالنسبة للوكلاء</value>
+  </data>
+  <data name="Problem_agent_read_only_Detail" xml:space="preserve">
+    <value>اقرأ {entity} بأدوات القراءة، وأجرِ التغييرات في تطبيق الويب.</value>
+  </data>
+  <data name="Problem_confirmation_invalid" xml:space="preserve">
+    <value>التأكيد لا يطابق هذا الطلب</value>
+  </data>
+  <data name="Problem_confirmation_invalid_Detail" xml:space="preserve">
+    <value>انتهت صلاحيته أو استُخدم أو صدر لطلب آخر. أكّد مرة أخرى باستخدام المعاينة الجديدة.</value>
+  </data>
   <data name="Problem_tenant_schema_behind" xml:space="preserve">
     <value>يجري تحديث هذه المنشأة</value>
   </data>

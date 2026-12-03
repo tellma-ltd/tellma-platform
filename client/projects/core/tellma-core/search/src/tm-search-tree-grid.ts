@@ -76,7 +76,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
         [loading]="search.firstLoad()"
         [rowHeaders]="false"
         [rowActivation]="search.activation()"
-        selectable
+        [selectable]="search.selectable"
         [selectedIds]="search.selection()"
         (selectedIdsChange)="search.selected($event)"
         [activeRowId]="search.highlight()"
@@ -167,20 +167,23 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
           </tm-grid-column>
         }
 
-        <!-- The Columns button heads the row-end column in every state, and opens the column editor. -->
-        <ng-template tmGridRowEndHeader>
-          <button
-            tmGridHeaderAction
-            type="button"
-            data-tm-columns
-            [active]="search.columnsOpen()"
-            [attr.aria-label]="chooseColumns()"
-            [title]="chooseColumns()"
-            (click)="search.openColumns($event)"
-          >
-            <tm-icon [svg]="glyphs.columns" />
-          </button>
-        </ng-template>
+        <!-- The Columns button heads the row-end column in every state, and opens the column editor; a picker has no
+             editor and no row-end column. -->
+        @if (search.choosesColumns) {
+          <ng-template tmGridRowEndHeader>
+            <button
+              tmGridHeaderAction
+              type="button"
+              data-tm-columns
+              [active]="search.columnsOpen()"
+              [attr.aria-label]="chooseColumns()"
+              [title]="chooseColumns()"
+              (click)="search.openColumns($event)"
+            >
+              <tm-icon [svg]="glyphs.columns" />
+            </button>
+          </ng-template>
+        }
 
         <!-- The first load: skeleton rows in the grid's place, under its header. -->
         <div *tmGridLoading class="tm-search-tree-grid__skeleton" data-tm-skeleton>
@@ -202,7 +205,7 @@ import { TmSearchState as TmSearchStateView } from './tm-search-state';
               [state]="shown"
               [speaker]="search.keys"
               [editable]="search.editable"
-              [choosesColumns]="true"
+              [choosesColumns]="search.choosesColumns"
               (clear)="search.clear($event)"
               (retry)="search.retry()"
               (edit)="search.editFilter()"

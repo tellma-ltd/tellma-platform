@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Signal, Type, WritableSignal } from '@angular/core';
+import type { UrlTree } from '@angular/router';
 import type { TmColumnPlan, TmId, TmLazyComponent, TmPlanRow, TmQueryRowSet } from '@tellma/core';
 import type { TmGridColumnConfig } from '@tellma/core/entity';
 import type { TmRowId } from '@tellma/core-ui/contracts';
@@ -77,6 +78,10 @@ export interface ɵTmSearchGridPage {
   readonly firstLoad: Signal<boolean>;
   /** Whether rows open. */
   readonly activation: Signal<'row' | 'none'>;
+  /** Whether the rows show checkboxes: everywhere but a single picker's page. */
+  readonly selectable: boolean;
+  /** Whether the columns can be chosen, so the row-end column holds Columns: everywhere but a picker. */
+  readonly choosesColumns: boolean;
   /** The selected rows' ids. */
   readonly selection: Signal<ReadonlySet<TmId>>;
   /** The highlighted row's id, which the grid's active row follows and writes. */
@@ -105,9 +110,9 @@ export interface ɵTmSearchGridPage {
    * A row's target, for its link.
    *
    * @param row - The row.
-   * @returns The URL, or `null` for none.
+   * @returns The URL, parsed, or `null` for none.
    */
-  targetOf(row: unknown): string | null;
+  targetOf(row: unknown): UrlTree | null;
   /**
    * A cell's text.
    *

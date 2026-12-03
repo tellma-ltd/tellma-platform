@@ -2499,10 +2499,17 @@ export class ɵTmGridCore<T>
    * date editor's calendar) is a child of that cell and its events bubble
    * through the scroller. They belong to the overlay: a press on a
    * calendar day is not a click-away, and a key inside the calendar is not
-   * a grid key. The overlay's own dismiss logic owns the gesture.
+   * a grid key. The overlay's own dismiss logic owns the gesture. The pane
+   * a grid itself sits in, such as a modal's, is not such a surface: its
+   * cells are the grid's own.
    */
-  private inOverlay(node: Element | null): boolean {
-    return node !== null && node.closest('.cdk-overlay-pane') !== null;
+  private inOverlay(node: EventTarget | null): boolean {
+    // A node outside any pane is `undefined`: not an overlay. Non-element
+    // targets (the document, a window) never are.
+    return (
+      node instanceof Element &&
+      node.closest('.cdk-overlay-pane')?.contains(this.deps.host) === false
+    );
   }
 
   /**
@@ -3579,7 +3586,7 @@ export class ɵTmGridCore<T>
    * sourced events, which carry no real coordinates).
    */
   onContextMenu(event: MouseEvent): void {
-    if (event.target instanceof Element && this.inOverlay(event.target)) {
+    if (this.inOverlay(event.target)) {
       return; // a cell-anchored overlay surface keeps its native menu
     }
     const keyboardSourced = event.clientX === 0 && event.clientY === 0;
@@ -3770,10 +3777,7 @@ export class ɵTmGridCore<T>
    * takes part in copy, cut or paste.
    */
   private ignoresClipboard(event: ClipboardEvent): boolean {
-    return (
-      (event.target instanceof Element && this.inOverlay(event.target)) ||
-      untracked(this.rowEndActive)
-    );
+    return this.inOverlay(event.target) || untracked(this.rowEndActive);
   }
 
   /** The scroller's copy handler. */
@@ -6428,7 +6432,7 @@ export class ɵTmGridCore<T>
               ɵTM_GRID_FLUSH_KEY.test(event.key) &&
               (event.key !== 'Enter' || this.rowMode()) &&
               !this.engine.edit.session() &&
-              !this.inOverlay(event.target as Element)
+              !this.inOverlay(event.target)
             ) {
               this.appRef.tick();
             }
@@ -6483,7 +6487,7 @@ export class ɵTmGridCore<T>
           const focused = document.activeElement;
           // An overlay rendered in place (a header's filter popover) owns
           // the focus it holds; only a gesture moves it out.
-          if (!pending && focused instanceof Element && this.inOverlay(focused)) {
+          if (!pending && this.inOverlay(focused)) {
             return;
           }
           const droppedByDomMove = this.focusDroppedByRerender() && focused === document.body;

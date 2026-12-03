@@ -135,20 +135,19 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // bytes are in the chunks the app build splits from code the route shares
   // with @tellma/core/admin. With the selection bar, Acme's build measured
   // 114.81 and the fixture's 114.82, within the level, which stays at 115.
-  // Raised from 115 KB to 115.5 KB for the grid's dependentEdits and its
-  // delete plan, which the role page's permissions grid needs: every grid on the route
-  // carries them, since the engine and the grid entry point are shared with
-  // editable grids. The linked measures grew by 0.30 KB: @tellma/core-ui/grid
-  // 40.58 to 40.67, @tellma/core-ui/grid-engine 14.76 to 14.94 and the
-  // @tellma/core-ui primary's strings 9.21 to 9.24. The fixture's build
-  // passed the 115 level before them and measured 115.20 after. Savings
-  // taken are those the three entry points' notes name: the transaction
-  // channel and the dependent edits share one write builder, the delete
-  // command and the menu share one deletion plan, and the announcement's
-  // kept clause has one plural form. The level is that measure rounded up
+  // Raised from 115 KB to 116 KB for the search page's picker mode, its
+  // drill-through list mode and its hatch: @tellma/core/search's main chunk
+  // measured 28.99 before and 29.99 after (+1.00 KB) for the host's picker
+  // mode, the list's fixed leaves, include-inactive rule and Open in link,
+  // the back crumb with the drill state its replace writes carry, a child
+  // list's hold of its first read until the owner's code lands, and row
+  // links bound as URL trees. The picker page and the owner resolution are
+  // lazy chunks the route never loads statically. Acme's build measured
+  // 114.62 before and 115.67 after (+1.05 KB), and 115.86 on the tree
+  // merged with the stock users pages; the level is that measure rounded up
   // to the next 0.5 KB, within 1.25 times the 110 KB the route was
   // specified at.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 115.5 },
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 116 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details

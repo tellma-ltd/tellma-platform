@@ -24,13 +24,17 @@ namespace Tellma.Core.Mcp.Hosting
     ///     The request filters of the tenant MCP server. Every tool call, the platform's and a
     ///     distribution's alike, passes the tenant's front door first; it then runs in the request's
     ///     cultures, and whatever it lets escape is mapped exactly as the web surface maps it and
-    ///     answered as an <c>isError</c> result the model reads to correct itself. Each call is
-    ///     counted, timed and logged with its outcome.
+    ///     answered as an <c>isError</c> result the model reads to correct itself, except a request
+    ///     for the client's input, which is the protocol's own answer. Each call is counted, timed
+    ///     and logged with its outcome.
     /// </summary>
     internal static class McpToolCallFilter
     {
         /// <summary>The problem code of a sensitive operation, which counts as denied.</summary>
         public const string SensitiveOperationCode = "sensitive-operation";
+
+        /// <summary>The outcome tag of a call answered by a form the client puts to its user.</summary>
+        private static readonly string ConfirmTag = McpMetrics.Tag(McpToolOutcome.Confirm);
 
         /// <summary>The filter around a tool call.</summary>
         /// <param name="next">The call's handler: the tool.</param>
@@ -72,7 +76,15 @@ namespace Tellma.Core.Mcp.Hosting
                     try
                     {
                         result = await next(request, cancellationToken).ConfigureAwait(false);
-                        outcome = result.IsError == true ? McpToolOutcome.Error : state.Outcome;
+                        outcome = result.IsError == true && state.Outcome is McpToolOutcome.Ok or McpToolOutcome.Truncated ? McpToolOutcome.Error : state.Outcome;
+                    }
+                    catch (InputRequiredException)
+                    {
+                        // --- A form the client puts to its user (spec 0016 §11.6): the protocol's own
+                        // answer, which the SDK writes; counted as a confirmation asked for ---
+                        McpLog.ToolCalled(logger, tool, ConfirmTag, 0);
+                        services.GetRequiredService<McpMetrics>().RecordCall(tool, McpToolOutcome.Confirm, Stopwatch.GetElapsedTime(started), 0);
+                        throw;
                     }
                     catch (Exception exception) when (IsAnswered(exception, cancellationToken))
                     {
@@ -143,22 +155,37 @@ namespace Tellma.Core.Mcp.Hosting
         /// <returns>The result, and the call's outcome.</returns>
         private static (CallToolResult Result, McpToolOutcome Outcome) Problem(IServiceProvider services, Exception exception, string tool, ILogger logger)
         {
-            HttpContext http = services.GetRequiredService<IHttpContextAccessor>().HttpContext
-                ?? throw new InvalidOperationException("A tool call runs inside its HTTP request.", exception);
-            ProblemDescription problem = ProblemMapper.Map(exception, ProblemMappingContext.Default);
+            // --- A problem the tool described itself, or the web surface's mapping of what escaped ---
+            var described = exception as McpProblemException;
+            ProblemDescription problem = described?.Problem ?? ProblemMapper.Map(exception, ProblemMappingContext.Default);
             if (problem.IsUnhandled)
             {
                 McpLog.ToolFailed(logger, exception, tool);
             }
 
-            // --- The problem, rendered in the request's localization as the web surface renders it ---
+            CallToolResult result = Result(services, problem, described?.Extras ?? []);
+            return (result, described?.Outcome ?? Classify(problem));
+        }
+
+        /// <summary>A problem as the <c>isError</c> result a model reads, rendered in the request's localization as the web surface renders it.</summary>
+        /// <param name="services">The request's services.</param>
+        /// <param name="problem">The problem.</param>
+        /// <param name="extras">The members the text carries after the problem's own.</param>
+        /// <returns>The result.</returns>
+        internal static CallToolResult Result(IServiceProvider services, ProblemDescription problem, IReadOnlyList<KeyValuePair<string, JsonNode?>> extras)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(problem);
+            ArgumentNullException.ThrowIfNull(extras);
+            HttpContext http = services.GetRequiredService<IHttpContextAccessor>().HttpContext
+                ?? throw new InvalidOperationException("A tool call runs inside its HTTP request.");
             ProblemDocument document;
             using (ProblemWriter.Localize(http, problem.Code))
             {
                 document = ProblemRenderer.Render(problem, services, TraceIdentity.Of(http));
             }
 
-            return (new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = Render(document, problem.RetryAfter) }] }, Classify(problem));
+            return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = Render(document, problem.RetryAfter, extras) }] };
         }
 
         /// <summary>Whether an exception a tool let escape is answered as an <c>isError</c> result: all but the request's own cancellation, which ends the request.</summary>
@@ -186,8 +213,9 @@ namespace Tellma.Core.Mcp.Hosting
         /// <summary>A problem's text: its code, title, detail, errors and details, as compact JSON.</summary>
         /// <param name="document">The rendered problem.</param>
         /// <param name="retryAfter">The wait before a retry, if the problem names one.</param>
+        /// <param name="extras">The members the text carries after the problem's own; none when null.</param>
         /// <returns>The text.</returns>
-        internal static string Render(ProblemDocument document, TimeSpan? retryAfter)
+        internal static string Render(ProblemDocument document, TimeSpan? retryAfter, IReadOnlyList<KeyValuePair<string, JsonNode?>>? extras = null)
         {
             ArgumentNullException.ThrowIfNull(document);
             JsonObject text = new()
@@ -219,6 +247,12 @@ namespace Tellma.Core.Mcp.Hosting
             if (retryAfter is TimeSpan wait)
             {
                 text["retryAfterSeconds"] = (long)Math.Ceiling(Math.Max(0, wait.TotalSeconds));
+            }
+
+            // --- The tool's own members, after the problem's ---
+            foreach (KeyValuePair<string, JsonNode?> extra in extras ?? [])
+            {
+                text[extra.Key] = extra.Value;
             }
 
             return text.ToJsonString(TellmaJson.Options);

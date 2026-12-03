@@ -337,6 +337,22 @@ describe('tm-grid row activation', () => {
     ]);
   });
 
+  it('opens a row of a grid that sits in an overlay pane, such as a modal’s', async () => {
+    const { fixture, host, scroller } = await setup();
+    // The grid's own pane is not an overlay above it: its cells stay the grid's.
+    const pane = document.body.appendChild(document.createElement('div'));
+    pane.className = 'cdk-overlay-pane';
+    onTestFinished(() => pane.remove());
+    pane.appendChild(fixture.nativeElement as HTMLElement);
+    const cell = cellAt(scroller, 2, 1);
+    pointer(cell, 'pointerdown');
+    pointer(cell, 'pointerup');
+    await stable(fixture);
+    expect(host.activations).toEqual([
+      { row: host.rows()[2], rowId: 2, via: 'pointer', newTab: false },
+    ]);
+  });
+
   it('asks for a new tab with Mod held or the middle button', async () => {
     const { fixture, host, scroller } = await setup();
     press(cellAt(scroller, 1, 1), mod);

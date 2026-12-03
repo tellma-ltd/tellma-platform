@@ -1006,6 +1006,24 @@
   <data name="Problem_tenant_frozen_Detail" xml:space="preserve">
     <value>You can view data but not change it until it ends.</value>
   </data>
+  <data name="Problem_sensitive_operation" xml:space="preserve">
+    <value>This operation is only available in the web app</value>
+  </data>
+  <data name="Problem_sensitive_operation_Detail" xml:space="preserve">
+    <value>It requires the {displayName} web app.</value>
+  </data>
+  <data name="Problem_agent_read_only" xml:space="preserve">
+    <value>This entity is read-only for agents</value>
+  </data>
+  <data name="Problem_agent_read_only_Detail" xml:space="preserve">
+    <value>Read {entity} with the read tools; make changes in the web app.</value>
+  </data>
+  <data name="Problem_confirmation_invalid" xml:space="preserve">
+    <value>The confirmation doesn’t match this call</value>
+  </data>
+  <data name="Problem_confirmation_invalid_Detail" xml:space="preserve">
+    <value>It expired, was used, or was issued for another call. Confirm again with the fresh preview.</value>
+  </data>
   <data name="Problem_tenant_schema_behind" xml:space="preserve">
     <value>This tenant is being updated</value>
   </data>
