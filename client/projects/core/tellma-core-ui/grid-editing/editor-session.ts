@@ -49,9 +49,9 @@ declare const ngDevMode: unknown;
 
 /**
  * The context a consumer `*tmGridEditor` template renders with: the cell's
- * value when the editor opened, the row, and whether the editor only shows
- * the cell. Declared here by shape, so this entry point never imports the
- * grid it serves.
+ * value when the editor opened, the row, whether the editor only shows
+ * the cell, and the commit a pick makes. Declared here by shape, so this
+ * entry point never imports the grid it serves.
  */
 export interface ɵTmGridEditorTemplateContext {
   /** The cell's value when the editor opened. */
@@ -60,6 +60,8 @@ export interface ɵTmGridEditorTemplateContext {
   readonly row: unknown;
   /** Whether the editor shows the cell read-only (a popup column's read-only pane). */
   readonly readonly: boolean;
+  /** Commits the editor and closes the cell, as a pick in a built-in dropdown does; nothing in a read-only view. */
+  readonly commit: () => void;
 }
 
 /**
@@ -289,6 +291,10 @@ export class ɵTmGridEditorSession {
         outlet.createEmbeddedView(config.template, config.context, { injector: cellInjector });
       view.detectChanges();
       this.destroyView = () => view.destroy();
+      // A template's control with a panel of choices gates the editing keymap
+      // and opens on Alt+ArrowDown through the editor contract, as an enum's does.
+      isDropdownOpen = () => registered?.isDropdownOpen?.() ?? false;
+      openDropdown = () => registered?.openDropdown?.();
     } else if (config.kind === 'text') {
       const ref = create(ɵTmGridTextEditor, config.label);
       ref.changeDetectorRef.detectChanges();

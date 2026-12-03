@@ -11,7 +11,7 @@ own.
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
 | `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context; and, for the core feature's declarations alone, the Notifications, Assignments and Jobs pages' list cells, the job details layout and the notification open route's page | lazy, with the pages that show it |
-| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite and Issue credentials dialogs, each dialog in a chunk of its own, and the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite and Issue credentials dialogs, each dialog in a chunk of its own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, and the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
 | `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
@@ -1019,6 +1019,50 @@ before closing when nothing was copied. The secret stays in the dialog: the outc
 the page and to an assistant, carries no result, and the secret reaches no page context, draft or
 telemetry.
 
+### The role page
+
+`tm-role-details` is the roles' layout: on the Administrator role (id 1) a notice that it always
+grants everything, then one card of the role's fields with the tabs below them, then the audit
+card. Its parts have no card of their own, so a distribution's layout reuses them:
+
+| Part | Shows |
+|---|---|
+| `tm-role-fields` | Name, Code and IsPublic, with its hint; the Administrator role's IsPublic is read-only |
+| `tm-role-tabs` | Permissions, which holds the collection's count and errors, and Members |
+
+The Permissions tab is an editable grid, between 4 and 12 rows tall, loaded in a chunk of its own
+as the tab first renders (the tab's place registers at once, so a failed save's summary can open
+it). Its columns:
+
+| Column | Shows |
+|---|---|
+| (status) | a marker whose text says what is wrong with the row (its first error) or why its stored grant does nothing (the read's `problems` extra) |
+| Resource | the securables by feature, "All resources" first; a public role cannot pick it. A change to a resource that lacks the row's action, picked, pasted, filled down or deleted, clears the action in the same undo step (the grid's `dependentEdits`). A picker closed without a pick on the placeholder row adds no row |
+| Action | the resource's actions in the registry's order, then "All actions"; a pair that needs identity confirmation shows a shield |
+| Filter | the filter, mono and left to right; its pane holds `tm-expression-editor`, which checks the filter as a role's save would as the user types, under a hint that names the records it covers. A pair that takes no filter reads "All records", read-only; F2 opens a read-only cell's pane read-only |
+| Notes | the notes |
+
+A row whose pair names no wildcard links to the access page's holders of the pair: an icon link at
+the row's end, whose accessible name and tooltip name the pair ("Who has Customers: Read"), so the
+row-end column keeps its width in every language. A banner over the grid counts the stored
+permissions that grant nothing; a row leaves it once its resource, action or filter changes, and an
+"All resources" row once the role stops being public. Telemetry counts each read's problems once,
+in view mode. The Administrator role's stored grant of everything is read-only, and the grid's
+delete commands keep it: the context menu counts only the rows that go, and the grid announces the
+rows it kept. A summary item on a filter's error
+opens the Filter cell's pane.
+
+The Members tab, also a chunk of its own, lists the read's `members` extra: the memberships that
+have not ended, of users the reader may see, by name, at most 500 (a line says when the list may be
+cut there). Each shows the avatar and name, linked to the user's page, Email, the invitation
+state, Active, the Period in the user page's words and Notes; a search box filters a list of more
+than 20 by name or email, in a frame whose height the read sets. A public role lists no one, and a read without the extra (a reader who
+may not read users) says so.
+
+```html
+<tm-details-card><tm-role-fields /><tm-field path="Department" /><tm-role-tabs tmDetailsCardSection /></tm-details-card>
+```
+
 ### The settings page
 
 The settings route, `/{t}/settings` and `/{t}/settings/{category}`, loads `TmSettingsPage`: one
@@ -1555,7 +1599,7 @@ chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `
 grid's label, beside the title the route reads from the primary) when its first component is. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
-`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created. The seam itself costs the primary one method
+`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created. The seam itself costs the primary one method
 and a set of the scopes registered.
 
 ## Dashboards and the home page

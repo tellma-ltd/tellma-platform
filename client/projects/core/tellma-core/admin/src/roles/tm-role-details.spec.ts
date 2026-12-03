@@ -1,0 +1,776 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { NgComponentOutlet } from '@angular/common';
+import type { HarnessLoader } from '@angular/cdk/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { TestKey } from '@angular/cdk/testing';
+import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import type { TmJson, TmJsonObject, TmSecurableMetadata } from '@tellma/core';
+import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
+import type { TmQueryexWireDiagnostic } from '@tellma/core/expression-editor';
+import { type TmFakeDetails, TmFakeDiscover, TmFieldHarness, TmPermissionsEditorHarness, TmRoleMembersHarness, tmFakeDetails } from '@tellma/core-testing';
+import { TM_NOW } from '@tellma/core-ui';
+import { TmTabGroupHarness } from '@tellma/core-ui-testing';
+import { tmIsApplePlatform } from '@tellma/core-ui/keys';
+
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
+import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
+import { TmRoleDetails } from './tm-role-details';
+
+// The role page over the recorded role model, its layout rendered in a fake
+// details record: the Administrator's notice and locks, its full grant kept
+// from the delete commands, the permissions grid with its pickers and the
+// resource change that clears an action as one undo step however it is
+// written, a picker left without a pick on the placeholder row adding
+// nothing, the Filter cell's
+// pane checking a filter live as a role save would, read-only with F2 in
+// view mode and spilling past the grid's edge in the top layer, the stored
+// problems' banner and markers, counted once per read in view mode and
+// dropped once a row's pair or filter changes or the role stops being
+// public, a server error on its Resource or Filter cell with the summary
+// opening the Filter's pane and one on the row itself on its marker, the
+// access page's link at each row's end, and the Members tab in each of its
+// states, its frame fixed by the read and its Period re-rendered at a
+// window's start.
+
+/** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
+const NOW = Date.parse('2026-11-20T09:00:00+03:00');
+
+/** The permissions grid's columns. */
+const FILTER = 3;
+
+/**
+ * A securable of the test distribution.
+ *
+ * @param resource - The resource.
+ * @param action - The action.
+ * @param patch - What differs from a filterless, insensitive securable.
+ * @returns The securable.
+ */
+function securable(resource: string, action: string, patch: Partial<TmSecurableMetadata> = {}): TmSecurableMetadata {
+  const customers = resource === 'acme.Customer';
+  return {
+    resource,
+    action,
+    isSensitive: false,
+    feature: customers ? 'acme' : 'core',
+    featureLabelKey: customers ? 'Feature_acme' : 'Feature_core',
+    resourceLabelKey: customers ? 'Acme_Customer_Plural' : 'SettingCategory_general',
+    actionLabelKey: `Action_${action}`,
+    ...patch,
+  };
+}
+
+/** The securables: customers filter on themselves, setting a credit limit is sensitive and takes no filter. */
+const SECURABLES: readonly TmSecurableMetadata[] = [
+  securable('acme.Customer', 'Read', { filterRoot: 'acme.Customer' }),
+  securable('acme.Customer', 'Save', { filterRoot: 'acme.Customer' }),
+  securable('acme.Customer', 'SetCreditLimit', { isSensitive: true, actionLabelKey: 'Acme_Customer_SetCreditLimit', actionLabelFallback: 'Set credit limit' }),
+  securable('core.Settings.General', 'Read'),
+  securable('core.Settings.General', 'Save', { isSensitive: true }),
+];
+
+/** The server's strings the page reads. */
+const LABELS: Readonly<Record<string, string>> = {
+  Feature_acme: 'Sales',
+  Feature_core: 'Administration',
+  Access_Problem_UnknownResource: 'This resource no longer exists.',
+  Access_Problem_WildcardResourceOnPublicRole: 'A public role can’t have a permission on everything.',
+  Access_Problem_FilterInvalid: 'The filter isn’t valid: {diagnostic}',
+  Queryex_QX2001: 'No field is named {name}',
+};
+
+/** A filter the fake server finds no field in. */
+const BAD_FILTER = 'Nmae = 1';
+
+/**
+ * A role as `roles/get` returns it.
+ *
+ * @param patch - What differs from a private role with three permissions.
+ * @returns The role.
+ */
+function role(patch: TmJsonObject = {}): TmJsonObject {
+  return {
+    id: 5,
+    name: 'Sales',
+    code: 'S',
+    isPublic: false,
+    isActive: true,
+    permissions: [
+      { id: 51, roleId: 5, resource: 'acme.Customer', action: 'Read', filter: 'CreatedById = me()', filterQueryexVersion: 1, notes: null },
+      { id: 52, roleId: 5, resource: 'acme.Customer', action: 'SetCreditLimit', filter: null, filterQueryexVersion: null, notes: 'Managers' },
+      { id: 53, roleId: 5, resource: 'acme.Gone', action: 'Read', filter: null, filterQueryexVersion: null, notes: null },
+    ],
+    createdAt: '2026-11-01T08:00:00.0000000+00:00',
+    createdById: 1,
+    modifiedAt: '2026-11-02T08:00:00.0000000+00:00',
+    modifiedById: 1,
+    ...patch,
+  };
+}
+
+/** A member row of the `members` extra, before its user's columns. */
+interface TmTestMember {
+  /** The membership's id. */
+  readonly id: number;
+  /** The user's id. */
+  readonly userId: number;
+  /** The user's name. */
+  readonly name: string;
+  /** The user's state. */
+  readonly state?: string;
+  /** The window's start. */
+  readonly startsAt?: string | null;
+  /** The window's end. */
+  readonly endsAt?: string | null;
+}
+
+/**
+ * The `members` extra, as the server's query returns it.
+ *
+ * @param members - The members.
+ * @returns The extra.
+ */
+function members(members: readonly TmTestMember[]): TmJson {
+  const columns = ['Id', 'RoleId', 'UserId', 'User.Name', 'User.Email', 'User.ImageId', 'User.IsActive', 'User.State', 'StartsAt', 'EndsAt', 'Notes'];
+  return {
+    columns: columns.map((name) => ({ name })),
+    rows: members.map((member) => [
+      member.id,
+      5,
+      member.userId,
+      member.name,
+      `${member.name.toLowerCase().replaceAll(' ', '.')}@example.com`,
+      null,
+      true,
+      member.state ?? 'Joined',
+      member.startsAt ?? null,
+      member.endsAt ?? null,
+      null,
+    ]),
+  };
+}
+
+/** The extras a read of the role returns: its stored problem, and two members. */
+function extras(): Readonly<Record<string, TmJson>> {
+  return {
+    problems: [{ permissionId: 53, code: 'UnknownResource', diagnostics: [] }],
+    members: members([
+      { id: 81, userId: 7, name: 'Huda', state: 'Joined' },
+      { id: 82, userId: 8, name: 'Omar', state: 'Invited', startsAt: '2026-11-25T14:00:00+03:00', endsAt: '2026-11-25T15:00:00+03:00' },
+    ]),
+  };
+}
+
+/**
+ * Presses a key with the platform's modifier on an element.
+ *
+ * @param target - The element.
+ * @param key - The key.
+ */
+function modKey(target: Element, key: string): void {
+  const apple = tmIsApplePlatform();
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: !apple, metaKey: apple, bubbles: true, cancelable: true }));
+}
+
+/** Renders a layout in a details record's injector, as the page's frame does. */
+@Component({
+  selector: 'tm-test-role-host',
+  imports: [NgComponentOutlet],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<ng-container *ngComponentOutlet="layout(); injector: injector()" />`,
+})
+class TmTestRoleHost {
+  /** The layout. */
+  readonly layout = input.required<Type<unknown>>();
+
+  /** The record's injector. */
+  readonly injector = input.required<Injector>();
+}
+
+/** What a spec drives once the layout renders. */
+interface TmTestRendered {
+  /** The fake details context. */
+  readonly details: TmFakeDetails<TmJsonObject>;
+  /** The record's state behind it. */
+  readonly record: ɵTmDetailsRecordState<TmJsonObject>;
+  /** The fixture. */
+  readonly fixture: ComponentFixture<TmTestRoleHost>;
+  /** The fixture's harness loader. */
+  readonly loader: HarnessLoader;
+  /** The record's injector, to render the layout again over the same record. */
+  readonly injector: Injector;
+}
+
+describe('the role page', () => {
+  let rig: TmEntityRig;
+  let discover: TmFakeDiscover;
+
+  /**
+   * Starts the app as the system user, the fake server finding no field in {@link BAD_FILTER}.
+   *
+   * @param options - The rig's options.
+   */
+  async function start(options: TmEntityRigOptions = {}): Promise<void> {
+    rig = await tmEntityRig({
+      access: { isSystem: true },
+      providers: [{ provide: TM_NOW, useValue: () => NOW }],
+      metadata: { securables: SECURABLES },
+      labels: { en: LABELS },
+      ...options,
+    });
+    rig.names.remember('core.User', [
+      { id: 7, name: 'Huda' },
+      { id: 8, name: 'Omar' },
+    ]);
+    discover = TestBed.inject(TmFakeDiscover);
+    const problem: TmQueryexWireDiagnostic = { clause: 'filters[0]', code: 'QX2001', start: 0, length: 4, arguments: { name: 'Nmae' } };
+    discover.respond((request) => ({ diagnostics: request.filters?.[0] === BAD_FILTER ? [problem] : [], parameters: [], paths: [], usesAggregation: false }));
+  }
+
+  /**
+   * Renders the role layout over a role.
+   *
+   * @param record - The role, or `null` for a new one.
+   * @param read - The extras the read returned.
+   * @param mode - The mode the page opens in, such as `edit` for a restored draft.
+   * @returns What the spec drives.
+   */
+  async function render(record: TmJsonObject | null = role(), read: Readonly<Record<string, TmJson>> = extras(), mode: 'view' | 'edit' = 'view'): Promise<TmTestRendered> {
+    const details = TestBed.runInInjectionContext(() =>
+      tmFakeDetails<TmJsonObject>(record === null ? { entity: 'core.Role', mode: 'create' } : { entity: 'core.Role', mode, record: { entity: record, related: {}, extras: read } }),
+    );
+    const injector = Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) });
+    const fixture = await layout(injector);
+    return { details, record: injector.get(ɵTM_DETAILS_RECORD) as ɵTmDetailsRecordState<TmJsonObject>, fixture, loader: TestbedHarnessEnvironment.loader(fixture), injector };
+  }
+
+  /**
+   * Renders the role layout in a record's injector and waits for its grid.
+   *
+   * @param injector - The record's injector.
+   * @returns The fixture.
+   */
+  async function layout(injector: Injector): Promise<ComponentFixture<TmTestRoleHost>> {
+    const fixture = TestBed.createComponent(TmTestRoleHost);
+    fixture.componentRef.setInput('layout', TmRoleDetails);
+    fixture.componentRef.setInput('injector', injector);
+    await tmSettleUntil(() => fixture.nativeElement.querySelector('tm-role-permissions tm-grid') !== null, 'the permissions grid loads');
+    await tmSettle();
+    return fixture;
+  }
+
+  /**
+   * Pastes text onto the permissions grid's active cell.
+   *
+   * @param rendered - The rendering.
+   * @param text - The clipboard's text.
+   */
+  async function paste(rendered: TmTestRendered, text: string): Promise<void> {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    const scroller: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-role-permissions .tm-grid__scroller');
+    scroller.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    await tmSettle();
+  }
+
+  /**
+   * Switches to edit mode and waits for the placeholder row.
+   *
+   * @param rendered - The rendering.
+   */
+  async function edit(rendered: TmTestRendered): Promise<void> {
+    rendered.details.edit();
+    await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('tm-role-permissions .tm-grid__row--placeholder') !== null, 'the grid edits');
+    await tmSettle();
+  }
+
+  /**
+   * The permissions in the working copy.
+   *
+   * @param rendered - The rendering.
+   * @returns The rows.
+   */
+  function permissions(rendered: TmTestRendered): TmJsonObject[] {
+    return rendered.details.model()['permissions'] as TmJsonObject[];
+  }
+
+  /**
+   * Undoes the permissions grid's last change with Mod+Z on its active cell.
+   *
+   * @param rendered - The rendering.
+   */
+  async function undo(rendered: TmTestRendered): Promise<void> {
+    modKey(rendered.fixture.nativeElement.querySelector('tm-role-permissions [role="gridcell"][tabindex="0"]')!, 'z');
+    await tmSettle();
+  }
+
+  /**
+   * The problems telemetry's counts, oldest first.
+   *
+   * @returns The counts.
+   */
+  function problemCounts(): unknown[] {
+    return rig.telemetry
+      .recent()
+      .filter((item) => item.name === 'tm.admin.roles.problems')
+      .map(({ props }) => props);
+  }
+
+  /**
+   * Shows the Members tab and waits for its list.
+   *
+   * @param rendered - The rendering.
+   * @returns Its harness.
+   */
+  async function membersTab(rendered: TmTestRendered): Promise<TmRoleMembersHarness> {
+    const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
+    await tabs.selectTab('Members');
+    await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('tm-role-members') !== null, 'the members list loads');
+    await tmSettle();
+    return rendered.loader.getHarness(TmRoleMembersHarness);
+  }
+
+  describe('the layout', () => {
+    it('puts the Permissions and Members tabs inside the card, below the name, code and public switch', async () => {
+      await start();
+      const rendered = await render();
+      const card: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-details-card');
+      expect(card.querySelector('tm-role-fields')).not.toBeNull();
+      expect(card.querySelector('tm-role-tabs tm-details-tabs')).not.toBeNull();
+      const paths = await Promise.all((await rendered.loader.getAllHarnesses(TmFieldHarness)).map((field) => field.getPath()));
+      // The audit card's fields follow.
+      expect(paths.slice(0, 3)).toEqual(['Name', 'Code', 'IsPublic']);
+      const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
+      const labels = await Promise.all((await tabs.getTabs()).map(async (tab) => (await tab.getLabel()).trim()));
+      expect(labels[1]).toBe('Members');
+      // Only the Administrator role shows the notice.
+      expect(rendered.fixture.nativeElement.querySelector('tm-role-details > tm-alert')).toBeNull();
+    });
+
+    it("says the Administrator role grants everything, and locks its public switch and its full grant", async () => {
+      await start();
+      const administrator = role({
+        id: 1,
+        name: 'Administrator',
+        permissions: [
+          { id: 11, roleId: 1, resource: '*', action: '*', filter: null, filterQueryexVersion: null, notes: null },
+          { id: 12, roleId: 1, resource: 'acme.Customer', action: 'Read', filter: null, filterQueryexVersion: null, notes: null },
+        ],
+      });
+      const rendered = await render(administrator, { problems: [], members: members([]) });
+      const notice: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-role-details > tm-alert');
+      expect(notice.textContent).toContain('This role always grants everything. You can rename it and add permissions.');
+      await edit(rendered);
+      const field = await rendered.loader.getHarness(TmFieldHarness.with({ path: 'IsPublic' }));
+      expect(await field.isLocked()).toBe(true);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getCellText(0, 'resource')).toBe('All resources');
+      expect(await grid.getCellText(0, 'action')).toBe('All actions');
+      for (const column of ['resource', 'action', 'filter', 'notes'] as const) {
+        expect(await grid.isReadonly(0, column), column).toBe(true);
+      }
+      // Another row on the same role edits.
+      expect(await grid.isReadonly(1, 'resource')).toBe(false);
+
+      // The grid's delete commands keep the full grant: alone, Delete is disabled…
+      const cells = await grid.getGrid();
+      let menu = await cells.openContextMenu(0, 1);
+      const items = await menu.getItems();
+      const labels = await Promise.all(items.map((item) => item.getText()));
+      expect(await items[labels.indexOf('Delete 1 row')]!.isDisabled()).toBe(true);
+      await (await menu.host()).sendKeys(TestKey.ESCAPE);
+      await tmSettle();
+      // …and with the other row, it counts only that one, and says it kept the grant.
+      await cells.clickCell(0, 1);
+      await cells.shiftClickCell(1, 1);
+      menu = await cells.openContextMenu();
+      await menu.clickItem('Delete 1 row');
+      await tmSettle();
+      expect(permissions(rendered).map((row) => row['id'])).toEqual([11]);
+      const announced = (): string => document.querySelector('.cdk-live-announcer-element')?.textContent?.trim() ?? '';
+      await tmSettleUntil(() => announced().includes('deleted'), 'the announcement');
+      expect(announced()).toBe("1 row deleted; 1 can't be deleted");
+    });
+  });
+
+  describe('the permissions', () => {
+    it('labels each pair, marks a sensitive one, and links a concrete pair to who has it', async () => {
+      await start();
+      const rendered = await render();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getRowCount()).toBe(3);
+      expect(await grid.getCellText(0, 'resource')).toBe('Customers');
+      expect(await grid.getCellText(0, 'action')).toBe('Read');
+      expect(await grid.getCellText(0, 'filter')).toBe('CreatedById = me()');
+      expect(await grid.isSensitive(0)).toBe(false);
+      expect(await grid.isSensitive(1)).toBe(true);
+      // A pair that takes no filter reads "All records".
+      expect(await grid.getCellText(1, 'filter')).toBe('All records');
+      const link = await grid.getWhoHasThis(0);
+      expect(link?.href).toContain('/access?resource=acme.Customer&action=Read');
+      expect(link?.label).toBe('Who has Customers: Read');
+      // The tooltip says the same words, so no description repeats the name.
+      const anchor: HTMLElement = rendered.fixture.nativeElement.querySelector('tm-role-permissions .tm-role-permissions__who');
+      expect(anchor.hasAttribute('aria-describedby')).toBe(false);
+    });
+
+    it('offers the resources by feature, "All resources" first, disabled on a public role', async () => {
+      await start();
+      const rendered = await render(role({ isPublic: true }), { problems: [] });
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      const choices = await grid.getChoices(3, 'resource');
+      expect(choices.map((choice) => choice.label)).toEqual(['All resources', 'Settings: General', 'Customers']);
+      expect(choices[0]!.disabled).toBe(true);
+      expect(choices.slice(1).every((choice) => !choice.disabled)).toBe(true);
+    });
+
+    it("offers the resource's actions, then \"All actions\"", async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect((await grid.getChoices(0, 'action')).map((choice) => choice.label)).toEqual(['Read', 'Create and edit', 'Set credit limit', 'All actions']);
+    });
+
+    it("clears an action the new resource lacks, as one undo step, and keeps one it has", async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      // General has no SetCreditLimit: the action clears with the resource's change.
+      await grid.pick(1, 'resource', 'Settings: General');
+      await tmSettle();
+      expect(permissions(rendered)[1]).toEqual(expect.objectContaining({ resource: 'core.Settings.General', action: null }));
+      // One undo restores both.
+      await undo(rendered);
+      expect(permissions(rendered)[1]).toEqual(expect.objectContaining({ resource: 'acme.Customer', action: 'SetCreditLimit' }));
+      // General has Read: the action stays.
+      await grid.pick(0, 'resource', 'Settings: General');
+      await tmSettle();
+      expect(permissions(rendered)[0]).toEqual(expect.objectContaining({ resource: 'core.Settings.General', action: 'Read' }));
+    });
+
+    it('clears an action the new resource lacks when the resource is pasted, filled down or deleted', async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      const cells = await grid.getGrid();
+      const second = (): TmJsonObject => permissions(rendered)[1]!;
+
+      // Paste: General has no SetCreditLimit.
+      await cells.clickCell(1, 1);
+      await paste(rendered, 'Settings: General');
+      expect(second()).toEqual(expect.objectContaining({ resource: 'core.Settings.General', action: null }));
+      await undo(rendered);
+      expect(second()).toEqual(expect.objectContaining({ resource: 'acme.Customer', action: 'SetCreditLimit' }));
+
+      // Fill down from a row on General.
+      await grid.pick(0, 'resource', 'Settings: General');
+      await tmSettle();
+      await cells.clickCell(0, 1);
+      await cells.shiftClickCell(1, 1);
+      modKey(rendered.fixture.nativeElement.querySelector('tm-role-permissions [role="gridcell"][tabindex="0"]')!, 'd');
+      await tmSettle();
+      expect(second()).toEqual(expect.objectContaining({ resource: 'core.Settings.General', action: null }));
+      await undo(rendered);
+      expect(second()).toEqual(expect.objectContaining({ resource: 'acme.Customer', action: 'SetCreditLimit' }));
+
+      // Delete: no resource has no action.
+      await cells.clickCell(1, 1);
+      await cells.pressKeys(TestKey.DELETE);
+      await tmSettle();
+      expect(second()).toEqual(expect.objectContaining({ resource: null, action: null }));
+      await undo(rendered);
+      expect(second()).toEqual(expect.objectContaining({ resource: 'acme.Customer', action: 'SetCreditLimit' }));
+    });
+
+    it("adds no row when the placeholder row's Resource picker closes without a pick", async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const cells = await (await rendered.loader.getHarness(TmPermissionsEditorHarness)).getGrid();
+      await cells.openEditor(3, 1, 'enter');
+      await tmSettle();
+      expect(await cells.isEditorOpen()).toBe(true);
+      // Focus leaves the grid for the Name field, which commits the cell.
+      (rendered.fixture.nativeElement.querySelector('tm-role-fields input') as HTMLInputElement).focus();
+      await tmSettle();
+      expect(await cells.isEditorOpen()).toBe(false);
+      expect(permissions(rendered).map((row) => row['id'])).toEqual([51, 52, 53]);
+    });
+
+    it('opens the Filter pane read-only with F2 in view mode, with its hint', async () => {
+      await start();
+      const rendered = await render();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      const pane = await grid.openFilter(0, 'f2');
+      expect(await pane.isReadonly()).toBe(true);
+      expect(await (await grid.getFilterEditor()).getValue()).toBe('CreatedById = me()');
+      expect(await grid.getFilterHint()).toContain('Records of Customers this permission covers.');
+    });
+
+    it('locks the Filter of a pair that takes none, and opens its pane read-only with F2', async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.isReadonly(1, 'filter')).toBe(true);
+      const pane = await grid.openFilter(1, 'f2');
+      expect(await pane.isReadonly()).toBe(true);
+      expect(await grid.getFilterHint()).toBe("This permission can't be limited to some records.");
+    });
+
+    it("checks a filter as the user types, as a role's save would, and commits it to the row", async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      await grid.openFilter(0);
+      const editor = await grid.getFilterEditor();
+      await editor.setValue(BAD_FILTER);
+      await tmSettleUntil(() => discover.requests().some((request) => request.filters?.[0] === BAD_FILTER), 'the check of the typed filter');
+      await tmSettle();
+      expect(discover.requests().at(-1)).toEqual(expect.objectContaining({ root: 'acme.Customer', profile: 'Permission' }));
+      expect(await editor.getStatusText()).toBe('Line 1: No field is named Nmae');
+      await editor.setValue('Name = 1');
+      await tmSettleUntil(() => discover.requests().some((request) => request.filters?.[0] === 'Name = 1'), 'the check of the fixed filter');
+      await tmSettle();
+      expect(await editor.getStatusText()).toBe('No problems');
+      await grid.commitFilter();
+      await tmSettle();
+      expect(await grid.getFilterPane()).toBeNull();
+      expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
+    });
+
+    it("opens the last row's Filter pane in the top layer, hosted by its cell, so it spills past the grid's edge", async () => {
+      await start();
+      const readable = { id: 54, roleId: 5, resource: 'acme.Customer', action: 'Save', filter: null, filterQueryexVersion: null, notes: null };
+      const rendered = await render(role({ permissions: [...(role()['permissions'] as TmJsonObject[]).slice(0, 2), readable] }), { problems: [] });
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      await grid.openFilter(2);
+      await tmSettle();
+      const pane: HTMLElement = rendered.fixture.nativeElement.querySelector('[data-tm-popup]');
+      // The top layer paints over the grid's edge and whatever follows it; no ancestor's overflow clips it.
+      expect(pane.closest('[popover]')?.matches(':popover-open')).toBe(true);
+      // The cell hosts it, so focus in the pane is focus in the grid.
+      expect(pane.closest('[role="gridcell"]')?.getAttribute('data-row')).toBe('2');
+    });
+  });
+
+  describe('the problems', () => {
+    it('counts the stored permissions that grant nothing, marks each, and drops a row once it changes', async () => {
+      await start();
+      const rendered = await render();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
+      expect(await grid.getStatus(2)).toBe('This resource no longer exists.');
+      expect(await grid.isStatusError(2)).toBe(false);
+      expect(await grid.getStatus(0)).toBeNull();
+      expect(rig.telemetry.recent().filter((item) => item.name === 'tm.admin.roles.problems').map(({ props }) => props)).toEqual([{ count: '1' }]);
+
+      await edit(rendered);
+      await grid.pick(2, 'resource', 'Customers');
+      await tmSettle();
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect(await grid.getStatus(2)).toBeNull();
+    });
+
+    it('counts a read once, not again when Edit then Cancel returns to view mode, nor when the tab renders again', async () => {
+      await start();
+      const rendered = await render();
+      expect(problemCounts()).toEqual([{ count: '1' }]);
+      await edit(rendered);
+      await rendered.details.cancel();
+      await tmSettle();
+      expect(rendered.details.mode()).toBe('view');
+      expect(problemCounts()).toEqual([{ count: '1' }]);
+      // The same read in a newly rendered tab body.
+      rendered.fixture.destroy();
+      await layout(rendered.injector);
+      expect(problemCounts()).toEqual([{ count: '1' }]);
+    });
+
+    it('counts a read that arrives in edit mode once the page returns to view mode', async () => {
+      await start();
+      const rendered = await render(role(), extras(), 'edit');
+      expect(problemCounts()).toEqual([]);
+      await rendered.details.cancel();
+      await tmSettle();
+      expect(problemCounts()).toEqual([{ count: '1' }]);
+    });
+
+    it("drops a stored \"All resources\" problem once the role stops being public", async () => {
+      await start();
+      const everything = { id: 51, roleId: 5, resource: '*', action: 'Read', filter: null, filterQueryexVersion: null, notes: null };
+      const rendered = await render(role({ isPublic: true, permissions: [everything] }), { problems: [{ permissionId: 51, code: 'WildcardResourceOnPublicRole', diagnostics: [] }] });
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
+      expect(await grid.getStatus(0)).toBe('A public role can’t have a permission on everything.');
+      await edit(rendered);
+      rendered.details.update((model) => ({ ...model, isPublic: false }));
+      await tmSettle();
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect(await grid.getStatus(0)).toBeNull();
+    });
+
+    it("drops a stored invalid filter from the banner once the filter's text changes", async () => {
+      await start();
+      const rendered = await render(role(), {
+        problems: [{ permissionId: 51, code: 'FilterInvalid', diagnostics: [{ clause: 'filter', code: 'QX2001', start: 0, length: 4, arguments: { name: 'Nmae' } }] }],
+      });
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
+      await edit(rendered);
+      await grid.openFilter(0);
+      await (await grid.getFilterEditor()).setValue('Name = 1');
+      await grid.commitFilter();
+      await tmSettle();
+      expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect(await grid.getStatus(0)).toBeNull();
+    });
+
+    it('lands a save error on the row itself on its status marker, and on no cell', async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      // The server adds only the Administrator's lock at the row's own path.
+      const message = 'The administrator role can’t be made public, deactivated, deleted or restricted.';
+      rendered.record.errors.set([{ segments: ['permissions', 0], value: permissions(rendered)[0]!, error: { kind: 'server', message } }]);
+      rendered.record.form().markAsTouched();
+      await tmSettle();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getStatus(0)).toBe(message);
+      expect(await grid.isStatusError(0)).toBe(true);
+      expect(await grid.getErrorCells()).toEqual([]);
+    });
+
+    it("lands an escalation on the Resource cell, where the server puts it, and on the row's marker", async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      rendered.record.errors.set([
+        { segments: ['permissions', 0, 'resource'], value: permissions(rendered)[0]!['resource']!, error: { kind: 'server', message: "You can't grant more than you hold." } },
+      ]);
+      rendered.record.form().markAsTouched();
+      await tmSettle();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getErrorCells()).toEqual([{ row: 0, column: 'resource' }]);
+      expect(await grid.getStatus(0)).toBe("You can't grant more than you hold.");
+      expect(await grid.isStatusError(0)).toBe(true);
+    });
+
+    it("words an invalid stored filter by its first diagnostic", async () => {
+      await start();
+      const rendered = await render(role(), {
+        problems: [{ permissionId: 51, code: 'FilterInvalid', diagnostics: [{ clause: 'filter', code: 'QX2001', start: 0, length: 4, arguments: { name: 'Nmae' } }] }],
+      });
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getStatus(0)).toBe('The filter isn’t valid: No field is named Nmae');
+    });
+
+    it("lands a server error on its Filter cell, and the summary's item opens the cell's pane", async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const rows = permissions(rendered);
+      rendered.record.errors.set([
+        { segments: ['permissions', 0, 'filter'], value: rows[0]!['filter']!, error: { kind: 'server', message: 'No field is named Nmae.' } },
+      ]);
+      // A failed save touches the form, which shows its errors.
+      rendered.record.form().markAsTouched();
+      await tmSettle();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getErrorCells()).toEqual([{ row: 0, column: 'filter' }]);
+      expect(await grid.getStatus(0)).toBe('No field is named Nmae.');
+      expect(await grid.isStatusError(0)).toBe(true);
+
+      // The save summary reveals the row at the error's member: the Filter cell's pane opens.
+      rendered.record.collections().get('Permissions')!.reveal(51, { column: 'Filter' });
+      await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('[data-tm-popup] tm-expression-editor') !== null, "the Filter cell's pane");
+      expect(await (await grid.getGrid()).getActiveCell()).toEqual({ row: 0, col: FILTER });
+      expect(await (await grid.getFilterEditor()).getValue()).toBe('CreatedById = me()');
+    });
+  });
+
+  describe('the members', () => {
+    it("lists each member's state and window, linked to their page, and how to add one", async () => {
+      await start();
+      const rendered = await render();
+      const list = await membersTab(rendered);
+      expect(await list.getNames()).toEqual(['Huda', 'Omar']);
+      expect(await list.getStates()).toEqual(['Joined', 'Invited']);
+      const periods = await list.getPeriods();
+      expect(periods[0]).toBe('Permanent');
+      expect(periods[1]).toMatch(/^Scheduled/u);
+      expect(await list.getLinks()).toEqual(['/17/users/7', '/17/users/8']);
+      expect(await list.hasSearch()).toBe(false);
+      expect(await list.getLines()).toEqual(["Add a role to a user from the user's page."]);
+    });
+
+    it('searches a long list by name, and says when the list is cut at 500', async () => {
+      await start();
+      const many = Array.from({ length: 500 }, (_, index) => ({ id: 1000 + index, userId: 2000 + index, name: `Member ${String(index).padStart(3, '0')}` }));
+      const rendered = await render(role(), { problems: [], members: members(many) });
+      const list = await membersTab(rendered);
+      expect(await list.hasSearch()).toBe(true);
+      expect(await list.getLines()).toEqual(['Showing the first 500 members.', "Add a role to a user from the user's page."]);
+      // The frame keeps the read's height, 12 rows, while the search narrows them.
+      const shownRows = (): string => (rendered.fixture.nativeElement.querySelector('tm-role-members') as HTMLElement).style.getPropertyValue('--tm-role-members-rows');
+      expect(shownRows()).toBe('12');
+      await list.search('member 042');
+      await tmSettle();
+      expect(await list.getNames()).toEqual(['Member 042']);
+      expect(shownRows()).toBe('12');
+      await list.search('nobody');
+      await tmSettle();
+      expect(await list.getEmptyText()).toBe('No members match.');
+      expect(shownRows()).toBe('12');
+    });
+
+    it("re-renders a member's Period at their window's start, without a read", async () => {
+      // The page's clock and its timers are both the test's: the timers still
+      // run with real time, so rendering settles, until the jump to the start.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        let now = NOW;
+        await start({ providers: [{ provide: TM_NOW, useValue: () => now }] });
+        const startsAt = new Date(NOW + 3_600_000).toISOString();
+        const rendered = await render(role(), { problems: [], members: members([{ id: 82, userId: 8, name: 'Omar', startsAt }]) });
+        const list = await membersTab(rendered);
+        expect((await list.getPeriods())[0]).toMatch(/^Scheduled/u);
+        now = NOW + 3_600_001;
+        await vi.advanceTimersByTimeAsync(3_600_001);
+        await tmSettle();
+        expect((await list.getPeriods())[0]).toMatch(/^Active since /u);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says a role has no members, a reader who may read no user can't see them, and a public role has none", async () => {
+      await start();
+      let list = await membersTab(await render(role(), { problems: [], members: members([]) }));
+      expect(await list.getEmptyText()).toBe('This role has no members.');
+
+      TestBed.resetTestingModule();
+      await start();
+      list = await membersTab(await render(role(), { problems: [] }));
+      expect(await list.getGrid()).toBeNull();
+      expect(await list.getLines()).toEqual(["You can't see this role's members."]);
+
+      TestBed.resetTestingModule();
+      await start();
+      list = await membersTab(await render(role({ isPublic: true }), { problems: [] }));
+      expect(await list.getLines()).toEqual(['A public role applies to every active user and has no members.']);
+    });
+  });
+});

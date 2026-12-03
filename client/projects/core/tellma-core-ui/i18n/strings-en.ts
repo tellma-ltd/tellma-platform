@@ -139,7 +139,8 @@ export const TM_UI_STRINGS_EN = {
       undoSkipped: 'Undo skipped — the affected rows no longer exist',
       redoSkipped: 'Redo skipped — the affected rows no longer exist',
       rowsInserted: '{count, plural, one {1 row} other {# rows}} inserted',
-      rowsDeleted: '{count, plural, one {1 row} other {# rows}} deleted',
+      rowsDeleted:
+        "{count, plural, one {1 row} other {# rows}} deleted{kept, plural, =0 {} other {; # can't be deleted}}",
       rowsMoved: '{count, plural, one {1 row} other {# rows}} moved',
       moveRejected: 'Cannot move a row into its own subtree',
       editorCancelledRowRemoved: 'Editing cancelled — the row was removed',
