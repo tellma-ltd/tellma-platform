@@ -125,6 +125,16 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // measured 114.62 and the fixture's 114.62; the level is that measure
   // rounded up to the next 0.5 KB, within 1.25 times the 110 KB the route
   // was specified at.
+  // The stock users pages (the user's details layout, its memberships grid
+  // and window editor, its Sign-in tab, and the Invite and Issue
+  // credentials dialogs) cost the route 0.19 KB: on the tree before the
+  // selection bar, local Release builds of Acme measured 114.46 before them
+  // and 114.65 after. The route loads none of their code, which is in
+  // @tellma/core/admin and its lazy dialogs; its files and the linked
+  // measures of the search and details entry points did not change, so the
+  // bytes are in the chunks the app build splits from code the route shares
+  // with @tellma/core/admin. With the selection bar, Acme's build measured
+  // 114.81 and the fixture's 114.82, within the level, which stays at 115.
   // Raised from 115 KB to 116 KB for the search page's picker mode, its
   // drill-through list mode and its hatch: @tellma/core/search's main chunk
   // measured 28.99 before and 29.99 after (+1.00 KB) for the host's picker
@@ -193,6 +203,14 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // only lazy chunks import. The growth is the shared chunks splitting
   // further with the new lazy chunks. The level is that measure rounded up to the next 0.5 KB,
   // within 1.25 times the 80 KB the route was specified at.
+  // The stock users pages cost the route 0.23 KB: on the tree before the
+  // selection bar, local Release builds of Acme measured 86.49 before them
+  // and 86.72 after. The route loads none of their code; its files and the
+  // details entry point's linked measure did not change, so the bytes are in
+  // the chunks the app build splits from code the route shares with
+  // @tellma/core/admin, whose users details layout uses the details kit,
+  // the child grid and the editors. With the selection bar, Acme's build
+  // measured 86.78, within the level, which stays at 87.
   { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 87 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },

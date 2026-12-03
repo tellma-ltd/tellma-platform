@@ -385,7 +385,10 @@ export class ɵTmGridEditing<T> {
    * commits the value channel directly. A pristine text editor (the text
    * still equals what it opened with) commits nothing. Unresolved text on
    * an `entity` column takes the label-resolution ladder instead of the
-   * plain text commit (see `commitEditorText`).
+   * plain text commit (see `commitEditorText`). A template editor's own
+   * `commit()` runs first, as the editor contract says, so a composite
+   * editor flushes what it holds (or writes its members through
+   * `applyTransaction`) before its channels are read.
    */
   commit(opts: { readonly refocus: boolean }): void {
     const engine = this.host.engine;
@@ -420,6 +423,9 @@ export class ɵTmGridEditing<T> {
           this.close(opts);
           return;
         }
+      } else if (mounted.kind === 'template') {
+        // A custom editor flushes into its channels first (the contract's commit).
+        mounted.editor.commit();
       }
       const text = untracked(() => mounted.editor.text());
       if (text === null) {

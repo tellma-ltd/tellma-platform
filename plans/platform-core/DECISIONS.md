@@ -384,6 +384,29 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-449 — PC-160: ./search back to 30 in fix1, or park (2026-12-02)
+
+PC-160 measured @tellma/core/search's main chunk at 30.14 KB, up from 28.99, and raised the line to 30.5. The product owner set that line at 30 (D-433), and 30 is already above 1.25 × the 23.5 that replaced spec 0030 §1's 16, so D-414 gives no room for a listed deviation.
+- The implementer had already moved the picker page into its own lazy chunk (1.82 of 2). Moving the owner resolution, the crumb and Open in into one more chunk measured 30.08, still over.
+- The overage is 0.15 KB, so the item is not parked yet. R1 runs now and is asked for savings in the main chunk. fix1 must bring ./search to 30 or below and put the line back at 30.
+- If fix1 cannot, PC-160 parks for the product owner with the measurements. Acme searchRoute 115 → 116 (115.81) stays a listed deviation within 1.25 × 110.
+
+### D-448 — A failing Acme e2e spec may be run alone locally by its implementer (2026-12-02)
+
+PC-137's new Acme e2e spec (users.spec, "creates a user with a time-limited membership") failed CI on Linux twice. Both runs were deterministic: the label click was intercepted by the native radio, then the save got a 401 in chromium and the Sales role option was missing in chromium-ar. The spec had never been run anywhere before CI.
+- D-442 keeps only the full gate on GitHub. Waiting a 25-minute CI run for each guess at one test is the throughput loss it was meant to avoid.
+- So, when an implementer's own Acme e2e spec fails in CI, it may run that one spec locally through the Acme e2e host script, one project at a time, to reproduce the failure and prove the fix.
+- The full Acme browser suite, the other e2e and axe suites and the Acme publish still do not run locally.
+
+### D-447 — PC-159: searchRoute 114.5 → 115, detailsRoute 86.5 → 87 (2026-12-02)
+
+PC-159 (selection, selection bar, bulk actions, declared page actions) measured these on its tree merged with platform-core e03729ca (PC-161 included), with the fixture build and a local Acme Release build (D-442).
+- R1-1's saving came first. The entity-action helpers left the static /entity for the shared /private entry point, which only lazy chunks reach. That took ./entity back to its base (14.90, line 15), Acme searchRoute 113.92 → 113.77 and detailsRoute 85.22 → 85.04.
+- searchRoute is 114.62 (fixture and Acme), +0.20 in the search main chunk for the deferred bar block, its error branch, the ready hand-off and the leading group's swap. The line goes to 115, a listed deviation within 1.25 × 110 = 137.5.
+- detailsRoute is 86.55 in Acme, +0.06 over PC-161's 86.49, from shared chunks splitting further; the route loads no new module. The line goes to 87, a listed deviation within 1.25 × its spec figure.
+- The core-ui pager did not grow (4.09 of 4.1).
+- For Ahmad (deviation 1): spec 0030 §3.1's run contract and its Notifications example need the new confirmations parameter.
+
 ### D-446 — PC-161's Windows-only Acme unit failure: PC-F122, failed jobs re-run (2026-12-02)
 
 CI 46949828494 on pc/PC-161 bf5b9314 was green except acme-client (windows-latest). Its Acme unit step reported "page error: Cannot connect to the server in 60 seconds" with test files not finished. The same step passed on Ubuntu, and PC-161's own Acme Release build passed locally.

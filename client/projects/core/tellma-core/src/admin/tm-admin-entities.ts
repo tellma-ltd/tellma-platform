@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { Type } from '@angular/core';
+
 import type { TmJsonObject } from '../json/tm-json';
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
 import type { TmShellComponents } from '../routes/tm-route-hosts';
@@ -14,10 +16,24 @@ import type { TmEntityType } from '../entity/tm-entity-types';
 // orders), its search defaults and its promoted actions. They are data in
 // the eager primary; everything they render loads lazily. The layouts, the
 // dialogs, the custom cells and the access page's body ship in
-// @tellma/core/admin as their pages land (spec 0032 §4 to §11): until then
-// an entity here has its search page only, an action opens the generated
-// dialog its metadata describes, a column renders its value's own cell, and
-// the access page shows the shell's placeholder page.
+// @tellma/core/admin as their pages land (spec 0032 §4 to §11): the users'
+// layout and their Invite and Issue credentials dialogs have landed; until
+// the rest do, such an entity has its search page only, an action opens
+// the generated dialog its metadata describes, a column renders its value's
+// own cell, and the access page shows the shell's placeholder page.
+
+/** The parts of @tellma/core/admin the declarations load, by their exported names; the primary names the entry point by a string, so its code stays out of the primary's bundle. */
+interface TmAdminParts {
+  /** The user page's layout. */
+  readonly TmUserDetails: Type<unknown>;
+  /** The action dialogs' loaders. */
+  readonly ɵTM_ADMIN_DIALOGS: {
+    /** Loads the Invite dialog. */
+    readonly invite: () => Promise<Type<unknown>>;
+    /** Loads the Issue credentials dialog. */
+    readonly credentials: () => Promise<Type<unknown>>;
+  };
+}
 
 /** The members of a user the actions' visibility reads, as the wire names them. */
 interface TmUserFacts {
@@ -87,6 +103,7 @@ export const tmUsers: TmEntityDeclaration = tmEntity('core.User', {
         const { kind, state, isActive } = facts<TmUserFacts>(user);
         return kind === 'Individual' && state !== 'Joined' && isActive === true;
       },
+      dialog: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_DIALOGS.invite()),
     },
     {
       name: 'issue-credentials',
@@ -96,6 +113,7 @@ export const tmUsers: TmEntityDeclaration = tmEntity('core.User', {
         const { kind, isActive } = facts<TmUserFacts>(user);
         return kind === 'Service' && isActive === true;
       },
+      dialog: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_DIALOGS.credentials()),
     },
     // "Preferences" (spec 0032 §4.8).
     { name: 'notification-preferences/save', icon: 'sliders-horizontal', button: true, visible: (user) => facts<TmUserFacts>(user).kind === 'Individual' },
@@ -103,6 +121,7 @@ export const tmUsers: TmEntityDeclaration = tmEntity('core.User', {
     { name: 'preferences/set', visible: () => false },
     { name: 'preferences/delete', visible: () => false },
   ],
+  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmUserDetails),
 });
 
 /** The roles' page. */

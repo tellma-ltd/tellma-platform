@@ -608,16 +608,20 @@ describe('the details pager', () => {
     const arrow = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('tm-details-pager .tm-pager__next')!;
 
     // --- Three nexts, each before the read before it lands; the position moves on each click ---
+    // Each wait holds the page's clock still (a zero advance yields a real task), so however many
+    // turns a busy machine takes to start a read, no earlier read's 300 ms runs out meanwhile.
     for (const id of [2, 3, 4]) {
       arrow().click();
       await tmWaitUntil(
         () => rig.api.calls().some((call) => call.route === 'customers/get' && (call.body as { readonly id: number }).id === id),
-        () => step(10),
+        () => step(0),
         `the read of customer ${id} starts`,
       );
     }
     expect(document.querySelector('tm-details-pager .tm-pager__fraction')?.textContent?.trim()).toBe('4 / 5');
-    await tmWaitUntil(() => shows(4), () => step(50), 'customer 4 lands');
+    // All three reads started with the clock still, so one read's delay brings every answer due.
+    await step(delay);
+    await tmWaitUntil(() => shows(4), () => step(0), 'customer 4 lands');
 
     const reads = rig.api.calls().filter((call) => call.route === 'customers/get').slice(1);
     expect(reads.map((call) => [(call.body as { readonly id: number }).id, (call.options as { readonly signal?: AbortSignal }).signal?.aborted])).toEqual([

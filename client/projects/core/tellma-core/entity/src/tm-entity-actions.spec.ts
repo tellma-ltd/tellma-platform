@@ -31,7 +31,9 @@ import { injectTmActionDialog, ɵtmLoad, TmEntityActions, type TmActionDialogCon
 // decline), the generated dialog of set-credit-limit with its argument and
 // row errors and of hold with its yes/no, the busy overlay and the pending
 // button, a declared dialog's context (staying open, a subset of rows, the
-// failures it rethrows, a dismissal after a success, a declined warning), the
+// failures it rethrows, a dismissal after a success, a declined warning, the
+// guard on the user's ways of closing it, the outcome it reports in place of
+// a run's, and the failures it is told of), the
 // failure alert's reference and wording, a job an action starts, a chunk that
 // cannot load, and the default confirmation of a destructive action.
 
@@ -703,6 +705,90 @@ describe('TmEntityActions', () => {
       expect(alert.textContent).toContain("You're offline");
       expect(alert.textContent).not.toContain("We couldn't confirm this");
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-8');
+    });
+
+    it("asks its guard before the close button, Escape and the backdrop close it, never before close(), and drops a null guard", async () => {
+      const { actions } = await start();
+      const opened = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      const asked: string[] = [];
+      invite!.guard(() => {
+        asked.push('asked');
+        return false;
+      });
+      top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
+      await tmSettle();
+      await escape();
+      document.querySelector<HTMLElement>('.cdk-overlay-backdrop')!.click();
+      await tmSettle();
+      expect(asked).toEqual(['asked', 'asked', 'asked']);
+      expect(modals()).toHaveLength(1);
+
+      // A guard that answers through a promise is waited for.
+      invite!.guard(() => Promise.resolve(true));
+      await escape();
+      await tmSettleUntil(() => modals().length === 0, 'the dialog closes');
+      expect(await opened).toBeNull();
+
+      // close() is the dialog's own, never guarded; a null guard drops the guard.
+      invite = null;
+      const closing = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      invite!.guard(() => false);
+      invite!.close();
+      expect(await closing).toBeNull();
+      invite = null;
+      const dropped = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      invite!.guard(() => false);
+      invite!.guard(null);
+      await escape();
+      expect(await dropped).toBeNull();
+    });
+
+    it("reports report's outcome in place of the run's, whether the run or the user closes the dialog, the run resolving to the full one", async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/invite', { invited: 1, secret: 'tm-secret-1' });
+      const full: TmEntityActionOutcome = { kind: 'own', result: { invited: 1, secret: 'tm-secret-1' } };
+      const reported: TmEntityActionOutcome = { kind: 'own', result: { invited: 1 } };
+      const report = (): TmEntityActionOutcome => reported;
+
+      // Kept open, then closed with its X.
+      const kept = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      expect(await invite!.run({ message: 'Hi' }, { keepOpen: true, report })).toEqual(full);
+      top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
+      expect(await kept).toEqual(reported);
+
+      // Closed by the run itself.
+      invite = null;
+      const closed = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      expect(await invite!.run({ message: 'Hi' }, { report })).toEqual(full);
+      expect(await closed).toEqual(reported);
+    });
+
+    it('tells failed each failure it shows, and none it rethrows', async () => {
+      const { rig, actions } = await start();
+      const answers: (() => never)[] = [
+        () => {
+          throw serverError('trace-3');
+        },
+        () => {
+          throw new TmApiError({ kind: 'partial-failure', status: 502, code: 'partial-failure', problem: { code: 'partial-failure', status: 502, instance: 't' } });
+        },
+      ];
+      rig.api.respond('customers/invite', () => answers.shift()!());
+      void actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      const failures: unknown[] = [];
+      const options = { keepOpen: true, rethrow: ['partial-failure'] as const, failed: (error: unknown) => failures.push(error) };
+
+      expect(await invite!.run({ message: 'Hi' }, options)).toBeNull();
+      expect(failures.map((error) => (error as TmApiError).kind)).toEqual(['server']);
+
+      await expect(invite!.run({ message: 'Hi' }, options)).rejects.toMatchObject({ kind: 'partial-failure' });
+      expect(failures).toHaveLength(1);
     });
 
     it('throws outside an action dialog', async () => {
