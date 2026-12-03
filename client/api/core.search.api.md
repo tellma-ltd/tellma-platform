@@ -74,10 +74,10 @@ export class TmSearchHost implements OnInit {
         reason: string;
     } | null>;
     protected readonly crumb: {
-        readonly title: string;
-        readonly href: string;
-        readonly url: string;
+        readonly fromUrl: string;
+        readonly fromTitle: string;
     } | null;
+    protected readonly crumbHref: string | null;
     protected disarm(): void;
     protected displayOf(column: TmSearchGridColumn): Type<unknown> | null;
     protected readonly driver: TmGridDriverTarget;

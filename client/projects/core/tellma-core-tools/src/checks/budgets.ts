@@ -143,9 +143,10 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // list's hold of its first read until the owner's code lands, and row
   // links bound as URL trees. The picker page and the owner resolution are
   // lazy chunks the route never loads statically. Acme's build measured
-  // 114.62 before and 115.67 after (+1.05 KB); the level is that measure
-  // rounded up to the next 0.5 KB, within 1.25 times the 110 KB the route
-  // was specified at.
+  // 114.62 before and 115.67 after (+1.05 KB), and 115.86 on the tree
+  // merged with the stock users pages; the level is that measure rounded up
+  // to the next 0.5 KB, within 1.25 times the 110 KB the route was
+  // specified at.
   { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 116 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
