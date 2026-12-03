@@ -125,6 +125,15 @@ the development host on `ACME_WEB` or with another worktree.
   and the shell's overlays (`shellOverlaysLanded`), the contrast reader (`contrastOf`) and the
   box reader (`boxes`); `support/layout.ts` records layout
   shifts.
+- `support/search.ts` holds the search pages' texts in both languages (`SEARCH_TEXT`), their parts
+  (the rows, the headers, the tiles, the field, the progress bar), the wait for a read to settle
+  (`settleRead`, `settled`), the record of the reads the app sends and aborts
+  (`recordReadSignals`), the count of the data requests a flow sets off, closed by a barrier
+  request (`recordDataRequests`, `requestsBeforeBarrier`), the boxes of the controls the
+  geometry flows hold still (`controlBoxes`), the wait for a popup's finite animations
+  (`animationsFinished`) and the keyboard helpers (`pressUntilFocused`, `chooseMenuItem`,
+  `highlighted`). A search flow warms the app up first (`warmUp`), so its lazy chunks come from the
+  service worker's cache: a cold load's chunk fetches can abort and leave the page loading.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's

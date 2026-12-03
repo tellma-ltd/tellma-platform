@@ -99,6 +99,18 @@
   <data name="Acme_Customer_Plural_Synonyms" xml:space="preserve">
     <value>Clients, Buyers, Debtors</value>
   </data>
+  <data name="Acme_Customer_Credit" xml:space="preserve">
+    <value>Credit</value>
+  </data>
+  <data name="Acme_Customer_Credit_None" xml:space="preserve">
+    <value>No credit</value>
+  </data>
+  <data name="Acme_Customer_Credit_High" xml:space="preserve">
+    <value>High</value>
+  </data>
+  <data name="Acme_Customer_CreatedByMe" xml:space="preserve">
+    <value>Created by me</value>
+  </data>
   <data name="Acme_Nav_Sales" xml:space="preserve">
     <value>Sales</value>
   </data>
@@ -141,6 +153,12 @@
   </data>
   <data name="Acme_SalesInvoice_Action_Close" xml:space="preserve">
     <value>Close</value>
+  </data>
+  <data name="Acme_SalesInvoice_TabAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
+    <value>Open</value>
   </data>
   <data name="Acme_SalesInvoiceLine" xml:space="preserve">
     <value>Invoice line</value>
