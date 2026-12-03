@@ -15,6 +15,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Assignments;
@@ -222,6 +223,23 @@ namespace Tellma.Core.Tests.Assignments
             Assert.Equal(
                 [/*lang=json,strict*/ """{"amount":"12.5","currency":"USD"}""", null],
                 Rows(Assert.Single(batch.Statements), "@tb0_t0").Select(static row => (string?)row["CaptionJson"]));
+        }
+
+        [Fact]
+        public void A_caption_detail_holding_localized_text_stores_its_three_slots_with_an_empty_one_as_null()
+        {
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+
+            // The client renders the detail in the reader's content language, so the stored form is
+            // the three slots in order, a missing one null; the default limits admit it.
+            Writer(options: new AssignmentsOptions()).Assign(batch,
+            [
+                Task(41, 5) with { Caption = new AssignmentCaption(Code: "SI-7", Detail: new { customer = new LocalizedText("Acme Trading", "أكمي للتجارة") }) },
+            ]);
+
+            Assert.Equal(
+                /*lang=json,strict*/ """{"code":"SI-7","detail":{"customer":["Acme Trading","أكمي للتجارة",null]}}""",
+                (string?)Assert.Single(Rows(Assert.Single(batch.Statements), "@tb0_t0"))["CaptionJson"]);
         }
 
         [Fact]
@@ -574,13 +592,14 @@ namespace Tellma.Core.Tests.Assignments
         /// <summary>A writer over the model's stacks for one scope.</summary>
         /// <param name="context">The scope's context; a user scope when null.</param>
         /// <param name="database">The scope's tenant database; one the test never reaches when null.</param>
-        private AssignmentsWriter Writer(RequestContext? context = null, ITenantDatabase? database = null)
+        /// <param name="options">The writer's options; the tests' tight limits when null.</param>
+        private AssignmentsWriter Writer(RequestContext? context = null, ITenantDatabase? database = null, AssignmentsOptions? options = null)
         {
             return new AssignmentsWriter(
                 database ?? new UnusedDatabase(),
                 new FixedContext(context ?? UserScope),
                 _harness.Services.GetRequiredService<IStackRegistry>(),
-                Options.Create(Limits),
+                Options.Create(options ?? Limits),
                 _publisher,
                 new AssignmentsMetrics(_services.GetRequiredService<IMeterFactory>()),
                 _services.GetRequiredService<ILoggerFactory>());

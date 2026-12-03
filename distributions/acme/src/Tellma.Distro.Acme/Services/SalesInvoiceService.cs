@@ -14,15 +14,16 @@ using Tellma.Distro.Acme.Entities;
 namespace Tellma.Distro.Acme.Services
 {
     // Spec 0018 §1.4: close is the reference action without arguments. The assign and post actions
-    // are spec 0028 §3.5's example of what a distribution writes for an assignable document: one line
-    // where the invoice is handed on, and one where the work ends; assign also emails the assignee
+    // are spec 0028 §3.5's example of what a distribution writes for an assignable document: one call
+    // where the invoices are handed on, and one where the work ends; assign also emails the assignee
     // through the channel-only acme.invoice.assigned (spec 0028 §3.6).
     /// <summary>
     ///     The sales invoices' stack service: the standard operations and the <c>close</c>,
     ///     <c>assign</c> and <c>post</c> actions.
     /// </summary>
     /// <param name="factory">The pipeline factory the scope resolves.</param>
-    public sealed class SalesInvoiceService(IEntityPipelineFactory factory) : EntityService<SalesInvoice>(factory)
+    /// <param name="assignments">The scope's assignments, which the assign action appends to the action's batch.</param>
+    public sealed class SalesInvoiceService(IEntityPipelineFactory factory, IAssignments assignments) : EntityService<SalesInvoice>(factory)
     {
         /// <summary>The close action's name, its route under the stack's segment.</summary>
         public const string CloseAction = "close";
@@ -32,6 +33,18 @@ namespace Tellma.Distro.Acme.Services
 
         /// <summary>The post action's name, its route under the stack's segment.</summary>
         public const string PostAction = "post";
+
+        /// <summary>
+        ///     The most invoices one <c>assign</c> hands on: each emails its assignee by a statement of
+        ///     its own in the action's batch, and the batch binds a bounded number of parameters.
+        /// </summary>
+        public const int MaxAssignTargets = 100;
+
+        /// <summary>The stack's entity name, which the assignments bind.</summary>
+        private const string InvoiceResource = "acme.SalesInvoice";
+
+        /// <summary>The scope's assignments.</summary>
+        private readonly IAssignments _assignments = assignments ?? throw new ArgumentNullException(nameof(assignments));
 
         /// <summary>
         ///     Closes the target invoices. Requires the <c>Close</c> action on the invoices; closing a
@@ -50,8 +63,10 @@ namespace Tellma.Distro.Acme.Services
 
         /// <summary>
         ///     Hands the target invoices to a user, with an optional comment, and emails the assignee
-        ///     when they turned that on. Requires the <c>Assign</c> action on the invoices; an assignee
-        ///     who is not an active individual member rolls the action back with
+        ///     when they turned that on. Requires the <c>Assign</c> action on the invoices; more than
+        ///     <see cref="MaxAssignTargets" /> targets are refused with
+        ///     <see cref="AcmeValidationCodes.TooManyInvoicesToAssign" />, and an assignee who is not an
+        ///     active individual member rolls the action back with
         ///     <see cref="AssignmentsValidationCodes.AssigneeInvalid" />. Assigning an invoice to its
         ///     current assignee hands it on again.
         /// </summary>
@@ -59,18 +74,24 @@ namespace Tellma.Distro.Acme.Services
         /// <param name="arguments">The assignee and the comment.</param>
         /// <returns>A task that completes when the assignments are composed.</returns>
         [EntityAction(AssignAction, Description = "Assigns sales invoices to a user.")]
-        [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "An action is an instance method by contract; the registry refuses a static one.")]
         public async Task AssignAsync(ActionContext<SalesInvoice, int> context, AssignInvoiceArguments arguments)
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentNullException.ThrowIfNull(arguments);
 
+            // --- Too many targets: the hook refuses the action, so nothing is composed ---
+            if (context.Ids.Count > MaxAssignTargets)
+            {
+                return;
+            }
+
             // --- The invoices, whose serial numbers caption the assignments ---
             await context.Loader.LoadAsync().ConfigureAwait(false);
+            List<AssignmentRequest> requests = new(context.Entities.Count);
             foreach (SalesInvoice invoice in context.Entities)
             {
                 string number = invoice.SerialNumber.ToString(CultureInfo.InvariantCulture);
-                context.Assignments.Assign(invoice.Id, arguments.AssigneeId, arguments.Comment, new AssignmentCaption(Code: number));
+                requests.Add(new AssignmentRequest(InvoiceResource, invoice.Id, arguments.AssigneeId, arguments.Comment, new AssignmentCaption(Code: number)));
 
                 // --- The assignee's email, in the same batch, by the channel-only type ---
                 context.Notify(new NotificationRequest(
@@ -82,6 +103,9 @@ namespace Tellma.Distro.Acme.Services
                     context.Context.UserId,
                     DedupKey: null));
             }
+
+            // --- Every invoice handed on by one statement ---
+            _assignments.Assign(context.Batch, requests);
         }
 
         /// <summary>
@@ -100,6 +124,24 @@ namespace Tellma.Distro.Acme.Services
             context.Update(new Dictionary<string, object?>(StringComparer.Ordinal) { [nameof(SalesInvoice.IsPosted)] = true });
             context.Assignments.Complete([.. context.Ids.Select(static id => (long)id)]);
             return Task.CompletedTask;
+        }
+
+        /// <summary>Validates an action: <c>assign</c> hands on at most <see cref="MaxAssignTargets" /> invoices.</summary>
+        /// <param name="action">The action's name.</param>
+        /// <param name="context">The action's context.</param>
+        /// <returns>A task that completes when the rule ran.</returns>
+        protected override async Task ValidateActionAsync(string action, ActionContext<SalesInvoice, int> context)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            ArgumentNullException.ThrowIfNull(context);
+            await base.ValidateActionAsync(action, context).ConfigureAwait(false);
+
+            // Each target's email binds parameters of its own in the action's one batch, so the
+            // count is bounded before anything is composed.
+            if (string.Equals(action, AssignAction, StringComparison.Ordinal) && context.Ids.Count > MaxAssignTargets)
+            {
+                context.Errors.Add(ValidationPath.Root, AcmeValidationCodes.TooManyInvoicesToAssign);
+            }
         }
     }
 }

@@ -29,7 +29,8 @@ namespace Tellma.Core.IntegrationTests.Crud
     ///     round trip; a write without its grant is refused before any; a delete by query refuses a
     ///     blank filter, and inside its transaction more rows than its cap or another count than the
     ///     caller confirmed; a subtree with a row outside the delete grant is refused whole; every delete
-    ///     of an assignable stack's rows deletes their assignments; a row still referenced is in use; a
+    ///     of an assignable stack's rows deletes their assignments and announces the change to the open
+    ///     rows' parties alone; a row still referenced is in use; a
     ///     delete compares the stamps it is given; the built-in actions stamp the rows they change, skip
     ///     those already in the state, and answer alike on either path;
     ///     an update under a condition skips, unstamped, a target that fails it, or refuses the whole
@@ -267,7 +268,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         // --- The assignments of deleted rows ---
 
         [Fact]
-        public async Task A_delete_by_ids_by_query_or_with_descendants_deletes_every_assignment_of_the_deleted_rows_in_any_state_and_no_other()
+        public async Task A_delete_by_ids_by_query_or_with_descendants_deletes_every_assignment_of_the_deleted_rows_and_announces_only_the_open_rows_parties()
         {
             await fixture.Connect.ExecuteAsync(
                 ConnectDatabase.TenantA,
@@ -280,22 +281,34 @@ namespace Tellma.Core.IntegrationTests.Crud
                     "(343, 'N-asg-query', N'By query', '/42/', NULL)",
                     "(344, 'N-asg-kept', N'Kept', '/43/', NULL)"));
             (int userId, string subject) = await fixture.SeedCallerAsync((Nodes, AccessActions.Read, null), (Nodes, AccessActions.Delete, null));
+            (int assigner, _) = await fixture.Connect.SeedCallerAsync("Assigner");
+            (int bystander, _) = await fixture.Connect.SeedCallerAsync("Bystander");
 
             // --- Every node's assignments in each state, and a widget's under a deleted node's id ---
+            // The open rows are the caller's, handed on by the assigner; the closed ones and the
+            // widget's are the bystander's, so an announcement to their parties would name them.
             string[] states = ["Open", "Handed", "Completed", "Withdrawn"];
             await fixture.Connect.ExecuteAsync(
                 ConnectDatabase.TenantA,
                 [
-                    .. Enumerable.Range(340, 5).SelectMany(node => states.Select((state, index) => AssignmentInsert((node * 10) + index, Nodes, node, state, userId))),
-                    AssignmentInsert(3429, Widgets, 342, "Open", userId),
+                    .. Enumerable.Range(340, 5).SelectMany(node => states.Select((state, index) =>
+                        state == "Open" ? AssignmentInsert((node * 10) + index, Nodes, node, state, userId, assigner) : AssignmentInsert((node * 10) + index, Nodes, node, state, bystander, bystander))),
+                    AssignmentInsert(3429, Widgets, 342, "Open", bystander, bystander),
                 ]);
             await WarmAsync<Node>(subject);
+            fixture.Events.Clear();
 
             // --- By ids, still on one round trip; by query; and a subtree ---
             (AffectedResult byIds, int trips) = await CountedAsync(subject, scope => NodeService(scope).DeleteByIdsAsync([342], null, Token));
             (AffectedResult byQuery, _) = await CountedAsync(subject, scope => NodeService(scope).DeleteByQueryAsync(new DeleteByQueryRequest("Code = 'N-asg-query'", null, 1), Token));
             (AffectedResult subtree, _) = await CountedAsync(subject, scope => NodeService(scope).DeleteWithDescendantsAsync([340], Token));
             Assert.Equal((1, 1, 1, 2), (byIds.Count, trips, byQuery.Count, subtree.Count));
+
+            // --- Each delete announced once, to the open rows' assignee and assigner alone ---
+            int[] parties = [.. new[] { userId, assigner }.Order()];
+            Assert.Equal(
+                [parties, parties, parties],
+                fixture.Events.Published.Where(static published => published.Name == "assignments.changed").Select(static published => published.UserIds.Order().ToArray()));
 
             // The kept node's rows and the widget's are untouched.
             Assert.Equal(0, await CountAsync("[core].[Assignments] WHERE [Resource] = 'fixture.Node' AND [TargetId] BETWEEN 340 AND 343"));
@@ -598,12 +611,13 @@ namespace Tellma.Core.IntegrationTests.Crud
         /// <param name="targetId">The target's id.</param>
         /// <param name="state">The state's name.</param>
         /// <param name="assigneeId">The assignee.</param>
+        /// <param name="assignedById">The assigner.</param>
         /// <returns>The statement.</returns>
-        private static string AssignmentInsert(int id, string resource, int targetId, string state, int assigneeId)
+        private static string AssignmentInsert(int id, string resource, int targetId, string state, int assigneeId, int assignedById)
         {
             string closedAt = state == "Open" ? "NULL" : "SYSDATETIMEOFFSET()";
             return Invariant(
-                $"INSERT INTO [core].[Assignments] ([Id], [Resource], [TargetId], [State], [AssigneeId], [AssignedById], [AssignedAt], [ClosedAt]) VALUES ({id}, '{resource}', {targetId}, '{state}', {assigneeId}, {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {closedAt});");
+                $"INSERT INTO [core].[Assignments] ([Id], [Resource], [TargetId], [State], [AssigneeId], [AssignedById], [AssignedAt], [ClosedAt]) VALUES ({id}, '{resource}', {targetId}, '{state}', {assigneeId}, {assignedById}, SYSDATETIMEOFFSET(), {closedAt});");
         }
 
         /// <summary>A user's preferences tag, as text; null when the user has none.</summary>

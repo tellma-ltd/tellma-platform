@@ -245,6 +245,9 @@
   <data name="Acme_Customers_NegativeCreditLimit" xml:space="preserve">
     <value>لا يمكن أن يكون حد الائتمان سالبًا.</value>
   </data>
+  <data name="Acme_SalesInvoices_TooManyToAssign" xml:space="preserve">
+    <value>يمكن إسناد 100 فاتورة على الأكثر في المرة الواحدة.</value>
+  </data>
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>يظهر رقم الفاتورة بعدد أرقام بين 1 و12.</value>
   </data>
