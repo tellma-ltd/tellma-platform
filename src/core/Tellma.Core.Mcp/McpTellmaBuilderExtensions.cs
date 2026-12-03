@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -15,6 +16,7 @@ using Tellma.Core.AspNetCore.Hosting;
 using Tellma.Core.AspNetCore.Routing;
 using Tellma.Core.Composition;
 using Tellma.Core.Mcp.Authentication;
+using Tellma.Core.Mcp.Confirmations;
 using Tellma.Core.Mcp.Describe;
 using Tellma.Core.Mcp.Hosting;
 using Tellma.Core.Mcp.Observability;
@@ -31,8 +33,8 @@ namespace Tellma.Core.Mcp
         ///     <c>/{tenantId}/mcp</c>, mapped by <c>MapTellma</c> and announced in the distribution's
         ///     information; its bearer challenge, which points a client at the tenant's
         ///     protected-resource metadata; the request filter that runs the tenant's front door
-        ///     before every tool call; and the platform's read tools with the distribution's own tool
-        ///     types. Options bind from <c>Tellma:Mcp</c>.
+        ///     before every tool call; the platform's read and write tools, with the confirmations the
+        ///     write tools issue; and the distribution's own tool types. Options bind from <c>Tellma:Mcp</c>.
         /// </summary>
         /// <remarks>
         ///     Called once, from the web host's <c>composeWeb</c> delegate: the server is the web host's
@@ -83,6 +85,13 @@ namespace Tellma.Core.Mcp
             _ = services.AddScoped<McpCallState>();
             _ = services.AddSingleton<IStartupCheck, McpToolNameCheck>();
 
+            // The confirmations the write tools issue: protected by the host's data-protection ring, so
+            // any instance sharing the ring honours a token once, and timed by the host's clock.
+            services.TryAddSingleton(static provider => new McpConfirmations(
+                provider.GetRequiredService<IDataProtectionProvider>(),
+                provider.GetService<TimeProvider>() ?? TimeProvider.System,
+                provider.GetRequiredService<IOptions<McpOptions>>()));
+
             // --- The route, mapped among the tenant surfaces, and the bearer challenge it answers with ---
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantSurfaceSource, McpSurfaceSource>());
             _ = services.PostConfigure<JwtBearerOptions>(TellmaAuthentication.BearerScheme, McpBearerEvents.Attach);
@@ -93,6 +102,9 @@ namespace Tellma.Core.Mcp
             _ = services.AddSingleton<McpServerTool, QueryTool>();
             _ = services.AddSingleton<McpServerTool, AggregateTool>();
             _ = services.AddSingleton<McpServerTool, GetTool>();
+            _ = services.AddSingleton<McpServerTool, SaveTool>();
+            _ = services.AddSingleton<McpServerTool, DeleteTool>();
+            _ = services.AddSingleton<McpServerTool, ActionTool>();
             _ = services.AddSingleton<McpServerResource, QueryexSyntaxResource>();
 
             // --- The SDK's server: stateless, in the request's own scope, its identity set per request ---

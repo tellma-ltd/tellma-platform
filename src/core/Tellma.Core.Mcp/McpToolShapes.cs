@@ -129,4 +129,39 @@ namespace Tellma.Core.Mcp
         string? Collection = null,
         int Skip = 0,
         int? Top = null);
+
+    /// <summary>The arguments of <c>tellma_save</c>.</summary>
+    /// <param name="Entity">The entity.</param>
+    /// <param name="Entities">The records, as JSON objects of the entity's fields: id 0 inserts, an existing id updates.</param>
+    /// <param name="Confirmation">The confirmation a warning returned, once the user accepted the warnings; null for none.</param>
+    public sealed record SaveInput(
+        string Entity,
+        IReadOnlyList<JsonElement> Entities,
+        string? Confirmation = null);
+
+    /// <summary>The arguments of <c>tellma_delete</c>.</summary>
+    /// <param name="Entity">The entity.</param>
+    /// <param name="Ids">The records' ids.</param>
+    /// <param name="WithDescendants">On a tree, whether each record's descendants are deleted with it.</param>
+    /// <param name="Confirmation">The confirmation the preview returned, once the user agreed; null to preview.</param>
+    public sealed record DeleteInput(
+        string Entity,
+        IReadOnlyList<long> Ids,
+        bool WithDescendants = false,
+        string? Confirmation = null);
+
+    /// <summary>The arguments of <c>tellma_action</c>.</summary>
+    /// <param name="Entity">The entity.</param>
+    /// <param name="Action">The action, by the name <c>tellma_describe</c> lists it under.</param>
+    /// <param name="Ids">The target records' ids, for an entity action that is not single-target; null otherwise.</param>
+    /// <param name="Id">The target record's id, for a single-target action; null otherwise.</param>
+    /// <param name="Input">The action's arguments, or an API action's body; null for none.</param>
+    /// <param name="Confirmation">The confirmation a preview or a warning returned, once the user agreed; null for none.</param>
+    public sealed record ActionInput(
+        string Entity,
+        string Action,
+        IReadOnlyList<long>? Ids = null,
+        long? Id = null,
+        JsonElement? Input = null,
+        string? Confirmation = null);
 }

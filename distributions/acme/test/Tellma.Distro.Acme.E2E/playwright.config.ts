@@ -74,6 +74,26 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], locale: 'ar' },
       testIgnore: ['**/responsive.spec.ts', '**/rtl-boot.spec.ts', '**/nightly.spec.ts'],
     },
+    // Firefox and WebKit run the @cross-engine flows alone, in English: the behaviour each engine
+    // implements natively, such as a text drop into a text field and its undo. They run in the
+    // nightly tier, which installs both engines; the pull-request tier names the Chromium
+    // projects. Neither takes Chromium's certificate switch, and each ignores the host's
+    // certificate errors per context. A starved headless Firefox or WebKit stops painting, so
+    // each runs a file's flows in order in one worker and waits longer for an element to settle.
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'], locale: 'en-US', launchOptions: {} },
+      grep: /@cross-engine/,
+      fullyParallel: false,
+      expect: { timeout: 15_000 },
+    },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'], locale: 'en-US', launchOptions: {} },
+      grep: /@cross-engine/,
+      fullyParallel: false,
+      expect: { timeout: 15_000 },
+    },
   ],
   webServer: {
     // The host migrates, builds the client and starts the web host; its

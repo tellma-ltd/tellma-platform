@@ -30,6 +30,7 @@
     <!-- Its types are internal, visible to the suites that run Acme. -->
     <InternalsVisibleTo Include="Tellma.Distro.Acme.IntegrationTests" />
     <InternalsVisibleTo Include="Tellma.Core.AspNetCore.IntegrationTests" />
+    <InternalsVisibleTo Include="Tellma.Core.Mcp.IntegrationTests" />
   </ItemGroup>
 
 </Project>
