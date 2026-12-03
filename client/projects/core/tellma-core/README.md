@@ -1037,16 +1037,19 @@ it). Its columns:
 | Column | Shows |
 |---|---|
 | (status) | a marker whose text says what is wrong with the row (its first error) or why its stored grant does nothing (the read's `problems` extra) |
-| Resource | the securables by feature, "All resources" first; a public role cannot pick it. A change to a resource that lacks the row's action clears the action in the same undo step |
+| Resource | the securables by feature, "All resources" first; a public role cannot pick it. A change to a resource that lacks the row's action, picked, pasted, filled down or deleted, clears the action in the same undo step (the grid's `dependentEdits`). A picker closed without a pick on the placeholder row adds no row |
 | Action | the resource's actions in the registry's order, then "All actions"; a pair that needs identity confirmation shows a shield |
 | Filter | the filter, mono and left to right; its pane holds `tm-expression-editor`, which checks the filter as a role's save would as the user types, under a hint that names the records it covers. A pair that takes no filter reads "All records", read-only; F2 opens a read-only cell's pane read-only |
 | Notes | the notes |
 
 A row whose pair names no wildcard links to the access page's holders of the pair: an icon link at
-the row's end, whose accessible name and tooltip say "Who has this", so the row-end column keeps its
-width in every language. A banner over the grid counts the stored permissions that grant nothing; a
-row leaves it once its resource, action or filter changes. The Administrator role's stored grant of
-everything is read-only, and the grid's delete commands keep it. A summary item on a filter's error
+the row's end, whose accessible name and tooltip name the pair ("Who has Customers: Read"), so the
+row-end column keeps its width in every language. A banner over the grid counts the stored
+permissions that grant nothing; a row leaves it once its resource, action or filter changes, and an
+"All resources" row once the role stops being public. Telemetry counts each read's problems once,
+in view mode. The Administrator role's stored grant of everything is read-only, and the grid's
+delete commands keep it: the context menu counts only the rows that go, and the grid announces the
+rows it kept. A summary item on a filter's error
 opens the Filter cell's pane.
 
 The Members tab, also a chunk of its own, lists the read's `members` extra: the memberships that

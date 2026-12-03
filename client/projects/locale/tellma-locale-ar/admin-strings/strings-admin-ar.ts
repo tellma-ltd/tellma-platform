@@ -107,7 +107,6 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       filterHint: 'سجلات {root} التي تشملها هذه الصلاحية. اتركه فارغًا لكل السجلات. ‎me()‎ هو المستخدم الذي سجّل الدخول، كما في ‎CreatedById = me()‎.',
       allRecords: 'كل السجلات',
       allRecordsDescription: 'لا يمكن قصر هذه الصلاحية على بعض السجلات.',
-      whoHasThis: 'من يملكها',
       whoHasThisLabel: 'من يملك {permission}',
       drift: '{n, plural, zero {لا توجد صلاحيات غير سارية.} one {صلاحية واحدة غير سارية. أصلحها أو أزلها.} two {صلاحيتان غير ساريتين. أصلحهما أو أزلهما.} few {# صلاحيات غير سارية. أصلحها أو أزلها.} many {# صلاحية غير سارية. أصلحها أو أزلها.} other {# صلاحية غير سارية. أصلحها أو أزلها.}}',
       membersCapped: 'يُعرض أول {n} عضو.',

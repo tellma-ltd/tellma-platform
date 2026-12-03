@@ -887,7 +887,7 @@ class TestChoiceEditor implements TmCellEditor<string | null> {
 @Component({
   imports: [TmGrid, TmGridColumn, TmGridEditorDef, TestChoiceEditor, TestFilterEditor],
   template: `
-    <tm-grid gridId="template-dropdown-spec" [field]="f" [rowId]="rowId" style="block-size: 300px">
+    <tm-grid gridId="template-dropdown-spec" [field]="f" [rowId]="rowId" [newRow]="makeRow" style="block-size: 300px">
       <tm-grid-column key="unit" header="Unit" [width]="140">
         <tm-test-choice-editor *tmGridEditor="let readonly = readonly; commit as commit" [readonly]="readonly" [done]="commit" />
       </tm-grid-column>
@@ -905,6 +905,7 @@ class TemplateDropdownHost {
   readonly f = form(this.model, () => {});
   readonly rowId = (row: { readonly id: number }): number => row.id;
   readonly locked = (row: { readonly id: number }): boolean => row.id === 2;
+  readonly makeRow = (): { readonly id: number; readonly unit: string | null; readonly note: string | null } => ({ id: 100, unit: null, note: null });
   readonly grid = viewChild.required(TmGrid);
 }
 
@@ -938,6 +939,21 @@ describe('tm-grid (a template editor with a dropdown)', () => {
     expect(host.model()[0].unit).toBe('ltr');
     expect(cellAt(scroller, 0, 0)!.querySelector('tm-test-choice-editor')).toBeNull();
     expect(document.activeElement).toBe(cellAt(scroller, 0, 0));
+  });
+
+  it('opened on the NEW-ROW placeholder and left without a pick, materializes nothing', async () => {
+    // The editor's text is null, so its commit takes the value channel — on
+    // the placeholder an untouched session must cancel, not insert a row.
+    const { fixture, host, scroller } = await setupTemplate();
+    await activate(fixture, scroller, 2, 0); // the placeholder row
+    keydown(cellAt(scroller, 2, 0)!, 'Enter');
+    await stable(fixture);
+    expect(options()).toHaveLength(3);
+
+    pointerPress(cellAt(scroller, 0, 1)!);
+    await stable(fixture);
+    expect(cellAt(scroller, 2, 0)!.querySelector('tm-test-choice-editor')).toBeNull();
+    expect(host.model()).toHaveLength(2);
   });
 
   it('leaves Escape to the open panel, then cancels; Alt+ArrowDown reopens the panel', async () => {

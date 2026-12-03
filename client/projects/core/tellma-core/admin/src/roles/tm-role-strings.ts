@@ -23,8 +23,7 @@ export const TM_ROLE_STRINGS_EN = {
   filterHint: 'Records of {root} this permission covers. Leave empty for all records. me() is the signed-in user, as in CreatedById = me().',
   allRecords: 'All records',
   allRecordsDescription: "This permission can't be limited to some records.",
-  // The row-end link to the access page; `{permission}` names the pair.
-  whoHasThis: 'Who has this',
+  // The row-end link to the access page, its name and its tooltip; `{permission}` names the pair.
   whoHasThisLabel: 'Who has {permission}',
   // The banner over permissions that grant nothing, one whole sentence pair per plural form.
   drift: "{n, plural, one {# permission isn't in effect. Fix or remove it.} other {# permissions aren't in effect. Fix or remove them.}}",

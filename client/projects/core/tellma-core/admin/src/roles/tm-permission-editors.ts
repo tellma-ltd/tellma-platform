@@ -36,9 +36,8 @@ import { tmRegisterRoleStrings } from './tm-role-strings';
 // cell-editor host and gives its own controls a host that keeps none of
 // them, so the inner select or expression editor never becomes the cell's
 // editor. The picker shows its choices whenever the cell opens and commits
-// on a pick, through the grid's editor contract and the template's commit;
-// a write function lets the Resource cell write the row's action in the
-// same undo step. The Filter editor checks the text as a role save would,
+// on a pick, through the grid's editor contract and the template's commit.
+// The Filter editor checks the text as a role save would,
 // 250 ms after typing stops, against the pair's filter root, read-only
 // panes included, so a long filter reads in full with its problems.
 
@@ -191,9 +190,6 @@ export class ɵTmPermissionChoiceEditor implements TmCellEditor<string | null> {
   /** Commits the cell: the template's commit, which a pick calls. */
   readonly done: InputSignal<() => void> = input<() => void>(NOTHING);
 
-  /** Writes the picked value at the commit instead of the grid, such as with the row's other members in one undo step. */
-  readonly write: InputSignal<((value: string | null) => void) | undefined> = input<((value: string | null) => void) | undefined>(undefined);
-
   /** The cell's value channel. */
   readonly value = signal<string | null>(null);
 
@@ -218,12 +214,9 @@ export class ɵTmPermissionChoiceEditor implements TmCellEditor<string | null> {
     inject(TM_CELL_EDITOR_HOST, { skipSelf: true, optional: true })?.register(this);
   }
 
-  /** Hands the value to `write` when given; the grid writes it otherwise. */
+  /** Flushes nothing: a pick sets the value channel, which the grid writes. */
   commit(): void {
-    if (untracked(this.readonly)) {
-      return;
-    }
-    untracked(this.write)?.(untracked(this.value));
+    // The value channel already holds the pick.
   }
 
   /** Writes nothing: the select returns to the cell's value and closes its choices. */

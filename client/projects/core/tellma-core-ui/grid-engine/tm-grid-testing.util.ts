@@ -8,7 +8,7 @@
 
 import { signal, type WritableSignal } from '@angular/core';
 
-import { TM_PARSE_ERROR, type TmRowId } from '@tellma/core-ui/contracts';
+import { TM_PARSE_ERROR, type TmCellEdit, type TmRowId } from '@tellma/core-ui/contracts';
 
 import { TmGridEngine } from './tm-grid-engine';
 import type {
@@ -157,6 +157,7 @@ export interface MakeEngineOptions {
   readonly pageSize?: number;
   readonly historyCapacity?: number;
   readonly rowDeletable?: (row: TestRow) => boolean;
+  readonly dependentEdits?: (edit: TmCellEdit, row: TestRow) => readonly TmCellEdit[];
 }
 
 /** Constructs a full engine over signal inputs — no TestBed, no DOM. */
@@ -186,6 +187,7 @@ export function makeEngine(
     tree: options.tree,
     historyCapacity: options.historyCapacity,
     ...(options.rowDeletable !== undefined && { rowDeletable: options.rowDeletable }),
+    ...(options.dependentEdits !== undefined && { dependentEdits: options.dependentEdits }),
     host: {
       writer: options.readonlyBinding ? undefined : writer,
       onNotice: (notice) => notices.push(notice),

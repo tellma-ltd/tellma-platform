@@ -224,11 +224,10 @@ export class ɵTmGridEditing<T> {
   private editorOpenText: string | null = null;
 
   /**
-   * The VALUE an entity editor was opened with, or `NO_VALUE_BASELINE` when
-   * the session has none. Entity editors are the only ones that own both
-   * channels, and a clean entity cell hands the commit to the value channel
-   * — so the text baseline above cannot see an untouched session and the
-   * value baseline has to.
+   * The VALUE a value-channel editor (entity, enum or template) was opened
+   * with, or `NO_VALUE_BASELINE` when the session has none. These editors
+   * hand a clean commit to the value channel, so the text baseline above
+   * cannot see an untouched session and the value baseline has to.
    */
   private editorOpenValue: unknown = NO_VALUE_BASELINE;
 
@@ -399,7 +398,14 @@ export class ɵTmGridEditing<T> {
     if (mounted === null) {
       engine.edit.cancel();
     } else if (mounted.kind === 'enum') {
-      engine.edit.commitValue(untracked(() => mounted.editor.value()));
+      // An enum commits its value alone (its text is the value's label), so
+      // one opened and closed with the value untouched writes nothing (see
+      // `isPristineSession`).
+      if (this.valueUnchanged(mounted.editor)) {
+        engine.edit.cancel();
+      } else {
+        engine.edit.commitValue(untracked(() => mounted.editor.value()));
+      }
     } else {
       let adopted: AdoptedSearch | null = null;
       if (mounted.kind === 'entity') {
@@ -420,7 +426,7 @@ export class ɵTmGridEditing<T> {
         // channels are read. PULLED here — a push through the activation
         // output would re-enter this commit mid-flight.
         mounted.editor.commit();
-        if (this.isPristineEntitySession(mounted.editor)) {
+        if (this.isPristineSession(mounted.editor)) {
           adopted?.abort();
           engine.edit.cancel();
           this.close(opts);
@@ -429,6 +435,12 @@ export class ɵTmGridEditing<T> {
       } else if (mounted.kind === 'template') {
         // A custom editor flushes into its channels first (the contract's commit).
         mounted.editor.commit();
+        // …and one left exactly as it opened writes nothing (see the method).
+        if (this.isPristineSession(mounted.editor)) {
+          engine.edit.cancel();
+          this.close(opts);
+          return;
+        }
       }
       const text = untracked(() => mounted.editor.text());
       if (text === null) {
@@ -700,6 +712,12 @@ export class ɵTmGridEditing<T> {
       }
     } else if (mounted.kind === 'enum') {
       editor.value.set(valueAtOpen);
+      // An unseeded open records its value, so closing it untouched (on the
+      // new-row placeholder above all) writes nothing; an invalid-input
+      // cell gets none, as an entity's does below.
+      if (seedText === undefined && !hasInvalidInput) {
+        this.editorOpenValue = valueAtOpen;
+      }
       if (seedText !== undefined) {
         // Type-to-edit: the select opens its panel seeding the typeahead.
         editor.seed?.(seedText);
@@ -743,6 +761,10 @@ export class ɵTmGridEditing<T> {
       // choices has nothing to type, so every other edit open shows its
       // choices, as an enum's does; a read-only view only shows the value.
       editor.value.set(valueAtOpen);
+      // The same value baseline as an enum's (see above).
+      if (seedText === undefined && !hasInvalidInput) {
+        this.editorOpenValue = valueAtOpen;
+      }
       if (seedText !== undefined) {
         this.seed(editor, seedText);
       } else if (!readonly && editor.openDropdown !== undefined) {
@@ -799,8 +821,9 @@ export class ɵTmGridEditing<T> {
   }
 
   /**
-   * Whether an entity session is still exactly as it opened — neither
-   * channel moved. Such a commit must write NOTHING: on a real row the
+   * Whether an entity or template session is still exactly as it opened —
+   * neither channel moved (an enum's check is `valueUnchanged` alone). Such a
+   * commit must write NOTHING: on a real row the
    * value write would be elided anyway, but on the new-row placeholder any
    * commit at all materializes the row, so opening an editor on the `*` row
    * and closing it would append a blank row the user never typed into.
@@ -810,7 +833,7 @@ export class ɵTmGridEditing<T> {
    * session that opened on one has no value baseline for exactly that
    * reason.
    */
-  private isPristineEntitySession(editor: TmCellEditor<unknown>): boolean {
+  private isPristineSession(editor: TmCellEditor<unknown>): boolean {
     if (this.editorOpenValue === NO_VALUE_BASELINE) {
       return false; // a seeded/IME open, or an errored cell: an edit by construction
     }
@@ -818,9 +841,17 @@ export class ɵTmGridEditing<T> {
     if (text !== null) {
       return text === this.editorOpenText; // an errored cell's raw text, unchanged
     }
-    return Object.is(
-      untracked(() => editor.value()),
-      this.editorOpenValue,
+    return this.valueUnchanged(editor);
+  }
+
+  /** Whether the session recorded a value baseline and the editor's value still is it. */
+  private valueUnchanged(editor: TmCellEditor<unknown>): boolean {
+    return (
+      this.editorOpenValue !== NO_VALUE_BASELINE &&
+      Object.is(
+        untracked(() => editor.value()),
+        this.editorOpenValue,
+      )
     );
   }
 

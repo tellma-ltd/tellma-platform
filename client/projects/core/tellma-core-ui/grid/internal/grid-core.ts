@@ -29,6 +29,7 @@ import {
   TM_CHECKBOX_CELL_DISPLAY,
   TM_PARSE_ERROR,
   type SignalLike,
+  type TmCellEdit,
   type TmGridContentState,
   type TmGridScrollPosition,
   type TmLabelResolution,
@@ -224,6 +225,8 @@ export interface ɵTmGridMenuState {
   readonly canAddRows: boolean;
   /** How many rows the selection spans, at least 1. */
   readonly rowCount: number;
+  /** How many of the selected rows a delete removes; the rest may not be deleted. */
+  readonly deletableCount: number;
   /** Whether Paste can read the clipboard; else it shows the keyboard shortcut's hint. */
   readonly canReadClipboard: boolean;
   /** Whether the row-end cell is active, where the clipboard entries do nothing. */
@@ -780,6 +783,8 @@ export interface ɵTmGridCoreDeps<T> {
   readonly newRow: Signal<((parent?: T) => T) | undefined>;
   /** The `rowDeletable` input: which rows the delete commands may remove. */
   readonly rowDeletable?: Signal<((row: T) => boolean) | undefined>;
+  /** The `dependentEdits` input: the edits that follow from a cell write. */
+  readonly dependentEdits?: Signal<((edit: TmCellEdit, row: T) => readonly TmCellEdit[]) | undefined>;
   /** The loading flag. */
   readonly loading: Signal<boolean>;
   /** Whether the find bar is enabled. */
@@ -3965,6 +3970,7 @@ export class ɵTmGridCore<T>
       editable: () => this.editable(),
       canAddRows: () => this.deps.newRow() !== undefined,
       rowDeletable: (row) => untracked(() => this.deps.rowDeletable?.())?.(row) ?? true,
+      dependentEdits: (edit, row) => untracked(() => this.deps.dependentEdits?.())?.(edit, row) ?? [],
       locale: () => this.deps.locale(),
       calendar: () => this.deps.calendar().id,
       tenantId: () => this.deps.tenantId(),
@@ -3991,7 +3997,7 @@ export class ɵTmGridCore<T>
           if (
             notice.kind === 'rowsMoved' ||
             notice.kind === 'rowsInserted' ||
-            notice.kind === 'rowsDeleted'
+            (notice.kind === 'rowsDeleted' && notice.count > 0)
           ) {
             this.suppressSelectionAnnounce = true;
           }
@@ -5535,6 +5541,7 @@ export class ɵTmGridCore<T>
   private readMenuState(): ɵTmGridMenuState {
     const engine = this.engine;
     engine.selection.ranges(); // recompute the row tally as selection changes
+    this.rows(); // …and the rows, which decide what may be deleted
     const spans = engine.selection.rowsUnion();
     const active = engine.model.isTree ? engine.nav.activeCell() : null;
     return {
@@ -5545,6 +5552,7 @@ export class ɵTmGridCore<T>
         1,
         spans.reduce((sum, span) => sum + (span.end - span.start + 1), 0),
       ),
+      deletableCount: untracked(() => engine.selectionDeletion().rows),
       // Menu Paste rides the async read API. Where the read is unavailable —
       // or once a read was denied — the item degrades to the keyboard-
       // shortcut hint instead (§8.5, the Sheets-established fallback).

@@ -74,7 +74,7 @@ export class ɵTmGridAnnouncements {
         this.announce('grid.announce.rowsInserted', { count: notice.count });
         return;
       case 'rowsDeleted':
-        this.announce('grid.announce.rowsDeleted', { count: notice.count });
+        this.announce('grid.announce.rowsDeleted', { count: notice.count, kept: notice.kept });
         return;
       case 'rowsMoved':
         this.announce('grid.announce.rowsMoved', { count: notice.count });

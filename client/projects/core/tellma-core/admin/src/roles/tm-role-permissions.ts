@@ -282,6 +282,7 @@ function stored(id: TmId | undefined): id is number {
         [readonly]="!editable()"
         [newRow]="editable() ? newRow : undefined"
         [rowDeletable]="deletable()"
+        [dependentEdits]="dependentEdits"
         [size]="size()"
       >
         <!-- Status: why a row grants nothing, or what is wrong with it, as a marker with its text -->
@@ -305,7 +306,6 @@ function stored(id: TmId | undefined): id is number {
             [groups]="resourceGroups()"
             [readonly]="readonly"
             [done]="commit"
-            [write]="resourceWriterOf(row)"
           />
         </tm-grid-column>
 
@@ -349,7 +349,8 @@ function stored(id: TmId | undefined): id is number {
         <!-- Who holds the pair, on the access page: an icon link whose name and tooltip carry the words -->
         <ng-template tmGridRowEnd let-row>
           @if (pairOf(row); as pair) {
-            <a class="tm-role-permissions__who" [routerLink]="accessPage()" [queryParams]="pair" [attr.aria-label]="whoHasLabel(pair)" [tmTooltip]="whoHasThis()">
+            @let who = whoHasLabel(pair);
+            <a class="tm-role-permissions__who" [routerLink]="accessPage()" [queryParams]="pair" [attr.aria-label]="who" [tmTooltip]="who">
               <tm-icon [svg]="whoIcon" />
             </a>
           }
@@ -459,9 +460,6 @@ export class TmRolePermissions {
 
   /** Why a pair takes no filter, which describes the cell. */
   protected readonly allRecordsDescription = this.#l10n.ɵtext('tm.admin.roles.allRecordsDescription');
-
-  /** The row-end link's tooltip. */
-  protected readonly whoHasThis = this.#l10n.ɵtext('tm.admin.roles.whoHasThis');
 
   /** The access page's path. */
   protected readonly accessPage = computed(() => this.#urls.page('access'));
@@ -587,6 +585,8 @@ export class TmRolePermissions {
       if (
         problem !== undefined &&
         before !== undefined &&
+        // Spec 0014 §3.7: "All resources" grants nothing only while the role is public.
+        (problem.code !== 'WildcardResourceOnPublicRole' || this.#public()) &&
         textOf(row.resource) === textOf(before.resource) &&
         textOf(row.action) === textOf(before.action) &&
         textOf(row.filter) === textOf(before.filter)
@@ -680,9 +680,6 @@ export class TmRolePermissions {
     };
   });
 
-  /** The Resource writers, one per row, so a row's editor keeps the same one. */
-  readonly #writers = new WeakMap<object, (resource: string | null) => void>();
-
   /** Sets the frame's height, registers the collection and reports the drift a read found. */
   constructor() {
     tmRegisterRoleStrings(this.#l10n);
@@ -695,10 +692,12 @@ export class TmRolePermissions {
     });
 
     // --- How many of a read's permissions grant nothing: none, one, or more; once per read, so Edit then Cancel or a re-rendered tab counts nothing again ---
+    // The mode is tracked and checked before the set, so a read that arrives in edit mode (a restored draft, a conflict's re-read) counts once the page returns to view mode.
     const telemetry = inject(TmTelemetry);
     effect(() => {
       const entity = this.#details.entity();
-      if (entity === undefined || REPORTED_READS.has(entity) || untracked(this.#details.mode) !== 'view') {
+      const mode = this.#details.mode();
+      if (entity === undefined || mode !== 'view' || REPORTED_READS.has(entity)) {
         return;
       }
       REPORTED_READS.add(entity);
@@ -799,37 +798,20 @@ export class TmRolePermissions {
   }
 
   /**
-   * The function a row's Resource editor writes through: on a stored row
-   * whose action the new resource lacks, the resource and a cleared action
-   * as one transaction, one undo step; otherwise nothing, and the grid
-   * writes the resource.
+   * What follows a Resource cell's write, however it was written (a pick, a
+   * paste, a fill or a clear): an action the new resource lacks is cleared,
+   * in the same undo step.
    *
-   * @param row - The row, or `undefined` on the placeholder row.
-   * @returns The writer, or `undefined` on the placeholder row, whose action is empty.
+   * @param edit - The cell's write.
+   * @param row - The row before it.
+   * @returns The action's clearing, or nothing.
    */
-  protected resourceWriterOf(row: unknown): ((resource: string | null) => void) | undefined {
-    if (row === undefined || row === null) {
-      return undefined;
-    }
-    let writer = this.#writers.get(row);
-    if (writer === undefined) {
-      const permission = row as TmPermissionRow;
-      const rowId = permission.id as TmId;
-      writer = (resource) => {
-        const action = textOf(permission.action);
-        if (resource === textOf(permission.resource) || action === null || (resource !== null && this.#securables.hasAction(resource, action))) {
-          return;
-        }
-        const edits: TmCellEdit[] = [
-          { rowId, key: 'resource', value: resource },
-          { rowId, key: 'action', value: null },
-        ];
-        untracked(this.grid)?.applyTransaction(edits);
-      };
-      this.#writers.set(row, writer);
-    }
-    return writer;
-  }
+  // Spec 0032 §5.3: changing the resource clears an action it lacks.
+  protected readonly dependentEdits = (edit: TmCellEdit, row: TmJsonObject): readonly TmCellEdit[] => {
+    const resource = textOf(edit.value);
+    const action = textOf(row['action']);
+    return edit.key !== 'resource' || action === null || (resource !== null && this.#securables.hasAction(resource, action)) ? [] : [{ rowId: edit.rowId, key: 'action', value: null }];
+  };
 
   /**
    * A property's label signal on the permission entity.

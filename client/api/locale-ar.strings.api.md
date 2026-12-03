@@ -118,7 +118,7 @@ export const TM_LOCALE_AR_STRINGS: {
             readonly undoSkipped: "تم تخطي التراجع — الصفوف المتأثرة لم تعد موجودة";
             readonly redoSkipped: "تم تخطي الإعادة — الصفوف المتأثرة لم تعد موجودة";
             readonly rowsInserted: "تم إدراج {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
-            readonly rowsDeleted: "تم حذف {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
+            readonly rowsDeleted: "تم حذف {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}{kept, plural, =0 {} one {؛ تعذر حذف صف واحد} two {؛ تعذر حذف صفين} few {؛ تعذر حذف # صفوف} many {؛ تعذر حذف # صفا} other {؛ تعذر حذف # صف}}";
             readonly rowsMoved: "تم نقل {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
             readonly moveRejected: "يتعذر نقل الصف إلى داخل شجرته الفرعية";
             readonly editorCancelledRowRemoved: "تم إلغاء التحرير — تمت إزالة الصف";
