@@ -410,6 +410,13 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   readonly actions?: readonly TmEntityActionDeclaration<N>[];
   /** How the entity's pickers search and show rows. */
   readonly picker?: TmPickerDeclaration<N>;
+  /**
+   * The other entities whose rows the details page shows beyond its
+   * related rows, such as the users of a role's members list: a write to
+   * one of them makes a remembered details page of this entity read again
+   * on return.
+   */
+  readonly embeds?: readonly string[];
   /** Reserved: the string key of the entity's help. */
   readonly helpKey?: string;
 }

@@ -122,6 +122,7 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
       '{count, plural, one {تعذّر نقل تغيير واحد.} two {تعذّر نقل تغييرين.} few {تعذّر نقل # تغييرات.} many {تعذّر نقل # تغييرًا.} other {تعذّر نقل # تغيير.}}',
     changed: 'تغيّر هذا السجل منذ بدأت تعديله. سيسألك الحفظ عن طريقة حلّ ذلك.',
     restored: 'استُعيدت تغييراتك غير المحفوظة.',
+    withheld: 'لم تُحفظ القيم السرية. أدخلها مرة أخرى قبل الحفظ.',
   },
   detailsRestore: {
     showingLine: 'عرض السطر {id}',

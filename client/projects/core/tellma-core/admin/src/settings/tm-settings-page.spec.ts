@@ -46,7 +46,8 @@ import { ɵtmSettingsSaveLoader } from './tm-settings-source';
 // edit mode, a draft resumed with only its own entries and typed members
 // over a colleague's save, the step-up notice for General alone, a 422 on
 // an entry's field, a secret's replacement kept out of the draft even off
-// screen, a save chunk that loads late or not at all, a feature's own tab
+// screen and named as not kept when the draft resumes, a language the save
+// adds whose name becomes editable, a save chunk that loads late or not at all, a feature's own tab
 // body and a later feature hiding it, Refresh caches, the page drawn while
 // its read is held, and a new region re-formatting the page in place.
 
@@ -465,6 +466,36 @@ describe('the settings page', () => {
     expect(reads()).toHaveLength(1);
   });
 
+  it("makes a content language's name editable once the save that added it lands, though the server sends no empty name", async () => {
+    await start(grants(['General'], ['Read', 'Save']), { languages: 2 });
+    // The server leaves a null member out of the wire, as it does for the third name before the third language exists.
+    const bare = Object.fromEntries(Object.entries(GENERAL).filter(([member]) => member !== 'name3'));
+    const twoLanguages: TmJsonObject = { ...bare, name2: 'أكمي', secondaryLanguage: 'ar' };
+    rig.api.respond('settings/details', () => ({ ...details(), general: twoLanguages }));
+    const harness = await open('/17/settings/general');
+    await edit(harness);
+    expect(form()['name3']).toBeUndefined();
+    form()['tertiaryLanguage']!().value.set('fr');
+    await tmSettle();
+
+    // --- The save adds French: the client view moves to three languages, and the read-back has no third name ---
+    const french = { code: 'fr', nativeName: 'Français', symbol: 'Fr', isRightToLeft: false };
+    const client: TmTenantSettingsForClient = { ...rig.docs.settings, entries: {}, languages: [...rig.docs.settings.languages, french] };
+    rig.api.respond('settings/save', () => ({
+      details: { ...details(), general: { ...twoLanguages, tertiaryLanguage: 'fr', modifiedAt: LATER_STAMP } },
+      client: client as unknown as TmJsonObject,
+      settingsTag: 'S2',
+    }));
+    await save(harness);
+    await tmSettleUntil(() => form()['name3'] !== undefined, 'the record follows the new languages');
+
+    // --- Edit: the new language's name is a field the user can fill ---
+    await edit(harness);
+    expect(form()['name3']!().readonly()).toBe(false);
+    form()['name3']!().value.set('Acmé');
+    expect(context()!.details.model()['name3']).toBe('Acmé');
+  });
+
   it('reads the settings again in view mode when the stored settings move under another tag', async () => {
     await start(grants(['General', 'invoicing'], ['Read', 'Save']));
     const harness = await open('/17/settings/invoicing');
@@ -776,6 +807,37 @@ describe('the settings page', () => {
 
     expect(context()!.details.model().entries[secret]).toBe('sk-new');
     expect(JSON.stringify(drafts.load(draftKey))).not.toContain('sk-new');
+    // The draft says a secret was withheld, though its field is off screen.
+    expect((drafts.load(draftKey) as TmJsonObject)['withheld']).toBe(true);
+  });
+
+  it('says on a resumed draft that a replaced secret was not kept and must be entered again', async () => {
+    const secret = 'acme.integration.marminApiKey';
+    const granted = grants(['General', 'integration'], ['Read', 'Save']);
+    await start(granted);
+    rig.api.respond('settings/details', () => details({ setKeys: [secret], entryStamps: { [secret]: ROW_STAMP } }));
+    const harness = await open('/17/settings/integration');
+    await edit(harness);
+    const key = await field(harness, secret);
+    await key.clickSecret('Replace');
+    await key.setText('sk-new');
+    const drafts = TestBed.inject(TmDrafts);
+    const draftKey = context()!.details.source.draftKey()!;
+    await tmSettleUntil(() => (drafts.load(draftKey) as TmJsonObject | null)?.['withheld'] === true, 'the draft is written');
+    const draft = drafts.load(draftKey) as TmJsonObject;
+    expect(JSON.stringify(draft)).not.toContain('sk-new');
+
+    // --- A reload: the edit resumes without the secret, and the notice says so ---
+    TestBed.resetTestingModule();
+    await start(granted);
+    rig.api.respond('settings/details', () => details({ setKeys: [secret], entryStamps: { [secret]: ROW_STAMP } }));
+    TestBed.inject(TmDrafts).save(draftKey, draft);
+    await rig.router.navigateByUrl('/17/settings/integration');
+    await tmSettleUntil(() => context()?.details.mode() === 'edit', 'the draft resumes');
+    await tmSettle();
+    const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+    expect(await (await resumed.getDetailsPage())!.getNotice()).toBe("Your unsaved changes were restored. Secret values weren't kept. Enter them again before saving.");
+    expect(context()!.details.model().entries[secret]).toBeUndefined();
   });
 
   // --- The save's chunk ---

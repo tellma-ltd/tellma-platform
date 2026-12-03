@@ -131,6 +131,21 @@ function settingsDraftOf(model: TmSettingsModel, base: TmSettingsModel, keys: Re
 }
 
 /**
+ * Whether an edit changed a secret's entry, which its draft never keeps:
+ * a replacement or a clear, whether or not its field is on screen.
+ *
+ * @param model - The working copy.
+ * @param base - The copy the edit started from.
+ * @param keys - The keys, by name.
+ * @returns Whether a secret changed.
+ */
+function settingsWithheld(model: TmSettingsModel, base: TmSettingsModel, keys: ReadonlyMap<string, TmSettingKeyMetadata>): boolean {
+  return Object.entries(model.entries ?? {}).some(
+    ([name, value]) => keys.get(name)?.visibility === 'Secret' && JSON.stringify(value) !== JSON.stringify(base.entries?.[name]),
+  );
+}
+
+/**
  * Lays an edit's draft over the fresh read: each typed member and key the
  * draft changed keeps its value, and the working copy keeps the stamp it
  * had when the edit began, so its save meets a colleague's change to it;
@@ -270,6 +285,7 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
     },
     changes,
     draftOf: (model, base) => settingsDraftOf(model, base, untracked(access.keys)),
+    withheld: (model, base) => settingsWithheld(model, base, untracked(access.keys)),
     resume: settingsResume,
   };
   RECORDS.set(source, record);

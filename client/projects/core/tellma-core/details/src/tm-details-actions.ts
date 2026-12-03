@@ -607,6 +607,7 @@ export class TmDetailsActions implements OnInit {
       const host: TmDetailsActionHost<TmJsonObject> = {
         injector: environment,
         routed: controller.routed,
+        list: () => untracked(controller.ɵlist),
         destroyed: () => this.#destroyed,
         current: () => untracked(controller.record),
         busy: (busy) => controller.ɵbusy.set(busy),

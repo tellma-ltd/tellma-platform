@@ -13,7 +13,7 @@ import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmJson, type TmJsonObject, TmPermissions } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
-import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
+import { TmPageState, type TmPageStateKey, tmPageStateKey } from '@tellma/core/memory';
 import { TmChildGridHarness, TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness, TmTabGroupHarness } from '@tellma/core-ui-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
@@ -27,10 +27,12 @@ import { TM_DETAILS_RECORD, type TmDetailsChildTarget, type TmDetailsRecordState
 // The routed details host's returns over the recorded customer model, in a
 // kit layout whose contacts sit on a tab not yet visited, above a tall
 // spacer so the band scrolls: a draft resumed after a reload (an edit over
-// its fresh read, a create with no request, a write the reload cut short, a
+// its fresh read, a create with no request, a write the reload cut short or
+// whose answer never came, a failed write's answer clearing its mark, a
 // step-up failure, another contract, a changed record), a remembered
 // record's return with no request and its scroll, a stale one read again
-// under the bar, a refreshed copy remembered over an older one, a clone
+// under the bar, a write to an entity it embeds marking it stale, a
+// refreshed copy remembered over an older one, a clone
 // copied from a remembered record, a stale mark that outlives a leave, a
 // refusal that forgets the record, a re-key that remembers the one before,
 // a resumed clone's draft, the tabs, cards and scrollers as left, the
@@ -426,7 +428,7 @@ describe('the details restore', () => {
     expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
   });
 
-  it('marks the draft while a write is in flight, and says after a reload that the last save may have finished', async () => {
+  it('marks the draft while a write is in flight, keeps the mark when no answer came, and says after a reload that the last save may have finished', async () => {
     await start();
     const key = await editCustomer();
     let answer: (error: TmApiError) => void = () => undefined;
@@ -440,14 +442,34 @@ describe('the details restore', () => {
     // The mark is on disk before the write leaves: a reload now finds it.
     const draft = TestBed.inject(TmDrafts).load(key) as Readonly<Record<string, unknown>>;
     expect(typeof draft['savingAt']).toBe('number');
+    // The connection dropped: the write may have gone through, so the mark stays for a reload to find.
     answer(new TmApiError({ kind: 'offline', code: 'outcome-unknown' }));
-    await tmSettleUntil(() => stored()?.['savingAt'] === undefined, 'the answer clears the mark');
+    await tmSettleUntil(() => layout().details.busy() === false, 'the save ends');
+    await tmSettle();
+    const unanswered = stored();
+    expect(typeof unanswered?.['savingAt']).toBe('number');
 
-    await reload(key, draft as TmJson);
+    await reload(key, unanswered as TmJson);
     const resumed = await resume();
 
     expect(await resumed.getNotice()).toBe('Your last save may have finished. Check the record before saving again.');
     expect(telemetry('tm.details.draft-restored')).toEqual([{ mode: 'edit', stale: false, saving: true, reconciled: false }]);
+  });
+
+  it("clears the draft's mark once a failed write is answered", async () => {
+    await start();
+    await editCustomer();
+    let answer: (error: TmApiError) => void = () => undefined;
+    rig.api.respond('customers/save', () => new Promise((_resolve, reject) => (answer = reject)));
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+
+    const harness = await page();
+    await manualChangeDetection(() => harness.click('save'));
+    await tmSettleUntil(() => writes().length === 1, 'the write leaves');
+    expect(typeof stored()?.['savingAt']).toBe('number');
+    answer(new TmApiError({ kind: 'server', status: 500, code: 'server' }));
+    await tmSettleUntil(() => stored()?.['savingAt'] === undefined, 'the answer clears the mark');
   });
 
   it('returns from a step-up failure to the edit, its draft unmarked, which a reload resumes', async () => {
@@ -549,6 +571,35 @@ describe('the details restore', () => {
     release();
     await tmSettleUntil(() => layout().details.entity()?.['name'] === 'Customer 5 (renamed)', 'the read refreshes it');
     expect(telemetry('tm.details.load').at(-1)).toEqual({ source: 'stale', outcome: 'ok' });
+  });
+
+  it('marks a remembered record stale for a write to an entity among its related rows or its declaration embeds, and for none other', async () => {
+    await start({ embeds: ['gl.Center'] });
+    rig.api.respond('customers/get', (call: TmFakeApiCall) => ({
+      ...customer((call.body as { readonly id: number }).id),
+      related: { 'acme.Currency': [{ id: 'USD', name: 'US dollar' }] },
+    }));
+    const pageState = TestBed.inject(TmPageState);
+    const leave = async (id: number): Promise<TmPageStateKey> => {
+      await open(`/17/customers/${id}`);
+      await router.navigateByUrl('/17');
+      await tmSettle();
+      const key = tmPageStateKey(`/17/customers/${id}`);
+      expect(pageState.recall(key)).toBeDefined();
+      return key;
+    };
+
+    // --- An entity the declaration names ---
+    const five = await leave(5);
+    pageState.markStale({ tenantId: 17, entity: 'acme.Unrelated' });
+    expect(pageState.isStale(five)).toBe(false);
+    pageState.markStale({ tenantId: 17, entity: 'gl.Center' });
+    expect(pageState.isStale(five)).toBe(true);
+
+    // --- An entity among the related rows ---
+    const six = await leave(6);
+    pageState.markStale({ tenantId: 17, entity: 'acme.Currency' });
+    expect(pageState.isStale(six)).toBe(true);
   });
 
   it("remembers a refresh's copy over an older snapshot: a Back after leaving shows the refreshed record", async () => {
