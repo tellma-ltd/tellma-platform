@@ -27,6 +27,7 @@ import { type Navigation, Router } from '@angular/router';
 import { TmConfirm } from '@tellma/core-ui/confirm';
 import {
   TmApiError,
+  type TmDetailsDeclaration,
   type TmDetailsDraft,
   TmDisplayNames,
   type TmDisplayNameParts,
@@ -83,6 +84,14 @@ export interface TmDetailsSetup<T> {
   readonly child?: Signal<string | undefined>;
   /** Whether the layout is a `page` hatch, which shows a link's child row itself; a layout of the kit otherwise. */
   readonly hatch?: Signal<boolean>;
+  /**
+   * The routed page's hatch declaration, whose `edit`, `refresh` and
+   * `header` it follows; absent on a source page and the picker's page, which
+   * ignore them, and `null` for a layout of the kit.
+   */
+  readonly declaration?: Signal<TmDetailsDeclaration<string> | null>;
+  /** The routed page's query, which reaches a hatch's inputs; absent elsewhere. */
+  readonly query?: Signal<Readonly<Record<string, string>>>;
   /** The entity picker's Create or Edit page the host runs in a modal; absent on a page. */
   readonly picker?: TmDetailsPickerSetup;
 }
@@ -194,7 +203,9 @@ const contextModule = signal<typeof import('./tm-details-page-context') | null>(
 export const ɵtmDetailsContextLoader: {
   /** Loads the page context's chunk and resolves its exports. */
   load: () => Promise<typeof import('./tm-details-page-context')>;
-} = { load: () => import('./tm-details-page-context') };
+  /** Forgets the chunk once loaded, so the next page publishes its minimal context until `load` resolves again. */
+  forget: () => void;
+} = { load: () => import('./tm-details-page-context'), forget: () => contextModule.set(null) };
 
 /**
  * Loads the page context's chunk.
@@ -228,6 +239,26 @@ export const ɵtmDetailsSaveLoader: {
  * @returns The chunk's exports.
  */
 const loadSave = (): Promise<typeof import('./tm-details-save')> => ɵtmDetailsSaveLoader.load();
+
+/**
+ * Registers the page's context, in the place of the one the page published
+ * before when there is one, so it stays under a context that replaced that
+ * one since, such as a page hatch's own. Internal: the host and the page
+ * context's chunk call it.
+ *
+ * @param contexts - The page contexts, in the host's page scope.
+ * @param previous - The context the page published before for the same entity, or `null`.
+ * @param context - The context.
+ * @param lifetime - The registration's lifetime.
+ */
+export function ɵtmPublishDetailsContext(contexts: TmPageContexts, previous: TmPageContext | null, context: TmPageContext, lifetime: EnvironmentInjector): void {
+  const destroyRef = lifetime.get(DestroyRef);
+  if (previous === null) {
+    contexts.register(context, destroyRef);
+  } else {
+    contexts.ɵreplace(previous, context, destroyRef);
+  }
+}
 
 /**
  * A read's failure as the API error the page describes: itself, or a server
@@ -277,6 +308,35 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     return this.#setupOf().picker ?? null;
   }
 
+  // Spec 0031 §3.7, §5.4: only the routed page follows a hatch's flags; a
+  // source page placed on another route, such as a studio's, ignores them.
+  /**
+   * The page hatch's shape: whether the layout is a hatch; whether it edits
+   * on its own route (`edit: 'page'`), so the page has no in-place edit mode;
+   * whether it owns Refresh (`refresh: 'page'`); and whether the header is
+   * the compact one. Internal: the frame and the record's actions read it.
+   */
+  readonly ɵpage: Signal<{ readonly hatch: boolean; readonly edit: boolean; readonly refresh: boolean; readonly compact: boolean }> = computed(() => {
+    const setup = this.#setupOf();
+    const declared = setup.declaration?.() ?? null;
+    return { hatch: setup.hatch?.() ?? false, edit: declared?.edit === 'page', refresh: declared?.refresh === 'page', compact: declared?.header === 'compact' };
+  });
+
+  /** The routed page's query, which a hatch takes as its inputs; empty elsewhere. Internal. */
+  readonly ɵquery: Signal<Readonly<Record<string, string>>> = computed(() => this.#setupOf().query?.() ?? {});
+
+  /**
+   * The id of the page action Refresh is a view of: the host's own, or under
+   * `refresh: 'page'` the hatch's, such as `report.refresh`, once it has
+   * registered; `null` until then. Internal: the frame and the record's
+   * actions read it.
+   */
+  readonly ɵrefreshId: Signal<string | null> = computed(() =>
+    this.ɵpage().refresh
+      ? (this.actions().find((action) => action.group === 'primary' && /^[a-z][a-z0-9]*\.refresh$/.test(action.id))?.id ?? null)
+      : `${this.source().kind}.refresh`,
+  );
+
   /** The routed record. */
   readonly #routed = computed<TmRouted<T>>(
     () => {
@@ -314,13 +374,16 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   // Spec 0031 §11.2: what an open does with the draft its key holds, decided
   // once per routed record, before its read: a create that resumes its draft
-  // reads nothing, not even the record it copies.
+  // reads nothing, not even the record it copies. A page whose hatch edits on
+  // its own route (spec 0031 §3.7) leaves a record's draft alone: it is that
+  // route's, under the same key, and this page has no edit mode to resume.
   /** The routed record's draft, its key and its fate. */
   readonly #draft = computed<TmDetailsDraftFate & { readonly key: string | null; readonly routed: string }>(() => {
     const routed = this.#routed();
     return untracked(() => {
       const key = routed.source.draftKey();
-      const fate = key === null ? ({ fate: 'none' } as const) : tmDetailsDraftFate(this.#drafts.load(key), routed);
+      const mine = key !== null && (routed.id === null || !this.ɵpage().edit);
+      const fate = mine ? tmDetailsDraftFate(this.#drafts.load(key), routed) : ({ fate: 'none' } as const);
       return { ...fate, key, routed: routed.key };
     });
   });
@@ -638,26 +701,32 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     void loadContext().catch(() => undefined);
 
     // --- The page context (spec 0031 §16), registered again as edit mode brings its form and view mode ends it ---
-    effect((onCleanup) => {
+    // Each registration takes the place of the one before, so a page hatch's own context, registered since,
+    // stays current over it (spec 0031 §3.7); the one before ends once its successor is in place.
+    let published: { readonly lifetime: EnvironmentInjector; readonly entity: string } | null = null;
+    inject(DestroyRef).onDestroy(() => published?.lifetime.destroy());
+    effect(() => {
       const chunk = contextModule();
       const editing = this.mode() !== 'view';
       // A reused page that shows another entity publishes anew, after the route host's own context;
       // another record of the same entity keeps the context, whose members follow the record.
-      this.#publishedEntity();
+      const entity = this.#publishedEntity();
       untracked(() => {
         const lifetime = createEnvironmentInjector([], this.#environment);
         const template = this.#template();
+        const previous = published?.entity === entity ? this.#context() : null;
         // Until the chunk lands, a minimal context stands for the page from its first change detection, before the
         // route host paints (spec 0026 §9.2), so a visit's readiness waits for the record whether or not the chunk
         // was cached; the full context replaces it.
         if (chunk === null) {
           const eager = this.#eagerContext(template);
-          this.#contexts.register(eager, lifetime.get(DestroyRef));
+          ɵtmPublishDetailsContext(this.#contexts, previous, eager, lifetime);
           this.#context.set(eager);
         } else {
-          this.#context.set(chunk.ɵtmDetailsPageContext(this, this.#contexts, lifetime, editing, template));
+          this.#context.set(chunk.ɵtmDetailsPageContext(this, this.#contexts, lifetime, editing, template, previous));
         }
-        onCleanup(() => lifetime.destroy());
+        published?.lifetime.destroy();
+        published = { lifetime, entity };
       });
     });
 
@@ -907,10 +976,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     this.#setup = setup;
   }
 
-  /** Enters edit mode: no copy and no request; focus goes to the first editable field. */
+  /**
+   * Enters edit mode: no copy and no request; focus goes to the first
+   * editable field. A routed page whose hatch edits on its own route has no
+   * edit mode, so it does nothing there.
+   */
   edit(): void {
     const record = this.#record();
-    if (record === null || record.mode() !== 'view' || this.status() !== 'ready' || !record.can.edit()) {
+    if (record === null || record.mode() !== 'view' || this.status() !== 'ready' || !record.can.edit() || this.ɵpage().edit) {
       return;
     }
     // Spec 0031 §3.4, §4.2: the base is the server copy itself; the first write copies the root.
@@ -1106,6 +1179,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       entities: this.#entities,
       rules: this.#rules,
       gridPrefix: picker?.gridPrefix,
+      hatch: untracked(this.ɵpage).hatch,
     });
     if (routed.id === null) {
       record.base.set(model);
@@ -1602,13 +1676,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * Follows the routed record into the pager, from the state its navigation
    * carries: a search page's open and the pager's own steps set `tmFrom`
    * and `tmPage`. The pager's chunk loads with the first
-   * record that carries them; a picker page and a source page page through
-   * nothing.
+   * record that carries them; a picker page, a source page and a page under
+   * the compact header page through nothing.
    *
    * @param id - The routed record's id; `null` in create mode.
    */
   #page(id: TmId | null): void {
-    if (!this.routed || this.picker !== null) {
+    // Spec 0031 §5.4: the compact header has no pager, so the host builds no paging source.
+    if (!this.routed || this.picker !== null || untracked(this.ɵpage).compact) {
       return;
     }
     const state = this.#navigation()?.extras.state;

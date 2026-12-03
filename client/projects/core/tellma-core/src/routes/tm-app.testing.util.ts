@@ -34,6 +34,7 @@ import type { TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 import type { TmLaunchDocs, TmMeResult, TmTenantFacts, TmTenantSettingsForClient } from '../state/launch/tm-launch-docs';
 import { TmClientStore, type TmStoredDoc } from '../state/store/tm-client-store';
 import type { TmTenantPartition } from '../state/store/tm-store-layout';
+import { TmPageRegistry } from '../context/tm-page-registry';
 import { TmUrls } from '../urls/tm-urls';
 
 // A whole app over the fake API for the route specs: provideTellma with the
@@ -447,4 +448,14 @@ export async function tmUnhandled(work: () => Promise<void>): Promise<unknown[]>
     window.removeEventListener('unhandledrejection', rejection);
   }
   return caught;
+}
+
+/**
+ * The app's page-context registry, for a spec outside the primary entry
+ * point that watches which contexts register and which end.
+ *
+ * @returns The registry.
+ */
+export function tmPageRegistry(): TmPageRegistry {
+  return TestBed.inject(TmPageRegistry);
 }

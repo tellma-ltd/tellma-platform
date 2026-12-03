@@ -20,7 +20,7 @@ import {
   type TmVisibleData,
 } from '@tellma/core';
 
-import type { TmDetailsController } from './tm-details-controller';
+import { type TmDetailsController, ɵtmPublishDetailsContext } from './tm-details-controller';
 import type { TmDetailsRecordState } from './tm-details-record';
 
 // The details page's context (spec 0031 §16, spec 0026 §9.3): what the page
@@ -47,6 +47,7 @@ const PATH_TOKENS = /([^.[\]]+)|\[(\d+)\]/g;
  * @param lifetime - The registration's lifetime: destroying it ends the context and its form.
  * @param editing - Whether the record is in edit or create mode, which gives the context its form.
  * @param routeTemplate - The route template the host resolved.
+ * @param previous - The context the host published before for the same entity, whose place this one takes; `null` for none.
  * @returns The context, as registered.
  */
 export function ɵtmDetailsPageContext<T>(
@@ -55,6 +56,7 @@ export function ɵtmDetailsPageContext<T>(
   lifetime: EnvironmentInjector,
   editing: boolean,
   routeTemplate: string,
+  previous: TmPageContext | null = null,
 ): TmPageContext {
   const source = untracked(host.source);
   const picker = host.picker !== null;
@@ -72,7 +74,7 @@ export function ɵtmDetailsPageContext<T>(
     errors: computed(() => errorsOf(host)),
     actions: computed(() => []),
   };
-  contexts.register(context, lifetime.get(DestroyRef));
+  ɵtmPublishDetailsContext(contexts, previous, context, lifetime);
   return context;
 }
 

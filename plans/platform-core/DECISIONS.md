@@ -384,6 +384,45 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-452 — An implementer may prove its own new Acme e2e specs locally before CI (2026-12-02)
+
+This extends D-448. PC-137's users.spec ran for the first time in CI and needed three CI rounds of about 25 minutes each.
+- An implementer may now run its own new or changed Acme e2e specs alone, through the Acme e2e host script, one project at a time. It may do this before CI, for example while R1 reads the commit.
+- Any fix that run calls for goes into the next fix round, not into the commit under review.
+- The full Acme browser suite, other e2e and axe suites and the Acme publish still run only in CI. That is the full gate that D-442 keeps on GitHub.
+
+### D-451 — Acme initialJs at its 243 warn line: a hash-only move is pushed with the warning; real growth stops (2026-12-02)
+
+PC-162's CI fix touched only lazy code: the details entry point and a spec. Its Acme Release build still put initialJs at 243.00 against the 243 warn line, up from 242.99, and reported a budget-warning.
+- The +0.01 KB comes from the lazy chunks' new content hashes, which the initial bundle embeds as file names. It is a gzip rounding step, not new initial code.
+- A budget-warning does not fail the build or CI; only the 260 error level does.
+- Ruling: a move of 0.02 KB or less in initialJs, from a change that adds no code to the initial set, is pushed with the warning showing, and the warn line is not raised.
+- A checkpoint that adds code to the initial set must find savings to match, or stop and report. The warn line goes up only on the product owner's say.
+- For Ahmad: the initial set has grown from its 230 warn line to 243 through successive raises (D-440 and earlier). The next growth needs savings or a decision.
+
+### D-450 — PC-162: detailsRoute 87 → 89; Acme initialJs now 0.01 KB under its warn line (2026-12-02)
+
+PC-162 (the page hatch, the compact header and TmPageActionBar) measured these on its tree merged with platform-core 190c63d4 (PC-159, PC-F121 and PC-137 included), with a local Acme Release build (D-442).
+- Acme detailsRoute is 88.83, +2.05 over platform-core's 86.78, for the action bar, its deferred view and the hatch. The line goes to 89, the measurement rounded up to the next 0.5. That is within D-031's cap (89.5) and within 1.25 × its spec figure.
+- ./details is 28.60 against its 28.75 ceiling (D-414), so 0.15 KB is left. Its next growth must come with savings or go to the product owner.
+- Acme initialJs is 242.99 against its 243 warn line, and the warn line is not raised (D-440). The next checkpoint that reaches the initial set must find savings or report before raising.
+- The @tellma/core-ui/tooltip change (hide a microtask after blur, to avoid a signal write mid-render when a focused button disables itself) is a listed deviation of PC-162's. R2 judged it safe for the tooltip's other users.
+- For Ahmad: §5.4 should name the focus target after Save or Cancel under the compact header. Edit is a menu item there, so focus goes to the More actions trigger, or to the h1 when the bar is not live.
+
+### D-449 — PC-160: ./search back to 30 in fix1, or park (2026-12-02)
+
+PC-160 measured @tellma/core/search's main chunk at 30.14 KB, up from 28.99, and raised the line to 30.5. The product owner set that line at 30 (D-433), and 30 is already above 1.25 × the 23.5 that replaced spec 0030 §1's 16, so D-414 gives no room for a listed deviation.
+- The implementer had already moved the picker page into its own lazy chunk (1.82 of 2). Moving the owner resolution, the crumb and Open in into one more chunk measured 30.08, still over.
+- The overage is 0.15 KB, so the item is not parked yet. R1 runs now and is asked for savings in the main chunk. fix1 must bring ./search to 30 or below and put the line back at 30.
+- If fix1 cannot, PC-160 parks for the product owner with the measurements. Acme searchRoute 115 → 116 (115.81) stays a listed deviation within 1.25 × 110.
+
+### D-448 — A failing Acme e2e spec may be run alone locally by its implementer (2026-12-02)
+
+PC-137's new Acme e2e spec (users.spec, "creates a user with a time-limited membership") failed CI on Linux twice. Both runs were deterministic: the label click was intercepted by the native radio, then the save got a 401 in chromium and the Sales role option was missing in chromium-ar. The spec had never been run anywhere before CI.
+- D-442 keeps only the full gate on GitHub. Waiting a 25-minute CI run for each guess at one test is the throughput loss it was meant to avoid.
+- So, when an implementer's own Acme e2e spec fails in CI, it may run that one spec locally through the Acme e2e host script, one project at a time, to reproduce the failure and prove the fix.
+- The full Acme browser suite, the other e2e and axe suites and the Acme publish still do not run locally.
+
 ### D-447 — PC-159: searchRoute 114.5 → 115, detailsRoute 86.5 → 87 (2026-12-02)
 
 PC-159 (selection, selection bar, bulk actions, declared page actions) measured these on its tree merged with platform-core e03729ca (PC-161 included), with the fixture build and a local Acme Release build (D-442).

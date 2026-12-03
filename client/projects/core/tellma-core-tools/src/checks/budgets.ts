@@ -200,16 +200,16 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // @tellma/core/admin, whose users details layout uses the details kit,
   // the child grid and the editors. With the selection bar, Acme's build
   // measured 86.78, within the level, which stays at 87.
-  // Raised from 87 KB to 87.5 KB for the settings page: Acme's Release build
-  // measured 87.01 against 86.78 before (+0.23 KB). The route itself gains
-  // the details kit's seams the page runs on (a source's own form rules,
-  // its loose members and their error paths, the move of a source's
-  // `changes`, a secret field's redaction, and the card's and tab's
-  // fallback labels), and the shared chunks split further with
-  // @tellma/core/admin's settings code. The level is that measure rounded
-  // up to the next 0.5 KB, within 1.25 times the 80 KB the route was
-  // specified at.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 87.5 },
+  // Raised from 87 KB to 89 KB for the page hatch, the compact header
+  // and the page action bar's element, with its placeholder and offline
+  // fallback: on the tree merged with the selection bar and the users
+  // pages, a local Release build of Acme measured the route at 88.83
+  // against 86.78 before (+2.05 KB), as the details entry point measured
+  // 26.56 before and 28.60 after on the linked measure (+2.04 KB). The level
+  // is that measure rounded up to the next 0.5 KB, within 1.25 times the
+  // 80 KB the route was specified at. The bar's buttons and menu are a lazy
+  // chunk the route never loads statically.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.

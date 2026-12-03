@@ -18,6 +18,7 @@ export { TmColumnEditorHarness } from './src/tm-column-editor-harness';
 export { TmColumnFilterHarness } from './src/tm-column-filter-harness';
 export { type TmDetailsPageButton, TmDetailsPageHarness } from './src/tm-details-page-harness';
 export { TmDetailsSummaryHarness, TmDetailsSummaryItemHarness } from './src/tm-details-summary-harness';
+export { TmPageActionBarHarness } from './src/tm-page-action-bar-harness';
 export { type TmDiagnosticsPanelButton, TmDiagnosticsPanelHarness, TmSupportOfflineHarness } from './src/tm-diagnostics-panel-harness';
 export { TmEntityFieldHarness, TmEntityMultiFieldHarness } from './src/tm-entity-field-harness';
 export {

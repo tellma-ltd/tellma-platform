@@ -224,6 +224,7 @@ export type TmDetailsPageButton = 'actions' | 'cancel' | 'create' | 'edit' | 're
 export class TmDetailsPageHarness extends ComponentHarness {
     click(button: TmDetailsPageButton): Promise<void>;
     dismissNotice(): Promise<void>;
+    getActionBar(): Promise<TmPageActionBarHarness | null>;
     getActionButton(id: string): Promise<TmButtonHarness | null>;
     getBadges(): Promise<string[]>;
     getButton(button: TmDetailsPageButton): Promise<TmButtonHarness | null>;
@@ -233,11 +234,13 @@ export class TmDetailsPageHarness extends ComponentHarness {
     getErrorLink(): Promise<TmButtonHarness | null>;
     getErrorState(): Promise<TmEmptyStateHarness | null>;
     getErrorSummary(): Promise<TmDetailsSummaryHarness | null>;
+    getHeaderBand(): Promise<string | null>;
     getMode(): Promise<'edit' | 'view'>;
     getNotice(): Promise<string | null>;
     getPager(): Promise<TmPagerHarness | null>;
     getStatus(): Promise<string>;
     getTitle(): Promise<string>;
+    hasToolbar(): Promise<boolean>;
     static hostSelector: string;
     isBusy(): Promise<boolean>;
     isEnabled(button: TmDetailsPageButton): Promise<boolean>;
@@ -744,6 +747,17 @@ export interface TmNotificationTestRowState {
     readonly pending: boolean;
     readonly reason: string | null;
     readonly result: string | null;
+}
+
+// @public
+export class TmPageActionBarHarness extends ComponentHarness {
+    getButton(id: string): Promise<TmButtonHarness | null>;
+    getButtonIds(): Promise<string[]>;
+    getButtonNames(): Promise<string[]>;
+    hasMenu(): Promise<boolean>;
+    static hostSelector: string;
+    isLoaded(): Promise<boolean>;
+    openMenu(): Promise<TmMenuHarness>;
 }
 
 // @public

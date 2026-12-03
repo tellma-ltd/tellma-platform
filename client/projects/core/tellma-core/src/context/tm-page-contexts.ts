@@ -74,4 +74,19 @@ export class TmPageContexts {
     }
     this.#registry.ɵregister(context, this.#scope, destroyRef);
   }
+
+  /**
+   * Registers a context in the place of one the same publisher registered
+   * before in this scope, before the caller ends that one's registration: a
+   * host that publishes anew as its state changes, such as the details page
+   * as edit mode brings its form, stays under a context that replaced it
+   * since, such as its page hatch's. Internal: the details host calls it.
+   *
+   * @param previous - The context registered before.
+   * @param context - The context that takes its place.
+   * @param destroyRef - What ends the registration.
+   */
+  ɵreplace(previous: TmPageContext, context: TmPageContext, destroyRef: DestroyRef): void {
+    this.#registry.ɵregister(context, this.#scope, destroyRef, previous);
+  }
 }
