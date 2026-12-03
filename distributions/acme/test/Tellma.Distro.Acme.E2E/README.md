@@ -12,32 +12,36 @@ It is a pnpm workspace package (`tellma-distro-acme-e2e`), not a .NET project: t
 
 ```
 Tellma.Distro.Acme.E2E/
-├── playwright.config.ts     # Chromium in English and in Arabic; webServer starts the e2e host
+├── playwright.config.ts     # Chromium in English and in Arabic, Firefox and WebKit for @cross-engine; webServer starts the e2e host
 ├── scripts/e2e.mjs          # picks the host's port and runs Playwright
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
+├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 └── specs/                   # the flows
 ```
 
 ## Running it
 
-Install Chromium once, then run the pull-request tier from any folder:
+Install Chromium once, then run the pull-request tier, the two Chromium projects, from any folder:
 
 ```bash
 pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install chromium
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep-invert "@nightly|@perf|@quarantine"
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine"
 ```
 
-The nightly tier runs the tagged gates instead:
+The nightly tier runs the tagged gates in Chromium, then the `@cross-engine` flows in Firefox and
+WebKit, whose projects select those flows themselves:
 
 ```bash
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep "@nightly|@perf" --grep-invert "@quarantine"
+pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install firefox webkit
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine"
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine"
 ```
 
 Arguments pass through to `playwright test`; `--project chromium` or `--project chromium-ar` runs
-one language. The report and traces go to `.artifacts/`, beside the host's log
+one language. A run that names no project runs all four, so it needs every engine installed. The report and traces go to `.artifacts/`, beside the host's log
 (`.artifacts/host/host.log`), its mail drop and blob root, and the kept sign-ins. CI passes
 `--global-timeout` below its step's limit, the host's start included, so a run out of time still
 writes its report for the upload.
@@ -139,8 +143,19 @@ the development host on `ACME_WEB` or with another worktree.
 - A CPU-bound timing budget is a quiet machine's, times `ACME_PERF_MULTIPLIER`
   (`TM_PERF_MULTIPLIER`, a positive number, else 2 on CI), and judges the `median` of
   `ACME_TIMING_SAMPLES` measurements. The cold launch's network-bound budget takes no multiplier.
-- Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` once a Firefox and WebKit
-  project joins the config, and `@quarantine` to take a flaky test out of the pull-request tier.
+- The entity flows (the search page's column editor, its path tree and expression form, the
+  Filters popup, the column filters, the pickers and display names) take their parts from
+  `support/entity.ts`. A flow that changes the shown columns or the language holds the user's
+  preference and locale writes (`holdUserWrites`) and ends with `releaseUserWrites`, which aborts
+  them and closes the page, so the shared principals' stored state never changes. A flow that
+  pins "no request" records the entity reads (`recordEntityReads`), which leave out the shell's
+  own traffic, and reads them up to a barrier request (`readsBeforeBarrier`), so a late report of
+  a read the action set off is still counted. The center reader holds a filtered `Read` on centers
+  alone: the restricted-role flows sign in as it in both projects.
+- Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` for a behaviour each engine
+  implements natively (such as a text drop and its undo), which the `firefox` and `webkit`
+  projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the
+  pull-request tier.
 - A flow whose surface a later spec ships is a `test.fixme`, with a comment naming that spec. A
   known gap in a shipped surface is a `test.fail()` with a comment, so its fix shows.
 - Format with `run format`; CI runs `typecheck`, `lint` and `test` on both of its legs.
