@@ -159,7 +159,7 @@ export class TmDetailsPickerPage {
       cloneSource: signal(null).asReadonly(),
       layout: computed(() => tmDetailsLayoutOf(descriptor, context.kind === 'create')),
       routed: false,
-      hatch: computed(() => tmDetailsHatchOf(descriptor)),
+      hatch: computed(() => tmDetailsHatchOf(descriptor) !== null),
       picker,
     });
 

@@ -207,6 +207,13 @@ export interface TmDetailsFieldRef {
 }
 
 // @public
+export class TmDetailsHeaderBand {
+    constructor();
+    static ɵdir: i0.ɵɵDirectiveDeclaration<TmDetailsHeaderBand, "ng-template[tmDetailsHeaderBand]", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsHeaderBand, never>;
+}
+
+// @public
 export class TmDetailsHost {
     constructor();
     readonly child: InputSignal<string | undefined>;
@@ -218,7 +225,7 @@ export class TmDetailsHost {
 }
 
 // @public
-export const TmDetailsKit: readonly [typeof TmDetailsCard, typeof TmDetailsCardSection, typeof TmField, typeof TmFieldEdit, typeof TmFieldView, typeof TmFieldGroup, typeof TmChildGrid, typeof TmChildFiles, typeof TmDetailsTabs, typeof TmDetailsTab, typeof TmDetailsTabContent, typeof TmDetailsAside, typeof TmDetailsAudit, typeof TmDetailsExtra, typeof TmDetailsTitleExtra];
+export const TmDetailsKit: readonly [typeof TmDetailsCard, typeof TmDetailsCardSection, typeof TmField, typeof TmFieldEdit, typeof TmFieldView, typeof TmFieldGroup, typeof TmChildGrid, typeof TmChildFiles, typeof TmDetailsTabs, typeof TmDetailsTab, typeof TmDetailsTabContent, typeof TmDetailsAside, typeof TmDetailsAudit, typeof TmDetailsExtra, typeof TmDetailsTitleExtra, typeof TmDetailsHeaderBand];
 
 // @public
 export type TmDetailsMode = 'create' | 'edit' | 'view';
@@ -404,6 +411,19 @@ export interface TmLeaveGuardCheck {
     readonly busy?: Signal<boolean>;
     readonly dirty: Signal<boolean>;
     readonly discard?: () => void;
+}
+
+// @public
+export class TmPageActionBar {
+    constructor();
+    protected invoke(id: string): void;
+    protected label(action: TmPageAction): string;
+    protected look(action: TmPageAction): 'primary' | 'secondary';
+    protected readonly more: i0.Signal<string>;
+    protected readonly offline: i0.Signal<string>;
+    protected readonly primary: i0.Signal<readonly TmPageAction[]>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmPageActionBar, "tm-page-action-bar", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmPageActionBar, never>;
 }
 
 // @public

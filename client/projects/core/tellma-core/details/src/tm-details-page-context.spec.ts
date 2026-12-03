@@ -78,9 +78,9 @@ describe('the settings page context', () => {
     ɵtmDetailsContextLoader.load = async () => {
       await held;
       const chunk = await load();
-      const counted: typeof chunk.ɵtmDetailsPageContext = (host, contexts, lifetime, editing, template) => {
+      const counted: typeof chunk.ɵtmDetailsPageContext = (...args) => {
         built();
-        return chunk.ɵtmDetailsPageContext(host, contexts, lifetime, editing, template);
+        return chunk.ɵtmDetailsPageContext(...args);
       };
       return { ...chunk, ɵtmDetailsPageContext: counted };
     };

@@ -16,7 +16,17 @@ import {
   type Type,
   untracked,
 } from '@angular/core';
-import { TmApiError, type TmEntityDescriptor, TmEntities, type TmId, type TmJsonObject, type TmLazyComponent } from '@tellma/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
+import {
+  TmApiError,
+  type TmDetailsDeclaration,
+  type TmEntityDescriptor,
+  TmEntities,
+  type TmId,
+  type TmJsonObject,
+  type TmLazyComponent,
+} from '@tellma/core';
 
 import { TmDetailsController } from './tm-details-controller';
 import { TmDetailsFrame } from './tm-details-frame';
@@ -28,7 +38,9 @@ import { type TmDetailsSource, tmEntitySource } from './tm-details-source';
 // a create's `clone` query and a record's `child` query (spec 0031 §14.1)
 // as inputs. A step to another id changes the input in place, which
 // re-keys the record and keeps the header; the layout comes from the
-// entity's `details` declaration.
+// entity's `details` declaration, whose page hatch (spec 0031 §3.7) also
+// decides the header's form, whether the page edits and refreshes itself,
+// and takes the route's query as its inputs.
 
 /**
  * The layout an entity's `details` declaration names for a mode: the
@@ -50,16 +62,16 @@ export function tmDetailsLayoutOf(descriptor: TmEntityDescriptor, create: boolea
 }
 
 /**
- * Whether an entity's `details` declaration is a hatch, `{ page }`,
- * rather than a layout of the kit. Internal: the routed host and the
- * picker's page read it.
+ * An entity's `details` declaration when it is a hatch, `{ page }`, rather
+ * than a layout of the kit. Internal: the routed host and the picker's page
+ * read it.
  *
  * @param descriptor - The entity's descriptor.
- * @returns Whether it is.
+ * @returns The hatch's declaration, or `null` for a layout of the kit.
  */
-export function tmDetailsHatchOf(descriptor: TmEntityDescriptor): boolean {
+export function tmDetailsHatchOf(descriptor: TmEntityDescriptor): TmDetailsDeclaration<string> | null {
   const details = descriptor.declaration['details'];
-  return details !== undefined && details !== null && typeof details === 'object';
+  return details !== undefined && details !== null && typeof details === 'object' ? (details as TmDetailsDeclaration<string>) : null;
 }
 
 /**
@@ -142,7 +154,9 @@ export class TmDetailsHost {
       layout: computed(() => tmDetailsLayoutOf(descriptor(), id() === null)),
       routed: true,
       child: this.child,
-      hatch: computed(() => tmDetailsHatchOf(descriptor())),
+      hatch: computed(() => tmDetailsHatchOf(descriptor()) !== null),
+      declaration: computed(() => tmDetailsHatchOf(descriptor())),
+      query: toSignal(inject(ActivatedRoute).queryParams, { requireSync: true }) as Signal<Readonly<Record<string, string>>>,
     });
   }
 }

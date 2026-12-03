@@ -7,13 +7,15 @@ import { ComponentHarness, HarnessPredicate } from '@angular/cdk/testing';
 import { TmButtonHarness, TmEmptyStateHarness, TmMenuHarness, TmPagerHarness, TmProgressBarHarness } from '@tellma/core-ui-testing';
 
 import { TmDetailsSummaryHarness } from './tm-details-summary-harness';
+import { TmPageActionBarHarness } from './tm-page-action-bar-harness';
 
 // The harness of @tellma/core/details's page: the routed host and the
 // source page draw the same frame, so one harness reads both. It reads the
-// header (crumb, title, badges, toolbar, pager), the band's busy and error states,
-// the error summary, the strip's notice and the polite status, and drives
-// the toolbar, its promoted actions, the Actions menu and the notice's
-// Dismiss as a user would.
+// header (crumb, title, badges, toolbar, pager, or the compact header's
+// action bar and band), the band's busy and error states, the error summary,
+// the strip's notice and the polite status, and drives the toolbar, its
+// promoted actions, the Actions menu and the notice's Dismiss as a user
+// would.
 
 /** The toolbar's buttons, by what they do. */
 export type TmDetailsPageButton = 'edit' | 'create' | 'save' | 'cancel' | 'refresh' | 'actions';
@@ -65,7 +67,9 @@ export class TmDetailsPageHarness extends ComponentHarness {
 
   /**
    * A toolbar button, or `null` when the toolbar does not show it in the
-   * current mode, such as Save in view mode.
+   * current mode, such as Save in view mode. The compact header has no
+   * toolbar, so this is always `null` there: its buttons are the action
+   * bar's ({@link TmDetailsPageHarness.getActionBar}).
    *
    * @param button - The button.
    * @returns Its harness.
@@ -98,7 +102,8 @@ export class TmDetailsPageHarness extends ComponentHarness {
   }
 
   /**
-   * Clicks a toolbar button. Fails when the toolbar does not show it.
+   * Clicks a toolbar button. Fails when the toolbar does not show it, as
+   * always under the compact header, whose buttons are the action bar's.
    *
    * @param button - The button.
    */
@@ -123,7 +128,8 @@ export class TmDetailsPageHarness extends ComponentHarness {
   }
 
   /**
-   * Opens the Actions menu. Fails when the toolbar does not show it.
+   * Opens the Actions menu. Fails when the toolbar does not show it, as
+   * under the compact header, whose More actions menu the action bar opens.
    *
    * @returns The open menu, whose items carry the record's actions and their disabled reasons.
    */
@@ -132,9 +138,26 @@ export class TmDetailsPageHarness extends ComponentHarness {
     return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
   }
 
-  /** The mode the toolbar shows: `view` with Edit or Refresh, `edit` with Save. */
+  /** Whether the header has its toolbar row: the standard header does; the compact one has none. */
+  async hasToolbar(): Promise<boolean> {
+    return (await this.locatorForOptional('[tmPageToolbar], [tmPageToolbarEnd]')()) !== null;
+  }
+
+  /** The compact header's action bar, or `null` under the standard header. */
+  async getActionBar(): Promise<TmPageActionBarHarness | null> {
+    return this.locatorForOptional(TmPageActionBarHarness)();
+  }
+
+  /** The compact header's band below the title row, as its text, or `null` while it draws none. */
+  async getHeaderBand(): Promise<string | null> {
+    const band = await this.locatorForOptional('.tm-page-header__band:not(:empty)')();
+    return band === null ? null : (await band.text()).trim();
+  }
+
+  /** The mode the header shows: `edit` while the toolbar, or the compact header's action bar, shows Save; `view` otherwise. */
   async getMode(): Promise<'view' | 'edit'> {
-    return (await this.getButton('save')) === null ? 'view' : 'edit';
+    const save = await this.locatorForOptional('.tm-details__save, tm-page-action-bar [data-tm-action$=".save"]')();
+    return save === null ? 'view' : 'edit';
   }
 
   /** Whether the progress bar shows over the band: a read runs over a held record. */

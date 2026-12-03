@@ -102,6 +102,8 @@ export interface TmDetailsRecordInit<T> {
   readonly rules?: TmEntityRules<T>;
   /** What the record's grid ids start with: nothing on a page, `picker.` in a picker modal, `picker.2.` in one opened from it. */
   readonly gridPrefix?: string;
+  /** Whether the layout is a page hatch, which lays the whole body region out itself; a layout of the kit when omitted. */
+  readonly hatch?: boolean;
 }
 
 /** The layout's aside, as the kit registers it for the frame to render. */
@@ -356,6 +358,9 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The layout's title extras, which the frame renders after the badges, in registration order. */
   readonly titleExtras = signal<readonly TemplateRef<unknown>[]>([]);
 
+  /** A page hatch's header band, which the frame renders below the compact header's title row; `null` for none. */
+  readonly headerBand = signal<TemplateRef<unknown> | null>(null);
+
   /** The view state the page remembers. */
   readonly view: TmDetailsViewState = {
     tabs: signal({}),
@@ -380,6 +385,9 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The entity registry. */
   readonly #entities: TmEntities;
 
+  /** Whether the layout is a page hatch, which renders no aside column. */
+  readonly #hatch: boolean;
+
   /**
    * Starts a record: its injector, its working copy and the form over it.
    *
@@ -395,6 +403,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
     this.model = signal(init.model);
     this.landed = signal(init.landed);
     this.#entities = init.entities;
+    this.#hatch = init.hatch ?? false;
     this.ɵgridPrefix = init.gridPrefix ?? '';
     this.#related = signal(new TmRelatedRows({}, init.entities));
     this.injector = Injector.create({
@@ -614,9 +623,16 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    *
    * @param aside - The aside.
    * @param destroyRef - What ends the registration.
-   * @throws Error in development, when the layout already has an aside.
+   * @throws Error in development, when the layout already has an aside, or is a page hatch, which has no aside column.
    */
   registerAside(aside: TmDetailsAsideRef, destroyRef: DestroyRef): void {
+    // A page hatch replaces the card columns, the aside's included (spec 0031 §3.7).
+    if (this.#hatch) {
+      if (tmDevMode()) {
+        throw new Error('A page hatch renders no tm-details-aside: lay the aside out in the hatch itself.');
+      }
+      return;
+    }
     if (untracked(this.aside) !== null) {
       if (tmDevMode()) {
         throw new Error('A details layout renders one tm-details-aside: merge the second one into the first.');
@@ -636,6 +652,24 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   registerTitleExtra(template: TemplateRef<unknown>, destroyRef: DestroyRef): void {
     this.titleExtras.update((extras) => [...extras, template]);
     destroyRef.onDestroy(() => this.titleExtras.update((extras) => extras.filter((extra) => extra !== template)));
+  }
+
+  /**
+   * Registers a page hatch's header band, until `destroyRef` ends. Internal: the kit's `tmDetailsHeaderBand` calls it.
+   *
+   * @param template - The band's content.
+   * @param destroyRef - What ends the registration.
+   * @throws Error in development, when another header band is rendered.
+   */
+  registerHeaderBand(template: TemplateRef<unknown>, destroyRef: DestroyRef): void {
+    if (untracked(this.headerBand) !== null) {
+      if (tmDevMode()) {
+        throw new Error('A details page renders one tmDetailsHeaderBand: merge the second one into the first.');
+      }
+      return;
+    }
+    this.headerBand.set(template);
+    destroyRef.onDestroy(() => this.headerBand.update((current) => (current === template ? null : current)));
   }
 
   /**
