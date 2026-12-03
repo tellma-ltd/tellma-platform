@@ -369,7 +369,10 @@ export class ɵTmGridEditing<T> {
     const mounted = this.session.current();
     if (
       mounted === null ||
-      (mounted.kind !== 'enum' && mounted.kind !== 'date' && mounted.kind !== 'entity')
+      (mounted.kind !== 'enum' &&
+        mounted.kind !== 'date' &&
+        mounted.kind !== 'entity' &&
+        mounted.editor.openDropdown === undefined)
     ) {
       return false;
     }
@@ -599,7 +602,8 @@ export class ɵTmGridEditing<T> {
       config = {
         kind: 'template',
         template: column.editorDef.template,
-        context: { $implicit: valueAtOpen, row: view?.row, readonly },
+        // A pick in the template's dropdown commits and closes, as an enum's does.
+        context: { $implicit: valueAtOpen, row: view?.row, readonly, commit: () => this.onEditorActivation() },
       };
     } else if (column.type === 'entity') {
       const format = column.format;
@@ -732,21 +736,29 @@ export class ɵTmGridEditing<T> {
           this.editorOpenValue = valueAtOpen;
         }
       }
+    } else if (mounted.kind === 'template') {
+      // Consumer template editor: the grid owns the value channel and seeds
+      // it with the raw cell value (also carried in the context), then a
+      // type-to-edit seed replaces the content. A control with a panel of
+      // choices has nothing to type, so every other edit open shows its
+      // choices, as an enum's does; a read-only view only shows the value.
+      editor.value.set(valueAtOpen);
+      if (seedText !== undefined) {
+        this.seed(editor, seedText);
+      } else if (!readonly && editor.openDropdown !== undefined) {
+        mounted.openDropdown();
+      }
     } else if (seedText !== undefined) {
       this.seed(editor, seedText);
       // A type-to-edit seed REPLACES the content — committing it unchanged
       // is still a user edit, so the baseline stays null (set above), never
       // the seed.
-    } else if (mounted.kind === 'text' || mounted.kind === 'number' || mounted.kind === 'date') {
+    } else {
       // Edit mode edits the cell's CURRENT DISPLAY TEXT (Excel edits the
       // formatted text; for an invalid-input cell that is the raw text) — but a
       // number column edits its full-precision value, not the rounded display.
       this.seed(editor, editText);
       this.editorOpenText = editText;
-    } else {
-      // Consumer template editor: the grid owns the value channel and
-      // seeds it with the raw cell value (also carried in the context).
-      editor.value.set(valueAtOpen);
     }
     // Alt+ArrowDown means "show me the choices": one press reaches them,
     // whatever the cell's editor is. An enum's panel is already open above

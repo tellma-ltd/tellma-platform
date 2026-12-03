@@ -10,8 +10,10 @@ import { TmLocalization } from '@tellma/core';
 // locale fields' names and their default option, under `tm.admin.locale`
 // (spec 0032 §4.2); the user page's badge, hints, tabs and Sign-in tab,
 // under `tm.admin.users` (§4.1, §4.5); the memberships' Period column and
-// its window editor, under `tm.admin.memberships` (§4.1); the invite and
-// credentials dialogs, under `tm.admin.invite` and `tm.admin.credentials`
+// its window editor, under `tm.admin.memberships` (§4.1); the role page's
+// notice, public hint and Members tab's label, under `tm.admin.roles` (§5),
+// whose permissions grid and members list register the rest of that scope
+// from their own chunks; the invite and credentials dialogs, under `tm.admin.invite` and `tm.admin.credentials`
 // (§4.3, §4.4); the settings page's tabs, keys, General tab and Refresh
 // caches, under `tm.admin.settingsPage` (§7); and the numbering systems'
 // names, under `tm.digits`. The dialogs' chunks register them too, since a
@@ -99,6 +101,12 @@ export const TM_ADMIN_STRINGS_EN = {
     day1: '1 day',
     week1: '1 week',
     custom: 'Custom',
+  },
+  /** The role page. */
+  roles: {
+    administratorNotice: 'This role always grants everything. You can rename it and add permissions.',
+    publicHint: 'A public role applies to every active user and has no members.',
+    members: 'Members',
   },
   /** The invite dialog. */
   invite: {

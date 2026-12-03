@@ -30,25 +30,18 @@ import {
   TmLocalization,
   type TmVisibleData,
 } from '@tellma/core';
-import { TM_NOW, TmL10n, ɵtmControlSize } from '@tellma/core-ui';
+import { TM_NOW, ɵtmControlSize } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TM_PARSE_ERROR, type TmCellEdit, type TmParseError } from '@tellma/core-ui/contracts';
 import { TmGrid, TmGridColumn, TmGridDisplayDef, TmGridEditorDef, type TmGridEditorPopup } from '@tellma/core-ui/grid';
-import { tmFormatZoneOffset } from '@tellma/core-ui/l10n';
 import { ɵtmReadInstant } from '@tellma/core-ui/l10n-input';
 import { injectTmDetails, TmDetailsTab, ɵTM_DETAILS_RECORD } from '@tellma/core/details';
 import { type TmGridColumnConfig, ɵtmGridColumnFor, tmSelectPlan, TmValue } from '@tellma/core/entity';
 
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
-import {
-  type TmMembershipWindowText,
-  type TmMembershipWindowValue,
-  type TmMembershipWindowWords,
-  tmMembershipWindowAt,
-  tmMembershipWindowText,
-  tmNextWindowBoundary,
-} from './tm-membership-window';
+import { type TmMembershipWindowValue, type TmMembershipWindowWords, tmMembershipWindowAt, tmMembershipWindowText, tmNextWindowBoundary } from './tm-membership-window';
 import { TmMembershipWindowEditor } from './tm-membership-window-editor';
+import { ɵinjectTmMembershipWindowWords } from './tm-membership-window-words';
 
 // A user's role memberships (spec 0032 §4.1): one editable grid over the
 // record's `roleMemberships`, read-only in view mode, with spec 0031 §6.4's
@@ -315,7 +308,6 @@ export class TmUserMemberships {
   readonly #entities = inject(TmEntities);
   readonly #names = inject(TmDisplayNames);
   readonly #l10n = inject(TmLocalization);
-  readonly #format = inject(TmL10n);
   readonly #now = inject(TM_NOW);
   readonly #tab = inject(TmDetailsTab, { optional: true });
 
@@ -417,22 +409,7 @@ export class TmUserMemberships {
   readonly #boundary = signal(0);
 
   /** How a window's words are written, in the active language, the display zone and the calendar. */
-  readonly #words = computed<TmMembershipWindowWords>(() => {
-    const format = this.#format;
-    // Read here, so a switch of any of them makes the Period's words anew.
-    const locale = format.locale();
-    format.calendar();
-    const timeZone = format.timeZone();
-    this.#l10n.language();
-    const instant = (at: number): string => new Date(at).toISOString();
-    return {
-      timeZone,
-      dateTime: (at) => format.formatDateTime(instant(at), { dateStyle: 'medium', zoneLabel: 'none' }),
-      time: (at) => format.formatTime(instant(at), { zoneLabel: 'none' }),
-      zone: (at) => tmFormatZoneOffset(at, locale, timeZone),
-      text: (key: TmMembershipWindowText, args) => this.#l10n.ɵtext(`tm.admin.memberships.${key}`, args)(),
-    };
-  });
+  readonly #words: Signal<TmMembershipWindowWords> = ɵinjectTmMembershipWindowWords();
 
   /** The Period's words of a row, as the cell shows, copies and finds them; made anew at each boundary and switch. */
   protected readonly period = computed(() => {

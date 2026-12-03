@@ -377,6 +377,18 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
   }
 
   /**
+   * Opens the active cell's editor, as F2 does: in edit mode on a cell the
+   * user can edit, its popup pane read-only on a popup column's cell the
+   * user cannot, after an editor open on another cell commits. The editor
+   * takes focus. Returns whether an editor or a pane opened; on a readonly
+   * cell of any other column, or with no active cell, nothing happens.
+   * Together with `scrollToRow` it takes the user to a cell to fix it.
+   */
+  editActiveCell(): boolean {
+    return this.core.editActiveCell();
+  }
+
+  /**
    * Moves the active row by a count, or to the first or last row: clamped,
    * never wrapping, keeping the active column. With no active row, a move
    * starts at the first row. Scrolls the row into view without moving

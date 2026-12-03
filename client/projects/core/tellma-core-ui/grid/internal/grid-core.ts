@@ -2235,6 +2235,19 @@ export class ɵTmGridCore<T>
     (element ?? scroller).focus();
   }
 
+  /**
+   * F2 on the active cell, from code: an editor open on another cell
+   * commits first, then the active cell's editor opens in edit mode, or a
+   * popup column's pane opens read-only on a cell the user cannot edit.
+   * Returns whether an editor or a pane opened.
+   */
+  editActiveCell(): boolean {
+    if (untracked(() => this.engine.edit.session()) !== null) {
+      this.commitEditor({ refocus: false });
+    }
+    return this.executeIntent({ kind: 'edit', mode: 'edit' });
+  }
+
   // ---- the active row and row activation (spec 0010 §C.1, §C.2) ----
 
   /**

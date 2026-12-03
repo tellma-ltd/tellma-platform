@@ -40,6 +40,19 @@ export interface TmCellEditor<T> {
   focus(): void;
   /** Seed for type-to-edit: replaces the content with `text`, caret at the end. */
   seed?(text: string): void;
+  /**
+   * Whether the editor's dropdown panel is open: an editor with a panel of
+   * choices implements it with {@link TmCellEditor.openDropdown}. While it
+   * is open the panel owns Enter, Escape and the arrows; while it is closed
+   * Enter commits as in any other editor.
+   */
+  isDropdownOpen?(): boolean;
+  /**
+   * Opens the editor's dropdown panel. A grid cell's editor that has one
+   * opens it whenever the cell opens without a typed seed, since it has
+   * nothing to type, and again on Alt+ArrowDown.
+   */
+  openDropdown?(): void;
 }
 
 /**

@@ -51,6 +51,7 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
     readonly controlsId: Signal<string>;
     protected readonly core: ɵTmGridCore<T>;
     readonly data: _angular_core.InputSignal<readonly T[] | undefined>;
+    editActiveCell(): boolean;
     readonly emptyDef: Signal<TmGridEmptyDef | undefined>;
     readonly errorCount: Signal<number>;
     readonly extraMenuItems: _angular_core.InputSignal<readonly TmMenuItem[]>;
@@ -179,6 +180,7 @@ export interface TmGridDriverTarget {
 // @public
 export interface TmGridEditorContext<T = unknown, V = unknown> {
     readonly $implicit: V;
+    readonly commit: () => void;
     readonly readonly: boolean;
     readonly row: T | undefined;
 }

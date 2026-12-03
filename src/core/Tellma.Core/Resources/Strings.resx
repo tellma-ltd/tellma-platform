@@ -374,6 +374,24 @@
   <data name="Access_Reason_share" xml:space="preserve">
     <value>Records shared with them</value>
   </data>
+  <data name="Access_Problem_UnknownResource" xml:space="preserve">
+    <value>This resource no longer exists.</value>
+  </data>
+  <data name="Access_Problem_UnknownAction" xml:space="preserve">
+    <value>This action no longer exists for this resource.</value>
+  </data>
+  <data name="Access_Problem_FilterUnsupported" xml:space="preserve">
+    <value>This permission can’t have a filter.</value>
+  </data>
+  <data name="Access_Problem_VersionUnsupported" xml:space="preserve">
+    <value>Re-enter the filter to confirm it.</value>
+  </data>
+  <data name="Access_Problem_FilterInvalid" xml:space="preserve">
+    <value>The filter isn’t valid: {diagnostic}</value>
+  </data>
+  <data name="Access_Problem_WildcardResourceOnPublicRole" xml:space="preserve">
+    <value>A public role can’t have a permission on everything.</value>
+  </data>
   <data name="Core_User" xml:space="preserve">
     <value>User</value>
   </data>
@@ -1276,7 +1294,7 @@
     <value>Enter at most {maxLength, plural, one {# character} other {# characters}}.</value>
   </data>
   <data name="Permissions_FilterVersionUnsupported" xml:space="preserve">
-    <value>This filter was written for an older version. Enter it again.</value>
+    <value>Re-enter this filter to confirm it under the current rules.</value>
   </data>
   <data name="Permissions_WildcardResourceOnPublicRole" xml:space="preserve">
     <value>A public role can’t have a permission on everything.</value>

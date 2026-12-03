@@ -5,7 +5,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal } from '@angular/core';
 import { type TmEntityType, type TmId, TmLocalization, TmPermissions } from '@tellma/core';
-import { type TmBadgeTone, TmBadge } from '@tellma/core-ui/badge';
+import { TmBadge } from '@tellma/core-ui/badge';
 import { injectTmDetails, TmDetailsKit, TmFieldGroup } from '@tellma/core/details';
 
 import { TmCalendarField, TmDigitsField, TmLanguageField, TmRegionField, TmTimeZoneField } from '../locale/tm-locale-fields';
@@ -13,6 +13,7 @@ import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { TmSignatureField } from './tm-signature-field';
 import { TmUserMemberships } from './tm-user-memberships';
 import { TmUserSignIn } from './tm-user-sign-in';
+import { TM_USER_STATE_TONES } from './tm-user-state';
 
 // The user page's layout (spec 0032 §4.1): one card of the user's fields
 // with the tabs below them, then the collapsed audit card. The fields and
@@ -30,8 +31,6 @@ interface TmUserFacts {
   readonly state?: string | null;
 }
 
-/** The badge's tone for each invitation state. */
-const STATE_TONES: Readonly<Record<string, TmBadgeTone>> = { New: 'neutral', Invited: 'info', Joined: 'success' };
 
 /**
  * A person's invitation state as a badge, for the details title row: "Not
@@ -61,10 +60,10 @@ export class TmUserStateBadge {
   protected readonly shown = computed(() => {
     const user = this.#details.entity() as TmUserFacts | undefined;
     const state = user?.state;
-    if (user?.kind !== 'Individual' || typeof state !== 'string' || STATE_TONES[state] === undefined) {
+    if (user?.kind !== 'Individual' || typeof state !== 'string' || TM_USER_STATE_TONES[state] === undefined) {
       return null;
     }
-    return { tone: STATE_TONES[state], text: this.#l10n.ɵtext(`tm.admin.users.state${state}`)() };
+    return { tone: TM_USER_STATE_TONES[state], text: this.#l10n.ɵtext(`tm.admin.users.state${state}`)() };
   });
 
   /** Registers the strings. */
