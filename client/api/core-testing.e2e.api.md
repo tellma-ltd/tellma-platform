@@ -152,6 +152,12 @@ export interface TmNetworkHold {
 }
 
 // @public
+export interface TmPageWatch {
+    report(): Promise<string>;
+    stop(): void;
+}
+
+// @public
 export function tmProblemResponse(problem: TmFakeProblem): {
     readonly status: number;
     readonly headers: Readonly<Record<string, string>>;
@@ -166,6 +172,9 @@ export function tmSignInToIdentityAs(context: BrowserContext, email: string): Pr
 
 // @public
 export function tmStoredDocs(page: Page, prefix?: string): Promise<readonly (readonly [partition: string, name: string])[]>;
+
+// @public
+export function tmWatchPage(page: Page): TmPageWatch;
 
 // @public
 export function warmUp(page: Page, url?: string): Promise<void>;

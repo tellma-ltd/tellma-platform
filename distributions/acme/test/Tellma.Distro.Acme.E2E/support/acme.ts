@@ -10,12 +10,18 @@ import {
   test as base,
   expect,
 } from '@playwright/test';
-import { tmCspWatch, tmExpireSession, type TmCspWatch } from '@tellma/core-testing/e2e';
+import {
+  tmCspWatch,
+  tmExpireSession,
+  tmWatchPage,
+  type TmCspWatch,
+} from '@tellma/core-testing/e2e';
 
 // The suite's shared fixture and its Acme facts: every test's context runs
 // under a watch of the production content security policy, which fails the
-// test on any violation; the principals the development seed signs in; and
-// the few page probes the flows share.
+// test on any violation; every test's page runs under a page watch, whose
+// report a failed test prints; the principals the development seed signs
+// in; and the few page probes the flows share.
 
 /** The principals the Acme development seed provides, by their roles in the flows. */
 export const ACME_PRINCIPALS = {
@@ -218,8 +224,20 @@ export interface AcmeFixtures {
   readonly cast: AcmeCast;
 }
 
-/** The suite's `test`: Playwright's, with every context under the policy watch. */
+/** The suite's `test`: Playwright's, with every context under the policy watch and every page under a page watch. */
 export const test = base.extend<AcmeFixtures>({
+  // A failed test prints what its page and the context's service worker did
+  // and held: on a CI runner the log is often all a rare failure leaves.
+  page: async ({ page }, use, testInfo) => {
+    const watch = tmWatchPage(page);
+    await use(page);
+    watch.stop();
+    if (testInfo.status !== testInfo.expectedStatus) {
+      const report = await watch.report();
+      await testInfo.attach('page-watch', { body: report, contentType: 'text/plain' });
+      console.log(`The page watch of "${testInfo.titlePath.join(' › ')}":\n${report}`);
+    }
+  },
   lang: async ({ locale }, use) => {
     await use(locale?.startsWith('ar') === true ? 'ar' : 'en');
   },
