@@ -308,7 +308,7 @@ describe('the route host', () => {
 
   it('moves no focus on a navigation whose page places focus itself, and moves it on the next path change', async () => {
     rig = await tmAppRig();
-    await tmNavigate('/17/settings/general');
+    await tmNavigate('/17/me/profile');
     await tmSettle();
     // A stand-in for the control the new page focuses.
     const control = document.body.appendChild(document.createElement('button'));
@@ -318,7 +318,7 @@ describe('the route host', () => {
       await tmSettle();
       expect(document.activeElement).toBe(control);
 
-      await rig.router.navigateByUrl('/17/settings/general');
+      await rig.router.navigateByUrl('/17/me/profile');
       await tmSettle();
       expect((document.activeElement as HTMLElement | null)?.hasAttribute('tmPageTitle')).toBe(true);
     } finally {
@@ -328,7 +328,7 @@ describe('the route host', () => {
 
   it('moves focus to the title on a Back and a Forward to the entry of a navigation that placed focus itself', async () => {
     rig = await tmAppRig();
-    await tmNavigate('/17/settings/general');
+    await tmNavigate('/17/me/profile');
     await tmSettle();
     const location = TestBed.inject(Location);
     // The router hears the history's steps, as a browser's Back and Forward.
@@ -359,7 +359,7 @@ describe('the route host', () => {
 
       // --- Back to that entry, and Forward to it again: each moves focus to the title ---
       expect(await step(() => location.back(), '/17/credit-review')).toBe(true);
-      expect(await step(() => location.back(), '/17/settings/general')).toBe(true);
+      expect(await step(() => location.back(), '/17/me/profile')).toBe(true);
       expect(await step(() => location.forward(), '/17/credit-review')).toBe(true);
     } finally {
       control.remove();

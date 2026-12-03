@@ -384,6 +384,19 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-453 — PC-138: a route's required loader entry in the initial set is accepted with the initialJs warning showing (2026-12-02)
+
+PC-138's merged tree measures Acme initialJs at 243.04 against the 243 warn line (D-451).
+- 20 B gzip of that is real: the settings route's loader in the route hosts table, which every routed page needs in the initial set. The rest is lazy-chunk hashes.
+- The implementer measured the alternatives:
+  - a shared admin loader gave 243.02, but the tm/lazy-layouts lint rule requires a literal import() per declaration;
+  - a mapper loader gave +3 B more.
+  No saving offsets it.
+- The warning does not fail the build; the error level is 260.
+- Ruling: a route entry that the spec requires, written as compactly as the lint rules allow, may push initialJs past the warn line with the warning showing. The warn line is not raised; that stays the product owner's call (D-451).
+- Any other initial-set growth still needs matching savings or a stop.
+- For Ahmad: six more admin pages (spec 0032) will each add a route entry of about 20 B. Either set a new warn line for the initial set or name where the savings should come from.
+
 ### D-452 — An implementer may prove its own new Acme e2e specs locally before CI (2026-12-02)
 
 This extends D-448. PC-137's users.spec ran for the first time in CI and needed three CI rounds of about 25 minutes each.

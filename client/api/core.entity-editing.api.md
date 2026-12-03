@@ -157,6 +157,7 @@ export class TmValueEditor {
     protected readonly imageSize = 72;
     protected readonly kind: _angular_core.Signal<ɵTmEditorKind>;
     protected readonly maxLength: _angular_core.Signal<number | null>;
+    protected readonly minScale: _angular_core.Signal<number>;
     protected readonly numberField: _angular_core.Signal<FieldTree<number | null>>;
     protected onFiles(selection: TmFileSelection): void;
     protected onImage(edit: TmImageEdit | null): Promise<void>;

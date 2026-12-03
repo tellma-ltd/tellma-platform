@@ -23,7 +23,7 @@ import { type FieldState, FormField, type FieldTree } from '@angular/forms/signa
 import { TM_UI_TRANSLATE, tmResolveFieldErrors } from '@tellma/core-ui';
 import { TM_FORM_FIELD_CONTROL, TmFormField } from '@tellma/core-ui/form-field';
 import { TmIcon } from '@tellma/core-ui/icon';
-import type { TmId, TmJsonObject, TmNavigationDescriptor, TmPropertyDescriptor } from '@tellma/core';
+import type { TmId, TmJsonObject, TmNavigationDescriptor, TmPropertyDescriptor, TmValueDescriptor } from '@tellma/core';
 import Sparkles from 'lucide/dist/esm/icons/sparkles.mjs';
 
 import { TmEntityField } from './tm-entity-field';
@@ -45,8 +45,12 @@ export interface ɵTmFieldEditorCell {
   readonly label: Signal<string>;
   /** The member the control writes, such as `currencyId`; `null` for none. */
   readonly json: string | null;
-  /** What the editor edits: the property, or the navigation whose key the entity field writes; `null` for nothing. */
-  readonly edits: TmPropertyDescriptor | TmNavigationDescriptor | null;
+  /**
+   * What the editor edits: the property, the navigation whose key the
+   * entity field writes, or a value's type facts alone, such as a setting's;
+   * `null` for nothing.
+   */
+  readonly edits: TmPropertyDescriptor | TmNavigationDescriptor | TmValueDescriptor | null;
 }
 
 /** What a details field's editor renders with, beside the cell. */
@@ -67,6 +71,8 @@ export interface ɵTmFieldEditorEditing {
   readonly blob?: Signal<TmJsonObject | null | undefined>;
   /** What the glyph after the label says while the assistant's value stands in the field; `null` while it does not. */
   readonly assisted?: Signal<string | null>;
+  /** What else follows the label, such as a setting's Default chip; `null` or omitted for nothing. */
+  readonly labelExtra?: Signal<TemplateRef<unknown> | null>;
 }
 
 /** Counts the groups, so each has its own id. */
@@ -133,10 +139,13 @@ export class ɵTmFieldEditGroup {
   template: `
     @let current = cell();
     @let field = editing();
-    <!-- The glyph after the label while the assistant's value stands in the field, projected into each form field's label. -->
+    <!-- What follows the label, projected into each form field's label: the glyph while the assistant's value stands in the field, then the caller's own extra. -->
     <ng-template #assistedGlyph>
       @if (field.assisted?.(); as note) {
         <tm-icon class="tm-field-editor__assisted" size="xs" [svg]="sparkles" [label]="note" [attr.title]="note" />
+      }
+      @if (field.labelExtra?.(); as extra) {
+        <ng-container [ngTemplateOutlet]="extra" />
       }
     </ng-template>
     <!-- One form field per kind of control, each in the block that creates its control, so the control's inputs are set before the field reads it. -->
@@ -176,8 +185,8 @@ export class ɵTmFieldEditor {
     return edits !== null && 'foreignKey' in edits ? edits : null;
   });
 
-  /** The property the value editor edits, or `null`. */
-  protected readonly property = computed<TmPropertyDescriptor | null>(() => {
+  /** The property or the type facts the value editor edits, or `null`. */
+  protected readonly property = computed<TmPropertyDescriptor | TmValueDescriptor | null>(() => {
     const edits = this.cell().edits;
     return edits !== null && !('foreignKey' in edits) ? edits : null;
   });

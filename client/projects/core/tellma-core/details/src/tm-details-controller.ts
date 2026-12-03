@@ -783,6 +783,22 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       untracked(() => this.#land(result));
     });
 
+    // --- A move of the source's `changes` re-reads a landed record in view mode, and rebases an edit (spec 0031 §3.1) ---
+    // The first value a source shows is the one its read already reflects;
+    // the code that follows later ones loads beside that read, in a chunk of
+    // its own, so only a source with `changes` downloads it.
+    effect(() => {
+      const source = this.source();
+      const first = untracked(() => source.changes?.());
+      if (source.changes !== undefined) {
+        void import('./tm-details-follow').then(
+          (chunk) => chunk.ɵtmDetailsFollow(this, source, first, () => this.#routed().key, this.#injector),
+          // A chunk that cannot load leaves the page as the read left it, as a source without `changes` is.
+          () => undefined,
+        );
+      }
+    });
+
     // --- A failed read is recorded; a refusal forgets the record's snapshot, so the next return reads it (spec 0031 §13) ---
     effect(() => {
       if (!this.#readFailed()) {

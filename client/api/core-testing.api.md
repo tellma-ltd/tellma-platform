@@ -446,6 +446,7 @@ export interface TmFakeDetailsOptions<T> {
     readonly mode?: TmDetailsMode;
     readonly record?: TmDetailsRecord<T>;
     readonly rules?: TmEntityRules<T>;
+    readonly source?: TmDetailsSource<T>;
 }
 
 // @public
@@ -517,6 +518,25 @@ export class TmFakeSession implements TmSessionSurface {
     readonly state: Signal<TmSessionState>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmFakeSession, never>;
     static ɵprov: i0.ɵɵInjectableDeclaration<TmFakeSession>;
+}
+
+// @public
+export function tmFakeSettingsDetails(options?: TmFakeSettingsDetailsOptions): TmFakeDetails<TmSettingsModel>;
+
+// @public
+export interface TmFakeSettingsDetailsOptions {
+    readonly category?: string;
+    readonly details?: TmFakeSettingsDetailsView;
+    readonly mode?: 'edit' | 'view';
+}
+
+// @public
+export interface TmFakeSettingsDetailsView {
+    readonly entryStamps?: Readonly<Record<string, string>>;
+    readonly general?: TmJsonObject | null;
+    readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+    readonly setKeys?: readonly string[];
+    readonly values?: Readonly<Record<string, TmJson>>;
 }
 
 // @public
@@ -922,6 +942,43 @@ export interface TmSessionMenuTenantCard {
     readonly description: string | null;
     readonly detail: string | null;
     readonly label: string;
+}
+
+// @public
+export class TmSettingFieldHarness extends ComponentHarness {
+    canReset(): Promise<boolean>;
+    clickSecret(text: string): Promise<void>;
+    getControl(): Promise<TestElement | null>;
+    getKey(): Promise<string>;
+    getLabel(): Promise<string>;
+    getResetLabel(): Promise<string | null>;
+    getValueText(): Promise<string>;
+    static hostSelector: string;
+    isDefault(): Promise<boolean>;
+    isEditing(): Promise<boolean>;
+    isLocked(): Promise<boolean>;
+    reset(): Promise<void>;
+    setText(text: string): Promise<void>;
+    static with(options?: TmSettingFieldHarnessFilters): HarnessPredicate<TmSettingFieldHarness>;
+}
+
+// @public
+export interface TmSettingFieldHarnessFilters extends BaseHarnessFilters {
+    readonly key?: string;
+}
+
+// @public
+export class TmSettingsPageHarness extends ComponentHarness {
+    getCardTitles(): Promise<string[]>;
+    getDetailsPage(): Promise<TmDetailsPageHarness | null>;
+    getField(key: string): Promise<TmSettingFieldHarness | null>;
+    getFirstTabLink(): Promise<TestElement | null>;
+    getSelectedTab(): Promise<string | null>;
+    getTabs(): Promise<string[]>;
+    getUnknownMessage(): Promise<string | null>;
+    static hostSelector: string;
+    isForbidden(): Promise<boolean>;
+    selectTab(label: string): Promise<void>;
 }
 
 // @public

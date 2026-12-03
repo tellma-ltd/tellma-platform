@@ -199,6 +199,72 @@ export function tmDetailsReconcile(
 }
 
 /**
+ * A reconciled working copy with the members outside the entity, such as
+ * a settings page's `entries`, taken from the fill: no descriptor says
+ * which of the draft's values still fit, so they count as dropped, unless
+ * the source's `resume` lays them over the fresh read.
+ *
+ * @param reconciled - The reconcile's copy.
+ * @param fill - The fresh server copy.
+ * @param loose - The record's members outside the entity.
+ * @returns The copy with them.
+ */
+function withLoose(reconciled: TmDetailsReconciled, fill: TmJsonObject, loose: readonly string[]): TmDetailsReconciled {
+  const model: Record<string, TmJson> = { ...reconciled.model };
+  for (const member of loose) {
+    const fresh = fill[member];
+    if (fresh !== undefined) {
+      model[member] = fresh;
+    }
+  }
+  return { model, dropped: reconciled.dropped };
+}
+
+/**
+ * A working copy without the values at some paths, such as the secrets its
+ * fields edit, which a draft never keeps. A path's segments are its dotted
+ * parts, except that a member whose name itself holds dots, such as an
+ * entry's key under `entries`, matches whole; a path the copy does not hold
+ * changes nothing.
+ *
+ * @param model - The working copy.
+ * @param paths - The paths, such as `entries.acme.integration.marminApiKey`.
+ * @returns The copy without them; the same copy when none was held.
+ */
+export function tmDetailsWithout(model: TmJson, paths: Iterable<string>): TmJson {
+  let result = model;
+  for (const path of paths) {
+    result = without(result, path);
+  }
+  return result;
+}
+
+/**
+ * A value without the member at one path, copied along the path only.
+ *
+ * @param value - The value.
+ * @param path - The path.
+ * @returns The value without it; the same value when it does not hold it.
+ */
+function without(value: TmJson, path: string): TmJson {
+  if (!isObject(value) || path === '') {
+    return value;
+  }
+  // A member named by the whole remaining path goes; otherwise the first segment leads deeper.
+  if (Object.hasOwn(value, path)) {
+    return Object.fromEntries(Object.entries(value).filter(([name]) => name !== path));
+  }
+  const dot = path.indexOf('.');
+  if (dot < 0) {
+    return value;
+  }
+  const head = path.slice(0, dot);
+  const inner = value[head];
+  const next = inner === undefined ? undefined : without(inner, path.slice(dot + 1));
+  return next === undefined || next === inner ? value : { ...value, [head]: next };
+}
+
+/**
  * The blob ids a working copy references, by the uploads' paths: its own
  * blob members (`imageId`), then its child rows' (`attachments.0.fileId`).
  *
@@ -291,11 +357,18 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
     }
     const base = untracked(record.base) as TmJsonObject | null;
     const stamp = base?.['modifiedAt'];
+    // An edit's source may keep less than the whole copy, such as only the entries a settings page changed.
+    const model = untracked(record.model);
+    const kept = mode === 'edit' && base !== null && record.source.draftOf !== undefined ? record.source.draftOf(model, base as T) : model;
     const draft: TmDetailsDraft = {
       v: 1,
       mode,
       contract: fingerprint,
-      model: untracked(record.model) as TmJson,
+      // A secret a field edits never reaches the tab's storage; a restored draft leaves it untouched.
+      model: tmDetailsWithout(
+        kept as TmJson,
+        [...untracked(record.fields)].filter(([, field]) => field.secret === true).map(([path]) => path),
+      ),
       baseModifiedAt: mode === 'edit' && typeof stamp === 'string' ? stamp : null,
       ...(mode === 'create' && host.clonedFrom !== null && { clonedFrom: host.clonedFrom }),
       ...(savingAt !== null && { savingAt }),
@@ -342,8 +415,10 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
  * Resumes a draft on a record that has not landed: over the fresh read
  * for an edit, which lands first, or over the create defaults. A draft of
  * another contract is reconciled; a draft of the same one carries over as
- * it is. The base keeps the draft's stamp, so a record the server changed
- * since meets the concurrency dialog on Save. The uploads the working copy
+ * it is. A source with its own `resume` lays the members its draft kept
+ * over the fresh read, and alone says whether the server moved under its
+ * changes; otherwise the base keeps the draft's stamp, so a record the
+ * server changed since meets the concurrency dialog on Save. The uploads the working copy
  * still references are staged again, the notice says what came back, and
  * the restore is recorded. Internal: the details host calls it.
  *
@@ -388,16 +463,35 @@ export async function ɵtmDetailsRestoreDraft<T>(
   const fill = fresh === null ? tmDetailsCreateModel(descriptor) : (untracked(record.entity) as TmJsonObject);
 
   // --- The working copy: as it is under the same contract, reconciled under another ---
+  // The members the descriptor does not describe come from the fresh read
+  // under another contract, unless the source lays the draft's own over it.
   const reconciled = draft.contract !== contract;
+  const loose = record.source.looseMembers ?? [];
+  const resume = fresh !== null && draft.mode === 'edit' ? record.source.resume?.bind(record.source) : undefined;
   const values = (name: string): readonly string[] | undefined => entities.enum(name)?.values.map((value) => value.value);
-  const { model, dropped } = reconciled
-    ? tmDetailsReconcile(draft.model as TmJsonObject, fill, descriptor, child, values)
+  // Loose members the source lays over the fresh read itself are not the reconcile's to drop.
+  const reconcilable = (resume === undefined ? draft.model : tmDetailsWithout(draft.model, loose)) as TmJsonObject;
+  const typed = reconciled
+    ? withLoose(tmDetailsReconcile(reconcilable, fill, descriptor, child, values), fill, loose)
     : { model: draft.model as TmJsonObject, dropped: 0 };
+  // A source's resume sees only the members its draft kept, as they carried over, and the draft's own stamp.
+  const drafted = draft.model as TmJsonObject;
+  const own = (member: string): boolean => loose.includes(member) || member === 'modifiedAt';
+  const kept = Object.fromEntries(
+    Object.keys(drafted)
+      .filter((member) => own(member) || typed.model[member] !== undefined)
+      .map((member) => [member, own(member) ? drafted[member]! : typed.model[member]!]),
+  );
+  const resumed = resume?.(kept as T, fill as T) ?? null;
+  const model = (resumed?.model as TmJsonObject | undefined) ?? typed.model;
+  const { dropped } = typed;
 
   // --- The base: the server copy with the draft's stamp, which the save sends (spec 0031 §9.1) ---
-  const stamp = draft.baseModifiedAt;
-  const changed = draft.mode === 'edit' && typeof fill['modifiedAt'] === 'string' && fill['modifiedAt'] !== stamp;
-  const base = changed && stamp !== null ? { ...fill, modifiedAt: stamp } : fill;
+  // A source that resumes its own draft says alone what moved, and its working copy's stamp is the one the save sends.
+  const stamp = resumed === null ? draft.baseModifiedAt : ((model['modifiedAt'] ?? null) as string | null);
+  const moved = draft.mode === 'edit' && typeof fill['modifiedAt'] === 'string' && fill['modifiedAt'] !== stamp;
+  const changed = resumed === null ? moved : resumed.changed;
+  const base = moved && stamp !== null ? { ...fill, modifiedAt: stamp } : fill;
   record.ɵrestore(draft.mode, model as T, base as T);
 
   // --- The uploads the working copy still references, staged again for their previews ---
