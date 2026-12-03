@@ -156,6 +156,7 @@ export interface MakeEngineOptions {
   readonly distributionKey?: string;
   readonly pageSize?: number;
   readonly historyCapacity?: number;
+  readonly rowDeletable?: (row: TestRow) => boolean;
 }
 
 /** Constructs a full engine over signal inputs — no TestBed, no DOM. */
@@ -184,6 +185,7 @@ export function makeEngine(
     pageSize: () => pageSize(),
     tree: options.tree,
     historyCapacity: options.historyCapacity,
+    ...(options.rowDeletable !== undefined && { rowDeletable: options.rowDeletable }),
     host: {
       writer: options.readonlyBinding ? undefined : writer,
       onNotice: (notice) => notices.push(notice),

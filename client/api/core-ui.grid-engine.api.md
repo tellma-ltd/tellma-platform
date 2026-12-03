@@ -311,6 +311,7 @@ export interface TmGridEngineOptions<T = unknown> {
     readonly host: TmGridEngineHost<T>;
     readonly locale: SignalLike<string>;
     readonly pageSize: SignalLike<number>;
+    rowDeletable?(row: T): boolean;
     rowId(row: T): TmRowId;
     readonly rows: SignalLike<readonly T[]>;
     readonly tenantId?: SignalLike<string | undefined>;

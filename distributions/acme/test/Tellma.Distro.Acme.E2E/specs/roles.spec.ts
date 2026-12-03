@@ -84,6 +84,14 @@ test.describe('roles', () => {
       .click();
     await expect(row.locator('[role="gridcell"]').nth(2)).toContainText(words.read);
 
+    // --- The completed pair's row-end link fits its column: the row's cells keep the grid's row height ---
+    const endCell = row.locator('[data-tm-endcell]');
+    await expect(endCell.locator('a[href]')).toBeVisible();
+    const rowHeight = (await placeholder.locator('[role="gridcell"]').nth(3).boundingBox())?.height;
+    expect(rowHeight).toBeGreaterThan(0);
+    expect((await endCell.boundingBox())?.height).toBe(rowHeight);
+    expect((await row.locator('[role="gridcell"]').nth(3).boundingBox())?.height).toBe(rowHeight);
+
     // --- The filter: typed in the pane, checked live, then committed ---
     await row.locator('[role="gridcell"]').nth(3).click();
     await page.keyboard.press('Enter');

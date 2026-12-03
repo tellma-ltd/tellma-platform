@@ -778,6 +778,8 @@ export interface ɵTmGridCoreDeps<T> {
   readonly readonlyInput: Signal<boolean>;
   /** The new-row factory (placeholder + paste overflow rows). */
   readonly newRow: Signal<((parent?: T) => T) | undefined>;
+  /** The `rowDeletable` input: which rows the delete commands may remove. */
+  readonly rowDeletable?: Signal<((row: T) => boolean) | undefined>;
   /** The loading flag. */
   readonly loading: Signal<boolean>;
   /** Whether the find bar is enabled. */
@@ -3962,6 +3964,7 @@ export class ɵTmGridCore<T>
       columns: () => this.engineColumns(),
       editable: () => this.editable(),
       canAddRows: () => this.deps.newRow() !== undefined,
+      rowDeletable: (row) => untracked(() => this.deps.rowDeletable?.())?.(row) ?? true,
       locale: () => this.deps.locale(),
       calendar: () => this.deps.calendar().id,
       tenantId: () => this.deps.tenantId(),

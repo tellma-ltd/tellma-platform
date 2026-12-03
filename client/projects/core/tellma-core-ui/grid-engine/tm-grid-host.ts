@@ -120,6 +120,11 @@ export interface TmGridEngineOptions<T = unknown> {
   readonly editable: SignalLike<boolean>;
   /** Whether new rows can be created (a row factory is bound). */
   readonly canAddRows: SignalLike<boolean>;
+  /**
+   * Whether a row may be deleted; absent, every row may. A row it refuses
+   * stays when the selection around it is deleted.
+   */
+  rowDeletable?(row: T): boolean;
   /** The active locale (clipboard metadata + parse context). */
   readonly locale: SignalLike<string>;
   /** The active display calendar id (clipboard metadata + source hint). */

@@ -170,6 +170,20 @@ describe('TmGridEngine', () => {
       expect(h.notices).toContainEqual({ kind: 'rowsDeleted', count: 4 });
     });
 
+    it('deleteSelectedRows keeps a row rowDeletable refuses, and deletes the rest of the selection', () => {
+      const h = makeEngine(makeRows(4), { rowDeletable: (row) => row.id !== 2 }); // ids 1,2,3,4
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.clickCell({ row: 2, col: 0 }, { shift: true }); // ids 1, 2 and 3
+      h.engine.deleteSelectedRows();
+      expect(h.rows().map((row) => row.id)).toEqual([2, 4]);
+      expect(h.notices).toContainEqual({ kind: 'rowsDeleted', count: 2 });
+
+      // A selection of only refused rows deletes nothing.
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.deleteSelectedRows();
+      expect(h.rows().map((row) => row.id)).toEqual([2, 4]);
+    });
+
     it('deleteSelectedRows collapses the selection onto the successor, and chains on repeat', () => {
       const h = makeEngine(makeRows(4)); // ids 1,2,3,4
       h.engine.clickCell({ row: 1, col: 1 }); // select id 2

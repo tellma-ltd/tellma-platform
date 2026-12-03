@@ -14,18 +14,24 @@ import type { TmQueryexWireDiagnostic } from '@tellma/core/expression-editor';
 import { type TmFakeDetails, TmFakeDiscover, TmFieldHarness, TmPermissionsEditorHarness, TmRoleMembersHarness, tmFakeDetails } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
 import { TmTabGroupHarness } from '@tellma/core-ui-testing';
+import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
 import { TmRoleDetails } from './tm-role-details';
 
 // The role page over the recorded role model, its layout rendered in a fake
-// details record: the Administrator's notice and locks, the permissions
-// grid with its pickers, the Filter cell's pane checking a filter live as a
-// role save would, read-only with F2 in view mode, the stored problems'
-// banner and markers, a server error on its Filter cell with the summary
-// opening its pane, the access page's link at each row's end, and the
-// Members tab in each of its states.
+// details record: the Administrator's notice and locks, its full grant kept
+// from the delete commands, the permissions grid with its pickers and the
+// resource change that clears an action as one undo step, the Filter cell's
+// pane checking a filter live as a role save would, read-only with F2 in
+// view mode and spilling past the grid's edge in the top layer, the stored
+// problems' banner and markers, counted once per read and dropped once a
+// row's pair or filter changes, a server error on its Filter cell with the
+// summary opening its pane and one on the row itself on its marker, the
+// access page's link at each row's end, and the Members tab in each of its
+// states, its frame fixed by the read and its Period re-rendered at a
+// window's start.
 
 /** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
 const NOW = Date.parse('2026-11-20T09:00:00+03:00');
@@ -155,6 +161,17 @@ function extras(): Readonly<Record<string, TmJson>> {
   };
 }
 
+/**
+ * Presses a key with the platform's modifier on an element.
+ *
+ * @param target - The element.
+ * @param key - The key.
+ */
+function modKey(target: Element, key: string): void {
+  const apple = tmIsApplePlatform();
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: !apple, metaKey: apple, bubbles: true, cancelable: true }));
+}
+
 /** Renders a layout in a details record's injector, as the page's frame does. */
 @Component({
   selector: 'tm-test-role-host',
@@ -250,6 +267,28 @@ describe('the role page', () => {
   }
 
   /**
+   * Undoes the permissions grid's last change with Mod+Z on its active cell.
+   *
+   * @param rendered - The rendering.
+   */
+  async function undo(rendered: TmTestRendered): Promise<void> {
+    modKey(rendered.fixture.nativeElement.querySelector('tm-role-permissions [role="gridcell"][tabindex="0"]')!, 'z');
+    await tmSettle();
+  }
+
+  /**
+   * The problems telemetry's counts, oldest first.
+   *
+   * @returns The counts.
+   */
+  function problemCounts(): unknown[] {
+    return rig.telemetry
+      .recent()
+      .filter((item) => item.name === 'tm.admin.roles.problems')
+      .map(({ props }) => props);
+  }
+
+  /**
    * Shows the Members tab and waits for its list.
    *
    * @param rendered - The rendering.
@@ -301,6 +340,12 @@ describe('the role page', () => {
       }
       // A new row on the same role edits.
       expect(await grid.isReadonly(1, 'resource')).toBe(false);
+
+      // The grid's delete commands keep the full grant.
+      const menu = await (await grid.getGrid()).openContextMenu(0, 1);
+      await menu.clickItem('Delete 1 row');
+      await tmSettle();
+      expect(permissions(rendered).map((row) => row['id'])).toEqual([11]);
     });
   });
 
@@ -350,6 +395,9 @@ describe('the role page', () => {
       await grid.pick(1, 'resource', 'Settings: General');
       await tmSettle();
       expect(permissions(rendered)[1]).toEqual(expect.objectContaining({ resource: 'core.Settings.General', action: null }));
+      // One undo restores both.
+      await undo(rendered);
+      expect(permissions(rendered)[1]).toEqual(expect.objectContaining({ resource: 'acme.Customer', action: 'SetCreditLimit' }));
       // General has Read: the action stays.
       await grid.pick(0, 'resource', 'Settings: General');
       await tmSettle();
@@ -398,6 +446,21 @@ describe('the role page', () => {
       expect(await grid.getFilterPane()).toBeNull();
       expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
     });
+
+    it("opens the last row's Filter pane in the top layer, hosted by its cell, so it spills past the grid's edge", async () => {
+      await start();
+      const readable = { id: 54, roleId: 5, resource: 'acme.Customer', action: 'Save', filter: null, filterQueryexVersion: null, notes: null };
+      const rendered = await render(role({ permissions: [...(role()['permissions'] as TmJsonObject[]).slice(0, 2), readable] }), { problems: [] });
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      await grid.openFilter(2);
+      await tmSettle();
+      const pane: HTMLElement = rendered.fixture.nativeElement.querySelector('[data-tm-popup]');
+      // The top layer paints over the grid's edge and whatever follows it; no ancestor's overflow clips it.
+      expect(pane.closest('[popover]')?.matches(':popover-open')).toBe(true);
+      // The cell hosts it, so focus in the pane is focus in the grid.
+      expect(pane.closest('[role="gridcell"]')?.getAttribute('data-row')).toBe('2');
+    });
   });
 
   describe('the problems', () => {
@@ -416,6 +479,47 @@ describe('the role page', () => {
       await tmSettle();
       expect(await grid.getDriftBanner()).toBeNull();
       expect(await grid.getStatus(2)).toBeNull();
+    });
+
+    it('counts a read once, not again when Edit then Cancel returns to view mode', async () => {
+      await start();
+      const rendered = await render();
+      expect(problemCounts()).toEqual([{ count: '1' }]);
+      await edit(rendered);
+      await rendered.details.cancel();
+      await tmSettle();
+      expect(rendered.details.mode()).toBe('view');
+      expect(problemCounts()).toEqual([{ count: '1' }]);
+    });
+
+    it("drops a stored invalid filter from the banner once the filter's text changes", async () => {
+      await start();
+      const rendered = await render(role(), {
+        problems: [{ permissionId: 51, code: 'FilterInvalid', diagnostics: [{ clause: 'filter', code: 'QX2001', start: 0, length: 4, arguments: { name: 'Nmae' } }] }],
+      });
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
+      await edit(rendered);
+      await grid.openFilter(0);
+      await (await grid.getFilterEditor()).setValue('Name = 1');
+      await grid.commitFilter();
+      await tmSettle();
+      expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect(await grid.getStatus(0)).toBeNull();
+    });
+
+    it('lands a save error on the row itself on its status marker, and on no cell', async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      rendered.record.errors.set([{ segments: ['permissions', 0], value: permissions(rendered)[0]!, error: { kind: 'server', message: "You can't grant more than you hold." } }]);
+      rendered.record.form().markAsTouched();
+      await tmSettle();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getStatus(0)).toBe("You can't grant more than you hold.");
+      expect(await grid.isStatusError(0)).toBe(true);
+      expect(await grid.getErrorCells()).toEqual([]);
     });
 
     it("words an invalid stored filter by its first diagnostic", async () => {
@@ -473,12 +577,27 @@ describe('the role page', () => {
       const list = await membersTab(rendered);
       expect(await list.hasSearch()).toBe(true);
       expect(await list.getLines()).toEqual(['Showing the first 500 members.', "Add a role to a user from the user's page."]);
+      // The frame keeps the read's height, 12 rows, while the search narrows them.
+      const shownRows = (): string => (rendered.fixture.nativeElement.querySelector('tm-role-members') as HTMLElement).style.getPropertyValue('--tm-role-members-rows');
+      expect(shownRows()).toBe('12');
       await list.search('member 042');
       await tmSettle();
       expect(await list.getNames()).toEqual(['Member 042']);
+      expect(shownRows()).toBe('12');
       await list.search('nobody');
       await tmSettle();
       expect(await list.getEmptyText()).toBe('No members match.');
+      expect(shownRows()).toBe('12');
+    });
+
+    it("re-renders a member's Period at their window's start, without a read", async () => {
+      await start({ providers: [{ provide: TM_NOW, useValue: () => Date.now() }] });
+      const soon = new Date(Date.now() + 400).toISOString();
+      const rendered = await render(role(), { problems: [], members: members([{ id: 82, userId: 8, name: 'Omar', startsAt: soon }]) });
+      const list = await membersTab(rendered);
+      expect((await list.getPeriods())[0]).toMatch(/^Scheduled/u);
+      await tmSettleUntil(() => !/^Scheduled/u.test(rendered.fixture.nativeElement.querySelectorAll('tm-role-members [data-tm-cell][data-col="4"]')[0]?.textContent?.trim() ?? ''), 'the window starts');
+      expect((await list.getPeriods())[0]).toMatch(/^Active since /u);
     });
 
     it("says a role has no members, a reader who may read no user can't see them, and a public role has none", async () => {

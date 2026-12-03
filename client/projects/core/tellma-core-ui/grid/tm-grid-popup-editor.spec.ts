@@ -980,12 +980,17 @@ describe('tm-grid (a template editor with a dropdown)', () => {
     expect(host.grid().editActiveCell()).toBe(true);
     await stable(fixture);
     expect(pane(scroller)!.hasAttribute('data-tm-readonly')).toBe(false);
-    expect(document.activeElement).toBe(pane(scroller)!.querySelector('textarea'));
+    const textarea = pane(scroller)!.querySelector('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    textarea.value = 'A2';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    await stable(fixture);
 
+    // Another cell's open commits the editor still open on the first.
     host.grid().scrollToRow(2, { column: 'note' });
     expect(host.grid().editActiveCell()).toBe(true);
     await stable(fixture);
     expect(pane(scroller)!.hasAttribute('data-tm-readonly')).toBe(true);
-    expect(host.model()[0].note).toBe('A');
+    expect(host.model()[0].note).toBe('A2');
   });
 });

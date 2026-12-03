@@ -106,6 +106,12 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
    * paste-overflow row creation; new rows must carry client-side ids.
    */
   readonly newRow = input<((parent?: T) => T) | undefined>(undefined);
+  /**
+   * Which rows the delete commands (the keys and the context menu's Delete
+   * rows) may remove; absent, every row. A row it refuses stays when the
+   * rows selected around it go. Read-only cells alone do not keep a row.
+   */
+  readonly rowDeletable = input<((row: T) => boolean) | undefined>(undefined);
   /** Shows the loading overlay (headers stay rendered) and sets `aria-busy`. */
   readonly loading = input(false, { transform: booleanAttribute });
   /**
@@ -272,6 +278,7 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
       tenantId: gridContext.tenantId,
       distributionKey: gridContext.distributionKey,
       newRow: this.newRow,
+      rowDeletable: this.rowDeletable,
       loading: this.loading,
       searchable: this.searchable,
       selectable: this.selectable,

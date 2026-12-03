@@ -31,6 +31,7 @@ import { TmTooltip } from '@tellma/core-ui/tooltip';
 import { injectTmDetails, TmDetailsTab, ɵTM_DETAILS_RECORD } from '@tellma/core/details';
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import ShieldCheck from 'lucide/dist/esm/icons/shield-check.mjs';
+import Users from 'lucide/dist/esm/icons/users.mjs';
 
 import { ɵTmPermissionChoiceEditor, type TmPermissionChoiceGroup, ɵTmPermissionFilterEditor } from './tm-permission-editors';
 import { TM_ADMINISTRATOR_ROLE_ID } from './tm-role-ids';
@@ -65,6 +66,9 @@ const MAX_ROWS = 12;
 
 /** The Filter column's pane. */
 const FILTER_POPUP: TmGridEditorPopup = { minWidth: 480 };
+
+/** The reads whose problems the telemetry has counted, so each read counts once. */
+const REPORTED_READS = new WeakSet<object>();
 
 /** The status column's width, in px: its marker alone. */
 const STATUS_WIDTH = 28;
@@ -231,6 +235,34 @@ function stored(id: TmId | undefined): id is number {
     .tm-role-permissions__all {
       color: var(--text-muted);
     }
+
+    /* The row-end link: a square icon target the size of a header action, which fits the row-end column in every language. */
+    .tm-role-permissions__who {
+      --icon-size: var(--icon-size-md);
+
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      inline-size: var(--grid-header-action-size);
+      block-size: var(--grid-header-action-size);
+      border-radius: var(--radius-sm);
+      color: var(--text-secondary);
+    }
+
+    @media (hover: hover) {
+      .tm-role-permissions__who:hover {
+        background: color-mix(in srgb, currentcolor 10%, transparent);
+        color: var(--color-primary);
+      }
+    }
+
+    /* A transparent real outline beneath the token ring: forced colors strip box-shadows but repaint the outline. */
+    .tm-role-permissions__who:focus-visible {
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--focus-ring);
+    }
   `,
   template: `
     @if (driftCount() > 0) {
@@ -249,6 +281,7 @@ function stored(id: TmId | undefined): id is number {
         [rowId]="rowId"
         [readonly]="!editable()"
         [newRow]="editable() ? newRow : undefined"
+        [rowDeletable]="deletable()"
         [size]="size()"
       >
         <!-- Status: why a row grants nothing, or what is wrong with it, as a marker with its text -->
@@ -313,10 +346,12 @@ function stored(id: TmId | undefined): id is number {
         <!-- Notes -->
         <tm-grid-column key="notes" [header]="notesHeader()" [parse]="parseText" [readonly]="locked()" [width]="240" />
 
-        <!-- Who holds the pair, on the access page -->
+        <!-- Who holds the pair, on the access page: an icon link whose name and tooltip carry the words -->
         <ng-template tmGridRowEnd let-row>
           @if (pairOf(row); as pair) {
-            <a [routerLink]="accessPage()" [queryParams]="pair" [attr.aria-label]="whoHasLabel(pair)">{{ whoHasThis() }}</a>
+            <a class="tm-role-permissions__who" [routerLink]="accessPage()" [queryParams]="pair" [attr.aria-label]="whoHasLabel(pair)" [tmTooltip]="whoHasThis()">
+              <tm-icon [svg]="whoIcon" />
+            </a>
           }
         </ng-template>
       </tm-grid>
@@ -353,6 +388,9 @@ export class TmRolePermissions {
 
   /** The sensitive glyph. */
   protected readonly sensitiveIcon = ShieldCheck;
+
+  /** The row-end link's glyph. */
+  protected readonly whoIcon = Users;
 
   /** The size the grid draws at: the app's control size, `lg` on a narrow screen. */
   protected readonly size = ɵtmControlSize(signal(undefined));
@@ -422,7 +460,7 @@ export class TmRolePermissions {
   /** Why a pair takes no filter, which describes the cell. */
   protected readonly allRecordsDescription = this.#l10n.ɵtext('tm.admin.roles.allRecordsDescription');
 
-  /** The row-end link's text. */
+  /** The row-end link's tooltip. */
   protected readonly whoHasThis = this.#l10n.ɵtext('tm.admin.roles.whoHasThis');
 
   /** The access page's path. */
@@ -435,14 +473,21 @@ export class TmRolePermissions {
 
   /**
    * Whether a row is locked: the Administrator role's stored grant of
-   * everything, which no one may change (spec 0014 §3.5).
+   * everything, which no one may change or delete.
    */
+  // Spec 0014 §3.5 keeps the Administrator role's grant of everything.
   protected readonly locked = computed(() => {
     const administrator = this.#details.id() === TM_ADMINISTRATOR_ROLE_ID;
     return (row: TmJsonObject): boolean => {
       const permission = row as TmPermissionRow;
       return administrator && stored(permission.id) && permission.resource === TM_PERMISSION_WILDCARD && permission.action === TM_PERMISSION_WILDCARD;
     };
+  });
+
+  /** Whether a row may be deleted: any but a locked one. */
+  protected readonly deletable = computed(() => {
+    const locked = this.locked();
+    return (row: TmJsonObject): boolean => !locked(row);
   });
 
   /** Whether a row's Filter cell is read-only: a locked row, or a pair that takes no filter and holds none. */
@@ -504,7 +549,8 @@ export class TmRolePermissions {
     };
   });
 
-  /** The Resource picker's groups, "All resources" disabled on a public role (spec 0014 §3.7). */
+  /** The Resource picker's groups, "All resources" disabled on a public role. */
+  // Spec 0014 §3.7: a public role may not grant every resource.
   protected readonly resourceGroups = computed<readonly TmPermissionChoiceGroup[]>(() => {
     const publicRole = this.#public();
     return this.#securables.groups().map((group) => ({
@@ -648,12 +694,14 @@ export class TmRolePermissions {
       this.rows.set(Math.min(MAX_ROWS, Math.max(MIN_ROWS, count)));
     });
 
-    // --- How many of a read's permissions grant nothing: none, one, or more ---
+    // --- How many of a read's permissions grant nothing: none, one, or more; once per read, so Edit then Cancel or a re-rendered tab counts nothing again ---
     const telemetry = inject(TmTelemetry);
     effect(() => {
-      if (this.#details.entity() === undefined || this.#details.mode() !== 'view') {
+      const entity = this.#details.entity();
+      if (entity === undefined || REPORTED_READS.has(entity) || untracked(this.#details.mode) !== 'view') {
         return;
       }
+      REPORTED_READS.add(entity);
       const count = untracked(this.#problems).size;
       untracked(() => telemetry.event('tm.admin.roles.problems', { count: count === 0 ? '0' : count === 1 ? '1' : '2+' }));
     });

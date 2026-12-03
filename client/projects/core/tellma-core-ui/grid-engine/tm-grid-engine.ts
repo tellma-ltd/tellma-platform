@@ -369,11 +369,15 @@ export class TmGridEngine<T = unknown> {
     return created;
   }
 
-  /** Deletes the selected rows — in a tree, each row's subtree goes with it. */
+  /**
+   * Deletes the selected rows — in a tree, each row's subtree goes with it —
+   * except the rows the consumer's `rowDeletable` refuses, which stay.
+   */
   deleteSelectedRows(): void {
     if (!untracked(() => this.options.editable())) {
       return;
     }
+    const deletable = this.options.rowDeletable;
     const ids: TmRowId[] = [];
     const seen = new Set<TmRowId>();
     for (const span of this.selection.rowsUnion()) {
@@ -385,7 +389,11 @@ export class TmGridEngine<T = unknown> {
         for (const member of this.model.subtreeRowIds(view.id)) {
           if (!seen.has(member)) {
             seen.add(member);
-            ids.push(member);
+            // A refused row stays; the rest of the selection still goes.
+            const data = this.model.rowById(member);
+            if (deletable === undefined || data === undefined || deletable(data)) {
+              ids.push(member);
+            }
           }
         }
       }

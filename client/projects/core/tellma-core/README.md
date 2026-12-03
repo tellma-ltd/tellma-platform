@@ -1042,16 +1042,18 @@ it). Its columns:
 | Filter | the filter, mono and left to right; its pane holds `tm-expression-editor`, which checks the filter as a role's save would as the user types, under a hint that names the records it covers. A pair that takes no filter reads "All records", read-only; F2 opens a read-only cell's pane read-only |
 | Notes | the notes |
 
-A row whose pair names no wildcard links to the access page's holders of the pair ("Who has
-this"). A banner over the grid counts the stored permissions that grant nothing; a row leaves it
-once its resource, action or filter changes. The Administrator role's stored grant of everything is
-read-only. A summary item on a filter's error opens the Filter cell's pane.
+A row whose pair names no wildcard links to the access page's holders of the pair: an icon link at
+the row's end, whose accessible name and tooltip say "Who has this", so the row-end column keeps its
+width in every language. A banner over the grid counts the stored permissions that grant nothing; a
+row leaves it once its resource, action or filter changes. The Administrator role's stored grant of
+everything is read-only, and the grid's delete commands keep it. A summary item on a filter's error
+opens the Filter cell's pane.
 
 The Members tab, also a chunk of its own, lists the read's `members` extra: the memberships that
 have not ended, of users the reader may see, by name, at most 500 (a line says when the list may be
 cut there). Each shows the avatar and name, linked to the user's page, Email, the invitation
 state, Active, the Period in the user page's words and Notes; a search box filters a list of more
-than 20 by name or email. A public role lists no one, and a read without the extra (a reader who
+than 20 by name or email, in a frame whose height the read sets. A public role lists no one, and a read without the extra (a reader who
 may not read users) says so.
 
 ```html

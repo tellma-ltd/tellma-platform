@@ -293,8 +293,8 @@ export class TmRoleMembers {
   /** The search's text. */
   protected readonly query = signal('');
 
-  /** The body rows the frame shows. */
-  protected readonly rows = computed(() => Math.min(MAX_ROWS, Math.max(MIN_ROWS, this.filtered().length)));
+  /** The body rows the frame shows, set by the read's members so the frame keeps its height while the search narrows them. */
+  protected readonly rows = computed(() => Math.min(MAX_ROWS, Math.max(MIN_ROWS, this.members().length)));
 
   // ---- the words ----
 
