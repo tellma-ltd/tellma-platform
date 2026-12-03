@@ -43,7 +43,7 @@ import { TmTileContent, TmTiles, TmTilesEmpty, type TmTileImage, type TmTileLayo
 import { tmSearchQuiet } from './tm-search-canonical';
 import type { ɵTmSearchTreeView } from './tm-search-grid-page';
 import type { TmSearchKeys } from './tm-search-keys';
-import { tmSearchIsActivatable, tmSearchTileParts, type TmSearchSetting } from './tm-search-model';
+import { tmSearchIsActivatable, tmSearchTileParts, type TmSearchSetting, type TmSearchTarget } from './tm-search-model';
 import { TmSearchState as TmSearchStateView, type TmSearchRegionState } from './tm-search-state';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
 import { ɵTmSearchTreeTiles } from './tm-search-tree-tiles';
@@ -96,7 +96,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         [layout]="layout()"
         [ariaLabel]="label()"
         [loading]="loading()"
-        selectable
+        [selectable]="selectable()"
         [selectedIds]="selectedIds()"
         (selectedIdsChange)="selectedIdsChange.emit($event)"
         [(activeRowId)]="activeRowId"
@@ -150,13 +150,16 @@ export class ɵTmSearchTiles {
   readonly set: InputSignal<TmQueryRowSet | null> = input.required<TmQueryRowSet | null>();
 
   /** A row's target, which its title links to; `null` for none. */
-  readonly targetOf: InputSignal<(row: TmPlanRow) => string | null> = input.required<(row: TmPlanRow) => string | null>();
+  readonly targetOf: InputSignal<(row: TmPlanRow) => TmSearchTarget | null> = input.required<(row: TmPlanRow) => TmSearchTarget | null>();
 
   /** The tiles' accessible name: the page's title. */
   readonly label: InputSignal<string> = input.required<string>();
 
   /** Whether the first load runs, so the tiles show their skeleton. */
   readonly loading: InputSignal<boolean> = input(false);
+
+  /** Whether the tiles show checkboxes: everywhere but a single picker's page. */
+  readonly selectable: InputSignal<boolean> = input(true);
 
   /** The selected rows' ids. */
   readonly selectedIds: InputSignal<ReadonlySet<TmId>> = input.required<ReadonlySet<TmId>>();
@@ -283,7 +286,7 @@ export class ɵTmSearchTiles {
    * @param targetOf - A row's target.
    * @returns The layout.
    */
-  #layout(setting: TmSearchSetting, targetOf: (row: TmPlanRow) => string | null): TmTileLayout<TmPlanRow> {
+  #layout(setting: TmSearchSetting, targetOf: (row: TmPlanRow) => TmSearchTarget | null): TmTileLayout<TmPlanRow> {
     const parts = tmSearchTileParts(setting);
     const entity = setting.descriptor.name;
     // The parts' columns, planned quietly: the page's own plan reported any part that dropped.
@@ -308,7 +311,7 @@ export class ɵTmSearchTiles {
       }),
       href: (row) => {
         const target = targetOf(row);
-        return target === null ? null : this.#location.prepareExternalUrl(target);
+        return target === null ? null : this.#location.prepareExternalUrl(target.url);
       },
       ...(subtitle !== null && { bottomStart: (row: TmPlanRow) => text(subtitle, row) }),
       ...(topEnd !== null && {

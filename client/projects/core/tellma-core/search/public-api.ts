@@ -19,8 +19,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-// The host the route renders.
-export { TmSearchHost } from './src/tm-search-host';
+// The host the route renders, and the loader of the entity picker's advanced search page, which loads in a chunk of
+// its own: the page is exported as a type alone, so the route's chunk carries none of it.
+export { TmSearchHost, ɵtmSearchPickerPage } from './src/tm-search-host';
+export type { TmSearchPickerPage } from './src/tm-search-picker-page';
 
 // What the host's parts extend and inject.
 export { TmSearchCell } from './src/tm-search-cell';

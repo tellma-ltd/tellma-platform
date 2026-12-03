@@ -733,6 +733,65 @@ describe('tm-grid (popup editors)', () => {
   });
 });
 
+// Section: a grid that itself sits in an overlay pane, as a grid in a modal
+// does. Its own pane is the page to it, while a popup editor's pane inside
+// it is still an overlay above the grid.
+
+describe('tm-grid (popup editors) in an overlay pane of its own', () => {
+  /**
+   * Moves the fixture into a `.cdk-overlay-pane`, where a modal's content sits.
+   *
+   * @param fixture - The fixture.
+   */
+  function inPane(fixture: ComponentFixture<unknown>): void {
+    const modal = document.body.appendChild(document.createElement('div'));
+    modal.className = 'cdk-overlay-pane';
+    onTestFinished(() => modal.remove());
+    modal.appendChild(fixture.nativeElement as HTMLElement);
+  }
+
+  it('keeps a popup editor an overlay: a press in it is no click-away, and its keys are the editor’s', async () => {
+    const { fixture, host, scroller } = await setup();
+    inPane(fixture);
+    await activate(fixture, scroller, 0, 2);
+    keydown(cellAt(scroller, 0, 2)!, 'F2');
+    await stable(fixture);
+    const body = pane(scroller)!;
+    const textarea = body.querySelector('textarea')!;
+    typeInto(textarea, 'kept');
+
+    // A press inside the editor's pane leaves it open.
+    pointerPress(body.querySelector('.hint')!);
+    await stable(fixture);
+    expect(pane(scroller)).not.toBeNull();
+
+    // Enter inserts a line, and Mod+Enter commits: the keys reach the popup editor, not the grid's navigation.
+    expect(keydown(textarea, 'Enter').defaultPrevented).toBe(false);
+    await stable(fixture);
+    expect(pane(scroller)).not.toBeNull();
+    expect(keydown(textarea, 'Enter', { ctrlKey: true }).defaultPrevented).toBe(true);
+    await stable(fixture);
+    expect(pane(scroller)).toBeNull();
+    expect(host.model()[0].filter).toBe('kept');
+  });
+
+  it('commits an open editor when the focus moves to a control beside the grid in the same pane', async () => {
+    const { fixture, host, scroller } = await setup();
+    inPane(fixture);
+    await activate(fixture, scroller, 0, 2);
+    keydown(cellAt(scroller, 0, 2)!, 'F2');
+    await stable(fixture);
+    typeInto(pane(scroller)!.querySelector('textarea')!, 'left');
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLInputElement>('#outside-input')!
+      .focus();
+    await stable(fixture);
+    expect(pane(scroller)).toBeNull();
+    expect(host.model()[0].filter).toBe('left');
+  });
+});
+
 // Section: a popup column whose pane hosts a built-in editor with a dropdown
 // panel: the select, whose trigger leaves Alt+ArrowDown to the grid.
 

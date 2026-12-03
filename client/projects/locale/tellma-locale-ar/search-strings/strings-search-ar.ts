@@ -8,18 +8,19 @@ import type { TmStringTree } from '@tellma/core';
 // The Arabic of the search page, which it reads under `tm.search`, its
 // Filters popup under `tm.searchFilters`, its column editor under
 // `tm.searchColumns`, its tiles under `tm.searchTiles`, its selection bar
-// and bulk actions under `tm.searchBulk` and a tree entity's parts under
-// `tm.searchTree`. It is a table of its own beside the platform's main one
-// and the Queryex tools', so each table's ceiling holds; `tmArabic()`
-// merges them under `tm` on the first switch to Arabic. Code stays left to
-// right; only the words around it are Arabic.
+// and bulk actions under `tm.searchBulk`, a tree entity's parts under
+// `tm.searchTree` and its picker page under `tm.searchPicker`. It is a table
+// of its own beside the platform's main one and the Queryex tools', so each
+// table's ceiling holds; `tmArabic()` merges them under `tm` on the first
+// switch to Arabic. Code stays left to right; only the words around it are
+// Arabic.
 
 /**
  * The Arabic of the search page, under `tm`: its toolbar, result count, the
  * states of its results and its row menu; its Filters popup; its tiles'
- * badges; its column editor; its selection bar and bulk actions; and a tree
- * entity's toggle, notice and context rows. The same
- * shape as their English.
+ * badges; its column editor; its selection bar and bulk actions; a tree
+ * entity's toggle, notice and context rows; and its picker page's Done. The
+ * same shape as their English.
  */
 export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   search: {
@@ -61,8 +62,12 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     filtersInvalid: '{name}، تعبير التصفية غير صالح',
     filterButton: 'تصفية {label}{active, select, true {، نشطة} other {}}',
     query: 'بحث',
+    openIn: 'فتح في {plural}',
     setColumns: 'تعيين الأعمدة',
     open: 'فتح',
+  },
+  searchPicker: {
+    done: 'تم ({n, number})',
   },
   searchColumns: {
     count: '{count, plural, one {عمود واحد معروض} two {عمودان معروضان} few {# أعمدة معروضة} many {# عمودًا معروضًا} other {# عمود معروض}}',
