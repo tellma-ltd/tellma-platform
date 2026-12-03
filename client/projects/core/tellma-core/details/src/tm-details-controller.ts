@@ -203,7 +203,9 @@ const contextModule = signal<typeof import('./tm-details-page-context') | null>(
 export const ɵtmDetailsContextLoader: {
   /** Loads the page context's chunk and resolves its exports. */
   load: () => Promise<typeof import('./tm-details-page-context')>;
-} = { load: () => import('./tm-details-page-context') };
+  /** Forgets the chunk once loaded, so the next page publishes its minimal context until `load` resolves again. */
+  forget: () => void;
+} = { load: () => import('./tm-details-page-context'), forget: () => contextModule.set(null) };
 
 /**
  * Loads the page context's chunk.

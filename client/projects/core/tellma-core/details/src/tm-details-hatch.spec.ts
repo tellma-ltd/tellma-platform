@@ -440,12 +440,14 @@ describe("the details page's hatch", () => {
   });
 
   describe('as the body region', () => {
-    // This test runs first, before any page in this file has loaded the context's code, which then stays loaded.
     it("keeps the hatch's own kind current as the context's code lands, and leaves neither context registered", async () => {
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
       const load = ɵtmDetailsContextLoader.load;
       let landed = false;
+      // The chunk stays loaded for the whole page once any earlier test or spec file in it has opened a details
+      // page, and a page then publishes the full context at once: forgotten, it waits for the held load here.
+      ɵtmDetailsContextLoader.forget();
       ɵtmDetailsContextLoader.load = async () => {
         await held;
         const chunk = await load();
@@ -457,9 +459,9 @@ describe("the details page's hatch", () => {
         // Every routed context registered from here on, and whether it has ended.
         const registry = tmPageRegistry();
         const register = registry.ɵregister.bind(registry);
-        const registered: { readonly context: TmPageContext; ended: boolean }[] = [];
+        const registered: { readonly context: TmPageContext; readonly previous: TmPageContext | undefined; ended: boolean }[] = [];
         vi.spyOn(registry, 'ɵregister').mockImplementation((context: TmPageContext, scope, destroyRef: DestroyRef, previous?: TmPageContext) => {
-          const entry = { context, ended: false };
+          const entry = { context, previous, ended: false };
           registered.push(entry);
           destroyRef.onDestroy(() => (entry.ended = true));
           register(context, scope, destroyRef, previous);
@@ -472,9 +474,14 @@ describe("the details page's hatch", () => {
         await tmSettleUntil(() => landed && current()!.actions().some((action) => action.id === 'details.edit'), "the context's code lands");
         await tmSettle();
         expect(current()?.kind).toBe('report');
-        // Live: the route host's own, the hatch's, and the full context in the minimal one's place, which ended.
-        expect(registered.filter((entry) => !entry.ended).map((entry) => entry.context.kind)).toEqual(['details', 'report', 'details']);
-        expect(registered.filter((entry) => entry.ended).map((entry) => entry.context.kind)).toEqual(['details']);
+        // Live: the route host's own, the hatch's, and the full context, registered in the place of the minimal one,
+        // which ended. The order of the registrations is no promise (the hatch registers as it renders, whenever the
+        // chunk lands); which context replaced which, and so the hatch's staying current, is.
+        const live = registered.filter((entry) => !entry.ended);
+        const ended = registered.filter((entry) => entry.ended);
+        expect(live.map((entry) => entry.context.kind).sort()).toEqual(['details', 'details', 'report']);
+        expect(ended.map((entry) => entry.context.kind)).toEqual(['details']);
+        expect(live.filter((entry) => entry.previous === ended[0]!.context).map((entry) => entry.context.kind)).toEqual(['details']);
 
         // Leaving the page ends both.
         const left = [...registered];
@@ -505,6 +512,8 @@ describe("the details page's hatch", () => {
     it('refuses an aside in development, which a hatch lays out itself', async () => {
       setup.aside = true;
       await start({});
+      // The error handler logs the refusal it is about to catch.
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
       // The render throws: to the window as an unhandled error, or out of the wait that drives the render.
       const thrown: unknown[] = [];
       const unhandled = await tmUnhandled(async () => {
