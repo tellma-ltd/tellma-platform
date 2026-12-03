@@ -5,7 +5,7 @@
 
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { type AcmeLanguage, expect, test } from '../support/acme';
 import { deleteIds, openReadingClient, queryIds } from '../support/entity';
 
 // The entity picker's round trips through its modal pages (spec 0029 §14,
@@ -14,9 +14,12 @@ import { deleteIds, openReadingClient, queryIds } from '../support/entity';
 // center and hands it to the field; the outer edit is then cancelled, and
 // the flow deletes the center it created, so the sample centers stay as
 // they were. The new center sits under the group, so the tree keeps its one
-// root. Advanced search opens the search page in its picker mode (spec 0030
-// §17), which this build does not provide yet: the modal says the page is
-// not available.
+// root. Advanced search opens the centers' search page in its picker mode
+// (spec 0030 §17) over the field's text; activating a row closes the modal
+// with that center, which the field takes; that edit is cancelled too.
+
+/** The Wholesale business unit's name in each language, as the field shows it. */
+const WHOLESALE: Readonly<Record<AcmeLanguage, string>> = { en: 'Wholesale', ar: 'الجملة' };
 
 test.describe('entity picker', () => {
   test('New… creates a center in its modal page, and the field takes it', async ({
@@ -80,6 +83,39 @@ test.describe('entity picker', () => {
     }
   });
 
-  // The search page's picker mode (spec 0030 §17) provides the modal's Advanced search page.
-  test.fixme('Advanced search picks a center from the search page in its modal, and the field takes it', async () => {});
+  test('Advanced search picks a center from the search page in its modal, and the field takes it', async ({
+    page,
+    cast,
+    lang,
+    text,
+  }) => {
+    await signInAs(page, cast.admin);
+    const client = await openReadingClient(page, '/1');
+    const [retail] = await queryIds(page, client, 'centers', "Code = 'BU-RTL'");
+    await page.goto(`/1/centers/${retail}`);
+    await page.getByRole('button', { name: text.edit, exact: true }).click();
+    const field = page.locator('[data-tm-field="ParentId"] input[role="combobox"]');
+    await field.fill('BU-WHL');
+    // The footer's first row: Advanced search…
+    await page.locator('.tm-entity-picker__action').first().click();
+
+    // --- The modal's search page, over the field's text: Wholesale's row picks it ---
+    const modal = page.getByRole('dialog').filter({ has: page.locator('tm-search-picker-page') });
+    const row = modal
+      .locator('[role="row"]')
+      .filter({ has: page.getByRole('gridcell', { name: 'BU-WHL', exact: true }) });
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await row.getByRole('gridcell', { name: 'BU-WHL', exact: true }).click();
+    await expect(modal).toBeHidden();
+    await expect(field).toHaveValue(WHOLESALE[lang]);
+    await expect(field).toBeFocused();
+
+    // --- The edit is cancelled, its change discarded: the Retail center keeps its parent ---
+    await page.getByRole('button', { name: text.cancel, exact: true }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: text.discard, exact: true })
+      .click();
+    await expect(page.getByRole('button', { name: text.edit, exact: true })).toBeVisible();
+  });
 });
