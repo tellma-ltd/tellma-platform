@@ -15,23 +15,17 @@ import {
   type TmTenantSettingsForClient,
   TmUrls,
 } from '@tellma/core';
-import type { TmDetailsRecord, TmDetailsSource, ɵTmDetailsRecordState } from '@tellma/core/details';
+import type { TmDetailsRecord, TmDetailsResumed, TmDetailsSource, ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmDrafts } from '@tellma/core/drafts';
 
 import { TM_SETTINGS_GENERAL, TM_SETTINGS_GENERAL_RESOURCE, tmSettingsAccess } from './tm-settings-access';
-import {
-  TM_SETTINGS_TYPED_MEMBERS,
-  tmSettingsChanges,
-  tmSettingsErrorSegments,
-  type TmSettingsModel,
-  tmSettingsPatch,
-  tmSettingsProblems,
-} from './tm-settings-diff';
+import { TM_SETTINGS_TYPED_MEMBERS, tmSettingsChanges, tmSettingsErrorSegments, type TmSettingsModel } from './tm-settings-diff';
 
 // The settings page's source (spec 0032 §7.2): it reads `settings/details`
 // as one record, the typed row with every readable value under `entries`
 // and each stored row's stamp under `entryStamps`, and writes §7.6's patch
-// to `settings/save`. The save's client view is adopted under its own tag
+// to `settings/save` through the save's chunk, which loads at the first
+// Save. The save's client view is adopted under its own tag
 // (§7.7), so this tab shows it at once and its response header syncs
 // nothing; `changes` follows the stored settings document, except the copies
 // this page's saves adopted, so a view-mode page re-reads when another tab
@@ -52,14 +46,13 @@ export interface TmSettingsDetailsWire {
   readonly related: Readonly<Record<string, readonly TmJsonObject[]>>;
 }
 
-/** `settings/save`'s answer: the editor's view again, the client view, and the tag it is stored under. */
-interface TmSettingsSaveWire {
-  /** The editor's view after the save. */
-  readonly details: TmSettingsDetailsWire;
-  /** The tenant's settings as every client reads them. */
-  readonly client: TmTenantSettingsForClient;
-  /** The settings tag the save moved to, which the response header also carries. */
-  readonly settingsTag: string;
+/**
+ * Loads the save's chunk: the patch, the client checks and the write.
+ *
+ * @returns The chunk.
+ */
+function loadSave(): Promise<typeof import('./tm-settings-save')> {
+  return import('./tm-settings-save');
 }
 
 /** A settings source's record, whose working copy and base the step-up notice compares. */
@@ -91,6 +84,58 @@ export function ɵtmSettingsRecord(details: TmSettingsDetailsWire): TmDetailsRec
     related: details.related ?? {},
     extras: { setKeys: [...(details.setKeys ?? [])], entryStamps: { ...(details.entryStamps ?? {}) } },
   };
+}
+
+/**
+ * What an edit's draft keeps of the working copy: the typed row, and only
+ * the entries that differ from the base with their stamps, so a resume
+ * leaves every other key as the fresh read has it. The source hands it
+ * to the draft.
+ *
+ * @param model - The working copy.
+ * @param base - The copy the edit started from.
+ * @returns What the draft keeps.
+ */
+function settingsDraftOf(model: TmSettingsModel, base: TmSettingsModel): TmSettingsModel {
+  const entries: Record<string, TmJson> = {};
+  const entryStamps: Record<string, string> = {};
+  for (const [name, value] of Object.entries(model.entries ?? {})) {
+    if (JSON.stringify(value) === JSON.stringify(base.entries?.[name])) {
+      continue;
+    }
+    entries[name] = value;
+    // A key with no stamp had no stored row when the edit began.
+    const stamp = model.entryStamps?.[name];
+    if (stamp !== undefined) {
+      entryStamps[name] = stamp;
+    }
+  }
+  return { ...model, entries, entryStamps };
+}
+
+/**
+ * Lays an edit's draft over the fresh read: each key the draft changed
+ * keeps its value and the stamp it had when the edit began, so its save
+ * meets a colleague's change to that key; every other key is the fresh
+ * read's. The source hands it to the draft.
+ *
+ * @param draft - The working copy the draft kept.
+ * @param fresh - The fresh read.
+ * @returns The working copy, and whether the server moved one of the draft's keys.
+ */
+function settingsResume(draft: TmSettingsModel, fresh: TmSettingsModel): TmDetailsResumed<TmSettingsModel> {
+  const edited = draft.entries ?? {};
+  // The fresh stamps of the keys the draft left alone, then the draft's own for the keys it changed.
+  const stamps = Object.entries(fresh.entryStamps ?? {}).filter(([name]) => !Object.hasOwn(edited, name));
+  let changed = false;
+  for (const name of Object.keys(edited)) {
+    const kept = draft.entryStamps?.[name];
+    changed ||= (fresh.entryStamps?.[name] ?? null) !== (kept ?? null);
+    if (kept !== undefined) {
+      stamps.push([name, kept]);
+    }
+  }
+  return { model: { ...draft, entries: { ...fresh.entries, ...edited }, entryStamps: Object.fromEntries(stamps) }, changed };
 }
 
 /**
@@ -155,23 +200,12 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
       return tenantId === null ? null : drafts.key(tenantId, 'core.Settings', 1);
     }),
     read: (abort) => api.read<TmSettingsDetailsWire>('settings/details', {}, { signal: abort }).then(ɵtmSettingsRecord),
-    write: async ({ model, base, concurrency }) => {
-      const body = tmSettingsPatch({ model, base: base ?? model, keys: untracked(access.readableKeys), concurrency });
-      const tenantId = untracked(urls.tenantId);
-      // A sync the save's own hub event starts waits for its result.
-      const end = tenantId === null ? () => undefined : refresher.ɵwriting(tenantId);
-      try {
-        const result = await api.write<TmSettingsSaveWire>('settings/save', body);
-        if (tenantId !== null) {
-          // Spec 0032 §7.7: this tab shows the save's client view at once, under the tag the response header carries.
-          adopted.add(result.settingsTag);
-          refresher.adopt(tenantId, { settings: { data: result.client, tag: result.settingsTag } });
-        }
-        return ɵtmSettingsRecord(result.details);
-      } finally {
-        end();
-      }
-    },
+    // The patch, the client checks and the adoption load at the first Save.
+    write: async (change) =>
+      (await loadSave()).ɵtmSettingsWrite(
+        { api, refresher, tenantId: untracked(urls.tenantId), keys: untracked(access.readableKeys), adopted },
+        change,
+      ),
     writeRoute: 'settings/save',
     can: {
       edit: computed(() => access.readable().some((candidate) => access.savable(candidate.name)())),
@@ -179,7 +213,12 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
       delete: signal(false).asReadonly(),
       activate: signal(false).asReadonly(),
     },
-    validate: (model) => tmSettingsProblems(model, untracked(access.readableKeys)),
+    // A chunk that cannot load checks nothing here: the write then fails to load it too, and is presented.
+    validate: (model) =>
+      loadSave().then(
+        (chunk) => chunk.tmSettingsProblems(model, untracked(access.readableKeys)),
+        () => [],
+      ),
     saveSecurable,
     editSecurable: [TM_SETTINGS_GENERAL_RESOURCE, 'Save'],
     category: computed(() => category() ?? access.readable()[0]?.name ?? TM_SETTINGS_GENERAL),
@@ -198,6 +237,8 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
       }
     },
     changes,
+    draftOf: settingsDraftOf,
+    resume: settingsResume,
   };
   RECORDS.set(source, record);
   return source;

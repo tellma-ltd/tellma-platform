@@ -715,19 +715,30 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     });
 
     // --- A move of the source's `changes` re-reads a landed record in view mode, and rebases an edit (spec 0031 §3.1) ---
-    // The first value a source shows is the one its read already reflects, so only a later one moves.
+    // The first value a source shows is the one its read already reflects,
+    // so only a later one moves. A move while no record has landed stays
+    // pending, and is acted on once one lands: the read in flight may have
+    // been answered before the move.
     let watched: { readonly source: TmDetailsSource<T>; readonly value: unknown } | null = null;
     effect(() => {
       const source = this.source();
       const value = source.changes?.();
+      const record = this.#record();
+      const landed = record?.landed() ?? false;
       untracked(() => {
-        const previous = watched;
-        watched = { source, value };
-        if (previous?.source !== source || Object.is(previous.value, value)) {
+        if (watched?.source !== source) {
+          watched = { source, value };
           return;
         }
-        const record = this.#record();
-        if (record === null || !record.landed() || record.key !== this.#routed().key || record.mode() === 'create') {
+        if (Object.is(watched.value, value)) {
+          return;
+        }
+        if (record === null || !landed || record.key !== this.#routed().key) {
+          return;
+        }
+        watched = { source, value };
+        // A new record has nothing stored to follow.
+        if (record.mode() === 'create') {
           return;
         }
         if (record.mode() === 'view') {

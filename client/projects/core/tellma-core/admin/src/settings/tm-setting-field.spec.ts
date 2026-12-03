@@ -8,21 +8,24 @@ import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import type { FieldTree } from '@angular/forms/signals';
 import type { TmSettingKeyMetadata } from '@tellma/core';
 import { type TmFakeDetails, type TmFakeSettingsDetailsOptions, TmSettingFieldHarness, tmFakeSettingsDetails, tmTestMetadata } from '@tellma/core-testing';
 
 import { tmEntityRig } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
-import type { TmSettingsModel } from './tm-settings-diff';
+import { TmSettingField } from './tm-setting-field';
 import { TmSettingsCategory } from './tm-settings-category';
+import type { TmSettingsModel } from './tm-settings-diff';
 
 // One category's generic body over a fake settings context, the fixture's
 // Sales keys and two more (a list of codes edited as lines, and a JSON
 // routing table): each key's view (chips of enum labels, an empty
-// reference, JSON collapsed past six lines), the Default chip in both
-// modes, the lock without Save, Reset to default with its accessible
-// name, and the text areas' writes, an unreadable text kept as typed and
-// refused by the client checks.
+// reference, JSON collapsed past six lines), the Default chip on the
+// stored row in both modes, the lock without Save, Reset to default with
+// its accessible name, a feature's own tab body whose keys take input by
+// their own categories' Save, and the text areas' writes, an unreadable
+// text kept as typed and refused by the client checks.
 
 /** A list of strings, edited one per line. */
 const CODES: TmSettingKeyMetadata = {
@@ -49,6 +52,18 @@ const ROUTING: TmSettingKeyMetadata = {
   defaultJson: null,
   labelKey: 'Setting_acme_sales_routing',
 };
+
+/** A feature's own Sales tab body: a key of its own category, and one of Invoicing's. */
+@Component({
+  selector: 'tm-test-sales-tab',
+  imports: [TmSettingField],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<tm-setting-field key="acme.sales.defaultCurrencyId" /><tm-setting-field key="acme.invoicing.prefix" />`,
+})
+class TmTestSalesTab {
+  /** The tab's category, which the page hands every body. */
+  readonly category = input<string>();
+}
 
 /** Renders a component in the fake context's injector, as the page's frame does. */
 @Component({
@@ -89,17 +104,18 @@ describe('the settings fields', () => {
   }
 
   /**
-   * Renders the Sales category over a fake context.
+   * Renders the Sales category, or a feature's own body for it, over a fake context.
    *
    * @param options - The fake's options.
+   * @param body - The tab's body: the generic one by default.
    * @returns What the spec drives.
    */
-  async function render(options: TmFakeSettingsDetailsOptions = {}): Promise<TmTestRendered> {
+  async function render(options: TmFakeSettingsDetailsOptions = {}, body: Type<unknown> = TmSettingsCategory): Promise<TmTestRendered> {
     const details = TestBed.runInInjectionContext(() => tmFakeSettingsDetails({ category: 'sales', ...options }));
     details.status.set('ready');
     const injector = Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) });
     const fixture = TestBed.createComponent(TmTestSettingsHost);
-    fixture.componentRef.setInput('body', TmSettingsCategory);
+    fixture.componentRef.setInput('body', body);
     fixture.componentRef.setInput('injector', injector);
     await tmSettleUntil(() => fixture.nativeElement.querySelector('tm-setting-field') !== null, 'the fields render');
     await tmSettle();
@@ -156,21 +172,29 @@ describe('the settings fields', () => {
     expect([...host.querySelectorAll('.tm-card__heading')].map((heading) => heading.textContent!.trim())).toEqual(['Limits']);
   });
 
-  it('follows the working copy in edit mode: the Default chip at the default, Reset to default off it', async () => {
+  it('keeps the Default chip on the stored row in edit mode, and offers Reset to default off the default', async () => {
     await start();
-    const rendered = await render();
+    const rendered = await render({ details: { values: { 'acme.sales.defaultCurrencyId': 3 }, setKeys: ['acme.sales.defaultCurrencyId'] } });
     await edit(rendered);
 
     const types = await field(rendered, 'acme.sales.allowedCustomerTypes');
     expect([await types.isEditing(), await types.isDefault(), await types.canReset()]).toEqual([true, true, false]);
     rendered.details.update((model) => ({ ...model, entries: { ...model.entries, 'acme.sales.allowedCustomerTypes': ['Retail'] } }));
     await tmSettle();
-    expect([await types.isDefault(), await types.canReset(), await types.getResetLabel()]).toEqual([false, true, 'Reset Allowed customer types to default']);
+    // No row is stored until the save: the chip stays.
+    expect([await types.isDefault(), await types.canReset(), await types.getResetLabel()]).toEqual([true, true, 'Reset Allowed customer types to default']);
 
     await types.reset();
     await tmSettle();
     expect(rendered.details.model().entries['acme.sales.allowedCustomerTypes']).toEqual(['Retail', 'Corporate', 'Government']);
-    expect(await types.isDefault()).toBe(true);
+    expect([await types.isDefault(), await types.canReset()]).toEqual([true, false]);
+
+    // A stored row at its default value keeps the chip off until the save removes it.
+    const currency = await field(rendered, 'acme.sales.defaultCurrencyId');
+    expect([await currency.isDefault(), await currency.canReset()]).toEqual([false, true]);
+    await currency.reset();
+    await tmSettle();
+    expect([await currency.isDefault(), await currency.canReset()]).toEqual([false, false]);
   });
 
   it('locks every key of a category the user may not save', async () => {
@@ -180,6 +204,28 @@ describe('the settings fields', () => {
 
     const types = await field(rendered, 'acme.sales.allowedCustomerTypes');
     expect([await types.isEditing(), await types.isLocked(), await types.canReset()]).toEqual([false, true, false]);
+  });
+
+  it("renders a feature's own tab body over the fake context in edit mode, each key taking input by its own category's Save", async () => {
+    await tmEntityRig({
+      access: {
+        securables: [
+          { resource: 'core.Settings.sales', action: 'Read', hasFilter: false },
+          { resource: 'core.Settings.invoicing', action: 'Read', hasFilter: false },
+          { resource: 'core.Settings.invoicing', action: 'Save', hasFilter: false },
+        ],
+      },
+    });
+    const rendered = await render({ mode: 'edit' }, TmTestSalesTab);
+    await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('tm-field-editor') !== null, 'the editors load');
+    await tmSettle();
+
+    const prefix = await field(rendered, 'acme.invoicing.prefix');
+    expect([await prefix.isEditing(), await prefix.isLocked()]).toEqual([true, false]);
+    const currency = await field(rendered, 'acme.sales.defaultCurrencyId');
+    expect([await currency.isEditing(), await currency.isLocked()]).toEqual([false, true]);
+    const entries = (rendered.details.form as unknown as { readonly entries: Readonly<Record<string, FieldTree<unknown>>> }).entries;
+    expect([entries['acme.invoicing.prefix']!().readonly(), entries['acme.sales.defaultCurrencyId']!().readonly()]).toEqual([false, true]);
   });
 
   it('reads a list one value per line and JSON as typed, keeping unreadable text and refusing it', async () => {
@@ -196,7 +242,7 @@ describe('the settings fields', () => {
     await tmSettle();
     expect(rendered.details.model().entries['acme.sales.routing']).toEqual({ $invalid: '{"north": ' });
     expect(await (await routing.getControl())!.getProperty('value')).toBe('{"north": ');
-    expect(rendered.details.source.validate?.(rendered.details.model())).toEqual([{ path: 'entries.acme.sales.routing', code: 'Settings.EntryTypeMismatch' }]);
+    expect(await rendered.details.source.validate?.(rendered.details.model())).toEqual([{ path: 'entries.acme.sales.routing', code: 'Settings.EntryTypeMismatch' }]);
 
     await routing.setText('{"north": 1}');
     await tmSettle();

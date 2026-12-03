@@ -122,7 +122,7 @@ export class TmSettingFieldHarness extends ComponentHarness {
    * @throws Error when no such button shows.
    */
   async clickSecret(text: string): Promise<void> {
-    const buttons = await this.locatorForAll('.tm-setting-field__secret button')();
+    const buttons = await this.locatorForAll('.tm-setting-field-edit__secret button')();
     for (const button of buttons) {
       if ((await button.text()).trim() === text) {
         return button.click();

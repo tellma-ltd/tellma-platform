@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type TmJson, type TmJsonObject, type TmSettingKeyMetadata, TmDecimals, type TmValueDescriptor } from '@tellma/core';
+import { type TmJson, type TmJsonObject, type TmLocalization, type TmSettingKeyMetadata, TmDecimals, type TmValueDescriptor } from '@tellma/core';
 
 // What the settings page reads off a key's metadata (spec 0032 §7.3, §7.4):
 // the type facts its view and editor take, the control it edits with, its
@@ -32,12 +32,6 @@ export interface TmSettingGroup {
   /** The keys, in registry order. */
   readonly keys: readonly TmSettingKeyMetadata[];
 }
-
-/** The smallest and the largest `Int32`. */
-const INT32 = [-2_147_483_648, 2_147_483_647] as const;
-
-/** The smallest and the largest `Int64`, as exact integers. */
-const INT64 = [-(2n ** 63n), 2n ** 63n - 1n] as const;
 
 /** The value type of each setting type. */
 const TYPES: Readonly<Record<TmSettingKeyMetadata['valueType'], TmValueDescriptor['type']>> = {
@@ -286,6 +280,18 @@ export function tmSettingEnumKey(enumType: string, value: string): string {
 }
 
 /**
+ * An enum value's label: its key in the string pack, else the value humanized.
+ *
+ * @param l10n - The localization service.
+ * @param key - The key, an enum or a list of enum values.
+ * @param value - The value.
+ * @returns The label.
+ */
+export function tmSettingEnumLabel(l10n: TmLocalization, key: TmSettingKeyMetadata, value: string): string {
+  return key.enumType === undefined ? tmHumanizeName(value) : l10n.ɵtext(tmSettingEnumKey(key.enumType, value), undefined, tmHumanizeName(value))();
+}
+
+/**
  * Whether a value is a text editor's invalid marker.
  *
  * @param value - The value.
@@ -345,73 +351,6 @@ export function tmSettingEquals(key: TmSettingKeyMetadata, a: TmJson | undefined
 }
 
 /**
- * A list's text for its text area: one value per line.
- *
- * @param value - The list, or an invalid marker's text.
- * @returns The text.
- */
-export function tmSettingLinesText(value: unknown): string {
-  if (tmSettingInvalid(value)) {
-    return value.$invalid;
-  }
-  return Array.isArray(value) ? value.map((item) => (item === null ? '' : String(item))).join('\n') : '';
-}
-
-/**
- * Reads a text area of one value per line as a key's list: blank lines
- * drop; a `String` line is the value as typed, an `Int32` line a whole
- * number in range, and an `Int64` line whole decimal text in range. Text
- * with a line that does not read is the invalid marker.
- *
- * @param key - The key, a list of strings or integers.
- * @param text - The text.
- * @returns The list, or the invalid marker.
- */
-export function tmSettingParseLines(key: TmSettingKeyMetadata, text: string): TmJson | TmSettingInvalid {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => (key.valueType === 'String' ? line : line.trim()))
-    .filter((line) => line.trim() !== '');
-  const values: TmJson[] = [];
-  for (const line of lines) {
-    const value = parseLine(key, line);
-    if (value === undefined) {
-      return { $invalid: text };
-    }
-    values.push(value);
-  }
-  return values;
-}
-
-/**
- * Reads one line of a list.
- *
- * @param key - The key.
- * @param line - The line.
- * @returns The value, or `undefined` when the line does not read.
- */
-function parseLine(key: TmSettingKeyMetadata, line: string): TmJson | undefined {
-  switch (key.valueType) {
-    case 'String':
-      return line;
-    case 'Int32': {
-      const number = /^[-+]?\d+$/.test(line) ? Number(line) : Number.NaN;
-      return Number.isSafeInteger(number) && number >= INT32[0] && number <= INT32[1] ? number : undefined;
-    }
-    case 'Int64': {
-      const parsed = TmDecimals.parse(line);
-      if (parsed === null || parsed.includes('.')) {
-        return undefined;
-      }
-      const big = BigInt(parsed);
-      return big >= INT64[0] && big <= INT64[1] ? parsed : undefined;
-    }
-    default:
-      return undefined;
-  }
-}
-
-/**
  * A JSON value's text for its text area: indented by two spaces, or an invalid marker's text.
  *
  * @param value - The value.
@@ -422,24 +361,4 @@ export function tmSettingJsonText(value: unknown): string {
     return value.$invalid;
   }
   return value === null || value === undefined ? '' : JSON.stringify(value, null, 2);
-}
-
-/**
- * Reads a JSON text area: empty text is `null`; text that does not parse,
- * or parses to an object that looks like the invalid marker, is the
- * invalid marker.
- *
- * @param text - The text.
- * @returns The value, or the invalid marker.
- */
-export function tmSettingParseJson(text: string): TmJson | TmSettingInvalid {
-  if (text.trim() === '') {
-    return null;
-  }
-  try {
-    const value = JSON.parse(text) as TmJson;
-    return tmSettingInvalid(value) ? { $invalid: text } : value;
-  } catch {
-    return { $invalid: text };
-  }
 }

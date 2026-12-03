@@ -18,23 +18,19 @@ import {
   Injector,
   input,
   type InputSignal,
-  linkedSignal,
   signal,
   type TemplateRef,
+  type Type,
   untracked,
   viewChild,
 } from '@angular/core';
-import { FormField, type FieldTree } from '@angular/forms/signals';
+import { type FieldTree } from '@angular/forms/signals';
 import { type TmId, type TmJson, type TmJsonObject, TmLocalization, type TmSettingKeyMetadata } from '@tellma/core';
 import { TmBadge } from '@tellma/core-ui/badge';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmChip, TmChipSet } from '@tellma/core-ui/chip';
 import { TmIcon } from '@tellma/core-ui/icon';
-import { TmInput } from '@tellma/core-ui/input';
-import { TmMultiSelect } from '@tellma/core-ui/multi-select';
-import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
-import { TmSwitch } from '@tellma/core-ui/switch';
 import { ɵTM_DETAILS_SCOPE, ɵtmFieldEditorLoader } from '@tellma/core/details';
 import { TmValue } from '@tellma/core/entity';
 import Lock from 'lucide/dist/esm/icons/lock.mjs';
@@ -42,17 +38,13 @@ import Lock from 'lucide/dist/esm/icons/lock.mjs';
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { injectTmSettings } from './tm-settings-context';
 import {
-  tmHumanizeName,
   tmSettingControl,
   tmSettingDescriptor,
-  tmSettingEnumKey,
+  tmSettingEnumLabel,
   tmSettingEquals,
   tmSettingFallbackLabel,
   tmSettingInvalid,
   tmSettingJsonText,
-  tmSettingLinesText,
-  tmSettingParseJson,
-  tmSettingParseLines,
   tmSettingWide,
 } from './tm-settings-keys';
 
@@ -60,13 +52,17 @@ import {
 // the card's field grid as `tm-field` does, registers `entries.<key>` with
 // the record, and draws its view and editor from the key's type. In view
 // mode it is a description list's term and value box; in edit mode the
-// details kit's editor, loaded on first use, around the value editor or
-// one of this field's own controls: the switch, one line of text, an enum's
-// options or its checked list, a text area of one value per line or of
-// JSON, and a secret's password input with Replace and Clear. A key with no
-// stored row shows "Default" after its label, and in edit mode a value
-// that differs from the default offers "Reset to default"; both boxes are
-// always reserved, so nothing moves as they come and go.
+// details kit's editor around the value editor or the key's own controls
+// (the switch, one line of text, an enum's options or its checked list, a
+// text area of one value per line or of JSON, and a secret's password
+// input with Replace and Clear), both loaded once the record may be
+// edited. A key with no stored row shows "Default" after its label, in
+// both modes, and in edit mode a value that differs from the default
+// offers "Reset to default"; both boxes are always reserved, so nothing
+// moves as they come and go.
+
+/** The key's own controls in edit mode, once any field has loaded them. */
+const editControls = signal<Type<unknown> | null>(null);
 
 /** The JSON view's lines before it collapses. */
 const JSON_LINES = 6;
@@ -94,23 +90,7 @@ type TmSettingView =
  */
 @Component({
   selector: 'tm-setting-field',
-  imports: [
-    FormField,
-    NgComponentOutlet,
-    NgTemplateOutlet,
-    TmBadge,
-    TmButton,
-    TmChip,
-    TmChipSet,
-    TmIcon,
-    TmInput,
-    TmMultiSelect,
-    TmOption,
-    TmSelect,
-    TmSkeleton,
-    TmSwitch,
-    TmValue,
-  ],
+  imports: [NgComponentOutlet, NgTemplateOutlet, TmBadge, TmButton, TmChip, TmChipSet, TmIcon, TmSkeleton, TmValue],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-setting-field', '[class.tm-setting-field--wide]': 'wide()', '[attr.data-tm-setting]': 'key()' },
   styles: `
@@ -236,23 +216,6 @@ type TmSettingView =
       visibility: visible;
     }
 
-    /* A secret's controls: its state, then Replace and Clear or Keep current, on one line. */
-    .tm-setting-field__secret {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-2);
-    }
-
-    .tm-setting-field__secret-input {
-      flex: 1 1 12rem;
-      min-inline-size: 0;
-    }
-
-    .tm-setting-field__mono {
-      font-family: var(--font-mono);
-    }
-
     /* The edit side's failed load: the message in the error colour, then Try again. */
     .tm-setting-field__failed {
       display: flex;
@@ -361,98 +324,9 @@ type TmSettingView =
       >
     </ng-template>
 
-    <!-- This field's own controls, in the kit's labelled group. -->
+    <!-- The key's own controls, in the kit's labelled group. -->
     <ng-template #custom>
-      @let node = entryNode();
-      @switch (control()) {
-        @case ('bool') {
-          @if (node) {
-            <tm-switch [formField]="$any(node)" [aria-label]="label()" />
-          }
-        }
-        @case ('text') {
-          @if (node) {
-            <input tmInput [formField]="$any(node)" [attr.aria-label]="label()" />
-          }
-        }
-        @case ('enum') {
-          @if (node) {
-            <tm-select [formField]="$any(node)" [aria-label]="label()">
-              @for (option of enumOptions(); track option.value) {
-                <tm-option [value]="option.value" [label]="option.label">{{ option.label }}</tm-option>
-              }
-            </tm-select>
-          }
-        }
-        @case ('enums') {
-          @if (node) {
-            <tm-multi-select [formField]="$any(node)" [aria-label]="label()">
-              @for (option of enumOptions(); track option.value) {
-                <tm-option [value]="option.value" [label]="option.label">{{ option.label }}</tm-option>
-              }
-            </tm-multi-select>
-          }
-        }
-        @case ('lines') {
-          <textarea
-            tmInput
-            class="tm-setting-field__mono"
-            rows="6"
-            dir="ltr"
-            [attr.aria-label]="label()"
-            [value]="lines()"
-            [readonly]="!editing()"
-            [invalid]="invalid()"
-            (valueChange)="writeLines($event)"
-          ></textarea>
-        }
-        @case ('json') {
-          <textarea
-            tmInput
-            class="tm-setting-field__mono"
-            rows="6"
-            dir="ltr"
-            [attr.aria-label]="label()"
-            [value]="lines()"
-            [readonly]="!editing()"
-            [invalid]="invalid()"
-            (valueChange)="writeJson($event)"
-          ></textarea>
-        }
-        @case ('secret') {
-          <div class="tm-setting-field__secret">
-            @switch (secretState()) {
-              @case ('set') {
-                <!-- Stored: say so, and offer Replace and Clear. -->
-                <span>{{ text('tm.admin.settingsPage.set') }}</span>
-                <button tmButton type="button" variant="secondary" size="sm" (click)="replace()">{{ text('tm.admin.settingsPage.replace') }}</button>
-                <button tmButton type="button" variant="ghost" size="sm" (click)="clear()">{{ text('tm.admin.settingsPage.clear') }}</button>
-              }
-              @case ('cleared') {
-                <!-- Cleared: the save deletes it; Keep current takes the stored one back. -->
-                <span>{{ text('tm.admin.settingsPage.cleared') }}</span>
-                <button tmButton type="button" variant="ghost" size="sm" (click)="keep()">{{ text('tm.admin.settingsPage.keep') }}</button>
-              }
-              @default {
-                <!-- Not stored, or being replaced: an empty password input. -->
-                <input
-                  #secretInput
-                  tmInput
-                  class="tm-setting-field__secret-input"
-                  type="password"
-                  autocomplete="new-password"
-                  [attr.aria-label]="label()"
-                  [value]="secretText()"
-                  (valueChange)="writeSecret($event)"
-                />
-                @if (secretState() === 'replacing') {
-                  <button tmButton type="button" variant="ghost" size="sm" (click)="keep()">{{ text('tm.admin.settingsPage.keep') }}</button>
-                }
-              }
-            }
-          </div>
-        }
-      }
+      <ng-container *ngComponentOutlet="editControls(); inputs: { key: key(), label: label() }" />
     </ng-template>
   `,
 })
@@ -529,25 +403,13 @@ export class TmSettingField {
   /** Whether the key has a stored row. */
   readonly #isSet = computed(() => this.#settings.isSet(this.key())());
 
-  /** Whether the Default chip shows: no stored row in view mode; a value at its default, or an untouched secret, in edit mode. */
-  protected readonly atDefault = computed(() => {
-    const meta = this.#meta();
-    if (this.#details.mode() === 'view' || meta.visibility === 'Secret') {
-      return !this.#isSet() && !(meta.visibility === 'Secret' && this.#present());
-    }
-    return tmSettingEquals(meta, this.#value(), meta.defaultJson);
-  });
+  /** Whether the Default chip shows: the key has no stored row, in both modes. */
+  protected readonly atDefault = computed(() => !this.#isSet());
 
   /** Whether Reset to default shows: a value that takes input and differs from the default; a secret clears instead. */
   protected readonly resettable = computed(() => {
     const meta = this.#meta();
     return this.editing() && meta.visibility !== 'Secret' && this.#present() && !tmSettingEquals(meta, this.#value(), meta.defaultJson);
-  });
-
-  /** Whether the node holds an error the field shows. */
-  protected readonly invalid = computed(() => {
-    const state = this.entryNode()?.();
-    return state !== undefined && state.invalid();
   });
 
   /** Whether JSON in view mode shows all its lines. */
@@ -580,50 +442,17 @@ export class TmSettingField {
     return view.kind === 'json' && view.long && this.#details.mode() === 'view';
   });
 
-  /** An enum's values with their labels, in the key's order. */
-  protected readonly enumOptions = computed(() => {
-    const meta = this.#meta();
-    return (meta.enumValues ?? []).map((value) => ({ value, label: this.#enumLabel(meta, value) }));
-  });
-
-  /** The value the text areas last wrote, so its own write keeps the text as typed. */
-  #written: TmJson | undefined = undefined;
-
-  /** The text a list's or JSON's text area shows: the user's own text while it is theirs, else the value's. */
-  protected readonly lines = linkedSignal<TmJson | undefined, string>({
-    source: this.#value,
-    computation: (value, previous) =>
-      previous !== undefined && Object.is(value, this.#written) ? previous.value : this.control() === 'json' ? tmSettingJsonText(value) : tmSettingLinesText(value),
-  });
-
-  /** Whether a stored secret is being replaced. */
-  readonly #replacing = signal(false);
-
-  /** A secret's state: stored, cleared, being replaced, or not stored. */
-  protected readonly secretState = computed<'set' | 'cleared' | 'replacing' | 'empty'>(() => {
-    if (this.#present() && this.#value() === null) {
-      return 'cleared';
-    }
-    if (this.#isSet()) {
-      return this.#replacing() || (this.#present() && typeof this.#value() === 'string') ? 'replacing' : 'set';
-    }
-    return 'empty';
-  });
-
-  /** The text a secret's input shows: its replacement as typed. */
-  protected readonly secretText = computed(() => {
-    const value = this.#value();
-    return typeof value === 'string' ? value : '';
-  });
-
   /** This field's own controls. */
   private readonly custom = viewChild.required<TemplateRef<unknown>>('custom');
 
   /** The Default chip, which the editor puts after its label. */
   private readonly defaultChip = viewChild.required<TemplateRef<unknown>>('defaultChip');
 
-  /** The editor's component, once any field has loaded it. */
-  protected readonly editor = ɵtmFieldEditorLoader.loaded.asReadonly();
+  /** The key's own controls, once any field has loaded them. */
+  protected readonly editControls = editControls.asReadonly();
+
+  /** The editor's component, once any field has loaded both it and the key's own controls. */
+  protected readonly editor = computed(() => (editControls() === null ? null : ɵtmFieldEditorLoader.loaded()));
 
   /** Whether the edit side failed to load while the key takes input. */
   protected readonly editorFailed = signal(false);
@@ -647,7 +476,7 @@ export class TmSettingField {
     };
   });
 
-  /** Registers the field and its error, loads the edit side, and ends a replacement when the edit ends. */
+  /** Registers the field and its error, loads the edit side, and collapses JSON when the edit ends. */
   constructor() {
     tmRegisterAdminStrings(this.#l10n);
 
@@ -682,13 +511,10 @@ export class TmSettingField {
       }
     });
 
-    // --- A replacement ends with the edit, and JSON collapses again ---
+    // --- JSON collapses again as the edit ends ---
     effect(() => {
       if (this.#details.mode() === 'view') {
-        untracked(() => {
-          this.#replacing.set(false);
-          this.expanded.set(false);
-        });
+        untracked(() => this.expanded.set(false));
       }
     });
   }
@@ -704,11 +530,12 @@ export class TmSettingField {
     return this.#l10n.ɵtext(key, params)();
   }
 
-  /** Loads the edit side, or again after a failed load. */
+  /** Loads the edit side, the kit's field editor and the key's own controls, or again after a failed load. */
   protected loadEditor(): void {
-    ɵtmFieldEditorLoader.load().then(
-      (component) => {
+    Promise.all([ɵtmFieldEditorLoader.load(), import('./tm-setting-field-edit')]).then(
+      ([component, { TmSettingFieldEdit }]) => {
         this.editorFailed.set(false);
+        editControls.set(TmSettingFieldEdit);
         ɵtmFieldEditorLoader.loaded.set(component);
       },
       () => this.editorFailed.set(untracked(this.#details.mode) !== 'view'),
@@ -720,66 +547,6 @@ export class TmSettingField {
     const meta = this.#meta();
     this.#write(structuredClone(meta.defaultJson));
     this.entryNode()?.().markAsTouched();
-  }
-
-  /**
-   * Writes a list's text: the list while every line reads, else the invalid marker.
-   *
-   * @param text - The text area's text.
-   */
-  protected writeLines(text: string): void {
-    this.#writeText(tmSettingParseLines(this.#meta(), text) as TmJson);
-  }
-
-  /**
-   * Writes JSON's text: the value while it parses, else the invalid marker.
-   *
-   * @param text - The text area's text.
-   */
-  protected writeJson(text: string): void {
-    this.#writeText(tmSettingParseJson(text) as TmJson);
-  }
-
-  /**
-   * Writes a secret's replacement: the text, or the untouched secret again when it is empty.
-   *
-   * @param text - The password input's text.
-   */
-  protected writeSecret(text: string): void {
-    if (text === '') {
-      this.#forget();
-    } else {
-      this.#write(text);
-    }
-  }
-
-  /** Starts replacing a stored secret: the empty password input, focused. */
-  protected replace(): void {
-    this.#replacing.set(true);
-    afterNextRender(() => this.#element.querySelector<HTMLInputElement>('input[type="password"]')?.focus(), { injector: this.#injector });
-  }
-
-  /** Clears a stored secret: the save deletes it. */
-  protected clear(): void {
-    this.#replacing.set(false);
-    this.#write(null);
-  }
-
-  /** Keeps the stored secret: the replacement or the clearing is dropped. */
-  protected keep(): void {
-    this.#replacing.set(false);
-    this.#forget();
-  }
-
-  /**
-   * Writes a text area's value, keeping its text as typed.
-   *
-   * @param value - The parsed value, or the invalid marker.
-   */
-  #writeText(value: TmJson): void {
-    this.#written = value;
-    this.#write(value);
-    this.entryNode()?.().markAsDirty();
   }
 
   /**
@@ -795,16 +562,6 @@ export class TmSettingField {
     });
   }
 
-  /** Drops a secret's entry, so the save leaves the stored one alone. */
-  #forget(): void {
-    const key = this.key();
-    this.#written = undefined;
-    this.#details.update((model) => {
-      const held = (model as unknown as { readonly entries: Readonly<Record<string, TmJson>> }).entries;
-      return { ...model, entries: Object.fromEntries(Object.entries(held).filter(([name]) => name !== key)) };
-    });
-  }
-
   /** Focuses the field: opens its tab, expands its card, then focuses its control or its value box. */
   #focus(): void {
     this.#scope?.reveal();
@@ -817,17 +574,6 @@ export class TmSettingField {
       },
       { injector: this.#injector },
     );
-  }
-
-  /**
-   * An enum value's label: its key in the string pack, else the value humanized.
-   *
-   * @param meta - The key.
-   * @param value - The value.
-   * @returns The label.
-   */
-  #enumLabel(meta: TmSettingKeyMetadata, value: string): string {
-    return meta.enumType === undefined ? tmHumanizeName(value) : this.#l10n.ɵtext(tmSettingEnumKey(meta.enumType, value), undefined, tmHumanizeName(value))();
   }
 
   /**
@@ -848,10 +594,10 @@ export class TmSettingField {
     }
     switch (control) {
       case 'enum':
-        return { kind: 'text', text: this.#enumLabel(meta, String(value)) };
+        return { kind: 'text', text: tmSettingEnumLabel(this.#l10n, meta, String(value)) };
       case 'enums': {
         // The labels joined as the active language joins a list.
-        const labels = (Array.isArray(value) ? value : []).map((item) => this.#enumLabel(meta, String(item)));
+        const labels = (Array.isArray(value) ? value : []).map((item) => tmSettingEnumLabel(this.#l10n, meta, String(item)));
         return labels.length === 0 ? { kind: 'none' } : { kind: 'text', text: new Intl.ListFormat(this.#l10n.locale(), { type: 'conjunction' }).format(labels) };
       }
       case 'lines': {

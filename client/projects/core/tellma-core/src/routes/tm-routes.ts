@@ -38,8 +38,6 @@ import { TM_ME_SECTIONS, TmRouteRules } from './tm-route-rules';
 export interface TmRouteDataInternal {
   /** The entity route the host serves, which picks its family's host and its entity. */
   readonly ɵentity?: 'search' | 'list' | 'details' | 'create';
-  /** Whether a page that serves no entity route still needs the Entities chunk, as the settings page does: the host loads it beside the page. */
-  readonly ɵentities?: boolean;
   /** The parameters whose change the page absorbs in place, with no leave check. */
   readonly ɵinPlace?: readonly string[];
   /** Whether the route renders outside any shell, so it brings its own `main`. */
@@ -193,8 +191,6 @@ export function tmBuildRoutes(pages: readonly TmPageDeclaration[]): Routes {
         skeleton: 'details',
         titleKey: 'tm.admin.settings.title',
         load: TM_ROUTE_HOSTS.settings,
-        // The settings page renders over core.Settings's descriptor, and its keys' controls over the entities they reference.
-        ɵentities: true,
         ɵinPlace: ['category'],
         ɵtemplate: '/:t/settings',
       },

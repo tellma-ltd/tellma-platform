@@ -43,7 +43,5 @@ export { TmSettingField } from './src/settings/tm-setting-field';
 export { TmSettingsCategory } from './src/settings/tm-settings-category';
 export { injectTmSettings, type TmSettingsContext, ɵTmSettingsPageState } from './src/settings/tm-settings-context';
 export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-settings-diff';
-export { TmSettingsGeneral } from './src/settings/tm-settings-general';
-export { TmSettingsLayout } from './src/settings/tm-settings-layout';
 export { TmSettingsPage } from './src/settings/tm-settings-page';
 export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';

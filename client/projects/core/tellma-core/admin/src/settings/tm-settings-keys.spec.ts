@@ -16,11 +16,9 @@ import {
   tmSettingGroupKey,
   tmSettingGroups,
   tmSettingJsonText,
-  tmSettingLinesText,
-  tmSettingParseJson,
-  tmSettingParseLines,
   tmSettingWide,
 } from './tm-settings-keys';
+import { tmSettingLinesText, tmSettingParseJson, tmSettingParseLines } from './tm-settings-text';
 
 // The pure rules a settings tab renders a key by: the humanized fallback
 // label, the value editor's type facts, the control per key shape, the
@@ -163,6 +161,20 @@ describe('the settings key rules', () => {
     expect(tmSettingLinesText([1, null, 3])).toBe('1\n\n3');
     expect(tmSettingLinesText({ $invalid: 'x\ny' })).toBe('x\ny');
     expect(tmSettingLinesText(null)).toBe('');
+  });
+
+  it('reads a list of decimals, booleans, dates, times and GUIDs as the server reads each item', () => {
+    const lines = (valueType: TmSettingKeyMetadata['valueType'], text: string): unknown => tmSettingParseLines(key('a.b', { valueType, isArray: true }), text);
+    expect(lines('Decimal', '1.50\n-0.25')).toEqual(['1.50', '-0.25']);
+    expect(lines('Decimal', '1,5')).toEqual({ $invalid: '1,5' });
+    expect(lines('Boolean', 'TRUE\nfalse')).toEqual([true, false]);
+    expect(lines('Boolean', 'yes')).toEqual({ $invalid: 'yes' });
+    expect(lines('Date', '2026-02-28')).toEqual(['2026-02-28']);
+    expect(lines('Date', '2026-02-30')).toEqual({ $invalid: '2026-02-30' });
+    expect(lines('Time', '09:30\n23:59:59.5')).toEqual(['09:30:00', '23:59:59.5']);
+    expect(lines('Time', '24:00')).toEqual({ $invalid: '24:00' });
+    expect(lines('Guid', '0F8FAD5B-D9CB-469F-A165-70867728950E')).toEqual(['0f8fad5b-d9cb-469f-a165-70867728950e']);
+    expect(lines('Guid', '0f8fad5b')).toEqual({ $invalid: '0f8fad5b' });
   });
 
   it('reads JSON text, empty as null, and marks text that does not parse or that looks like the marker', () => {

@@ -245,6 +245,12 @@ export interface TmDetailsRecord<T> {
 }
 
 // @public
+export interface TmDetailsResumed<T> {
+    readonly changed: boolean;
+    readonly model: T;
+}
+
+// @public
 export interface TmDetailsSchemaOptions {
     readonly child?: (entity: string) => TmEntityDescriptor | undefined;
     readonly errors?: Signal<readonly TmDetailsServerError[]>;
@@ -267,6 +273,7 @@ export interface TmDetailsSource<T> {
     readonly category?: Signal<string>;
     readonly changes?: Signal<unknown>;
     readonly draftKey: Signal<string | null>;
+    draftOf?(model: T, base: T): T;
     readonly editSecurable?: TmSecurableRef;
     readonly entity: string;
     readonly errorSegments?: (path: string) => readonly (number | string)[] | null;
@@ -275,10 +282,11 @@ export interface TmDetailsSource<T> {
     readonly looseMembers?: readonly string[];
     read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
     rebase?(base: T): T | null;
+    resume?(draft: T, fresh: T): TmDetailsResumed<T>;
     readonly saveSecurable?: Signal<TmSecurableRef | null>;
     schema?(path: SchemaPathTree<T>): void;
     readonly titleKey?: string;
-    validate?(model: T): readonly TmValidationProblem[];
+    validate?(model: T): Promise<readonly TmValidationProblem[]> | readonly TmValidationProblem[];
     write(change: TmDetailsChange<T>): Promise<TmDetailsRecord<T>>;
     readonly writeRoute: string;
 }

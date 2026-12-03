@@ -242,7 +242,7 @@ class TmDetailsSaveRun<T> {
 
     // --- Step 3: the client's checks; any error opens the summary and nothing is sent ---
     const source = record.source;
-    const problems = source.validate?.(untracked(record.model)) ?? [];
+    const problems = (await source.validate?.(untracked(record.model))) ?? [];
     const placed = this.#place(problems.map((problem) => ({ ...problem, message: '' }) as TmProblemError));
     let valid = false;
     await submit(record.form as FieldTree<unknown>, { action: () => ((valid = true), Promise.resolve(undefined)) });

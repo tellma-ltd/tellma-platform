@@ -112,12 +112,13 @@ export interface TmDetailsSource<T> {
   /** Whether the user may edit, create, delete and activate, by permission and the tenant's state. */
   readonly can: TmDetailsAbilities;
   /**
-   * The client checks a schema cannot express, run before a write.
+   * The client checks a schema cannot express, run before a write; a
+   * source may answer once its checks' chunk has loaded.
    *
    * @param model - The working copy.
-   * @returns The problems; empty when there are none.
+   * @returns The problems, or a promise of them; empty when there are none.
    */
-  validate?(model: T): readonly TmValidationProblem[];
+  validate?(model: T): readonly TmValidationProblem[] | Promise<readonly TmValidationProblem[]>;
   /** The permission a save needs, for the confirm-it's-you notice; absent or `null`, none. */
   readonly saveSecurable?: Signal<TmSecurableRef | null>;
   /** The permission Edit's disabled reason names; `saveSecurable`'s value by default. */
@@ -157,6 +158,33 @@ export interface TmDetailsSource<T> {
    * @returns The new base, its stamp included, or `null` to keep the current one.
    */
   rebase?(base: T): T | null;
+  /**
+   * The working copy as an edit's draft keeps it, such as a settings
+   * page's changed entries alone with their stamps, so a resume lays only
+   * the user's changes over the fresh read; the whole copy when absent.
+   *
+   * @param model - The working copy.
+   * @param base - The copy the edit started from.
+   * @returns What the draft keeps.
+   */
+  draftOf?(model: T, base: T): T;
+  /**
+   * Lays an edit's draft over the fresh read, the counterpart of
+   * `draftOf`; the draft's copy whole when absent.
+   *
+   * @param draft - The working copy the draft kept.
+   * @param fresh - The fresh read.
+   * @returns The working copy, and whether the fresh read moved under one of the draft's changes.
+   */
+  resume?(draft: T, fresh: T): TmDetailsResumed<T>;
+}
+
+/** A draft laid over the fresh read by its source. */
+export interface TmDetailsResumed<T> {
+  /** The working copy. */
+  readonly model: T;
+  /** Whether the server changed something the draft changes since the draft began. */
+  readonly changed: boolean;
 }
 
 /** An entities result, as `{segment}/get` and `{segment}/save` return it. */

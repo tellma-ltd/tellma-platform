@@ -6,7 +6,7 @@
 import { type Page, type Response } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { ACME_TENANTS, type AcmeLanguage, expect, test } from '../support/acme';
 
 // The settings page against the real server (spec 0032 §7): the
 // administrator opens the Invoicing tab, changes one key and saves it, then
@@ -17,6 +17,9 @@ import { type AcmeLanguage, expect, test } from '../support/acme';
 // project edits a key of its own, the English the invoice prefix and the
 // Arabic its padding, so the projects run in parallel: a save expects each
 // listed entry's own stamp, and two keys never conflict (spec 0032 §7.6).
+// The flow saves on the sandbox tenant: each save moves the tenant's
+// settings tag, which every page connected to the tenant syncs on (spec
+// 0032 §7.7), and the flows that count a page's syncs run on the live one.
 
 /** The key each project edits, and the value it writes, by the project's language. */
 interface AcmeEditedSetting {
@@ -92,7 +95,7 @@ test.describe('settings', () => {
   }) => {
     const edited = EDITED[lang];
     await signInAs(page, cast.admin);
-    await page.goto('/1/settings/invoicing');
+    await page.goto(`/${ACME_TENANTS.sandbox}/settings/invoicing`);
     const field = page.locator(`[data-tm-setting="${edited.key}"]`);
     const chip = field.locator('.tm-setting-field__default--shown');
     await expect(field).toBeVisible();

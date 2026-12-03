@@ -6,7 +6,8 @@
 import type { TmJson, TmSettingKeyMetadata } from '@tellma/core';
 import { tmTestMetadata } from '@tellma/core-testing';
 
-import { tmSettingsChanges, type TmSettingsModel, tmSettingsErrorSegments, tmSettingsPatch, tmSettingsProblems } from './tm-settings-diff';
+import { tmSettingsChanges, type TmSettingsModel, tmSettingsErrorSegments } from './tm-settings-diff';
+import { tmSettingsPatch, tmSettingsProblems } from './tm-settings-save';
 
 // The settings save's patch over the fixture's keys: typed members
 // PascalCase in the field list and camelCase in the body with the typed

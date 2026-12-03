@@ -11,7 +11,7 @@ own.
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
 | `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context; and, for the core feature's declarations alone, the Notifications, Assignments and Jobs pages' list cells, the job details layout and the notification open route's page | lazy, with the pages that show it |
-| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite and Issue credentials dialogs, each dialog in a chunk of its own, and the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the General and generic tab bodies); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite and Issue credentials dialogs, each dialog in a chunk of its own, and the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
 | `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
@@ -1036,14 +1036,17 @@ row's stamp, and entries as `entries.<key>`, each with its own stamp, so two adm
 different keys never conflict. A value equal to its key's default is sent as `null`, which removes
 the stored row. Only a save that touches General needs a recent sign-in. The save's client view is
 adopted at once under the tag its answer names, so its own response header syncs nothing; another
-tab's or browser's save moves the stored settings, which a page in view mode reads again.
+tab's or browser's save moves the stored settings, which a page in view mode reads again, even when
+it moved while the page's read was out; an edit keeps its working copy. An edit's draft keeps only
+the entries it changed, each with the stamp it was read with, and a resume lays them over the fresh
+read, so a colleague's save of another key meanwhile is neither a conflict nor reverted.
 
 `tm-setting-field` shows one key: its label (the key's string, else its name's last segment as
-words), its value, a Default chip while the key has no stored row (in edit mode, while its value
-equals the default), and Reset to default in edit mode. A Boolean edits with a switch, a string on
-one line, an enum with its options or a checked list, a reference or another scalar with the value
-editor over the key's type, and JSON or any other list in a monospace text area of one value per
-line, whose unreadable text is kept as typed and refused at Save. A secret shows Set or Not set;
+words), its value, a Default chip while the key has no stored row, in both modes, and Reset to
+default in edit mode. A Boolean edits with a switch, a string on one line, an enum with its options
+or a checked list, a reference or another scalar with the value editor over the key's type, and
+JSON or any other list in a monospace text area of one value per line, each line read as the server
+reads the key's type, whose unreadable text is kept as typed and refused at Save. A secret shows Set or Not set;
 Replace reveals an empty password input, Clear removes it, and Keep current undoes either. A secret
 never reaches a page context or a draft.
 
@@ -1060,6 +1063,11 @@ tmFeature({ key: 'acme', settingsTabs: [{ category: 'invoicing', component: () =
 The page's menu offers Refresh caches to whoever may save General on a tenant that admits writes:
 it confirms, then makes every user's next request reload the cached settings, permissions and
 lists.
+
+The page loads the entities' metadata it renders over itself, showing the route's skeleton
+meanwhile. Its layout and the General tab load beside the first read, a key's own edit controls
+with the field editor once the record may be edited, and the patch with the client checks at the
+first Save, each in a chunk of its own.
 
 ### The locale fields
 

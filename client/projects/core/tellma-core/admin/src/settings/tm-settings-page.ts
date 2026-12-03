@@ -3,16 +3,19 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, effect, inject, Injector, input, type InputSignal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, Injector, input, type InputSignal, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import {
   TmApi,
   TmApiError,
+  TmEntities,
   TmLaunchCache,
+  type TmLazyComponent,
   TmLocalization,
   TmPageActions,
   TmPermissions,
   ɵTM_ROUTE_ERROR_VIEWS,
+  ɵTmPageSkeleton,
   ɵTmRouteError,
   TM_TOAST_FEEDBACK_MS,
   TmUrls,
@@ -23,7 +26,6 @@ import { TmDetailsPage } from '@tellma/core/details';
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { TM_SETTINGS_GENERAL_RESOURCE } from './tm-settings-access';
 import { ɵTmSettingsPageState } from './tm-settings-context';
-import { TmSettingsLayout } from './tm-settings-layout';
 import { tmSettingsSource } from './tm-settings-source';
 
 // The settings page (spec 0032 §7.1, §7.7): one details page over the
@@ -33,7 +35,10 @@ import { tmSettingsSource } from './tm-settings-source';
 // on the same route, so the host, its mode and its working copy stay. A
 // user who may read no category sees the route's forbidden view. The
 // page's menu offers Refresh caches to whoever may save the General
-// category on a tenant that admits writes.
+// category on a tenant that admits writes. The page loads the entities'
+// metadata it renders over itself, showing the route's skeleton meanwhile,
+// so the route table and its host carry nothing for it; its layout and the
+// General tab load beside the record's first read.
 
 /**
  * The settings page: the tenant's settings, one tab per category the user
@@ -41,7 +46,7 @@ import { tmSettingsSource } from './tm-settings-source';
  */
 @Component({
   selector: 'tm-settings-page',
-  imports: [TmDetailsPage, ɵTmRouteError],
+  imports: [TmDetailsPage, ɵTmPageSkeleton, ɵTmRouteError],
   providers: [ɵTmSettingsPageState],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
@@ -52,11 +57,17 @@ import { tmSettingsSource } from './tm-settings-source';
     }
   `,
   template: `
-    @if (readable()) {
-      <tm-details-page [source]="source" [layout]="layout" />
-    } @else {
+    @if (!readable()) {
       <!-- No category the user may read: the route's forbidden view, naming General's Read. -->
       <tm-route-error [view]="views.forbidden" [params]="permission()" />
+    } @else if (entitiesLoaded()) {
+      <tm-details-page [source]="source" [layout]="layout" />
+    } @else if (entitiesFailed()) {
+      <!-- The entities' metadata failed to load: the offline view, whose Retry loads it again. -->
+      <tm-route-error [view]="views.offline" (retry)="loadEntities()" />
+    } @else {
+      <!-- The route's skeleton, until the entities' metadata the page renders over has loaded. -->
+      <tm-page-skeleton kind="details" />
     }
   `,
 })
@@ -66,6 +77,7 @@ export class TmSettingsPage {
   readonly #l10n = inject(TmLocalization);
   readonly #api = inject(TmApi);
   readonly #injector = inject(Injector);
+  readonly #entities = inject(TmEntities);
 
   /** The category the URL names, the route's parameter; the first readable tab when omitted. */
   readonly category: InputSignal<string | undefined> = input<string | undefined>(undefined);
@@ -73,8 +85,14 @@ export class TmSettingsPage {
   /** Where the page reads and writes the settings, following the selected tab. */
   protected readonly source = tmSettingsSource(this.#state.category);
 
-  /** The layout. */
-  protected readonly layout = TmSettingsLayout;
+  /** The layout, loaded beside the record's first read. */
+  protected readonly layout: TmLazyComponent = () => import('./tm-settings-layout').then((module) => module.TmSettingsLayout);
+
+  /** Whether the entities' metadata is loaded: the page renders over core.Settings's descriptor. */
+  protected readonly entitiesLoaded = this.#entities.loaded;
+
+  /** Whether the entities' metadata failed to load. */
+  protected readonly entitiesFailed = signal(false);
 
   /** The route's error views. */
   protected readonly views = ɵTM_ROUTE_ERROR_VIEWS;
@@ -88,6 +106,7 @@ export class TmSettingsPage {
   /** Follows the URL's category, names a selected tab in the URL, and registers Refresh caches. */
   constructor() {
     tmRegisterAdminStrings(this.#l10n);
+    this.loadEntities();
     this.#state.follow(this.category);
     const router = inject(Router);
     const urls = inject(TmUrls);
@@ -123,6 +142,12 @@ export class TmSettingsPage {
       }),
       invoke: () => this.#refreshCaches(),
     });
+  }
+
+  /** Loads the entities' metadata, which a warm app holds already, or again after a failed load. */
+  protected loadEntities(): void {
+    this.entitiesFailed.set(false);
+    this.#entities.load().catch(() => this.entitiesFailed.set(true));
   }
 
   /**

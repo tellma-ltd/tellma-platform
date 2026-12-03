@@ -106,11 +106,11 @@ export type TmRegionScope = 'language' | 'offered';
 export class TmSettingField {
     constructor();
     protected readonly atDefault: _angular_core.Signal<boolean>;
-    protected clear(): void;
     protected readonly control: _angular_core.Signal<TmSettingControl>;
     protected readonly descriptor: _angular_core.Signal<_tellma_core.TmValueDescriptor>;
+    protected readonly editControls: _angular_core.Signal<Type<unknown> | null>;
     protected readonly editing: _angular_core.Signal<boolean>;
-    protected readonly editor: _angular_core.Signal<_angular_core.Type<unknown> | null>;
+    protected readonly editor: _angular_core.Signal<Type<unknown> | null>;
     protected readonly editorFailed: _angular_core.WritableSignal<boolean>;
     protected readonly editorInputs: _angular_core.Signal<{
         cell: {
@@ -129,28 +129,18 @@ export class TmSettingField {
         };
     }>;
     protected readonly entryNode: _angular_core.Signal<FieldTree<unknown> | undefined>;
-    protected readonly enumOptions: _angular_core.Signal<{
-        value: string;
-        label: string;
-    }[]>;
     protected readonly expanded: _angular_core.WritableSignal<boolean>;
     protected readonly hint: _angular_core.Signal<string>;
     readonly hintKey: InputSignal<string | undefined>;
-    protected readonly invalid: _angular_core.Signal<boolean>;
-    protected keep(): void;
     readonly key: InputSignal<string>;
     protected readonly label: _angular_core.Signal<string>;
     readonly labelKey: InputSignal<string | undefined>;
-    protected readonly lines: _angular_core.WritableSignal<string>;
     protected loadEditor(): void;
     protected readonly loading: _angular_core.Signal<boolean>;
     protected readonly locked: _angular_core.Signal<boolean>;
     protected readonly lockIcon: lucide.IconNode;
-    protected replace(): void;
     protected reset(): void;
     protected readonly resettable: _angular_core.Signal<boolean>;
-    protected readonly secretState: _angular_core.Signal<"cleared" | "empty" | "replacing" | "set">;
-    protected readonly secretText: _angular_core.Signal<string>;
     readonly span: InputSignal<1 | 2 | undefined>;
     protected text(key: string, params?: Readonly<Record<string, unknown>>): string;
     protected readonly view: _angular_core.Signal<TmSettingView>;
@@ -159,9 +149,6 @@ export class TmSettingField {
     protected readonly viewText: _angular_core.Signal<string>;
     protected readonly viewValue: _angular_core.Signal<unknown>;
     protected readonly wide: _angular_core.Signal<boolean>;
-    protected writeJson(text: string): void;
-    protected writeLines(text: string): void;
-    protected writeSecret(text: string): void;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSettingField, "tm-setting-field", never, { "key": { "alias": "key"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "hintKey": { "alias": "hintKey"; "required": false; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSettingField, never>;
 }
@@ -187,34 +174,6 @@ export interface TmSettingsContext {
 }
 
 // @public
-export class TmSettingsGeneral {
-    constructor();
-    protected readonly languageDefault: _angular_core.Signal<string>;
-    protected readonly languagesHint: _angular_core.Signal<string>;
-    protected readonly none: _angular_core.Signal<string>;
-    protected readonly regionDefault: _angular_core.Signal<string>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSettingsGeneral, "tm-settings-general", never, {}, {}, never, never, true, never>;
-    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSettingsGeneral, never>;
-}
-
-// @public
-export class TmSettingsLayout {
-    constructor();
-    protected bodyOf(category: string): TmSettingsTabBody;
-    protected readonly firstTab: Signal<{
-        url: string;
-        text: string;
-    } | null>;
-    protected humanize(name: string): string;
-    protected readonly known: Signal<boolean>;
-    protected select(category: string | undefined): void;
-    protected readonly settings: _tellma_core_admin.TmSettingsContext;
-    protected readonly unknownText: Signal<string>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSettingsLayout, "tm-settings-layout", never, {}, {}, never, never, true, never>;
-    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSettingsLayout, never>;
-}
-
-// @public
 export interface TmSettingsModel {
     readonly [member: string]: TmJson | undefined;
     readonly digits?: string | null;
@@ -237,7 +196,10 @@ export interface TmSettingsModel {
 export class TmSettingsPage {
     constructor();
     readonly category: InputSignal<string | undefined>;
-    protected readonly layout: typeof TmSettingsLayout;
+    protected readonly entitiesFailed: _angular_core.WritableSignal<boolean>;
+    protected readonly entitiesLoaded: _angular_core.Signal<boolean>;
+    protected readonly layout: TmLazyComponent;
+    protected loadEntities(): void;
     protected readonly permission: _angular_core.Signal<{
         permission: string;
     }>;

@@ -39,8 +39,10 @@ import { TmSettingsLayout } from './tm-settings-layout';
 // stamps and its nulls at the default, a conflict's Overwrite resending
 // under Override, the content language's confirmation, the Formats card's
 // first options, the save's client view adopted under its own tag with no
-// sync from its header, a view-mode re-read when the stored settings move,
-// a secret's replacement, a feature's own tab body and a later feature
+// sync from its header, a view-mode re-read when the stored settings move
+// (also under a read in flight) and none in edit mode, a draft resumed with
+// only its own changes over a colleague's save, the step-up notice for
+// General alone, a 422 on an entry's field, a secret's replacement, a feature's own tab body and a later feature
 // hiding it, and Refresh caches.
 
 /** The typed row's stamp. */
@@ -99,6 +101,24 @@ function details(patch: { readonly values?: Readonly<Record<string, TmJson>>; re
  */
 function grants(categories: readonly string[], actions: readonly string[] = ['Read']): { readonly resource: string; readonly action: string; readonly hasFilter: boolean }[] {
   return categories.flatMap((category) => actions.map((action) => ({ resource: `core.Settings.${category}`, action, hasFilter: false })));
+}
+
+/** A colleague's stamp, newer than the edit's. */
+const LATER_STAMP = '2026-11-20T08:00:00.0000000+00:00';
+
+/**
+ * A 422 naming errors.
+ *
+ * @param errors - The validation items.
+ * @returns The error.
+ */
+function invalid(...errors: readonly TmJsonObject[]): TmApiError {
+  return new TmApiError({
+    kind: 'validation',
+    status: 422,
+    code: 'validation',
+    problem: { code: 'validation', status: 422, instance: 'trace-2', title: 'The request has errors', errors: [...errors] },
+  });
 }
 
 /** A 409 for a newer version, without who saved it. */
@@ -369,6 +389,53 @@ describe('the settings page', () => {
     expect({ ...second, concurrency: 'Check' }).toEqual(first);
   });
 
+  it('shows the step-up notice for a change to a General key or the typed row, and not for another category', async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    const page = (await harness.getDetailsPage())!;
+    expect(await page.getNotice()).toBeNull();
+
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+    await tmSettle();
+    expect(await page.getNotice()).toBeNull();
+
+    await harness.selectTab('General');
+    await tmSettle();
+    const name = await field(harness, 'core.general.shortCompanyName');
+    await name.setText('Acme');
+    await tmSettle();
+    expect(await page.getNotice()).toBe("Saving asks you to confirm it's you.");
+    await name.reset();
+    await tmSettle();
+    expect(await page.getNotice()).toBeNull();
+
+    form()['name']!().value.set('Acme Holdings');
+    await tmSettle();
+    expect(await page.getNotice()).toBe("Saving asks you to confirm it's you.");
+  });
+
+  it("lands a 422 on the entry's field and its summary item, which focuses the field", async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+    rig.api.respond('settings/save', () => {
+      throw invalid({ path: 'entries.acme.invoicing.prefix', code: 'Acme_PrefixTaken', message: 'This prefix is taken' });
+    });
+
+    await (await harness.getDetailsPage())!.click('save');
+    await tmSettleUntil(() => document.querySelector('tm-details-summary') !== null, 'the summary opens');
+    const summary = (await (await harness.getDetailsPage())!.getErrorSummary())!;
+    expect(await summary.getItemTexts()).toEqual(['Prefix: This prefix is taken']);
+    const prefix = document.querySelector<HTMLElement>('[data-tm-setting="acme.invoicing.prefix"]')!;
+    expect(prefix.textContent).toContain('This prefix is taken');
+
+    await (await summary.getItems())[0]!.activate();
+    await tmSettleUntil(() => document.activeElement?.closest('[data-tm-setting="acme.invoicing.prefix"]') != null, 'the field takes focus');
+    expect(context()!.details.mode()).toBe('edit');
+  });
+
   it("adopts the save's client view under its tag, syncing nothing for the header that reports it, and reading nothing again", async () => {
     await start(grants(['General', 'invoicing'], ['Read', 'Save']));
     const harness = await open('/17/settings/invoicing');
@@ -404,6 +471,97 @@ describe('the settings page', () => {
     await tmSettle();
 
     expect(await (await field(harness, 'acme.invoicing.prefix')).getValueText()).toBe('XY-');
+  });
+
+  it('reads the settings again once a read that was in flight when the stored settings moved lands', async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    let answer!: (view: TmJsonObject) => void;
+    rig.api.respond('settings/details', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    await rig.router.navigateByUrl('/17/settings/invoicing');
+    await tmSettleUntil(() => reads().length === 1, 'the read leaves');
+
+    // Another tab saves while the read is out; the server had answered the read before that save.
+    TestBed.inject(TmCacheRefresher).adopt(17, { settings: { data: { ...rig.docs.settings, entries: { 'acme.invoicing.prefix': 'XY-' } }, tag: 'S3' } });
+    await tmSettle();
+    rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.prefix': 'XY-' }, setKeys: ['acme.invoicing.prefix'] }));
+    answer(details());
+    await tmSettleUntil(() => reads().length === 2, 'the settings are read again');
+    await tmSettleUntil(() => context()?.details.model().entries['acme.invoicing.prefix'] === 'XY-', 'the new read lands');
+
+    const harness = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+    expect(await (await field(harness, 'acme.invoicing.prefix')).getValueText()).toBe('XY-');
+  });
+
+  it('keeps an edit and reads nothing when the stored settings move in edit mode', async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+
+    TestBed.inject(TmCacheRefresher).adopt(17, { settings: { data: { ...rig.docs.settings, entries: { 'acme.invoicing.prefix': 'XY-' } }, tag: 'S3' } });
+    await tmSettle();
+    await tmSettle();
+
+    expect(reads()).toHaveLength(1);
+    expect([context()!.details.mode(), context()!.details.model().entries['acme.invoicing.prefix']]).toEqual(['edit', 'SI-']);
+  });
+
+  it("resumes a draft with only its own changes, so a colleague's save of another key since neither conflicts nor is reverted", async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.padding': 7 }, setKeys: ['acme.invoicing.padding'], entryStamps: { 'acme.invoicing.padding': ROW_STAMP } }));
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+    const drafts = TestBed.inject(TmDrafts);
+    const draftKey = context()!.details.source.draftKey()!;
+    await tmSettleUntil(() => (drafts.load(draftKey) as TmJsonObject | null)?.['model'] !== undefined, 'the draft is written');
+    const draft = drafts.load(draftKey) as TmJsonObject;
+    // The draft keeps the changed entry alone, with no stamp: the key had no stored row.
+    expect((draft['model'] as TmJsonObject)['entries']).toEqual({ 'acme.invoicing.prefix': 'SI-' });
+    expect((draft['model'] as TmJsonObject)['entryStamps']).toEqual({});
+
+    // --- A reload, after a colleague changed the padding ---
+    TestBed.resetTestingModule();
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.padding': 9 }, setKeys: ['acme.invoicing.padding'], entryStamps: { 'acme.invoicing.padding': LATER_STAMP } }));
+    TestBed.inject(TmDrafts).save(draftKey, draft);
+    await rig.router.navigateByUrl('/17/settings/invoicing');
+    await tmSettleUntil(() => context()?.details.mode() === 'edit' && context()?.details.model().entries['acme.invoicing.prefix'] === 'SI-', 'the draft resumes');
+    const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+    expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('Your unsaved changes were restored.');
+    expect(context()!.details.model().entries['acme.invoicing.padding']).toBe(9);
+
+    rig.api.respond('settings/save', () => saved(details({ values: { 'acme.invoicing.prefix': 'SI-', 'acme.invoicing.padding': 9 }, setKeys: ['acme.invoicing.prefix', 'acme.invoicing.padding'] }), {}, 'S2'));
+    await save(resumed);
+    expect(writes().map((call) => call.body)).toEqual([
+      { fields: ['entries.acme.invoicing.prefix'], entries: { 'acme.invoicing.prefix': 'SI-' }, expectedEntryStamps: { 'acme.invoicing.prefix': null }, concurrency: 'Check' },
+    ]);
+  });
+
+  it("says a resumed draft's key changed on the server since, and saves it against the draft's stamp", async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.padding': 7 }, setKeys: ['acme.invoicing.padding'], entryStamps: { 'acme.invoicing.padding': ROW_STAMP } }));
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.padding')).setText('8');
+    const drafts = TestBed.inject(TmDrafts);
+    const draftKey = context()!.details.source.draftKey()!;
+    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['entries'] !== undefined, 'the draft is written');
+    await tmSettle();
+    const draft = drafts.load(draftKey) as TmJsonObject;
+
+    TestBed.resetTestingModule();
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.padding': 9 }, setKeys: ['acme.invoicing.padding'], entryStamps: { 'acme.invoicing.padding': LATER_STAMP } }));
+    TestBed.inject(TmDrafts).save(draftKey, draft);
+    await rig.router.navigateByUrl('/17/settings/invoicing');
+    await tmSettleUntil(() => context()?.details.mode() === 'edit', 'the draft resumes');
+    await tmSettle();
+    const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+
+    expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('This record changed since you started editing. Saving will ask how to resolve it.');
+    expect(context()!.details.model().entries['acme.invoicing.padding']).toBe(8);
+    expect(context()!.details.model().entryStamps['acme.invoicing.padding']).toBe(ROW_STAMP);
   });
 
   // --- The General tab ---

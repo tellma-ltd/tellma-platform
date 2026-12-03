@@ -63,6 +63,7 @@ export {
   type TmDetailsAbilities,
   type TmDetailsChange,
   type TmDetailsRecord,
+  type TmDetailsResumed,
   type TmDetailsSource,
   tmEntitySource,
   type TmValidationProblem,
