@@ -159,6 +159,7 @@ function loadEditor(): Promise<Type<unknown>> {
 /**
  * The edit side's loader, which a test may replace to fail or delay it, and
  * the editor once any field has loaded it, which every field then shows.
+ * Internal: the kit's fields and the settings page's fields share it.
  */
 export const ɵtmFieldEditorLoader: {
   /** Loads the edit side and resolves its editor's component. */
@@ -631,6 +632,8 @@ export class TmField {
             const view = cell.view;
             return 'end' in view && (view.end.kind === 'image' || view.end.kind === 'file') ? this.#blobOf(cell, view.end.navigation.target) : undefined;
           }),
+          // Spec 0031 §6.2: a glyph follows the label while the assistant's value stands.
+          assisted: computed(() => (this.#record.ɵassisted().has(cell.key) ? this.#l10n.ɵtext('tm.details.assisted')() : null)),
         },
       };
       this.#editing.set(cell.key, entry);

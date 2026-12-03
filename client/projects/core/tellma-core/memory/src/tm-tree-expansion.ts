@@ -61,6 +61,37 @@ function apply(ids: readonly TmId[], changes: readonly TmTreeChange[]): TmId[] {
 }
 
 /**
+ * A page's expanded nodes as the store holds them, read without the
+ * service: a page whose tab has not yet made the service reads them so,
+ * and no change of that tab can be waiting to be written. Internal to the
+ * search page, whose tree code makes the service.
+ *
+ * @param injector - The injector the store and the session come from.
+ * @param page - The search page's canonical path, such as `/17/centers`.
+ * @returns The ids, oldest first: none with no signed-in user, or before the store has read the session's partition.
+ *
+ * @example
+ * ```ts
+ * const expanded = ɵtmStoredExpansion(injector, '/17/centers');
+ * ```
+ */
+export function ɵtmStoredExpansion(injector: Injector, page: string): ReadonlySet<TmId> {
+  return untracked(() => {
+    // The service's partition and document, which it reads the same way; a separate copy keeps the service's own
+    // code out of the chunks that read this alone.
+    const profile = injector.get(TmSession).profile();
+    if (profile === null) {
+      return new Set<TmId>();
+    }
+    const partition: TmPartition = { kind: 'session', sub: profile.sub, sessionHandle: profile.sh };
+    const store = injector.get(TmClientStore);
+    void store.ɵreadOnce(partition);
+    const stored = store.doc<TmTreeDoc>(partition, `tree:${page}`)()?.data;
+    return new Set(Array.isArray(stored?.ids) ? stored.ids : []);
+  });
+}
+
+/**
  * Remembers a tree search page's expanded nodes for the sign-in session, in
  * every tab: a new sign-in starts collapsed.
  *

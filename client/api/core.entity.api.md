@@ -26,6 +26,7 @@ export interface TmActionDialogContext<A = TmJsonObject> {
     readonly action: TmEntityActionDescriptor;
     close(outcome?: TmEntityActionOutcome | null): void;
     readonly entity: string;
+    guard(check: (() => boolean | Promise<boolean>) | null): void;
     readonly ids: readonly TmId[];
     readonly initial: Partial<A>;
     run(args: A, options?: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null>;
@@ -34,9 +35,11 @@ export interface TmActionDialogContext<A = TmJsonObject> {
 
 // @public
 export interface TmActionDialogRunOptions<A> {
+    readonly failed?: (error: unknown) => void;
     readonly form?: FieldTree<A>;
     readonly ids?: readonly TmId[];
     readonly keepOpen?: boolean;
+    readonly report?: (outcome: TmEntityActionOutcome) => TmEntityActionOutcome;
     readonly rethrow?: readonly TmApiErrorKind[];
 }
 
@@ -53,7 +56,14 @@ export interface TmConfirmationAttempt {
 }
 
 // @public
+export interface TmConfirmationChoice {
+    readonly choice: 'cancel' | 'continue' | 'skip';
+    readonly warnings: number;
+}
+
+// @public
 export interface TmConfirmationContext {
+    readonly answered?: (answer: TmConfirmationChoice) => void;
     readonly confirmations?: readonly string[];
     readonly entity?: string;
     readonly ids?: readonly TmId[];
@@ -84,6 +94,7 @@ export interface TmEntitiesResult<T = TmJsonObject> {
 
 // @public
 export interface TmEntityActionOptions {
+    readonly answered?: (answer: TmConfirmationChoice) => void;
     readonly arguments?: TmJsonObject;
     readonly include?: readonly string[];
     readonly returnEntities?: boolean;

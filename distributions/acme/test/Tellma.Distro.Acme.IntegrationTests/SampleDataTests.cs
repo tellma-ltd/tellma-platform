@@ -51,6 +51,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         /// <summary>The sandbox seed tenant.</summary>
         private const int Sandbox = 2;
 
+        /// <summary>The code of the Administrator role every tenant is seeded with.</summary>
+        private const string AdministratorRoleCode = "Administrator";
+
         /// <summary>The header a browser's API call carries, as the client shell sends it.</summary>
         private const string ClientHeaderValue = "web/1.0";
 
@@ -58,7 +61,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
         private const string Census = """
             SELECT (SELECT COUNT(*) FROM [gl].[Centers]) + (SELECT COUNT(*) FROM [acme].[Currencies])
                 + (SELECT COUNT(*) FROM [acme].[Customers]) + (SELECT COUNT(*) FROM [acme].[CustomerContacts])
-                + (SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] IN (N'Sales', N'CenterReaders'))
+                + (SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] IN (N'Sales', N'CenterReaders', N'CustomerEditors'))
                 + (SELECT COUNT(*) FROM [core].[Users] WHERE [Id] > 1 AND ([Email] IS NULL OR [Email] <> N'admin@localhost'))
                 + (SELECT COUNT(*) FROM [acme].[SalesInvoices]) + (SELECT COUNT(*) FROM [acme].[SalesInvoiceLines]);
             """;
@@ -71,7 +74,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     four inactive, two currencies, sixty customers with pictures and contacts, the roles,
         ///     the principals bound to their seeded subjects with their catalog hints, and twenty
         ///     invoices, six of them closed; running the step again inserts nothing and records a hint
-        ///     the catalog lost.
+        ///     the catalog lost; a tenant provisioned at the step's first version, which has no
+        ///     customer editors, gains their role, its editor and the editor's hint on the next run,
+        ///     every other row kept; and a tenant provisioned before the pin keepers gains them, their
+        ///     memberships and their hints on the next run, every other row kept.
         /// </summary>
         /// <returns>A task that completes when the data is checked.</returns>
         [Fact]
@@ -84,7 +90,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 bool live = tenant == Live;
 
                 // --- The step completed at its version, after GL's ---
-                Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT [Version] FROM [dbo].[__TellmaProvisioning] WHERE [Step] = N'{AcmeSampleDataStep.StepName}';"));
+                Assert.Equal(AcmeSampleDataStep.StepVersion, await ScalarAsync<int>(db, $"SELECT [Version] FROM [dbo].[__TellmaProvisioning] WHERE [Step] = N'{AcmeSampleDataStep.StepName}';"));
 
                 // --- The centers: Acme's tree in place of GL's default, four of them inactive ---
                 Assert.Equal(AcmeSampleCenters.Count, await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [gl].[Centers];"));
@@ -110,9 +116,23 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     WHERE R.[Code] = N'CenterReaders' AND P.[Resource] = 'gl.Center' AND P.[Action] = 'Read';
                     """));
                 Assert.Equal(7, await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId] WHERE R.[Code] = N'Sales';"));
+                Assert.Equal(
+                    ["acme.Currency|Read", "acme.Customer|Read", "acme.Customer|Save"],
+                    await ColumnAsync(db, $"""
+                        SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
+                        WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
+                        """));
 
                 // --- The individuals: bound to their seeded subjects, invited, each in its role; the sandbox's own in tenant 2 alone ---
-                List<AcmeDevelopmentPrincipal> individuals = [AcmeDevelopmentPrincipals.SalesMember, AcmeDevelopmentPrincipals.CenterReader];
+                List<AcmeDevelopmentPrincipal> individuals =
+                [
+                    AcmeDevelopmentPrincipals.SalesMember,
+                    AcmeDevelopmentPrincipals.CenterReader,
+                    AcmeDevelopmentPrincipals.CustomerEditor,
+                    AcmeDevelopmentPrincipals.PinsEnglish,
+                    AcmeDevelopmentPrincipals.PinsArabic,
+                    AcmeDevelopmentPrincipals.AdministratorArabic,
+                ];
                 if (tenant == Sandbox)
                 {
                     individuals.Add(AcmeDevelopmentPrincipals.SandboxOnly);
@@ -135,7 +155,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
                     Assert.Equal(1, await ScalarAsync<int>(db, $"""
                         SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
-                        WHERE U.[Email] = N'{principal.Email}' AND R.[Code] = N'{(principal == AcmeDevelopmentPrincipals.CenterReader ? AcmeSampleData.CenterReadersRoleCode : AcmeSampleData.SalesRoleCode)}';
+                        WHERE U.[Email] = N'{principal.Email}' AND R.[Code] = N'{RoleOf(principal)}';
                         """));
                 }
 
@@ -178,6 +198,77 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
             Assert.Equal(before, await ScalarAsync<int>(acme.TenantConnectionString(Live), Census));
             Assert.Equal(1, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {salesHint} AND [IsActive] = 1;"));
+
+            // --- A tenant at the step's first version: the customer editors' role, its editor and the editor's hint removed ---
+            string liveDb = acme.TenantConnectionString(Live);
+            AcmeDevelopmentPrincipal editor = AcmeDevelopmentPrincipals.CustomerEditor;
+            string editorHint = string.Create(
+                CultureInfo.InvariantCulture,
+                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] = '{editor.Subject}'");
+            await SqlServerFixture.ExecuteAsync(liveDb, $"""
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId] WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}';
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] WHERE U.[Email] = N'{editor.Email}';
+                DELETE P FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId] WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}';
+                DELETE FROM [core].[Roles] WHERE [Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}';
+                DELETE FROM [core].[Users] WHERE [Email] = N'{editor.Email}';
+                """);
+            await SqlServerFixture.ExecuteAsync(acme.CatalogConnectionString, $"DELETE {editorHint};");
+            Assert.Equal(before - 2, await ScalarAsync<int>(liveDb, Census));
+
+            // --- The step at its current version adds them back, and nothing else ---
+            await using (TenantScope scope = await SystemScopeAsync(development.Host, Live))
+            {
+                TenantDescriptor tenant = scope.Services.GetRequiredService<IRequestContextAccessor>().Current.RequireTenant();
+                TenantProvisioningContext context = new(tenant, scope.Services, IsNew: false, AdminSubject: null, AdminEmail: null);
+                await new AcmeSampleDataStep(new DeploymentIdentity(AcmeComposition.Slug, "Development"), TimeProvider.System, NullLogger<AcmeSampleDataStep>.Instance).RunAsync(context);
+            }
+
+            Assert.Equal(before, await ScalarAsync<int>(liveDb, Census));
+            Assert.Equal(
+                ["acme.Currency|Read", "acme.Customer|Read", "acme.Customer|Save"],
+                await ColumnAsync(liveDb, $"""
+                    SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
+                    WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
+                    """));
+            Assert.Equal(editor.Subject, await ScalarAsync<string>(liveDb, $"SELECT [Subject] FROM [core].[Users] WHERE [Email] = N'{editor.Email}' AND [Kind] = 'Individual';"));
+            Assert.Equal(1, await ScalarAsync<int>(liveDb, $"""
+                SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
+                WHERE U.[Email] = N'{editor.Email}' AND R.[Code] = N'{RoleOf(editor)}';
+                """));
+            Assert.Equal(1, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {editorHint} AND [IsActive] = 1;"));
+
+            // --- A tenant provisioned before the pin keepers: their users, memberships and hints removed ---
+            AcmeDevelopmentPrincipal[] keepers = [AcmeDevelopmentPrincipals.PinsEnglish, AcmeDevelopmentPrincipals.PinsArabic];
+            string keeperEmails = $"N'{keepers[0].Email}', N'{keepers[1].Email}'";
+            string keeperHints = string.Create(
+                CultureInfo.InvariantCulture,
+                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] IN ('{keepers[0].Subject}', '{keepers[1].Subject}')");
+            await SqlServerFixture.ExecuteAsync(liveDb, $"""
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] WHERE U.[Email] IN ({keeperEmails});
+                DELETE FROM [core].[Users] WHERE [Email] IN ({keeperEmails});
+                """);
+            await SqlServerFixture.ExecuteAsync(acme.CatalogConnectionString, $"DELETE {keeperHints};");
+            Assert.Equal(before - keepers.Length, await ScalarAsync<int>(liveDb, Census));
+
+            // --- The step at its current version adds them back, and nothing else ---
+            await using (TenantScope scope = await SystemScopeAsync(development.Host, Live))
+            {
+                TenantDescriptor tenant = scope.Services.GetRequiredService<IRequestContextAccessor>().Current.RequireTenant();
+                TenantProvisioningContext context = new(tenant, scope.Services, IsNew: false, AdminSubject: null, AdminEmail: null);
+                await new AcmeSampleDataStep(new DeploymentIdentity(AcmeComposition.Slug, "Development"), TimeProvider.System, NullLogger<AcmeSampleDataStep>.Instance).RunAsync(context);
+            }
+
+            Assert.Equal(before, await ScalarAsync<int>(liveDb, Census));
+            foreach (AcmeDevelopmentPrincipal keeper in keepers)
+            {
+                Assert.Equal(keeper.Subject, await ScalarAsync<string>(liveDb, $"SELECT [Subject] FROM [core].[Users] WHERE [Email] = N'{keeper.Email}' AND [Kind] = 'Individual';"));
+                Assert.Equal(1, await ScalarAsync<int>(liveDb, $"""
+                    SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
+                    WHERE U.[Email] = N'{keeper.Email}' AND R.[Code] = N'{RoleOf(keeper)}';
+                    """));
+            }
+
+            Assert.Equal(keepers.Length, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {keeperHints} AND [IsActive] = 1;"));
         }
 
         /// <summary>
@@ -214,7 +305,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
             string db = acme.TenantConnectionString(1000);
             Assert.Equal(
-                ["gl.sample-centers|1", $"{AcmeSampleDataStep.StepName}|1"],
+                ["gl.sample-centers|1", $"{AcmeSampleDataStep.StepName}|{AcmeSampleDataStep.StepVersion}"],
                 await ColumnAsync(db, "SELECT CONCAT([Step], '|', [Version]) FROM [dbo].[__TellmaProvisioning] WHERE [Step] LIKE '%sample%' ORDER BY [Step] DESC;"));
             Assert.Equal(0, await ScalarAsync<int>(db, Census));
         }
@@ -406,6 +497,17 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         // --- Helpers ---
+
+        /// <summary>The code of the one role the sample data gives a development individual.</summary>
+        /// <param name="principal">The individual.</param>
+        /// <returns>The role's code.</returns>
+        private static string RoleOf(AcmeDevelopmentPrincipal principal)
+        {
+            return principal == AcmeDevelopmentPrincipals.CenterReader ? AcmeSampleData.CenterReadersRoleCode
+                : principal == AcmeDevelopmentPrincipals.CustomerEditor ? AcmeSampleData.CustomerEditorsRoleCode
+                : principal == AcmeDevelopmentPrincipals.AdministratorArabic ? AdministratorRoleCode
+                : AcmeSampleData.SalesRoleCode;
+        }
 
         /// <summary>The serial numbers of an invoice read's related documents, in the extra's order.</summary>
         /// <param name="result">The read.</param>

@@ -5,7 +5,7 @@
 
 import type { TmStringTree } from '@tellma/core';
 
-// The details page's English strings (spec 0031 §3.4, §5.1–§5.3, §6, §10.1),
+// The details page's English strings (spec 0031 §3.4, §5.1–§5.4, §6, §10.1, §11.2, §12),
 // merged under `tm.details` when the page first renders. A language pack
 // carries the same tree; the Arabic one is @tellma/locale-ar/details-strings.
 
@@ -26,6 +26,8 @@ export const TM_DETAILS_STRINGS_EN = {
   uploadsFailed: "Nothing was saved: a file didn't upload.",
   refreshFailed: "This record couldn't be refreshed. Your changes are kept.",
   retry: 'Try again',
+  stepUp: "Saving asks you to confirm it's you.",
+  dismiss: 'Dismiss',
   discard: {
     title: 'Discard changes?',
     message: 'Your changes to this record will be lost.',
@@ -46,4 +48,8 @@ export const TM_DETAILS_STRINGS_EN = {
   filesFailed: "These files couldn't be loaded.",
   fileRefused: '{name}: {message}',
   uploading: 'Uploading {name}',
+  previous: 'Previous record',
+  next: 'Next record',
+  assisted: 'Filled in by the assistant',
+  moreActions: 'More actions',
 } as const satisfies TmStringTree;

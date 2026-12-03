@@ -2,10 +2,13 @@
  * Public API Surface of @tellma/core/details — an entity record's details
  * page: the routed host that reads, views, edits and creates the record,
  * the source page over any other source, the context a layout reads with
- * `injectTmDetails()`, the layout kit a layout is written in, and the
- * validation schema every record's form gets. It loads with the first
- * details route; the edit controls load on the first edit, and a child
- * grid's grid once it nears the viewport.
+ * `injectTmDetails()`, the layout kit a layout is written in, the
+ * validation schema every record's form gets, and the page action bar that
+ * ends a page hatch's compact header. It loads with the first
+ * details route; the edit controls load on the first edit, a child grid's
+ * grid once it nears the viewport, the pager with the first record opened
+ * from a search page, and the entity picker's Create and Edit page when a
+ * picker opens it.
  *
  * @packageDocumentation
  */
@@ -15,9 +18,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-// --- The routed host and the source page ---
-export { TmDetailsHost } from './src/tm-details-host';
+// --- The routed host, the source page, and the loader of the picker's Create and Edit page ---
+export { TmDetailsHost, ɵtmDetailsPickerPage } from './src/tm-details-host';
 export { TmDetailsPage } from './src/tm-details-page';
+
+// --- The page's action bar, which the compact header ends with, and a page outside the host renders too ---
+export { TmPageActionBar } from './src/tm-page-action-bar';
 
 // --- The record's context, as its layout sees it ---
 export {
@@ -34,14 +40,15 @@ export {
 // --- The layout kit ---
 export { TmDetailsKit } from './src/tm-details-kit';
 export { TmDetailsCard, TmDetailsCardSection } from './src/tm-details-card';
-export { TmField, type TmFieldEditContext, TmFieldEdit, TmFieldView, type TmFieldViewContext } from './src/tm-field';
+export { TmField, type TmFieldEditContext, TmFieldEdit, TmFieldView, type TmFieldViewContext, ɵtmFieldEditorLoader } from './src/tm-field';
 export { TmFieldGroup } from './src/tm-field-group';
 export { TmChildGrid } from './src/tm-child-grid';
 export { TmChildFiles } from './src/tm-child-files';
 export { TmDetailsTab, TmDetailsTabContent, TmDetailsTabs } from './src/tm-details-tabs';
+export { TM_DETAILS_SCOPE as ɵTM_DETAILS_SCOPE, type TmDetailsScope as ɵTmDetailsScope } from './src/tm-details-scope';
 export { TmDetailsAside, ɵTmDetailsAsideContent } from './src/tm-details-aside';
 export { TmDetailsAudit } from './src/tm-details-audit';
-export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsTitleExtra } from './src/tm-details-extra';
+export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsHeaderBand, TmDetailsTitleExtra } from './src/tm-details-extra';
 
 // --- Validation ---
 export {
@@ -51,11 +58,16 @@ export {
   ɵtmDetailsNodeAt,
 } from './src/tm-details-schema';
 
+// --- The editor's parts: the leave guard, and the dialogs, which load on first use ---
+export { tmLeaveGuard, type TmLeaveGuardCheck } from './src/tm-leave-guard';
+export { type TmConflictInfo, TmDetailsDialogs } from './src/tm-details-dialogs';
+
 // --- Sources ---
 export {
   type TmDetailsAbilities,
   type TmDetailsChange,
   type TmDetailsRecord,
+  type TmDetailsResumed,
   type TmDetailsSource,
   tmEntitySource,
   type TmValidationProblem,

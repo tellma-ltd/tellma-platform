@@ -6,116 +6,11 @@
 import { type Page, type Route } from '@playwright/test';
 import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, holdSelectChunks, test } from '../support/acme';
+import { expect, holdSegmentedChunks, holdSelectChunks, test } from '../support/acme';
+import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 
 // Stable layout (spec 0024 §14): the skeleton a cold entry holds has the
 // page's final geometry, so the page replaces it with no layout shift.
-
-/** One layout shift the page reported, as the failure message shows it. */
-interface AcmeShift {
-  /** The shift's score. */
-  readonly value: number;
-  /** When it happened, in milliseconds from the document's start. */
-  readonly startTime: number;
-  /** The elements that moved, up to the five the browser names. */
-  readonly sources: readonly {
-    /** A short selector path: the node, then up to three of its ancestors. */
-    readonly node: string;
-    /** Its box before the shift, as `x,y widthxheight`. */
-    readonly previousRect: string;
-    /** Its box after the shift, as `x,y widthxheight`. */
-    readonly currentRect: string;
-  }[];
-}
-
-/**
- * Lists the shifts, one line per source, so a failure can be read from the
- * log alone.
- *
- * @param shifts - The shifts the page reported.
- * @returns The failure message.
- */
-function describeShifts(shifts: readonly AcmeShift[]): string {
-  const lines = shifts.flatMap((shift) => [
-    `shift ${shift.value} at ${shift.startTime.toFixed(1)} ms`,
-    ...shift.sources.map(
-      (source) => `  ${source.node}: ${source.previousRect} -> ${source.currentRect}`,
-    ),
-  ]);
-  return ['the page shifted:', ...lines].join('\n');
-}
-
-/**
- * Records every layout shift of the page's next documents, from the first
- * frame on, with the elements that moved and their boxes before and after.
- *
- * @param page - The page.
- * @returns A promise that settles once the recording is installed.
- */
-async function recordShifts(page: Page): Promise<void> {
-  await page.context().addInitScript(() => {
-    // The node's tag, id and first two classes, then its ancestors', up to four in all.
-    const path = (node: Node | null): string => {
-      const names: string[] = node !== null && !(node instanceof Element) ? [node.nodeName] : [];
-      let element = node instanceof Element ? node : (node?.parentElement ?? null);
-      while (element !== null && names.length < 4) {
-        const id = element.id === '' ? '' : `#${element.id}`;
-        const classes = Array.from(element.classList)
-          .slice(0, 2)
-          .map((name) => `.${name}`)
-          .join('');
-        names.push(`${element.localName}${id}${classes}`);
-        element = element.parentElement;
-      }
-      return names.length === 0 ? '(removed node)' : names.join(' < ');
-    };
-    const rect = (box: DOMRectReadOnly): string => `${box.x},${box.y} ${box.width}x${box.height}`;
-    const shifts: AcmeShift[] = ((window as { __acmeShifts?: AcmeShift[] }).__acmeShifts = []);
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries() as (PerformanceEntry & {
-        value: number;
-        hadRecentInput: boolean;
-        sources?: readonly {
-          node: Node | null;
-          previousRect: DOMRectReadOnly;
-          currentRect: DOMRectReadOnly;
-        }[];
-      })[]) {
-        if (!entry.hadRecentInput) {
-          shifts.push({
-            value: entry.value,
-            startTime: entry.startTime,
-            sources: (entry.sources ?? []).map((source) => ({
-              node: path(source.node),
-              previousRect: rect(source.previousRect),
-              currentRect: rect(source.currentRect),
-            })),
-          });
-        }
-      }
-    }).observe({ type: 'layout-shift', buffered: true });
-  });
-}
-
-/**
- * The shifts the page's current document reported, read two frames on: a
- * shift is reported in the frame after it happens.
- *
- * @param page - The page.
- * @returns The shifts.
- */
-function settledShifts(page: Page): Promise<AcmeShift[]> {
-  return page.evaluate(
-    () =>
-      new Promise<AcmeShift[]>((settle) =>
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() =>
-            settle((window as { __acmeShifts?: AcmeShift[] }).__acmeShifts ?? []),
-          ),
-        ),
-      ),
-  );
-}
 
 test.describe('layout shift', () => {
   test('a cold entry moves from its skeleton to its chrome with zero shift', async ({
@@ -240,6 +135,57 @@ test.describe('layout shift', () => {
         describeShifts(shifts),
       ).toEqual([]);
     });
+
+    // The search page's view toggle loads once the first rows land; until it
+    // does, a stand-in of its geometry holds its place at the toolbar's end,
+    // so the swap moves nothing: with its labels hidden, and from xl with them.
+    for (const [name, width] of [
+      ['icons only', 1100],
+      ['labelled', 1600],
+    ] as const) {
+      test(`the view toggle replaces its stand-in with zero shift (${name})`, async ({
+        page,
+        text,
+        cast,
+      }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await signInAs(page, cast.user);
+        await recordShifts(page);
+        const segmented = await holdSegmentedChunks(page);
+
+        await page.goto('/1/customers');
+        await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+        const standIn = page.locator('.tm-search-view-standin');
+        const refresh = page.locator('tm-page-header [data-tm-refresh]');
+        // The page settles first: its rows, the pager's status and the fonts.
+        await expect(
+          page.getByRole('grid').locator('[role="rowgroup"] [role="row"]').first(),
+        ).toBeVisible();
+        await expect(page.locator('tm-pager .tm-pager__fraction')).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        await expect(standIn).toBeVisible();
+        await expect(page.locator('tm-segmented[data-tm-view]')).toHaveCount(0);
+        const before = [await standIn.boundingBox(), await refresh.boundingBox()];
+        const earlier = (await settledShifts(page)).length;
+
+        await segmented.release();
+        // The stand-in stays beside the toggle, hidden once the toggle is whole.
+        await expect(standIn).toBeHidden();
+        const toggle = page.locator('tm-segmented[data-tm-view]');
+        await expect(toggle).toBeVisible();
+        // From xl the toggle shows its labels, as its stand-in did.
+        await expect(toggle.locator('.tm-segmented__label').first()).toBeVisible({
+          visible: width >= 1600,
+        });
+        expect([await toggle.boundingBox(), await refresh.boundingBox()]).toEqual(before);
+        // Only the swap is judged: the shifts reported after the release.
+        const shifts = (await settledShifts(page)).slice(earlier);
+        expect(
+          shifts.map((shift) => shift.value),
+          describeShifts(shifts),
+        ).toEqual([]);
+      });
+    }
   });
 
   // An error state inside the content box needs a page whose read fails (specs 0030, 0031).

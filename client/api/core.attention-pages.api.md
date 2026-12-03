@@ -5,16 +5,18 @@
 ```ts
 
 import { ActivatedRouteSnapshot } from '@angular/router';
+import * as _angular_core from '@angular/core';
 import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
 import { CanActivateFn } from '@angular/router';
+import { ComponentRef } from '@angular/core';
 import { DestroyRef } from '@angular/core';
 import { EnvironmentProviders } from '@angular/core';
 import { ErrorHandler } from '@angular/core';
-import * as i0 from '@angular/core';
 import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
+import * as lucide from 'lucide';
 import { Observable } from 'rxjs';
 import { OnInit } from '@angular/core';
 import { Provider } from '@angular/core';
@@ -39,21 +41,21 @@ export class TmNotificationSettings {
     protected readonly body: Signal<TmNotificationSettingsBody | null>;
     protected readonly busy: Signal<boolean>;
     protected readonly failure: Signal<TmRouteErrorKind | null>;
-    readonly headingLevel: i0.InputSignal<TmCardHeadingLevel>;
+    readonly headingLevel: _angular_core.InputSignal<TmCardHeadingLevel>;
     protected load(): void;
     protected readonly slot: Signal<ViewContainerRef>;
-    readonly user: i0.InputSignal<TmNotificationSettingsUser>;
+    readonly user: _angular_core.InputSignal<TmNotificationSettingsUser>;
     protected readonly views: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmNotificationSettings, "tm-notification-settings", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; "headingLevel": { "alias": "headingLevel"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmNotificationSettings, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmNotificationSettings, "tm-notification-settings", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; "headingLevel": { "alias": "headingLevel"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmNotificationSettings, never>;
 }
 
 // @public
 export class TmNotificationSettingsPage {
     constructor();
     protected readonly section: Signal<TmNotificationSettings | undefined>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmNotificationSettingsPage, "tm-notification-settings-page", never, {}, {}, never, never, true, never>;
-    static ɵfac: i0.ɵɵFactoryDeclaration<TmNotificationSettingsPage, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmNotificationSettingsPage, "tm-notification-settings-page", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmNotificationSettingsPage, never>;
 }
 
 // @public

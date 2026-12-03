@@ -80,8 +80,18 @@
 /* ---- Size select ---- */
 
 /* The select and a hidden copy of every option's text share one grid cell:
-   the cell is as wide as the widest of them, and the select fills it. */
+   the cell is as wide as the widest of them, and the select fills it.
+   The cell also hands the select the pager's step as the ladder locals an
+   unsized select inherits: the select's deferred block inserts it before
+   its bindings apply, so until its size class lands it would otherwise
+   draw at the default step's height, and a frame painted in between would
+   grow the pager and move the row around it. Once the class lands, the
+   select declares the same values itself. */
 .tm-pager__size {
+  --tm-field-block-size: var(--tm-pager-block-size);
+  --tm-field-padding-x: var(--tm-pager-padding-x);
+  --tm-field-font-size: var(--tm-pager-font-size);
+
   display: inline-grid;
   margin-inline-start: var(--pager-select-gap);
 }
@@ -141,7 +151,8 @@
   box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--field-focus-halo);
 }
 
-.tm-pager__proxy--disabled {
+/* Disabled, as its aria-disabled says. */
+.tm-pager__proxy[aria-disabled] {
   background: var(--field-bg-disabled);
   color: var(--field-text-disabled);
   cursor: default;
@@ -161,6 +172,6 @@
   color: var(--field-icon);
 }
 
-.tm-pager__proxy--disabled .tm-pager__proxy-caret {
+.tm-pager__proxy[aria-disabled] .tm-pager__proxy-caret {
   color: var(--field-text-disabled);
 }

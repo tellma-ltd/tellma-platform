@@ -1,0 +1,47 @@
+/**
+ * Public API Surface of @tellma/core/admin — the stock admin pages' parts,
+ * which the core feature's declarations load lazily: the five locale fields
+ * (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`,
+ * `tm-region-field` and `tm-digits-field`), which offer only valid codes,
+ * each in a details layout or standalone; and the user page, its layout
+ * (`tm-user-details`), the parts a distribution's layout reuses
+ * (`tm-user-fields`, `tm-user-tabs`, `tm-user-memberships`,
+ * `tm-user-sign-in`, `tm-signature-field`) and the Invite and Issue
+ * credentials dialogs, each in a chunk of its own; and the settings page
+ * (`TmSettingsPage`), its source and context, and the parts a feature's own
+ * settings tab reuses (`tm-setting-field`, `tm-settings-category`). It loads
+ * with the pages that show them, never with the app's first frame.
+ *
+ * @packageDocumentation
+ */
+
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+// --- The locale fields ---
+export {
+  TmCalendarField,
+  TmDigitsField,
+  TmLanguageField,
+  ɵTmLocaleField,
+  TmRegionField,
+  TmTimeZoneField,
+} from './src/locale/tm-locale-fields';
+export type { TmCalendarScope, TmLanguageScope, TmRegionScope } from './src/locale/tm-locale-options';
+
+// --- The user page: its layout, the parts a distribution's layout reuses, and the actions' dialogs ---
+export { TmSignatureField } from './src/users/tm-signature-field';
+export { TmUserDetails, TmUserFields, TmUserLocaleFields, TmUserStateBadge, TmUserTabs } from './src/users/tm-user-details';
+export { TmUserMemberships } from './src/users/tm-user-memberships';
+export { TmUserSignIn } from './src/users/tm-user-sign-in';
+export { TM_ADMIN_DIALOGS as ɵTM_ADMIN_DIALOGS, type TmAdminDialogs as ɵTmAdminDialogs } from './src/tm-admin-dialogs';
+
+// --- The settings page: its source, its context, and the parts a feature's own tab reuses ---
+export { TmSettingField } from './src/settings/tm-setting-field';
+export { TmSettingsCategory } from './src/settings/tm-settings-category';
+export { injectTmSettings, type TmSettingsContext, ɵTmSettingsPageState } from './src/settings/tm-settings-context';
+export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-settings-diff';
+export { TmSettingsPage } from './src/settings/tm-settings-page';
+export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';

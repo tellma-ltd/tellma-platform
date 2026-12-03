@@ -384,6 +384,294 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-455: PC-F125 becomes blocking and takes a new slot, pc-f4
+
+PC-160's fourth integrate (67097292, CI 47102930119) fixed the view-toggle shift; layout-shift.spec passed in both projects. The run failed only on acme-client (ubuntu-latest) chromium launcher.spec:142, which saw no tenant name in the app bar within 5 s of page.goto('/1') and passed on retry. This is the third Acme ubuntu run in a day lost to the shell not being up on tenant 1 in time, after shell-axe.spec and shell-warm.spec in PC-138's CI 47060191995 and 47066723984 (PC-F125). The artifacts are not available to the run, so the shared cause is a probable one, not a proven one. PC-F125's row makes it blocking on a recurrence, and it now costs every checkpoint's Acme leg a rerun, so it becomes blocking under D-229, ahead of the T1 queue. All the fix slots hold parked items (pc-f PC-183, pc-f2 PC-F114, pc-f3 PC-178), so PC-F125 gets a new slot, pc-f4, cut from 60a03ccd. The heavy-agent count stays within D-028. PC-160 does not own this flake. As in D-410, it pushes an empty integrate commit to run CI again, and lands on green with the cause open in PC-F125.
+
+### D-454: PC-F120 becomes blocking and PC-160 takes it
+
+PC-160's third integrate (9c7a5648, CI 47084642372) failed only in acme-client (ubuntu-latest): layout-shift.spec "the view toggle replaces its stand-in with zero shift (labelled)" on chromium saw two 0.0716 shifts at about 1227 ms, in which div.tm-page-header__end went from 484x30.6 to 343x45.6 and back, and passed on retry. That is the failure PC-F120 predicted (tm-segmented enters its @defer block at the md step before its sm host class applies), and PC-F120's own row makes it blocking on such a flake. The fix is small, on the search page PC-160 already works on, and PC-160 cannot land until the Acme leg is green, so PC-160 takes PC-F120 in its slot as a CI fix rather than waiting for a separate blocking slot: give the unsized host the size its container asks for before the deferred content paints, pin it with a unit test that records the box at insertion, and run the toggle's layout-shift spec locally (D-448) before re-integrating. If the root cause turns out not to be the md-then-sm swap, PC-160 reports before changing anything else.
+
+PC-160's probe found that the swap explains only the height. At insertion the deferred block has had no update pass, so tm-segmented has no size class (44.6 px tall) and no segments, because its control-flow loop renders only in the update pass (6 px wide instead of 167.5). The empty track is the larger part of the shift: 141 px of width. The lazy tm-search-owner chunk does not widen the window. A size-only fix would leave the test flaky, so it is rejected. PC-160 fixes the shared cause instead: deferred replacement content must not take the stand-in's place before its first update pass has run. It keeps the stand-in's footprint, or keeps the replacement out of layout, until the toggle has rendered its segments (the data-labels attribute shows this). It also hands the size down from the container. This goes in tm-segmented or the shared swap layer where possible, so the tabs' segmented control is covered too; a fix only in the search host must still record the tabs' exposure as a fix row. ./search must stay at or under 30. If the bytes cannot be found by savings, PC-160 stops and reports, and does not raise the budget.
+
+### D-453 — PC-138: a route's required loader entry in the initial set is accepted with the initialJs warning showing (2026-12-02)
+
+PC-138's merged tree measures Acme initialJs at 243.04 against the 243 warn line (D-451).
+- 20 B gzip of that is real: the settings route's loader in the route hosts table, which every routed page needs in the initial set. The rest is lazy-chunk hashes.
+- The implementer measured the alternatives:
+  - a shared admin loader gave 243.02, but the tm/lazy-layouts lint rule requires a literal import() per declaration;
+  - a mapper loader gave +3 B more.
+  No saving offsets it.
+- The warning does not fail the build; the error level is 260.
+- Ruling: a route entry that the spec requires, written as compactly as the lint rules allow, may push initialJs past the warn line with the warning showing. The warn line is not raised; that stays the product owner's call (D-451).
+- Any other initial-set growth still needs matching savings or a stop.
+- For Ahmad: six more admin pages (spec 0032) will each add a route entry of about 20 B. Either set a new warn line for the initial set or name where the savings should come from.
+
+### D-452 — An implementer may prove its own new Acme e2e specs locally before CI (2026-12-02)
+
+This extends D-448. PC-137's users.spec ran for the first time in CI and needed three CI rounds of about 25 minutes each.
+- An implementer may now run its own new or changed Acme e2e specs alone, through the Acme e2e host script, one project at a time. It may do this before CI, for example while R1 reads the commit.
+- Any fix that run calls for goes into the next fix round, not into the commit under review.
+- The full Acme browser suite, other e2e and axe suites and the Acme publish still run only in CI. That is the full gate that D-442 keeps on GitHub.
+
+### D-451 — Acme initialJs at its 243 warn line: a hash-only move is pushed with the warning; real growth stops (2026-12-02)
+
+PC-162's CI fix touched only lazy code: the details entry point and a spec. Its Acme Release build still put initialJs at 243.00 against the 243 warn line, up from 242.99, and reported a budget-warning.
+- The +0.01 KB comes from the lazy chunks' new content hashes, which the initial bundle embeds as file names. It is a gzip rounding step, not new initial code.
+- A budget-warning does not fail the build or CI; only the 260 error level does.
+- Ruling: a move of 0.02 KB or less in initialJs, from a change that adds no code to the initial set, is pushed with the warning showing, and the warn line is not raised.
+- A checkpoint that adds code to the initial set must find savings to match, or stop and report. The warn line goes up only on the product owner's say.
+- For Ahmad: the initial set has grown from its 230 warn line to 243 through successive raises (D-440 and earlier). The next growth needs savings or a decision.
+
+### D-450 — PC-162: detailsRoute 87 → 89; Acme initialJs now 0.01 KB under its warn line (2026-12-02)
+
+PC-162 (the page hatch, the compact header and TmPageActionBar) measured these on its tree merged with platform-core 190c63d4 (PC-159, PC-F121 and PC-137 included), with a local Acme Release build (D-442).
+- Acme detailsRoute is 88.83, +2.05 over platform-core's 86.78, for the action bar, its deferred view and the hatch. The line goes to 89, the measurement rounded up to the next 0.5. That is within D-031's cap (89.5) and within 1.25 × its spec figure.
+- ./details is 28.60 against its 28.75 ceiling (D-414), so 0.15 KB is left. Its next growth must come with savings or go to the product owner.
+- Acme initialJs is 242.99 against its 243 warn line, and the warn line is not raised (D-440). The next checkpoint that reaches the initial set must find savings or report before raising.
+- The @tellma/core-ui/tooltip change (hide a microtask after blur, to avoid a signal write mid-render when a focused button disables itself) is a listed deviation of PC-162's. R2 judged it safe for the tooltip's other users.
+- For Ahmad: §5.4 should name the focus target after Save or Cancel under the compact header. Edit is a menu item there, so focus goes to the More actions trigger, or to the h1 when the bar is not live.
+
+### D-449 — PC-160: ./search back to 30 in fix1, or park (2026-12-02)
+
+PC-160 measured @tellma/core/search's main chunk at 30.14 KB, up from 28.99, and raised the line to 30.5. The product owner set that line at 30 (D-433), and 30 is already above 1.25 × the 23.5 that replaced spec 0030 §1's 16, so D-414 gives no room for a listed deviation.
+- The implementer had already moved the picker page into its own lazy chunk (1.82 of 2). Moving the owner resolution, the crumb and Open in into one more chunk measured 30.08, still over.
+- The overage is 0.15 KB, so the item is not parked yet. R1 runs now and is asked for savings in the main chunk. fix1 must bring ./search to 30 or below and put the line back at 30.
+- If fix1 cannot, PC-160 parks for the product owner with the measurements. Acme searchRoute 115 → 116 (115.81) stays a listed deviation within 1.25 × 110.
+
+### D-448 — A failing Acme e2e spec may be run alone locally by its implementer (2026-12-02)
+
+PC-137's new Acme e2e spec (users.spec, "creates a user with a time-limited membership") failed CI on Linux twice. Both runs were deterministic: the label click was intercepted by the native radio, then the save got a 401 in chromium and the Sales role option was missing in chromium-ar. The spec had never been run anywhere before CI.
+- D-442 keeps only the full gate on GitHub. Waiting a 25-minute CI run for each guess at one test is the throughput loss it was meant to avoid.
+- So, when an implementer's own Acme e2e spec fails in CI, it may run that one spec locally through the Acme e2e host script, one project at a time, to reproduce the failure and prove the fix.
+- The full Acme browser suite, the other e2e and axe suites and the Acme publish still do not run locally.
+
+### D-447 — PC-159: searchRoute 114.5 → 115, detailsRoute 86.5 → 87 (2026-12-02)
+
+PC-159 (selection, selection bar, bulk actions, declared page actions) measured these on its tree merged with platform-core e03729ca (PC-161 included), with the fixture build and a local Acme Release build (D-442).
+- R1-1's saving came first. The entity-action helpers left the static /entity for the shared /private entry point, which only lazy chunks reach. That took ./entity back to its base (14.90, line 15), Acme searchRoute 113.92 → 113.77 and detailsRoute 85.22 → 85.04.
+- searchRoute is 114.62 (fixture and Acme), +0.20 in the search main chunk for the deferred bar block, its error branch, the ready hand-off and the leading group's swap. The line goes to 115, a listed deviation within 1.25 × 110 = 137.5.
+- detailsRoute is 86.55 in Acme, +0.06 over PC-161's 86.49, from shared chunks splitting further; the route loads no new module. The line goes to 87, a listed deviation within 1.25 × its spec figure.
+- The core-ui pager did not grow (4.09 of 4.1).
+- For Ahmad (deviation 1): spec 0030 §3.1's run contract and its Notifications example need the new confirmations parameter.
+
+### D-446 — PC-161's Windows-only Acme unit failure: PC-F122, failed jobs re-run (2026-12-02)
+
+CI 46949828494 on pc/PC-161 bf5b9314 was green except acme-client (windows-latest). Its Acme unit step reported "page error: Cannot connect to the server in 60 seconds" with test files not finished. The same step passed on Ubuntu, and PC-161's own Acme Release build passed locally.
+- It is not PC-161's code. It is a new form of the Windows Acme unit instability (compare PC-F110's hang).
+- Under D-011 it gets a root-cause item, PC-F122: non-blocking, and blocking if it recurs.
+- Rather than push an empty integrate commit, I re-ran only the failed jobs of the same run (gh run rerun --failed). The commit and the tree under test are unchanged, so the rerun's verdict counts for land under D-154.
+
+### D-445 — PC-F121 becomes blocking: the search-host helper defeats local checks (2026-12-02)
+
+PC-F121 (tm-search-host.spec's `until` helper burns 10 ms of fake time on each real-time poll) was non-blocking, and was to become blocking only if it failed a CI run.
+- Under the current machine load, "holds the bar for at least its minimum time when the result lands at once" fails every solo local run, on platform-core itself (628887a0, 118/119). PC-137, PC-161 and PC-159 each had to prove it pre-existing.
+- Since D-434 and D-442 rest on local targeted checks, a test that always fails locally erodes them for every search checkpoint. So I promote PC-F121 to a blocking fix (D-229: blocking fixes first).
+- It takes the free fix slot pc-f. Two lanes are in CI and one is in fix1, so this stays within D-028.
+- Test code only. The approach is the condition wait PC-161 used for tmSearchTestReturnLoads.
+
+### D-444 — No git stash in any slot; PC-161 fix2 rulings (2026-12-02)
+
+- Incident: git stashes are shared by every worktree. PC-161 (pc-4) ran git stash pop, which took PC-159's "pc159-wip" stash (pc-3) into pc-4. PC-161 then discarded it there with git reset --merge, so the stash entry is gone. PC-159 was warned to check its tree and was offered the dangling commit for recovery.
+- Outcome: nothing was lost. PC-159 checked its three dangling stashes (pc159-wip, pc159-new, pc159-all) against its tree. Every difference was a later deliberate edit, and its own pops had dropped them; pc-4's pop had most likely conflicted. I dropped the two leftover run entries (PC-159's pc159-all2, whose diffs are saved in the scratch folder, and PC-161's fix2 wip, already committed) and left the pre-run entry on main.
+- Rule: no implementer or fixer uses git stash in any form. To set work aside, make a WIP commit on the branch or save a diff to a scratch file. The brief template says so, and PC-137 and PC-159 were told mid-flight.
+- PC-161 R2-3 (./pager above D-414's 1.25 × 2 KB ceiling): ruled no further raise. Fix2 saved code in the pager this checkpoint touches (4.13 → 4.09), so the line stays at 4.1, which is already with Ahmad.
+- PC-161 merged-tree raises, measured by its local Acme Release build (D-442) and fixture probe: searchRoute 114 → 114.5 (Acme 114.46, fixture 114.47) and detailsRoute → 86.5 (Acme 86.49). Each is a listed deviation within 1.25 × spec. R2-2 found that searchRoute's +0.90 KB is a chunk split: the details paging chunk imports @tellma/core-ui/pager, which moves the pager into a shared chunk.
+
+### D-443 — PC-158: searchRoute 113.5 → 114 (2026-12-02)
+
+PC-158 (column editor, expression columns, the columns preference) measured the fixture's searchRoute at 113.62 KB on its tree merged with platform-core (PC-136 included). The Acme Release build measured searchRoute 113.59 locally (D-442).
+- The growth is the checkpoint's own: the column editor's host code in the ./search main chunk, +0.96 KB (27.83 → 28.79).
+- Ruling: the line goes to 114, the measured cost rounded up under D-031. It is the same kind of raise as D-430 and D-436, and a listed deviation within D-414's 1.25 × 110 = 137.5.
+- ./search measures 28.79 against its 30 line (D-433). The tm-search-columns chunk is 5.20 against 5.5.
+
+### D-442 — Implementers measure Acme budgets locally; only the full gate stays on GitHub (2026-12-02)
+
+I had read D-434 as leaving every Acme build to CI. So the Acme-only size lines were first measured in CI, and PC-136 took two red runs to find detailsRoute 85.05, corePrimaryFirstFrame 55.07 and Acme initialJs 242.83. These lines are detailsRoute, searchRoute, corePrimaryFirstFrame and the Acme initialJs.
+- Ruling (Ahmad): D-434 moved only the full gate to GitHub (about 90 minutes locally against 25 on GitHub) to raise throughput. It did not mean waiting on GitHub for every check of code the agent touched. An agent that has touched bundle size checks the limits locally.
+- The brief template now lists the Acme Release build among the targeted local checks, after the client build: pnpm --dir distributions/acme/src/Tellma.Distro.Acme.Client run build. It applies whenever a change can move bundle size, and its budgets step measures the Acme-only lines that size:check cannot.
+- On GitHub only: the full suites, integration, e2e and axe, the Acme browser suites and dotnet publish, Windows, and an unfiltered dotnet test.
+- PC-137, PC-158 and PC-161 were told mid-flight.
+
+### D-441 — PC-158: Ahmad allows restoring the prettier-rewrapped files (2026-12-02)
+
+During PC-158's fix1 the implementer ran prettier --write over 10 whole files, which rewrapped them (+1783/−343 of churn). The permission classifier then blocked its git checkout of those files, so I paused it and notified Ahmad.
+- Ruling (Ahmad: "Allow PC-158 to restore"): the implementer restores those 10 files by path, never a directory, after saving their diff to the scratchpad. It then re-applies only its own fix lines and finishes R1-7.
+- No Review 2 (one major, off the two-review list), so fix1 is followed by merging platform-core and integrating.
+- The brief rule against running a formatter over whole files stands (D-434).
+
+### D-440 — PC-136: @tellma/core '.' 56 → 57, tm-launcher-icons 1.5 → 2, fixture initialJs warn 240.5 → 241.5 (2026-12-02)
+
+PC-136 (the /admin scaffold, stock declarations, the GL pack with Centers and the five locale fields) measured these on a clean build of its tree merged with platform-core 35d3b61d (PC-164 and PC-135 included).
+- Core '.' is 56.71 KB, against 55.65 before (+1.06), and its gzip-9 cap is 56.62 (+1.06). Both lines are raised to 57 under D-031. This is a deviation against 0024's 55 KB and is within D-414's 1.25×. It is also within 0032's 2 KB allowance for the stock declarations.
+- The tm-launcher-icons chunk is 1.56 KB with PC-164's loader glyph; its line goes from 1.5 to 2. No spec sets a figure for it.
+- The fixture initialJs is 241.09 against 240.13 before; its warn line goes from 240.5 to 241.5.
+- ./admin is set at 4.5 (measured 4.40), below 0032's 31 KB, as a ratchet.
+- Acme CI (46898167625) then measured detailsRoute 85.05 (error 85), corePrimaryFirstFrame 55.07 (error 55) and initialJs 242.83 (warn 240). These lines are only measurable in the Acme build, so they are raised to 85.5, 55.5 and warn 243 after the implementer confirms the growth is the checkpoint's own. PC-161's planned detailsRoute 86 is re-measured on its own merge.
+- Review 1 (R1-9) asked for a standing 2 KB gate on the primary declarations. None was added, because the size tool cannot measure modules inside an entry point. The commit message records the one-off measurement.
+
+### D-439 — PC-135: @tellma/core ./details 23 → 25.5 and detailsRoute 82.5 → 85 (2026-12-02)
+
+PC-135 (drafts, reconciliation, state restoration, the child-row deep link) measured ./details at 25.48 KB on its pushed tree, against 0031's 23 KB.
+- Review 1 confirmed that all of the 22.98 → 25.48 growth is the checkpoint's own details code and strings, and that the savings it names are real lazy chunks.
+- Ruling: 25.5 is a listed deviation within D-414's 28.75 ceiling.
+- detailsRoute was set to 85 on an estimate, and CI 46860595492 measured it on Acme: 84.55 KB on Linux, 84.56 on Windows. The line stands.
+- Headroom is now about 0.02 KB on ./details and about 0.45 KB on detailsRoute. The next checkpoint that touches the details page should expect a raise. It must measure that raise and take savings first.
+- PC-135's integrate went green on its first run. It was the first checkpoint to integrate after a full cycle under D-434.
+
+### D-438 — tm-page-visits' chrome-before-data test checks order, not a 150 ms wall clock (2026-12-02)
+
+PC-164's integrate CI 46850995766 failed one Linux unit test. tm-page-visits.spec.ts expects chromeMs < 150, and it measured 1017.
+- PC-164's agent compared the run against three green platform-core client jobs:
+  - Every rendering navigation in the file took about 1 s on the failed run, against under 300 ms on the green ones.
+  - The file took 11.3 s, against about 0.9 s.
+  - A test whose load is refused at once still took 70 ms, so the page itself wasn't throttled.
+- What it could not find:
+  - No PC-164 code runs on the measured navigation, and no chunk is fetched there.
+  - No one-second timer is on the path.
+  - Twelve local runs, four of them under full CPU load, measured chromeMs at 10–68 ms.
+  - The stall appears on no other head in the last 25 failed runs.
+- Root cause: a runner-wide stall, which the spec's absolute 150 ms bound turns into a failure. The property the spec owns is ordering: the chrome paints before the data.
+- Ruling: the spec holds the data until the chrome has painted, then releases it after DATA_MS. It asserts that the data lands at least DATA_MS after the chrome, after its release and within 1 s of it, and keeps the visit-length checks. A chrome that waits for its data still fails, because the test hangs.
+
+### D-437 — PC-164's integrate: @tellma/core '.' 55 → 56 and the fixture initialJs warn line 239 → 240.5 (2026-12-02)
+
+PC-164's integrate ran the targeted local checks (D-434) for the first time on its tree. They found:
+- a typecheck error;
+- 7 unit failures and 16 unhandled errors;
+- an undeclared fixture summary;
+- a missing lazy entry point in the fixture's tsconfig;
+- API golden drift.
+All of these were fixed before the push.
+- '.' measured 55.65 KB (cap line 55.56) against 54.96 KB on the same tree with PC-164's feature and icon registrations reverted, so +0.69 KB. The cost is the Notifications and Jobs declarations, the open route's page and two icons.
+  - Ruling: 56 is a listed deviation against 0024's 55 (D-414, ceiling 68.75), as planned at PC-164's start.
+- The fixture's initialJs measured 240.13 against the 239 warn line (D-435).
+  - The primary now carries the attention pages' declarations, and the app build splits out what their chunks share with it.
+  - Ruling: 240.5, the next 0.5 (D-031).
+- Acme's own initialJs warn line (240) is measured by CI. If CI warns there, the line follows by the same rule in a CI fix.
+
+### D-436 — searchRoute 112.5 → 113.5 for PC-134's live TmEntityActions (2026-12-02)
+
+Merging PC-134 onto PC-132 took searchRoute to 113.00 KB on Acme and 112.99 KB on the fixture, against 112.5 (CI 46828410379).
+- PC-134's CI fix 2 compared the two route file sets on the fixture build, platform-core 3bff340c against PC-134's head. Both load the same 17 files and the same modules.
+- All the growth is in the shared static chunk of @tellma/core/entity, 13.95 → 14.54 KB gzip, because PC-134's record actions make TmEntityActions live (offered, run, dialog). tm-entity-actions.ts alone went from 304 to 1635 bytes.
+- The search route reaches that entry point's static code, so the cost is real and not an accidental import. Avoiding it would mean restructuring a public service, which is outside the checkpoint.
+- Ruling: raise to 113.5, the measured figure rounded up to the next 0.5 (D-031). This is a listed deviation against 0030's 110 KB, within D-414's 137.5 ceiling.
+- Also measured: detailsRoute on Acme is 82.14 against 82.5, and the fixture's initialJs is 238.66 against the 239 warn line (D-435).
+- For Ahmad: the search route now pays for the entity actions' live code. Splitting TmEntityActions' run and dialog paths into a lazy chunk would give back about 0.6 KB on both routes. It is not ticketed.
+
+### D-435 — PC-134's fixture initialJs warn line 238.5 → 239 (2026-12-02)
+
+PC-134's first CI fix under D-434 ran the tools suite locally. The test-fixture app's initialJs measured 238.61 KB against its 238.5 warn line. platform-core's own build passes that test on the same machine, and the primary, shell and attention library builds are byte-identical between the two. So the cost is the app build splitting out modules that the lazy record actions share with the first frame. That was inferred, not isolated.
+- Ruling: accept 239. It is the measured figure rounded up to the next 0.5, so it is within D-031's cap.
+- Acme's own initialJs warn line (240) is measured by CI, and detailsRoute (82.5) is too.
+- The same local run also found a production defect that CI's lint failure had hidden: NG0950 on a warm second open of a record page. The actions chunk's `@defer (on immediate)` created TmDetailsActions before the router bound the host's inputs. The fix moved the source-derived ids into lazy computeds and the registration into ngOnInit.
+- ./details came down to 23 against its estimated 24, so 0031's 23 KB holds and the planned D-414 deviation is not needed.
+
+### D-434 — Ahmad: targeted local checks before an integrate push (2026-12-02)
+
+PC-132 needed eight red integrate runs. Six were compile, lint, typecheck, unit-test and API-golden errors that a local check finds in minutes, and two were size estimates that nothing local measured. CI stops at the client job's first failing step, so each run showed one layer. PC-169, PC-133 and PC-131 followed the same pattern. Ahmad ruled "Yes, targeted checks". This relaxes D-424's gate rule. The non-blocking-fix hold in D-424 stands.
+- Before an integrate push, and before the push that ends an impl or fix round, an implementer runs the targeted checks for what it touched:
+  - .NET: build the touched projects and read "Build succeeded"; `dotnet format` on them, grepping the output; the unit tests of the touched test projects with the PR-tier filter.
+  - Client: `pnpm run lint`, `pnpm run typecheck`, the unit suites of the touched projects (`pnpm exec ng test <project>`), `pnpm run lint:test` when tools/ changed, `pnpm run api:check` (and `api:approve` after reading the diff when a public surface changed), and `pnpm run size:check` when the change touches a budgeted entry point or route.
+- Still on GitHub only: the full .NET and client suites, the integration suites, e2e and axe specs, the Acme builds and browser suite, and Windows runs. Never an unfiltered `dotnet test Tellma.slnx`.
+- Reviewers still only read (D-424).
+- A red integrate CI is still fixed as "{PC}: integrate (CI fixes)", and the fix runs the targeted checks for the failing step before pushing.
+- D-431 is subsumed.
+
+### D-433 — Ahmad: raise @tellma/core ./search to 30 KB (2026-12-02)
+
+Ahmad, in chat, answering D-432: "Raise the search bundle to 30 KB." ./search's ceiling goes to 30, against the 27.83 measured on 37a9d758. That leaves about 2.2 KB of headroom, and the ruling sets the bound in place of D-031's rounding. It is a deviation against spec 0030's 16 KB, set by Ahmad. With it, the small lines from the same run go to their measured figures rounded up (D-031): @tellma/core/memory 1.68 to 1.7, the tm-search-return chunk 1.5 to 2, and the tm-search-tree-tiles chunk 1.5 to 2. PC-132 is unparked. It re-merges platform-core if PC-134 lands first, and lands when its CI is green.
+
+### D-432 — PC-132 parks: @tellma/core ./search measures 27.83 KB against D-419's 26.5 (2026-12-02)
+
+PC-132's integrate CI (46814498658 on 37a9d758) passed every job except client size:check. It measures @tellma/core ./search at 27.83 KB, against the 26.5 Ahmad set in D-419 (spec 0030: 16 KB, and D-414's ceiling is 20). CI fixes 2 to 7 had already moved the tree model, the tree grid, the tree tiles, the return plumbing, the page state and the tree expansion off the route. Under D-419 the checkpoint stops and reports to Ahmad, so PC-132 parks in pc-3 and Ahmad is notified. The same run also measures four small lines over their estimates, which are settled once Ahmad rules: @tellma/core/memory 1.69 against 1.68 (the stored-expansion reader), the tm-search-return chunk 1.58 against 1.5, the tm-search-tree-tiles chunk 1.70 against 1.5, and core '.' at 54.96 of 55. PC-134 does not depend on PC-132 (DEPS: PC-133, PC-041), so it integrates next. PC-136 waits on both PC-132 and PC-134.
+
+### D-431 — Generating an API golden locally is not a gate (2026-12-02)
+
+PC-132's integrate CI (46811176062) fails only at api:check: 'API DRIFT: core.search.api.md'. The log does not print the diff, and fetching the artifacts is forbidden (gh api, D-415), so a golden written by hand can only be fixed by guessing across CI runs. Ahmad's ruling D-424 is that the gates run on GitHub only. Ruling: building the client libraries and running api:approve to regenerate a golden produces a file. It is not a gate, so the implementer may do it locally, limited to the build the extractor needs and the one golden, committing no other golden and running no tests, lint, typecheck, format or size check. CI's api:check stays the gate.
+
+### D-430 — PC-132's searchRoute raised to 112.5 so CI can measure ./search (2026-12-01)
+
+PC-132's integrate CI measures Acme searchRoute at 112.55 KB (16 to 17 files), against 108.68 on platform-core and the 110 error line from spec 0024 §12. CI fix 2 moved the page state, the return plumbing, the tree expansion and the grid-page token off the route, but saved only 0.17 KB (112.38). The client fixture measures 112.36, which fails five tools tests and stops the client job before size:check, so @tellma/core ./search is still unmeasured. Ruling: searchRoute goes to 112.5, the measured figure rounded up (D-031), within D-414's 1.25 × 110. This is a deviation against 0024 §12, for Ahmad. The raise exists to let CI measure ./search. ./search stays at 26.5, and a measure over it stops PC-132 for Ahmad under D-419.
+
+- Addendum (CI fix 4, fb5983e1): the six unit failures were defects in the specs, and no product code changed. Four used the harness's expand(), whose cell click opens the row under row activation; they now click the expander. One read a stale harness after Back. One opened a row that was off screen at the remembered offset. Ruling: when Back returns to the tiles, the highlighted row that was opened is scrolled into view even if that moves the tiles off the remembered offset, as the grid does with its active row. The two differ only when the page context opened an off-screen row. Accepted as the reading of spec 0030 §15 and the D-373 return highlight, and noted for Ahmad.
+
+### D-429 — PC-169's integrate CI fixes change product code; accepted, with a new 0025 §5.3 deviation (2026-12-01)
+
+PC-169's integrate CI (46766206503 on e9625292) failed four checks. The CI-fix commit 439f86bb changes product code for two of them, and those changes go unreviewed, since a CI fix is not a round. (1) The Acme resource audit: the launcher's default synonymsKey (labelKey + '_Synonyms') is a client-only convention, so acme.feature.ts now spells both keys. (2) The launcher arrows spec read the active option before the panel moved; it now polls. (3) The pins spec saw one client sync after a language switch. The cause is inferred, not confirmed: a response produced before the write reports the tag the write replaced, which differs from the held tag. TmCacheRefresher now records, per tag name, up to 8 tags the tab's own writes replaced, and ignores a report naming one. This is a deviation against 0025 §5.3, which compares a reported tag only with the held one, for Ahmad. (4) The shell axe scan at phone width found #tm-main scrolling with nothing focusable. The shell frame now makes main a tab stop (tabindex 0, with a focus ring) only while it scrolls and holds nothing Tab can reach. Ruling: accepted, without a separate review, to save tokens. The integrate CI is the check (D-424), and the next R1 of a checkpoint that touches the refresher or the shell frame reads both changes. Under D-011, if the pins spec fails again, it is root-caused, not retried.
+
+- Addendum (2026-12-01): CI 46772610336 on 439f86bb disproves the inferred cause. The failing run's requests, in order, are the language chunk, /client/sync, then /users/me/locale, so the sync comes before the write. The superseded-tag change is to be reverted and its deviation withdrawn, unless another path needs it, and the pre-write sync is root-caused under D-011. In the same run, Acme initialJs measured 239.74 (+1.26 on platform-core's 238.48) and the fixture 238.40, which turned five fixture tests red on the 238 warn line. The warn lines rise to Acme 240 and fixture 238.5, each the measured figure rounded up (D-417 addendum, D-031, D-414 within 1.25 × 230): a deviation against 0024 §12's 230, for Ahmad.
+
+- Addendum (CI fix 2, 99594c92): the pre-write sync is the leader's catch-up on its first hub connect (spec 0025 §8.4, TmLeadership's catch-up). It lands mid-flow because the realtime chunk loads at idle, and a WebSocket does not hold networkidle. The sync is legitimate. The pins spec now waits for the hub handshake and a settled refresher before it starts recording. The superseded-tag change is reverted and the 0025 §5.3 deviation withdrawn. Warn lines are now Acme 240 and fixture 238.5.
+
+- Addendum (CI fix 4, 8e2b3a10): size:check measured @tellma/core ./shell at 19.73 KB against 19.5. No honest saving closed the gap. The shell frame's scroll-region tab stop must be eager, and the launcher and dialog changes are already lazy. The ceiling goes to 20, which equals D-414's 1.25 × spec 0027's 16 KB, so ./shell has no headroom left. This is a deviation for Ahmad, and the next checkpoint that adds eager shell code must find savings or park.
+
+### D-428 — PC-131's detailsRoute growth is a chunk-split cost, raised to 80.5 as a deviation (2026-12-01)
+
+PC-131's integrate CI (46742561827) measures Acme detailsRoute at 80.12 KB over 19 files, against 78.66 over 18 on platform-core (CI 46114155565) and the 80 KB error line, which is spec 0024 §12's figure (0031 says the whole route fits in 80 KB). The checkpoint changes no module the details route reaches: outside search/ it touches only tm-tiles.ts, the ar queryex strings, styles and test utilities, and nothing under details/, entity-editing/, grid/ or grid-editing/ imports tiles or segmented. esbuild puts a module into a chunk only when every entry point of that chunk reaches it, so the details route still loads the same modules. The 1.46 KB comes from the new search lazy entry points (filters, tiles, tabs-menu, segmented) splitting chunks the details route shares, and from the cross-chunk imports and lost gzip context that the split adds. The TmImage defer in tm-tiles (6feae46f) moved 0.02 KB and is reverted. Without a local build (D-424) and without the build artifacts (gh api is forbidden), a further hunt would cost more than it can find. Ruling: this is growth the checkpoint causes, not a leak, so D-031's ban on absorbing accidental growth does not apply. detailsRoute's error line goes to 80.5: the measured 80.12 rounded up to the next 0.5 (D-031), within D-414's 1.25 × 80. This is a listed deviation against 0024 §12 and 0031, for Ahmad. PC-133, which adds about 0.85 KB on its own base, raises the line again for its own addition, if it needs to.
+
+- Addendum (PC-133 integrate, 2026-12-01): CI 46757233538 measures detailsRoute at 81.09 KB over 19 files on d893c536, against 80.12 on platform-core (+0.97 KB, the save flow's own code on the details page; the implementer estimated 0.85). The size check runs inside the Acme publish, so the Acme browser suite has not run yet. Ruling: raise the error line to 81.5, the measured 81.09 rounded up to the next 0.5 (D-031), within D-414's 1.25 × 80. This extends the D-428 deviation against 0024 §12 and 0031, for Ahmad. Acme initialJs is now 238.48 against the 238.5 warn line, so PC-169's integration will need its planned warn raise.
+
+### D-427 — PC-190 R1: MCP write-tool ratifications (2026-12-01)
+
+- Ratified as PC-190 deviations:
+  - the new problem codes agent-read-only (403) and confirmation-invalid (409, with arguments.reason malformed, mismatch, expired, used or unavailable);
+  - the tenant-state verdict applied up front in every write tool, API actions included;
+  - the §13.2 fixture reductions, apart from the missing Save-without-Delete member, which fix1 adds;
+  - action tokens hashing the canonical input as well as the sorted ids.
+- Not ratified:
+  - The Live scope: the Live cases must exercise Tellma's own 401 challenge.
+  - Leaving the new suite out of the Windows nightly list: §13.4 requires it.
+- Kept and flagged:
+  - Deviation 4: a confirmed-warning token presented with changed input runs unseeded, and is refused with a fresh warning only if the warning comes back. Input that no longer warns simply saves.
+  - For Ahmad: spec 0016 §13.3 says such a token "is refused". Say which behaviour is wanted.
+
+### D-426 — PC-169 R2: PC-133 and PC-169 both claimed dev subject …0005 and sample-data step version 2 (2026-12-01)
+
+PC-169 R2-2: PC-133's editor@localhost and PC-169's new principals both use development subject …0005 and both raise the Acme sample-data step to version 2. A merge that keeps both sides would give two development users one subject, and a database already at version 2 would never receive the second item's principals. CI stays green because it builds a fresh database each run. PC-133 integrates first, so PC-169's fix2 moves its principals to the next free subjects and raises the step to version 3. Both items' integration notes record it.
+- PC-169 R1-9 stays a listed deviation: the installed-mode --app flow runs only in the nightly Windows job, and CI workflows are unchanged.
+  - For Ahmad: xvfb-run exists on ubuntu-latest, so the Ubuntu leg could run it if the workflow ran under xvfb.
+
+### D-425 — PC-133 R2: an outcome-unknown save is never retried; the validateAsync leak becomes PC-F118 (2026-12-01)
+
+- PC-133 R2-6: for an outcome-unknown save, spec 0031 §8.6 says retry, 0024 §11 says Close, and 0016 §2.2 says a save is never retried. A retried create that had in fact committed would create a duplicate record. The orchestrator follows 0016 §2.2 and 0024 §11: no retry, Close only. PC-133 lists this as a deviation against 0031 §8.6.
+  - For Ahmad: spec misalignment. 0031 §8.6's outcome-unknown row should say Close.
+- PC-133 R2-4 (a create's remembered snapshot outlives newer data in the same tab) is carried to PC-135, with the draft writes and the §8.1 savingAt flush that R2 found PC-135 owns.
+- The pre-existing leak that R2 confirmed in tm-details-schema.ts (the image field's validateAsync over a resource that never settles, because Angular's resource skips the abort when its params turn undefined) keeps the app unstable until the form is destroyed. It reaches tests (whenStable hangs) and in production only delays the service-worker registration, by at most its 30 s cap. It becomes fix row PC-F118, which is non-blocking and waits under D-424.
+
+### D-424 — Ahmad: the gates run on GitHub only; non-blocking fixes wait until T1/T2 is complete (2026-12-01)
+
+The weekly limit ran out on 2026-11-27 with four agents mid-step: the PC-131 integrate, the PC-169 fix1, the PC-133 R2 and the PC-190 impl. After the reset, Ahmad ruled: "the gates run on GitHub only, and all non-blocking fixes wait until T1/T2 is completed."
+- Gates:
+  - No agent runs a gate locally. That covers the dotnet build and tests, dotnet format, the client gates, the unit projects, the e2e and axe specs, the size builds and the Acme builds.
+  - The gate is the GitHub CI run on the ": integrate" commit (D-144). A red integrate CI is fixed as "<PC>: integrate (CI fixes)" under §4.3, and that is not a round.
+  - Implementers still write the tests the checkpoint names. Reviewers review by reading the diff, the tests and the spec, and do not run suites.
+  - Sizes and budgets are measured by CI's size:check; a red size gate is fixed like any other red gate.
+  - The pc-4 e2e database's leaked pins (PC-169 R1-5) no longer need cleaning, because no local e2e runs. The e2e fix itself, isolating each pinning flow, still lands.
+- Fixes:
+  - Every non-blocking fix row waits until every T1/T2 checkpoint is done. That covers starting, fix rounds and integration.
+  - This replaces D-413's "until no T1/T2 item is ready to start or integrate".
+  - PC-F114 (held at 5349472c) and PC-F116 (todo) wait. Blocking fixes still go first.
+  - T3 items keep their place after T1/T2 (D-229) and integrate ahead of the waiting fixes.
+
+### D-423 — PC-183: viewer-dependent permission filters are left out of audience counts; spec 0033 §6.2's round-trip count cannot be met (2026-11-27)
+
+- PC-183 R1-1: a permission filter that calls me() was compiled once, in the caller's batch, and its result applied to every holder of the role. Under spec 0033 §5.2's own example (Publish filtered by OwnerId = me()), the owner then saw every member of the role counted as a reader, and an administrator saw the grant dropped. It is a correctness problem, not a disclosure: nothing is granted, and the caller learns only how the filter evaluates for themselves. The orchestrator rules that such filters are left out of every count and reach, and the grant is marked as depending on the viewer. Evaluating per holder would cost one statement per holder and is not done.
+  - For Ahmad: spec gap. 0033 §6.2's "one count per distinct filter text" does not hold for filters that depend on the caller; the spec should say how such grants are counted and shown.
+- PC-183 R1 ruling 1: spec 0033 §6.2 step 2's single round trip cannot be met when a permission carries a filter. Filters are Queryex text compiled in C#, and they are read in the same trip that would need them compiled. The resolver takes 1 trip, or 2 with a filtered permission, with Through folded into the first. That is never worse than the spec's 2 with Through.
+  - For Ahmad: 0033 §6.2 step 2 should say so.
+
+**Addendum (PC-183 fix1, 2026-11-27).** The contract had no place for the mark (Filtered sits on AudienceReason), so fix1 adds AudienceGrant.DependsOnViewer, listed as PC-183 deviation 10. A permission whose filter calls me() (a lexical check that ignores me inside string literals, bracketed identifiers, @parameters and x.me paths) is listed in Grants with DependsOnViewer = true and Members 0, and adds to no count or reach. For Ahmad: 0033 §6.1/§6.2 should name the field.
+
+### D-422 — PC-133 R1: an Arabic-reading Acme principal for the save e2e; spec 0031 §8.3 wins over 0024 §4.4 for a create's landing only (2026-11-27)
+
+- The save e2e was skipped on chromium-ar because no Acme principal both reads Arabic and may save customers. The skip is in scope: PLAN §6 runs the PR-tier e2e in en and ar, and spec 0031 §18 asks for every e2e in ar. Granting Sales customer Save would break the specs that depend on Sales' read-only customers (cold-deep-link in ar, SampleDataTests). So PC-133 adds a fifth development principal, seed only, that reads Arabic and holds customer Read and Save.
+  - For Ahmad: this adds a principal to spec 0018 §6.3's development list, which does not fix their number.
+- After a create is saved, spec 0031 §8.3 sends focus to Edit, which differs from spec 0024 §4.4's move to the title. The orchestrator reads §8.3 as the specific rule. It applies only to the imperative navigation that adopts the create, never to a later Back or Forward to that entry; PC-133 R1-1 had applied it there too.
+  - For Ahmad: 0024 §4.4 should name the exception.
+- The failed-upload reading for 0031 §8.1 step 2 (refuse the write, keep the working copy, point at the failed upload) is supported by R1 through §6.3's "Save waits on uploads". It stays with Ahmad as PC-130 Deviation 13 and PC-133 Deviation 1.
+
 ### D-421 — PC-169 R1: the shell's muted texts move to an AA-passing token; spec 0025 §5.3's sync check should repeat after the throttle (2026-11-27)
 
 - The shell e2e battery found launcher headings, descriptions, footer and shortcut headers on --text-muted, which measures 3.41:1 and fails AA. PC-169 moves them to --text-secondary, and its fix1 moves the remaining shell texts on --text-muted as well (the session-menu email, About's copyright and status, Manage pins' "No access" and empty state, the picker). The orchestrator accepts this: spec 0027 §9's "muted description" describes a look, not a token, and WCAG AA is a platform requirement.
@@ -399,6 +687,8 @@ PC-157 R2 asked whether spec 0028 §1's 10 KB for the /attention-pages entry poi
 ### D-419 — Ahmad: raise the ./search budget for PC-131 (2026-11-27)
 
 Ahmad, in chat, answering D-418: "Raise the ./search budget" (option A). PC-131 raises the ./search ceiling from 23.5 to its final measured figure, after the two further cuts, rounded up to the next 0.5 KB. It records a budgetNotes entry with the bytes' cause and the savings taken, and lists the figure as a deviation against spec 0030 §1's 16 KB. The ruling covers this raise only. A later item that grows ./search takes savings first and, if it still needs a raise, stops and reports again.
+
+**Addendum (PC-131 fix1, 2026-11-27).** ./search closes at 26.49 of 26.5. To stay within it, the view toggle's stand-in rules moved into a new global stylesheet, @tellma/core/styles/tm-search.css, so they count in Acme's initialCss (9.02 KB) and not in ./search. The orchestrator accepts this because the stand-in has to paint in the first frame, before any chunk arrives. For Ahmad: listed with the ./search deviation.
 
 ### D-418 — PC-131 parks on the ./search budget; Ahmad asked to rule (2026-11-27)
 

@@ -62,6 +62,10 @@ let nextUniqueId = 0;
  * the field's standing instruction, and hiding it exactly when the user
  * got the field wrong takes away the sentence that explains it.
  *
+ * Content marked `tmLabelExtra` follows the label's text inside the label,
+ * after the required marker, such as a small glyph saying where the value
+ * came from; with no label it is not shown.
+ *
  * ACCESSIBILITY: the popover is decoration. The messages live in a
  * permanently rendered `aria-live="polite"` region that is visually hidden
  * but always in the accessibility tree and always in the control's
@@ -90,6 +94,8 @@ let nextUniqueId = 0;
         @if (showRequiredMarker()) {
           <span class="tm-form-field__required" aria-hidden="true">{{ requiredMarker }}</span>
         }
+        <!-- What follows the label, such as a glyph saying where the value came from. -->
+        <ng-content select="[tmLabelExtra]" />
       </label>
     }
 

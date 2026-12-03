@@ -10,7 +10,7 @@ import { TestBed } from '@angular/core/testing';
 import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import type { FieldTree } from '@angular/forms/signals';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { provideTellma, TmEntities, type TmEntityRules, tmEnglish, type TmJsonObject, TmPermissions } from '@tellma/core';
 import {
   provideTellmaStateTesting,
@@ -30,7 +30,8 @@ import customerRules from './customer-rules';
 
 // Acme's own customer layout and rules, rendered over a fake details
 // context and the platform's recorded customer model: the layout in view
-// mode with its contacts grid and its collapsed audit card, then in edit
+// mode with its contacts grid and its collapsed audit card (whose users
+// link to their pages in the routed tenant), then in edit
 // mode, where the contacts grid edits, a touched empty field shows its
 // message once, and a corporate customer needs a credit limit.
 
@@ -119,12 +120,16 @@ describe("Acme's customer details layout", () => {
         }),
         provideTellmaTesting(),
         provideTellmaStateTesting(),
-        provideRouter([]),
+        // Any URL routes, so the test app can stand on the customer's page.
+        provideRouter([{ path: '**', children: [] }]),
         provideLocationMocks(),
       ],
     });
     await TestBed.inject(ApplicationInitStatus).donePromise;
     await TestBed.inject(TmEntities).load();
+
+    // --- On the customer's page in tenant 17, as the page's frame is: links to related rows' pages build into the routed tenant ---
+    await TestBed.inject(Router).navigateByUrl('/17/customers/5');
 
     // --- The customer, with Acme's own rules after the platform's ---
     details = TestBed.runInInjectionContext(() =>

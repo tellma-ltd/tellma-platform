@@ -402,8 +402,9 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       text-overflow: ellipsis;
     }
 
+    /* A revoked chip still opens its menu, so its dimmed text keeps AA contrast on the bar and on a pill. */
     .tm-pinned-bar__chip--revoked {
-      opacity: 0.6;
+      color: color-mix(in srgb, var(--tm-pinned-bar-text) 75%, transparent);
     }
 
     /* The current page's chip: full height, teal, with a 2 px bar below. */

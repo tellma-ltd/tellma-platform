@@ -1,0 +1,142 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import type { TmStringTree } from '@tellma/core';
+
+// The Arabic of the search page, which it reads under `tm.search`, its
+// Filters popup under `tm.searchFilters`, its column editor under
+// `tm.searchColumns`, its tiles under `tm.searchTiles`, its selection bar
+// and bulk actions under `tm.searchBulk`, a tree entity's parts under
+// `tm.searchTree` and its picker page under `tm.searchPicker`. It is a table
+// of its own beside the platform's main one and the Queryex tools', so each
+// table's ceiling holds; `tmArabic()` merges them under `tm` on the first
+// switch to Arabic. Code stays left to right; only the words around it are
+// Arabic.
+
+/**
+ * The Arabic of the search page, under `tm`: its toolbar, result count, the
+ * states of its results and its row menu; its Filters popup; its tiles'
+ * badges; its column editor; its selection bar and bulk actions; a tree
+ * entity's toggle, notice and context rows; and its picker page's Done. The
+ * same shape as their English.
+ */
+export const TM_SEARCH_STRINGS_AR: TmStringTree = {
+  search: {
+    expressionColumn: 'تعبير',
+    refresh: 'تحديث',
+    more: 'المزيد',
+    moreActions: 'إجراءات أخرى',
+    chooseColumns: 'اختيار الأعمدة',
+    loading: 'جارٍ تحميل النتائج',
+    search: 'بحث',
+    searchHint: 'تنقّل بين النتائج بمفاتيح الأسهم، واضغط Enter لفتح إحداها.',
+    openInNewTab: 'فتح في علامة تبويب جديدة',
+    copyLink: 'نسخ الرابط',
+    linkCopied: 'تم نسخ الرابط',
+    linkCopyFailed: 'تعذّر نسخ الرابط',
+    results: '{count, plural, one {نتيجة واحدة} two {نتيجتان} few {# نتائج} other {# نتيجة}}',
+    resultsAtLeast: '{count}+ نتيجة',
+    offline: 'أنت غير متصل',
+    noData: 'لا يوجد شيء هنا بعد',
+    noDataMessage: 'أضف واحدًا للبدء.',
+    noMatches: 'لا توجد نتائج مطابقة',
+    noMatchesMessage: 'امسح عوامل التصفية أو وسّع البحث.',
+    clearFilters: 'مسح عوامل التصفية',
+    clearSearch: 'مسح البحث',
+    invalidFilter: 'تعبير التصفية هذا غير صالح',
+    invalidLink: 'عامل تصفية هذا الرابط غير صالح',
+    calculation: 'يتعذّر حساب عمود أو عامل تصفية لبعض الصفوف',
+    divideByZero: 'فيه قسمة على صفر.',
+    overflow: 'إحدى النتائج كبيرة جدًا.',
+    failed: 'تعذّر تحميل النتائج.',
+    editFilter: 'تعديل عامل التصفية',
+    columns: 'الأعمدة',
+    view: 'طريقة العرض',
+    viewGrid: 'جدول',
+    viewTiles: 'بطاقات',
+    tabs: 'علامات التبويب',
+    filters: 'عوامل التصفية',
+    filtersName: 'عوامل التصفية{count, plural, =0 {} one {، عامل واحد نشط} two {، عاملان نشطان} few {، # عوامل نشطة} many {، # عاملًا نشطًا} other {، # عامل نشط}}',
+    filtersInvalid: '{name}، تعبير التصفية غير صالح',
+    filterButton: 'تصفية {label}{active, select, true {، نشطة} other {}}',
+    query: 'بحث',
+    openIn: 'فتح في {plural}',
+    setColumns: 'تعيين الأعمدة',
+    open: 'فتح',
+  },
+  searchPicker: {
+    done: 'تم ({n, number})',
+  },
+  searchColumns: {
+    count: '{count, plural, one {عمود واحد معروض} two {عمودان معروضان} few {# أعمدة معروضة} many {# عمودًا معروضًا} other {# عمود معروض}}',
+    panes: 'الأعمدة',
+    available: 'المتاحة',
+    shown: 'المعروضة',
+    availableColumns: 'الأعمدة المتاحة',
+    shownColumns: 'الأعمدة المعروضة',
+    edit: 'تعديل {label}',
+    limit: 'يمكنك عرض {max} عمودًا كحد أقصى',
+    addExpression: 'إضافة تعبير',
+    expression: 'التعبير',
+    oneValue: 'يعرض عمود التعبير قيمة واحدة، بلا معاملات.',
+    alreadyShown: 'هذا التعبير معروض بالفعل.',
+    fieldShown: 'هذا الحقل معروض بالفعل: وهو محدد ضمن المتاحة.',
+    shownAsExpression: '{label} معروض بالفعل كعمود تعبير.',
+    add: 'إضافة',
+    save: 'حفظ',
+    cancel: 'إلغاء',
+    resetToDefault: 'إعادة التعيين إلى الافتراضي',
+    done: 'تم',
+  },
+  searchFilters: {
+    filterExpression: 'تعبير التصفية',
+    activeOnly: 'النشطة فقط',
+    any: 'الكل',
+    appliedFilters: 'عوامل التصفية المطبّقة',
+    addColumnFilter: 'إضافة تصفية عمود',
+    orderedBy: 'مرتّبة حسب {label}،{direction, select, asc { تصاعديًا} other { تنازليًا}}',
+    back: 'رجوع',
+    clearAll: 'مسح الكل',
+    apply: 'تطبيق',
+  },
+  searchTiles: {
+    active: 'نشط',
+    inactive: 'غير نشط',
+  },
+  searchBulk: {
+    selected: '{n, plural, one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرًا محددًا} other {# عنصر محدد}}',
+    selectedShort: '{n, number} محدد',
+    actions: 'الإجراءات',
+    clear: 'إلغاء التحديد',
+    export: 'تصدير',
+    exportForImport: 'تصدير للاستيراد',
+    activate: 'تنشيط',
+    deactivate: 'إلغاء التنشيط',
+    delete: 'حذف',
+    deleteTree: 'حذف مع الفروع',
+    select: 'تحديد الصفوف',
+    tooMany: 'حدّد {max, number} عنصر على الأكثر',
+    confirmDelete: 'حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}؟',
+    confirmDeleteTree:
+      'حذف {n, plural, one {عنصر واحد وكل ما تحته} two {عنصرين وكل ما تحتهما} few {# عناصر وكل ما تحتها} many {# عنصرًا وكل ما تحتها} other {# عنصر وكل ما تحتها}}؟',
+    cannotUndo: 'لا يمكن التراجع عن ذلك.',
+    activated: 'تم تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    deactivated: 'تم إلغاء تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    deleted: 'تم حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    ran: 'تم تنفيذ {action} على {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
+    notFound: '{n, plural, one {عنصر واحد لم يعد موجودًا} two {عنصران لم يعودا موجودين} few {# عناصر لم تعد موجودة} many {# عنصرًا لم يعد موجودًا} other {# عنصر لم يعد موجودًا}}',
+    notFoundMessage: 'حُذفت، أو لم يعد بإمكانك رؤيتها. لم يتغيّر شيء.',
+    inUse: '{n, plural, one {عنصر واحد} two {عنصران} few {# عناصر} many {# عنصرًا} other {# عنصر}} قيد الاستخدام',
+    inUseMessage: 'تستخدمها سجلات أخرى، لذا لم يُحذف شيء.',
+  },
+  searchTree: {
+    treeOrList: 'شجرة أو قائمة',
+    tree: 'شجرة',
+    list: 'قائمة',
+    treeTooLarge: 'هذه الشجرة أكبر من أن تُعرض دفعة واحدة، لذا تُعرض قائمةً.',
+    ancestorOfMatch: '(أصل لنتيجة مطابقة)',
+    contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
+  },
+};

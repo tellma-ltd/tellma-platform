@@ -13,4 +13,4 @@
 // LICENSE file in the root directory of this source tree.
 
 export { TmPageState, tmPageStateKey, type TmPageStateKey, type TmRememberOptions } from './src/tm-page-state';
-export { TmTreeExpansion } from './src/tm-tree-expansion';
+export { TmTreeExpansion, ɵtmStoredExpansion } from './src/tm-tree-expansion';

@@ -729,7 +729,7 @@
     <value>Running</value>
   </data>
   <data name="Core_JobStatus_PendingConfirmation" xml:space="preserve">
-    <value>Waiting for confirmation</value>
+    <value>Awaiting confirmation</value>
   </data>
   <data name="Core_JobStatus_Held" xml:space="preserve">
     <value>Paused</value>
@@ -741,13 +741,25 @@
     <value>Failed</value>
   </data>
   <data name="Core_JobStatus_Cancelled" xml:space="preserve">
-    <value>Cancelled</value>
+    <value>Stopped</value>
   </data>
   <data name="Core_Job_Action_Confirm" xml:space="preserve">
     <value>Confirm and continue</value>
   </data>
   <data name="Core_Job_Action_Confirm_Keys" xml:space="preserve">
     <value>Warnings confirmed</value>
+  </data>
+  <data name="Core_Job_Tab_All" xml:space="preserve">
+    <value>All jobs</value>
+  </data>
+  <data name="Core_Job_Tab_Mine" xml:space="preserve">
+    <value>My jobs</value>
+  </data>
+  <data name="Core_Job_Stop_Title" xml:space="preserve">
+    <value>Stop {n, plural, one {this job} other {# jobs}}?</value>
+  </data>
+  <data name="Core_Job_Stop_Message" xml:space="preserve">
+    <value>Work already saved stays saved.</value>
   </data>
   <data name="Core_Schedule" xml:space="preserve">
     <value>Schedule</value>
@@ -856,6 +868,45 @@
   </data>
   <data name="Core_NotificationSeverity_Error" xml:space="preserve">
     <value>Error</value>
+  </data>
+  <data name="Core_Notification_Tab_All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Core_Notification_Tab_Unread" xml:space="preserve">
+    <value>Unread</value>
+  </data>
+  <data name="Core_Notification_ReadAll" xml:space="preserve">
+    <value>Mark all as read</value>
+  </data>
+  <data name="Core_Notification_ClearRead" xml:space="preserve">
+    <value>Clear read notifications</value>
+  </data>
+  <data name="Core_Notification_ClearRead_Title" xml:space="preserve">
+    <value>Clear read notifications?</value>
+  </data>
+  <data name="Core_Notification_ClearRead_Message" xml:space="preserve">
+    <value>They are deleted for you.</value>
+  </data>
+  <data name="Core_Notification_MarkRead" xml:space="preserve">
+    <value>Mark as read</value>
+  </data>
+  <data name="Core_Notification_Clear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Core_Notification_Clear_Title" xml:space="preserve">
+    <value>Clear the selected notifications?</value>
+  </data>
+  <data name="Core_Notification_Clear_Message" xml:space="preserve">
+    <value>They are deleted for you.</value>
+  </data>
+  <data name="Core_Assignment_Tab_ToMe" xml:space="preserve">
+    <value>Assigned to me</value>
+  </data>
+  <data name="Core_Assignment_Tab_ByMe" xml:space="preserve">
+    <value>Assigned by me</value>
+  </data>
+  <data name="Core_Assignment_Tab_All" xml:space="preserve">
+    <value>All</value>
   </data>
   <data name="Securable_core_UserStamp" xml:space="preserve">
     <value>User activity</value>

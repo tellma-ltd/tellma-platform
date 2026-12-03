@@ -103,10 +103,8 @@ export interface TmLauncherSheetHost {
           <tm-icon [svg]="closeIcon" />
         </button>
       </div>
-      <!-- The panel's listbox. -->
-      <div class="tm-launcher__scroll">
-        <ng-container [ngTemplateOutlet]="host.body()" />
-      </div>
+      <!-- The panel's listbox, which scrolls. -->
+      <ng-container [ngTemplateOutlet]="host.body()" />
     </div>
   `,
   styles: `
@@ -124,6 +122,14 @@ export interface TmLauncherSheetHost {
       flex-direction: column;
       padding: 0;
       overflow: hidden;
+    }
+
+    /* The content's host fills the body, so the listbox scrolls inside the sheet. */
+    .tm-launcher-sheet tm-launcher-sheet {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      min-block-size: 0;
     }
 
     .tm-launcher__sheet {

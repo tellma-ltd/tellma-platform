@@ -12,20 +12,16 @@ namespace Tellma.Module.Gl.Tests.Localization
     /// <summary>
     ///     The resource audit over GL: every key of the module's strings is derived by convention from
     ///     a composition of the GL feature, or spelled by a string literal of the module's source (its
-    ///     server packages and, once it exists, its browser package), or waits for the browser package
-    ///     that will use it; and every Arabic key is one the English file declares.
+    ///     server packages and its browser package), or waits for the browser code that will use it; and
+    ///     every Arabic key is one the English file declares.
     /// </summary>
     public sealed class GlResourceAuditTests
     {
         /// <summary>
-        ///     The keys GL ships ahead of the browser package that will look them up, each with what it
-        ///     waits for. The audit fails once a key here is used, so the list empties as that package lands.
+        ///     The keys GL ships ahead of the browser code that will look them up, each with what it waits
+        ///     for. The audit fails once a key here is used, so a key leaves the list as its reader lands.
         /// </summary>
-        private static readonly Dictionary<string, string> Pending = new(StringComparer.Ordinal)
-        {
-            ["Gl_Nav_Financials"] = "The launcher section the GL screens sit under.",
-            ["Gl_Center_CodeHint"] = "The hint of the center form's Code field.",
-        };
+        private static readonly Dictionary<string, string> Pending = new(StringComparer.Ordinal);
 
         [Fact]
         public async Task Every_gl_resource_key_is_derived_from_the_model_spelled_in_the_source_or_pending()
@@ -53,7 +49,7 @@ namespace Tellma.Module.Gl.Tests.Localization
             Assert.Contains("Tellma.Module.Gl.Resources.Strings.resources", typeof(GlFeature).Assembly.GetManifestResourceNames());
         }
 
-        /// <summary>The module's source trees: its server packages, and its browser package once it exists.</summary>
+        /// <summary>The module's source trees: its server packages and its browser package.</summary>
         /// <returns>The roots that exist.</returns>
         private static string[] SourceRoots()
         {

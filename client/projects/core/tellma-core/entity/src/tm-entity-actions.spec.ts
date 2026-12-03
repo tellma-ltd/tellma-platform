@@ -14,7 +14,7 @@ import {
   type TmEntitiesChunk,
   type TmJsonObject,
 } from '@tellma/core';
-import { tmTestEntities, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmPageContextHarness, tmTestEntities, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -31,7 +31,9 @@ import { injectTmActionDialog, ɵtmLoad, TmEntityActions, type TmActionDialogCon
 // decline), the generated dialog of set-credit-limit with its argument and
 // row errors and of hold with its yes/no, the busy overlay and the pending
 // button, a declared dialog's context (staying open, a subset of rows, the
-// failures it rethrows, a dismissal after a success, a declined warning), the
+// failures it rethrows, a dismissal after a success, a declined warning, the
+// guard on the user's ways of closing it, the outcome it reports in place of
+// a run's, and the failures it is told of), the
 // failure alert's reference and wording, a job an action starts, a chunk that
 // cannot load, and the default confirmation of a destructive action.
 
@@ -394,6 +396,40 @@ describe('TmEntityActions', () => {
       await tmSettleUntil(() => modals().length === 0);
     });
 
+    it('registers the dialog as a context above the page, listing its last failure with its trace id', async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/set-credit-limit', () => {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-3' });
+      });
+      const contexts = TestBed.inject(TmPageContextHarness);
+
+      const opened = actions.dialog('acme.Customer', 'set-credit-limit', [77]);
+      await tmSettleUntil(() => modals().length === 1);
+      expect(contexts.overlays()).toEqual([
+        expect.objectContaining({
+          kind: 'details',
+          entity: 'acme.Customer',
+          routeTemplate: 'dialog:action',
+          title: 'Set credit limit',
+          status: 'ready',
+          state: { action: 'set-credit-limit', ids: [77] },
+          errors: [],
+        }),
+      ]);
+
+      // A failed run turns the dialog's context to an error, for a support dump to carry.
+      await type('250000');
+      await click('Set credit limit');
+      await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
+      expect(contexts.overlays()).toEqual([
+        expect.objectContaining({ status: 'error', errors: [expect.objectContaining({ source: 'request', code: 'server-error', traceId: 'trace-3' })] }),
+      ]);
+
+      await click('Cancel');
+      expect(await opened).toBeNull();
+      expect(contexts.overlays()).toEqual([]);
+    });
+
     it("lands an argument's error on its field and lists a row's in the alert, keeping the dialog open", async () => {
       const { rig, actions } = await start();
       let attempts = 0;
@@ -671,6 +707,90 @@ describe('TmEntityActions', () => {
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-8');
     });
 
+    it("asks its guard before the close button, Escape and the backdrop close it, never before close(), and drops a null guard", async () => {
+      const { actions } = await start();
+      const opened = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      const asked: string[] = [];
+      invite!.guard(() => {
+        asked.push('asked');
+        return false;
+      });
+      top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
+      await tmSettle();
+      await escape();
+      document.querySelector<HTMLElement>('.cdk-overlay-backdrop')!.click();
+      await tmSettle();
+      expect(asked).toEqual(['asked', 'asked', 'asked']);
+      expect(modals()).toHaveLength(1);
+
+      // A guard that answers through a promise is waited for.
+      invite!.guard(() => Promise.resolve(true));
+      await escape();
+      await tmSettleUntil(() => modals().length === 0, 'the dialog closes');
+      expect(await opened).toBeNull();
+
+      // close() is the dialog's own, never guarded; a null guard drops the guard.
+      invite = null;
+      const closing = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      invite!.guard(() => false);
+      invite!.close();
+      expect(await closing).toBeNull();
+      invite = null;
+      const dropped = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      invite!.guard(() => false);
+      invite!.guard(null);
+      await escape();
+      expect(await dropped).toBeNull();
+    });
+
+    it("reports report's outcome in place of the run's, whether the run or the user closes the dialog, the run resolving to the full one", async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/invite', { invited: 1, secret: 'tm-secret-1' });
+      const full: TmEntityActionOutcome = { kind: 'own', result: { invited: 1, secret: 'tm-secret-1' } };
+      const reported: TmEntityActionOutcome = { kind: 'own', result: { invited: 1 } };
+      const report = (): TmEntityActionOutcome => reported;
+
+      // Kept open, then closed with its X.
+      const kept = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      expect(await invite!.run({ message: 'Hi' }, { keepOpen: true, report })).toEqual(full);
+      top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
+      expect(await kept).toEqual(reported);
+
+      // Closed by the run itself.
+      invite = null;
+      const closed = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      expect(await invite!.run({ message: 'Hi' }, { report })).toEqual(full);
+      expect(await closed).toEqual(reported);
+    });
+
+    it('tells failed each failure it shows, and none it rethrows', async () => {
+      const { rig, actions } = await start();
+      const answers: (() => never)[] = [
+        () => {
+          throw serverError('trace-3');
+        },
+        () => {
+          throw new TmApiError({ kind: 'partial-failure', status: 502, code: 'partial-failure', problem: { code: 'partial-failure', status: 502, instance: 't' } });
+        },
+      ];
+      rig.api.respond('customers/invite', () => answers.shift()!());
+      void actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      const failures: unknown[] = [];
+      const options = { keepOpen: true, rethrow: ['partial-failure'] as const, failed: (error: unknown) => failures.push(error) };
+
+      expect(await invite!.run({ message: 'Hi' }, options)).toBeNull();
+      expect(failures.map((error) => (error as TmApiError).kind)).toEqual(['server']);
+
+      await expect(invite!.run({ message: 'Hi' }, options)).rejects.toMatchObject({ kind: 'partial-failure' });
+      expect(failures).toHaveLength(1);
+    });
+
     it('throws outside an action dialog', async () => {
       await start();
       expect(() => TestBed.runInInjectionContext(() => injectTmActionDialog())).toThrowError(/outside an action dialog/);
@@ -708,6 +828,35 @@ describe('TmEntityActions', () => {
       const calls = callsTo(rig, 'customers/set-credit-limit');
       expect(calls.length).toBe(2);
       expect(confirmed(calls[1]!)).toEqual(['Acme.CreditAboveThreshold', 'Acme.CreditReviewPending']);
+    });
+
+    it('registers the confirmation as a context above the page while it asks', async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/archive', (call: TmFakeApiCall) => {
+        if ((call.body as { ids: readonly number[] }).ids.includes(2)) {
+          throw warning({ key: 'Acme.OpenOrders', ids: [2] });
+        }
+        return null;
+      });
+      const contexts = TestBed.inject(TmPageContextHarness);
+
+      const running = actions.run('acme.Customer', 'archive', [1, 2, 3], { returnEntities: false });
+      await tmSettleUntil(() => modals().length === 1);
+      expect(contexts.overlays()).toEqual([
+        expect.objectContaining({
+          kind: 'details',
+          entity: 'acme.Customer',
+          routeTemplate: 'dialog:confirmation',
+          title: 'Confirm to continue',
+          status: 'ready',
+          state: { warnings: ['Acme.OpenOrders'], choices: ['cancel', 'skip', 'continue'] },
+          errors: [],
+        }),
+      ]);
+
+      await click('Cancel');
+      expect(await running).toEqual({ kind: 'declined' });
+      expect(contexts.overlays()).toEqual([]);
     });
 
     it('continues a bulk run without the rows the warnings name', async () => {

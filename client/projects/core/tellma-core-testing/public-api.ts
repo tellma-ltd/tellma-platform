@@ -14,10 +14,19 @@
 export { provideTellmaTesting } from './src/provide-tellma-testing';
 export { provideTellmaStateTesting } from './src/provide-tellma-state-testing';
 export { TmChildGridHarness, type TmChildGridHarnessFilters, type TmChildGridState } from './src/tm-child-grid-harness';
+export { TmColumnEditorHarness } from './src/tm-column-editor-harness';
 export { TmColumnFilterHarness } from './src/tm-column-filter-harness';
 export { type TmDetailsPageButton, TmDetailsPageHarness } from './src/tm-details-page-harness';
+export { TmDetailsSummaryHarness, TmDetailsSummaryItemHarness } from './src/tm-details-summary-harness';
+export { TmPageActionBarHarness } from './src/tm-page-action-bar-harness';
 export { type TmDiagnosticsPanelButton, TmDiagnosticsPanelHarness, TmSupportOfflineHarness } from './src/tm-diagnostics-panel-harness';
 export { TmEntityFieldHarness, TmEntityMultiFieldHarness } from './src/tm-entity-field-harness';
+export {
+  type TmMembershipErrorCell,
+  TmMembershipsHarness,
+  type TmMembershipWindowChoice,
+  TmMembershipWindowEditorHarness,
+} from './src/tm-memberships-harness';
 export { TmExpressionEditorHarness, type TmExpressionEditorChip } from './src/tm-expression-editor-harness';
 export { type TmFieldGeometry, TmFieldHarness, type TmFieldHarnessFilters, type TmFieldMode } from './src/tm-field-harness';
 export {
@@ -29,6 +38,7 @@ export {
 } from './src/tm-dashboard-grid-harness';
 export { type TmFakeDashboard, type TmFakeDashboardOptions, tmFakeDashboard } from './src/tm-fake-dashboard';
 export { type TmFakeDetails, type TmFakeDetailsCall, type TmFakeDetailsOptions, tmFakeDetails } from './src/tm-fake-details';
+export { type TmFakeSettingsDetailsOptions, type TmFakeSettingsDetailsView, tmFakeSettingsDetails } from './src/tm-fake-settings-details';
 export { tmFakeAssignmentsSummary, tmFakeInboxSummary } from './src/tm-fake-attention';
 export { TmBannerHostHarness } from './src/tm-banner-host-harness';
 export {
@@ -72,7 +82,9 @@ export {
   type TmPinnedBarControl,
   TmPinnedBarHarness,
 } from './src/tm-pinned-bar-harness';
+export { TmSearchFiltersHarness } from './src/tm-search-filters-harness';
 export { TmSearchPageHarness, type TmSearchPageCreate } from './src/tm-search-page-harness';
+export { TmSettingFieldHarness, type TmSettingFieldHarnessFilters, TmSettingsPageHarness } from './src/tm-settings-page-harness';
 export { TmSessionMenuHarness, type TmSessionMenuTenantCard } from './src/tm-session-menu-harness';
 export { TmTenantPickerHarness, type TmTenantPickerName, TmTenantPickerRowHarness } from './src/tm-tenant-picker-harness';
 export {

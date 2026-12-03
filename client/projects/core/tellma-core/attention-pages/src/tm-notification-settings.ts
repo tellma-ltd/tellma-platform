@@ -9,7 +9,6 @@ import {
   Component,
   type ComponentRef,
   computed,
-  DestroyRef,
   effect,
   inject,
   InjectionToken,
@@ -19,16 +18,11 @@ import {
   viewChild,
   ViewContainerRef,
 } from '@angular/core';
-import {
-  ɵTM_API_UPDATES,
-  ɵTM_ROUTE_ERROR_VIEWS,
-  ɵTmRouteError,
-  type ɵTmRouteErrorKind,
-  TmTelemetry,
-} from '@tellma/core';
+import { ɵTM_ROUTE_ERROR_VIEWS, ɵTmRouteError, type ɵTmRouteErrorKind } from '@tellma/core';
 import { TmCard, type TmCardHeadingLevel } from '@tellma/core-ui/card';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
+import { TmChunkLoad } from './tm-chunk-load';
 import type { TmNotificationSettingsUser } from './tm-notification-settings-model';
 import type { TmNotificationSettingsBody } from './tm-notification-settings-body';
 
@@ -38,11 +32,8 @@ import type { TmNotificationSettingsBody } from './tm-notification-settings-body
 // notification, assignment and job pages and their cells) never download
 // it. The shell loads the chunk when it renders, draws the body's first-read
 // skeleton in the body's place meanwhile, and passes its inputs through. A
-// chunk that fails to load (offline, or after a deploy removed it) follows
-// spec 0024 §4.4's rule, as the route host does: it is reported, the worker
-// checks for an update, and the section shows client-outdated (Reload) or
-// offline (Try again, which loads the chunk again) inline, in the primary's
-// strings, since the section's own ship in the chunk that failed.
+// chunk that fails to load shows client-outdated or offline inline, as every
+// shell of this entry point does (TmChunkLoad).
 
 /** What the section body's chunk exports. Internal. */
 export interface TmNotificationSettingsChunk {
@@ -115,23 +106,11 @@ export class TmNotificationSettings {
   /** Loads the body's chunk. */
   readonly #load = inject(TM_NOTIFICATION_SETTINGS_LOAD);
 
-  /** The app's telemetry, which hears of a chunk that failed to load. */
-  readonly #telemetry = inject(TmTelemetry);
-
-  /** The worker's update check, which tells an outdated client from an offline one. */
-  readonly #updates = inject(ɵTM_API_UPDATES);
-
-  /** Why the chunk did not load, or `null` while it loads or has loaded. */
-  readonly #failure = signal<ɵTmRouteErrorKind | null>(null);
-
-  /** Whether a load of the chunk is in flight. */
-  #loading = false;
+  /** The loads of the body's chunk, and why the last one failed. */
+  readonly #chunk = new TmChunkLoad('tm-notification-settings');
 
   /** The body, once its chunk loads. */
   readonly #body = signal<ComponentRef<TmNotificationSettingsBody> | null>(null);
-
-  /** Whether the shell is torn down, so a late chunk renders nothing. */
-  #ended = false;
 
   /** Whose settings to edit: `'me'`, the signed-in user, or another user's id. */
   readonly user = input<TmNotificationSettingsUser>('me');
@@ -146,14 +125,14 @@ export class TmNotificationSettings {
   protected readonly body: Signal<TmNotificationSettingsBody | null> = computed(() => this.#body()?.instance ?? null);
 
   /** Why the chunk did not load, or `null` while it loads or has loaded. */
-  protected readonly failure: Signal<ɵTmRouteErrorKind | null> = this.#failure.asReadonly();
+  protected readonly failure: Signal<ɵTmRouteErrorKind | null> = this.#chunk.failure;
 
   /** The inline views of a chunk that did not load. */
   protected readonly views = ɵTM_ROUTE_ERROR_VIEWS;
 
   /** Whether the section is loading: its chunk, its first read, or a reload over the shown values. */
   protected readonly busy = computed(() => {
-    if (this.#failure() !== null) {
+    if (this.failure() !== null) {
       return false;
     }
     const model = this.body()?.ɵmodel();
@@ -162,8 +141,6 @@ export class TmNotificationSettings {
 
   /** Creates the shell, which loads the body's chunk once it renders and passes its inputs on. */
   constructor() {
-    inject(DestroyRef).onDestroy(() => (this.#ended = true));
-
     // --- The chunk: loaded once the shell has rendered its slot ---
     afterNextRender(() => this.load());
 
@@ -187,32 +164,11 @@ export class TmNotificationSettings {
 
   /**
    * Loads the body's chunk and creates the body in the slot: first after the
-   * shell renders, then on the offline view's Try again. A failure is
-   * reported, and the worker's update check picks the view that says why.
+   * shell renders, then on the offline view's Try again.
    */
   protected load(): void {
-    if (this.#loading || this.#body() !== null) {
-      return;
+    if (this.#body() === null) {
+      this.#chunk.run(this.#load, (chunk) => this.#body.set(this.slot().createComponent(chunk.TmNotificationSettingsBody)));
     }
-    this.#loading = true;
-    this.#failure.set(null);
-    this.#load().then(
-      (chunk) => {
-        this.#loading = false;
-        if (!this.#ended) {
-          this.#body.set(this.slot().createComponent(chunk.TmNotificationSettingsBody));
-        }
-      },
-      (error: unknown) => {
-        this.#telemetry.error(error, { source: 'tm-notification-settings' });
-        // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
-        void this.#updates.check().then((update) => {
-          this.#loading = false;
-          if (!this.#ended) {
-            this.#failure.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline');
-          }
-        });
-      },
-    );
   }
 }

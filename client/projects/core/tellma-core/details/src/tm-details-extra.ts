@@ -24,8 +24,10 @@ import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
 // The record's extras in a layout (spec 0031 §6, §5.1): a structural
 // directive renders its template with an extra's value once the record has
 // it (three skeleton lines while the record loads with nothing held,
-// nothing when the read returned none), and a title extra joins the
-// header's badges. Every extra the descriptor lists arrives with each read.
+// nothing when the read returned none), a title extra joins the header's
+// badges, and a page hatch's header band wraps below the compact header's
+// title row (spec 0031 §5.4). Every extra the descriptor lists arrives with
+// each read.
 
 /** The context of a `*tmDetailsExtra` template. */
 export interface TmDetailsExtraContext {
@@ -139,6 +141,25 @@ export class TmDetailsTitleExtra {
   /** Registers the template with the record, whose header renders it. */
   constructor() {
     injectTmDetailsRecord().registerTitleExtra(inject<TemplateRef<unknown>>(TemplateRef), inject(DestroyRef));
+  }
+}
+
+/**
+ * Renders its template in the compact header's band, below its title row,
+ * where it wraps onto as many lines as it needs: a page hatch's own
+ * parameters, such as a report's. An empty template draws no band; under
+ * the standard header it renders nothing.
+ *
+ * @example
+ * ```html
+ * <ng-template tmDetailsHeaderBand><acme-report-parameters [report]="report()" /></ng-template>
+ * ```
+ */
+@Directive({ selector: 'ng-template[tmDetailsHeaderBand]' })
+export class TmDetailsHeaderBand {
+  /** Registers the template with the record, whose header renders it. */
+  constructor() {
+    injectTmDetailsRecord().registerHeaderBand(inject<TemplateRef<unknown>>(TemplateRef), inject(DestroyRef));
   }
 }
 

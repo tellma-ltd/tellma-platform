@@ -33,6 +33,7 @@ const light: TmSchemeColors = {
     inverse: '{ink.900}',
     hover: '{grey.25}',
     selected: '{teal.50}',
+    paper: '{white}',
   },
   border: {
     subtle: '{grey.100}',
@@ -134,6 +135,8 @@ const dark: TmSchemeColors = {
     inverse: darkNeutral[25],
     hover: '#20313A',
     selected: 'rgba(76, 160, 182, 0.18)',
+    // Paper stays light in the dark scheme: a signature's dark ink is drawn on it.
+    paper: '{white}',
   },
   // White at low alpha reads cleaner than solid greys on dark.
   border: {

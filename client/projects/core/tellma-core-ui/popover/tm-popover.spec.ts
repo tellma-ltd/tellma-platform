@@ -7,9 +7,11 @@ import { Component, inject, signal, type OnDestroy } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { page, userEvent } from 'vitest/browser';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 import { TmModal, type TmModalRef } from '@tellma/core-ui/modal';
+import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmPopoverHarness } from '@tellma/core-ui-testing';
 
 import { TmPopover, TmPopoverContent } from './tm-popover';
@@ -106,6 +108,26 @@ class AskingHost {
   ask(): void {
     this.ref = this.#modal.open(ModalContent, { title: 'Clear?' });
   }
+}
+
+/** A popover whose content holds a select, as the pin popover's folder select is. */
+@Component({
+  imports: [TmPopover, TmPopoverContent, TmPopoverTrigger, TmSelect, TmOption],
+  template: `
+    <button class="trigger" [tmPopoverTriggerFor]="popover">Pin</button>
+    <tm-popover #popover aria-label="Pinned">
+      <ng-template tmPopoverContent>
+        <tm-select aria-label="Folder" [(value)]="folder">
+          <tm-option [value]="0" label="No folder">No folder</tm-option>
+          <tm-option [value]="1" label="Receivables">Receivables</tm-option>
+        </tm-select>
+        <button type="button" class="inside-button">Done</button>
+      </ng-template>
+    </tm-popover>
+  `,
+})
+class SelectHost {
+  readonly folder = signal(0);
 }
 
 /** A popover beside a modal the page opens on its own, with focus outside the panel. */
@@ -563,6 +585,25 @@ class SizedHost {
   readonly lines = signal<readonly number[]>([]);
   readonly spacer = signal(0);
 }
+
+describe('tm-popover holding a select', () => {
+  it("stays open when a pointer picks one of its select's options", async () => {
+    const { fixture, host, root } = await setup(SelectHost);
+    (root.querySelector('.trigger') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(panel()).not.toBeNull();
+
+    // Real pointer clicks: the press on the option closes the select's own
+    // overlay before the click lands, as a user's does.
+    await userEvent.click(page.getByRole('combobox', { name: 'Folder' }));
+    await settle(fixture);
+    await userEvent.click(page.getByRole('option', { name: 'Receivables' }));
+    await settle(fixture);
+
+    expect(host.folder()).toBe(1);
+    expect(panel()).not.toBeNull();
+  });
+});
 
 describe('tm-popover sizes', () => {
   /** Opens the sized popover and returns its panel. */

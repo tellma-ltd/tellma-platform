@@ -137,6 +137,8 @@ export { tmEnglish } from './src/l10n/tm-english';
 // this entry point, whose loader the state testing providers replace.
 export { TmDeviceZone, type TmZoneDoc, type TmZoneUser } from './src/l10n/tm-device-zone';
 export { TM_ZONE_CHECK_LOAD as ɵTM_ZONE_CHECK_LOAD, type TmZoneCheckModule as ɵTmZoneCheckModule } from './src/l10n/tm-device-zone';
+// The formatting locale a region and digits choice give, which the stock locale fields' samples read; not for app code.
+export { tmFormattingLocale as ɵtmFormattingLocale } from './src/l10n/tm-locale-resolution';
 
 // Routes and URLs: the title strategy, the app's URLs and the search query codec.
 export { TmTitleStrategy } from './src/routes/tm-title-strategy';
@@ -232,6 +234,18 @@ export {
   type TmWidgetTypeDeclaration,
 } from './src/dashboards/tm-widget';
 export type { TmSettingsTabDeclaration } from './src/admin/tm-settings-tab';
+// The core feature's stock entities and the access page, which it declares;
+// a distribution patches them through its overrides.
+export {
+  tmAccessPage,
+  tmExports,
+  tmImports,
+  tmJsonTextSchema,
+  tmOutgoingEmails,
+  tmRoles,
+  tmSchedules,
+  tmUsers,
+} from './src/admin/tm-admin-entities';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';
 

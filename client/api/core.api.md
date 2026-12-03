@@ -78,6 +78,9 @@ export const TM_TOAST_ARRIVAL_MS = 6000;
 export const TM_TOAST_FEEDBACK_MS = 4000;
 
 // @public
+export const tmAccessPage: TmPageDeclaration;
+
+// @public
 export interface TmAccessProblem {
     readonly action: string;
     readonly code: string;
@@ -1024,6 +1027,9 @@ export interface TmErrorRecord {
 export type TmErrorSource = 'api' | 'global' | 'render';
 
 // @public
+export const tmExports: TmEntityDeclaration;
+
+// @public
 export type TmFeature = TmFeatureDefinition & {
     readonly [tmFeatureBrand]: true;
 };
@@ -1137,6 +1143,9 @@ export interface TmHubStatusMessage {
 export type TmId = number | TmDecimal;
 
 // @public
+export const tmImports: TmEntityDeclaration;
+
+// @public
 export interface TmInboxRunningJob {
     readonly cancelRequestedAt?: string;
     readonly createdAt: string;
@@ -1204,6 +1213,9 @@ export type TmJsonObject = {
 
 // @public
 export type TmJsonSchema = TmJsonObject;
+
+// @public
+export function tmJsonTextSchema<T = TmJsonObject>(member: Extract<keyof T, string>): () => Promise<TmEntityRules<T>>;
 
 // @public
 export interface TmLanguageDefinition {
@@ -1525,6 +1537,9 @@ export interface TmNotificationTypeMetadata {
 
 // @public
 export type TmOrderInput<N extends string> = `${TmPath<N>}:desc` | TmPath<N>;
+
+// @public
+export const tmOutgoingEmails: TmEntityDeclaration;
 
 // @public
 export interface TmOverride {
@@ -1953,6 +1968,9 @@ export interface TmReservedShortcut {
 }
 
 // @public
+export const tmRoles: TmEntityDeclaration;
+
+// @public
 export interface TmRouteData {
     readonly kind: TmPageKind;
     readonly load?: TmLazyComponent;
@@ -1990,6 +2008,9 @@ export interface TmRoutingMetadata {
 export function tmRowsToObjects(root: TmEntityDescriptor, set: TmQueryRowSet): readonly TmJsonObject[];
 
 // @public
+export const tmSchedules: TmEntityDeclaration;
+
+// @public
 export interface TmSearchContext {
     readonly ancestors: Signal<readonly TmPlanRow[]>;
     readonly descriptor: TmEntityDescriptor;
@@ -2022,7 +2043,7 @@ export interface TmSearchPageActionDeclaration {
     readonly labelKey: string;
     readonly order?: number;
     readonly requires?: TmSecurableRef;
-    run(search: TmSearchContext, ids: readonly TmId[]): Promise<void>;
+    run(search: TmSearchContext, ids: readonly TmId[], confirmations: readonly string[]): Promise<void>;
     readonly selection?: boolean;
 }
 
@@ -2507,6 +2528,9 @@ export interface TmUserProfileView {
     readonly signatureId?: number;
     readonly state: 'Invited' | 'Joined' | 'New';
 }
+
+// @public
+export const tmUsers: TmEntityDeclaration;
 
 // @public
 export interface TmValueDescriptor {

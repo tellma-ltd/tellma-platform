@@ -12,6 +12,7 @@ import { FormValueControl } from '@angular/forms/signals';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { InputSignalWithTransform } from '@angular/core';
+import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
 import { OutputEmitterRef } from '@angular/core';
 import { Signal } from '@angular/core';
@@ -122,9 +123,9 @@ export class TmLazyPickerPage {
     protected readonly failedText: ReturnType<TmLocalization['ɵtext']>;
     protected load(): Promise<void>;
     protected readonly page: _angular_core.WritableSignal<Type<unknown> | null>;
+    protected readonly pageInjector: Injector;
     protected readonly retryText: ReturnType<TmLocalization['ɵtext']>;
-    protected readonly state: _angular_core.WritableSignal<"failed" | "loading" | "ready" | "unavailable">;
-    protected readonly unavailableText: ReturnType<TmLocalization['ɵtext']>;
+    protected readonly state: _angular_core.WritableSignal<"failed" | "loading" | "ready">;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmLazyPickerPage, "tm-lazy-picker-page", never, {}, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmLazyPickerPage, never>;
 }
@@ -156,6 +157,7 @@ export class TmValueEditor {
     protected readonly imageSize = 72;
     protected readonly kind: _angular_core.Signal<ɵTmEditorKind>;
     protected readonly maxLength: _angular_core.Signal<number | null>;
+    protected readonly minScale: _angular_core.Signal<number>;
     protected readonly numberField: _angular_core.Signal<FieldTree<number | null>>;
     protected onFiles(selection: TmFileSelection): void;
     protected onImage(edit: TmImageEdit | null): Promise<void>;

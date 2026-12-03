@@ -632,8 +632,9 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
         inline-size: calc(18px * var(--tm-brand-mark-on-dark));
       }
 
+      /* No box: Menu is a 30 px icon button of its own. */
       .tm-app-bar__group {
-        border-color: transparent;
+        border: 0;
         background: transparent;
       }
 

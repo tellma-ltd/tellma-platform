@@ -741,13 +741,25 @@
     <value>فشلت</value>
   </data>
   <data name="Core_JobStatus_Cancelled" xml:space="preserve">
-    <value>أُلغيت</value>
+    <value>أُوقفت</value>
   </data>
   <data name="Core_Job_Action_Confirm" xml:space="preserve">
     <value>التأكيد والمتابعة</value>
   </data>
   <data name="Core_Job_Action_Confirm_Keys" xml:space="preserve">
     <value>التحذيرات المؤكدة</value>
+  </data>
+  <data name="Core_Job_Tab_All" xml:space="preserve">
+    <value>كل المهام</value>
+  </data>
+  <data name="Core_Job_Tab_Mine" xml:space="preserve">
+    <value>مهامي في الخلفية</value>
+  </data>
+  <data name="Core_Job_Stop_Title" xml:space="preserve">
+    <value>إيقاف {n, plural, one {هذه المهمة} two {المهمتين} few {# مهام} many {# مهمة} other {# مهمة}}؟</value>
+  </data>
+  <data name="Core_Job_Stop_Message" xml:space="preserve">
+    <value>يبقى ما حُفظ من العمل محفوظًا.</value>
   </data>
   <data name="Core_Schedule" xml:space="preserve">
     <value>جدول زمني</value>
@@ -856,6 +868,45 @@
   </data>
   <data name="Core_NotificationSeverity_Error" xml:space="preserve">
     <value>خطأ</value>
+  </data>
+  <data name="Core_Notification_Tab_All" xml:space="preserve">
+    <value>الكل</value>
+  </data>
+  <data name="Core_Notification_Tab_Unread" xml:space="preserve">
+    <value>غير المقروءة</value>
+  </data>
+  <data name="Core_Notification_ReadAll" xml:space="preserve">
+    <value>تعليم الكل كمقروء</value>
+  </data>
+  <data name="Core_Notification_ClearRead" xml:space="preserve">
+    <value>مسح الإشعارات المقروءة</value>
+  </data>
+  <data name="Core_Notification_ClearRead_Title" xml:space="preserve">
+    <value>مسح الإشعارات المقروءة؟</value>
+  </data>
+  <data name="Core_Notification_ClearRead_Message" xml:space="preserve">
+    <value>تُحذف من قائمتك.</value>
+  </data>
+  <data name="Core_Notification_MarkRead" xml:space="preserve">
+    <value>تعليم كمقروء</value>
+  </data>
+  <data name="Core_Notification_Clear" xml:space="preserve">
+    <value>مسح</value>
+  </data>
+  <data name="Core_Notification_Clear_Title" xml:space="preserve">
+    <value>مسح الإشعارات المحددة؟</value>
+  </data>
+  <data name="Core_Notification_Clear_Message" xml:space="preserve">
+    <value>تُحذف من قائمتك.</value>
+  </data>
+  <data name="Core_Assignment_Tab_ToMe" xml:space="preserve">
+    <value>المسندة إليّ</value>
+  </data>
+  <data name="Core_Assignment_Tab_ByMe" xml:space="preserve">
+    <value>المسندة مني</value>
+  </data>
+  <data name="Core_Assignment_Tab_All" xml:space="preserve">
+    <value>الكل</value>
   </data>
   <data name="Securable_core_UserStamp" xml:space="preserve">
     <value>نشاط المستخدمين</value>

@@ -15,6 +15,7 @@ import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions } from '@tellma/core';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
+import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
@@ -134,7 +135,18 @@ interface TmPendingRead {
  */
 function customer(id: number): TmJsonObject {
   return {
-    entities: [{ id, code: `C-00${id}`, name: `Customer ${id}`, isActive: true, contacts: [{ id: 100 + id, customerId: id, name: 'Huda' }] }],
+    entities: [
+      {
+        id,
+        code: `C-00${id}`,
+        name: `Customer ${id}`,
+        customerType: 'Retail',
+        creditLimit: '0',
+        isActive: true,
+        modifiedAt: '2026-11-20T08:00:00.0000000+00:00',
+        contacts: [{ id: 100 + id, customerId: id, name: 'Huda' }],
+      },
+    ],
     related: {},
     extras: { permissions: [] },
   };
@@ -329,8 +341,21 @@ describe('the details host', () => {
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestDetailsLayout));
   });
 
-  afterEach(() => {
+  /** The viewport a test widened from, restored after it; `null` while none did. */
+  let widened: readonly [number, number] | null = null;
+
+  /** Widens the viewport past the large breakpoint, where New is on the toolbar rather than in the Actions menu. */
+  async function widen(): Promise<void> {
+    widened ??= [window.innerWidth, window.innerHeight];
+    await browser.viewport(1280, 900);
+  }
+
+  afterEach(async () => {
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPage));
+    if (widened !== null) {
+      await browser.viewport(...widened);
+      widened = null;
+    }
   });
 
   it('loads the record with every extra and shows the crumb, its name, its badge and the layout over it', async () => {
@@ -463,6 +488,8 @@ describe('the details host', () => {
   });
 
   it('renders the layout over an empty record while loading with nothing held: busy, with no bar, a title skeleton and Edit disabled', async () => {
+    // From lg New is on the toolbar, so the Actions menu holds only the record's actions, which wait for the read.
+    await widen();
     await start();
     hold = true;
 
@@ -476,6 +503,7 @@ describe('the details host', () => {
       expect(await page.isBusy()).toBe(true);
       expect(await page.getStatus()).toBe('Loading');
       expect(await page.isEnabled('edit')).toBe(false);
+      await tmSettleUntil(() => document.querySelector('.tm-details__create') !== null, 'New is on the toolbar');
       expect(await page.isEnabled('actions')).toBe(false);
 
       pending[0]!.resolve(5);
@@ -503,6 +531,7 @@ describe('the details host', () => {
   });
 
   it('disables Edit and New without the Save permission, saying why', async () => {
+    await widen();
     await start(['Read']);
     const page = await openCustomer(5);
     const reason = rig.permissions.disabledReason('acme.Customer', 'save')();
@@ -518,6 +547,7 @@ describe('the details host', () => {
   });
 
   it('replaces the body with the error state on a missing record, with a way out to the list', async () => {
+    await widen();
     await start();
     rig.api.respond('customers/get', () => {
       throw new TmApiError({ kind: 'not-found', status: 404, code: 'not-found' });
@@ -566,7 +596,7 @@ describe('the details host', () => {
     const details = latest()!.details;
     expect([details.mode(), details.id(), details.dirty()]).toEqual(['create', null, false]);
     // The form tracks each child row by a symbol of its own, which the wire never carries.
-    expect(valued(details.model())).toEqual({ code: 'C-005', name: 'Customer 5', contacts: [{ id: -1, name: 'Huda' }] });
+    expect(valued(details.model())).toEqual({ code: 'C-005', name: 'Customer 5', customerType: 'Retail', creditLimit: '0', contacts: [{ id: -1, name: 'Huda' }] });
   });
 
   it("saves a clone's child rows without a key to the parent, exactly as the body is sent", async () => {
@@ -574,8 +604,8 @@ describe('the details host', () => {
     const page = await open('/17/customers/new?clone=5');
     await tmSettleUntil(() => latest()?.details.model()['name'] !== undefined, 'the copy lands');
     const details = latest()!.details;
-    // The copied customer has no type, which the platform's rules require before a save writes.
-    details.update((model) => ({ ...model, customerType: 'Retail' }));
+    // A change of its own, so the copy is written as edited.
+    details.update((model) => ({ ...model, customerType: 'Corporate' }));
     rig.api.respond('customers/save', () => saved(6, 'Customer 5'));
 
     await page.click('save');
@@ -600,7 +630,7 @@ describe('the details host', () => {
     const page = await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
     const details = latest()!.details;
-    details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail' }));
+    details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0' }));
     rig.api.respond('customers/save', () => saved(9, 'Customer 9'));
 
     await page.click('save');
@@ -616,7 +646,7 @@ describe('the details host', () => {
     await start();
     const page = await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
-    latest()!.details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', rank: 'A' }));
+    latest()!.details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0', rank: 'A' }));
     rig.api.respond('customers/save', () => saved(9, 'Customer 9'));
 
     await page.click('save');
@@ -1000,7 +1030,7 @@ describe('the details host', () => {
     await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
     const layout = latest()!;
-    layout.details.update((model) => ({ ...model, name: 'New one' }));
+    layout.details.update((model) => ({ ...model, code: 'C-006', name: 'New one', customerType: 'Retail', creditLimit: '0' }));
     rig.api.respond('customers/save', () => saved(6, 'New one'));
     let finish!: (blob: TmBlobDescriptor) => void;
     const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
@@ -1081,7 +1111,7 @@ describe('the details host', () => {
     expect(layout.details.model()['name']).toBe('Customer 5');
   });
 
-  it('ends Save cleanly when the page is left while the write runs', async () => {
+  it('refuses to leave while the write runs, keeping the page, and shows the saved record once it lands', async () => {
     await start();
     const page = await openCustomer(5);
     await page.click('edit');
@@ -1092,11 +1122,46 @@ describe('the details host', () => {
     await manualChangeDetection(async () => {
       const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
       await tmSettleUntil(() => rig.api.calls().some((call) => call.route === 'customers/save'), 'the save writes');
-      await router.navigateByUrl('/17');
-      await tmSettleUntil(() => document.querySelector('tm-details-host') === null, 'the page is left');
+      expect(await TestBed.inject(Router).navigateByUrl('/17')).toBe(false);
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
       answer(saved(5, 'Renamed'));
       expect(await invoked).toEqual({ outcome: 'done' });
     });
-    expect(TestBed.inject(Router).url).toBe('/17');
+    expect(latest()!.details.mode()).toBe('view');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+  });
+
+  it('refuses a Back while the write runs, keeping the history where it was, and goes Back once it lands', async () => {
+    await start();
+    await TestBed.inject(Router).navigateByUrl('/17');
+    const page = await openCustomer(5);
+    await page.click('edit');
+    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    let answer!: (result: TmJsonObject) => void;
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    // The test's location keeps its entries and its position in them.
+    const location = TestBed.inject(Location) as unknown as Location & { readonly _history: readonly unknown[]; readonly _historyIndex: number };
+    const history = (): readonly number[] => [location._historyIndex, location._history.length];
+    // The router hears the history's steps, as a browser's Back.
+    TestBed.inject(Router).setUpLocationChangeListener();
+
+    await manualChangeDetection(async () => {
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === 'customers/save'), 'the save writes');
+      const before = history();
+
+      // --- Back while the write runs: refused, the URL, the position and the entries as they were ---
+      location.back();
+      await tmSettleUntil(() => location.path() === '/17/customers/5', 'the refused Back puts the URL back');
+      await tmSettle();
+      expect(history()).toEqual(before);
+
+      answer(saved(5, 'Renamed'));
+      expect(await invoked).toEqual({ outcome: 'done' });
+    });
+
+    // --- Once it lands, Back reaches the entry before the record's ---
+    location.back();
+    await tmSettleUntil(() => location.path() === '/17', 'Back leaves the record');
   });
 });

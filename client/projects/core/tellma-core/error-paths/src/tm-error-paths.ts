@@ -32,7 +32,7 @@ export interface TmErrorPathTarget {
    * as the path spells them.
    */
   readonly path: readonly TmErrorPathSegment[];
-  /** The entity whose member the last segment walked names, such as `acme.SalesInvoiceLine`; absent without an entity. */
+  /** The entity whose member the last segment walked names, such as `acme.SalesInvoiceLine`; absent without an entity, and past an unguided member. */
   readonly entity?: string;
 }
 
@@ -42,6 +42,12 @@ export interface TmErrorPathWalkOptions {
   readonly entity: string;
   /** The entity registry, loaded, whose descriptors name each member and each collection's entity. */
   readonly entities: TmEntities;
+  /**
+   * The root's members that are not the entity's, such as a settings page's
+   * `entries`: the walk enters one by its wire key and follows the rest of
+   * the path unguided, each segment as the path spells it.
+   */
+  readonly unguided?: readonly string[];
 }
 
 /** One token of the grammar: a member name, or an index in brackets. */
@@ -85,9 +91,10 @@ export function tmSplitErrorPath(path: string): readonly TmErrorPathSegment[] | 
  * by the wire's member names and list indices. With an entity, each member
  * must be one of the entity's properties, navigations or child collections,
  * a collection's index step moves to its child entity, and the path walked
- * names members in PascalCase. The walk stops at the first segment the tree
- * (or the entity) does not hold; the target is then the deepest field
- * reached, unresolved.
+ * names members in PascalCase; a root member the options list as unguided
+ * leaves the entity behind, and the rest of the path is walked as spelled.
+ * The walk stops at the first segment the tree (or the entity) does not
+ * hold; the target is then the deepest field reached, unresolved.
  *
  * @param root - The form's root field.
  * @param segments - The segments, relative to the root, such as `['lines', 1, 'amount']`.
@@ -126,10 +133,15 @@ export function tmWalkErrorPath(
           descriptor.navigations.find((navigation) => navigation.json === segment);
         const child = member === undefined ? descriptor.children.find((collection) => collection.json === segment) : undefined;
         if (member === undefined && child === undefined) {
-          return target(false);
+          // A member outside the entity, at the root only: the rest of the path is walked by its wire keys.
+          if (path.length > 0 || options.unguided?.includes(segment) !== true) {
+            return target(false);
+          }
+          entity = undefined;
+        } else {
+          name = (member ?? child)!.name;
+          collectionOf = child?.entity;
         }
-        name = (member ?? child)!.name;
-        collectionOf = child?.entity;
       }
     }
 

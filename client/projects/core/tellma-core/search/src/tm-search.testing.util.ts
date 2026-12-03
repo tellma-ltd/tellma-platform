@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { TmEntities, TmUrls, type TmListPayload, type TmSearchSnapshot } from '@tellma/core';
 
 import type { TmSearchHistory } from './tm-search-change';
+import { ɵtmSearchReturnLoaded } from './tm-search-host';
 import type { TmSearchDeclaration, TmSearchSetting } from './tm-search-model';
 import type { TmSearchOpening } from './tm-search-resolve';
 
@@ -15,7 +16,7 @@ import type { TmSearchOpening } from './tm-search-resolve';
 // customers declared as a distribution would declare them (columns, an
 // order, a tile, custom filters and tabs), centers as a tree with none of
 // them, a setting and an opening built from a URL, and the history verdict
-// a change must reach.
+// a change must reach, and the wait for the code a page returns with.
 
 /** Customers' search members: the declared columns, order and tile, a switch, an options filter, a named switch, and tabs with a leaf and a named filter. */
 export const TM_TEST_CUSTOMERS: TmSearchDeclaration = {
@@ -116,4 +117,20 @@ export function tmSearchTestHistory(previous: string, canonical: string, pageOnl
 export function tmSearchTestPayload(payload: TmListPayload): string {
   const url = TestBed.inject(TmUrls).list('customers', payload);
   return url.slice(url.indexOf('#'));
+}
+
+/**
+ * Waits until the code a search page remembers itself and returns with has
+ * loaded: the page loads it beside its first read, and remembers nothing
+ * while it has not.
+ */
+export async function tmSearchTestReturnLoads(): Promise<void> {
+  // The page's own import() is the one that counts, and no import of this util's can be ordered against it, so the
+  // wait is on the page having taken the module, which it does in the same callback that keeps it: a task at a time.
+  for (let task = 0; !ɵtmSearchReturnLoaded(); task++) {
+    if (task === 1000) {
+      throw new Error('The search page never took the code it remembers itself with.');
+    }
+    await new Promise((resolve) => setTimeout(resolve));
+  }
 }
