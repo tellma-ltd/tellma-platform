@@ -384,6 +384,22 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-459 — PC-F125 pushes Acme initialJs to 243.17 KB; accepted with the warning showing; the creep goes to Ahmad (2026-12-03)
+
+PC-F125's merged tree d8c65305 measures Acme initialJs at 243.17 KB. platform-core was at 243.09 after PC-139.
+- The growth is the shared chunk-error test that tm-app needs at bootstrap. It is required by the blocking fix, and no lazy form fits code that must run before any lazy load. That makes it the D-453 kind, so it is accepted with the warning showing and the warn line stays at 243.
+- With PC-170's spec-required declarations (D-458), the set will reach about 243.25 KB.
+- Under D-451, the line moves only on the product owner's say. The creep is put to Ahmad as one question: raise the warn line, or schedule a savings item for the initial set.
+
+### D-458 — PC-170 adds 0.08 KB to Acme initialJs; Review 1 looks for a saving before anyone raises the warn line (2026-12-03)
+
+PC-170's spec-required tmEntity declarations (columns, orderBy, tile, filters, tabs, and the credit cell's import()) moved Acme initialJs from 243.04 to 243.12 KB. The implementer found no lazy form and stopped and reported, as D-451 requires.
+- A budget warning does not fail the build or CI, so the checkpoint goes on to Review 1. It is not held.
+- Review 1 is asked to look for a saving. If it finds one, fix 1 takes it.
+- If it finds none, raising the warn line is Ahmad's call (D-451). It joins the open items for him, and PC-170 integrates with the warning showing.
+- Outcome: Review 1 found no saving. orderBy is needed because the server default is Id descending, and the tile defaults apply only when there is no tile. tmEntity has no lazy form. The growth is spec-required content of the D-453 kind, so it is accepted with the warning showing and the warn line stays at 243.
+- The gl.Center override with a Manager column (spec 0030 §19) stays out, because it would grow the initial set further. It is a listed deviation.
+
 ### D-457 — PC-139 raises searchRoute to 116.5 KB
 
 PC-139 merged platform-core at b490a1c9, where the searchRoute ceiling had already reached 116 KB. Acme measures the merged tree at 116.22 KB, because every grid on the route now carries the grid's dependentEdits and its delete plan (grid 40.58 → 40.67, grid-engine 14.76 → 14.94, core-ui primary 9.21 → 9.24). The raise to 116.5 is what the checkpoint adds rounded up to the next 0.5 (D-031), so the orchestrator accepts it. The checkpoint also lowers the tm-role-permissions chunk ceiling from 9 to 8.5. Acme initialJs is 243.09 KB, which is only the warning that D-451 and D-453 already allow.
