@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Component, signal } from '@angular/core';
+import { Component, Directive, ElementRef, inject, input, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 
@@ -13,8 +13,40 @@ import { TmMenu } from '@tellma/core-ui/menu';
 
 import { TmTooltip } from './tm-tooltip';
 
+/**
+ * Blurs its host while Angular renders the change that sets it, the way a
+ * browser may blur a focused button that the same render disables.
+ */
+@Directive({
+  selector: '[tmTestBlurWhen]',
+  // A host binding is evaluated inside the view's render, as the button's
+  // own `disabled` write is; an input's transform or a lifecycle hook runs
+  // outside it, where a blur would not test the tooltip's guard.
+  host: { '[attr.data-test-blurred]': 'blurred()' },
+})
+class TmTestBlurWhen {
+  /** The host element to blur. */
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /** Whether the host loses focus in this render. */
+  readonly when = input(false, { alias: 'tmTestBlurWhen' });
+
+  /**
+   * Blurs the host while `when` is on.
+   *
+   * @returns `true` once blurred, else `null`, which drops the attribute.
+   */
+  protected blurred(): true | null {
+    if (this.when()) {
+      this.#host.nativeElement.blur();
+      return true;
+    }
+    return null;
+  }
+}
+
 @Component({
-  imports: [TmTooltip],
+  imports: [TmTooltip, TmTestBlurWhen],
   // Inset from the viewport edges: a tooltip centered on a host near an
   // edge is deliberately pushed back on-screen, which would mask the
   // centering these tests are about.
@@ -22,7 +54,21 @@ import { TmTooltip } from './tm-tooltip';
     <div style="padding-inline: 200px">
       <button class="first" [tmTooltip]="firstText()" style="--tooltip-delay: 0ms">Refresh</button>
       <button class="second" tmTooltip="Second tooltip" style="--tooltip-delay: 0ms">Post</button>
-      <button class="third" tmTooltip="Save the record" [disabled]="busy()" style="--tooltip-delay: 0ms">Save</button>
+      <!--
+        When Chromium blurs a focused button that gets disabled differs by
+        platform: on Windows inside the render that disables it, on Linux
+        not by the next tick. The test directive blurs it inside that render
+        on every platform, so the tooltip is tested against the worst case.
+      -->
+      <button
+        class="third"
+        tmTooltip="Save the record"
+        [disabled]="busy()"
+        [tmTestBlurWhen]="busy()"
+        style="--tooltip-delay: 0ms"
+      >
+        Save
+      </button>
     </div>
   `,
 })
@@ -224,7 +270,8 @@ describe('tmTooltip', () => {
     await tick(fixture);
     expect(panel()).not.toBeNull();
 
-    // Disabling the focused button blurs it inside the render that disables it.
+    // Disabling the focused button blurs it inside the render that disables
+    // it; the tooltip must hide without writing state during that render.
     host.busy.set(true);
     await tick(fixture);
     expect(document.activeElement).not.toBe(button);
