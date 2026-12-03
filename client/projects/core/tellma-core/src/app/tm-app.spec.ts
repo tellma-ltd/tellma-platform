@@ -15,7 +15,7 @@ import { TmNavigationFailure } from './tm-app';
 
 // A navigation that failed: a chunk that did not load asks the worker for an
 // update and shows its view; Try again loads the failed address as a new
-// document, since the browser keeps a module that failed to load as failed
+// document, since Chromium today keeps a module that failed to load as failed
 // until its document goes.
 
 /** A navigation that failed with an error. */

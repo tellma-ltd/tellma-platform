@@ -86,6 +86,24 @@ export function tmWatchPage(page: Page): TmPageWatch {
   const record = (text: string): void => {
     events.push({ at: since(), text });
   };
+  // The page's document: 0 for the one the watch started on, one more each
+  // time a navigation request of the main frame commits. A request is counted
+  // under the document current when it was sent, so the report can tell the
+  // requests an earlier document left behind, which may never end.
+  let documentNumber = 0;
+  // Whether a navigation request of the main frame is on its way to commit.
+  let navigating = false;
+  const mainFrameNavigation = (request: Request): boolean => {
+    if (!request.isNavigationRequest()) {
+      return false;
+    }
+    try {
+      return request.frame() === page.mainFrame();
+    } catch {
+      // A request with no frame of its own, such as the worker's.
+      return false;
+    }
+  };
 
   // Who sent a request: the worker, the watched page, or another page of the context.
   const sender = (request: Request): string => {
@@ -103,6 +121,11 @@ export function tmWatchPage(page: Page): TmPageWatch {
   // --- The page's own life: navigations of its main frame, loads, errors, a crash ---
   const navigated = (frame: Frame): void => {
     if (frame === page.mainFrame()) {
+      // A navigation request that commits brings a new document; a same-document navigation has none.
+      if (navigating) {
+        navigating = false;
+        documentNumber++;
+      }
       record(`navigated to ${frame.url()}`);
     }
   };
@@ -125,7 +148,11 @@ export function tmWatchPage(page: Page): TmPageWatch {
       method: request.method(),
       url: request.url(),
       worker: request.serviceWorker() !== null,
+      document: documentNumber,
     });
+    if (mainFrameNavigation(request)) {
+      navigating = true;
+    }
     if (request.isNavigationRequest()) {
       record(`navigation request: ${request.method()} ${request.url()}${sender(request)}`);
     }
@@ -153,6 +180,10 @@ export function tmWatchPage(page: Page): TmPageWatch {
   };
   const failed = (request: Request): void => {
     pending.delete(request);
+    // A navigation that failed commits nothing: the document stays.
+    if (mainFrameNavigation(request)) {
+      navigating = false;
+    }
     record(
       `failed (${request.failure()?.errorText ?? 'no reason given'}): ${request.method()} ${request.url()}${sender(request)}`,
     );
@@ -192,6 +223,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
       // The requests unanswered so far: the report's own reads below are not the test's.
       const elapsed = since();
       const waiting = [...pending.values()];
+      const current = documentNumber;
       const state: string[] = [`url: ${page.url()}`];
 
       // --- The document: the boot's decision, the worker in control, what rendered ---
@@ -280,7 +312,14 @@ export function tmWatchPage(page: Page): TmPageWatch {
         record(`the watch could not dispatch a pagehide: ${hidden}`);
       }
 
-      return tmPageReport({ elapsed, state, worker, pending: waiting, events: [...events] });
+      return tmPageReport({
+        elapsed,
+        state,
+        worker,
+        document: current,
+        pending: waiting,
+        events: [...events],
+      });
     },
   };
 }

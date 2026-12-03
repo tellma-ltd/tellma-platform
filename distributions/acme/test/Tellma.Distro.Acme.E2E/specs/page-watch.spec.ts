@@ -82,7 +82,9 @@ test.describe('the page watch', () => {
       expect(report).toMatch(/answered 200: GET https:\/\/[^/]+\/1 \(answered by the worker\)/);
       expect(report).toMatch(/^ {2}controller: https:\/\/[^/]+\/ngsw-worker\.js$/m);
       expect(report).toContain('Driver state: NORMAL');
-      // Static files: the worker answered every one, so none waits.
+      // Static files: the worker answered every one, so none of the current document's waits.
+      // The section ends at the next heading, so a file the warm-up's document requested as it
+      // went, which may never end, is listed apart and not read here.
       expect(
         section(report, 'Unanswered requests').filter((line) =>
           /: GET \S+\.(?:js|css|json|woff2|svg)(?:\?\S*)?(?: \(by the worker\))?$/.test(line),

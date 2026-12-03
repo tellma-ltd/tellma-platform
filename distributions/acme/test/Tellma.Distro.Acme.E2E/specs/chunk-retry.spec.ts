@@ -10,9 +10,9 @@ import { expect, test } from '../support/acme';
 
 // A page chunk that fails to load (spec 0024 §4.4, §11): with no newer
 // version, the page shows the offline view, and its Try again loads the
-// page. The browser keeps a module that failed to load as failed until its
-// document goes, so a retry that imported it again in place would fail at
-// once; Try again loads the document again instead.
+// page. Chromium today keeps a module that failed to load as failed until
+// its document goes, so a retry that imported it again in place would fail
+// at once; Try again loads the document again instead.
 
 /** The window with the mark the test sets before Try again. */
 interface AcmeRetryWindow {

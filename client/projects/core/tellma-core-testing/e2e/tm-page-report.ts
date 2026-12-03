@@ -29,6 +29,8 @@ export interface TmPendingRequest {
   readonly url: string;
   /** Whether the service worker sent it, rather than a page. */
   readonly worker: boolean;
+  /** The page's document it was sent under: 0 for the one the watch started on, then one more for each document that replaced it. */
+  readonly document: number;
 }
 
 /** What the report says about the page at its end. */
@@ -39,6 +41,8 @@ export interface TmPageReportInput {
   readonly state: readonly string[];
   /** The text of the worker's `/ngsw/state` page, or why it could not be read. */
   readonly worker: string;
+  /** The page's document now, counted as {@link TmPendingRequest.document} counts it. */
+  readonly document: number;
   /** The requests still unanswered. */
   readonly pending: readonly TmPendingRequest[];
   /** Everything the watch recorded, oldest first. */
@@ -164,8 +168,9 @@ export function tmWorkerState(text: string): readonly string[] {
 }
 
 /**
- * Writes the report: the page's state, the worker's state, the requests
- * still unanswered with how long each waited, and the latest events.
+ * Writes the report: the page's state, the worker's state, the current
+ * document's requests still unanswered with how long each waited, apart from
+ * the requests an earlier document left behind, and the latest events.
  *
  * @param input - What the watch recorded and read.
  * @returns The report, in plain text lines.
@@ -182,15 +187,27 @@ export function tmPageReport(input: TmPageReportInput): string {
   lines.push(...tmWorkerState(input.worker).map((line) => `  ${line}`));
 
   // --- The requests that never got an answer: the oldest ones, with a count of the rest ---
-  lines.push(`Unanswered requests: ${input.pending.length}`);
-  const pending = [...input.pending].sort((a, b) => a.at - b.at);
-  for (const request of pending.slice(0, MAX_PENDING)) {
-    lines.push(
-      `  sent ${seconds(request.at)}, waited ${seconds(input.elapsed - request.at)}: ${request.method} ${tmOneLine(request.url)}${request.worker ? ' (by the worker)' : ''}`,
-    );
-  }
-  if (pending.length > MAX_PENDING) {
-    lines.push(`  … ${pending.length - MAX_PENDING} more`);
+  // A request whose document has gone may never get an end event, so the
+  // current document's requests are listed apart from the ones left behind.
+  const listed = (heading: string, requests: readonly TmPendingRequest[]): void => {
+    lines.push(`${heading}: ${requests.length}`);
+    const sorted = [...requests].sort((a, b) => a.at - b.at);
+    for (const request of sorted.slice(0, MAX_PENDING)) {
+      lines.push(
+        `  sent ${seconds(request.at)}, waited ${seconds(input.elapsed - request.at)}: ${request.method} ${tmOneLine(request.url)}${request.worker ? ' (by the worker)' : ''}`,
+      );
+    }
+    if (sorted.length > MAX_PENDING) {
+      lines.push(`  … ${sorted.length - MAX_PENDING} more`);
+    }
+  };
+  listed(
+    'Unanswered requests',
+    input.pending.filter((request) => request.document === input.document),
+  );
+  const leftBehind = input.pending.filter((request) => request.document !== input.document);
+  if (leftBehind.length > 0) {
+    listed('Left with an earlier document, no end event', leftBehind);
   }
 
   // --- The latest events, with a count of the ones left out ---

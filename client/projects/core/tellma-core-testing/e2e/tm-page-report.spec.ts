@@ -44,9 +44,10 @@ describe('the page watch report', () => {
       elapsed: 60_000,
       state: ['url: https://localhost/1', 'document: complete; boot not run'],
       worker: 'Driver state: NORMAL ((nominal))\n\n\nDebug log:\n',
+      document: 1,
       pending: [
-        { at: 2_500, method: 'GET', url: 'https://localhost/tm-boot.js', worker: true },
-        { at: 1_000, method: 'GET', url: 'https://localhost/1', worker: false },
+        { at: 2_500, method: 'GET', url: 'https://localhost/tm-boot.js', worker: true, document: 1 },
+        { at: 1_000, method: 'GET', url: 'https://localhost/1', worker: false, document: 1 },
       ],
       events: [
         { at: 900, text: 'navigation request: GET https://localhost/1' },
@@ -74,6 +75,7 @@ describe('the page watch report', () => {
       elapsed: 1_000,
       state: [],
       worker: 'x'.repeat(5_000),
+      document: 0,
       pending: [],
       events: Array.from({ length: 125 }, (_, index) => ({ at: index, text: `event ${index}` })),
     });
@@ -90,11 +92,13 @@ describe('the page watch report', () => {
       elapsed: 10_000,
       state: [],
       worker: '',
+      document: 0,
       pending: Array.from({ length: 45 }, (_, index) => ({
         at: 1_000 - index,
         method: 'GET',
         url: `https://localhost/chunk-${index}.js`,
         worker: true,
+        document: 0,
       })),
       events: [],
     });
@@ -106,6 +110,49 @@ describe('the page watch report', () => {
     );
     expect(lines.some((line) => line.includes('chunk-0.js'))).toBe(false);
     expect(lines).toContain('  … 5 more');
+  });
+
+  // --- The current document's requests, apart from the ones an earlier document left behind ---
+  it("lists the current document's unanswered requests apart from the ones an earlier document left", () => {
+    const report = tmPageReport({
+      elapsed: 5_000,
+      state: [],
+      worker: '',
+      document: 2,
+      pending: [
+        { at: 1_012, method: 'GET', url: 'https://localhost/chunk-A.js', worker: false, document: 1 },
+        { at: 1_500, method: 'POST', url: 'https://localhost/1/api/web/client/sync', worker: true, document: 2 },
+        { at: 400, method: 'GET', url: 'https://localhost/chunk-B.js', worker: false, document: 0 },
+      ],
+      events: [],
+    });
+    const lines = report.split('\n');
+    const current = lines.indexOf('Unanswered requests: 1');
+    const earlier = lines.indexOf('Left with an earlier document, no end event: 2');
+    expect(current).toBeGreaterThan(-1);
+    expect(lines.slice(current, earlier)).toEqual([
+      'Unanswered requests: 1',
+      '  sent 1.500s, waited 3.500s: POST https://localhost/1/api/web/client/sync (by the worker)',
+    ]);
+    expect(lines.slice(earlier, earlier + 4)).toEqual([
+      'Left with an earlier document, no end event: 2',
+      '  sent 0.400s, waited 4.600s: GET https://localhost/chunk-B.js',
+      '  sent 1.012s, waited 3.988s: GET https://localhost/chunk-A.js',
+      'Events:',
+    ]);
+  });
+
+  it("writes no left-behind list when every unanswered request is the current document's", () => {
+    const report = tmPageReport({
+      elapsed: 1_000,
+      state: [],
+      worker: '',
+      document: 3,
+      pending: [{ at: 10, method: 'GET', url: 'https://localhost/x.js', worker: false, document: 3 }],
+      events: [],
+    });
+    expect(report).toContain('Unanswered requests: 1');
+    expect(report).not.toContain('Left with an earlier document');
   });
 
   // --- The worker's state ---

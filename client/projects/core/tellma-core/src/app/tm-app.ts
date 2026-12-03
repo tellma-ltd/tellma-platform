@@ -10,18 +10,16 @@ import { NavigationEnd, type NavigationError, Router, RouterOutlet } from '@angu
 import { TM_API_UPDATES } from '../api/tm-api-seams';
 import { TM_ROUTE_ERROR_VIEWS, TmRouteError, type TmRouteErrorKind } from '../routes/tm-route-error';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { tmIsChunkError } from './tm-chunk-error';
 
 // The app's root component and the navigation failures it shows (spec 0024
 // §4.4, §9.2). `tm-app` renders the router outlet; the shells are route
 // components. A navigation that fails because a chunk did not load, such as
 // a shell's after a deployment, asks the service worker for an update and
 // shows `client-outdated` or `offline` until the next navigation lands.
-// Try again loads the failed address as a new document: the browser keeps a
-// module that failed to load as failed until its document goes, so the
+// Try again loads the failed address as a new document: Chromium today keeps
+// a module that failed to load as failed until its document goes, so the
 // router's own retry would fail again without a request.
-
-/** What a module that failed to load throws, in each engine and bundler. */
-const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i;
 
 /** The failure of the last navigation, when a chunk did not load. */
 @Injectable({ providedIn: 'root' })
@@ -52,7 +50,7 @@ export class TmNavigationFailure {
    * @param failure - The router's error event.
    */
   ɵfailed(failure: NavigationError): void {
-    if (CHUNK_ERROR.test(String((failure.error as { message?: unknown } | null)?.message ?? failure.error))) {
+    if (tmIsChunkError(failure.error)) {
       this.#url = failure.url;
       void this.#updates.check().then((update) => this.#view.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline'));
     }
