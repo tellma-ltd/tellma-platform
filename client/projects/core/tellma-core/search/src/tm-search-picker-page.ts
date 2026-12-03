@@ -14,6 +14,7 @@ import {
   TmEntities,
   TmLocalization,
   tmRowsToObjects,
+  TmUrls,
   type TmId,
   type TmJsonObject,
   type TmPickerDeclaration,
@@ -37,19 +38,53 @@ import { ɵTM_SEARCH_PICKER_STRINGS_EN } from './tm-search-picker-strings';
 // page's own, and the page publishes an overlay context in a page scope of
 // its own. A chunk of its own, which the picker page loads with the search
 // entry point.
+//
+// A tree entity's picker under a filter reads a search tree, whose context
+// rows (ancestors shown for a match below them) need not meet the picker's
+// filters, so none is ever picked: its activation does nothing, and a check
+// on it is taken back, so Done never closes with it. The rows link nowhere, a related
+// row's value included: the page's URLs give no record a target.
 
 /** A row's pick as the page remembers it: what a multi-picker's chips are labelled by. */
 type TmSearchPick = TmEntityPick<TmId, TmJsonObject>;
 
 /**
+ * The URLs a picker's search page renders with: the app's, except that no
+ * record has a target, so a related row's value names its row without
+ * linking to it. The page's rows link nowhere, and a followed link would
+ * navigate the page beneath the modal.
+ *
+ * @returns The URLs.
+ */
+function tmUnlinkedUrls(): TmUrls {
+  const urls = inject(TmUrls, { skipSelf: true });
+  // Every other member is the app's own, bound to it, since its state is private to it.
+  return new Proxy(urls, {
+    get: (target, key) => {
+      if (key === 'target') {
+        return (): null => null;
+      }
+      const value = (target as unknown as Readonly<Record<string | symbol, unknown>>)[key];
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+/**
  * The entity picker's advanced search page: the search page of the picker's
  * entity in its modal, which closes with the pick, or with a multi-picker's
- * whole selection.
+ * whole selection. Exported as a type only: the entity picker's page loads
+ * it through `ɵtmSearchPickerPage()`, so the search page's route never
+ * carries it.
  */
 @Component({
   selector: 'tm-search-picker-page',
   imports: [TmButton, TmModalFooter, TmSearchHost],
-  providers: [provideTmPageScope(), { provide: ɵTM_SEARCH_PICKER, useFactory: (): ɵTmSearchPicker => inject(TmSearchPickerPage).ɵsetup }],
+  providers: [
+    provideTmPageScope(),
+    { provide: ɵTM_SEARCH_PICKER, useFactory: (): ɵTmSearchPicker => inject(TmSearchPickerPage).ɵsetup },
+    { provide: TmUrls, useFactory: tmUnlinkedUrls },
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-search-picker-page' },
   styles: `
@@ -140,7 +175,7 @@ export class TmSearchPickerPage {
       activate: (id) => this.#activate(id),
     };
 
-    // --- A multi-picker remembers each row it shows checked, with its label ---
+    // --- A multi-picker takes back a check on a context row, and remembers each row it shows checked, with its label ---
     effect(() => {
       const view = this.#view();
       if (view === null || !this.multiple) {
@@ -149,6 +184,12 @@ export class TmSearchPickerPage {
       const selection = view.context.selection();
       const shown = view.shown();
       untracked(() => {
+        // The field's own ids stay as they came: only a check made here is taken back.
+        const seeded = this.#data.ids ?? [];
+        const checked = [...shown.context].filter((id) => selection.has(id) && !seeded.includes(id));
+        if (checked.length > 0) {
+          view.context.select(checked, 'remove');
+        }
         for (const row of shown.rows) {
           const pick = selection.has(row.id) ? this.#pickOf(view, row.id) : null;
           if (pick !== null) {
@@ -166,7 +207,8 @@ export class TmSearchPickerPage {
 
     // --- The picker's text shows selected in the focused field, so typing replaces it ---
     afterNextRender(() => {
-      const input = this.#element.querySelector<HTMLInputElement>('tm-search-host input');
+      // The field itself: the page's tabs, which come before it, are radio inputs from lg.
+      const input = this.#element.querySelector<HTMLInputElement>('tm-search-host [data-tm-search]');
       input?.focus();
       input?.select();
     });
@@ -180,6 +222,7 @@ export class TmSearchPickerPage {
     }
     const selection = untracked(view.context.selection);
     const seeded = this.#data.ids ?? [];
+    // A context row is never added: the check on one is taken back as it is made.
     const ids = [...seeded.filter((id) => selection.has(id)), ...[...selection].filter((id) => !seeded.includes(id))];
     const picks = ids.map((id) => this.#picks.get(id)).filter((pick) => pick !== undefined);
     this.#ref.close({ ids, picks });
@@ -201,13 +244,14 @@ export class TmSearchPickerPage {
   /**
    * Answers a row's activation: a single picker closes with the row's
    * pick; a multi-picker's row joins or leaves the selection, and the page
-   * stays open.
+   * stays open. A search tree's context row is no pick: its activation does
+   * nothing.
    *
    * @param id - The row's id.
    */
   #activate(id: TmId): void {
     const view = untracked(this.#view);
-    if (view === null) {
+    if (view === null || untracked(view.shown).context.has(id)) {
       return;
     }
     if (this.multiple) {
@@ -239,3 +283,4 @@ export class TmSearchPickerPage {
     return { id, label: untracked(this.#names.of(this.entity, item)), item };
   }
 }
+

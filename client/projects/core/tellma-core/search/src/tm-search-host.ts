@@ -261,8 +261,16 @@ let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 /** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
 let returnModule: typeof import('./tm-search-return') | null = null;
 
-/** The owner's module, once a child entity's list of this tab loaded it: the next such list reads at once. */
-let ownerModule: typeof import('./tm-search-owner') | null = null;
+/**
+ * The owner's module and its loader, which a test may replace to fail the
+ * load. Internal.
+ */
+export const ɵtmSearchOwnerLoader: {
+  /** The module, once a child entity's list of this tab loaded it: the next such list reads at once. */
+  module: typeof import('./tm-search-owner') | null;
+  /** Loads the owner's chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-search-owner')>;
+} = { module: null, load: () => import('./tm-search-owner') };
 
 /**
  * Whether a page of this tab has loaded the return's module and taken its
@@ -466,7 +474,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     <tm-page-header>
       @if (crumb; as back) {
         <!-- A drill-through list's crumb: back to the page the drill came from. -->
-        <a tmPageBack data-tm-crumb [href]="back.href" (click)="goBack($event)">{{ back.title }}</a>
+        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ back.fromTitle }}</a>
       }
       @if (mode !== 'picker') {
         <h1 tmPageTitle tabindex="-1" [id]="ids.title">{{ title() }}</h1>
@@ -982,8 +990,8 @@ export class TmSearchHost implements OnInit {
       width: this.#width(),
       preferences: { columns: preferences.columns(), view: preferences.view(), pageSize: preferences.pageSize() },
       ...(this.mode === 'list' && this.#segment !== undefined && { segment: this.#segment }),
-      ...(this.#picker !== null && { fixedLeaves: this.#picker.fixedLeaves }),
-      ...(this.#ownerWay() !== null && { ownerPaths: this.#ownerWay()!.paths }),
+      fixedLeaves: this.#picker?.fixedLeaves,
+      ownerPaths: this.#ownerWay()?.paths,
       injector: this.#injector,
       urls: this.#tenantUrls,
     };
@@ -1280,7 +1288,7 @@ export class TmSearchHost implements OnInit {
    * lands, `false` when it failed to load (the rows then read without their
    * owner's links).
    */
-  readonly #ownerModule = signal<typeof import('./tm-search-owner') | null | false>(ownerModule);
+  readonly #ownerModule = signal<typeof import('./tm-search-owner') | null | false>(ɵtmSearchOwnerLoader.module);
 
   /** Whether a child entity's list waits for the owner's code before it reads. */
   readonly #ownerPending = computed(() => this.mode === 'list' && this.descriptor().owner !== undefined && this.#ownerModule() === null);
@@ -1288,8 +1296,8 @@ export class TmSearchHost implements OnInit {
   /** In a drill-through list of a child entity, the way its rows reach their top-level owner, once the owner's code has landed; `null` otherwise. */
   readonly #ownerWay = computed(() => {
     const module = this.#ownerModule();
-    const descriptor = this.descriptor();
-    return module && this.mode === 'list' && descriptor.owner !== undefined ? module.tmSearchOwnerOf(descriptor, this.#entities) : null;
+    // The owner's module finds no way up for an entity that is no child.
+    return module && this.mode === 'list' ? module.tmSearchOwnerOf(this.descriptor(), this.#entities) : null;
   });
 
   /** The way up while the user may open the owner's details page (which also requires that the owner has one); `null` otherwise. */
@@ -1489,7 +1497,7 @@ export class TmSearchHost implements OnInit {
   protected readonly gridId = computed(() => `${this.#picker?.gridPrefix ?? ''}${this.mode === 'list' ? 'list' : 'search'}.${this.descriptor().name}`);
 
   /** Whether the rows show checkboxes: everywhere but a single picker's page, whose activation is its pick. */
-  protected readonly selectable = this.#picker === null || this.#picker.multiple;
+  protected readonly selectable = this.#picker?.multiple !== false;
 
   /** Whether the columns can be chosen: everywhere but a picker, which shows the code default's. */
   protected readonly choosesColumns = this.mode !== 'picker';
@@ -1501,7 +1509,10 @@ export class TmSearchHost implements OnInit {
    * A drill-through list's crumb: the title and the URL of the page the
    * drill came from, from the history entry's drill state; `null` for none.
    */
-  protected readonly crumb: { readonly title: string; readonly href: string; readonly url: string } | null = this.#drillCrumb();
+  protected readonly crumb: { readonly fromUrl: string; readonly fromTitle: string } | null = this.#drillState();
+
+  /** The crumb's `href`, which a modified click or the browser's own menu follows; `null` without a crumb. */
+  protected readonly crumbHref: string | null = this.crumb && this.#location.prepareExternalUrl(this.crumb.fromUrl);
 
   /**
    * A drill-through list's link to the entity's own search page over the
@@ -1889,11 +1900,9 @@ export class TmSearchHost implements OnInit {
     // --- A child entity's list loads the owner's code, once per tab; its rows read once it has landed ---
     effect(() => {
       if (this.#ownerPending()) {
-        import('./tm-search-owner').then(
-          (module) => {
-            ownerModule = module;
-            this.#ownerModule.set(module);
-          },
+        ɵtmSearchOwnerLoader.load().then(
+          // The module stays for the tab's next child list.
+          (module) => this.#ownerModule.set((ɵtmSearchOwnerLoader.module = module)),
           (error: unknown) => {
             // The rows then read without their owner's links.
             this.#telemetry.error(error, { area: 'tm.search' });
@@ -2147,8 +2156,8 @@ export class TmSearchHost implements OnInit {
    * @param event - The crumb's click.
    */
   protected goBack(event: MouseEvent): void {
-    const crumb = this.crumb;
-    if (crumb === null || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+    // Only the crumb, which shows only with a drill, binds this; a modified click is the browser's.
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
       return;
     }
     event.preventDefault();
@@ -2156,7 +2165,7 @@ export class TmSearchHost implements OnInit {
     if (this.#drillState() !== null && (this.#window?.history.length ?? 0) > 1) {
       this.#location.back();
     } else {
-      void this.#router.navigateByUrl(crumb.url);
+      void this.#router.navigateByUrl(this.crumb!.fromUrl);
     }
   }
 
@@ -3087,20 +3096,12 @@ export class TmSearchHost implements OnInit {
     // The entry's `tmDrill` (spec 0034 §8.2).
     const entry = this.mode === 'list' ? (this.#location.getState() as { readonly tmDrill?: unknown } | null) : null;
     const drill = entry?.tmDrill as { readonly fromUrl?: unknown; readonly fromTitle?: unknown } | undefined;
-    // Only an app path returns: a URL from elsewhere would leave the app.
-    return typeof drill?.fromUrl === 'string' && /^\/(?![/\\])/.test(drill.fromUrl) && typeof drill.fromTitle === 'string' && drill.fromTitle !== ''
+    // Only an app path returns: a single "/" with no backslash or control character after it, since a
+    // browser reads a backslash as "/" and drops a tab or a newline, either of which could make a URL that
+    // leaves the app.
+    return typeof drill?.fromUrl === 'string' && /^\/(?!\/)[^\\\p{Cc}]*$/u.test(drill.fromUrl) && typeof drill.fromTitle === 'string' && drill.fromTitle !== ''
       ? (drill as { readonly fromUrl: string; readonly fromTitle: string })
       : null;
-  }
-
-  /**
-   * A drill-through list's crumb, from the drill state the page opened with.
-   *
-   * @returns The crumb, or `null` for none.
-   */
-  #drillCrumb(): { readonly title: string; readonly href: string; readonly url: string } | null {
-    const drill = this.#drillState();
-    return drill === null ? null : { title: drill.fromTitle, url: drill.fromUrl, href: this.#location.prepareExternalUrl(drill.fromUrl) };
   }
 
   // ---------------------------------------------------------------------------

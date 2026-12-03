@@ -35,7 +35,9 @@ import { injectTmSearch } from './tm-search-context';
 // with focus in its grid, a multi-picker's whole selection (a removal, an
 // addition and an off-page id kept) and its maximum, a nested page's depth,
 // the tiles of a single picker, and none of the page's own actions, row
-// links or tree toggle. The entity fields and the picker page load through
+// links, related rows' links or tree toggle; a filtered tree's context rows,
+// never picked; and the focused field with the page's tabs before it. The
+// entity fields and the picker page load through
 // import(), so the suite loads them so too.
 
 /** One customer as the fake server holds it, by select term. */
@@ -86,6 +88,27 @@ const CENTERS: readonly TmRow[] = [
 ];
 
 /**
+ * The answer of a search of centers: the centers whose name holds the text,
+ * with their ancestors when the body asks for them.
+ *
+ * @param call - The read.
+ * @returns The answer.
+ */
+function centersFound(call: TmFakeApiCall): TmJsonObject {
+  const body = call.body as TmJsonObject;
+  const text = String(body['search'] ?? '');
+  const matches = CENTERS.filter((row) => String(row['Name']).includes(text));
+  // Each match's parents up to its root, the matches themselves left out.
+  const ancestors = CENTERS.filter((row) => !matches.includes(row) && matches.some((match) => match['ParentId'] === row['Id']));
+  const terms = String(body['select']).split(',');
+  const setOf = (rows: readonly TmRow[]): TmQueryRowSet => ({
+    columns: terms.map((term) => ({ name: term, type: 'String', nullable: true, groupingKey: false, path: term.split('.') })),
+    rows: rows.map((row) => terms.map((term) => row[term] ?? null)),
+  });
+  return { rows: setOf(matches), count: matches.length, ...(body['includeAncestors'] === true && { ancestors: setOf(ancestors) }) } as unknown as TmJsonObject;
+}
+
+/**
  * The answer of a read of centers by parent: the roots when the body asks
  * for them, then the children of the parents it names.
  *
@@ -122,6 +145,9 @@ const fields: { single?: Type<unknown>; multi?: Type<unknown> } = {};
     <div class="tm-test-center">
       <ng-container *ngComponentOutlet="single; inputs: { entity: 'gl.Center', 'aria-label': 'Center' }" />
     </div>
+    <div class="tm-test-centers">
+      <ng-container *ngComponentOutlet="multi; inputs: { entity: 'gl.Center', 'aria-label': 'Centers' }" />
+    </div>
   `,
 })
 class TmTestPickerFields {
@@ -148,6 +174,16 @@ class TmTestPickerFields {
   /** The multi-field's value, as it holds it. */
   values(): readonly TmId[] {
     return (this.outlets()[1]!.componentInstance as { value(): readonly TmId[] }).value();
+  }
+
+  /** The center field's value, as it holds it. */
+  center(): TmId | null {
+    return (this.outlets()[2]!.componentInstance as { value(): TmId | null }).value();
+  }
+
+  /** The centers multi-field's value, as it holds it. */
+  centers(): readonly TmId[] {
+    return (this.outlets()[3]!.componentInstance as { value(): readonly TmId[] }).value();
   }
 }
 
@@ -309,10 +345,10 @@ describe('the search picker page', () => {
    * @param which - The field.
    * @param text - The text the picker holds first; none when omitted.
    */
-  async function openAdvanced(which: 'single' | 'multi' | 'center', text?: string): Promise<void> {
+  async function openAdvanced(which: 'single' | 'multi' | 'center' | 'centers', text?: string): Promise<void> {
     const field =
-      which === 'multi'
-        ? await (await (await multiField()).getPicker()).getPicker()
+      which === 'multi' || which === 'centers'
+        ? await (await (await multiField(which === 'multi' ? '.tm-test-multi' : '.tm-test-centers')).getPicker()).getPicker()
         : await (await root().getHarness(new HarnessPredicate(TmEntityFieldHarness, { ancestor: which === 'single' ? '.tm-test-single' : '.tm-test-center' }))).getPicker();
     if (text !== undefined) {
       await field.typeQuery(text);
@@ -327,9 +363,25 @@ describe('the search picker page', () => {
     return root().getHarness(new HarnessPredicate(TmEntityFieldHarness, { ancestor: '.tm-test-single' }));
   }
 
-  /** The routed page's customers multi-field. */
-  function multiField(): Promise<TmEntityMultiFieldHarness> {
-    return root().getHarness(new HarnessPredicate(TmEntityMultiFieldHarness, { ancestor: '.tm-test-multi' }));
+  /**
+   * A multi-field over the routed page.
+   *
+   * @param ancestor - The field's wrapper; the customers' when omitted.
+   * @returns The field's harness.
+   */
+  function multiField(ancestor = '.tm-test-multi'): Promise<TmEntityMultiFieldHarness> {
+    return root().getHarness(new HarnessPredicate(TmEntityMultiFieldHarness, { ancestor }));
+  }
+
+  /**
+   * The index of the picker row whose first data cell starts with a word.
+   *
+   * @param word - The word, such as a code.
+   * @returns The row's index.
+   */
+  function rowOf(word: string): number {
+    const cell = [...pickerHost()!.querySelectorAll('[role="gridcell"][data-tm-cell]')].find((each) => (each.textContent ?? '').trim().split(' ')[0] === word);
+    return Number(cell!.getAttribute('data-row'));
   }
 
   /**
@@ -537,6 +589,73 @@ describe('the search picker page', () => {
     expect(pickerHost()!.querySelector('tm-grid')).toBeNull();
     expect(pickerHost()!.querySelectorAll('tm-search-tree-grid [role="rowgroup"] [role="row"]')).toHaveLength(2);
     expect(await (await picker()).getList()).toBeNull();
+  });
+
+  it('never picks a filtered tree’s context row: its activation does nothing, and a single picker picks a match', async () => {
+    // The declared filter refuses West, which shows only as Jeddah's ancestor.
+    await start({ pickers: { 'gl.Center': { filter: "Code <> 'CC-1'" } } });
+    rig.api.respond('centers/get-by-parent-ids', centersByParent);
+    rig.api.respond('centers/query', centersFound);
+    await openAdvanced('center', 'Jed');
+    expect(pickerRows().map((row) => row[0])).toEqual(['CC-1 (ancestor of a match)', 'CC-10']);
+
+    await clickRow(rowOf('CC-1'));
+    expect([modalOpen(), testFields().center()]).toEqual([true, null]);
+    await clickRow(rowOf('CC-10'));
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(testFields().center()).toBe(10);
+  });
+
+  it('takes back a check on a filtered tree’s context row, and Done closes without it', async () => {
+    await start({ pickers: { 'gl.Center': { filter: "Code <> 'CC-1'" } } });
+    rig.api.respond('centers/get-by-parent-ids', centersByParent);
+    rig.api.respond('centers/query', centersFound);
+    await openAdvanced('centers', 'Jed');
+    const box = (text: string): HTMLElement => pickerHost()!.querySelector<HTMLElement>(`[data-tm-checkcell][data-row="${rowOf(text)}"] [role="checkbox"]`)!;
+
+    // A click on the context row's checkbox is taken back, and one on the match's stays.
+    box('CC-1').click();
+    await tmSettle();
+    box('CC-10').click();
+    await tmSettle();
+    expect([checked(rowOf('CC-1')), checked(rowOf('CC-10'))]).toEqual([false, true]);
+    const done = document.querySelector<HTMLButtonElement>('.tm-search-picker-page__done')!;
+    expect(done.textContent?.trim()).toBe('Done (1)');
+    done.click();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(testFields().centers()).toEqual([10]);
+  });
+
+  it('renders no link in its rows, a related row’s value included, where the routed page links it', async () => {
+    await start({ currencyDetails: true });
+    // The routed page links each row's currency to its details page.
+    expect(routedHost()!.querySelector('[role="gridcell"] tm-value a[href]')?.getAttribute('href')).toBe('/17/currencies/SAR');
+    await openAdvanced('single');
+
+    expect(pickerRows()[0]).toEqual(['C-001', 'Customer 1', 'SAR']);
+    expect(pickerHost()!.querySelectorAll('a[href]')).toHaveLength(0);
+  });
+
+  it('focuses its search field, the text selected, with the page’s tabs before it', async () => {
+    await start({
+      customer: {
+        columns: ['Code', 'Name', 'Currency'],
+        orderBy: 'Code',
+        tabs: [
+          { key: 'all', labelKey: 'Acme_Customer_TabAll' },
+          { key: 'open', labelKey: 'Acme_Customer_TabOpen', queryex: 'CreditLimit > 0' },
+        ],
+      },
+      labels: { en: { Acme_Customer_TabAll: 'All', Acme_Customer_TabOpen: 'Open' } },
+    });
+    // The routed page has loaded the tabs' control, which a later page renders in its first pass.
+    await tmSettleUntil(() => routedHost()?.querySelector('tm-segmented input') != null, 'the routed page’s tabs show');
+    await openAdvanced('single', 'Customer 1');
+
+    // The tabs' radios come before the field.
+    expect(pickerHost()!.querySelector('input')).not.toBe(pickerField());
+    const input = pickerField();
+    expect([document.activeElement, input.value, input.selectionStart, input.selectionEnd]).toEqual([input, 'Customer 1', 0, 10]);
   });
 
   it('closes with nothing when dismissed, leaving the field as it was', async () => {

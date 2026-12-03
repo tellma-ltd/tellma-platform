@@ -15,6 +15,7 @@ import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { injectTmSearch } from './tm-search-context';
+import { ɵtmSearchOwnerLoader } from './tm-search-host';
 import { tmSearchTestPayload } from './tm-search.testing.util';
 
 // The search host as a report's drill-through list, /17/list/{segment}
@@ -23,7 +24,8 @@ import { tmSearchTestPayload } from './tm-search.testing.util';
 // drill came from, kept across the list's own changes; the way to the
 // entity's own search page, which a selection or a refused filter hides;
 // and a child entity's rows, which read once the owner's code has landed
-// and open their owner on the row. Then the `search` hatch: a declared component in place
+// and open their owner on the row, or read without their owner's links when
+// that code fails to load. Then the `search` hatch: a declared component in place
 // of the results region, which drives the page through its context.
 
 /** One row as the fake server holds it, by select term. */
@@ -250,9 +252,18 @@ describe('the drill-through list and the search hatch', () => {
     it('shows no crumb without a drill, or for a drill from another origin', async () => {
       await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
       expect(host()!.querySelector('[data-tm-crumb]')).toBeNull();
+      // Each URL either names another origin or becomes one once a browser reads it: a backslash is read as
+      // "/", and a tab, a newline or a carriage return is dropped.
+      const away = ['//elsewhere.example/x', '/\\elsewhere.example/x', '/\t/elsewhere.example/x', '/\n/elsewhere.example/x', '/\r/elsewhere.example/x', '/17/\\x', 'https://elsewhere.example/x', 'javascript:alert(1)', '17/list'];
+      for (const fromUrl of away) {
+        TestBed.resetTestingModule();
+        await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, { tmDrill: { fromUrl, fromTitle: 'Elsewhere' } });
+        expect(host()!.querySelector('[data-tm-crumb]'), fromUrl).toBeNull();
+      }
+      // A plain app path, the control, still shows its crumb.
       TestBed.resetTestingModule();
-      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, { tmDrill: { fromUrl: '//elsewhere.example/x', fromTitle: 'Elsewhere' } });
-      expect(host()!.querySelector('[data-tm-crumb]')).toBeNull();
+      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, { tmDrill: { fromUrl: '/17/list/customers?x=1#y', fromTitle: 'Back' } });
+      expect(host()!.querySelector('[data-tm-crumb]')).not.toBeNull();
     });
 
     it('opens a child entity’s row on its owner, with the row as the child in view', async () => {
@@ -269,6 +280,30 @@ describe('the drill-through list and the search hatch', () => {
       expect(links).toEqual(['/17/customers/5?child=Contacts:101', '/17/customers/7?child=Contacts:102']);
       await (await page.getGrid())!.activateRow(1);
       await tmSettleUntil(() => address() === '/17/customers/7?child=Contacts:102', 'the owner opens on the row');
+    });
+
+    it('reads a child entity’s rows without their owner’s links when the owner’s code fails to load, and reports it', async () => {
+      // The tab's first child list, whose owner's chunk fails to load, as offline or after a deploy removed it.
+      const loader = { ...ɵtmSearchOwnerLoader };
+      onTestFinished(() => {
+        Object.assign(ɵtmSearchOwnerLoader, loader);
+      });
+      ɵtmSearchOwnerLoader.module = null;
+      ɵtmSearchOwnerLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
+      const { rig } = await open(() => TestBed.inject(TmUrls).list('customer-contacts', { filter: "Name <> ''" }));
+      await tmSettleUntil(() => host()!.querySelectorAll('tm-grid [role="rowgroup"] [role="row"]').length === 2, 'the rows show');
+
+      // One read, which the failure released, without the owner's key.
+      expect(reads(rig, 'customer-contacts/query')).toHaveLength(1);
+      const read = reads(rig, 'customer-contacts/query').at(-1)!;
+      expect(read).toEqual(expect.objectContaining({ filters: ["Name <> ''"], includeInactive: true }));
+      expect(String(read['select']).split(',')).not.toContain('CustomerId');
+      // The rows have no owner to open on.
+      expect(host()!.querySelectorAll('a.tm-search-host__link')).toHaveLength(0);
+      // The failure is reported once.
+      const reported = rig.telemetry.recent().filter((item) => item.name === 'tm.error.captured' && item.props['area'] === 'tm.search');
+      expect(reported).toHaveLength(1);
+      expect(ɵtmSearchOwnerLoader.module).toBeNull();
     });
   });
 

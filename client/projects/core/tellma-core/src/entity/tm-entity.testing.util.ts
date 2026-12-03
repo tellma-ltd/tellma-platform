@@ -161,6 +161,8 @@ export interface TmEntityRigOptions {
   readonly load?: boolean;
   /** Providers beside the app's, such as a test's own seam; none when omitted. */
   readonly providers?: readonly Provider[];
+  /** Whether `acme.Currency` has a details page, which its related values then link to; it has none when omitted. */
+  readonly currencyDetails?: boolean;
   /** The picker options each declared entity declares; none when omitted. */
   readonly pickers?: Partial<Readonly<Record<'acme.Customer' | 'gl.Center' | 'acme.Currency', TmPickerDeclaration<string>>>>;
   /** The actions `acme.Customer` declares; `set-credit-limit` as a button when omitted. */
@@ -244,7 +246,11 @@ export function tmEntityDocs(options: TmEntityRigOptions = {}): TmLaunchDocs {
  * @returns The rig.
  */
 export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmEntityRig> {
-  const { summaries, chunk } = tmTestEntities();
+  const { summaries: recorded, chunk } = tmTestEntities();
+  // A currency with a details page is offered the operation too, which the recorded summary leaves out.
+  const summaries = options.currencyDetails
+    ? recorded.map((summary): TmEntitySummary => (summary.name === 'acme.Currency' ? { ...summary, operations: [...summary.operations, 'details'] } : summary))
+    : recorded;
   const base = tmRouteTestConfig();
   const pickers = options.pickers ?? {};
   TestBed.configureTestingModule({
@@ -274,7 +280,10 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
                 ...(pickers['acme.Customer'] && { picker: pickers['acme.Customer'] as never }),
               }),
               tmEntity('gl.Center', { details: { page: tmLoadTestPage }, ...(pickers['gl.Center'] && { picker: pickers['gl.Center'] as never }) }),
-              tmEntity('acme.Currency', { ...(pickers['acme.Currency'] && { picker: pickers['acme.Currency'] as never }) }),
+              tmEntity('acme.Currency', {
+                ...(options.currencyDetails && { details: { page: tmLoadTestPage } }),
+                ...(pickers['acme.Currency'] && { picker: pickers['acme.Currency'] as never }),
+              }),
               ...(options.entities ?? []),
             ],
           }),
