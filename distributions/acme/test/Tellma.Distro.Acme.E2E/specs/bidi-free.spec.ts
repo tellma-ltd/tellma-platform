@@ -46,6 +46,7 @@ test.describe('bidi-free', () => {
     expect(await page.title()).not.toMatch(BIDI_CONTROLS);
   });
 
-  // A copied display name, date and grid range, and an exported cell, need the grids and exports (spec 0030).
-  test.fixme('a copied display name, date and grid range and an exported cell hold no bidirectional control character', async () => {});
+  // A copied date and grid range, and an exported cell, need the grids' range copy and the exports
+  // (spec 0030); a copied display name is display-name-bidi.spec.ts's.
+  test.fixme('a copied date and grid range and an exported cell hold no bidirectional control character', async () => {});
 });

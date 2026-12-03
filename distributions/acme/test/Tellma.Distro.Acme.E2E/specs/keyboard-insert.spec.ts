@@ -1,0 +1,174 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import type { Locator, Page } from '@playwright/test';
+import { signInAs } from '@tellma/core-testing/e2e';
+
+import { expect, test } from '../support/acme';
+import {
+  ENTITY_TEXT,
+  columnKeys,
+  expressionEditor,
+  holdUserWrites,
+  releaseUserWrites,
+  settleSearch,
+  treeItem,
+} from '../support/entity';
+
+// The non-drag paths of the search page's column editor (spec 0029 §10.5,
+// §11.3, §18 WCAG AA), with no pointer: the grid's header navigation
+// reaches the Columns button, whose Enter opens the editor; the tree takes
+// the arrow keys, and Space and Enter check a field; Add expression opens
+// the expression form, whose editor takes a typed expression and commits
+// it with Mod+Enter; the grid shows each column as it comes, and Done
+// closes the editor. The column writes are held from the user's stored
+// preferences. The insertion of a field into an expression at its caret
+// from the tree (insertAtCaret) has no host on Acme's pages yet: the
+// drill-through and report builders of spec 0034 §12.5 call it.
+
+/**
+ * Moves the keyboard's focus with Tab until an element has it, or holds it
+ * inside: a grid's focus rests on one of its cells.
+ *
+ * @param page - The page.
+ * @param target - The element.
+ */
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  const holds = (): Promise<boolean> =>
+    target.evaluate((element) => element.contains(document.activeElement));
+  for (let presses = 0; presses < 40 && !(await holds()); presses++) {
+    await page.keyboard.press('Tab');
+  }
+  expect(await holds(), 'the focus reached it').toBe(true);
+}
+
+/**
+ * Moves the tree's active item to its first item with Home, then down with
+ * the arrow key until a field's item is active. Each press waits for the
+ * active item to move, which it does in the frame after the key.
+ *
+ * @param page - The page.
+ * @param key - The field's path.
+ */
+async function arrowTo(page: Page, key: string): Promise<void> {
+  const active = (): Promise<string | null> =>
+    page.locator('tm-path-picker [role="treeitem"][data-active="true"]').getAttribute('data-key');
+  // From the first item: the tree lists its fields in the language's order.
+  const first = await page
+    .locator('tm-path-picker [role="treeitem"]')
+    .first()
+    .getAttribute('data-key');
+  await page.keyboard.press('Home');
+  await expect.poll(active).toBe(first);
+  for (let presses = 0; presses < 40; presses++) {
+    const now = await active();
+    if (now === key) {
+      return;
+    }
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(active, 'the arrow moved the active item').not.toBe(now);
+  }
+  expect(await active()).toBe(key);
+}
+
+/**
+ * Opens the column editor from the keyboard: Tab into the grid, up to its
+ * header row (the first arrow key on the grid's own focus activates its
+ * first cell), End to the row-end header that holds the Columns button,
+ * then Enter.
+ *
+ * @param page - The page, with the search grid shown.
+ * @returns The editor's body.
+ */
+async function openFromKeyboard(page: Page): Promise<Locator> {
+  await tabTo(page, page.locator('tm-search-host [role="grid"]'));
+  const onHeader = (): Promise<boolean> =>
+    page.evaluate(() => document.activeElement?.closest('[role="columnheader"]') != null);
+  for (let presses = 0; presses < 3 && !(await onHeader()); presses++) {
+    await page.keyboard.press('ArrowUp');
+  }
+  expect(await onHeader(), 'the focus reached the header row').toBe(true);
+  await page.keyboard.press('End');
+  await expect(
+    page.locator('tm-search-host [role="columnheader"]:has([data-tm-columns])'),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  const editor = page.locator('tm-search-columns-form');
+  // The first press loads the editor's chunk.
+  await expect(editor.locator('tm-path-picker [role="tree"]')).toBeVisible({ timeout: 15_000 });
+  return editor;
+}
+
+test.describe('keyboard insert', () => {
+  test.beforeEach(async ({ page, cast }) => {
+    await signInAs(page, cast.user);
+    await holdUserWrites(page.context());
+  });
+
+  // The page closes while the column writes are held, so none reaches the user's stored preferences.
+  test.afterEach(async ({ page }) => {
+    await releaseUserWrites(page);
+  });
+
+  test('the tree checks fields with Space and Enter, and the grid shows them', async ({ page }) => {
+    await settleSearch(page, 'customers', () => page.goto('/1/customers'));
+    const before = await columnKeys(page);
+    const editor = await openFromKeyboard(page);
+
+    // --- Into the tree, then down to Credit limit: Space checks it ---
+    await tabTo(page, editor.locator('[role="tree"] [role="treeitem"][tabindex="0"]'));
+    const limit = treeItem(editor, 'CreditLimit');
+    await arrowTo(page, 'CreditLimit');
+    await page.keyboard.press('Space');
+    await expect(limit).toHaveAttribute('aria-selected', 'true');
+
+    // --- Down to Type: Enter checks it too ---
+    const type = treeItem(editor, 'CustomerType');
+    await arrowTo(page, 'CustomerType');
+    await page.keyboard.press('Enter');
+    await expect(type).toHaveAttribute('aria-selected', 'true');
+
+    // --- Tab to Done, and Enter shows both in the grid ---
+    // --- The grid reads them at once; Done, from the keyboard, closes the editor ---
+    await tabTo(page, editor.locator('[data-tm-columns-done]'));
+    await page.keyboard.press('Enter');
+    await expect(editor).toBeHidden();
+    await expect
+      .poll(() => columnKeys(page))
+      .toEqual(expect.arrayContaining([...before, 'CreditLimit', 'CustomerType']));
+  });
+
+  test('a typed expression commits with Mod+Enter and shows as a column', async ({
+    page,
+    lang,
+  }) => {
+    await settleSearch(page, 'customers', () => page.goto('/1/customers'));
+    const before = await columnKeys(page);
+    const editor = await openFromKeyboard(page);
+
+    // --- Add expression, from the keyboard; its editor takes the focus or the next Tab ---
+    await tabTo(page, editor.locator('[data-tm-columns-add-expression]'));
+    await page.keyboard.press('Enter');
+    const parts = expressionEditor(editor.locator('[data-tm-columns-form]'));
+    await tabTo(page, parts.textarea);
+    await page.keyboard.type('CreditLimit * 2');
+    await expect(parts.status).toHaveText(ENTITY_TEXT[lang].noProblems);
+    await expect(editor.locator('[data-tm-columns-commit]')).toBeEnabled();
+
+    // --- Mod+Enter commits it to the shown columns ---
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor.locator('[data-tm-columns-form]')).toBeHidden();
+    await expect(editor.locator('[data-tm-columns-shown]')).toContainText('CreditLimit * 2');
+
+    await tabTo(page, editor.locator('[data-tm-columns-done]'));
+    await page.keyboard.press('Enter');
+    await expect(editor).toBeHidden();
+    await expect.poll(() => columnKeys(page)).toEqual([...before, 'CreditLimit * 2']);
+  });
+
+  // No page of Acme's hosts an expression editor beside a tree whose Enter inserts at the caret:
+  // in the column editor, Enter checks a field. The drill-through and report builders call it.
+  test.fixme('a field inserts into an expression at its caret from the tree with Enter, as one undo step', async () => {});
+});

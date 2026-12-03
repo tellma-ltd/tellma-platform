@@ -242,10 +242,11 @@ The reference distribution's browser suite (`distributions/acme/test/Tellma.Dist
 on the Acme e2e host: Playwright's web server brings up SQL Server (LocalDB on Windows, a Docker
 container elsewhere, or the server `TELLMA_E2E_SQL` names), migrates it, builds the client app and
 runs the web host in Development over the built app. Install Chromium once with
-`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install chromium`:
+`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install chromium`. The
+PR tier runs the two Chromium projects, English and Arabic:
 
 ```bash
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep-invert "@nightly|@perf|@quarantine"
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine"
 ```
 
 The client build takes about five minutes; with `TELLMA_E2E_WEBROOT` set to an app already built,
@@ -299,7 +300,14 @@ The Acme browser suite's nightly gates (installability, the cold launch on Slow 
 chrome under CPU throttling), from the repository root with Chromium installed:
 
 ```bash
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+```
+
+Then its `@cross-engine` flows in Firefox and WebKit, whose projects select those flows themselves
+(`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install firefox webkit`):
+
+```bash
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine" --pass-with-no-tests
 ```
 
 The quarantined tests, ten runs each:

@@ -1,0 +1,142 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import type { Locator, Page } from '@playwright/test';
+import { signInAs } from '@tellma/core-testing/e2e';
+
+import { expect, test } from '../support/acme';
+import {
+  ENTITY_TEXT,
+  type ExpressionEditorParts,
+  expressionEditor,
+  fillChecked,
+  holdUserWrites,
+  openColumnEditor,
+  openExpressionForm,
+  openFilters,
+  releaseUserWrites,
+  settleSearch,
+  treeItem,
+} from '../support/entity';
+import { shownFrame, watchFrame } from '../support/shell';
+
+// The expression editor on the Customers search page (spec 0029 §10, §18
+// instant feedback): its mirror draws a typed token in the frame after the
+// key; its status line names the first problem and counts the rest, whose
+// list selects each one's span, as F8 does; and a field dragged from the
+// column editor's path tree drops into the expression at the caret, which
+// one native undo takes back (the re-spacing of a drop, when it re-spaces,
+// being the first of two). The drop runs in Chromium, Firefox and WebKit,
+// since each implements a text drop and its undo itself. The column editor
+// is the page that hosts the tree beside an editor, the expression form's;
+// its column changes are held from the user's stored preferences.
+
+/** The token the mirror draws for a number. */
+const NUMBER_TOKEN =
+  'tm-search-filters-form .tm-expression-editor__mirror .tm-expression-editor__number';
+
+/**
+ * Opens the Customers page's Filters popup with its editor focused.
+ *
+ * @param page - The signed-in page.
+ * @returns The Filters editor's parts.
+ */
+async function filtersEditor(page: Page): Promise<ExpressionEditorParts> {
+  await settleSearch(page, 'customers', () => page.goto('/1/customers'));
+  const parts = expressionEditor(await openFilters(page));
+  await parts.textarea.click();
+  return parts;
+}
+
+/**
+ * The textarea's selected text.
+ *
+ * @param textarea - The textarea.
+ * @returns The selection's text.
+ */
+function selected(textarea: Locator): Promise<string> {
+  return textarea.evaluate((element: HTMLTextAreaElement) =>
+    element.value.slice(element.selectionStart, element.selectionEnd),
+  );
+}
+
+test.describe('expression editor', () => {
+  test.beforeEach(async ({ page, cast }) => {
+    await signInAs(page, cast.user);
+    await holdUserWrites(page.context());
+  });
+
+  // The page closes while the column writes are held, so none reaches the user's stored preferences.
+  test.afterEach(async ({ page }) => {
+    await releaseUserWrites(page);
+  });
+
+  test('draws a typed number in the frame after its key @perf', async ({ page }) => {
+    const parts = await filtersEditor(page);
+    await page.keyboard.type('CreditLimit > ');
+    await expect(parts.mirror).toContainText('CreditLimit >');
+
+    await watchFrame(page, 'keydown', NUMBER_TOKEN, { key: '7', text: '7' });
+    await page.keyboard.press('7');
+    expect(await shownFrame(page, 'the number token')).toBeLessThanOrEqual(1);
+  });
+
+  test('names the first problem, counts the rest, and selects each from the list and with F8', async ({
+    page,
+    lang,
+  }) => {
+    const parts = await filtersEditor(page);
+    await fillChecked(page, parts, 'Foo = 1 and Bar = 2', lang);
+    await expect(parts.status).toContainText('Foo');
+    await expect(parts.more).toHaveText(/\+\s*[1١]/u);
+    await expect(parts.textarea).toHaveAttribute('aria-invalid', 'true');
+
+    // --- The list of every problem; the second selects its span ---
+    await parts.more.click();
+    const items = page.locator('.tm-expression-editor__problem-item');
+    await expect(items).toHaveCount(2);
+    await items.nth(1).click();
+    await expect(parts.textarea).toBeFocused();
+    expect(await selected(parts.textarea)).toBe('Bar');
+
+    // --- F8 from there wraps to the first; Shift+F8 goes back ---
+    await page.keyboard.press('F8');
+    expect(await selected(parts.textarea)).toBe('Foo');
+    await page.keyboard.press('Shift+F8');
+    expect(await selected(parts.textarea)).toBe('Bar');
+
+    // --- A valid filter clears them ---
+    await fillChecked(page, parts, "Code = 'C-001'", lang);
+    await expect(parts.status).toHaveText(ENTITY_TEXT[lang].noProblems);
+    await expect(parts.more).toHaveCount(0);
+  });
+
+  test('a field dragged from the path tree drops at the caret, and undo takes it back @cross-engine', async ({
+    page,
+  }) => {
+    await settleSearch(page, 'customers', () => page.goto('/1/customers'));
+    const editor = await openColumnEditor(page);
+    const parts = await openExpressionForm(editor);
+    const before = '1 +\n+ 2';
+    await parts.textarea.fill(before);
+
+    // --- The drop lands where the pointer leaves it: the end of the first line ---
+    const box = (await parts.textarea.boundingBox())!;
+    await treeItem(editor, 'CreditLimit')
+      .locator('> .tm-tree__row')
+      .dragTo(parts.textarea, { targetPosition: { x: box.width - 8, y: 8 } });
+    await expect(parts.textarea).toHaveValue(/^1 \+ ?CreditLimit ?\n\+ 2$/);
+    await expect(parts.mirror.locator('.tm-expression-editor__inserted')).toHaveText('CreditLimit');
+
+    // --- Undo: a re-spaced drop takes two steps, the spaces and then the drop; a drop as it fell, one ---
+    await parts.textarea.focus();
+    await page.keyboard.press('ControlOrMeta+Z');
+    if ((await parts.textarea.inputValue()) !== before) {
+      await expect(parts.textarea).toHaveValue(/^1 \+CreditLimit\n\+ 2$/);
+      await page.keyboard.press('ControlOrMeta+Z');
+    }
+    await expect(parts.textarea).toHaveValue(before);
+  });
+});
