@@ -82,6 +82,14 @@ describe('the draft rules', () => {
       ]);
     });
 
+    it('takes a member a draft does not carry from the fill, counting nothing dropped', () => {
+      const partial = Object.fromEntries(Object.entries(draft()).filter(([member]) => member !== 'name'));
+
+      const { model, dropped } = tmDetailsReconcile(partial, { ...fresh(), name: 'Al Noor Holdings' }, customer, child, values);
+
+      expect([model['name'], model['code'], dropped]).toEqual(['Al Noor Holdings', 'C-005', 0]);
+    });
+
     it('drops a member the running build renamed, and takes the new one from the fill', () => {
       const renamed = rewriting(customer, (property) => (property.json === 'code' ? { ...property, json: 'reference' } : property));
       const stored = { ...draft(), code: 'C-005-X' };

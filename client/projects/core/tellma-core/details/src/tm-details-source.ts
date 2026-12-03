@@ -160,8 +160,9 @@ export interface TmDetailsSource<T> {
   rebase?(base: T): T | null;
   /**
    * The working copy as an edit's draft keeps it, such as a settings
-   * page's changed entries alone with their stamps, so a resume lays only
-   * the user's changes over the fresh read; the whole copy when absent.
+   * page's changed members and entries alone with their stamps, so a
+   * resume lays only the user's changes over the fresh read; the whole copy
+   * when absent. A member it leaves out is the fresh read's on resume.
    *
    * @param model - The working copy.
    * @param base - The copy the edit started from.
@@ -170,9 +171,11 @@ export interface TmDetailsSource<T> {
   draftOf?(model: T, base: T): T;
   /**
    * Lays an edit's draft over the fresh read, the counterpart of
-   * `draftOf`; the draft's copy whole when absent.
+   * `draftOf`, and alone says whether the server changed what the draft
+   * changes, carrying the stamps the save checks in the working copy; the
+   * draft's copy whole, against a base with the draft's stamp, when absent.
    *
-   * @param draft - The working copy the draft kept.
+   * @param draft - The members the draft kept, under another contract as they carry over.
    * @param fresh - The fresh read.
    * @returns The working copy, and whether the fresh read moved under one of the draft's changes.
    */

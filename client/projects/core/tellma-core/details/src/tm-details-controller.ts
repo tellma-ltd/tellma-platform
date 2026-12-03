@@ -715,47 +715,19 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     });
 
     // --- A move of the source's `changes` re-reads a landed record in view mode, and rebases an edit (spec 0031 §3.1) ---
-    // The first value a source shows is the one its read already reflects,
-    // so only a later one moves. A move while no record has landed stays
-    // pending, and is acted on once one lands: the read in flight may have
-    // been answered before the move.
-    let watched: { readonly source: TmDetailsSource<T>; readonly value: unknown } | null = null;
+    // The first value a source shows is the one its read already reflects;
+    // the code that follows later ones loads beside that read, in a chunk of
+    // its own, so only a source with `changes` downloads it.
     effect(() => {
       const source = this.source();
-      const value = source.changes?.();
-      const record = this.#record();
-      const landed = record?.landed() ?? false;
-      untracked(() => {
-        if (watched?.source !== source) {
-          watched = { source, value };
-          return;
-        }
-        if (Object.is(watched.value, value)) {
-          return;
-        }
-        if (record === null || !landed || record.key !== this.#routed().key) {
-          return;
-        }
-        watched = { source, value };
-        // A new record has nothing stored to follow.
-        if (record.mode() === 'create') {
-          return;
-        }
-        if (record.mode() === 'view') {
-          this.refresh({ quiet: true });
-          return;
-        }
-        // An edit keeps its working copy; without a rebase its save's stamps meet the change (spec 0031 §9.1).
-        const base = record.base();
-        const rebased = base === null ? null : (source.rebase?.(base) ?? null);
-        if (rebased !== null) {
-          // A clean edit follows its base, so it stays clean.
-          if (record.model() === base) {
-            record.model.set(rebased);
-          }
-          record.base.set(rebased);
-        }
-      });
+      const first = untracked(() => source.changes?.());
+      if (source.changes !== undefined) {
+        void import('./tm-details-follow').then(
+          (chunk) => chunk.ɵtmDetailsFollow(this, source, first, () => this.#routed().key, this.#injector),
+          // A chunk that cannot load leaves the page as the read left it, as a source without `changes` is.
+          () => undefined,
+        );
+      }
     });
 
     // --- A failed read is recorded; a refusal forgets the record's snapshot, so the next return reads it (spec 0031 §13) ---

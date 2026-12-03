@@ -250,7 +250,7 @@ export class TmSettingFieldEdit {
    * @param text - The text area's text.
    */
   protected writeLines(text: string): void {
-    this.#writeText(tmSettingParseLines(this.#meta(), text) as TmJson);
+    this.#writeText(tmSettingParseLines(this.#meta(), text) as TmJson, text);
   }
 
   /**
@@ -259,7 +259,7 @@ export class TmSettingFieldEdit {
    * @param text - The text area's text.
    */
   protected writeJson(text: string): void {
-    this.#writeText(tmSettingParseJson(text) as TmJson);
+    this.#writeText(tmSettingParseJson(text) as TmJson, text);
   }
 
   /**
@@ -294,12 +294,16 @@ export class TmSettingFieldEdit {
   }
 
   /**
-   * Writes a text area's value, keeping its text as typed.
+   * Writes a text area's value, keeping its text as typed: the text is the
+   * area's own, so a later write from outside, such as Reset to default,
+   * shows its value's text even when that is the text shown before.
    *
    * @param value - The parsed value, or the invalid marker.
+   * @param text - The text as typed.
    */
-  #writeText(value: TmJson): void {
+  #writeText(value: TmJson, text: string): void {
     this.#written = value;
+    this.lines.set(text);
     this.#write(value);
     this.entryNode()?.().markAsDirty();
   }

@@ -25,7 +25,8 @@ import type { TmSettingsModel } from './tm-settings-diff';
 // stored row in both modes, the lock without Save, Reset to default with
 // its accessible name, a feature's own tab body whose keys take input by
 // their own categories' Save, and the text areas' writes, an unreadable
-// text kept as typed and refused by the client checks.
+// text kept as typed and refused by the client checks, and the default's
+// text shown again after Reset to default.
 
 /** A list of strings, edited one per line. */
 const CODES: TmSettingKeyMetadata = {
@@ -247,5 +248,29 @@ describe('the settings fields', () => {
     await routing.setText('{"north": 1}');
     await tmSettle();
     expect(rendered.details.model().entries['acme.sales.routing']).toEqual({ north: 1 });
+  });
+
+  it("shows the default's text again once Reset to default undoes typed text", async () => {
+    await start();
+    const rendered = await render();
+    await edit(rendered);
+    const routing = await field(rendered, 'acme.sales.routing');
+    const control = async (): Promise<unknown> => (await routing.getControl())!.getProperty('value');
+    const before = await control();
+
+    await routing.setText('{"north": 1}');
+    await tmSettle();
+    expect(await control()).toBe('{"north": 1}');
+    await routing.reset();
+    await tmSettle();
+    expect(await control()).toBe(before);
+
+    const codes = await field(rendered, 'acme.sales.blockedCodes');
+    const lines = await (await codes.getControl())!.getProperty('value');
+    await codes.setText('Z9');
+    await tmSettle();
+    await codes.reset();
+    await tmSettle();
+    expect(await (await codes.getControl())!.getProperty('value')).toBe(lines);
   });
 });

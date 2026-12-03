@@ -12,14 +12,16 @@ import {
   type TmJson,
   type TmJsonObject,
   type TmSecurableRef,
+  type TmSettingKeyMetadata,
   type TmTenantSettingsForClient,
   TmUrls,
 } from '@tellma/core';
 import type { TmDetailsRecord, TmDetailsResumed, TmDetailsSource, ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmDrafts } from '@tellma/core/drafts';
+import { ɵtmLoad } from '@tellma/core/entity';
 
 import { TM_SETTINGS_GENERAL, TM_SETTINGS_GENERAL_RESOURCE, tmSettingsAccess } from './tm-settings-access';
-import { TM_SETTINGS_TYPED_MEMBERS, tmSettingsChanges, tmSettingsErrorSegments, type TmSettingsModel } from './tm-settings-diff';
+import { TM_SETTINGS_TYPED_MEMBERS, tmSettingsChanges, tmSettingsErrorSegments, type TmSettingsModel, tmSettingsTypedValue } from './tm-settings-diff';
 
 // The settings page's source (spec 0032 §7.2): it reads `settings/details`
 // as one record, the typed row with every readable value under `entries`
@@ -46,13 +48,19 @@ export interface TmSettingsDetailsWire {
   readonly related: Readonly<Record<string, readonly TmJsonObject[]>>;
 }
 
+/** The save's chunk loader, which a test may replace to fail or hold the load. Internal. */
+export const ɵtmSettingsSaveLoader: {
+  /** Loads the save's chunk: the patch, the client checks and the write. */
+  load: () => Promise<typeof import('./tm-settings-save')>;
+} = { load: () => import('./tm-settings-save') };
+
 /**
- * Loads the save's chunk: the patch, the client checks and the write.
+ * Loads the save's chunk, a failed load as the offline error a write presents.
  *
  * @returns The chunk.
  */
 function loadSave(): Promise<typeof import('./tm-settings-save')> {
-  return import('./tm-settings-save');
+  return ɵtmLoad(() => ɵtmSettingsSaveLoader.load());
 }
 
 /** A settings source's record, whose working copy and base the step-up notice compares. */
@@ -87,20 +95,24 @@ export function ɵtmSettingsRecord(details: TmSettingsDetailsWire): TmDetailsRec
 }
 
 /**
- * What an edit's draft keeps of the working copy: the typed row, and only
- * the entries that differ from the base with their stamps, so a resume
- * leaves every other key as the fresh read has it. The source hands it
- * to the draft.
+ * What an edit's draft keeps of the working copy: only the typed members
+ * and the entries that differ from the base, each entry with its stamp and
+ * the typed row's stamp with any typed member, so a resume leaves every
+ * other member and key as the fresh read has it. A secret's entry is never
+ * kept, whether or not its field is on screen. The source hands it to the
+ * draft.
  *
  * @param model - The working copy.
  * @param base - The copy the edit started from.
+ * @param keys - The keys, by name.
  * @returns What the draft keeps.
  */
-function settingsDraftOf(model: TmSettingsModel, base: TmSettingsModel): TmSettingsModel {
+function settingsDraftOf(model: TmSettingsModel, base: TmSettingsModel, keys: ReadonlyMap<string, TmSettingKeyMetadata>): TmSettingsModel {
+  const typed = TM_SETTINGS_TYPED_MEMBERS.filter((member) => !Object.is(tmSettingsTypedValue(model, member), tmSettingsTypedValue(base, member)));
   const entries: Record<string, TmJson> = {};
   const entryStamps: Record<string, string> = {};
   for (const [name, value] of Object.entries(model.entries ?? {})) {
-    if (JSON.stringify(value) === JSON.stringify(base.entries?.[name])) {
+    if (keys.get(name)?.visibility === 'Secret' || JSON.stringify(value) === JSON.stringify(base.entries?.[name])) {
       continue;
     }
     entries[name] = value;
@@ -110,18 +122,25 @@ function settingsDraftOf(model: TmSettingsModel, base: TmSettingsModel): TmSetti
       entryStamps[name] = stamp;
     }
   }
-  return { ...model, entries, entryStamps };
+  return {
+    ...Object.fromEntries(typed.map((member) => [member, tmSettingsTypedValue(model, member)])),
+    ...(typed.length > 0 && { modifiedAt: model.modifiedAt ?? null }),
+    entries,
+    entryStamps,
+  };
 }
 
 /**
- * Lays an edit's draft over the fresh read: each key the draft changed
- * keeps its value and the stamp it had when the edit began, so its save
- * meets a colleague's change to that key; every other key is the fresh
- * read's. The source hands it to the draft.
+ * Lays an edit's draft over the fresh read: each typed member and key the
+ * draft changed keeps its value, and the working copy keeps the stamp it
+ * had when the edit began, so its save meets a colleague's change to it;
+ * every other member, key and stamp is the fresh read's. The server moved
+ * under the draft when a kept stamp differs from the fresh one. The source
+ * hands it to the draft.
  *
- * @param draft - The working copy the draft kept.
+ * @param draft - The members the draft kept.
  * @param fresh - The fresh read.
- * @returns The working copy, and whether the server moved one of the draft's keys.
+ * @returns The working copy, and whether the server moved one of the draft's members or keys.
  */
 function settingsResume(draft: TmSettingsModel, fresh: TmSettingsModel): TmDetailsResumed<TmSettingsModel> {
   const edited = draft.entries ?? {};
@@ -135,7 +154,20 @@ function settingsResume(draft: TmSettingsModel, fresh: TmSettingsModel): TmDetai
       stamps.push([name, kept]);
     }
   }
-  return { model: { ...draft, entries: { ...fresh.entries, ...edited }, entryStamps: Object.fromEntries(stamps) }, changed };
+  // The typed members the draft changed, with the typed row's stamp as the edit read it.
+  const typed = TM_SETTINGS_TYPED_MEMBERS.filter((member) => Object.hasOwn(draft, member));
+  const stamp = typed.length > 0 ? { modifiedAt: draft.modifiedAt ?? null } : {};
+  changed ||= typed.length > 0 && (fresh.modifiedAt ?? null) !== (draft.modifiedAt ?? null);
+  return {
+    model: {
+      ...fresh,
+      ...Object.fromEntries(typed.map((member) => [member, tmSettingsTypedValue(draft, member)])),
+      ...stamp,
+      entries: { ...fresh.entries, ...edited },
+      entryStamps: Object.fromEntries(stamps),
+    },
+    changed,
+  };
 }
 
 /**
@@ -213,7 +245,7 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
       delete: signal(false).asReadonly(),
       activate: signal(false).asReadonly(),
     },
-    // A chunk that cannot load checks nothing here: the write then fails to load it too, and is presented.
+    // A chunk that cannot load checks nothing here: the write then fails to load it too, and the save presents it as offline.
     validate: (model) =>
       loadSave().then(
         (chunk) => chunk.tmSettingsProblems(model, untracked(access.readableKeys)),
@@ -237,7 +269,7 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
       }
     },
     changes,
-    draftOf: settingsDraftOf,
+    draftOf: (model, base) => settingsDraftOf(model, base, untracked(access.keys)),
     resume: settingsResume,
   };
   RECORDS.set(source, record);

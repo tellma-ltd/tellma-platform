@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { manualChangeDetection } from '@angular/cdk/testing';
 import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
@@ -29,6 +30,7 @@ import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../..
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
 import { injectTmSettings, type TmSettingsContext } from './tm-settings-context';
 import { TmSettingsLayout } from './tm-settings-layout';
+import { ɵtmSettingsSaveLoader } from './tm-settings-source';
 
 // The settings page on its route over the fixture's categories and keys,
 // in a warm tenant 17: the tabs follow the user's Read grants in the
@@ -40,10 +42,13 @@ import { TmSettingsLayout } from './tm-settings-layout';
 // under Override, the content language's confirmation, the Formats card's
 // first options, the save's client view adopted under its own tag with no
 // sync from its header, a view-mode re-read when the stored settings move
-// (also under a read in flight) and none in edit mode, a draft resumed with
-// only its own changes over a colleague's save, the step-up notice for
-// General alone, a 422 on an entry's field, a secret's replacement, a feature's own tab body and a later feature
-// hiding it, and Refresh caches.
+// (also under a read in flight, and once Cancel ends an edit) and none in
+// edit mode, a draft resumed with only its own entries and typed members
+// over a colleague's save, the step-up notice for General alone, a 422 on
+// an entry's field, a secret's replacement kept out of the draft even off
+// screen, a save chunk that loads late or not at all, a feature's own tab
+// body and a later feature hiding it, Refresh caches, the page drawn while
+// its read is held, and a new region re-formatting the page in place.
 
 /** The typed row's stamp. */
 const STAMP = '2026-10-01T08:00:00.0000000+00:00';
@@ -492,7 +497,7 @@ describe('the settings page', () => {
     expect(await (await field(harness, 'acme.invoicing.prefix')).getValueText()).toBe('XY-');
   });
 
-  it('keeps an edit and reads nothing when the stored settings move in edit mode', async () => {
+  it('keeps an edit and reads nothing when the stored settings move in edit mode, and reads them once Cancel returns to view mode', async () => {
     await start(grants(['General', 'invoicing'], ['Read', 'Save']));
     const harness = await open('/17/settings/invoicing');
     await edit(harness);
@@ -504,6 +509,16 @@ describe('the settings page', () => {
 
     expect(reads()).toHaveLength(1);
     expect([context()!.details.mode(), context()!.details.model().entries['acme.invoicing.prefix']]).toEqual(['edit', 'SI-']);
+
+    // Cancel returns to view mode, which reads the moved settings once.
+    rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.prefix': 'XY-' }, setKeys: ['acme.invoicing.prefix'] }));
+    await (await harness.getDetailsPage())!.click('cancel');
+    await choose('Discard changes');
+    await tmSettleUntil(() => reads().length === 2, 'the settings are read again');
+    await tmSettle();
+    await tmSettle();
+    expect(reads()).toHaveLength(2);
+    expect(await (await field(harness, 'acme.invoicing.prefix')).getValueText()).toBe('XY-');
   });
 
   it("resumes a draft with only its own changes, so a colleague's save of another key since neither conflicts nor is reverted", async () => {
@@ -562,6 +577,106 @@ describe('the settings page', () => {
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('This record changed since you started editing. Saving will ask how to resolve it.');
     expect(context()!.details.model().entries['acme.invoicing.padding']).toBe(8);
     expect(context()!.details.model().entryStamps['acme.invoicing.padding']).toBe(ROW_STAMP);
+  });
+
+  /**
+   * Edits the Invoicing prefix as a user with grants, and returns the draft the edit wrote and its key.
+   *
+   * @param granted - The user's grants.
+   * @returns The draft and its key.
+   */
+  async function draftOfPrefix(granted: ReturnType<typeof grants>): Promise<{ readonly draft: TmJsonObject; readonly draftKey: string }> {
+    await start(granted);
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+    const drafts = TestBed.inject(TmDrafts);
+    const draftKey = context()!.details.source.draftKey()!;
+    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['entries'] !== undefined, 'the draft is written');
+    await tmSettle();
+    return { draft: drafts.load(draftKey) as TmJsonObject, draftKey };
+  }
+
+  /**
+   * Reloads the app with a draft in the tab's storage and a colleague's rename since, and waits for the draft to resume.
+   *
+   * @param granted - The user's grants.
+   * @param stored - The draft and its key.
+   * @returns The page's harness.
+   */
+  async function resumeOverRename(granted: ReturnType<typeof grants>, stored: { readonly draft: TmJsonObject; readonly draftKey: string }): Promise<TmSettingsPageHarness> {
+    TestBed.resetTestingModule();
+    await start(granted);
+    rig.api.respond('settings/details', () => ({ ...details(), general: { ...GENERAL, name: 'Acme Holdings', modifiedAt: LATER_STAMP } }));
+    TestBed.inject(TmDrafts).save(stored.draftKey, stored.draft);
+    await rig.router.navigateByUrl('/17/settings/invoicing');
+    await tmSettleUntil(() => context()?.details.mode() === 'edit' && context()?.details.model().entries['acme.invoicing.prefix'] === 'SI-', 'the draft resumes');
+    await tmSettle();
+    return TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+  }
+
+  it("resumes a draft of one key over a colleague's rename, keeping the new name and saving the key alone with no typed row's stamp", async () => {
+    const granted = grants(['General', 'invoicing'], ['Read', 'Save']);
+    const stored = await draftOfPrefix(granted);
+    // The draft keeps neither the typed members nor the typed row's stamp: the edit changed none.
+    expect(Object.keys(stored.draft['model'] as TmJsonObject).sort()).toEqual(['entries', 'entryStamps']);
+
+    const resumed = await resumeOverRename(granted, stored);
+    expect(context()!.details.model()['name']).toBe('Acme Holdings');
+    expect(form()['name']!().value()).toBe('Acme Holdings');
+    expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('Your unsaved changes were restored.');
+    expect(context()!.details.source.saveSecurable!()).toBeNull();
+
+    rig.api.respond('settings/save', () => saved(details({ values: { 'acme.invoicing.prefix': 'SI-' }, setKeys: ['acme.invoicing.prefix'] }), {}, 'S2'));
+    await save(resumed);
+    expect(writes().map((call) => call.body)).toEqual([
+      { fields: ['entries.acme.invoicing.prefix'], entries: { 'acme.invoicing.prefix': 'SI-' }, expectedEntryStamps: { 'acme.invoicing.prefix': null }, concurrency: 'Check' },
+    ]);
+  });
+
+  it("saves a resumed draft of a user who may save Invoicing alone, after a colleague's rename", async () => {
+    const granted = [...grants(['General']), ...grants(['invoicing'], ['Read', 'Save'])];
+    const resumed = await resumeOverRename(granted, await draftOfPrefix(granted));
+    expect(form()['name']!().readonly()).toBe(true);
+    expect(context()!.details.model()['name']).toBe('Acme Holdings');
+
+    rig.api.respond('settings/save', () => saved(details({ values: { 'acme.invoicing.prefix': 'SI-' }, setKeys: ['acme.invoicing.prefix'] }), {}, 'S2'));
+    await save(resumed);
+    expect(writes().map((call) => (call.body as TmJsonObject)['fields'])).toEqual([['entries.acme.invoicing.prefix']]);
+    expect(context()!.details.mode()).toBe('view');
+  });
+
+  it("says a resumed draft's typed member changed on the server since, and saves it against the draft's stamp", async () => {
+    const granted = grants(['General', 'invoicing'], ['Read', 'Save']);
+    await start(granted);
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    form()['name']!().value.set('Acme Trading Co');
+    const drafts = TestBed.inject(TmDrafts);
+    const draftKey = context()!.details.source.draftKey()!;
+    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['name'] !== undefined, 'the draft is written');
+    await tmSettle();
+    const draft = drafts.load(draftKey) as TmJsonObject;
+    expect(draft['model']).toEqual({ name: 'Acme Trading Co', modifiedAt: STAMP, entries: {}, entryStamps: {} });
+
+    // A colleague changed the region since: the typed row's stamp moved.
+    TestBed.resetTestingModule();
+    await start(granted);
+    rig.api.respond('settings/details', () => ({ ...details(), general: { ...GENERAL, region: 'GB', modifiedAt: LATER_STAMP } }));
+    TestBed.inject(TmDrafts).save(draftKey, draft);
+    await rig.router.navigateByUrl('/17/settings/invoicing');
+    await tmSettleUntil(() => context()?.details.mode() === 'edit', 'the draft resumes');
+    await tmSettle();
+    const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+    expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('This record changed since you started editing. Saving will ask how to resolve it.');
+    expect([context()!.details.model()['name'], context()!.details.model()['region']]).toEqual(['Acme Trading Co', 'GB']);
+
+    rig.api.respond('settings/save', () => {
+      throw conflict();
+    });
+    await (await resumed.getDetailsPage())!.click('save');
+    await tmSettleUntil(() => writes().length === 1, 'the save leaves');
+    expect(writes()[0]!.body).toEqual({ fields: ['Name'], name: 'Acme Trading Co', expectedModifiedAt: STAMP, concurrency: 'Check' });
   });
 
   // --- The General tab ---
@@ -638,6 +753,78 @@ describe('the settings page', () => {
     expect(document.querySelector('tm-settings-page')!.textContent).not.toContain('sk-new');
   });
 
+  it("keeps a replaced secret out of the draft after its tab's fields have left the screen", async () => {
+    const secret = 'acme.integration.marminApiKey';
+    await start(grants(['General', 'integration'], ['Read', 'Save']));
+    rig.api.respond('settings/details', () => details({ setKeys: [secret], entryStamps: { [secret]: ROW_STAMP } }));
+    const harness = await open('/17/settings/integration');
+    await edit(harness);
+    const key = await field(harness, secret);
+    await key.clickSecret('Replace');
+    await key.setText('sk-new');
+    await tmSettle();
+
+    // A category the user may not read replaces every tab with the unknown card, whose fields leave; then General.
+    await rig.router.navigateByUrl('/17/settings/payroll');
+    await tmSettleUntil(() => document.querySelector('tm-setting-field') === null, 'the fields leave');
+    await rig.router.navigateByUrl('/17/settings/general');
+    await tmSettle();
+    form()['name']!().value.set('Acme Holdings');
+    const drafts = TestBed.inject(TmDrafts);
+    const draftKey = context()!.details.source.draftKey()!;
+    await tmSettleUntil(() => ((drafts.load(draftKey) as TmJsonObject | null)?.['model'] as TmJsonObject | undefined)?.['name'] === 'Acme Holdings', 'the draft is written');
+
+    expect(context()!.details.model().entries[secret]).toBe('sk-new');
+    expect(JSON.stringify(drafts.load(draftKey))).not.toContain('sk-new');
+  });
+
+  // --- The save's chunk ---
+
+  it("says the page is offline when the save's code cannot load, keeping the edit and sending nothing", async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+    const load = ɵtmSettingsSaveLoader.load;
+    ɵtmSettingsSaveLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
+    try {
+      await (await harness.getDetailsPage())!.click('save');
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
+    } finally {
+      ɵtmSettingsSaveLoader.load = load;
+    }
+
+    const [shown] = present.mock.calls[0]!;
+    expect([shown.kind, shown.code]).toEqual(['offline', 'network']);
+    expect([writes(), context()!.details.mode(), context()!.details.model().entries['acme.invoicing.prefix']]).toEqual([[], 'edit', 'SI-']);
+  });
+
+  it("holds the page under the overlay while Save waits for the save's code, so the copy it checks is the one it sends", async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+    const load = ɵtmSettingsSaveLoader.load;
+    let land!: () => void;
+    const held = new Promise<void>((resolve) => (land = resolve));
+    ɵtmSettingsSaveLoader.load = () => held.then(load);
+    rig.api.respond('settings/save', () => saved(details({ values: { 'acme.invoicing.prefix': 'SI-' }, setKeys: ['acme.invoicing.prefix'] }), {}, 'S2'));
+    try {
+      const page = (await harness.getDetailsPage())!;
+      await page.click('save');
+      await tmSettle();
+      // The checks wait for the chunk: the page is busy, and nothing has been sent.
+      expect([context()!.details.busy(), writes().length]).toEqual([true, 0]);
+      land();
+      await tmSettleUntil(() => context()?.details.mode() === 'view', 'the save lands');
+    } finally {
+      ɵtmSettingsSaveLoader.load = load;
+    }
+    expect(writes()).toHaveLength(1);
+  });
+
   // --- A feature's own tab body ---
 
   it("renders a feature's own body for its tab, and the generic one once a later feature hides it", async () => {
@@ -678,5 +865,43 @@ describe('the settings page', () => {
 
     const menu = await (await harness.getDetailsPage())!.openActions();
     expect(await menu.getDisabledReason('Refresh caches')).toContain('General');
+  });
+
+  it('renders the tabs, the cards and the fields with their labels and skeletons while the read is held', async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    rig.api.respond('settings/details', () => new Promise<TmJsonObject>(() => undefined));
+
+    // The held read keeps the page unstable, so the harnesses must not wait for it.
+    await manualChangeDetection(async () => {
+      void rig.router.navigateByUrl('/17/settings/invoicing');
+      await tmSettleUntil(() => document.querySelector('tm-setting-field tm-skeleton') !== null, 'the fields draw');
+      const harness = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+
+      expect([await harness.getTabs(), await harness.getSelectedTab()]).toEqual([['General', 'Invoicing'], 'Invoicing']);
+      expect(await (await field(harness, 'acme.invoicing.prefix')).getLabel()).toBe('Prefix');
+      expect(document.querySelectorAll('tm-setting-field tm-skeleton')).toHaveLength(2);
+      expect([context()!.details.status(), reads().length]).toEqual(['loading', 1]);
+    });
+  });
+
+  it("re-formats the page's numbers in place once a save changes the region", async () => {
+    // English offers a region whose numbers group with dots.
+    const languages = tmTestMetadata().languages.map((language) => (language.code === 'en' ? { ...language, regions: [...language.regions, 'DE'] } : language));
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']), { metadata: { languages } });
+    rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.padding': 12345 }, setKeys: ['acme.invoicing.padding'] }));
+    const harness = await open('/17/settings/invoicing');
+    const padding = await field(harness, 'acme.invoicing.padding');
+    expect(await padding.getValueText()).toBe('12,345');
+    const page = document.querySelector('tm-settings-page');
+
+    await edit(harness);
+    form()['region']!().value.set('DE');
+    const view = { ...details({ values: { 'acme.invoicing.padding': 12345 }, setKeys: ['acme.invoicing.padding'] }), general: { ...GENERAL, region: 'DE', modifiedAt: LATER_STAMP } };
+    rig.api.respond('settings/save', () => ({ details: view, client: { ...rig.docs.settings, region: 'DE' } as unknown as TmJsonObject, settingsTag: 'S2' }));
+    await save(harness);
+    await tmSettle();
+
+    expect(await (await field(harness, 'acme.invoicing.padding')).getValueText()).toBe('12.345');
+    expect([document.querySelector('tm-settings-page'), reads().length]).toEqual([page, 1]);
   });
 });

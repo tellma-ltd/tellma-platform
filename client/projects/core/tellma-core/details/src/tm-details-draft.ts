@@ -415,9 +415,10 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
  * Resumes a draft on a record that has not landed: over the fresh read
  * for an edit, which lands first, or over the create defaults. A draft of
  * another contract is reconciled; a draft of the same one carries over as
- * it is. A source with its own `resume` lays an edit's draft over the
- * fresh read, and says whether the server moved under its changes. The base keeps the draft's stamp, so a record the server changed
- * since meets the concurrency dialog on Save. The uploads the working copy
+ * it is. A source with its own `resume` lays the members its draft kept
+ * over the fresh read, and alone says whether the server moved under its
+ * changes; otherwise the base keeps the draft's stamp, so a record the
+ * server changed since meets the concurrency dialog on Save. The uploads the working copy
  * still references are staged again, the notice says what came back, and
  * the restore is recorded. Internal: the details host calls it.
  *
@@ -473,16 +474,23 @@ export async function ɵtmDetailsRestoreDraft<T>(
   const typed = reconciled
     ? withLoose(tmDetailsReconcile(reconcilable, fill, descriptor, child, values), fill, loose)
     : { model: draft.model as TmJsonObject, dropped: 0 };
+  // A source's resume sees only the members its draft kept, as they carried over, and the draft's own stamp.
   const drafted = draft.model as TmJsonObject;
-  const ownLoose = Object.fromEntries(loose.filter((member) => drafted[member] !== undefined).map((member) => [member, drafted[member]!]));
-  const resumed = resume?.({ ...typed.model, ...ownLoose } as T, fill as T) ?? null;
+  const own = (member: string): boolean => loose.includes(member) || member === 'modifiedAt';
+  const kept = Object.fromEntries(
+    Object.keys(drafted)
+      .filter((member) => own(member) || typed.model[member] !== undefined)
+      .map((member) => [member, own(member) ? drafted[member]! : typed.model[member]!]),
+  );
+  const resumed = resume?.(kept as T, fill as T) ?? null;
   const model = (resumed?.model as TmJsonObject | undefined) ?? typed.model;
   const { dropped } = typed;
 
   // --- The base: the server copy with the draft's stamp, which the save sends (spec 0031 §9.1) ---
-  const stamp = draft.baseModifiedAt;
+  // A source that resumes its own draft says alone what moved, and its working copy's stamp is the one the save sends.
+  const stamp = resumed === null ? draft.baseModifiedAt : ((model['modifiedAt'] ?? null) as string | null);
   const moved = draft.mode === 'edit' && typeof fill['modifiedAt'] === 'string' && fill['modifiedAt'] !== stamp;
-  const changed = moved || resumed?.changed === true;
+  const changed = resumed === null ? moved : resumed.changed;
   const base = moved && stamp !== null ? { ...fill, modifiedAt: stamp } : fill;
   record.ɵrestore(draft.mode, model as T, base as T);
 

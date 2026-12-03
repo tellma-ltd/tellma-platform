@@ -242,7 +242,12 @@ class TmDetailsSaveRun<T> {
 
     // --- Step 3: the client's checks; any error opens the summary and nothing is sent ---
     const source = record.source;
-    const problems = (await source.validate?.(untracked(record.model))) ?? [];
+    const checking = source.validate?.(untracked(record.model));
+    if (checking instanceof Promise && !running) {
+      // A check that answers later holds the page inert under the overlay, so the body sent is the copy it checked.
+      this.#hold(signal(this.#text('saving')));
+    }
+    const problems = (await checking) ?? [];
     const placed = this.#place(problems.map((problem) => ({ ...problem, message: '' }) as TmProblemError));
     let valid = false;
     await submit(record.form as FieldTree<unknown>, { action: () => ((valid = true), Promise.resolve(undefined)) });
