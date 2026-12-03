@@ -384,6 +384,15 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-461 — Ahmad raises Acme's initialJs warn line (2026-12-03)
+
+Asked whether to raise the 243 KB warn line or schedule a savings item for the initial set (D-459), Ahmad answered in chat: "Raise the warn line". This is the product owner's say that D-451 requires.
+- PC-170 makes the change in its fix1, because it already owns the Acme budget file and is the next to add to the initial set.
+- After merging platform-core, PC-170 sets tellma.budgets.initialJs.warn to its measure of the merged tree rounded up to the next 0.5 KB. That follows the convention the budget's note states, and is likely 243.5.
+- It extends the note with the steps from PC-F125 (243.17) and PC-170.
+- From then on, D-451 applies again at the new line: a checkpoint that adds initial-set code must find a saving to match or stop and report, and the line moves only on Ahmad's say.
+- This replaces the "warning showing" part of D-458 and D-459.
+
 ### D-460 — PC-F129 becomes blocking after the tenant-1 cold-boot stall stops a second integration; two tests are quarantined (2026-12-03)
 
 PC-206's integrate CI 47207926995 failed acme-client (ubuntu) on two chromium-ar tests that passed only on retry:
