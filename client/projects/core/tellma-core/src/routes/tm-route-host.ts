@@ -38,6 +38,7 @@ import { TmLocalization } from '../l10n/tm-localization';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmLaunchRedirect } from '../launch/tm-launch-redirect';
 import { tmTenantSegment } from '../launch/tm-routed-tenant';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import { TmLeaveChecks } from './tm-leave-checks';
 import { TmPageFocus } from './tm-page-focus';
@@ -55,8 +56,11 @@ import type { TmRouteDataInternal } from './tm-routes';
 // documents are current and the tenant's language and calendar have loaded.
 // A `tmPage` whose permission the user lacks renders the forbidden view in
 // place. A chunk that fails to load asks the service worker for an update: a
-// newer version shows `client-outdated`, anything else `offline`. Each page
-// gets a page scope and a leave-check registry, and a default page context,
+// newer version shows `client-outdated`, anything else `offline`, whose
+// Try again loads the document again: the browser keeps a module that failed
+// to load as failed until its document goes, so importing it again in place
+// fails again without a request. Each page gets a page scope and a
+// leave-check registry, and a default page context,
 // which the page or its family's host replaces with its own. A load holds the
 // focus move until its view renders; a load superseded, or a host destroyed
 // while it waits, gives its hold back.
@@ -176,8 +180,8 @@ export class TmLaunchTimer {
         }
       }
       @case ('error') {
-        <!-- The page's chunk failed to load. -->
-        <tm-route-error [view]="views[error()]" (retry)="load()" />
+        <!-- The page's chunk failed to load; Try again loads the document again. -->
+        <tm-route-error [view]="views[error()]" (retry)="reload()" />
       }
       @default {
         <!-- The page's skeleton, from the click's frame until the page renders. -->
@@ -456,6 +460,15 @@ export class TmRouteHost {
       },
       lifetime.get(DestroyRef),
     );
+  }
+
+  /**
+   * Loads the document again at its address, after the page's chunk failed
+   * to load: a new document fetches the chunk anew, where importing it again
+   * in this one fails at once.
+   */
+  protected reload(): void {
+    this.#injector.get(TM_SESSION_HOST).location.reload();
   }
 
   /** Releases every focus hold still taken. */

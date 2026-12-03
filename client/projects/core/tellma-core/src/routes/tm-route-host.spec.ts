@@ -15,6 +15,8 @@ import type { TmBootResult } from '../boot/tm-boot-types';
 import { TmPageActions } from '../context/tm-page-actions';
 import { TmPageContexts } from '../context/tm-page-contexts';
 import type { TmTelemetryItem } from '../observe/tm-telemetry';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { TmFakeSessionHost } from '../session/tm-session.testing.util';
 import { TmClientStore } from '../state/store/tm-client-store';
 import {
   tmAppRig,
@@ -269,6 +271,22 @@ describe('the route host', () => {
     await tmSettle();
     const error = harness.fixture.debugElement.query(By.directive(TmRouteError));
     expect((error.componentInstance as TmRouteError).view()).toBe(TM_ROUTE_ERROR_VIEWS[kind]);
+  });
+
+  it('loads the document again on Try again after a chunk fails to load, and imports nothing more in place', async () => {
+    // The browser keeps a module that failed to load as failed until its document goes.
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
+    tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    const harness = await tmNavigate('/17/credit-review');
+    await tmSettle();
+    const retry = [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again');
+    expect(retry).toBeDefined();
+
+    retry!.click();
+    await tmSettle();
+    expect(page.reloads).toBe(1);
+    expect(tmLoadTestPage).toHaveBeenCalledTimes(1);
   });
 
   it('titles the document after the page and moves focus to its title on a path change', async () => {
