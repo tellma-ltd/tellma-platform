@@ -384,6 +384,10 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-457 — PC-139 raises searchRoute to 116.5 KB
+
+PC-139 merged platform-core at b490a1c9, where the searchRoute ceiling had already reached 116 KB. Acme measures the merged tree at 116.22 KB, because every grid on the route now carries the grid's dependentEdits and its delete plan (grid 40.58 → 40.67, grid-engine 14.76 → 14.94, core-ui primary 9.21 → 9.24). The raise to 116.5 is what the checkpoint adds rounded up to the next 0.5 (D-031), so the orchestrator accepts it. The checkpoint also lowers the tm-role-permissions chunk ceiling from 9 to 8.5. Acme initialJs is 243.09 KB, which is only the warning that D-451 and D-453 already allow.
+
 ### D-456: PC-F125's integrate CI fix also takes R2-4; R2-2 and R2-3 become fix rows
 
 PC-F125 has used its three implementer rounds (impl, fix1, fix2). R2 at xhigh reviewed fix2's product change and found 1 blocking, 2 major and 1 minor finding.

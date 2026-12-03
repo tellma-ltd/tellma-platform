@@ -793,6 +793,26 @@ describe('tm-grid (editing)', () => {
     expect(document.activeElement).toBe(cellAt(scroller, 0, 3));
   });
 
+  it('an enum opened on the NEW-ROW placeholder and left untouched materializes nothing', async () => {
+    // Any commit on a placeholder session inserts the row, and an enum
+    // commits its value channel — so an untouched session must cancel.
+    const { fixture, host, scroller } = await setup();
+    await activateOrigin(fixture, scroller);
+    keydown(scroller, 'ArrowDown');
+    keydown(scroller, 'ArrowDown');
+    keydown(scroller, 'ArrowDown'); // (3,0) = the placeholder row
+    keydown(scroller, 'End'); // its unit cell
+    await stable(fixture);
+    keydown(scroller, 'Enter');
+    await stable(fixture);
+    expect(document.querySelectorAll('.tm-option__row').length).toBe(3); // the panel shows
+
+    (document.getElementById('outside-input') as HTMLInputElement).focus();
+    await stable(fixture);
+    expect(scroller.querySelector('[data-tm-editor]')).toBeNull();
+    expect(host.model()).toHaveLength(3); // no phantom row
+  });
+
   it('commit-on-blur: focusing outside the grid commits the open editor', async () => {
     const { fixture, host, scroller } = await setup();
     await activateOrigin(fixture, scroller);

@@ -167,7 +167,50 @@ describe('TmGridEngine', () => {
       h.engine.clickCell({ row: 0, col: 0 });
       h.engine.deleteSelectedRows();
       expect(h.rows().map((row) => row.id)).toEqual([5]);
-      expect(h.notices).toContainEqual({ kind: 'rowsDeleted', count: 4 });
+      expect(h.notices).toContainEqual({ kind: 'rowsDeleted', count: 4, kept: 0 });
+    });
+
+    it('deleteSelectedRows keeps a row rowDeletable refuses, and deletes the rest of the selection', () => {
+      const h = makeEngine(makeRows(4), { rowDeletable: (row) => row.id !== 2 }); // ids 1,2,3,4
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.clickCell({ row: 2, col: 0 }, { shift: true }); // ids 1, 2 and 3
+      h.engine.deleteSelectedRows();
+      expect(h.rows().map((row) => row.id)).toEqual([2, 4]);
+      expect(h.notices).toContainEqual({ kind: 'rowsDeleted', count: 2, kept: 1 });
+
+      // A selection of only refused rows deletes nothing, and says it kept them.
+      h.engine.clickCell({ row: 0, col: 0 });
+      expect(h.engine.selectionDeletion()).toEqual({ ids: [], rows: 0, kept: 1 });
+      h.engine.deleteSelectedRows();
+      expect(h.rows().map((row) => row.id)).toEqual([2, 4]);
+      expect(h.notices.at(-1)).toEqual({ kind: 'rowsDeleted', count: 0, kept: 1 });
+      expect(h.engine.history.canUndo()).toBe(true); // only the first delete
+      h.engine.history.undo();
+      expect(h.engine.history.canUndo()).toBe(false);
+    });
+
+    it('deleteSelectedRows keeps a tree row whose descendant rowDeletable refuses, with its subtree', () => {
+      //     1 ── 2 ── 3 (refused)
+      //       └─ 4
+      //     5
+      const parents: Readonly<Record<number, number>> = { 2: 1, 3: 2, 4: 1 };
+      const rows = [1, 2, 3, 4, 5].map((id) => ({ id, parentId: parents[id] ?? null, a: `a${String(id)}` }));
+      const h = makeEngine(rows, {
+        tree: { parentId: (row) => (row['parentId'] as number | null) ?? null },
+        rowDeletable: (row) => row.id !== 3,
+      });
+      // Row 1 cannot go without 3, nor can 2.
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.deleteSelectedRows();
+      expect(h.rows().map((row) => row.id)).toEqual([1, 2, 3, 4, 5]);
+      expect(h.notices.at(-1)).toEqual({ kind: 'rowsDeleted', count: 0, kept: 1 });
+
+      // Of 1, 2, 3 and 4 only 4 goes.
+      h.engine.clickCell({ row: 3, col: 0 }, { shift: true });
+      expect(h.engine.selectionDeletion()).toEqual({ ids: [4], rows: 1, kept: 3 });
+      h.engine.deleteSelectedRows();
+      expect(h.rows().map((row) => row.id)).toEqual([1, 2, 3, 5]);
+      expect(h.notices.at(-1)).toEqual({ kind: 'rowsDeleted', count: 1, kept: 3 });
     });
 
     it('deleteSelectedRows collapses the selection onto the successor, and chains on repeat', () => {

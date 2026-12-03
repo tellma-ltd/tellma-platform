@@ -28,6 +28,12 @@ export {
   TmMembershipWindowEditorHarness,
 } from './src/tm-memberships-harness';
 export { TmExpressionEditorHarness, type TmExpressionEditorChip } from './src/tm-expression-editor-harness';
+export {
+  type TmPermissionErrorCell,
+  type TmPermissionsColumn,
+  TmPermissionsEditorHarness,
+  TmRoleMembersHarness,
+} from './src/tm-permissions-editor-harness';
 export { type TmFieldGeometry, TmFieldHarness, type TmFieldHarnessFilters, type TmFieldMode } from './src/tm-field-harness';
 export {
   type TmDashboardBox,

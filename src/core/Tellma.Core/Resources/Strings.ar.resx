@@ -374,6 +374,24 @@
   <data name="Access_Reason_share" xml:space="preserve">
     <value>السجلات المشتركة معهم</value>
   </data>
+  <data name="Access_Problem_UnknownResource" xml:space="preserve">
+    <value>لم يعد هذا المورد موجودًا.</value>
+  </data>
+  <data name="Access_Problem_UnknownAction" xml:space="preserve">
+    <value>لم يعد هذا الإجراء موجودًا لهذا المورد.</value>
+  </data>
+  <data name="Access_Problem_FilterUnsupported" xml:space="preserve">
+    <value>لا يمكن أن يكون لهذه الصلاحية عامل تصفية.</value>
+  </data>
+  <data name="Access_Problem_VersionUnsupported" xml:space="preserve">
+    <value>أدخل عامل التصفية مرة أخرى لتأكيده.</value>
+  </data>
+  <data name="Access_Problem_FilterInvalid" xml:space="preserve">
+    <value>عامل التصفية غير صالح: {diagnostic}</value>
+  </data>
+  <data name="Access_Problem_WildcardResourceOnPublicRole" xml:space="preserve">
+    <value>لا يمكن أن يكون للدور العام صلاحية على كل شيء.</value>
+  </data>
   <data name="Core_User" xml:space="preserve">
     <value>مستخدم</value>
   </data>
@@ -1345,7 +1363,7 @@
     <value>أدخل {maxLength, plural, zero {# حرفًا} one {حرفًا واحدًا} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}} على الأكثر.</value>
   </data>
   <data name="Permissions_FilterVersionUnsupported" xml:space="preserve">
-    <value>كُتب عامل التصفية هذا لإصدار أقدم. أدخله مرة أخرى.</value>
+    <value>أعد إدخال عامل التصفية هذا لتأكيده وفق القواعد الحالية.</value>
   </data>
   <data name="Permissions_WildcardResourceOnPublicRole" xml:space="preserve">
     <value>لا يمكن أن يكون للدور العام صلاحية على كل شيء.</value>
