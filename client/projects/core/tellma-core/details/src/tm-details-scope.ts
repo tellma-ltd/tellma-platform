@@ -67,7 +67,7 @@ export class TmDetailsScope {
   }
 }
 
-/** The nearest card or tab. Internal: the kit's cards and tabs provide it; fields and inner scopes inject it. */
+/** The nearest card or tab. Internal: the kit's cards and tabs provide it; fields, the settings page's among them, and inner scopes inject it. */
 export const TM_DETAILS_SCOPE = new InjectionToken<TmDetailsScope>('TM_DETAILS_SCOPE');
 
 /**

@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { computed, inject, type Signal, signal, untracked } from '@angular/core';
+import type { SchemaPathTree } from '@angular/forms/signals';
 import {
   TmApi,
   type TmEntityDescriptor,
@@ -130,7 +131,24 @@ export interface TmDetailsSource<T> {
    * @returns The segments, or `null` when the path names no member.
    */
   readonly errorSegments?: (path: string) => readonly (string | number)[] | null;
-  /** A signal whose change re-reads the record in view mode; in edit mode, see `rebase`. */
+  /**
+   * The record's members that are not the entity's, such as a settings
+   * page's `entries`: error paths and the page context walk into them by
+   * their wire keys, with no descriptor to guide them.
+   */
+  readonly looseMembers?: readonly string[];
+  /**
+   * Rules the source adds to the record's form, after the platform's and
+   * the declaration's, such as members it makes read-only because the user
+   * may not save them. A read-only member skips its checks.
+   *
+   * @param path - The form's schema path tree.
+   */
+  schema?(path: SchemaPathTree<T>): void;
+  /**
+   * A signal whose change re-reads the record in view mode, once its first
+   * value has been seen; in edit mode, see `rebase`.
+   */
   readonly changes?: Signal<unknown>;
   /**
    * Gives an edit a new base after a `changes` move.

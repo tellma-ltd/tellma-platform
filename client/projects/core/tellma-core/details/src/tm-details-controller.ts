@@ -714,6 +714,39 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       untracked(() => this.#land(result));
     });
 
+    // --- A move of the source's `changes` re-reads a landed record in view mode, and rebases an edit (spec 0031 §3.1) ---
+    // The first value a source shows is the one its read already reflects, so only a later one moves.
+    let watched: { readonly source: TmDetailsSource<T>; readonly value: unknown } | null = null;
+    effect(() => {
+      const source = this.source();
+      const value = source.changes?.();
+      untracked(() => {
+        const previous = watched;
+        watched = { source, value };
+        if (previous?.source !== source || Object.is(previous.value, value)) {
+          return;
+        }
+        const record = this.#record();
+        if (record === null || !record.landed() || record.key !== this.#routed().key || record.mode() === 'create') {
+          return;
+        }
+        if (record.mode() === 'view') {
+          this.refresh({ quiet: true });
+          return;
+        }
+        // An edit keeps its working copy; without a rebase its save's stamps meet the change (spec 0031 §9.1).
+        const base = record.base();
+        const rebased = base === null ? null : (source.rebase?.(base) ?? null);
+        if (rebased !== null) {
+          // A clean edit follows its base, so it stays clean.
+          if (record.model() === base) {
+            record.model.set(rebased);
+          }
+          record.base.set(rebased);
+        }
+      });
+    });
+
     // --- A failed read is recorded; a refusal forgets the record's snapshot, so the next return reads it (spec 0031 §13) ---
     effect(() => {
       if (!this.#readFailed()) {

@@ -37,6 +37,7 @@ export {
 } from './src/tm-dashboard-grid-harness';
 export { type TmFakeDashboard, type TmFakeDashboardOptions, tmFakeDashboard } from './src/tm-fake-dashboard';
 export { type TmFakeDetails, type TmFakeDetailsCall, type TmFakeDetailsOptions, tmFakeDetails } from './src/tm-fake-details';
+export { type TmFakeSettingsDetailsOptions, type TmFakeSettingsDetailsView, tmFakeSettingsDetails } from './src/tm-fake-settings-details';
 export { tmFakeAssignmentsSummary, tmFakeInboxSummary } from './src/tm-fake-attention';
 export { TmBannerHostHarness } from './src/tm-banner-host-harness';
 export {
@@ -82,6 +83,7 @@ export {
 } from './src/tm-pinned-bar-harness';
 export { TmSearchFiltersHarness } from './src/tm-search-filters-harness';
 export { TmSearchPageHarness, type TmSearchPageCreate } from './src/tm-search-page-harness';
+export { TmSettingFieldHarness, type TmSettingFieldHarnessFilters, TmSettingsPageHarness } from './src/tm-settings-page-harness';
 export { TmSessionMenuHarness, type TmSessionMenuTenantCard } from './src/tm-session-menu-harness';
 export { TmTenantPickerHarness, type TmTenantPickerName, TmTenantPickerRowHarness } from './src/tm-tenant-picker-harness';
 export {

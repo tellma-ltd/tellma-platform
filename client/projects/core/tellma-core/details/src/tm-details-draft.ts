@@ -199,6 +199,71 @@ export function tmDetailsReconcile(
 }
 
 /**
+ * A reconciled working copy with the members outside the entity, such as
+ * a settings page's `entries`, taken from the fill: no descriptor says
+ * which of the draft's values still fit, so they count as dropped.
+ *
+ * @param reconciled - The reconcile's copy.
+ * @param fill - The fresh server copy.
+ * @param loose - The record's members outside the entity.
+ * @returns The copy with them.
+ */
+function withLoose(reconciled: TmDetailsReconciled, fill: TmJsonObject, loose: readonly string[]): TmDetailsReconciled {
+  const model: Record<string, TmJson> = { ...reconciled.model };
+  for (const member of loose) {
+    const fresh = fill[member];
+    if (fresh !== undefined) {
+      model[member] = fresh;
+    }
+  }
+  return { model, dropped: reconciled.dropped };
+}
+
+/**
+ * A working copy without the values at some paths, such as the secrets its
+ * fields edit, which a draft never keeps. A path's segments are its dotted
+ * parts, except that a member whose name itself holds dots, such as an
+ * entry's key under `entries`, matches whole; a path the copy does not hold
+ * changes nothing.
+ *
+ * @param model - The working copy.
+ * @param paths - The paths, such as `entries.acme.integration.marminApiKey`.
+ * @returns The copy without them; the same copy when none was held.
+ */
+export function tmDetailsWithout(model: TmJson, paths: Iterable<string>): TmJson {
+  let result = model;
+  for (const path of paths) {
+    result = without(result, path);
+  }
+  return result;
+}
+
+/**
+ * A value without the member at one path, copied along the path only.
+ *
+ * @param value - The value.
+ * @param path - The path.
+ * @returns The value without it; the same value when it does not hold it.
+ */
+function without(value: TmJson, path: string): TmJson {
+  if (!isObject(value) || path === '') {
+    return value;
+  }
+  // A member named by the whole remaining path goes; otherwise the first segment leads deeper.
+  if (Object.hasOwn(value, path)) {
+    return Object.fromEntries(Object.entries(value).filter(([name]) => name !== path));
+  }
+  const dot = path.indexOf('.');
+  if (dot < 0) {
+    return value;
+  }
+  const head = path.slice(0, dot);
+  const inner = value[head];
+  const next = inner === undefined ? undefined : without(inner, path.slice(dot + 1));
+  return next === undefined || next === inner ? value : { ...value, [head]: next };
+}
+
+/**
  * The blob ids a working copy references, by the uploads' paths: its own
  * blob members (`imageId`), then its child rows' (`attachments.0.fileId`).
  *
@@ -295,7 +360,11 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
       v: 1,
       mode,
       contract: fingerprint,
-      model: untracked(record.model) as TmJson,
+      // A secret a field edits never reaches the tab's storage; a restored draft leaves it untouched.
+      model: tmDetailsWithout(
+        untracked(record.model) as TmJson,
+        [...untracked(record.fields)].filter(([, field]) => field.secret === true).map(([path]) => path),
+      ),
       baseModifiedAt: mode === 'edit' && typeof stamp === 'string' ? stamp : null,
       ...(mode === 'create' && host.clonedFrom !== null && { clonedFrom: host.clonedFrom }),
       ...(savingAt !== null && { savingAt }),
@@ -391,7 +460,7 @@ export async function ɵtmDetailsRestoreDraft<T>(
   const reconciled = draft.contract !== contract;
   const values = (name: string): readonly string[] | undefined => entities.enum(name)?.values.map((value) => value.value);
   const { model, dropped } = reconciled
-    ? tmDetailsReconcile(draft.model as TmJsonObject, fill, descriptor, child, values)
+    ? withLoose(tmDetailsReconcile(draft.model as TmJsonObject, fill, descriptor, child, values), fill, record.source.looseMembers ?? [])
     : { model: draft.model as TmJsonObject, dropped: 0 };
 
   // --- The base: the server copy with the draft's stamp, which the save sends (spec 0031 §9.1) ---

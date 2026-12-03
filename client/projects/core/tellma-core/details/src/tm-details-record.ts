@@ -696,7 +696,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   }
 
   /**
-   * Builds the form over the working copy: the platform's rules, then the declaration's.
+   * Builds the form over the working copy: the platform's rules, the declaration's, then the source's.
    *
    * @param rules - The declaration's rules, if any.
    * @returns The form.
@@ -708,6 +708,8 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
       form(this.model, (path: SchemaPathTree<T>) => {
         tmDetailsPlatformSchema(path, descriptor, options);
         rules?.(path);
+        // The source's own rules come last, so a member it makes read-only skips every check above.
+        this.source.schema?.(path);
       }),
     );
   }

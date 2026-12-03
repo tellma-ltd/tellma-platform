@@ -106,12 +106,13 @@ export class TmDetailsCard implements OnInit {
     readonly flush: InputSignalWithTransform<boolean, unknown>;
     readonly id: InputSignal<string | undefined>;
     ngOnInit(): void;
-    readonly scope: TmDetailsScope;
+    readonly scope: ɵTmDetailsScope;
     readonly scrollable: InputSignal<number | undefined>;
     protected readonly title: i0.Signal<string | undefined>;
+    readonly titleFallback: InputSignal<string | undefined>;
     readonly titleKey: InputSignal<string | undefined>;
     readonly width: InputSignal<'full' | 'half'>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsCard, "tm-details-card", never, { "titleKey": { "alias": "titleKey"; "required": false; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "width": { "alias": "width"; "required": false; "isSignal": true; }; "columns": { "alias": "columns"; "required": false; "isSignal": true; }; "collapsible": { "alias": "collapsible"; "required": false; "isSignal": true; }; "collapsed": { "alias": "collapsed"; "required": false; "isSignal": true; }; "scrollable": { "alias": "scrollable"; "required": false; "isSignal": true; }; "flush": { "alias": "flush"; "required": false; "isSignal": true; }; }, {}, never, ["*", "[tmDetailsCardSection], tm-details-tabs"], true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsCard, "tm-details-card", never, { "titleKey": { "alias": "titleKey"; "required": false; "isSignal": true; }; "titleFallback": { "alias": "titleFallback"; "required": false; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "width": { "alias": "width"; "required": false; "isSignal": true; }; "columns": { "alias": "columns"; "required": false; "isSignal": true; }; "collapsible": { "alias": "collapsible"; "required": false; "isSignal": true; }; "collapsed": { "alias": "collapsed"; "required": false; "isSignal": true; }; "scrollable": { "alias": "scrollable"; "required": false; "isSignal": true; }; "flush": { "alias": "flush"; "required": false; "isSignal": true; }; }, {}, never, ["*", "[tmDetailsCardSection], tm-details-tabs"], true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsCard, never>;
 }
 
@@ -204,6 +205,7 @@ export interface TmDetailsFieldRef {
     focus(): void;
     readonly label: Signal<string>;
     readonly labelKey: string;
+    readonly secret?: boolean;
 }
 
 // @public
@@ -270,9 +272,11 @@ export interface TmDetailsSource<T> {
     readonly errorSegments?: (path: string) => readonly (number | string)[] | null;
     readonly id: Signal<TmId | null>;
     readonly kind: 'details' | 'settings';
+    readonly looseMembers?: readonly string[];
     read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
     rebase?(base: T): T | null;
     readonly saveSecurable?: Signal<TmSecurableRef | null>;
+    schema?(path: SchemaPathTree<T>): void;
     readonly titleKey?: string;
     validate?(model: T): readonly TmValidationProblem[];
     write(change: TmDetailsChange<T>): Promise<TmDetailsRecord<T>>;
@@ -291,9 +295,10 @@ export class TmDetailsTab {
     readonly id: InputSignal<string>;
     readonly invalid: Signal<boolean>;
     readonly label: Signal<string>;
+    readonly labelFallback: InputSignal<string | undefined>;
     readonly labelKey: InputSignal<string | undefined>;
-    readonly scope: TmDetailsScope;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsTab, "tm-details-tab", never, { "id": { "alias": "id"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "collection": { "alias": "collection"; "required": false; "isSignal": true; }; }, {}, ["content"], never, true, never>;
+    readonly scope: ɵTmDetailsScope;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsTab, "tm-details-tab", never, { "id": { "alias": "id"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "labelFallback": { "alias": "labelFallback"; "required": false; "isSignal": true; }; "collection": { "alias": "collection"; "required": false; "isSignal": true; }; }, {}, ["content"], never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsTab, never>;
 }
 

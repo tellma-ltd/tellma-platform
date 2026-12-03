@@ -716,7 +716,8 @@ class TmDetailsSaveRun<T> {
       return { text: words, fixed, activate: go };
     }
     // --- A field: a button that focuses it while a layout renders it, else plain text ---
-    const field = names.length === 1 ? untracked(record.fields).get(first) : undefined;
+    // A field registers under its path, such as `Name2`, or `entries.acme.invoicing.prefix` under a member outside the entity.
+    const field = untracked(record.fields).get(registeredPath(names));
     const label = field?.label ?? descriptor.property(first)?.label ?? descriptor.navigation(first)?.label;
     return {
       text: text('field', { label: label === undefined ? first : untracked(label), message }),
@@ -739,7 +740,7 @@ class TmDetailsSaveRun<T> {
     if (this.#descriptor.child(first) !== undefined) {
       return [...this.#record.places].some((place) => untracked(place.name) === first);
     }
-    return untracked(this.#record.fields).has(first);
+    return untracked(this.#record.fields).has(registeredPath(problem.names));
   }
 
   /**
@@ -890,7 +891,12 @@ class TmDetailsSaveRun<T> {
    * @returns Where they lead.
    */
   #walk(segments: readonly TmErrorPathSegment[]): ReturnType<typeof tmWalkErrorPath> {
-    return tmWalkErrorPath(this.#record.form as FieldTree<unknown>, segments, { entity: this.#record.source.entity, entities: this.#injector.get(TmEntities) });
+    const source = this.#record.source;
+    return tmWalkErrorPath(this.#record.form as FieldTree<unknown>, segments, {
+      entity: source.entity,
+      entities: this.#injector.get(TmEntities),
+      ...(source.looseMembers !== undefined && { unguided: source.looseMembers }),
+    });
   }
 
   /**
@@ -948,6 +954,18 @@ class TmDetailsSaveRun<T> {
  */
 function pascalPath(names: readonly TmErrorPathSegment[]): string {
   return names.map((name, index) => (typeof name === 'number' ? `[${name}]` : index === 0 ? name : `.${name}`)).join('');
+}
+
+/**
+ * The path a field registers under for a problem's member names: the
+ * names joined by dots, such as `Name2`, or `entries.acme.invoicing.prefix`
+ * for an entry a dotted key names.
+ *
+ * @param names - The member names, such as `['entries', 'acme.invoicing.prefix']`.
+ * @returns The path.
+ */
+function registeredPath(names: readonly TmErrorPathSegment[]): string {
+  return names.join('.');
 }
 
 /**

@@ -18,15 +18,16 @@ import {
 } from '@tellma/core-testing';
 
 import type { TmSecurableMetadata } from '../admin/tm-admin-metadata';
+import type { TmSettingsTabDeclaration } from '../admin/tm-settings-tab';
 import { TM_API_UPDATES } from '../api/tm-api-seams';
 import { provideTellma } from '../app/provide-tellma';
 import type { TmCalendarDefinition, TmLanguageDefinition, TmStringTree } from '../app/tm-app-config';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
-import { tmFeature } from '../declarations/tm-feature';
+import { type TmFeature, tmFeature } from '../declarations/tm-feature';
 import type { TmPageDeclaration } from '../declarations/tm-page';
 import { tmEnglish } from '../l10n/tm-english';
 import { TmLocalization } from '../l10n/tm-localization';
-import type { TmEntitiesChunk } from '../metadata/tm-client-metadata';
+import type { TmClientMetadata, TmEntitiesChunk } from '../metadata/tm-client-metadata';
 import { TM_T17, tmLoadTestPage, tmNavigate, tmRouteTestConfig, tmSettle, tmSettleUntil } from '../routes/tm-app.testing.util';
 import type { TmAccessSummary, TmLaunchDocs, TmMeResult, TmTenantFacts, TmTenantSettingsForClient } from '../state/launch/tm-launch-docs';
 import { TmClientStore } from '../state/store/tm-client-store';
@@ -85,6 +86,12 @@ const SECURABLES: readonly TmSecurableMetadata[] = [
     true,
   ),
   securable('core.Settings.General', 'Read', { resourceLabelKey: 'SettingCategory_general', actionLabelKey: 'Action_Read' }),
+  securable('core.Settings.General', 'Save', { resourceLabelKey: 'SettingCategory_general', actionLabelKey: 'Action_Save' }, true),
+  ...['invoicing', 'sales', 'integration'].flatMap((category) =>
+    ['Read', 'Save'].map((action) =>
+      securable(`core.Settings.${category}`, action, { resourceLabelKey: `SettingCategory_${category}`, actionLabelKey: `Action_${action}` }),
+    ),
+  ),
 ];
 
 /** The English labels under test. */
@@ -112,6 +119,9 @@ const ENGLISH: Readonly<Record<string, string>> = {
   Parent: 'Parent',
   Gl_CustomerType_Retail: 'Retail',
   SettingCategory_general: 'General',
+  SettingCategory_invoicing: 'Invoicing',
+  SettingCategory_sales: 'Sales',
+  SettingCategory_integration: 'Integration',
   Securable_Settings: 'Settings: {category}',
   Entity_DisplayNameFallback: '#{id}',
 };
@@ -179,6 +189,12 @@ export interface TmEntityRigOptions {
   readonly pages?: readonly TmPageDeclaration[];
   /** The entities the feature declares beside the rig's own, such as a patched chunk's sales invoice; none when omitted. */
   readonly entities?: readonly TmEntityDeclaration[];
+  /** The settings tabs the feature declares, each replacing a tab's generic body; none when omitted. */
+  readonly settingsTabs?: readonly TmSettingsTabDeclaration[];
+  /** Features after the rig's own, such as one that hides its declarations; none when omitted. */
+  readonly features?: readonly TmFeature[];
+  /** The Core chunk's members a test replaces, such as its setting categories; none when omitted. */
+  readonly metadata?: Partial<TmClientMetadata>;
 }
 
 /** What an entity registry spec drives and inspects. */
@@ -256,7 +272,14 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
       provideTellma({
         metadata: {
           ...base.metadata,
-          core: () => Promise.resolve(tmTestMetadata({ entities: [...summaries, ...(options.summaries ?? [])], securables: [...SECURABLES, ...(options.securables ?? [])] })),
+          core: () =>
+            Promise.resolve(
+              tmTestMetadata({
+                entities: [...summaries, ...(options.summaries ?? [])],
+                securables: [...SECURABLES, ...(options.securables ?? [])],
+                ...options.metadata,
+              }),
+            ),
           entities: () => Promise.resolve(options.chunk ?? chunk),
           strings: {
             en: () => Promise.resolve({ ...ENGLISH, ...options.labels?.en }),
@@ -270,6 +293,7 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
           tmFeature({
             key: 'acme',
             ...(options.pages && { pages: options.pages }),
+            ...(options.settingsTabs && { settingsTabs: options.settingsTabs }),
             entities: [
               tmEntity('acme.Customer', {
                 ...options.customer,
@@ -282,6 +306,7 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
               ...(options.entities ?? []),
             ],
           }),
+          ...(options.features ?? []),
         ],
       }),
       provideTellmaTesting(),

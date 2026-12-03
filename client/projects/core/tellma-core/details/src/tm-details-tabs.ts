@@ -87,6 +87,9 @@ export class TmDetailsTab {
   /** The label's key; the collection's label when omitted. */
   readonly labelKey: InputSignal<string | undefined> = input<string | undefined>(undefined);
 
+  /** The label's text when no strings hold its key, such as a name humanized; the key itself when omitted. */
+  readonly labelFallback: InputSignal<string | undefined> = input<string | undefined>(undefined);
+
   /** The child collection the tab shows, such as `Lines`: its label, count, errors and deep-link target. */
   readonly collection: InputSignal<string | undefined> = input<string | undefined>(undefined);
 
@@ -109,7 +112,7 @@ export class TmDetailsTab {
   /** The label, in the active language. */
   readonly label: Signal<string> = computed(() => {
     const key = this.labelKey();
-    return key !== undefined ? this.#l10n.ɵtext(key)() : (this.#child()?.label() ?? this.id());
+    return key !== undefined ? this.#l10n.ɵtext(key, undefined, this.labelFallback())() : (this.#child()?.label() ?? this.id());
   });
 
   /** The collection's row count, live in edit mode; `null` without a collection. */

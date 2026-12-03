@@ -56,6 +56,12 @@ export interface TmFakeDetailsOptions<T> {
    * once, so it never loads them itself.
    */
   readonly rules?: TmEntityRules<T>;
+  /**
+   * The source, such as a settings page's own, whose rules, error mapping
+   * and members outside the entity the record follows; a fake that never
+   * reaches a server by default. The commands never call it.
+   */
+  readonly source?: TmDetailsSource<T>;
 }
 
 /**
@@ -230,8 +236,8 @@ export function tmFakeDetails<T = TmJsonObject>(options: TmFakeDetailsOptions<T>
   const id = options.id !== undefined ? options.id : mode === 'create' ? null : (recordId ?? null);
   const can = (ability: 'edit' | 'create' | 'delete' | 'activate'): Signal<boolean> => signal(options.can?.[ability] ?? true).asReadonly();
 
-  // --- A source that never reaches a server ---
-  const source: TmDetailsSource<T> = {
+  // --- A source that never reaches a server, unless the test brings its own ---
+  const source: TmDetailsSource<T> = options.source ?? {
     kind: 'details',
     entity: descriptor.name,
     id: signal(id).asReadonly(),

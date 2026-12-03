@@ -11,8 +11,8 @@ import type { TmLazyComponent } from '../declarations/tm-declaration-types';
 // and the hosts of the page families (spec 0024 §9.2, §4.4). Until each
 // family's entry point lands, its host is the shell's placeholder page; the
 // home page's is @tellma/core/dashboards (spec 0035 §15.1), the search
-// family's @tellma/core/search and the details family's @tellma/core/details
-// (spec 0031 §1).
+// family's @tellma/core/search, the details family's @tellma/core/details
+// (spec 0031 §1) and the settings page's @tellma/core/admin (spec 0032 §7.1).
 
 /**
  * The components the primary entry point loads from `@tellma/core/shell`,
@@ -137,6 +137,22 @@ interface TmDetailsModule {
 const details: TmLazyComponent = () =>
   (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost);
 
+/** What `@tellma/core/admin` holds for the route table. */
+interface TmAdminModule {
+  /** The settings page. */
+  readonly TmSettingsPage: Type<unknown>;
+}
+
+/**
+ * Loads the settings page from `@tellma/core/admin`, whose specifier is
+ * cast for the reason {@link tmShellComponent} gives: the admin entry point
+ * imports this one.
+ *
+ * @returns The page's component.
+ */
+const settings: TmLazyComponent = () =>
+  (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmSettingsPage);
+
 /** The host of each route family whose component the route data does not name. */
 export const TM_ROUTE_HOSTS = {
   /** The tenant home's host, which picks the `home` hatch or the default home. */
@@ -148,7 +164,7 @@ export const TM_ROUTE_HOSTS = {
   /** The coded report host. */
   report: placeholder,
   /** The settings page. */
-  settings: placeholder,
+  settings,
   /** The My settings hub. */
   me: placeholder,
 } as const satisfies Readonly<Record<string, TmLazyComponent>>;

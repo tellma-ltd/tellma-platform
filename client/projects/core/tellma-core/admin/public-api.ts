@@ -7,8 +7,10 @@
  * (`tm-user-details`), the parts a distribution's layout reuses
  * (`tm-user-fields`, `tm-user-tabs`, `tm-user-memberships`,
  * `tm-user-sign-in`, `tm-signature-field`) and the Invite and Issue
- * credentials dialogs, each in a chunk of its own. It loads with the pages
- * that show them, never with the app's first frame.
+ * credentials dialogs, each in a chunk of its own; and the settings page
+ * (`TmSettingsPage`), its source and context, and the parts a feature's own
+ * settings tab reuses (`tm-setting-field`, `tm-settings-category`). It loads
+ * with the pages that show them, never with the app's first frame.
  *
  * @packageDocumentation
  */
@@ -35,3 +37,13 @@ export { TmUserDetails, TmUserFields, TmUserLocaleFields, TmUserStateBadge, TmUs
 export { TmUserMemberships } from './src/users/tm-user-memberships';
 export { TmUserSignIn } from './src/users/tm-user-sign-in';
 export { TM_ADMIN_DIALOGS as ɵTM_ADMIN_DIALOGS, type TmAdminDialogs as ɵTmAdminDialogs } from './src/tm-admin-dialogs';
+
+// --- The settings page: its source, its context, and the parts a feature's own tab reuses ---
+export { TmSettingField } from './src/settings/tm-setting-field';
+export { TmSettingsCategory } from './src/settings/tm-settings-category';
+export { injectTmSettings, type TmSettingsContext, ɵTmSettingsPageState } from './src/settings/tm-settings-context';
+export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-settings-diff';
+export { TmSettingsGeneral } from './src/settings/tm-settings-general';
+export { TmSettingsLayout } from './src/settings/tm-settings-layout';
+export { TmSettingsPage } from './src/settings/tm-settings-page';
+export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';

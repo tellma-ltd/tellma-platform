@@ -36,11 +36,12 @@ export {
 // --- The layout kit ---
 export { TmDetailsKit } from './src/tm-details-kit';
 export { TmDetailsCard, TmDetailsCardSection } from './src/tm-details-card';
-export { TmField, type TmFieldEditContext, TmFieldEdit, TmFieldView, type TmFieldViewContext } from './src/tm-field';
+export { TmField, type TmFieldEditContext, TmFieldEdit, TmFieldView, type TmFieldViewContext, ɵtmFieldEditorLoader } from './src/tm-field';
 export { TmFieldGroup } from './src/tm-field-group';
 export { TmChildGrid } from './src/tm-child-grid';
 export { TmChildFiles } from './src/tm-child-files';
 export { TmDetailsTab, TmDetailsTabContent, TmDetailsTabs } from './src/tm-details-tabs';
+export { TM_DETAILS_SCOPE as ɵTM_DETAILS_SCOPE, type TmDetailsScope as ɵTmDetailsScope } from './src/tm-details-scope';
 export { TmDetailsAside, ɵTmDetailsAsideContent } from './src/tm-details-aside';
 export { TmDetailsAudit } from './src/tm-details-audit';
 export { TmDetailsExtra, type TmDetailsExtraContext, TmDetailsTitleExtra } from './src/tm-details-extra';

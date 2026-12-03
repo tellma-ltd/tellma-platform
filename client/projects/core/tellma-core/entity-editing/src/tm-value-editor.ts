@@ -69,6 +69,9 @@ import { TmEntityMultiField } from './tm-entity-multi-field';
 /** What an editor knows of the property it edits. */
 type TmEditedProperty = TmValueDescriptor | TmPropertyDescriptor | TmNavigationDescriptor;
 
+/** The fraction digits a decimal with no scale of its own keeps, such as a setting's: what a double holds exactly beside its whole part. */
+const UNSCALED_DECIMALS = 10;
+
 /** The largest original a cropped image is picked from: the crop is what uploads. */
 const LARGEST_PICK = 20 * 1024 * 1024;
 
@@ -176,7 +179,7 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
           [value]="exactNumber()"
           (input)="setExact(exact.value)"
           (touch)="state.markAsTouched()"
-          [minDecimals]="scale()"
+          [minDecimals]="minScale()"
           [maxDecimals]="scale()"
           [disabled]="state.disabled()"
           [readonly]="state.readonly()"
@@ -416,8 +419,14 @@ export class TmValueEditor {
   /** A slot's content direction. */
   protected readonly contentDir = computed(() => (this.property() as Partial<TmPropertyDescriptor>).contentDir ?? null);
 
-  /** A decimal's fraction digits; none for a long. */
-  protected readonly scale = computed(() => this.descriptor().scale ?? 0);
+  /** A decimal's fraction digits at most: its scale, or up to ten when it states none, such as a setting's; none for a long. */
+  protected readonly scale = computed(() => {
+    const of = this.descriptor();
+    return of.scale ?? (of.type === 'decimal' ? UNSCALED_DECIMALS : 0);
+  });
+
+  /** A decimal's fraction digits at least: its scale, or none when it states none. */
+  protected readonly minScale = computed(() => this.descriptor().scale ?? 0);
 
   /** The field as text, for the inputs. */
   protected readonly textField = computed(() => this.field() as FieldTree<string>);

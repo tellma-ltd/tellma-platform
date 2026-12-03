@@ -50,8 +50,8 @@ import type { TmRouteDataInternal } from './tm-routes';
 
 // The route host (spec 0024 §4.4): the component of every page route. It
 // draws the page's skeleton in the click's frame, then loads the page's
-// component (and, on an entity route, the Entities chunk) while a cold
-// tenant entry runs its refresh, and creates the page only once the launch
+// component (and, on an entity route or a route that asks for it, the
+// Entities chunk) while a cold tenant entry runs its refresh, and creates the page only once the launch
 // documents are current and the tenant's language and calendar have loaded.
 // A `tmPage` whose permission the user lacks renders the forbidden view in
 // place. A chunk that fails to load asks the service worker for an update: a
@@ -389,7 +389,8 @@ export class TmRouteHost {
           );
     let component: Type<unknown>;
     try {
-      [component] = await Promise.all([resolveComponent(this.#loader()), this.#entity() === undefined ? null : this.#entities.load()]);
+      const entities = this.#entity() !== undefined || this.data().ɵentities === true;
+      [component] = await Promise.all([resolveComponent(this.#loader()), entities ? this.#entities.load() : null]);
     } catch {
       // A chunk that fails to load: a newer version is the likely cause.
       const update = await this.#updates.check();
