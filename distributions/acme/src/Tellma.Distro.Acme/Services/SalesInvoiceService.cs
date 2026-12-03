@@ -22,8 +22,7 @@ namespace Tellma.Distro.Acme.Services
     ///     <c>assign</c> and <c>post</c> actions.
     /// </summary>
     /// <param name="factory">The pipeline factory the scope resolves.</param>
-    /// <param name="assignments">The scope's assignments, which the assign action appends to the action's batch.</param>
-    public sealed class SalesInvoiceService(IEntityPipelineFactory factory, IAssignments assignments) : EntityService<SalesInvoice>(factory)
+    public sealed class SalesInvoiceService(IEntityPipelineFactory factory) : EntityService<SalesInvoice>(factory)
     {
         /// <summary>The close action's name, its route under the stack's segment.</summary>
         public const string CloseAction = "close";
@@ -40,11 +39,8 @@ namespace Tellma.Distro.Acme.Services
         /// </summary>
         public const int MaxAssignTargets = 100;
 
-        /// <summary>The stack's entity name, which the assignments bind.</summary>
-        private const string InvoiceResource = "acme.SalesInvoice";
-
-        /// <summary>The scope's assignments.</summary>
-        private readonly IAssignments _assignments = assignments ?? throw new ArgumentNullException(nameof(assignments));
+        /// <summary>The argument of <see cref="AcmeValidationCodes.TooManyInvoicesToAssign" /> that carries <see cref="MaxAssignTargets" />.</summary>
+        public const string MaxArgument = "max";
 
         /// <summary>
         ///     Closes the target invoices. Requires the <c>Close</c> action on the invoices; closing a
@@ -74,6 +70,7 @@ namespace Tellma.Distro.Acme.Services
         /// <param name="arguments">The assignee and the comment.</param>
         /// <returns>A task that completes when the assignments are composed.</returns>
         [EntityAction(AssignAction, Description = "Assigns sales invoices to a user.")]
+        [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "An action is an instance method by contract; the registry refuses a static one.")]
         public async Task AssignAsync(ActionContext<SalesInvoice, int> context, AssignInvoiceArguments arguments)
         {
             ArgumentNullException.ThrowIfNull(context);
@@ -87,11 +84,11 @@ namespace Tellma.Distro.Acme.Services
 
             // --- The invoices, whose serial numbers caption the assignments ---
             await context.Loader.LoadAsync().ConfigureAwait(false);
-            List<AssignmentRequest> requests = new(context.Entities.Count);
+            List<AssignmentTarget> targets = new(context.Entities.Count);
             foreach (SalesInvoice invoice in context.Entities)
             {
                 string number = invoice.SerialNumber.ToString(CultureInfo.InvariantCulture);
-                requests.Add(new AssignmentRequest(InvoiceResource, invoice.Id, arguments.AssigneeId, arguments.Comment, new AssignmentCaption(Code: number)));
+                targets.Add(new AssignmentTarget(invoice.Id, new AssignmentCaption(Code: number)));
 
                 // --- The assignee's email, in the same batch, by the channel-only type ---
                 context.Notify(new NotificationRequest(
@@ -105,7 +102,7 @@ namespace Tellma.Distro.Acme.Services
             }
 
             // --- Every invoice handed on by one statement ---
-            _assignments.Assign(context.Batch, requests);
+            context.Assignments.Assign(targets, arguments.AssigneeId, arguments.Comment);
         }
 
         /// <summary>
@@ -140,7 +137,10 @@ namespace Tellma.Distro.Acme.Services
             // count is bounded before anything is composed.
             if (string.Equals(action, AssignAction, StringComparison.Ordinal) && context.Ids.Count > MaxAssignTargets)
             {
-                context.Errors.Add(ValidationPath.Root, AcmeValidationCodes.TooManyInvoicesToAssign);
+                context.Errors.Add(
+                    ValidationPath.Root,
+                    AcmeValidationCodes.TooManyInvoicesToAssign,
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { [MaxArgument] = MaxAssignTargets });
             }
         }
     }

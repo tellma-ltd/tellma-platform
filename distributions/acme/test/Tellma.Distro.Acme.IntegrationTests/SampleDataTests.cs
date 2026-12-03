@@ -19,6 +19,7 @@ using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.AspNetCore;
 using Tellma.Core.Migrator;
 using Tellma.Distro.Acme.Development;
@@ -389,8 +390,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         /// <summary>
         ///     Assign hands invoices to a member with a comment, captioned by serial number, and raises
         ///     one <c>acme.invoice.assigned</c> email per invoice for the member who turned it on;
-        ///     refuses an assignee who is not an active individual and writes nothing; and post posts
-        ///     the invoices and completes their assignments.
+        ///     refuses an assignee who is not an active individual, and a missing assignee or an
+        ///     overlong comment at the arguments, writing nothing; and post posts the invoices and
+        ///     completes their assignments.
         /// </summary>
         /// <returns>A task that completes when the actions are checked.</returns>
         [Fact]
@@ -436,12 +438,22 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 ],
                 await ColumnAsync(db, notices));
 
-            // --- A service account: refused at the root, the open rows kept ---
+            List<string> assigned = await ColumnAsync(db, rows);
+
+            // --- A service account: refused at the root, every row as it was and no email ---
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => invoices.ExecuteActionAsync(
                 SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(service, null), new ActionOptions(), Token));
             Assert.Equal(AssignmentsValidationCodes.AssigneeInvalid, Assert.Single(refused.Errors).Code);
-            Assert.Equal(2, (await ColumnAsync(db, rows)).Count(static row => row.Contains("|Open|", StringComparison.Ordinal)));
+            Assert.Equal(assigned, await ColumnAsync(db, rows));
             Assert.Equal(2, (await ColumnAsync(db, notices)).Count);
+
+            // --- No assignee and an overlong comment: refused at the arguments, every row as it was ---
+            ValidationException invalid = await Assert.ThrowsAsync<ValidationException>(() => invoices.ExecuteActionAsync(
+                SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(0, new string('x', Assignment.CommentLength + 1)), new ActionOptions(), Token));
+            Assert.Equal(
+                [("Arguments.AssigneeId", ValidationCodes.Range), ("Arguments.Comment", ValidationCodes.MaxLength)],
+                invalid.Errors.Select(static error => (error.Path.ToString(), error.Code)).Order());
+            Assert.Equal(assigned, await ColumnAsync(db, rows));
 
             // --- Post: the invoices posted, their assignments completed ---
             EntitiesResult<SalesInvoice> posted = await invoices.ExecuteActionAsync(SalesInvoiceService.PostAction, targets, null, new ActionOptions(ReturnEntities: true), Token);
@@ -476,7 +488,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
             // --- One past the bound: refused at the root, nothing assigned ---
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => invoices.ExecuteActionAsync(
                 SalesInvoiceService.AssignAction, ids, new AssignInvoiceArguments(member, null), new ActionOptions(), Token));
-            Assert.Equal(AcmeValidationCodes.TooManyInvoicesToAssign, Assert.Single(refused.Errors).Code);
+            ValidationError tooMany = Assert.Single(refused.Errors);
+            Assert.Equal((AcmeValidationCodes.TooManyInvoicesToAssign, (object?)SalesInvoiceService.MaxAssignTargets), (tooMany.Code, tooMany.Arguments[SalesInvoiceService.MaxArgument]));
             Assert.Equal(0, await ScalarAsync<int>(db, count));
 
             // --- At the bound: every invoice assigned, its email composed in the same batch ---

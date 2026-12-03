@@ -20312,10 +20312,13 @@
         "type": "object",
         "properties": {
           "assigneeId": {
+            "maximum": 2147483647,
+            "minimum": 1,
             "type": "integer",
             "format": "int32"
           },
           "comment": {
+            "maxLength": 1024,
             "type": [
               "null",
               "string"
