@@ -104,7 +104,7 @@ namespace Tellma.Core.Tests.Notifications
                 [new NotificationChannelDescriptor("inbox", true), new NotificationChannelDescriptor("email", false), new NotificationChannelDescriptor("sms", false)],
                 provider.GetRequiredService<INotificationChannelRegistry>().All);
 
-            Assert.Equal(["cache.changed", "inbox.changed", "session.ended", "job.changed", "acme.document.changed"], provider.GetRequiredService<IClientEventRegistry>().Names);
+            Assert.Equal(["cache.changed", "inbox.changed", "session.ended", "assignments.changed", "job.changed", "acme.document.changed"], provider.GetRequiredService<IClientEventRegistry>().Names);
         }
 
         [Fact]
@@ -156,7 +156,7 @@ namespace Tellma.Core.Tests.Notifications
                 [
                     (ClientMetadataChunk.Core, "notificationTypes", /*lang=json,strict*/ """[{"key":"core.user.added","category":"users","mutable":true,"severity":"Info","toast":false,"inbox":true},{"key":"core.email.failed","category":"jobs","mutable":false,"targetResource":"core.OutgoingEmail","severity":"Error","toast":true,"inbox":true},{"key":"core.job.failed","category":"jobs","mutable":false,"targetResource":"core.Job","severity":"Error","toast":true,"inbox":true},{"key":"core.job.pending-confirmation","category":"jobs","mutable":false,"targetResource":"core.Job","severity":"Warning","toast":true,"inbox":true},{"key":"core.job.held","category":"jobs","mutable":false,"severity":"Warning","toast":true,"inbox":true},{"key":"core.scheduler.gap","category":"jobs","mutable":false,"severity":"Warning","toast":true,"inbox":true},{"key":"core.schedule.paused","category":"jobs","mutable":true,"targetResource":"core.Schedule","severity":"Warning","toast":true,"inbox":true},{"key":"core.report.shared","category":"reports","mutable":true,"targetResource":"core.Report","severity":"Info","toast":false,"inbox":true},{"key":"acme.export.ready","category":"files","mutable":false,"targetResource":"core.User","severity":"Success","toast":true,"inbox":true},{"key":"acme.digest.sent","category":"digests","mutable":false,"severity":"Info","toast":false,"inbox":false}]"""),
                     (ClientMetadataChunk.Core, "notificationChannels", /*lang=json,strict*/ """[{"key":"inbox","defaultEnabled":true},{"key":"email","defaultEnabled":false}]"""),
-                    (ClientMetadataChunk.Core, "clientEvents", /*lang=json,strict*/ """["cache.changed","inbox.changed","session.ended","job.changed","acme.document.changed"]"""),
+                    (ClientMetadataChunk.Core, "clientEvents", /*lang=json,strict*/ """["cache.changed","inbox.changed","session.ended","assignments.changed","job.changed","acme.document.changed"]"""),
                 ],
                 context.Sections.Select(static section => (section.Chunk, section.Name, Encoding.UTF8.GetString(section.Json.Span))));
         }

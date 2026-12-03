@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Globalization;
 using Tellma.Core.Abstractions.Data;
 
 namespace Tellma.Core.Abstractions.Assignments
@@ -51,6 +52,31 @@ namespace Tellma.Core.Abstractions.Assignments
         public void Assign(long targetId, int assigneeId, string? comment = null, AssignmentCaption? caption = null)
         {
             _assignments.Assign(_batch, [new AssignmentRequest(_resource, targetId, assigneeId, comment, caption)]);
+        }
+
+        /// <summary>
+        ///     Appends the assignment of several rows of the context's stack to one user with one
+        ///     comment, as one call of <see cref="IAssignments.Assign" />: one statement for every row.
+        /// </summary>
+        /// <param name="targets">The rows and their captions.</param>
+        /// <param name="assigneeId">The user the rows are assigned to; positive.</param>
+        /// <param name="comment">The assigner's comment; null for none.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="targets" /> or one of its items is null.</exception>
+        /// <exception cref="InvalidOperationException">An assignment breaks a rule.</exception>
+        public void Assign(IReadOnlyList<AssignmentTarget> targets, int assigneeId, string? comment = null)
+        {
+            ArgumentNullException.ThrowIfNull(targets);
+
+            // --- Every target checked for null before anything is appended ---
+            List<AssignmentRequest> requests = new(targets.Count);
+            for (int index = 0; index < targets.Count; index++)
+            {
+                AssignmentTarget target = targets[index]
+                    ?? throw new ArgumentNullException(nameof(targets), string.Create(CultureInfo.InvariantCulture, $"The target at {index} is null."));
+                requests.Add(new AssignmentRequest(_resource, target.TargetId, assigneeId, comment, target.Caption));
+            }
+
+            _assignments.Assign(_batch, requests);
         }
 
         /// <summary>Appends the completion of the open assignments of rows of the context's stack.</summary>

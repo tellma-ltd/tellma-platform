@@ -1,3 +1,25 @@
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
+public sealed class AssignableAttribute : Attribute
+    public ctor()
+
+public sealed class Assignment : Entity<int>
+    public AssignmentState State { get; set; }
+    public DateTimeOffset AssignedAt { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+    public bool IsReturn { get; set; }
+    public const int CaptionLength = 4000
+    public const int CommentLength = 1024
+    public const int ResourceLength = 128
+    public const int StateLength = 9
+    public ctor()
+    public int AssigneeId { get; set; }
+    public int? AssignedById { get; set; }
+    public int? ClosedById { get; set; }
+    public long TargetId { get; set; }
+    public string Resource { get; set; }
+    public string? CaptionJson { get; set; }
+    public string? Comment { get; set; }
+
 public sealed record AssignmentCaption : IEquatable<AssignmentCaption>
     public bool Equals(AssignmentCaption? other)
     public ctor(string? Code = null, decimal? Amount = null, string? Currency = null, object? Detail = null)
@@ -28,7 +50,51 @@ public sealed record AssignmentRequest : IEquatable<AssignmentRequest>
     public string? Comment { get; init; }
     public void Deconstruct(out string Resource, out long TargetId, out int AssigneeId, out string? Comment, out AssignmentCaption? Caption, out int? AssignedById)
 
+public enum AssignmentState : int
+    Completed = 2
+    Handed = 1
+    Open = 0
+    Withdrawn = 3
+
+public sealed record AssignmentTarget : IEquatable<AssignmentTarget>
+    public AssignmentCaption? Caption { get; init; }
+    public bool Equals(AssignmentTarget? other)
+    public ctor(long TargetId, AssignmentCaption? Caption = null)
+    public long TargetId { get; init; }
+    public override bool Equals(object? obj)
+    public override int GetHashCode()
+    public override string ToString()
+    public static bool op_Equality(AssignmentTarget? left, AssignmentTarget? right)
+    public static bool op_Inequality(AssignmentTarget? left, AssignmentTarget? right)
+    public void Deconstruct(out long TargetId, out AssignmentCaption? Caption)
+
+public sealed class AssignmentsOptions
+    public const string SectionPath = "Tellma:Assignments"
+    public ctor()
+    public int MaxCaptionChars { get; set; }
+    public int MaxCommentChars { get; set; }
+    public int MaxRequestsPerCall { get; set; }
+    public int SummaryCountCap { get; set; }
+    public int SummaryLatestCount { get; set; }
+    public int TrailRowCount { get; set; }
+
+public static class AssignmentsTelemetryNames
+    public const string AssignOperation = "assign"
+    public const string CompleteOperation = "complete"
+    public const string DeleteOperation = "delete"
+    public const string HandOffOperation = "hand-off"
+    public const string MeterName = "Tellma.Core"
+    public const string OperationTag = "op"
+    public const string ResourceTag = "resource"
+    public const string WithdrawOperation = "withdraw"
+    public const string Written = "tellma.assignments.written"
+
+public static class AssignmentsValidationCodes
+    public const string AssigneeInvalid = "Assignments.AssigneeInvalid"
+    public const string Concurrent = "Assignments.Concurrent"
+
 public sealed class BatchAssignments
+    public void Assign(IReadOnlyList<AssignmentTarget> targets, int assigneeId, string? comment = null)
     public void Assign(long targetId, int assigneeId, string? comment = null, AssignmentCaption? caption = null)
     public void Complete(IReadOnlyList<long> targetIds)
     public void Withdraw(IReadOnlyList<long> targetIds)

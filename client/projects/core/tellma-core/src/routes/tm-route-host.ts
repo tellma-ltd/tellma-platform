@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { NgComponentOutlet } from '@angular/common';
+import { DOCUMENT, NgComponentOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -26,6 +26,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, type ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 
 import { TM_API_UPDATES } from '../api/tm-api-seams';
+import { tmIsChunkError } from '../app/tm-chunk-error';
 import type { TmRouteData, TmRouteSkeleton } from '../app/tm-route-data';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmContextError } from '../context/tm-page-context';
@@ -38,6 +39,7 @@ import { TmLocalization } from '../l10n/tm-localization';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmLaunchRedirect } from '../launch/tm-launch-redirect';
 import { tmTenantSegment } from '../launch/tm-routed-tenant';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import { TmLeaveChecks } from './tm-leave-checks';
 import { TmPageFocus } from './tm-page-focus';
@@ -55,8 +57,12 @@ import type { TmRouteDataInternal } from './tm-routes';
 // documents are current and the tenant's language and calendar have loaded.
 // A `tmPage` whose permission the user lacks renders the forbidden view in
 // place. A chunk that fails to load asks the service worker for an update: a
-// newer version shows `client-outdated`, anything else `offline`. Each page
-// gets a page scope and a leave-check registry, and a default page context,
+// newer version shows `client-outdated`, anything else `offline`. After a
+// chunk, Try again loads the document again: Chromium today keeps a module
+// that failed to load as failed until its document goes, so importing it
+// again in place fails again without a request. After any other failure,
+// such as the Entities chunk's fetch, it loads in place. Each page gets a
+// page scope and a leave-check registry, and a default page context,
 // which the page or its family's host replaces with its own. A load holds the
 // focus move until its view renders; a load superseded, or a host destroyed
 // while it waits, gives its hold back.
@@ -65,7 +71,7 @@ import type { TmRouteDataInternal } from './tm-routes';
 type TmHostState =
   | { readonly view: 'loading' }
   | { readonly view: 'page'; readonly component: Type<unknown> }
-  | { readonly view: 'error'; readonly error: TmRouteErrorKind };
+  | { readonly view: 'error'; readonly error: TmRouteErrorKind; readonly chunk: boolean };
 
 // A stored report and a dashboard route as details pages, yet draw the
 // compact header's skeletons (spec 0024 §4.4).
@@ -176,8 +182,8 @@ export class TmLaunchTimer {
         }
       }
       @case ('error') {
-        <!-- The page's chunk failed to load. -->
-        <tm-route-error [view]="views[error()]" (retry)="load()" />
+        <!-- The page failed to load; Try again reloads the document after a chunk, else loads in place. -->
+        <tm-route-error [view]="views[error()]" (retry)="retry()" />
       }
       @default {
         <!-- The page's skeleton, from the click's frame until the page renders. -->
@@ -390,11 +396,16 @@ export class TmRouteHost {
     let component: Type<unknown>;
     try {
       [component] = await Promise.all([resolveComponent(this.#loader()), this.#entity() === undefined ? null : this.#entities.load()]);
-    } catch {
-      // A chunk that fails to load: a newer version is the likely cause.
+    } catch (error: unknown) {
+      // A chunk that fails to load: a newer version is the likely cause. Whether it was a
+      // module decides what Try again does.
       const update = await this.#updates.check();
       if (current()) {
-        this.#state.set({ view: 'error', error: update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline' });
+        this.#state.set({
+          view: 'error',
+          error: update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline',
+          chunk: tmIsChunkError(error),
+        });
       }
       this.#rendered(release, painted);
       return;
@@ -456,6 +467,25 @@ export class TmRouteHost {
       },
       lifetime.get(DestroyRef),
     );
+  }
+
+  /**
+   * Runs the failed load again. After a module that failed to load, it loads
+   * the document again at its address, since a new document fetches the
+   * module anew where importing it again in this one fails at once; while
+   * the browser is offline the view stays, as a reload would land on the
+   * browser's own offline page. After any other failure, it loads in place.
+   */
+  protected retry(): void {
+    const state = this.#state();
+    if (state.view !== 'error') {
+      return;
+    }
+    if (!state.chunk) {
+      void this.load();
+    } else if (this.#injector.get(DOCUMENT).defaultView?.navigator.onLine !== false) {
+      this.#injector.get(TM_SESSION_HOST).location.reload();
+    }
   }
 
   /** Releases every focus hold still taken. */
