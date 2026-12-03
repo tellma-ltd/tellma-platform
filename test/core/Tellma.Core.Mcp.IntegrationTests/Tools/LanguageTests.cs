@@ -26,17 +26,22 @@ namespace Tellma.Core.Mcp.IntegrationTests.Tools
         /// <summary>The center's name in the tenant's secondary language, Arabic.</summary>
         private const string ArabicName = "مسبار اللغة";
 
+        /// <summary>The longest name a center's column holds.</summary>
+        private const int NameMaxLength = 255;
+
         [Fact]
         public async Task A_member_who_prefers_arabic_reads_validation_messages_in_english_and_display_names_in_arabic()
         {
             await using McpClient client = await deployment.ConnectAsync(subject: McpDeployment.ArabicSubject);
             string code = "MCP-LANG-" + Guid.NewGuid().ToString("N")[..8];
 
-            // --- A center without a name: refused, every message in English ---
+            // --- A center whose name is longer than its column: refused, every message in English ---
             JsonObject invalid = await McpCalls.RefusedAsync(client, McpToolNames.Save, Save(new JsonObject
             {
                 ["id"] = 0,
                 ["code"] = code,
+                ["name"] = new string('x', NameMaxLength + 1),
+                ["name2"] = ArabicName,
                 ["centerType"] = "Sale",
                 ["parentId"] = deployment.RootCenter,
             }));
