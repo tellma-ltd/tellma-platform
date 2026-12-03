@@ -1,0 +1,463 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { NgComponentOutlet } from '@angular/common';
+import {
+  ApplicationRef,
+  ChangeDetectionStrategy,
+  Component,
+  type ComponentRef,
+  createComponent,
+  EnvironmentInjector,
+  getDebugNode,
+  signal,
+  type Type,
+  viewChildren,
+} from '@angular/core';
+import { type HarnessLoader, HarnessPredicate, TestKey } from '@angular/cdk/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { TestBed } from '@angular/core/testing';
+import type { TmId, TmJson, TmJsonObject, TmQueryRowSet } from '@tellma/core';
+import { TmEntityFieldHarness, TmEntityMultiFieldHarness, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmModalHarness } from '@tellma/core-ui-testing';
+import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
+import { page as browser } from 'vitest/browser';
+
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
+import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { injectTmSearch } from './tm-search-context';
+
+// The entity picker's advanced search over a live customers' search page:
+// the picker's own grid id beside the page's, its overlay context, the
+// picker's text and fixed leaves in its reads, a single pick, a typed key
+// with focus in its grid, a multi-picker's whole selection (a removal, an
+// addition and an off-page id kept) and its maximum, and a nested page's
+// depth. The entity fields and the picker page load through import(), so
+// the suite loads them so too.
+
+/** One customer as the fake server holds it, by select term. */
+type TmRow = Readonly<Record<string, TmJson>>;
+
+/**
+ * The customers the fake server holds: `count` of them, coded in order.
+ *
+ * @param count - How many.
+ * @returns The rows.
+ */
+function customers(count: number): readonly TmRow[] {
+  return Array.from({ length: count }, (_, index) => {
+    const id = index + 1;
+    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
+  });
+}
+
+/**
+ * The answer of a query over rows: the page the body's skip and take name,
+ * each row's terms in the select's order, and the count. A search keeps the
+ * rows whose name holds its text.
+ *
+ * @param all - The rows.
+ * @returns The responder.
+ */
+function answer(all: readonly TmRow[]): (call: TmFakeApiCall) => TmJsonObject {
+  return (call) => {
+    const body = call.body as TmJsonObject;
+    const terms = String(body['select']).split(',');
+    const search = typeof body['search'] === 'string' ? body['search'] : '';
+    const found = all.filter((row) => String(row['Name']).includes(search));
+    const skip = Number(body['skip'] ?? 0);
+    const take = Number(body['take'] ?? found.length);
+    const rows: TmQueryRowSet = {
+      columns: terms.map((term) => ({ name: term, type: 'String', nullable: true, groupingKey: false, path: term.split('.') })),
+      rows: found.slice(skip, skip + take).map((row) => terms.map((term) => row[term] ?? null)),
+    };
+    return { rows, count: found.length } as unknown as TmJsonObject;
+  };
+}
+
+/** The entity fields' components, which the suite loads first. */
+const fields: { single?: Type<unknown>; multi?: Type<unknown> } = {};
+
+/** A customer field and a customer multi-field, over the routed page. */
+@Component({
+  selector: 'tm-test-picker-fields',
+  imports: [NgComponentOutlet],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="tm-test-single">
+      <ng-container *ngComponentOutlet="single; inputs: { entity: 'acme.Customer', 'aria-label': 'Customer', filter: 'CreditLimit > 0' }" />
+    </div>
+    <div class="tm-test-multi">
+      <ng-container *ngComponentOutlet="multi; inputs: { entity: 'acme.Customer', 'aria-label': 'Customers', value: ids(), maxItems: maxItems() }" />
+    </div>
+  `,
+})
+class TmTestPickerFields {
+  /** The single field's component. */
+  protected readonly single = fields.single!;
+
+  /** The multi-field's component. */
+  protected readonly multi = fields.multi!;
+
+  /** The multi-field's starting ids. */
+  readonly ids = signal<readonly TmId[]>([]);
+
+  /** The multi-field's maximum. */
+  readonly maxItems = signal<number | undefined>(undefined);
+
+  /** The two fields. */
+  private readonly outlets = viewChildren(NgComponentOutlet);
+
+  /** The single field's value, as it holds it. */
+  value(): TmId | null {
+    return (this.outlets()[0]!.componentInstance as { value(): TmId | null }).value();
+  }
+
+  /** The multi-field's value, as it holds it. */
+  values(): readonly TmId[] {
+    return (this.outlets()[1]!.componentInstance as { value(): readonly TmId[] }).value();
+  }
+}
+
+/** A declared results component: each row's code as a button that opens the row through the page's context. */
+@Component({
+  selector: 'tm-test-results',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @for (row of search.rows(); track row.id) {
+      <button type="button" [attr.data-test-row]="row.id" (click)="search.open(row.id)">{{ row.get('Code') }}</button>
+    }
+  `,
+})
+class TmTestResults {
+  /** The page's context. */
+  protected readonly search = injectTmSearch();
+}
+
+/** The token stylesheet the modal's and the grid's geometry need. */
+let tokenSheet: HTMLStyleElement;
+
+beforeAll(async () => {
+  // The route's code, the chunks a first read loads, the picker page's and the fields' load once up front: each
+  // test waits on its page with a deadline, which a cold fetch of that code from the test server must not spend.
+  const [editing] = await Promise.all([
+    import('@tellma/core/entity-editing'),
+    import('@tellma/core/search' as string),
+    import('./tm-search-picker-page'),
+    import('./tm-search-return'),
+    import('./tm-search-bulk-bar'),
+  ]);
+  fields.single = editing.TmEntityField;
+  fields.multi = editing.TmEntityMultiField;
+  tokenSheet = document.createElement('style');
+  tokenSheet.textContent = tmEmitCss(tmTokensDefault);
+  document.head.appendChild(tokenSheet);
+});
+
+afterAll(() => tokenSheet.remove());
+
+describe('the search picker page', () => {
+  let rig: TmEntityRig;
+  /** The fields, rendered beside the routed page rather than in a fixture, which would take the routed page off the document. */
+  let fieldsRef: ComponentRef<TmTestPickerFields> | null = null;
+
+  /** The viewport the suite widened from, restored after each test. */
+  let widened: readonly [number, number];
+
+  beforeEach(async () => {
+    // Wide and tall, so the large modal and its grid show without scrolling.
+    widened = [window.innerWidth, window.innerHeight];
+    await browser.viewport(1280, 900);
+  });
+
+  afterEach(async () => {
+    fieldsRef?.location.nativeElement.remove();
+    fieldsRef?.destroy();
+    fieldsRef = null;
+    await browser.viewport(...widened);
+  });
+
+  /** The fields' component. */
+  function testFields(): TmTestPickerFields {
+    return fieldsRef!.instance;
+  }
+
+  /** A loader over the document, the routed page, the fields and the modal included. */
+  function root(): HarnessLoader {
+    return TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture);
+  }
+
+  /**
+   * Opens the customers' search page, then renders the fields over it.
+   *
+   * @param options - The rig's options.
+   * @param rows - The customers the server holds.
+   */
+  async function start(options: TmEntityRigOptions = {}, rows: readonly TmRow[] = customers(3)): Promise<void> {
+    rig = await tmEntityRig({ access: { isSystem: true }, customer: { columns: ['Code', 'Name', 'Currency'], orderBy: 'Code' }, ...options });
+    rig.api.respond('customers/query', answer(rows));
+    await rig.router.navigateByUrl('/17/customers');
+    await tmSettleUntil(() => routedHost()?.querySelector('[role="rowgroup"] [role="row"], [data-test-row]') != null, 'the search page settles');
+    const element = document.body.appendChild(document.createElement('tm-test-picker-fields'));
+    fieldsRef = createComponent(TmTestPickerFields, { environmentInjector: TestBed.inject(EnvironmentInjector), hostElement: element });
+    TestBed.inject(ApplicationRef).attachView(fieldsRef.hostView);
+    await tmSettle();
+  }
+
+  /** The routed page's host. */
+  function routedHost(): HTMLElement | null {
+    return document.querySelector('tm-search-host:not(tm-search-picker-page tm-search-host)');
+  }
+
+  /** The picker page's host, the topmost one. */
+  function pickerHost(): HTMLElement | null {
+    return [...document.querySelectorAll<HTMLElement>('tm-search-picker-page tm-search-host')].at(-1) ?? null;
+  }
+
+  /** Whether the picker page shows its rows, its read settled. */
+  function pickerSettled(): boolean {
+    const region = pickerHost()?.querySelector('.tm-search-host__region');
+    return region != null && region.getAttribute('aria-busy') !== 'true' && region.querySelector('[role="rowgroup"] [role="row"]') !== null;
+  }
+
+  /** The picker page's harness. */
+  async function picker(): Promise<TmSearchPageHarness> {
+    return root().getHarness(new HarnessPredicate(TmSearchPageHarness, { ancestor: 'tm-search-picker-page' }));
+  }
+
+  /** The picker's search field. */
+  function pickerField(): HTMLInputElement {
+    return pickerHost()!.querySelector<HTMLInputElement>('[data-tm-search]')!;
+  }
+
+  /**
+   * The grid id of each search grid on screen, in document order.
+   *
+   * @returns The ids.
+   */
+  function gridIds(): string[] {
+    return [...document.querySelectorAll('tm-search-host tm-grid')].map((element) => (getDebugNode(element)!.componentInstance as { gridId(): string }).gridId());
+  }
+
+  /** The bodies of the customers' reads. */
+  function reads(): TmJsonObject[] {
+    return rig.api
+      .calls()
+      .filter((call) => call.route === 'customers/query')
+      .map((call) => call.body as TmJsonObject);
+  }
+
+  /**
+   * The text of each picker row's data cells.
+   *
+   * @returns The texts, row by row.
+   */
+  function pickerRows(): string[][] {
+    return [...(pickerHost()?.querySelectorAll('[role="rowgroup"] [role="row"]') ?? [])].map((row) =>
+      [...row.querySelectorAll('[role="gridcell"][data-tm-cell]')].map((cell) => (cell.textContent ?? '').trim()),
+    );
+  }
+
+  /**
+   * Whether a picker row shows checked.
+   *
+   * @param index - The row's index.
+   * @returns Whether it does.
+   */
+  function checked(index: number): boolean {
+    return pickerHost()!.querySelector(`[data-tm-checkcell][data-row="${index}"] [role="checkbox"]`)?.getAttribute('aria-checked') === 'true';
+  }
+
+  /**
+   * Opens a field's advanced search and waits for its rows.
+   *
+   * @param which - The field.
+   * @param text - The text the picker holds first; none when omitted.
+   */
+  async function openAdvanced(which: 'single' | 'multi', text?: string): Promise<void> {
+    const field = which === 'single' ? await (await singleField()).getPicker() : await (await (await multiField()).getPicker()).getPicker();
+    if (text !== undefined) {
+      await field.typeQuery(text);
+      await tmSettle();
+    }
+    await field.clickMagnifier();
+    await tmSettleUntil(pickerSettled, 'the picker page settles');
+  }
+
+  /** The routed page's customer field. */
+  function singleField(): Promise<TmEntityFieldHarness> {
+    return root().getHarness(new HarnessPredicate(TmEntityFieldHarness, { ancestor: '.tm-test-single' }));
+  }
+
+  /** The routed page's customers multi-field. */
+  function multiField(): Promise<TmEntityMultiFieldHarness> {
+    return root().getHarness(new HarnessPredicate(TmEntityMultiFieldHarness, { ancestor: '.tm-test-multi' }));
+  }
+
+  /**
+   * Clicks a picker row's first data cell with the mouse, a press and a
+   * release in place, which activates the row.
+   *
+   * @param index - The row's index.
+   */
+  async function clickRow(index: number): Promise<void> {
+    const cell = pickerHost()!.querySelector(`[role="gridcell"][data-tm-cell][data-row="${index}"]`)!;
+    const box = cell.getBoundingClientRect();
+    const init: PointerEventInit = { bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerType: 'mouse', clientX: box.left + 8, clientY: box.top + 8 };
+    cell.dispatchEvent(new PointerEvent('pointerdown', init));
+    cell.dispatchEvent(new PointerEvent('pointerup', init));
+    await tmSettle();
+  }
+
+  /** Whether the picker's modal is open. */
+  function modalOpen(): boolean {
+    return document.querySelector('tm-search-picker-page') !== null;
+  }
+
+  it('registers its own grid id beside the page’s, and shows the title, the pager and the views alone', async () => {
+    await start();
+    await openAdvanced('single');
+
+    expect(gridIds()).toEqual(['search.acme.Customer', 'picker.search.acme.Customer']);
+    expect(await (await root().getHarness(TmModalHarness)).getTitle()).toBe('Customers');
+    const host = pickerHost()!;
+    // The modal's title stands for the page's, and describes the search field.
+    expect(host.querySelector('h1')).toBeNull();
+    const title = document.querySelector('.tm-modal-panel--lg [role="dialog"], [role="dialog"]')!.getAttribute('aria-labelledby')!;
+    expect(pickerField().getAttribute('aria-describedby') ?? '').toContain(title);
+    // No Refresh, no Create, no column editor, no checkboxes; the pager and the view toggle stay.
+    expect(host.querySelector('[data-tm-refresh]')).toBeNull();
+    expect(host.querySelector('[data-tm-create]')).toBeNull();
+    expect(host.querySelector('[data-tm-columns]')).toBeNull();
+    expect(host.querySelector('[data-tm-checkcell]')).toBeNull();
+    expect(host.querySelector('tm-pager')).not.toBeNull();
+    expect(await (await picker()).getView()).not.toBeNull();
+    // The grid has a definite height inside the modal, and shows its rows.
+    const grid = host.querySelector('tm-grid')!.getBoundingClientRect();
+    const pane = document.querySelector('.cdk-overlay-pane .tm-modal-panel--lg, .cdk-overlay-pane')!.getBoundingClientRect();
+    expect(grid.height).toBeGreaterThan(0);
+    expect([grid.top >= pane.top, grid.bottom <= pane.bottom + 1]).toEqual([true, true]);
+    expect(pickerRows()).toHaveLength(3);
+  });
+
+  it('publishes an overlay search context above the routed page’s', async () => {
+    await start();
+    await openAdvanced('single');
+    const contexts = TestBed.inject(TmPageContextHarness);
+    expect(contexts.current()).toMatchObject({ kind: 'search', routeTemplate: '/:t/customers', overlay: false });
+    expect(contexts.overlays().find((context) => context.routeTemplate === 'picker:search')).toMatchObject({
+      kind: 'search',
+      entity: 'acme.Customer',
+      overlay: true,
+    });
+  });
+
+  it('reads over the picker’s text, with the declared and the field’s filters as fixed leaves, and closes with a pick', async () => {
+    await start({ pickers: { 'acme.Customer': { filter: 'IsActive = true' } } }, customers(12));
+    await openAdvanced('single', 'Customer 1');
+
+    // The picker's text opens the page, selected in its focused field.
+    const input = pickerField();
+    expect([input.value, document.activeElement, input.selectionStart, input.selectionEnd]).toEqual(['Customer 1', input, 0, 10]);
+    expect(reads().at(-1)).toEqual(expect.objectContaining({ search: 'Customer 1', filters: ['IsActive = true', 'CreditLimit > 0'] }));
+    // The fixed leaves are not shown and not counted.
+    expect(await (await picker()).getFilterCount()).toBe('');
+
+    expect(pickerRows().map((row) => row[0])).toEqual(['C-001', 'C-010', 'C-011', 'C-012']);
+    await clickRow(1);
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(testFields().value()).toBe(10);
+    // The pick's label is the display name, which the field now shows.
+    expect(await (await (await singleField()).getPicker()).getQueryText()).toBe('C-010 - Customer 10');
+    // The routed page beneath is untouched.
+    expect(TestBed.inject(TmPageContextHarness).current()?.routeTemplate).toBe('/:t/customers');
+  });
+
+  it('takes a typed key with focus in its grid into its own field', async () => {
+    await start();
+    await openAdvanced('single');
+    await (await (await picker()).getGrid())!.pressKeys(TestKey.DOWN_ARROW);
+    const cell = document.activeElement!;
+    expect(cell.closest('tm-search-picker-page')).not.toBeNull();
+    expect(cell.getAttribute('role')).toBe('gridcell');
+
+    const keydown = new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true });
+    cell.dispatchEvent(keydown);
+    cell.dispatchEvent(new KeyboardEvent('keyup', { key: '2', bubbles: true }));
+    expect(document.activeElement).toBe(pickerField());
+    expect(pickerField().value).toBe('2');
+    // The routed page beneath takes nothing.
+    expect(routedHost()!.querySelector<HTMLInputElement>('[data-tm-search]')!.value).toBe('');
+    await tmSettleUntil(() => reads().at(-1)?.['search'] === '2' && pickerSettled(), 'the typed key searches');
+    expect(pickerRows()).toHaveLength(1);
+  });
+
+  it('edits a multi-picker’s whole selection: its ids show checked, and Done closes with a removal, an addition and an off-page id kept', async () => {
+    await start({}, customers(60));
+    rig.names.remember('acme.Customer', [
+      { id: 1, code: 'C-001', name: 'Customer 1' },
+      { id: 50, code: 'C-050', name: 'Customer 50' },
+    ]);
+    testFields().ids.set([1, 50]);
+    await tmSettle();
+    await openAdvanced('multi');
+
+    expect([checked(0), checked(1), checked(2)]).toEqual([true, false, false]);
+    const done = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('.tm-search-picker-page__done')!;
+    expect(done().textContent?.trim()).toBe('Done (2)');
+
+    // An activation toggles its row, and the page stays open.
+    await clickRow(0);
+    await clickRow(2);
+    expect([checked(0), checked(1), checked(2), modalOpen()]).toEqual([false, false, true, true]);
+    expect(done().textContent?.trim()).toBe('Done (2)');
+
+    done().click();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    // The kept id in the field's order, then the added one; the added one is labelled by its pick.
+    expect(testFields().values()).toEqual([50, 3]);
+    expect(await (await multiField()).getChipLabels()).toEqual([
+      'C-050 - Customer 50',
+      'C-003 - Customer 3',
+    ]);
+  });
+
+  it('keeps Done disabled above the multi-picker’s maximum, saying why', async () => {
+    await start();
+    testFields().ids.set([1]);
+    testFields().maxItems.set(1);
+    await tmSettle();
+    await openAdvanced('multi');
+
+    await clickRow(1);
+    const done = document.querySelector<HTMLButtonElement>('.tm-search-picker-page__done')!;
+    expect(done.textContent?.trim()).toBe('Done (2)');
+    expect(done.getAttribute('aria-disabled')).toBe('true');
+    done.click();
+    await tmSettle();
+    expect(modalOpen()).toBe(true);
+  });
+
+  it('runs a declared results component in picker mode, whose opening a row is the pick', async () => {
+    await start({ customer: { columns: ['Code', 'Name', 'Currency'], orderBy: 'Code', search: () => Promise.resolve(TmTestResults) } as never });
+    const field = await (await singleField()).getPicker();
+    await field.clickMagnifier();
+    await tmSettleUntil(() => pickerHost()?.querySelector('[data-test-row="2"]') != null, 'the component renders the rows');
+    expect(pickerHost()!.querySelector('tm-grid')).toBeNull();
+    expect(testFields().value()).toBeNull();
+
+    pickerHost()!.querySelector<HTMLButtonElement>('[data-test-row="2"]')!.click();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(testFields().value()).toBe(2);
+  });
+
+  it('closes with nothing when dismissed, leaving the field as it was', async () => {
+    await start();
+    await openAdvanced('single');
+    await (await root().getHarness(TmModalHarness)).close();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(testFields().value()).toBeNull();
+  });
+});

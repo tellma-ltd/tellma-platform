@@ -46,7 +46,7 @@ const CONTEXT_CLASS = 'tm-tiles__item--context';
       [layout]="layout()"
       [ariaLabel]="page.label()"
       [loading]="page.loading()"
-      selectable
+      [selectable]="page.selectable()"
       [selectedIds]="page.selectedIds()"
       (selectedIdsChange)="page.selectedIdsChange.emit($event)"
       [activeRowId]="page.activeRowId()"

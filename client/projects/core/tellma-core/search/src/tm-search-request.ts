@@ -3,10 +3,11 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { TmLocalization, type TmId, type TmJsonObject, type TmSelectPlan } from '@tellma/core';
+import { TmEntities, TmLocalization, type TmId, type TmJsonObject, type TmSelectPlan } from '@tellma/core';
 import { tmFilterLeaf, tmParseFilter, tmSelectPlan } from '@tellma/core/entity';
 
 import { tmSearchColumnPlan, tmSearchQuiet } from './tm-search-canonical';
+import { tmSearchOwnerPaths } from './tm-search-owner';
 import {
   tmSearchEffective,
   tmSearchIsActivatable,
@@ -79,11 +80,26 @@ export interface TmSearchRequestOptions {
 }
 
 /**
- * The select plan of a state: the shown columns, with the tile's paths and
- * the tree's keys read beside them but never shown. A tile path or tree key
- * that does not resolve or that the user may not read is reported under
- * the declaration, where it comes from; a shown column the user can no
- * longer read, under the columns' source.
+ * The paths a state's rows are read with beside the shown columns, never
+ * shown: the tile's paths, the tree's keys, and in a drill-through list a
+ * child entity's owner keys, which its rows open their owner by.
+ *
+ * @param setting - The page's setting.
+ * @returns The paths.
+ */
+export function tmSearchExtraPaths(setting: TmSearchSetting): readonly string[] {
+  const { descriptor } = setting;
+  const owners = setting.mode === 'list' ? tmSearchOwnerPaths(descriptor, setting.injector.get(TmEntities)) : [];
+  return [...tmSearchTilePaths(setting), ...tmSearchTreeKeys(descriptor), ...owners];
+}
+
+/**
+ * The select plan of a state: the shown columns, with the extra paths
+ * (the tile's paths, the tree's keys, a list's owner keys) read beside
+ * them but never shown. An extra path that does not resolve or that the
+ * user may not read is reported under the declaration, where it comes
+ * from; a shown column the user can no longer read, under the columns'
+ * source.
  *
  * @param setting - The page's setting.
  * @param state - The state.
@@ -91,8 +107,8 @@ export interface TmSearchRequestOptions {
  */
 export function tmSearchPlan(setting: TmSearchSetting, state: TmSearchState): TmSelectPlan {
   const { descriptor, injector } = setting;
-  // The declaration's paths are checked on their own, so each drop is reported under its own source.
-  const extra = [...tmSearchTilePaths(setting), ...tmSearchTreeKeys(descriptor)];
+  // The extra paths are checked on their own, so each drop is reported under its own source.
+  const extra = tmSearchExtraPaths(setting);
   const dropped = new Set(tmSelectPlan(descriptor, [], extra, { injector, source: 'declaration' }).dropped.map((drop) => drop.key));
   const kept = extra.filter((path) => !dropped.has(path));
   return tmSelectPlan(descriptor, state.columns, kept, { injector, source: state.columnsFrom });

@@ -96,7 +96,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         [layout]="layout()"
         [ariaLabel]="label()"
         [loading]="loading()"
-        selectable
+        [selectable]="selectable()"
         [selectedIds]="selectedIds()"
         (selectedIdsChange)="selectedIdsChange.emit($event)"
         [(activeRowId)]="activeRowId"
@@ -157,6 +157,9 @@ export class ɵTmSearchTiles {
 
   /** Whether the first load runs, so the tiles show their skeleton. */
   readonly loading: InputSignal<boolean> = input(false);
+
+  /** Whether the tiles show checkboxes: everywhere but a single picker's page. */
+  readonly selectable: InputSignal<boolean> = input(true);
 
   /** The selected rows' ids. */
   readonly selectedIds: InputSignal<ReadonlySet<TmId>> = input.required<ReadonlySet<TmId>>();

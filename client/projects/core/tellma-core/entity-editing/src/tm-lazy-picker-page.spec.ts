@@ -15,11 +15,11 @@ import { TmButtonHarness, TmEmptyStateHarness, TmModalHarness, type TmEntityPick
 import { ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type TmEntityPickerContext, type ɵTmPickerPages } from '@tellma/core/entity';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmSettle } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TmEntityField } from './tm-entity-field';
 
-// The page an entity picker opens: not available while no page family
-// provides one, a loaded page rendered in the modal with the picker's data,
+// The page an entity picker opens: the built-in search page while no page
+// family provides one, a loaded page rendered in the modal with the picker's data,
 // the family each kind loads, each family providing its own half, the
 // page's depth in nested picker modals, a retry after a failed load, and
 // one report per page shown.
@@ -167,15 +167,20 @@ function pageEvents(rig: TmEntityRig): unknown[] {
 }
 
 describe('TmLazyPickerPage', () => {
-  it('says the page is not available while no page family provides it, and reports nothing', async () => {
-    const { rig, root, fixture } = await openSearch();
-    const empty = await root.getHarness(TmEmptyStateHarness);
-    expect(await empty.getHeading()).toBe("This page isn't available yet.");
+  // The built-in search page loads with the search entry point, whose chunk is warmed so its first load settles.
+  beforeAll(async () => {
+    await import('@tellma/core/search' as string);
+  });
 
-    await (await button(root, 'Close')).click();
+  it('loads the built-in search page while no page family provides one, and reports a dismissed page', async () => {
+    const { rig, root, fixture } = await openSearch();
+    await tmSettleUntil(() => document.querySelector('tm-search-picker-page') !== null, 'the built-in search page loads');
+    expect(document.querySelector('tm-search-picker-page tm-search-host')).not.toBeNull();
+
+    await (await root.getHarness(TmModalHarness)).close();
     await settle(fixture);
     expect(await root.getAllHarnesses(TmModalHarness)).toEqual([]);
-    expect(pageEvents(rig)).toEqual([]);
+    expect(pageEvents(rig)).toEqual([{ page: 'search', outcome: 'dismissed' }]);
   });
 
   it('renders the loaded page with the picker’s context, whose pick the field takes, reported once', async () => {

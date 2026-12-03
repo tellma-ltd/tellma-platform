@@ -125,7 +125,17 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // measured 114.62 and the fixture's 114.62; the level is that measure
   // rounded up to the next 0.5 KB, within 1.25 times the 110 KB the route
   // was specified at.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 115 },
+  // Raised from 115 KB to 116 KB for the search page's picker mode, its
+  // drill-through list mode and its hatch: @tellma/core/search's main chunk
+  // measured 28.99 before and 30.14 after (+1.15 KB) for the host's picker
+  // mode, the list's fixed leaves, include-inactive rule and Open in link,
+  // the back crumb with the drill state its replace writes carry, the owner
+  // resolution that links a child list's rows to their owner, and row links
+  // bound as URL trees. The picker page itself is a lazy chunk the route
+  // never loads statically. Acme's build measured 114.62 before and 115.81
+  // after (+1.19 KB); the level is that measure rounded up to the next
+  // 0.5 KB, within 1.25 times the 110 KB the route was specified at.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 116 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details

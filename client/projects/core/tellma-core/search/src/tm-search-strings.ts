@@ -63,6 +63,8 @@ export const ɵTM_SEARCH_STRINGS_EN = {
   filtersInvalid: '{name}, the filter expression is not valid',
   // A column header's filter button, named after its column.
   filterButton: 'Filter {label}{active, select, true {, active} other {}}',
+  // A drill-through list's link to the entity's own search page.
+  openIn: 'Open in {plural}',
   // The page actions without a control of their own.
   query: 'Search',
   setColumns: 'Set columns',

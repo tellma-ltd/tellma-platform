@@ -1,0 +1,263 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { Location } from '@angular/common';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
+import { TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import { TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
+
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
+import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { injectTmSearch } from './tm-search-context';
+import { tmSearchTestPayload } from './tm-search.testing.util';
+
+// The search host as a report's drill-through list, /17/list/{segment}
+// with its `#d=` payload: the fixed leaf, sent with inactive rows, and no
+// Active only switch; a malformed payload; the crumb back to the page the
+// drill came from, kept across the list's own changes; the way to the
+// entity's own search page; and a child entity's rows, which open their
+// owner on the row. Then the `search` hatch: a declared component in place
+// of the results region, which drives the page through its context.
+
+/** One row as the fake server holds it, by select term. */
+type TmRow = Readonly<Record<string, TmJson>>;
+
+/**
+ * The customers the fake server holds: `count` of them, coded in order.
+ *
+ * @param count - How many.
+ * @returns The rows.
+ */
+function customers(count: number): readonly TmRow[] {
+  return Array.from({ length: count }, (_, index) => {
+    const id = index + 1;
+    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
+  });
+}
+
+/**
+ * The answer of a query over rows: the page the body's skip and take name,
+ * each row's terms in the select's order, and the count.
+ *
+ * @param all - The rows.
+ * @returns The responder.
+ */
+function answer(all: readonly TmRow[]): (call: TmFakeApiCall) => TmJsonObject {
+  return (call) => {
+    const body = call.body as TmJsonObject;
+    const terms = String(body['select']).split(',');
+    const skip = Number(body['skip'] ?? 0);
+    const take = Number(body['take'] ?? all.length);
+    const rows: TmQueryRowSet = {
+      columns: terms.map((term) => ({ name: term, type: 'String', nullable: true, groupingKey: false, path: term.split('.') })),
+      rows: all.slice(skip, skip + take).map((row) => terms.map((term) => row[term] ?? null)),
+    };
+    return { rows, count: all.length } as unknown as TmJsonObject;
+  };
+}
+
+/** Customers' search members under test: three columns ordered by code. */
+const CUSTOMER: Partial<TmEntityDeclarationInput<'acme.Customer'>> = { columns: ['Code', 'Name', 'Currency'], orderBy: 'Code' };
+
+/** A declared results component: each row's code as a button that opens the row through the page's context. */
+@Component({
+  selector: 'tm-test-results',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <ul class="tm-test-results">
+      @for (row of search.rows(); track row.id) {
+        <li>
+          <button type="button" [attr.data-test-row]="row.id" (click)="search.open(row.id)">{{ row.get('Code') }}</button>
+        </li>
+      }
+    </ul>
+  `,
+})
+class TmTestResults {
+  /** The page's context. */
+  protected readonly search = injectTmSearch();
+}
+
+/** The rendered search host. */
+function host(): HTMLElement | null {
+  return document.querySelector('tm-search-host');
+}
+
+/** The router's address. */
+function address(): string {
+  return TestBed.inject(Router).url;
+}
+
+/**
+ * Whether the page is settled: rendered, and no read runs.
+ *
+ * @returns Whether it is.
+ */
+function settled(): boolean {
+  const region = host()?.querySelector('.tm-search-host__region');
+  return region != null && region.getAttribute('aria-busy') !== 'true';
+}
+
+/**
+ * The query reads the fake API received on a route.
+ *
+ * @param rig - The rig.
+ * @param route - The route.
+ * @returns Their bodies, oldest first.
+ */
+function reads(rig: TmEntityRig, route = 'customers/query'): TmJsonObject[] {
+  return rig.api
+    .calls()
+    .filter((call) => call.route === route)
+    .map((call) => call.body as TmJsonObject);
+}
+
+/**
+ * Starts the rig over the customers and their contacts, and opens a URL.
+ *
+ * @param url - The URL, printed once the rig's providers are in place.
+ * @param options - The rig's options.
+ * @param state - The history state the page opens with.
+ * @returns The rig and the page's harness.
+ */
+async function open(
+  url: () => string,
+  options: TmEntityRigOptions = {},
+  state?: TmJsonObject,
+): Promise<{ readonly rig: TmEntityRig; readonly page: TmSearchPageHarness }> {
+  // Wide, at `xl`, where the grid shows.
+  const wide: Partial<TmBreakpoints> = { current: signal<TmBreakpoint>('xl').asReadonly(), atLeast: () => signal(true).asReadonly() };
+  const providers = [{ provide: TmBreakpoints, useValue: wide }, ...(options.providers ?? [])];
+  const rig = await tmEntityRig({ access: { isSystem: true }, customer: CUSTOMER, ...options, providers });
+  rig.api.respond('customers/query', answer(customers(3)));
+  rig.api.respond(
+    'customer-contacts/query',
+    answer([
+      { Id: 101, Name: 'Huda', Email: 'huda@example.com', CustomerId: 5 },
+      { Id: 102, Name: 'Omar', Email: 'omar@example.com', CustomerId: 7 },
+    ]),
+  );
+  await TestBed.inject(Router).navigateByUrl(url(), state === undefined ? {} : { state });
+  await tmSettleUntil(settled, 'the page settles');
+  return { rig, page: await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness) };
+}
+
+describe('the drill-through list and the search hatch', () => {
+  // The route's code and the chunks a first read loads load once up front: each test waits on its page with a
+  // deadline, which a cold fetch of that code from the test server must not spend.
+  beforeAll(async () => {
+    await Promise.all([import('@tellma/core/search' as string), import('./tm-search-return'), import('./tm-search-bulk-bar')]);
+  });
+
+  describe('the drill-through list', () => {
+    it('reads its fixed leaf with inactive rows, offers no Active only switch, and leads to the entity’s search page', async () => {
+      const { rig, page } = await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
+      expect(reads(rig).at(-1)).toEqual(expect.objectContaining({ filters: ['CreditLimit > 0'], includeInactive: true }));
+      expect(await page.getTitle()).toBe('Customers');
+      expect(await page.getCreate()).toBeNull();
+      // The fixed leaf is not counted, and the popup has no Active only switch.
+      expect(await page.getFilterCount()).toBe('');
+      const filters = await page.openFilters();
+      expect(await filters.getActiveOnly()).toBeNull();
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await tmSettleUntil(() => document.querySelector('tm-search-filters-form') === null, 'the popup closes');
+
+      // "Open in Customers": the entity's own search page over the same filter.
+      const link = host()!.querySelector<HTMLAnchorElement>('[data-tm-open-in]')!;
+      const target = TestBed.inject(TmUrls).search('acme.Customer', { filter: 'CreditLimit > 0' });
+      expect([link.textContent?.trim(), link.getAttribute('href')]).toEqual(['Open in Customers', target]);
+      link.click();
+      await tmSettleUntil(() => address() === target && settled(), 'the search page opens');
+      expect(reads(rig).at(-1)).toEqual(expect.objectContaining({ filters: ['CreditLimit > 0'] }));
+      expect(reads(rig).at(-1)!['includeInactive']).toBeUndefined();
+    });
+
+    it('says a malformed payload’s filter is not valid, and reads nothing', async () => {
+      const { rig, page } = await open(() => '/17/list/customers#d=%E2%9C%97not-a-payload');
+      expect(await page.getStateHeading()).toBe("This link's filter is not valid");
+      expect(await page.getStateActions()).toEqual([]);
+      expect(reads(rig)).toEqual([]);
+      expect(host()!.querySelector('[data-tm-open-in]')).toBeNull();
+    });
+
+    it('shows the crumb of the page the drill came from, keeps it across its own changes, and steps back to it', async () => {
+      // The source page first, then the drill from it, as a report's drill-through opens the list.
+      const { rig } = await open(() => '/17/customers?q=Customer');
+      // The router follows the mock location's pops, as the app's does once it starts.
+      TestBed.inject(Router).setUpLocationChangeListener();
+      const list = `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`;
+      await TestBed.inject(Router).navigateByUrl(list, { state: { tmDrill: { fromUrl: '/17/customers?q=Customer', fromTitle: 'Sales by customer' } } });
+      await tmSettleUntil(() => address() === list && settled(), 'the list settles');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness);
+      const crumb = (): HTMLAnchorElement | null => host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]');
+      expect([crumb()?.textContent?.trim(), crumb()?.getAttribute('href')]).toEqual(['Sales by customer', '/17/customers?q=Customer']);
+      // The crumb sits before the title, in the header's back slot.
+      expect(crumb()!.hasAttribute('tmPageBack')).toBe(true);
+
+      // A change of the list replaces its entry, which keeps the drill.
+      await (await page.getGrid())!.sortBy('Name', 'desc');
+      await tmSettleUntil(() => address().includes('order=') && settled(), 'the order lands');
+      expect((TestBed.inject(Location).getState() as { readonly tmDrill?: unknown }).tmDrill).toEqual({
+        fromUrl: '/17/customers?q=Customer',
+        fromTitle: 'Sales by customer',
+      });
+
+      // Back through history, to the source page's own entry.
+      const back = vi.spyOn(TestBed.inject(Location), 'back');
+      crumb()!.click();
+      await tmSettleUntil(() => address() === '/17/customers?q=Customer' && settled(), 'the crumb steps back');
+      expect(back).toHaveBeenCalledTimes(1);
+      expect((TestBed.inject(Location).getState() as { readonly tmDrill?: unknown } | null)?.tmDrill).toBeUndefined();
+    });
+
+    it('shows no crumb without a drill, or for a drill from another origin', async () => {
+      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
+      expect(host()!.querySelector('[data-tm-crumb]')).toBeNull();
+      TestBed.resetTestingModule();
+      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, { tmDrill: { fromUrl: '//elsewhere.example/x', fromTitle: 'Elsewhere' } });
+      expect(host()!.querySelector('[data-tm-crumb]')).toBeNull();
+    });
+
+    it('opens a child entity’s row on its owner, with the row as the child in view', async () => {
+      const { rig, page } = await open(() => TestBed.inject(TmUrls).list('customer-contacts', { filter: "Name <> ''" }));
+      // The owner's key rides beside the shown columns.
+      const read = reads(rig, 'customer-contacts/query').at(-1)!;
+      expect(String(read['select']).split(',')).toContain('CustomerId');
+      expect(read).toEqual(expect.objectContaining({ filters: ["Name <> ''"], includeInactive: true }));
+      // A child entity has no search page of its own to open in.
+      expect(host()!.querySelector('[data-tm-open-in]')).toBeNull();
+
+      const links = [...host()!.querySelectorAll<HTMLAnchorElement>('a.tm-search-host__link')].map((link) => link.getAttribute('href'));
+      expect(links).toEqual(['/17/customers/5?child=Contacts:101', '/17/customers/7?child=Contacts:102']);
+      await (await page.getGrid())!.activateRow(1);
+      await tmSettleUntil(() => address() === '/17/customers/7?child=Contacts:102', 'the owner opens on the row');
+    });
+  });
+
+  describe('the search hatch', () => {
+    it('puts the declared component in the results region, without the views or Columns, and opens rows through the context', async () => {
+      const { page } = await open(() => '/17/customers', { customer: { ...CUSTOMER, search: () => Promise.resolve(TmTestResults) } as never });
+      await tmSettleUntil(() => host()!.querySelector('.tm-test-results li') !== null, 'the component renders the rows');
+      expect([...host()!.querySelectorAll('.tm-search-host__region [data-test-row]')].map((button) => button.textContent?.trim())).toEqual([
+        'C-001',
+        'C-002',
+        'C-003',
+      ]);
+      // The host keeps rows 1 and 2; only the view toggle and the grid's Columns go away.
+      expect(await page.getTitle()).toBe('Customers');
+      expect(host()!.querySelector('tm-pager')).not.toBeNull();
+      expect(host()!.querySelector('[data-tm-view]')).toBeNull();
+      expect(await page.hasColumnsButton()).toBe(false);
+      expect(host()!.querySelector('tm-grid')).toBeNull();
+
+      host()!.querySelector<HTMLButtonElement>('[data-test-row="2"]')!.click();
+      await tmSettleUntil(() => address() === '/17/customers/2', 'the row opens');
+    });
+  });
+});

@@ -125,8 +125,7 @@ export class TmLazyPickerPage {
     protected readonly page: _angular_core.WritableSignal<Type<unknown> | null>;
     protected readonly pageInjector: Injector;
     protected readonly retryText: ReturnType<TmLocalization['ɵtext']>;
-    protected readonly state: _angular_core.WritableSignal<"failed" | "loading" | "ready" | "unavailable">;
-    protected readonly unavailableText: ReturnType<TmLocalization['ɵtext']>;
+    protected readonly state: _angular_core.WritableSignal<"failed" | "loading" | "ready">;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmLazyPickerPage, "tm-lazy-picker-page", never, {}, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmLazyPickerPage, never>;
 }
