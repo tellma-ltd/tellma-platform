@@ -67,15 +67,22 @@ test.describe('column filter geometry', () => {
 
     // --- Every other operator: one value, the same width, Apply at the same inline place ---
     const operator = filter.getByRole('combobox');
-    await operator.click();
-    const count = await page.getByRole('option').count();
+    const listbox = page.getByRole('listbox');
+    // The list opens a frame or more after the click: its options are counted once it shows them.
+    const openOperators = async (): Promise<void> => {
+      await operator.click();
+      await expect(listbox).toBeVisible();
+      await expect(listbox.getByRole('option').first()).toBeVisible();
+    };
+    await openOperators();
+    const count = await listbox.getByRole('option').count();
     expect(count).toBeGreaterThan(1);
     for (let index = 0; index < count; index++) {
       if (index > 0) {
-        await operator.click();
+        await openOperators();
       }
-      await page.getByRole('option').nth(index).click();
-      await expect(page.getByRole('listbox')).toBeHidden();
+      await listbox.getByRole('option').nth(index).click();
+      await expect(listbox).toBeHidden();
       await expect(apply).toBeVisible();
       expect((await inline(panel)).width, `operator ${index}`).toBe(PANEL_WIDTH);
       expect((await inline(filter)).width, `operator ${index}`).toBe(width);

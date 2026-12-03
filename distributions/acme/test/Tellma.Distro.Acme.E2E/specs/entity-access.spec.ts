@@ -82,10 +82,14 @@ test.describe('entity access', () => {
     });
 
     test('settles the centers tree promptly when it reads no root', async ({ page }) => {
-      // A known gap (fix item PC-F123): the tree's read answers at once, but the region stays
-      // busy, with no tree, for some five seconds (until the shell's next sync), so a screen
-      // reader hears a page that has not finished loading. Any settled read takes far less.
-      test.fail();
+      // A known gap: for a reader who reads no root of the centers' tree, the tree's read answers
+      // at once, but on a Windows host the region stays busy, with no tree, for some five seconds
+      // (until the shell's next sync), so a screen reader hears a page that has not finished
+      // loading; on a Linux host it often settles in time. Skipped until it settles promptly.
+      test.fixme(
+        true,
+        'the centers tree stays busy for seconds after its read answers, for a reader who reads no root',
+      );
       const answered = page.waitForResponse((response) =>
         new URL(response.url()).pathname.endsWith('/centers/get-by-parent-ids'),
       );

@@ -197,9 +197,13 @@ export async function openFilters(page: Page): Promise<Locator> {
  * @returns The filter's popover panel.
  */
 export async function openColumnFilter(page: Page, key: string): Promise<Locator> {
-  await page.locator(`tm-search-host [data-tm-filter][data-key="${key}"]`).click();
   const panel = page.locator('.tm-popover__panel:has(tm-column-filter)');
-  await expect(panel.locator('tm-column-filter')).toBeVisible();
+  // The first press loads the filter's chunk, and a press the page took before it was ready is
+  // pressed again.
+  await openPanel(
+    page.locator(`tm-search-host [data-tm-filter][data-key="${key}"]`),
+    panel.locator('tm-column-filter'),
+  );
   return panel;
 }
 
