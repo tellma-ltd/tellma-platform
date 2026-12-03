@@ -200,7 +200,7 @@ Each problem prints to standard error as one line, `<code> <key> <feature> - <me
 key is the declaration or file concerned and the feature its owner (the distribution's slug for its
 own files). `label-missing` and `budget-warning` are warnings, which print and pass.
 
-**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (116,
+**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (116.5,
 raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
 for the entity actions service the details page's record actions use, which lands in the entity
 code the route shares with the details route: 112.39 before, 113.00 after; then for the column
@@ -211,7 +211,9 @@ column editor; then to 115 for the selection bar's deferred block and the leadin
 search entry point's main chunk: 114.62 on Acme's build and the fixture's; then to 116 for the
 search page's picker mode, drill-through list mode and hatch in the search entry point's main
 chunk, the picker page and the owner resolution being lazy chunks: 114.62 before, 115.67 after on Acme's
-build, 115.86 on the tree merged with the stock users pages),
+build, 115.86 on the tree merged with the stock users pages; then to 116.5 for the grid's
+dependentEdits and delete plan, which every grid on the route carries: +0.30 KB on the linked
+measures, 116.22 on Acme's build of the merged tree),
 `detailsRoute` (89, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through
