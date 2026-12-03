@@ -125,12 +125,12 @@ jobs:
       - name: Nightly-tier dotnet unit tests
         run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Integration&Category!=E2E&Live!=true"
 
-  # The distribution host's three integration suites on Windows, against LocalDB rather than a
+  # The distribution host's four integration suites on Windows, against LocalDB rather than a
   # container (the Windows runners have no Linux containers): the platform's catalog and migrator
-  # suite, the web surface's end to end over the reference distribution, and the reference
-  # distribution's. LocalDB is installed when the image lacks it. These are the PR tier's tests of
-  # those three suites (Nightly excluded, as in ci.yml's integration job), which
-  # the PR tier runs on Linux only. The other integration suites need nothing Windows-specific and
+  # suite, the web surface's end to end over the reference distribution, the tenant MCP server's
+  # end to end over the same distribution, and the reference distribution's. LocalDB is installed
+  # when the image lacks it. These are the PR tier's tests of those four suites (Nightly excluded,
+  # as in ci.yml's integration job), which the PR tier runs on Linux only. The other integration suites need nothing Windows-specific and
   # run on Linux alone, in the PR tier and in the dotnet job above.
   integration-windows:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
@@ -163,6 +163,7 @@ jobs:
       - run: dotnet build test/core/Tellma.Core.IntegrationTests -c Release
       - run: dotnet build distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release
       - run: dotnet build test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release
+      - run: dotnet build test/core/Tellma.Core.Mcp.IntegrationTests -c Release
       # The instance's first logins can fail while it warms up, and a suite's first catalog load
       # would then classify that error instead of the one under test. A query against master,
       # retried until it answers, leaves the instance warm. The instance's pipe name serves either
@@ -187,6 +188,7 @@ jobs:
       - run: dotnet test test/core/Tellma.Core.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - run: dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - run: dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
 
   # The Acme browser suite's nightly gates on Linux (spec 0024 §12): installability, the cold
   # launch on Slow 4G and the warm chrome under CPU throttling, all through Chromium's DevTools

@@ -64,7 +64,10 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             Assert.Equal("Tenant 1 (Acme ERP)", client.ServerInfo.Title);
             ListToolsResult list = await client.ListToolsAsync(new ListToolsRequestParams(), Token);
             Assert.Equal(
-                [McpToolNames.Whoami, McpToolNames.Describe, McpToolNames.Query, McpToolNames.Aggregate, McpToolNames.Get, "faulty_bad_request", "faulty_bug", "faulty_forbidden"],
+                [
+                    McpToolNames.Whoami, McpToolNames.Describe, McpToolNames.Query, McpToolNames.Aggregate, McpToolNames.Get,
+                    McpToolNames.Save, McpToolNames.Delete, McpToolNames.Action, "faulty_bad_request", "faulty_bug", "faulty_forbidden",
+                ],
                 list.Tools.Select(static tool => tool.Name));
             CallToolResult catalogue = await client.CallToolAsync(McpToolNames.Describe, cancellationToken: Token);
             Assert.True(catalogue.IsError != true, Text(catalogue));
