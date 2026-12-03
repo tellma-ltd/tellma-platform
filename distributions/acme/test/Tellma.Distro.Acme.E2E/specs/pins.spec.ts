@@ -20,6 +20,7 @@ import {
   storePinnedBarVisible,
   storePins,
 } from '../support/shell';
+import { refresherSettled } from '../support/tabs';
 
 // The pins and the account's own settings against the real server (spec
 // 0027 §8, §10, §13): a filtered search pinned into a new folder survives a
@@ -39,35 +40,6 @@ const FOLDER = 'Desk';
 
 /** Each language's own name, as the language submenu shows it. */
 const NATIVE_NAMES: Readonly<Record<AcmeLanguage, string>> = { en: 'English', ar: 'العربية' };
-
-/**
- * Waits until a tenant's cache refresher has nothing left to send: no sync
- * lock for the tenant is held or queued, and then 2.5 s pass with no new
- * request, longer than the refresher waits before a sync goes.
- *
- * @param page - The page.
- * @param tenantId - The tenant.
- * @param paths - The paths of the requests the page sent, as they are sent.
- */
-async function refresherSettled(
-  page: Page,
-  tenantId: number,
-  paths: readonly string[],
-): Promise<void> {
-  // The refresher syncs a tenant under a Web Lock whose name ends `:<tenant>:sync`.
-  const suffix = `:${tenantId}:sync`;
-  const syncing = async (): Promise<boolean> => {
-    const { held = [], pending = [] } = await page.evaluate(() => navigator.locks.query());
-    return [...held, ...pending].some((lock) => lock.name?.endsWith(suffix) === true);
-  };
-  await expect.poll(syncing, { timeout: 10_000 }).toBe(false);
-  // A quiet window: a sync deferred past the lock check shows up in it.
-  let seen = -1;
-  while (seen !== paths.length) {
-    seen = paths.length;
-    await page.waitForTimeout(2_500);
-  }
-}
 
 /**
  * Waits for the next accepted write of the user's preferences, or, given a

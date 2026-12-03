@@ -19,6 +19,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
+├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
 └── specs/                   # the flows
 ```
 
@@ -115,18 +116,20 @@ the development host on `ACME_WEB` or with another worktree.
   the other user, both of whose accounts the global setup sets to Arabic (the seed creates every
   account in English). Both casts share the sandbox tester, whose account reads English.
 - The principals are `ACME_PRINCIPALS`: the administrator (tenants 1 and 2), the sales
-  representative and the center reader (every tenant), the sandbox tester (tenant 2 alone), and
-  two pin keepers, sales representatives of every tenant, one per project (`cast.pins`). The pin
-  keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs in as the
-  project's keeper, runs serially, and clears both pin preferences before each test. Every other
-  flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes
-  (`holdPreferenceWrites`). A held write stays pending, a pending write goes on to the server when
-  its page closes, and the page sends it again as it goes, so such a flow ends with `closeHeld`: it
-  aborts the held writes and any the page sends as it leaves, leaves the page, deletes the
-  principal's two pin preferences through the server and checks that the delete's answer holds
-  neither, then closes the page and drops the routes. A write that reaches the server after that
-  delete is not caught there: `servePins` first reads the principal's stored preferences and fails
-  the flow if a pin is stored, so a leak fails the principal's next flow that serves pins.
+  representative and the center reader (every tenant), the sandbox tester (tenant 2 alone), the
+  tabs tester, a sales representative of every tenant whom only the flows over several tabs sign
+  in as, and two pin keepers, sales representatives of every tenant, one per project
+  (`cast.pins`). The pin keepers are the only principals whose stored pins a flow writes:
+  `pins.spec.ts` signs in as the project's keeper, runs serially, and clears both pin preferences
+  before each test. Every other flow that needs pins serves them in the sync's answer
+  (`servePins`) and holds the writes (`holdPreferenceWrites`). A held write stays pending, a
+  pending write goes on to the server when its page closes, and the page sends it again as it
+  goes, so such a flow ends with `closeHeld`: it aborts the held writes and any the page sends as
+  it leaves, leaves the page, deletes the principal's two pin preferences through the server and
+  checks that the delete's answer holds neither, then closes the page and drops the routes. A
+  write that reaches the server after that delete is not caught there: `servePins` first reads the
+  principal's stored preferences and fails the flow if a pin is stored, so a leak fails the
+  principal's next flow that serves pins.
 - `support/shell.ts` holds the shell's texts in both languages (`SHELL_TEXT`), its parts, the calls
   that set the pin keeper's state through the context's own session, the frame probe
   (`watchFrame`, `shownFrame`), the waits for the launcher's prefetched panel (`launcherLanded`)
@@ -152,6 +155,20 @@ the development host on `ACME_WEB` or with another worktree.
   own traffic, and reads them up to a barrier request (`readsBeforeBarrier`), so a late report of
   a read the action set off is still counted. The center reader holds a filtered `Read` on centers
   alone: the restricted-role flows sign in as it in both projects.
+- A flow over several tabs (spec 0025 §14) takes its parts from `support/tabs.ts`: `openTab` opens
+  a tab with a watch of its hub connections (`watchHub`), `hubLock` reads which tab leads and how
+  many wait, `recordSyncs` and `refresherSettled` count a context's syncs, and `callWeb` calls the
+  web surface through a context's session. A Playwright page reports itself visible in every
+  engine and runs its timers unthrottled, so `installTabControls` lets a flow hide a tab and stop
+  it hearing and answering the others (`setTabHidden`, `setTabMuted`). A flow that needs a tab the
+  browser itself hides and throttles opens `launchRealTabs`: Playwright's Chromium build started
+  headless without Playwright's switches and attached without its defaults, whose pages are tabs
+  of one window, only the front one visible (`bringToFront`). Its context has no base URL and its
+  own requests do not ignore the host's certificate, so such a flow navigates by whole URLs and
+  calls the server from the page. A flow that counts the syncs a change sets off signs in as the
+  tabs tester, since another flow's write of a shared principal's preferences reaches every
+  connected tab of that principal through the hub. These flows run in the English project alone:
+  no language changes the election, the hub, the bus or the store.
 - Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` for a behaviour each engine
   implements natively (such as a text drop and its undo), which the `firefox` and `webkit`
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the

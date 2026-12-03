@@ -194,10 +194,12 @@ jobs:
   # launch on Slow 4G and the warm chrome under CPU throttling, all through Chromium's DevTools
   # protocol, on the e2e host over a SQL Server container and the published app; then the
   # cross-engine flows in Firefox and WebKit (spec 0029 §17: a field dropped into an expression and
-  # its undo, which each engine implements natively).
+  # its undo, which each engine implements natively; spec 0025 §14: the hung-leader rule over each
+  # engine's Web Locks and broadcast channels). The gates include the 15-minute hidden-leader soak
+  # and the realtime-off polling flow's minutes (spec 0025 §14), which the job's limit leaves room for.
   acme-e2e:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
-    timeout-minutes: 45
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -258,10 +260,12 @@ jobs:
 
   # The Acme browser suite on Windows (spec 0024 §14: the e2e host runs on Ubuntu and Windows):
   # every flow, nightly gates included, against LocalDB, in the two Chromium projects. The PR tier
-  # runs it on Linux alone, and the Linux job above runs the Firefox and WebKit flows.
+  # runs it on Linux alone, and the Linux job above runs the Firefox and WebKit flows. The 15-minute
+  # hidden-leader soak and the realtime-off polling flow each hold a worker for their minutes while
+  # the other flows share the rest, which the job's limit leaves room for.
   acme-e2e-windows:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
-    timeout-minutes: 60
+    timeout-minutes: 75
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7

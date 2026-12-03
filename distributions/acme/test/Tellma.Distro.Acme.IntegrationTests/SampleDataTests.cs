@@ -132,6 +132,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.PinsEnglish,
                     AcmeDevelopmentPrincipals.PinsArabic,
                     AcmeDevelopmentPrincipals.AdministratorArabic,
+                    AcmeDevelopmentPrincipals.TabsTester,
                 ];
                 if (tenant == Sandbox)
                 {
@@ -237,12 +238,13 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 """));
             Assert.Equal(1, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {editorHint} AND [IsActive] = 1;"));
 
-            // --- A tenant provisioned before the pin keepers: their users, memberships and hints removed ---
-            AcmeDevelopmentPrincipal[] keepers = [AcmeDevelopmentPrincipals.PinsEnglish, AcmeDevelopmentPrincipals.PinsArabic];
-            string keeperEmails = $"N'{keepers[0].Email}', N'{keepers[1].Email}'";
+            // --- A tenant provisioned before the pin keepers and the tabs tester: their users, memberships and hints removed ---
+            AcmeDevelopmentPrincipal[] keepers = [AcmeDevelopmentPrincipals.PinsEnglish, AcmeDevelopmentPrincipals.PinsArabic, AcmeDevelopmentPrincipals.TabsTester];
+            string keeperEmails = string.Join(", ", keepers.Select(static keeper => $"N'{keeper.Email}'"));
+            string keeperSubjects = string.Join(", ", keepers.Select(static keeper => $"'{keeper.Subject}'"));
             string keeperHints = string.Create(
                 CultureInfo.InvariantCulture,
-                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] IN ('{keepers[0].Subject}', '{keepers[1].Subject}')");
+                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] IN ({keeperSubjects})");
             await SqlServerFixture.ExecuteAsync(liveDb, $"""
                 DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] WHERE U.[Email] IN ({keeperEmails});
                 DELETE FROM [core].[Users] WHERE [Email] IN ({keeperEmails});
