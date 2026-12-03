@@ -174,13 +174,14 @@ function formOf<T>(host: TmDetailsController<T>, lifetime: EnvironmentInjector):
   const translate = lifetime.get(TM_UI_TRANSLATE);
 
   /** One field of the form, from its node, with its label as displayed. */
-  const field = (record: TmDetailsRecordState<T>, path: string, labelKey: string, label: string, editable: boolean | null): TmFormField => {
+  const field = (record: TmDetailsRecordState<T>, path: string, labelKey: string, label: string, editable: boolean | null, secret = false): TmFormField => {
     const state = stateAt(record, path, entities);
     return {
       path,
       labelKey,
       label,
-      value: (state?.value() ?? null) as TmJson,
+      // A secret's field carries no value, whatever its control holds.
+      value: secret ? null : ((state?.value() ?? null) as TmJson),
       errors: state === undefined ? [] : tmResolveFieldErrors(state.errors, translate)().map((error) => error.message),
       editable: editable ?? (state !== undefined && !state.readonly() && !state.disabled()),
     };
@@ -194,7 +195,7 @@ function formOf<T>(host: TmDetailsController<T>, lifetime: EnvironmentInjector):
     }
     const listed: TmFormField[] = [];
     for (const [path, ref] of record.fields()) {
-      listed.push(field(record, path, ref.labelKey, ref.label(), ref.editable()));
+      listed.push(field(record, path, ref.labelKey, ref.label(), ref.editable(), ref.secret === true));
     }
     for (const [name, collection] of record.collections()) {
       const child = record.descriptor.child(name);
@@ -238,8 +239,14 @@ function formOf<T>(host: TmDetailsController<T>, lifetime: EnvironmentInjector):
     propose: (path, value) => {
       const record = untracked(host.record);
       // Only a field the form lists as editable takes a proposal: the layout's read-only fields and the
-      // members no field shows are refused, as the user could not edit them back.
-      if (record === null || untracked(record.mode) === 'view' || untracked(fields).find((listed) => listed.path === path)?.editable !== true) {
+      // members no field shows are refused, as the user could not edit them back; so is a secret, which
+      // only the user types.
+      if (
+        record === null ||
+        untracked(record.mode) === 'view' ||
+        untracked(fields).find((listed) => listed.path === path)?.editable !== true ||
+        untracked(record.fields).get(path)?.secret === true
+      ) {
         return false;
       }
       const state = untracked(() => stateAt(record, path, entities));
@@ -265,8 +272,23 @@ function formOf<T>(host: TmDetailsController<T>, lifetime: EnvironmentInjector):
  * @returns The node's state, or `undefined` when the path names no node the form holds.
  */
 function stateAt<T>(record: TmDetailsRecordState<T>, path: string, entities: TmEntities): FieldState<unknown> | undefined {
-  const segments = segmentsOf(record.descriptor, path, entities);
+  const segments = looseSegmentsOf(record.source.looseMembers, path) ?? segmentsOf(record.descriptor, path, entities);
   return segments === null ? undefined : nodeAt(record.form as FieldTree<unknown>, segments)?.();
+}
+
+/**
+ * A path's segments under a member outside the entity, such as a settings
+ * page's `entries`: the member, then the rest of the path as one key, since
+ * such a member's keys may hold dots.
+ *
+ * @param loose - The record's members outside the entity, as its source lists them.
+ * @param path - The path, such as `entries.acme.invoicing.prefix`.
+ * @returns The segments, such as `['entries', 'acme.invoicing.prefix']`, or `null` for a path under no such member.
+ */
+function looseSegmentsOf(loose: readonly string[] | undefined, path: string): string[] | null {
+  const dot = path.indexOf('.');
+  const member = path.slice(0, dot);
+  return dot > 0 && dot < path.length - 1 && loose?.includes(member) === true ? [member, path.slice(dot + 1)] : null;
 }
 
 /**

@@ -5,44 +5,61 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-/* The search page's view-toggle stand-in, which holds the toggle's place at
-   the toolbar's end until the segmented control's code lands. It takes the
-   control's geometry from the same tokens and rules: the host box, the
-   track with its border and inset, and two segments, each an icon's box and
-   a label that folds under the same container rule as the toggle's, at the
-   size the page resolves for the toggle (`data-size`). The
-   rules are global, not the search page's own, so the route's code does not
-   carry them. Any change to tm-segmented's geometry must be made here too. */
+/* The search page's segmented controls (the tabs from lg, the view toggle at
+   the toolbar's end) load their code right after the first render. Each sits
+   in a wrapper beside a stand-in that holds its place until the control's
+   code lands and its first update pass has run. The view toggle's stand-in
+   takes the control's geometry from the same tokens and rules: the host box,
+   the track with its border and inset, and two segments, each an icon's box
+   and a label that folds under the same container rule as the toggle's. The
+   tabs' stand-in keeps the control's height. The rules are global, not the
+   search page's own, so the route's code does not carry them. Any change to
+   tm-segmented's geometry must be made here too. */
 
 @layer tm.base {
-  /* The size ladder, as tm-segmented points it: the default, then sm and lg. */
-  .tm-search-view-standin {
-    --tm-search-standin-height: var(--field-height);
-    --tm-search-standin-font-size: var(--field-font-size);
-    --tm-search-standin-padding-x: var(--field-padding-x);
+  /* The wrapper hands down the size step the page resolves for the controls
+     (`data-size`), as tm-segmented points its ladder: the stand-ins read the
+     field tokens it re-points, and so would a control not yet sized. */
+  .tm-search-host__deferred[data-size='sm'] {
+    --field-height: var(--field-height-sm);
+    --field-font-size: var(--field-font-size-sm);
+    --field-padding-x: var(--field-padding-xsm);
+  }
 
+  .tm-search-host__deferred[data-size='lg'] {
+    --field-height: var(--field-height-lg);
+    --field-font-size: var(--field-font-size-lg);
+    --field-padding-x: var(--field-padding-xlg);
+  }
+
+  /* The block inserts the control before its first update pass, and a frame
+     may paint before that pass runs; the control takes no room until the
+     pass binds its `data-labels` (tm-segmented's own rule). The stand-in,
+     which follows the block, gives way only then, so the control replaces it
+     whole, in one frame. */
+  tm-segmented[data-labels] ~ .tm-search-view-standin,
+  tm-segmented[data-labels] ~ .tm-search-host__segmented-placeholder {
+    display: none;
+  }
+
+  /* The tabs' stand-in: the control's height. */
+  .tm-search-host__segmented-placeholder {
+    display: inline-block;
+    block-size: var(--field-height);
+  }
+
+  /* The view toggle's stand-in: the host box. */
+  .tm-search-view-standin {
     display: inline-block;
     vertical-align: middle;
     font-family: var(--font-ui);
-  }
-
-  .tm-search-view-standin[data-size='sm'] {
-    --tm-search-standin-height: var(--field-height-sm);
-    --tm-search-standin-font-size: var(--field-font-size-sm);
-    --tm-search-standin-padding-x: var(--field-padding-xsm);
-  }
-
-  .tm-search-view-standin[data-size='lg'] {
-    --tm-search-standin-height: var(--field-height-lg);
-    --tm-search-standin-font-size: var(--field-font-size-lg);
-    --tm-search-standin-padding-x: var(--field-padding-xlg);
   }
 
   /* The track: the sunken box, so the stand-in reads as the empty control. */
   .tm-search-view-standin > span {
     display: inline-flex;
     gap: var(--segmented-inset);
-    block-size: var(--tm-search-standin-height);
+    block-size: var(--field-height);
     box-sizing: border-box;
     padding: var(--segmented-inset);
     border: var(--border-width) solid var(--border-subtle);
@@ -55,9 +72,9 @@
     display: inline-flex;
     align-items: center;
     gap: var(--segmented-icon-gap);
-    padding-inline: var(--tm-search-standin-padding-x);
+    padding-inline: var(--field-padding-x);
     border: var(--border-width) solid transparent;
-    font-size: var(--tm-search-standin-font-size);
+    font-size: var(--field-font-size);
     font-weight: var(--weight-medium);
     line-height: var(--leading-tight);
     white-space: nowrap;

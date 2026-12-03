@@ -138,15 +138,10 @@
 
 /* ---- the segmented controls, whose code loads right after the first render ---- */
 
+/* The stand-ins and the size step each wrapper hands down are the global
+   styles' (tm-search.css), so the route's code does not carry them. */
 .tm-search-host__deferred {
   display: inline-flex;
   align-items: center;
-}
-
-/* The tabs' stand-in keeps the control's height; the view toggle's is the
-   global styles' `tm-search-view-standin`. */
-.tm-search-host__segmented-placeholder {
-  display: inline-block;
-  block-size: var(--field-height);
 }
 

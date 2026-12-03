@@ -48,7 +48,7 @@ const ALL: readonly TmGrant[] = [
   ['acme.Customer', 'Save'],
   ['gl.Center', 'Read'],
   ['acme.Approval', 'Read'],
-  ['core.Settings', 'Read'],
+  ['core.Settings.General', 'Read'],
 ];
 
 /** The feature entry whose permissions are any of two. */
@@ -313,7 +313,7 @@ describe('TmNavigation', () => {
       const without = await rig({ grants: [['gl.Center', 'Read']] });
       expect(without.navigation.items().some((entry) => entry.id === 'core.settings')).toBe(false);
       TestBed.resetTestingModule();
-      const granted = await rig({ grants: [['core.Settings', 'Read']] });
+      const granted = await rig({ grants: [['core.Settings.General', 'Read']] });
       expect(outline(granted.navigation)).toContain('administration: core.settings');
     });
 

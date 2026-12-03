@@ -12,9 +12,11 @@ import { TmLocalization } from '@tellma/core';
 // under `tm.admin.users` (§4.1, §4.5); the memberships' Period column and
 // its window editor, under `tm.admin.memberships` (§4.1); the invite and
 // credentials dialogs, under `tm.admin.invite` and `tm.admin.credentials`
-// (§4.3, §4.4); and the numbering systems' names, under `tm.digits`. The
-// dialogs' chunks register them too, since a dialog may open from a search
-// page before any of the entry point's components exists. The launcher's
+// (§4.3, §4.4); the settings page's tabs, keys, General tab and Refresh
+// caches, under `tm.admin.settingsPage` (§7); and the numbering systems'
+// names, under `tm.digits`. The dialogs' chunks register them too, since a
+// dialog may open from a search page before any of the entry point's
+// components exists. The launcher's
 // and the page titles' strings under `tm.admin` are the primary's, since
 // the first frame reads them. A language's table that holds a key wins over
 // them.
@@ -127,6 +129,51 @@ export const TM_ADMIN_STRINGS_EN = {
     closeUncopied: 'Close without copying the secret?',
     close: 'Close',
     keepOpen: 'Keep open',
+  },
+  /** The settings page. */
+  settingsPage: {
+    // A category the URL names that the user may not read, or that does not exist.
+    unknown: "This settings category doesn't exist or you can't see it.",
+    firstTab: 'Go to {category}',
+    // A key's Default chip and its reset button, whose accessible name names the key.
+    default: 'Default',
+    reset: 'Reset to default',
+    resetLabel: 'Reset {label} to default',
+    // A secret's state and actions; its value never shows.
+    set: 'Set',
+    notSet: 'Not set',
+    replace: 'Replace',
+    clear: 'Clear',
+    cleared: 'Cleared',
+    keep: 'Keep current',
+    // Long JSON in view mode.
+    showAll: 'Show all',
+    showLess: 'Show less',
+    // The General tab's cards and the nullable fields' first options.
+    organization: 'Organization',
+    languages: 'Languages',
+    languagesHint: "After saving, enter the organization's name in the new language.",
+    calendars: 'Calendars',
+    timeZone: 'Time zone',
+    formats: 'Formats',
+    none: 'None',
+    languageDefault: 'Language default',
+    regionDefault: 'Region default',
+    // The confirmation a content language's change asks; `{position}` is one of the positions below.
+    changeLanguageTitle: 'Change the {position} language from {from} to {to}?',
+    changeLanguageMessage: 'Names already entered in the {position} language stay as they are and will be shown as {to}.',
+    removeLanguageTitle: 'Remove {language}?',
+    removeLanguageMessage: "Names in {language} are hidden, and erased from a record the next time it's saved.",
+    changeLanguages: 'Change languages',
+    cancel: 'Cancel',
+    positionPrimary: 'primary',
+    positionSecondary: 'second',
+    positionTertiary: 'third',
+    // The Refresh caches menu action, its confirmation and its toast.
+    refresh: 'Refresh caches',
+    refreshTitle: 'Refresh caches?',
+    refreshMessage: "Every user's next request reloads settings, permissions and lists. Use this after changing data outside {displayName}.",
+    refreshed: 'Caches refreshed.',
   },
 } as const;
 

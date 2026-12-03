@@ -159,6 +159,7 @@ function loadEditor(): Promise<Type<unknown>> {
 /**
  * The edit side's loader, which a test may replace to fail or delay it, and
  * the editor once any field has loaded it, which every field then shows.
+ * Internal: the kit's fields and the settings page's fields share it.
  */
 export const ɵtmFieldEditorLoader: {
   /** Loads the edit side and resolves its editor's component. */

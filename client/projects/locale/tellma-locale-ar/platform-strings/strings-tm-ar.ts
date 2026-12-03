@@ -160,7 +160,6 @@ export const TM_STRINGS_AR: TmStringTree = {
   },
   picker: {
     newLabel: '{label}…',
-    unavailable: 'هذه الصفحة غير متاحة بعد.',
     loadFailed: 'تعذّر تحميل هذه الصفحة.',
   },
   filter: {

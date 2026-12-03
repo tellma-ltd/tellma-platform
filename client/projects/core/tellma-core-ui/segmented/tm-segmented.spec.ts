@@ -6,7 +6,7 @@
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
 import { Component, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestKey } from '@angular/cdk/testing';
 import { form, FormField, readonly } from '@angular/forms/signals';
@@ -44,6 +44,34 @@ class Host {
   readonly locked = signal(false);
   readonly model = signal({ view: 'grid' });
   readonly prefs = form(this.model, (path) => readonly(path.view, () => this.locked()));
+}
+
+/**
+ * A view toggle a deferred block inserts, in a wrapper beside a stand-in that
+ * holds its place, as a page swaps a control whose code loads apart.
+ */
+@Component({
+  imports: [TmSegment, TmSegmented],
+  template: `
+    <div [style.inline-size.px]="width()" style="container-type: inline-size">
+      <span class="swap" style="display: inline-flex; align-items: center">
+        @defer (on immediate) {
+          <tm-segmented ariaLabel="View" labels="xl">
+            <tm-segment value="grid" icon="table-2" label="Grid" />
+            <tm-segment value="tiles" icon="layout-grid" label="Tiles" />
+          </tm-segmented>
+        }
+        <span
+          class="stand-in"
+          style="display: inline-block; inline-size: 120px; block-size: 30px"
+        ></span>
+      </span>
+    </div>
+  `,
+})
+class DeferredHost {
+  /** The query container's width: the labels show from xl (1200 px). */
+  readonly width = signal(1300);
 }
 
 async function setup() {
@@ -145,6 +173,72 @@ describe('tm-segmented', () => {
     expect(getComputedStyle(labelOf(0)).display).not.toBe('none');
     expect(await hoverTooltip()).toBeNull();
   });
+
+  for (const [name, width] of [
+    ['labelled', 1300],
+    ['icons only', 1000],
+  ] as const) {
+    it(`takes no room from its insertion by a deferred block until its first update pass (${name})`, async () => {
+      TestBed.configureTestingModule({
+        providers: [
+          provideTellmaUi(),
+          provideTellmaIcons({ 'table-2': Table2, 'layout-grid': LayoutGrid }),
+        ],
+        deferBlockBehavior: DeferBlockBehavior.Manual,
+      });
+      const fixture = TestBed.createComponent(DeferredHost);
+      fixture.componentInstance.width.set(width);
+      await fixture.whenStable();
+      const swap = fixture.nativeElement.querySelector('.swap') as HTMLElement;
+      const box = (element: Element) => element.getBoundingClientRect().toJSON() as DOMRect;
+      const before = box(swap);
+
+      // The control and the wrapper's box at each insertion of the control: the block inserts its nodes
+      // before their bindings, and the control's segments, are applied, and in a browser a frame may paint
+      // before the later task that applies them.
+      const inserted: { laidOut: boolean; swap: DOMRect }[] = [];
+      const record = (node: Node): void => {
+        if (node instanceof HTMLElement && node.localName === 'tm-segmented' && node.isConnected) {
+          inserted.push({ laidOut: node.getClientRects().length > 0, swap: box(swap) });
+        }
+      };
+      const insertBefore = Node.prototype.insertBefore;
+      const appendChild = Node.prototype.appendChild;
+      const inserts = vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <
+        T extends Node,
+      >(this: Node, node: T, child: Node | null): T {
+        const result = insertBefore.call(this, node, child) as T;
+        record(node);
+        return result;
+      });
+      const appends = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <
+        T extends Node,
+      >(this: Node, node: T): T {
+        const result = appendChild.call(this, node) as T;
+        record(node);
+        return result;
+      });
+      const [block] = await fixture.getDeferBlocks();
+      try {
+        await block!.render(DeferBlockState.Complete);
+      } finally {
+        inserts.mockRestore();
+        appends.mockRestore();
+      }
+      await settle(fixture);
+
+      // Inserted out of layout, so the stand-in alone still gives the wrapper its box.
+      expect(inserted).toEqual([{ laidOut: false, swap: before }]);
+      // Whole once its first update pass ran: laid out, with its segments, and its labels by the width.
+      const segmented = swap.querySelector('tm-segmented') as HTMLElement;
+      expect(segmented.getClientRects().length).toBe(1);
+      expect(box(segmented).width).toBeGreaterThan(0);
+      const labels = [...segmented.querySelectorAll<HTMLElement>('.tm-segmented__label')];
+      expect(labels.map((label) => getComputedStyle(label).display !== 'none')).toEqual(
+        width >= 1200 ? [true, true] : [false, false],
+      );
+    });
+  }
 
   it('honours always and never', async () => {
     const { fixture } = await setup();

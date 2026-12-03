@@ -6,11 +6,12 @@
 import type { TmEntityDescriptor, TmJsonObject, TmPropertyDescriptor } from '@tellma/core';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmDetailsBlobPaths, tmDetailsDraftNotice, tmDetailsReconcile } from './tm-details-draft';
+import { tmDetailsBlobPaths, tmDetailsDraftNotice, tmDetailsReconcile, tmDetailsWithout } from './tm-details-draft';
 
 // A restored draft's pure rules over the recorded entity model: the
 // reconcile that carries a draft over a changed write contract, the notice
-// it shows, and the blob paths whose staged uploads come back with it.
+// it shows, the blob paths whose staged uploads come back with it, and the
+// secrets a draft leaves out.
 
 /**
  * A descriptor whose properties are rewritten.
@@ -79,6 +80,14 @@ describe('the draft rules', () => {
         { id: 12, customerId: 5, name: 'Omar', email: null },
         { id: -1, name: 'Sara', email: null },
       ]);
+    });
+
+    it('takes a member a draft does not carry from the fill, counting nothing dropped', () => {
+      const partial = Object.fromEntries(Object.entries(draft()).filter(([member]) => member !== 'name'));
+
+      const { model, dropped } = tmDetailsReconcile(partial, { ...fresh(), name: 'Al Noor Holdings' }, customer, child, values);
+
+      expect([model['name'], model['code'], dropped]).toEqual(['Al Noor Holdings', 'C-005', 0]);
     });
 
     it('drops a member the running build renamed, and takes the new one from the fill', () => {
@@ -160,6 +169,19 @@ describe('the draft rules', () => {
     it("lists the record's blob members that hold an id, as text", () => {
       expect(tmDetailsBlobPaths({ ...fresh(), imageId: 71 }, customer, child)).toEqual([{ path: 'imageId', id: '71' }]);
       expect(tmDetailsBlobPaths(fresh(), customer, child)).toEqual([]);
+    });
+  });
+
+  describe('the values a draft leaves out', () => {
+    it('drops a member by its dotted path, a member whose name holds dots whole, and leaves the rest as it was', () => {
+      const model = { name: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new', 'acme.invoicing.prefix': 'SI-' }, contact: { token: 't' } };
+      expect(tmDetailsWithout(model, ['entries.acme.integration.marminApiKey', 'contact.token'])).toEqual({
+        name: 'Acme',
+        entries: { 'acme.invoicing.prefix': 'SI-' },
+        contact: {},
+      });
+      expect(tmDetailsWithout(model, ['entries.acme.sales.missing', 'name.first', 'absent'])).toBe(model);
+      expect(model.entries['acme.integration.marminApiKey']).toBe('sk-new');
     });
   });
 });

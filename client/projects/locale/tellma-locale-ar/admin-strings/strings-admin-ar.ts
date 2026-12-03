@@ -11,9 +11,9 @@ import type { TmStringTree } from '@tellma/core';
 // fields' names and default option, under `tm.admin.locale`, the user page,
 // its memberships' Period and its Invite and Issue credentials dialogs,
 // under `tm.admin.users`, `tm.admin.memberships`, `tm.admin.invite` and
-// `tm.admin.credentials`, and the
-// numbering systems' names, under `tm.digits`. It is a table of its own
-// beside the platform's main one, so each one's ceiling holds, and it holds
+// `tm.admin.credentials`, the settings page, under `tm.admin.settingsPage`,
+// and the numbering systems' names, under `tm.digits`. It is a table of its
+// own beside the platform's main one, so each one's ceiling holds, and it holds
 // the whole `admin` scope, since `tmArabic()` merges the tables under `tm`
 // one scope deep. Labels are nouns, as Arabic interfaces write them; the
 // tenant is "الشركة", as the shell's strings name it.
@@ -122,6 +122,43 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       closeUncopied: 'الإغلاق دون نسخ السر؟',
       close: 'إغلاق',
       keepOpen: 'إبقاء مفتوح',
+    },
+    settingsPage: {
+      unknown: 'فئة الإعدادات هذه غير موجودة أو لا يمكنك رؤيتها.',
+      firstTab: 'الانتقال إلى {category}',
+      default: 'افتراضي',
+      reset: 'إعادة إلى الافتراضي',
+      resetLabel: 'إعادة {label} إلى الافتراضي',
+      set: 'محدَّد',
+      notSet: 'غير محدَّد',
+      replace: 'استبدال',
+      clear: 'مسح',
+      cleared: 'مُسح',
+      keep: 'الإبقاء على الحالي',
+      showAll: 'عرض الكل',
+      showLess: 'عرض أقل',
+      organization: 'المؤسسة',
+      languages: 'اللغات',
+      languagesHint: 'بعد الحفظ، أدخل اسم المؤسسة باللغة الجديدة.',
+      calendars: 'التقاويم',
+      timeZone: 'المنطقة الزمنية',
+      formats: 'التنسيقات',
+      none: 'لا شيء',
+      languageDefault: 'افتراضي اللغة',
+      regionDefault: 'افتراضي المنطقة',
+      changeLanguageTitle: 'تغيير اللغة {position} من {from} إلى {to}؟',
+      changeLanguageMessage: 'تبقى الأسماء المُدخلة باللغة {position} كما هي وستُعرض على أنها {to}.',
+      removeLanguageTitle: 'إزالة {language}؟',
+      removeLanguageMessage: 'تُخفى الأسماء باللغة {language}، وتُمحى من أي سجل عند حفظه في المرة القادمة.',
+      changeLanguages: 'تغيير اللغات',
+      cancel: 'إلغاء',
+      positionPrimary: 'الأساسية',
+      positionSecondary: 'الثانية',
+      positionTertiary: 'الثالثة',
+      refresh: 'تحديث ذاكرة التخزين المؤقت',
+      refreshTitle: 'تحديث ذاكرة التخزين المؤقت؟',
+      refreshMessage: 'يعيد الطلب التالي لكل مستخدم تحميل الإعدادات والصلاحيات والقوائم. استخدم هذا بعد تغيير البيانات خارج {displayName}.',
+      refreshed: 'حُدّثت ذاكرة التخزين المؤقت.',
     },
   },
   digits: {

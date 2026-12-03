@@ -384,6 +384,54 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-455: PC-F125 becomes blocking and takes a new slot, pc-f4
+
+PC-160's fourth integrate (67097292, CI 47102930119) fixed the view-toggle shift; layout-shift.spec passed in both projects. The run failed only on acme-client (ubuntu-latest) chromium launcher.spec:142, which saw no tenant name in the app bar within 5 s of page.goto('/1') and passed on retry. This is the third Acme ubuntu run in a day lost to the shell not being up on tenant 1 in time, after shell-axe.spec and shell-warm.spec in PC-138's CI 47060191995 and 47066723984 (PC-F125). The artifacts are not available to the run, so the shared cause is a probable one, not a proven one. PC-F125's row makes it blocking on a recurrence, and it now costs every checkpoint's Acme leg a rerun, so it becomes blocking under D-229, ahead of the T1 queue. All the fix slots hold parked items (pc-f PC-183, pc-f2 PC-F114, pc-f3 PC-178), so PC-F125 gets a new slot, pc-f4, cut from 60a03ccd. The heavy-agent count stays within D-028. PC-160 does not own this flake. As in D-410, it pushes an empty integrate commit to run CI again, and lands on green with the cause open in PC-F125.
+
+### D-454: PC-F120 becomes blocking and PC-160 takes it
+
+PC-160's third integrate (9c7a5648, CI 47084642372) failed only in acme-client (ubuntu-latest): layout-shift.spec "the view toggle replaces its stand-in with zero shift (labelled)" on chromium saw two 0.0716 shifts at about 1227 ms, in which div.tm-page-header__end went from 484x30.6 to 343x45.6 and back, and passed on retry. That is the failure PC-F120 predicted (tm-segmented enters its @defer block at the md step before its sm host class applies), and PC-F120's own row makes it blocking on such a flake. The fix is small, on the search page PC-160 already works on, and PC-160 cannot land until the Acme leg is green, so PC-160 takes PC-F120 in its slot as a CI fix rather than waiting for a separate blocking slot: give the unsized host the size its container asks for before the deferred content paints, pin it with a unit test that records the box at insertion, and run the toggle's layout-shift spec locally (D-448) before re-integrating. If the root cause turns out not to be the md-then-sm swap, PC-160 reports before changing anything else.
+
+PC-160's probe found that the swap explains only the height. At insertion the deferred block has had no update pass, so tm-segmented has no size class (44.6 px tall) and no segments, because its control-flow loop renders only in the update pass (6 px wide instead of 167.5). The empty track is the larger part of the shift: 141 px of width. The lazy tm-search-owner chunk does not widen the window. A size-only fix would leave the test flaky, so it is rejected. PC-160 fixes the shared cause instead: deferred replacement content must not take the stand-in's place before its first update pass has run. It keeps the stand-in's footprint, or keeps the replacement out of layout, until the toggle has rendered its segments (the data-labels attribute shows this). It also hands the size down from the container. This goes in tm-segmented or the shared swap layer where possible, so the tabs' segmented control is covered too; a fix only in the search host must still record the tabs' exposure as a fix row. ./search must stay at or under 30. If the bytes cannot be found by savings, PC-160 stops and reports, and does not raise the budget.
+
+### D-453 — PC-138: a route's required loader entry in the initial set is accepted with the initialJs warning showing (2026-12-02)
+
+PC-138's merged tree measures Acme initialJs at 243.04 against the 243 warn line (D-451).
+- 20 B gzip of that is real: the settings route's loader in the route hosts table, which every routed page needs in the initial set. The rest is lazy-chunk hashes.
+- The implementer measured the alternatives:
+  - a shared admin loader gave 243.02, but the tm/lazy-layouts lint rule requires a literal import() per declaration;
+  - a mapper loader gave +3 B more.
+  No saving offsets it.
+- The warning does not fail the build; the error level is 260.
+- Ruling: a route entry that the spec requires, written as compactly as the lint rules allow, may push initialJs past the warn line with the warning showing. The warn line is not raised; that stays the product owner's call (D-451).
+- Any other initial-set growth still needs matching savings or a stop.
+- For Ahmad: six more admin pages (spec 0032) will each add a route entry of about 20 B. Either set a new warn line for the initial set or name where the savings should come from.
+
+### D-452 — An implementer may prove its own new Acme e2e specs locally before CI (2026-12-02)
+
+This extends D-448. PC-137's users.spec ran for the first time in CI and needed three CI rounds of about 25 minutes each.
+- An implementer may now run its own new or changed Acme e2e specs alone, through the Acme e2e host script, one project at a time. It may do this before CI, for example while R1 reads the commit.
+- Any fix that run calls for goes into the next fix round, not into the commit under review.
+- The full Acme browser suite, other e2e and axe suites and the Acme publish still run only in CI. That is the full gate that D-442 keeps on GitHub.
+
+### D-451 — Acme initialJs at its 243 warn line: a hash-only move is pushed with the warning; real growth stops (2026-12-02)
+
+PC-162's CI fix touched only lazy code: the details entry point and a spec. Its Acme Release build still put initialJs at 243.00 against the 243 warn line, up from 242.99, and reported a budget-warning.
+- The +0.01 KB comes from the lazy chunks' new content hashes, which the initial bundle embeds as file names. It is a gzip rounding step, not new initial code.
+- A budget-warning does not fail the build or CI; only the 260 error level does.
+- Ruling: a move of 0.02 KB or less in initialJs, from a change that adds no code to the initial set, is pushed with the warning showing, and the warn line is not raised.
+- A checkpoint that adds code to the initial set must find savings to match, or stop and report. The warn line goes up only on the product owner's say.
+- For Ahmad: the initial set has grown from its 230 warn line to 243 through successive raises (D-440 and earlier). The next growth needs savings or a decision.
+
+### D-450 — PC-162: detailsRoute 87 → 89; Acme initialJs now 0.01 KB under its warn line (2026-12-02)
+
+PC-162 (the page hatch, the compact header and TmPageActionBar) measured these on its tree merged with platform-core 190c63d4 (PC-159, PC-F121 and PC-137 included), with a local Acme Release build (D-442).
+- Acme detailsRoute is 88.83, +2.05 over platform-core's 86.78, for the action bar, its deferred view and the hatch. The line goes to 89, the measurement rounded up to the next 0.5. That is within D-031's cap (89.5) and within 1.25 × its spec figure.
+- ./details is 28.60 against its 28.75 ceiling (D-414), so 0.15 KB is left. Its next growth must come with savings or go to the product owner.
+- Acme initialJs is 242.99 against its 243 warn line, and the warn line is not raised (D-440). The next checkpoint that reaches the initial set must find savings or report before raising.
+- The @tellma/core-ui/tooltip change (hide a microtask after blur, to avoid a signal write mid-render when a focused button disables itself) is a listed deviation of PC-162's. R2 judged it safe for the tooltip's other users.
+- For Ahmad: §5.4 should name the focus target after Save or Cancel under the compact header. Edit is a menu item there, so focus goes to the More actions trigger, or to the h1 when the bar is not live.
+
 ### D-449 — PC-160: ./search back to 30 in fix1, or park (2026-12-02)
 
 PC-160 measured @tellma/core/search's main chunk at 30.14 KB, up from 28.99, and raised the line to 30.5. The product owner set that line at 30 (D-433), and 30 is already above 1.25 × the 23.5 that replaced spec 0030 §1's 16, so D-414 gives no room for a listed deviation.
