@@ -384,6 +384,27 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-462 — Six platform-core PR runs are red on single flaky Acme e2e tests: PC-F129 is the stop-the-line fix, and integrations continue (2026-12-03)
+
+The §5.3 run list shows six red pull_request runs on platform-core: 47158622045 (3c8f6efd), 47158814389 (b490a1c9), 47197233278 (27835170), 47209452101 (d8c65305), 47209756933 (2e72e4c8) and 47222524659 (2691058f).
+- Each failed acme-client (ubuntu-latest) alone, on one or two tests that passed on retry ("N flaky"), and a different test each time:
+  - users:59;
+  - layout-shift:16;
+  - launcher:182;
+  - shell-responsive:189 and session:32;
+  - page-watch:69;
+  - launcher:126.
+- The runs on 5943c16a, c941bf8a, 5c81d4e0 and 9cc10a4e, between them, were green, and the pc/** gate runs of the same code were green.
+- No test fails hard, so the tree is not broken.
+
+The orchestrator missed these while it was not reading the §5.3 run list after every completion. It reads it again now.
+
+Ruling:
+- This is one systemic flake source in the Acme browser suite on ubuntu runners, and §8.3's purpose, not integrating onto a broken tree, is not engaged.
+- PC-F129, already blocking (D-460), is treated as the stop-the-line fix. It receives these runs as evidence and must explain them, or split off what it cannot.
+- Integrations continue meanwhile. Each new flake-only red is recorded in the Flaky table under PC-F129, and each test is quarantined when it recurs on a second run.
+- A red PR run with a hard failure, or a flake outside the Acme browser suite, stops the line under §8.3 as written.
+
 ### D-461 — Ahmad raises Acme's initialJs warn line (2026-12-03)
 
 Asked whether to raise the 243 KB warn line or schedule a savings item for the initial set (D-459), Ahmad answered in chat: "Raise the warn line". This is the product owner's say that D-451 requires.
