@@ -384,6 +384,23 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-460 — PC-F129 becomes blocking after the tenant-1 cold-boot stall stops a second integration; two tests are quarantined (2026-12-03)
+
+PC-206's integrate CI 47207926995 failed acme-client (ubuntu) on two chromium-ar tests that passed only on retry:
+- shell-axe.spec:169: warmUp('/1') timed out with tenant 1's launch documents not in the store;
+- tenant-shell.spec:153: the session button never showed after goto('/1').
+
+Both belong to the tenant-1 cold-boot stall that PC-F125 left open in PC-F129. PC-F129's row said it becomes blocking when one of those specs fails again with a readable report.
+- This report was not readable: the branch lacked PC-F125, and the afterEach closes the page.
+- But the stall has now stopped two integrations in one day (PC-F125's own CI, then PC-206's), and it has spread to a new spec.
+- The MVP gate review walks the same sign-in and tenant journeys.
+
+Ruling:
+- PC-F129 becomes blocking now, in a new slot pc-f5. Part 1 makes the report readable; part 2 root-causes the stall under CI-like load.
+- Under PROCESS §5.3, PC-206's CI fix quarantines exactly those two tests with @quarantine, so PC-206 is not held by a failure that is not its own. Quarantined tests still run nightly in their own job, so the evidence keeps coming.
+- PC-F129 lifts both quarantines once its fix is proven.
+- PC-206's own failure, the sales rep's sign-in reading the new assignment email as its code message, is fixed in the same CI-fix commit.
+
 ### D-459 — PC-F125 pushes Acme initialJs to 243.17 KB; accepted with the warning showing; the creep goes to Ahmad (2026-12-03)
 
 PC-F125's merged tree d8c65305 measures Acme initialJs at 243.17 KB. platform-core was at 243.09 after PC-139.
