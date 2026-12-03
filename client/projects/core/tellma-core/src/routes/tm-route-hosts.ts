@@ -143,16 +143,6 @@ interface TmAdminModule {
   readonly TmSettingsPage: Type<unknown>;
 }
 
-/**
- * Loads the settings page from `@tellma/core/admin`, whose specifier is
- * cast for the reason {@link tmShellComponent} gives: the admin entry point
- * imports this one.
- *
- * @returns The page's component.
- */
-const settings: TmLazyComponent = () =>
-  (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmSettingsPage);
-
 /** The host of each route family whose component the route data does not name. */
 export const TM_ROUTE_HOSTS = {
   /** The tenant home's host, which picks the `home` hatch or the default home. */
@@ -163,8 +153,13 @@ export const TM_ROUTE_HOSTS = {
   details,
   /** The coded report host. */
   report: placeholder,
-  /** The settings page. */
-  settings,
+  /**
+   * The settings page, from `@tellma/core/admin`, whose specifier is cast
+   * for the reason {@link tmShellComponent} gives: the admin entry point
+   * imports this one. The loader is written in place, so the bundle holds
+   * no binding of its own for it.
+   */
+  settings: () => (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmSettingsPage),
   /** The My settings hub. */
   me: placeholder,
 } as const satisfies Readonly<Record<string, TmLazyComponent>>;
