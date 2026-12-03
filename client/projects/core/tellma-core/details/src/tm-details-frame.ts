@@ -99,22 +99,23 @@ let nextFrame = 0;
 
 /**
  * The details host's seam for its action bar: the More actions menu the
- * record's actions supply in their groups, and Save and Cancel hidden while
- * the record is in view mode, where they stay registered, disabled.
+ * record's actions supply in their groups; Save and Cancel hidden while the
+ * record is in view mode, where they stay registered, disabled; and Refresh
+ * hidden in edit and create modes, as the toolbar hides it.
  *
  * @returns The seam.
  */
 function tmDetailsBarHost(): ɵTmPageActionBarHost {
   const controller = inject(TmDetailsController);
-  const none: ReadonlySet<string> = new Set();
   return {
     menu: signal(null),
     hidden: computed(() => {
-      if (controller.mode() !== 'view') {
-        return none;
-      }
       const kind = controller.source().kind;
-      return new Set([`${kind}.save`, `${kind}.cancel`]);
+      if (controller.mode() === 'view') {
+        return new Set([`${kind}.save`, `${kind}.cancel`]);
+      }
+      // Spec 0031 §5.2: Refresh, the host's or under refresh: 'page' the hatch's own, shows in view mode only.
+      return new Set([`${kind}.refresh`, controller.ɵrefreshId() ?? `${kind}.refresh`]);
     }),
   };
 }
@@ -819,11 +820,10 @@ export class TmDetailsFrame implements OnInit {
     // trigger, or to the title while the bar's trigger cannot take it.
     const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     controller.ɵfocusEdit = () => {
-      if (!untracked(this.compact)) {
-        this.editButton()?.nativeElement.focus();
-        return;
-      }
-      const target = element.querySelector<HTMLElement>('.tm-page-action-bar__more:not(:disabled)') ?? element.querySelector<HTMLElement>('[tmPageTitle]');
+      // The standard header's Edit, else under the compact header the More actions trigger that holds it; else, with
+      // no Edit to land on (a page that edits on its own route, or a record that offers no edit), the title.
+      const edit = untracked(this.compact) ? element.querySelector<HTMLElement>('.tm-page-action-bar__more:not(:disabled)') : (this.editButton()?.nativeElement ?? null);
+      const target = edit ?? element.querySelector<HTMLElement>('[tmPageTitle]');
       if (target !== null && !target.matches('button')) {
         target.setAttribute('tabindex', '-1');
       }

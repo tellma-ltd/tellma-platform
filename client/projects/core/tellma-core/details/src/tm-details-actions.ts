@@ -290,11 +290,19 @@ export class TmDetailsActions implements OnInit {
     const byId = new Map(actions.map((action) => [action.id, action]));
     const item = (action: TmPageAction): TmMenuItem => this.#item(action);
     const pick = (ids: readonly string[]): TmMenuItem[] => ids.flatMap((id) => (byId.has(id) ? [item(byId.get(id)!)] : []));
+    const offered = this.#offered();
+    const placed = new Set([...this.#frame(), ...this.#record(), ...this.#deletes(), ...offered]);
     // --- Below lg, New and the other primary actions are the first group ---
     const page: (TmMenuItem | TmMenuLink)[] = [];
     if (this.compact()) {
-      // Spec 0031 §5.4: the action bar's menu starts with Edit, then New, as a link.
-      page.push(...pick([`${untracked(this.#kind)}.edit`]));
+      // Spec 0031 §5.4: the action bar's menu starts with Edit, then New, as a link. A page that edits on its own
+      // route registers its own Edit menu action instead (spec 0034 §10.2), which leads in its place.
+      const edit = byId.get(`${untracked(this.#kind)}.edit`);
+      const own = actions.filter((action) => action.group === 'menu' && !placed.has(action.id) && /\.edit$/.test(action.id));
+      for (const action of edit === undefined ? own : [edit]) {
+        page.push(item(action));
+        placed.add(action.id);
+      }
       const create = byId.get(`${untracked(this.#kind)}.create`);
       if (create !== undefined) {
         page.push(this.#createLink(create));
@@ -307,8 +315,6 @@ export class TmDetailsActions implements OnInit {
       page.push(...this.toolbar().map((entry) => item(byId.get(entry.id)!)));
     }
     // --- The entity's own actions in their offered order, then any other menu action the page registers ---
-    const offered = this.#offered();
-    const placed = new Set([...this.#frame(), ...this.#record(), ...this.#deletes(), ...offered]);
     const others = [
       ...pick(offered.filter((id) => byId.get(id)?.group === 'menu')),
       ...actions.filter((action) => action.group === 'menu' && !placed.has(action.id)).map(item),

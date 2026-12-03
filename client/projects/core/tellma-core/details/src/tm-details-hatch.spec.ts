@@ -22,7 +22,7 @@ import {
 } from '@tellma/core';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
-import { TmButtonHarness } from '@tellma/core-ui-testing';
+import { TmButtonHarness, TmTooltipHarness } from '@tellma/core-ui-testing';
 import { TmDrafts } from '@tellma/core/drafts';
 import { TmDetailsPageHarness, type TmFakeApiCall, TmPageActionBarHarness, tmTestEntities } from '@tellma/core-testing';
 import { page as browser } from 'vitest/browser';
@@ -45,13 +45,16 @@ import { TmPageActionBar } from './tm-page-action-bar';
 // alone among the badges, the action bar's buttons in order, its menu in
 // the host's groups with the record's actions registered without a toolbar,
 // its labels from md and its below-sm move, its places held before its code
-// lands and its offline fallback, Save and Cancel only in edit mode, focus
-// after them, and Mod+S held from the browser in view mode); a hatch that
-// edits on its own route (no Edit, no edit mode, its drafts left alone)
-// beside a source page over the same entity on another route that still
-// edits; a hatch that owns Refresh, whose action is the toolbar's Refresh,
+// lands at each width and its offline fallback, a refused icon-only
+// button's name, Save and Cancel only in edit mode and Refresh only in view
+// mode, focus after them, and Mod+S held from the browser in view mode); a
+// hatch that edits on its own route (no Edit, no edit mode, its drafts left
+// alone, its own Edit leading the compact menu, focus on the title after a
+// create saves) beside a source page over the same entity on another route
+// that still edits; a hatch that owns Refresh, whose action is the toolbar's Refresh,
 // never a promoted button, and the compact bar's; an aside a hatch cannot
-// render; and the action bar on a page outside the details host.
+// render; and the action bar on a page outside the details host, its
+// trigger's place kept when it has no menu actions.
 
 /** A deferred block's internals, which locate its anchor in the page. */
 interface TmDeferBlockInternals {
@@ -60,7 +63,7 @@ interface TmDeferBlockInternals {
 }
 
 /** What the test hatch registers of its own, set before each test opens it. */
-const setup = { refresh: false, extra: false, band: true, aside: false };
+const setup = { refresh: false, extra: false, band: true, aside: false, edit: false, refused: false, menu: true };
 
 /** A report-like page hatch: its own page context, its own actions, a header band, and a `root` input from the query. */
 @Component({
@@ -137,9 +140,14 @@ class TmTestReportHatch {
           group: 'primary',
           order,
           enabled: viewing,
+          ...(name === 'export' && setup.refused && { enabled: signal(false), disabledReason: signal('The report is read-only') }),
           invoke: () => Promise.resolve({ outcome: 'done' }),
         });
       }
+    }
+    // A page that edits on its own route offers its own Edit, a menu action.
+    if (setup.edit) {
+      actions.register({ id: 'report.edit', labelKey: 'tm.testHatch.edit', group: 'menu', order: 1, invoke: () => Promise.resolve({ outcome: 'done' }) });
     }
   }
 }
@@ -187,7 +195,7 @@ class TmTestStudioPage {
 /** How many times the plain page's actions ran, by id. */
 const ran: string[] = [];
 
-/** A coded page outside the details host: its own header with the action bar over its own page context and actions. */
+/** A coded page outside the details host: its own header with the action bar over its own page context and actions, its menu ones unless the setup drops them. */
 @Component({
   selector: 'tm-test-plain-page',
   imports: [TmPageActionBar, TmPageHeader],
@@ -218,6 +226,9 @@ class TmTestPlainPage {
       ['print', 'menu', 30],
       ['share', 'menu', 40],
     ] as const) {
+      if (group === 'menu' && !setup.menu) {
+        continue;
+      }
       actions.register({
         id: `report.${name}`,
         labelKey: `tm.testHatch.${name}`,
@@ -322,7 +333,7 @@ describe("the details page's hatch", () => {
       ],
     });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => customer((call.body as { readonly id: number }).id, !inactive));
-    TestBed.inject(TmLocalization).ɵregisterStrings('testHatch', { export: 'Export', print: 'Print', refresh: 'Refresh', share: 'Share' });
+    TestBed.inject(TmLocalization).ɵregisterStrings('testHatch', { edit: 'Edit report', export: 'Export', print: 'Print', refresh: 'Refresh', share: 'Share' });
   }
 
   /**
@@ -356,6 +367,22 @@ describe("the details page's hatch", () => {
   /** The routed page's context. */
   function current(): ReturnType<TmPageContexts['current']> {
     return TestBed.inject(TmPageContexts).current();
+  }
+
+  /**
+   * The tooltip a page action's button shows on hover.
+   *
+   * @param id - The action's id.
+   * @returns The tooltip's text.
+   */
+  async function tooltip(id: string): Promise<string | null> {
+    const loader = TestbedHarnessEnvironment.loader(rig.router.fixture);
+    const host = await loader.getHarness(new HarnessPredicate(TmTooltipHarness, { selector: `[data-tm-action="${id}"]` }));
+    await host.hover();
+    await tmSettleUntil(() => document.querySelector('.tm-tooltip__panel') !== null, 'the tooltip shows');
+    const text = await host.getTooltipText();
+    await host.mouseAway();
+    return text;
   }
 
   /**
@@ -397,6 +424,9 @@ describe("the details page's hatch", () => {
     setup.extra = false;
     setup.band = true;
     setup.aside = false;
+    setup.edit = false;
+    setup.refused = false;
+    setup.menu = true;
     ran.length = 0;
     inactive = false;
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestReportHatch));
@@ -578,6 +608,7 @@ describe("the details page's hatch", () => {
       expect(getComputedStyle(document.querySelector('[data-tm-action="report.print"] .tm-page-action-bar__label')!).display).not.toBe('none');
       expect(await actionBar.getButtonIds()).toEqual(['details.refresh', 'report.export', 'report.print']);
       expect(await actionBar.getButtonNames()).toEqual(['Refresh', 'Export', 'Print']);
+      expect(await tooltip('report.export')).toContain('Export');
 
       await browser.viewport(500, 900);
       await tmSettleUntil(() => document.querySelector('[data-tm-action="report.print"]') === null, 'the bar measures below sm');
@@ -588,7 +619,19 @@ describe("the details page's hatch", () => {
       expect(await first!.getItemLabels()).toEqual(['Print']);
     });
 
-    it('shows Save and Cancel in edit mode only, and the record actions disabled meanwhile', async () => {
+    it('names a refused icon-only button below md, and says why it is refused', async () => {
+      setup.extra = true;
+      setup.refused = true;
+      await browser.viewport(700, 900);
+      await start({ header: 'compact' });
+      const actionBar = await bar(await open('/17/customers/5'));
+
+      expect(document.querySelector('[data-tm-action="report.export"]')!.getAttribute('aria-disabled')).toBe('true');
+      expect(await tooltip('report.export')).toContain('Export');
+      expect(await (await actionBar.getButton('report.export'))!.getDisabledReason()).toBe('The report is read-only');
+    });
+
+    it('shows Save and Cancel in edit mode only, and Refresh in view mode only', async () => {
       await start({ header: 'compact' });
       const page = await open('/17/customers/5');
       const actionBar = await bar(page);
@@ -596,8 +639,7 @@ describe("the details page's hatch", () => {
 
       expect(await invoke('details.edit')).toEqual({ outcome: 'done' });
       await tmSettle();
-      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel', 'details.refresh']);
-      expect(await (await actionBar.getButton('details.refresh'))!.isDisabled()).toBe(true);
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel']);
 
       expect(await page.getMode()).toBe('edit');
 
@@ -637,23 +679,31 @@ describe("the details page's hatch", () => {
       expect(TmTestReportHatch.latest!.details.mode()).toBe('view');
     });
 
-    it('holds the bar\'s places before its code lands, in the geometry it then draws', async () => {
+    it.each([
+      [1280, 3],
+      [700, 3],
+      [500, 2],
+    ])("holds the bar's places before its code lands, in the geometry it then draws, %i px wide", async (width, shown) => {
       setup.extra = true;
+      await browser.viewport(width, 900);
       // Every deferred block holds its placeholder until the test renders it.
       await start({ header: 'compact' }, DeferBlockBehavior.Manual);
       await open('/17/customers/5');
       const block = await barBlock();
       const end = (): DOMRect => document.querySelector('.tm-page-header__title-row > .tm-page-header__end')!.getBoundingClientRect();
+      const visible = (): HTMLButtonElement[] =>
+        [...document.querySelectorAll<HTMLButtonElement>('tm-page-action-bar .tm-page-action-bar__button')].filter((button) => button.getClientRects().length > 0);
 
       await tmSettle();
       expect(document.querySelector('tm-page-action-bar-view')).toBeNull();
-      expect(document.querySelectorAll('tm-page-action-bar .tm-page-action-bar__button:disabled')).toHaveLength(3);
+      expect(visible().map((button) => button.disabled)).toEqual(Array<boolean>(shown).fill(true));
       expect((document.querySelector('.tm-page-action-bar__more') as HTMLButtonElement).disabled).toBe(true);
       const held = end();
 
       await block.render(DeferBlockState.Complete);
       await tmSettle();
       expect(document.querySelector('tm-page-action-bar-view')).not.toBeNull();
+      expect(visible()).toHaveLength(shown);
       const drawn = end();
       expect([drawn.left, drawn.width]).toEqual([held.left, held.width]);
     });
@@ -668,7 +718,7 @@ describe("the details page's hatch", () => {
       await (await barBlock()).render(DeferBlockState.Error);
       await tmSettle();
       const actionBar = (await page.getActionBar())!;
-      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel', 'details.refresh']);
+      expect(await actionBar.getButtonIds()).toEqual(['details.save', 'details.cancel']);
       const loader = TestbedHarnessEnvironment.loader(rig.router.fixture);
       const trigger = await loader.getHarness(new HarnessPredicate(TmButtonHarness, { selector: '.tm-page-action-bar__more' }));
       expect(await trigger.getDisabledReason()).toBe("You're offline");
@@ -709,6 +759,29 @@ describe("the details page's hatch", () => {
       await tmSettle();
       expect([details.mode(), details.can.edit(), details.model()['name']]).toEqual(['view', true, 'Customer 5']);
       expect(drafts.load(key)).toEqual(draft);
+    });
+
+    it("leads the compact header's menu with the page's own Edit, before New", async () => {
+      setup.edit = true;
+      await start({ header: 'compact', edit: 'page' });
+      const actionBar = await bar(await open('/17/customers/5'));
+
+      const menu = await actionBar.openMenu();
+      const [first] = await menu.getGroups();
+      expect(await first!.getItemLabels()).toEqual(['Edit report', 'New']);
+    });
+
+    it('moves focus to the title after a create saves, with no Edit to land on', async () => {
+      await start({ edit: 'page' });
+      await open('/17/customers/new');
+      TmTestReportHatch.latest!.details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0' }));
+      rig.api.respond('customers/save', () => customer(9));
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+
+      await page.click('save');
+      await tmSettleUntil(() => TmTestReportHatch.latest?.details.entity()?.['id'] === 9 && TmTestReportHatch.latest.details.mode() === 'view', 'the saved record shows');
+      await tmSettleUntil(() => document.activeElement?.matches('[tmPageTitle]') === true, 'focus moves to the title');
+      expect(await page.getButton('edit')).toBeNull();
     });
 
     it('still enters edit mode in a source page over the same entity on another route', async () => {
@@ -762,6 +835,15 @@ describe("the details page's hatch", () => {
       await menu.clickItem('Share');
       await tmSettle();
       expect(ran).toEqual(['export', 'share']);
+    });
+
+    it("keeps the More actions trigger's place, disabled, when the page has no menu actions", async () => {
+      setup.menu = false;
+      await start({});
+      await TestBed.inject(Router).navigateByUrl('/17/aging');
+      await tmSettleUntil(() => document.querySelector('tm-page-action-bar-view') !== null, 'the bar loads');
+
+      expect((document.querySelector('tm-page-action-bar-view .tm-page-action-bar__more') as HTMLButtonElement | null)?.disabled).toBe(true);
     });
   });
 });

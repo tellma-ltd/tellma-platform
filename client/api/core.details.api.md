@@ -415,6 +415,13 @@ export interface TmLeaveGuardCheck {
 
 // @public
 export class TmPageActionBar {
+    constructor();
+    protected invoke(id: string): void;
+    protected label(action: TmPageAction): string;
+    protected look(action: TmPageAction): 'primary' | 'secondary';
+    protected readonly more: i0.Signal<string>;
+    protected readonly offline: i0.Signal<string>;
+    protected readonly primary: i0.Signal<readonly TmPageAction[]>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmPageActionBar, "tm-page-action-bar", never, {}, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmPageActionBar, never>;
 }

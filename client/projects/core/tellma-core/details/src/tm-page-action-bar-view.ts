@@ -48,8 +48,8 @@ interface TmBarButton {
     <!-- The primary actions in their order; the header's container query hides a label below md, where a tooltip
          names the icon. -->
     @for (action of buttons(); track action.id) {
-      @if (action.reason; as reason) {
-        <!-- A refused action says why, as its tooltip. -->
+      <!-- A refused action says why as its tooltip; a disabled reason swallows the click. -->
+      @if (labelled() || !action.icon) {
         <button
           tmButton
           class="tm-page-action-bar__button"
@@ -57,23 +57,8 @@ interface TmBarButton {
           type="button"
           [variant]="action.variant"
           [attr.data-tm-action]="action.id"
-          [disabledReason]="reason"
-          [attr.aria-label]="action.label"
-        >
-          @if (action.icon) {
-            <tm-icon [name]="action.icon" />
-          }
-          <span class="tm-page-action-bar__label">{{ action.label }}</span>
-        </button>
-      } @else if (labelled() || !action.icon) {
-        <button
-          tmButton
-          class="tm-page-action-bar__button"
-          [class.tm-page-action-bar__button--iconless]="!action.icon"
-          type="button"
-          [variant]="action.variant"
-          [attr.data-tm-action]="action.id"
-          [disabled]="!action.enabled && !running().has(action.id)"
+          [disabled]="!action.reason && !action.enabled && !running().has(action.id)"
+          [disabledReason]="action.reason"
           [pending]="running().has(action.id)"
           [attr.aria-label]="action.label"
           (click)="invoke(action.id)"
@@ -84,13 +69,15 @@ interface TmBarButton {
           <span class="tm-page-action-bar__label">{{ action.label }}</span>
         </button>
       } @else {
+        <!-- Icon-only: its name as its tooltip, then any reason it is refused. -->
         <button
           tmButton
           class="tm-page-action-bar__button"
           type="button"
           [variant]="action.variant"
           [attr.data-tm-action]="action.id"
-          [disabled]="!action.enabled && !running().has(action.id)"
+          [disabled]="!action.reason && !action.enabled && !running().has(action.id)"
+          [disabledReason]="action.reason"
           [pending]="running().has(action.id)"
           [attr.aria-label]="action.label"
           [tmTooltip]="action.label"
@@ -102,22 +89,20 @@ interface TmBarButton {
       }
     }
     <!-- More actions: the menu actions, and below sm the primary ones past the first two; natively disabled while
-         none of its items can run or say why it cannot. -->
-    @if (menu().length > 0) {
-      <button
-        tmButton
-        class="tm-page-action-bar__more"
-        type="button"
-        variant="ghost"
-        [disabled]="!openable()"
-        [attr.aria-label]="more()"
-        [tmTooltip]="more()"
-        [tmMenuTriggerFor]="moreMenu"
-      >
-        <tm-icon name="ellipsis" />
-      </button>
-      <tm-menu #moreMenu [items]="menu()" [aria-label]="more()" />
-    }
+         none of its items can run or say why it cannot, an empty menu included, so its box never comes or goes. -->
+    <button
+      tmButton
+      class="tm-page-action-bar__more"
+      type="button"
+      variant="ghost"
+      [disabled]="!openable()"
+      [attr.aria-label]="more()"
+      [tmTooltip]="more()"
+      [tmMenuTriggerFor]="moreMenu"
+    >
+      <tm-icon name="ellipsis" />
+    </button>
+    <tm-menu #moreMenu [items]="menu()" [aria-label]="more()" />
   `,
 })
 export class TmPageActionBarView {
