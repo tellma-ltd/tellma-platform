@@ -151,6 +151,10 @@ export interface TmEntityRigOptions {
   readonly access?: Partial<TmAccessSummary>;
   /** The tenant's state; `Active` when omitted. */
   readonly state?: TmTenantFacts['state'];
+  /** The tenant's category; `Live` when omitted. */
+  readonly category?: TmTenantFacts['category'];
+  /** Securables beside the rig's own, such as a sensitive action's; none when omitted. */
+  readonly securables?: readonly TmSecurableMetadata[];
   /** The Entities chunk, the recorded one when omitted. */
   readonly chunk?: TmEntitiesChunk;
   /** The Core chunk's summaries of the entities a patched chunk adds; none when omitted. */
@@ -235,7 +239,7 @@ export function tmEntityDocs(options: TmEntityRigOptions = {}): TmLaunchDocs {
     timeZone: 'Asia/Riyadh',
     entries: {},
   };
-  return { settings, me, tenant: { id: 17, category: 'Live', state: options.state ?? 'Active', realtime: true } };
+  return { settings, me, tenant: { id: 17, category: options.category ?? 'Live', state: options.state ?? 'Active', realtime: true } };
 }
 
 /**
@@ -255,7 +259,7 @@ export async function tmEntityRig(options: TmEntityRigOptions = {}): Promise<TmE
       provideTellma({
         metadata: {
           ...base.metadata,
-          core: () => Promise.resolve(tmTestMetadata({ entities: [...summaries, ...(options.summaries ?? [])], securables: SECURABLES })),
+          core: () => Promise.resolve(tmTestMetadata({ entities: [...summaries, ...(options.summaries ?? [])], securables: [...SECURABLES, ...(options.securables ?? [])] })),
           entities: () => Promise.resolve(options.chunk ?? chunk),
           strings: {
             en: () => Promise.resolve({ ...ENGLISH, ...options.labels?.en }),

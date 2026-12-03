@@ -21,6 +21,12 @@ export { TmDetailsSummaryHarness, TmDetailsSummaryItemHarness } from './src/tm-d
 export { TmPageActionBarHarness } from './src/tm-page-action-bar-harness';
 export { type TmDiagnosticsPanelButton, TmDiagnosticsPanelHarness, TmSupportOfflineHarness } from './src/tm-diagnostics-panel-harness';
 export { TmEntityFieldHarness, TmEntityMultiFieldHarness } from './src/tm-entity-field-harness';
+export {
+  type TmMembershipErrorCell,
+  TmMembershipsHarness,
+  type TmMembershipWindowChoice,
+  TmMembershipWindowEditorHarness,
+} from './src/tm-memberships-harness';
 export { TmExpressionEditorHarness, type TmExpressionEditorChip } from './src/tm-expression-editor-harness';
 export { type TmFieldGeometry, TmFieldHarness, type TmFieldHarnessFilters, type TmFieldMode } from './src/tm-field-harness';
 export {

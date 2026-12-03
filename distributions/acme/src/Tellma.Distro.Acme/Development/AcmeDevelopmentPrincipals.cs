@@ -59,8 +59,16 @@ namespace Tellma.Distro.Acme.Development
         public static readonly AcmeDevelopmentPrincipal PinsArabic = new(
             "pins-ar@localhost", "00000000-0000-0000-0000-000000000007", "Arabic Pins Tester", "مختبرة التثبيت");
 
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant: the Arabic project's
+        ///     administrator, whose account the end-to-end setup sets to read Arabic, so the
+        ///     administration pages run right to left.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AdministratorArabic = new(
+            "admin-ar@localhost", "00000000-0000-0000-0000-000000000008", "Arabic Administrator", "المسؤولة");
+
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
-        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic];
+        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic];
     }
 
     /// <summary>An individual of Acme's development tenants, bound to the subject the development identity server seeds for its address.</summary>

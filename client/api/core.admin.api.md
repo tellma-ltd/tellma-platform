@@ -9,16 +9,21 @@ import { AfterViewInit } from '@angular/core';
 import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
 import { CanActivateFn } from '@angular/router';
+import { CdkConnectedOverlay } from '@angular/cdk/overlay';
+import { CdkConnectedOverlayConfig } from '@angular/cdk/overlay';
+import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DestroyableInjector } from '@angular/core';
 import { DestroyRef } from '@angular/core';
 import { EnvironmentProviders } from '@angular/core';
 import { ErrorHandler } from '@angular/core';
 import { FieldTree } from '@angular/forms/signals';
+import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
 import * as i0 from '@angular/core';
 import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { InputSignalWithTransform } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
@@ -35,6 +40,7 @@ import { TemplateRef } from '@angular/core';
 import { TitleStrategy } from '@angular/router';
 import { Type } from '@angular/core';
 import { ValidationError } from '@angular/forms/signals';
+import { ViewContainerRef } from '@angular/core';
 import { WritableSignal } from '@angular/core';
 
 // @public
@@ -94,6 +100,17 @@ export class TmRegionField extends ɵTmLocaleField {
 export type TmRegionScope = 'language' | 'offered';
 
 // @public
+export class TmSignatureField {
+    constructor();
+    protected readonly alt: i0.Signal<string>;
+    readonly labelKey: InputSignal<string | undefined>;
+    readonly path: InputSignal<string>;
+    protected srcOf(value: unknown): string | null;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmSignatureField, "tm-signature-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; }, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmSignatureField, never>;
+}
+
+// @public
 export class TmTimeZoneField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "timeZone";
@@ -101,6 +118,101 @@ export class TmTimeZoneField extends ɵTmLocaleField {
     protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmTimeZoneField, "tm-time-zone-field", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmTimeZoneField, never>;
+}
+
+// @public
+export class TmUserDetails {
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserDetails, "tm-user-details", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserDetails, never>;
+}
+
+// @public
+export class TmUserFields {
+    constructor();
+    protected readonly emailLocked: i0.Signal<boolean>;
+    protected readonly individual: i0.Signal<boolean>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserFields, "tm-user-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserFields, never>;
+}
+
+// @public
+export class TmUserLocaleFields {
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserLocaleFields, "tm-user-locale-fields", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserLocaleFields, never>;
+}
+
+// @public
+export class TmUserMemberships {
+    constructor();
+    protected readonly adds: Signal<boolean>;
+    protected readonly contentKey: Signal<"new" | TmId>;
+    protected readonly editable: Signal<boolean>;
+    protected endOf(value: unknown): string | null;
+    protected expired(value: unknown, row: unknown): boolean;
+    protected readonly failed: Signal<boolean>;
+    protected readonly failedText: Signal<string>;
+    protected readonly field: Signal<FieldTree<TmJsonObject[]> | undefined>;
+    protected readonly grid: Signal<TmGrid<TmJsonObject> | undefined>;
+    protected readonly gridId = "details:core.User:RoleMemberships";
+    protected readonly newRow: () => TmJsonObject;
+    protected readonly none: readonly TmJsonObject[];
+    protected readonly notes: Signal<TmMembershipColumn>;
+    protected readonly parsePeriod: (text: string) => string | TmParseError | null;
+    protected readonly period: Signal<(value: unknown, row: unknown) => string>;
+    protected readonly periodHeader: Signal<string>;
+    protected readonly popup: TmGridEditorPopup;
+    protected related(value: unknown): unknown;
+    protected retry(): void;
+    protected readonly retryText: Signal<string>;
+    protected readonly role: Signal<TmMembershipColumn>;
+    protected readonly roleHint: Signal<string>;
+    protected readonly rowId: (row: TmJsonObject) => TmId;
+    protected readonly rows: i0.WritableSignal<number>;
+    protected readonly size: Signal<_tellma_core_ui.TmControlSize>;
+    protected startOf(row: unknown): string | null;
+    protected writerOf(row: unknown): (window: TmMembershipWindowValue) => void;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserMemberships, "tm-user-memberships", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserMemberships, never>;
+}
+
+// @public
+export class TmUserSignIn {
+    constructor();
+    protected readonly check: i0.WritableSignal<TmDeliveryCheck>;
+    protected checkDelivery(): Promise<void>;
+    protected readonly doneLine: i0.Signal<{
+        readonly kind: "done";
+        readonly line: TmTimedLine;
+        readonly untracked: boolean;
+    } | null>;
+    protected readonly inviteError: i0.Signal<string | null>;
+    protected readonly lastActive: i0.Signal<TmTimedLine>;
+    protected readonly statusProperty: _tellma_core.TmPropertyDescriptor;
+    protected text(key: string, args?: Readonly<Record<string, string>>): string;
+    protected timed(key: string, at: string | null | undefined, args?: Readonly<Record<string, string>>): TmTimedLine;
+    protected readonly user: i0.Signal<TmUserFacts>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserSignIn, "tm-user-sign-in", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserSignIn, never>;
+}
+
+// @public
+export class TmUserStateBadge {
+    constructor();
+    protected readonly shown: i0.Signal<{
+        tone: TmBadgeTone;
+        text: string;
+    } | null>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserStateBadge, "tm-user-state-badge", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserStateBadge, never>;
+}
+
+// @public
+export class TmUserTabs {
+    constructor();
+    protected readonly canSeeAccess: i0.Signal<boolean>;
+    protected readonly details: i1.TmDetailsContext<_tellma_core.TmJsonObject>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserTabs, "tm-user-tabs", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserTabs, never>;
 }
 
 ```

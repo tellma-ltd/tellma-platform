@@ -655,6 +655,41 @@ export interface TmLauncherOptionHarnessFilters extends BaseHarnessFilters {
 export type TmLauncherSurfaceKind = 'field' | 'panel' | 'sheet';
 
 // @public
+export interface TmMembershipErrorCell {
+    readonly col: number;
+    readonly row: number;
+}
+
+// @public
+export class TmMembershipsHarness extends ComponentHarness {
+    getErrorCells(): Promise<TmMembershipErrorCell[]>;
+    getGrid(): Promise<TmGridHarness>;
+    getHint(): Promise<string>;
+    getPeriods(): Promise<string[]>;
+    getRowCount(): Promise<number>;
+    getWindowEditor(): Promise<TmMembershipWindowEditorHarness>;
+    static hostSelector: string;
+    openPeriod(row: number, via?: 'enter' | 'f2'): Promise<TmGridEditorPopupHarness>;
+}
+
+// @public
+export type TmMembershipWindowChoice = 'Permanent' | 'Time-limited';
+
+// @public
+export class TmMembershipWindowEditorHarness extends ComponentHarness {
+    choose(choice: TmMembershipWindowChoice): Promise<void>;
+    endBy(label: string): Promise<void>;
+    getBounds(): Promise<{
+        readonly starts: string | null;
+        readonly ends: string | null;
+    }>;
+    getChoice(): Promise<string | null>;
+    getDateTimeFields(): Promise<TmDateTimeFieldHarness[]>;
+    static hostSelector: string;
+    startBy(label: string): Promise<void>;
+}
+
+// @public
 export type TmNotificationCellKind = 'locked' | 'none' | 'switch';
 
 // @public

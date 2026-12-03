@@ -44,7 +44,14 @@ function makeGrants(): Grant[] {
   ];
 }
 
-/** A two-field sub-form editing one window value; its text channel stands down. */
+/** The window editors the panes created, the open pane's last, for a test to drive. */
+const windowEditors: TestWindowEditor[] = [];
+
+/**
+ * A two-field sub-form editing one window value; its text channel stands
+ * down. A window a test hands it in `held` reaches its value only at its
+ * commit(), as a composite editor's pending choices do.
+ */
 @Component({
   selector: 'tm-test-window-editor',
   template: `
@@ -69,10 +76,21 @@ class TestWindowEditor implements TmCellEditor<GrantWindow> {
   private readonly host = inject(ElementRef).nativeElement as HTMLElement;
   readonly value = signal<GrantWindow>(PERMANENT);
   readonly text = signal<string | null>(null);
+  /** A window that reaches the value only when the grid commits the editor. */
+  held: GrantWindow | null = null;
+  /** How many times the grid committed the editor. */
+  committed = 0;
   constructor() {
     inject(TM_CELL_EDITOR_HOST, { optional: true })?.register(this as TmCellEditor<unknown>);
+    windowEditors.push(this);
   }
-  commit(): void {}
+  commit(): void {
+    this.committed++;
+    if (this.held !== null) {
+      this.value.set(this.held);
+      this.held = null;
+    }
+  }
   cancel(): void {}
   focus(): void {
     this.host.querySelector<HTMLInputElement>('.starts')?.focus();
@@ -427,6 +445,31 @@ describe('tm-grid (popup editors)', () => {
     keydown(cellAt(scroller, 0, 1)!, 'z', { ctrlKey: true });
     await stable(fixture);
     expect(host.model()[0].window).toEqual(PERMANENT);
+  });
+
+  it("runs a template editor's commit() before reading its value, and never on a cancel", async () => {
+    const { fixture, host, scroller } = await setup();
+    await activate(fixture, scroller, 0, 1);
+
+    // Escape cancels: the editor is never committed, and nothing is written.
+    keydown(cellAt(scroller, 0, 1)!, 'F2');
+    const cancelled = windowEditors.at(-1)!;
+    cancelled.held = { startsAt: '2026-05-01', endsAt: null };
+    keydown(pane(scroller)!.querySelector('.starts')!, 'Escape');
+    await stable(fixture);
+    expect(pane(scroller)).toBeNull();
+    expect(cancelled.committed).toBe(0);
+    expect(host.model()[0].window).toEqual(PERMANENT);
+
+    // Mod+Enter commits: the editor flushes what it holds, and the cell takes it.
+    keydown(cellAt(scroller, 0, 1)!, 'F2');
+    const committed = windowEditors.at(-1)!;
+    expect(committed).not.toBe(cancelled);
+    committed.held = { startsAt: '2026-05-01', endsAt: null };
+    keydown(pane(scroller)!.querySelector('.starts')!, 'Enter', { ctrlKey: true });
+    await stable(fixture);
+    expect(committed.committed).toBe(1);
+    expect(host.model()[0].window).toEqual({ startsAt: '2026-05-01', endsAt: null });
   });
 
   it('a press on another cell commits the open pane', async () => {

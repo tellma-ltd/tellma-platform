@@ -51,6 +51,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         /// <summary>The sandbox seed tenant.</summary>
         private const int Sandbox = 2;
 
+        /// <summary>The code of the Administrator role every tenant is seeded with.</summary>
+        private const string AdministratorRoleCode = "Administrator";
+
         /// <summary>The header a browser's API call carries, as the client shell sends it.</summary>
         private const string ClientHeaderValue = "web/1.0";
 
@@ -128,6 +131,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.CustomerEditor,
                     AcmeDevelopmentPrincipals.PinsEnglish,
                     AcmeDevelopmentPrincipals.PinsArabic,
+                    AcmeDevelopmentPrincipals.AdministratorArabic,
                 ];
                 if (tenant == Sandbox)
                 {
@@ -501,6 +505,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
         {
             return principal == AcmeDevelopmentPrincipals.CenterReader ? AcmeSampleData.CenterReadersRoleCode
                 : principal == AcmeDevelopmentPrincipals.CustomerEditor ? AcmeSampleData.CustomerEditorsRoleCode
+                : principal == AcmeDevelopmentPrincipals.AdministratorArabic ? AdministratorRoleCode
                 : AcmeSampleData.SalesRoleCode;
         }
 

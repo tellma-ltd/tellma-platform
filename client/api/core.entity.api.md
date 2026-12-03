@@ -26,6 +26,7 @@ export interface TmActionDialogContext<A = TmJsonObject> {
     readonly action: TmEntityActionDescriptor;
     close(outcome?: TmEntityActionOutcome | null): void;
     readonly entity: string;
+    guard(check: (() => boolean | Promise<boolean>) | null): void;
     readonly ids: readonly TmId[];
     readonly initial: Partial<A>;
     run(args: A, options?: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null>;
@@ -34,9 +35,11 @@ export interface TmActionDialogContext<A = TmJsonObject> {
 
 // @public
 export interface TmActionDialogRunOptions<A> {
+    readonly failed?: (error: unknown) => void;
     readonly form?: FieldTree<A>;
     readonly ids?: readonly TmId[];
     readonly keepOpen?: boolean;
+    readonly report?: (outcome: TmEntityActionOutcome) => TmEntityActionOutcome;
     readonly rethrow?: readonly TmApiErrorKind[];
 }
 

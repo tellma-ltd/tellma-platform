@@ -11,7 +11,7 @@ own.
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
 | `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context; and, for the core feature's declarations alone, the Notifications, Assignments and Jobs pages' list cells, the job details layout and the notification open route's page | lazy, with the pages that show it |
-| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone; the pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, and the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite and Issue credentials dialogs, each dialog in a chunk of its own; the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
 | `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
@@ -985,6 +985,40 @@ there, its entity has its search page and the generated action dialogs, and the 
 the shell's placeholder. The stock actions' icons load once the app has started, since no first
 frame draws them.
 
+### The user page
+
+`tm-user-details` is the users' layout: one card of the user's fields with the tabs below them,
+then the audit card. Its parts have no card of their own, so a distribution's layout reuses them
+beside its own fields:
+
+| Part | Shows |
+|---|---|
+| `tm-user-fields` | Image, Name and Kind; for a person, the sign-in email (locked once the invitation is sent, with its hint), the contact details, Gender, `tm-user-locale-fields` and `tm-signature-field`; and the title row's `tm-user-state-badge` ("Not invited", "Invited" or "Joined") |
+| `tm-user-tabs` | Roles (`tm-user-memberships`), Sign-in (`tm-user-sign-in`) and, for a reader of roles, Access |
+| `tm-user-memberships` | the memberships as an editable grid of Role (active roles that are not public), Period and Notes, between 4 and 12 rows tall, and the hint about public roles |
+| `tm-user-sign-in` | how the user signs in: not invited yet, invited (the status, the last error, Check delivery) or joined; a service account's client id with Copy, or none yet; and when the user was last active |
+| `tm-signature-field` | the signature on a light paper box (`--surface-paper`, light in both themes) in view mode, the image editor in edit mode |
+
+The Period column reads the window in the display zone: "Permanent", "Scheduled · 20 Nov 2026,
+14:00–15:00 (GMT+3)", "Active until 15:00", "Active since …" or "Expired", and re-renders at the
+next boundary among the rows. Its popup pane edits the window: Permanent or Time-limited, then
+Starts (Now, or a date and time) and Ends (1 hour to 1 week after the start, or Custom). The pane
+writes both bounds as one grid transaction, one undo step; on the placeholder row the new row
+takes both.
+
+```html
+<tm-details-card><tm-user-fields /><tm-field path="Department" /><tm-user-tabs tmDetailsCardSection /></tm-details-card>
+```
+
+Invite's dialog asks "Invite {name}?" or "Invite {n} users?", says what happens (no email on a
+sandbox tenant) and that a sensitive action asks the user to confirm it is them. One person invited
+closes it; otherwise it lists each user's result, and a 502 partial failure adds "Try again for
+these" for the users the server never attempted. Issue credentials' dialog warns that a rotation
+stops the current secret, then shows the client id and the secret once, each with Copy, and asks
+before closing when nothing was copied. The secret stays in the dialog: the outcome it reports, to
+the page and to an assistant, carries no result, and the secret reaches no page context, draft or
+telemetry.
+
 ### The locale fields
 
 The five locale fields offer only valid codes, under their value sets' labels, so an option reads
@@ -1217,8 +1251,8 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   `tm-form-field` with its `tm-value-editor` (a picker for a field with a `target`), required per
   the field, and Cancel beside the action's button (`danger` when destructive). An action with no
   arguments and no declared dialog runs at once. A declared dialog injects its context with
-  `injectTmActionDialog()`: the rows, the invoker's `initial` arguments, `running`, `close`, and
-  `run(args, { form, keepOpen, ids, rethrow })`, which runs under the busy overlay, shows the
+  `injectTmActionDialog()`: the rows, the invoker's `initial` arguments, `running`, `close`, `guard`, and
+  `run(args, { form, keepOpen, ids, rethrow, failed, report })`, which runs under the busy overlay, shows the
   action's button pending, and closes with the outcome unless `keepOpen`; `dialog()` resolves to
   the last successful run's outcome however the dialog then closes, and `null` only when nothing
   ran. The server's errors at `arguments.*` land on `form`'s fields by the error-path walk and
@@ -1227,7 +1261,11 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   required yes/no argument takes "no" as an answer. Every other error lists in an alert atop the
   dialog with the call's reference, a row's (`ids[i]`) under its display name, except the kinds
   `rethrow` names, which reject for the dialog to read; a write whose answer never came reads as
-  unconfirmed, apart from one never sent. A declined warning keeps the dialog open.
+  unconfirmed, apart from one never sent. A declined warning keeps the dialog open. `run`'s
+  `failed` is told each failure the dialog shows, such as for the dialog's telemetry, and its
+  `report` gives the outcome the dialog reports in place of the run's, whether the run closes it or
+  a later close does, so a dialog that shows a secret keeps it to itself. `guard(check)` asks `check` before the user's ways of closing
+  the dialog (its close button, Escape, the backdrop); `close()` is never guarded.
 - **Which actions appear.** `offered(entity, { record, bulk })` lists the entity's own actions,
   not built in, that take no arguments, declare a dialog, or list fields that each take a control,
   that the declaration's `visible` admits for the record, those the declaration lists first, in its
@@ -1463,7 +1501,7 @@ chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `
 grid's label, beside the title the route reads from the primary) when its first component is. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
-`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, beside the titles the launcher reads from the primary) and `tm.digits` when its first field is created. The seam itself costs the primary one method
+`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created. The seam itself costs the primary one method
 and a set of the scopes registered.
 
 ## Dashboards and the home page
