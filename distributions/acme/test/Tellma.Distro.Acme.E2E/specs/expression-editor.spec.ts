@@ -118,9 +118,13 @@ test.describe('expression editor', () => {
     page,
     browserName,
   }) => {
-    // A known gap: in WebKit, the first undo after a re-spaced drop leaves neither the text as it
-    // fell nor the text before it, but a mangled line ("Codet").
-    test.fail(browserName === 'webkit', 'undo after a re-spaced drop mangles the text in WebKit');
+    // A known gap: in WebKit (seen in its Windows build), the first undo after a re-spaced drop
+    // leaves neither the text as it fell nor the text before it, but a mangled line ("Codet").
+    // Skipped there rather than expected to fail, as WebKit on Linux may behave otherwise.
+    test.fixme(
+      browserName === 'webkit',
+      'after a drop that re-spaces a name, undo in WebKit leaves mangled text',
+    );
     await settleSearch(page, 'customers', () => page.goto('/1/customers'));
     const editor = await openColumnEditor(page);
     const parts = await openExpressionForm(editor);
