@@ -34,6 +34,8 @@ export interface TmCellEditor<T> {
     cancel(): void;
     commit(): void;
     focus(): void;
+    isDropdownOpen?(): boolean;
+    openDropdown?(): void;
     seed?(text: string): void;
     readonly text: SignalLike<string | null>;
     readonly value: WritableSignalLike<T>;

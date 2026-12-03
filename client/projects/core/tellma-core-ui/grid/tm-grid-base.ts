@@ -106,6 +106,22 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
    * paste-overflow row creation; new rows must carry client-side ids.
    */
   readonly newRow = input<((parent?: T) => T) | undefined>(undefined);
+  /**
+   * Which rows the delete commands (the keys and the context menu's Delete
+   * rows) may remove; absent, every row. A row it refuses stays when the
+   * rows selected around it go, and the menu counts only the rows that go.
+   * In a tree a row goes with its subtree, so a row with a refused
+   * descendant stays too. Read-only cells alone do not keep a row.
+   */
+  readonly rowDeletable = input<((row: T) => boolean) | undefined>(undefined);
+  /**
+   * The edits that follow from a cell write, such as clearing a column the
+   * new value rules out. Called for each cell an editor, a paste, a fill, a
+   * clear or `applyTransaction` changes, with the row as it was before;
+   * what it returns is written in the same undo step and is not passed
+   * back to it.
+   */
+  readonly dependentEdits = input<((edit: TmCellEdit, row: T) => readonly TmCellEdit[]) | undefined>(undefined);
   /** Shows the loading overlay (headers stay rendered) and sets `aria-busy`. */
   readonly loading = input(false, { transform: booleanAttribute });
   /**
@@ -272,6 +288,8 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
       tenantId: gridContext.tenantId,
       distributionKey: gridContext.distributionKey,
       newRow: this.newRow,
+      rowDeletable: this.rowDeletable,
+      dependentEdits: this.dependentEdits,
       loading: this.loading,
       searchable: this.searchable,
       selectable: this.selectable,
@@ -374,6 +392,18 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
   /** Focuses the grid: the active cell when one exists, else the container. */
   focus(): void {
     this.core.focus();
+  }
+
+  /**
+   * Opens the active cell's editor, as F2 does: in edit mode on a cell the
+   * user can edit, its popup pane read-only on a popup column's cell the
+   * user cannot, after an editor open on another cell commits. The editor
+   * takes focus. Returns whether an editor or a pane opened; on a readonly
+   * cell of any other column, or with no active cell, nothing happens.
+   * Together with `scrollToRow` it takes the user to a cell to fix it.
+   */
+  editActiveCell(): boolean {
+    return this.core.editActiveCell();
   }
 
   /**
