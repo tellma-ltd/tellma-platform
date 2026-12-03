@@ -172,7 +172,7 @@ export class TmSearchHost implements OnInit {
     protected readonly tabKey: Signal<string | null>;
     protected readonly tabs: Signal<readonly TmSearchTabView[]>;
     protected readonly tabsForm: Signal<"menu" | "popup" | "segmented" | null>;
-    protected readonly targetFn: Signal<(row: TmPlanRow) => string | null>;
+    protected readonly targetFn: Signal<(row: TmPlanRow) => TmSearchTarget | null>;
     protected targetOf(row: unknown): UrlTree | null;
     protected readonly text: {
         refresh: Signal<string>;

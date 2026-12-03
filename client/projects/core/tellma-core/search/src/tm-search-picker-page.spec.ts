@@ -33,9 +33,10 @@ import { injectTmSearch } from './tm-search-context';
 // the picker's own grid id beside the page's, its overlay context, the
 // picker's text and fixed leaves in its reads, a single pick, a typed key
 // with focus in its grid, a multi-picker's whole selection (a removal, an
-// addition and an off-page id kept) and its maximum, and a nested page's
-// depth. The entity fields and the picker page load through import(), so
-// the suite loads them so too.
+// addition and an off-page id kept) and its maximum, a nested page's depth,
+// the tiles of a single picker, and none of the page's own actions, row
+// links or tree toggle. The entity fields and the picker page load through
+// import(), so the suite loads them so too.
 
 /** One customer as the fake server holds it, by select term. */
 type TmRow = Readonly<Record<string, TmJson>>;
@@ -77,6 +78,32 @@ function answer(all: readonly TmRow[]): (call: TmFakeApiCall) => TmJsonObject {
   };
 }
 
+/** One center as the fake server holds it: West (1) with Jeddah (10), and East (2). */
+const CENTERS: readonly TmRow[] = [
+  { Id: 1, ParentId: null, Code: 'CC-1', Name: 'West', Name2: 'West', SubtreeCount: 2, ActiveSubtreeCount: 2, IsActive: true },
+  { Id: 2, ParentId: null, Code: 'CC-2', Name: 'East', Name2: 'East', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
+  { Id: 10, ParentId: 1, Code: 'CC-10', Name: 'Jeddah', Name2: 'Jeddah', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
+];
+
+/**
+ * The answer of a read of centers by parent: the roots when the body asks
+ * for them, then the children of the parents it names.
+ *
+ * @param call - The read.
+ * @returns The answer.
+ */
+function centersByParent(call: TmFakeApiCall): TmJsonObject {
+  const body = call.body as TmJsonObject;
+  const parents = new Set((body['parentIds'] as readonly TmJson[] | undefined) ?? []);
+  const rows = CENTERS.filter((row) => (row['ParentId'] === null ? body['includeRoots'] === true : parents.has(row['ParentId']!)));
+  const terms = String(body['select']).split(',');
+  const set: TmQueryRowSet = {
+    columns: terms.map((term) => ({ name: term, type: 'String', nullable: true, groupingKey: false, path: term.split('.') })),
+    rows: rows.map((row) => terms.map((term) => row[term] ?? null)),
+  };
+  return { rows: set } as unknown as TmJsonObject;
+}
+
 /** The entity fields' components, which the suite loads first. */
 const fields: { single?: Type<unknown>; multi?: Type<unknown> } = {};
 
@@ -91,6 +118,9 @@ const fields: { single?: Type<unknown>; multi?: Type<unknown> } = {};
     </div>
     <div class="tm-test-multi">
       <ng-container *ngComponentOutlet="multi; inputs: { entity: 'acme.Customer', 'aria-label': 'Customers', value: ids(), maxItems: maxItems() }" />
+    </div>
+    <div class="tm-test-center">
+      <ng-container *ngComponentOutlet="single; inputs: { entity: 'gl.Center', 'aria-label': 'Center' }" />
     </div>
   `,
 })
@@ -148,6 +178,9 @@ beforeAll(async () => {
     import('./tm-search-picker-page'),
     import('./tm-search-return'),
     import('./tm-search-bulk-bar'),
+    import('./tm-search-tiles'),
+    import('./tm-search-tree-model'),
+    import('./tm-search-tree-grid'),
   ]);
   fields.single = editing.TmEntityField;
   fields.multi = editing.TmEntityMultiField;
@@ -276,8 +309,11 @@ describe('the search picker page', () => {
    * @param which - The field.
    * @param text - The text the picker holds first; none when omitted.
    */
-  async function openAdvanced(which: 'single' | 'multi', text?: string): Promise<void> {
-    const field = which === 'single' ? await (await singleField()).getPicker() : await (await (await multiField()).getPicker()).getPicker();
+  async function openAdvanced(which: 'single' | 'multi' | 'center', text?: string): Promise<void> {
+    const field =
+      which === 'multi'
+        ? await (await (await multiField()).getPicker()).getPicker()
+        : await (await root().getHarness(new HarnessPredicate(TmEntityFieldHarness, { ancestor: which === 'single' ? '.tm-test-single' : '.tm-test-center' }))).getPicker();
     if (text !== undefined) {
       await field.typeQuery(text);
       await tmSettle();
@@ -451,6 +487,56 @@ describe('the search picker page', () => {
     pickerHost()!.querySelector<HTMLButtonElement>('[data-test-row="2"]')!.click();
     await tmSettleUntil(() => !modalOpen(), 'the modal closes');
     expect(testFields().value()).toBe(2);
+  });
+
+  it('names a picker modal’s grid by its depth, one opened over another taking the second level', async () => {
+    await start();
+    await openAdvanced('single');
+    // The multi-field's picker opens a second picker modal above the first.
+    await openAdvanced('multi');
+
+    expect(gridIds()).toEqual(['search.acme.Customer', 'picker.search.acme.Customer', 'picker.2.search.acme.Customer']);
+  });
+
+  it('shows a single picker’s rows as tiles with no checkboxes, a tile’s activation picking, and offers none of the page’s actions or row links', async () => {
+    await start({
+      customer: { columns: ['Code', 'Name', 'Currency'], orderBy: 'Code', pageActions: [{ id: 'acme.customer.export', labelKey: 'Acme_Export', group: 'menu', run: () => Promise.resolve() }] },
+      labels: { en: { Acme_Export: 'Export' } },
+    });
+    // The routed page offers its menu action from More; the picker's page does not.
+    await tmSettleUntil(() => routedHost()?.querySelector('[data-tm-more]') != null, 'the routed page’s More loads');
+    await openAdvanced('single');
+    expect(pickerHost()!.querySelector('[data-tm-more]')).toBeNull();
+
+    // A row's menu holds the grid's own items, with no Open in new tab or Copy link: a picker's rows link nowhere.
+    const grid = (await (await picker()).getGrid())!;
+    await grid.pressKeys(TestKey.DOWN_ARROW);
+    const menu = await grid.openContextMenu();
+    expect(await menu.getItemLabels()).not.toEqual(expect.arrayContaining(['Open in new tab']));
+    expect(await menu.getItemLabels()).not.toEqual(expect.arrayContaining(['Copy link']));
+    await (await menu.host()).sendKeys(TestKey.ESCAPE);
+    await tmSettle();
+
+    await (await picker()).setView('Tiles');
+    await tmSettleUntil(() => pickerHost()?.querySelector('tm-tiles .tm-tiles__item[data-index]') != null, 'the tiles show');
+    const tiles = pickerHost()!.querySelector('tm-tiles')!;
+    expect(tiles.querySelector('[data-tm-check]')).toBeNull();
+    expect(tiles.querySelector('a[href]')).toBeNull();
+    tiles.querySelector<HTMLElement>('.tm-tiles__item[data-index="1"]')!.click();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(testFields().value()).toBe(2);
+  });
+
+  it('shows a tree entity’s rows in its tree, with no Tree/List toggle', async () => {
+    await start();
+    rig.api.respond('centers/get-by-parent-ids', centersByParent);
+    await openAdvanced('center');
+
+    // The tree grid shows the roots, with no grid of the list beside it.
+    expect(pickerHost()!.querySelector('tm-search-tree-grid')).not.toBeNull();
+    expect(pickerHost()!.querySelector('tm-grid')).toBeNull();
+    expect(pickerHost()!.querySelectorAll('tm-search-tree-grid [role="rowgroup"] [role="row"]')).toHaveLength(2);
+    expect(await (await picker()).getList()).toBeNull();
   });
 
   it('closes with nothing when dismissed, leaving the field as it was', async () => {

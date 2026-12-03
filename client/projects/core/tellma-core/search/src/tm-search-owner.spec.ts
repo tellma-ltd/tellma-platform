@@ -5,7 +5,7 @@
 
 import type { TmEntities, TmEntityDescriptor, TmPlanRow, TmTenantUrls } from '@tellma/core';
 
-import { tmSearchOwnerOf, tmSearchOwnerPaths, tmSearchOwnerTarget } from './tm-search-owner';
+import { tmSearchOwnerOf, tmSearchOwnerTarget } from './tm-search-owner';
 
 // How a drill-through list's child rows reach their top-level owner, over
 // a sales invoice, its lines and the lines' allocations: a child opens its
@@ -72,21 +72,24 @@ const URLS = {
 describe('the owner of a drill-through list’s child rows', () => {
   it('opens a child’s owner on the row itself', () => {
     const owner = tmSearchOwnerOf(descriptor('sales.InvoiceLine'), ENTITIES)!;
-    expect(owner).toEqual({ entity: 'sales.Invoice', collection: 'Lines', ownerKey: 'InvoiceId', childKey: null });
-    expect(tmSearchOwnerPaths(descriptor('sales.InvoiceLine'), ENTITIES)).toEqual(['InvoiceId']);
+    expect(owner).toEqual({ entity: 'sales.Invoice', collection: 'Lines', ownerKey: 'InvoiceId', childKey: null, paths: ['InvoiceId'] });
     expect(tmSearchOwnerTarget(owner, row(42, { InvoiceId: 7 }), URLS)).toBe('/17/sales.Invoice/7?child=Lines:42');
   });
 
   it('opens a grandchild’s top-level owner on the line it sits under', () => {
     const owner = tmSearchOwnerOf(descriptor('sales.LineAllocation'), ENTITIES)!;
-    expect(owner).toEqual({ entity: 'sales.Invoice', collection: 'Lines', ownerKey: 'Line.InvoiceId', childKey: 'LineId' });
-    expect(tmSearchOwnerPaths(descriptor('sales.LineAllocation'), ENTITIES)).toEqual(['Line.InvoiceId', 'LineId']);
+    expect(owner).toEqual({
+      entity: 'sales.Invoice',
+      collection: 'Lines',
+      ownerKey: 'Line.InvoiceId',
+      childKey: 'LineId',
+      paths: ['Line.InvoiceId', 'LineId'],
+    });
     expect(tmSearchOwnerTarget(owner, row(900, { 'Line.InvoiceId': 7, LineId: 42 }), URLS)).toBe('/17/sales.Invoice/7?child=Lines:42');
   });
 
   it('gives no way up for a top-level entity or an owner the model does not describe, and no target without the keys', () => {
     expect(tmSearchOwnerOf(descriptor('sales.Invoice'), ENTITIES)).toBeNull();
-    expect(tmSearchOwnerPaths(descriptor('sales.Invoice'), ENTITIES)).toEqual([]);
     expect(tmSearchOwnerOf(descriptor('sales.Orphan'), ENTITIES)).toBeNull();
     const owner = tmSearchOwnerOf(descriptor('sales.LineAllocation'), ENTITIES)!;
     expect(tmSearchOwnerTarget(owner, row(900, { 'Line.InvoiceId': null, LineId: 42 }), URLS)).toBeNull();

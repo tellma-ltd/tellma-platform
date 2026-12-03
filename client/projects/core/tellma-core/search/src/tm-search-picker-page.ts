@@ -134,6 +134,8 @@ export class TmSearchPickerPage {
       // Spec 0030 §17's depth rule: the first picker modal's grids are `picker.`'s, a nested one's `picker.2.`'s.
       gridPrefix: depth > 1 ? `picker.${depth}.` : 'picker.',
       multiple: this.multiple,
+      context: { routeTemplate: 'picker:search', overlay: true },
+      titleId: () => this.#element.closest('[role="dialog"]')?.getAttribute('aria-labelledby') ?? null,
       attach: (view) => this.#attach(view),
       activate: (id) => this.#activate(id),
     };

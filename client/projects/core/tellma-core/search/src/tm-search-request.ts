@@ -3,11 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { TmEntities, TmLocalization, type TmId, type TmJsonObject, type TmSelectPlan } from '@tellma/core';
+import { TmLocalization, type TmId, type TmJsonObject, type TmSelectPlan } from '@tellma/core';
 import { tmFilterLeaf, tmParseFilter, tmSelectPlan } from '@tellma/core/entity';
 
 import { tmSearchColumnPlan, tmSearchQuiet } from './tm-search-canonical';
-import { tmSearchOwnerPaths } from './tm-search-owner';
 import {
   tmSearchEffective,
   tmSearchIsActivatable,
@@ -88,9 +87,7 @@ export interface TmSearchRequestOptions {
  * @returns The paths.
  */
 export function tmSearchExtraPaths(setting: TmSearchSetting): readonly string[] {
-  const { descriptor } = setting;
-  const owners = setting.mode === 'list' ? tmSearchOwnerPaths(descriptor, setting.injector.get(TmEntities)) : [];
-  return [...tmSearchTilePaths(setting), ...tmSearchTreeKeys(descriptor), ...owners];
+  return [...tmSearchTilePaths(setting), ...tmSearchTreeKeys(setting.descriptor), ...(setting.ownerPaths ?? [])];
 }
 
 /**

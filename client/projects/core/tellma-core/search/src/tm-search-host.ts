@@ -138,11 +138,11 @@ import {
   type TmSearchMode,
   type TmSearchSetting,
   type TmSearchState,
+  type TmSearchTarget,
   type TmSearchView,
   type TmSearchWidth,
 } from './tm-search-model';
 import { TmSearchPageField } from './tm-search-page-field';
-import { tmSearchOwnerOf, tmSearchOwnerTarget } from './tm-search-owner';
 import { ɵTM_SEARCH_PICKER } from './tm-search-picker';
 import { tmSearchColumnsFromPreference, tmSearchColumnsKey, tmSearchPageSizeKey, tmSearchViewKey } from './tm-search-preferences';
 import {
@@ -260,6 +260,9 @@ let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 
 /** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
 let returnModule: typeof import('./tm-search-return') | null = null;
+
+/** The owner's module, once a child entity's list of this tab loaded it: the next such list reads at once. */
+let ownerModule: typeof import('./tm-search-owner') | null = null;
 
 /**
  * Whether a page of this tab has loaded the return's module and taken its
@@ -602,7 +605,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       }
 
       <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. -->
-      @if (openIn(); as link) {
+      @if (!selecting() && openIn(); as link) {
         <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
       }
 
@@ -901,7 +904,11 @@ export class TmSearchHost implements OnInit {
   /** The picker page's setup, when the page runs as an entity picker's advanced search; `null` on a route. */
   readonly #picker = inject(ɵTM_SEARCH_PICKER, { optional: true });
 
-  /** The page's path, such as `/17/customers`; in picker mode, the routed page's beneath the modal. */
+  /**
+   * The page's path, such as `/17/customers`. In picker mode it is `/`: the
+   * modal opens outside the routes, under the root route, so it names no
+   * tenant and the picker's tenant is never read from it.
+   */
   readonly #path =
     '/' +
     this.#route.snapshot.pathFromRoot
@@ -976,6 +983,7 @@ export class TmSearchHost implements OnInit {
       preferences: { columns: preferences.columns(), view: preferences.view(), pageSize: preferences.pageSize() },
       ...(this.mode === 'list' && this.#segment !== undefined && { segment: this.#segment }),
       ...(this.#picker !== null && { fixedLeaves: this.#picker.fixedLeaves }),
+      ...(this.#ownerWay() !== null && { ownerPaths: this.#ownerWay()!.paths }),
       injector: this.#injector,
       urls: this.#tenantUrls,
     };
@@ -1040,24 +1048,29 @@ export class TmSearchHost implements OnInit {
   /**
    * The select plan, built once per change of the columns, and again when
    * the descriptor rebuilds; nothing else in the state or the setting
-   * builds it. It is built quietly: the host reports its drops once each.
+   * builds it, but the owner's code landing does, which adds a child
+   * entity's owner keys. It is built quietly: the host reports its drops
+   * once each.
    */
   readonly #plan = computed<TmSelectPlan>(() => {
     const columns = this.#columns();
+    // A child entity's list plans its owner's keys once the owner's code has landed.
+    this.#ownerWay();
     const setting = { ...untracked(this.#setting), descriptor: this.descriptor(), declaration: this.#declaration() };
     return tmSearchPlan(tmSearchQuiet(setting), { ...untracked(this.state), columns });
   });
 
   /**
    * The rows request; `null` for a list whose payload is not valid, which
-   * reads nothing. A browse tree's names the remembered expansion's parents
+   * reads nothing, and for a child entity's list until the owner's code has
+   * landed, so its rows arrive with their links. A browse tree's names the remembered expansion's parents
    * as they stand when the request is built, so a refresh reads them again;
    * a rebuilt request that names other parents reads nothing.
    */
   private readonly request = computed<TmSearchRequest | null>(() => {
     const state = this.state();
     this.generation();
-    return state.payloadInvalid ? null : tmSearchRequest(this.#setting(), state, this.#plan(), { expanded: untracked(() => this.remembered()) });
+    return state.payloadInvalid || this.#ownerPending() ? null : tmSearchRequest(this.#setting(), state, this.#plan(), { expanded: untracked(() => this.remembered()) });
   });
 
   // ---------------------------------------------------------------------------
@@ -1155,8 +1168,11 @@ export class TmSearchHost implements OnInit {
     },
   });
 
-  /** Whether a read runs: an anchor's or a return's restore, which answers from memory, does not count. */
-  protected readonly loading = computed(() => this.#read.isLoading() && this.key() !== this.#prefilled()?.key);
+  /**
+   * Whether a read runs, or waits for the owner's code: an anchor's or a
+   * return's restore, which answers from memory, does not count.
+   */
+  protected readonly loading = computed(() => (this.#read.isLoading() && this.key() !== this.#prefilled()?.key) || this.#ownerPending());
 
   /** Each row set's planned rows, built once per set while the plan stays, so a tree's appended children leave its other rows as they were. */
   private readonly rowsOf = computed(() => {
@@ -1260,16 +1276,26 @@ export class TmSearchHost implements OnInit {
   protected readonly highlight: WritableSignal<TmId | null> = signal<TmId | null>(null);
 
   /**
-   * In a drill-through list of a child entity, the way its rows reach the
-   * top-level owner they open, while the user may open that owner's
-   * details page; `null` otherwise.
+   * The owner's module, which a child entity's list loads: `null` until it
+   * lands, `false` when it failed to load (the rows then read without their
+   * owner's links).
    */
-  readonly #owner = computed(() => {
+  readonly #ownerModule = signal<typeof import('./tm-search-owner') | null | false>(ownerModule);
+
+  /** Whether a child entity's list waits for the owner's code before it reads. */
+  readonly #ownerPending = computed(() => this.mode === 'list' && this.descriptor().owner !== undefined && this.#ownerModule() === null);
+
+  /** In a drill-through list of a child entity, the way its rows reach their top-level owner, once the owner's code has landed; `null` otherwise. */
+  readonly #ownerWay = computed(() => {
+    const module = this.#ownerModule();
     const descriptor = this.descriptor();
-    const owner = this.mode === 'list' && descriptor.owner !== undefined ? tmSearchOwnerOf(descriptor, this.#entities) : null;
-    return owner !== null && this.#permissions.allows(owner.entity, 'details')() && this.#entities.ɵhasDetailsPage(this.#entities.summary(owner.entity)!)
-      ? owner
-      : null;
+    return module && this.mode === 'list' && descriptor.owner !== undefined ? module.tmSearchOwnerOf(descriptor, this.#entities) : null;
+  });
+
+  /** The way up while the user may open the owner's details page (which also requires that the owner has one); `null` otherwise. */
+  readonly #owner = computed(() => {
+    const owner = this.#ownerWay();
+    return owner !== null && this.#permissions.allows(owner.entity, 'details')() ? owner : null;
   });
 
   /** Whether a row opens its own details page: the user may open it, outside a picker, for an entity that is no child. */
@@ -1278,43 +1304,33 @@ export class TmSearchHost implements OnInit {
   /**
    * The target of a row: its declared link, else its details page while the
    * user may open it, else in a drill-through list a child row's owner;
-   * `null` for none, and always in a picker, whose rows link nowhere.
+   * `null` for none, and always in a picker, whose rows link nowhere. Each
+   * row's is built once: its URL, and the URL parsed as the links bind it,
+   * since a target may carry a query, which a string link would encode into
+   * its path.
    */
   readonly #targetOf = computed(() => {
     const entity = this.descriptor().name;
     const rowLink = this.mode === 'picker' ? undefined : this.#declared().rowLink;
     const details = this.#details();
     const owner = this.#owner();
-    const cache = new WeakMap<TmPlanRow, string | null>();
-    return (row: TmPlanRow): string | null => {
+    const module = this.#ownerModule();
+    const cache = new WeakMap<TmPlanRow, TmSearchTarget | null>();
+    return (row: TmPlanRow): TmSearchTarget | null => {
       let target = cache.get(row);
       if (target === undefined) {
         // A declared link runs in the host's injection context, so it may inject the URLs.
-        target = rowLink
+        const url = rowLink
           ? untracked(() => runInInjectionContext(this.#injector, () => rowLink(row)))
           : details
             ? this.#tenantUrls.details(entity, row.id)
-            : owner !== null
-              ? tmSearchOwnerTarget(owner, row, this.#tenantUrls)
+            : owner !== null && module
+              ? module.tmSearchOwnerTarget(owner, row, this.#tenantUrls)
               : null;
+        target = url === null ? null : { url, tree: this.#router.parseUrl(url) };
         cache.set(row, target);
       }
       return target;
-    };
-  });
-
-  /** Each row's target as the links bind it, parsed once per target: a target may carry a query, which a string link would encode into its path. */
-  readonly #linkOf = computed(() => {
-    const targetOf = this.#targetOf();
-    const cache = new WeakMap<TmPlanRow, UrlTree | null>();
-    return (row: TmPlanRow): UrlTree | null => {
-      let link = cache.get(row);
-      if (link === undefined) {
-        const target = targetOf(row);
-        link = target === null ? null : this.#router.parseUrl(target);
-        cache.set(row, link);
-      }
-      return link;
     };
   });
 
@@ -1490,12 +1506,13 @@ export class TmSearchHost implements OnInit {
   /**
    * A drill-through list's link to the entity's own search page over the
    * same filter and columns: for a top-level entity with a search page,
-   * while the link's filter is valid; `null` otherwise.
+   * while the link's filter is valid (neither a payload that does not
+   * decode nor a fixed leaf the server refused); `null` otherwise.
    */
   protected readonly openIn = computed(() => {
     const state = this.state();
     const summary = this.#entities.summary(this.entity());
-    if (this.mode !== 'list' || state.payloadInvalid || summary?.kind !== 'stack') {
+    if (this.mode !== 'list' || this.region()?.kind === 'invalid-link' || summary?.kind !== 'stack') {
       return null;
     }
     const url = this.#tenantUrls.search(summary.name, { ...(state.listFilter && { filter: state.listFilter }), cols: state.query.cols });
@@ -1853,7 +1870,7 @@ export class TmSearchHost implements OnInit {
       open: (id, options) => void this.#open(id, options?.newTab === true),
       url: (id) => {
         const row = this.#byId().get(id);
-        return row === undefined ? null : this.#targetOf()(row);
+        return row === undefined ? null : (this.#targetOf()(row)?.url ?? null);
       },
     };
     this.bulkPage =
@@ -1868,6 +1885,23 @@ export class TmSearchHost implements OnInit {
             speak: (message) => this.#speak(message),
             ready: () => this.#bulkReady.set(true),
           };
+
+    // --- A child entity's list loads the owner's code, once per tab; its rows read once it has landed ---
+    effect(() => {
+      if (this.#ownerPending()) {
+        import('./tm-search-owner').then(
+          (module) => {
+            ownerModule = module;
+            this.#ownerModule.set(module);
+          },
+          (error: unknown) => {
+            // The rows then read without their owner's links.
+            this.#telemetry.error(error, { area: 'tm.search' });
+            this.#ownerModule.set(false);
+          },
+        );
+      }
+    });
 
     // --- Each dropped column and extra path reported once per columns ---
     effect(() => {
@@ -2059,9 +2093,7 @@ export class TmSearchHost implements OnInit {
    */
   ngOnInit(): void {
     // --- A picker's field is described by its modal's title, which stands for the page's (the page is in the DOM by now) ---
-    if (this.mode === 'picker') {
-      this.titleId = this.#element.closest('[role="dialog"]')?.getAttribute('aria-labelledby') ?? this.titleId;
-    }
+    this.titleId = this.#picker?.titleId() ?? this.titleId;
 
     // --- A picker page takes the page's view, its context and its rows, once the entity input is set ---
     this.#picker?.attach({ context: this.ɵcontext, shown: this.shown });
@@ -2105,7 +2137,7 @@ export class TmSearchHost implements OnInit {
    * @returns The URL, parsed, or `null`.
    */
   protected targetOf(row: unknown): UrlTree | null {
-    return this.#linkOf()(row as TmPlanRow);
+    return this.#targetOf()(row as TmPlanRow)?.tree ?? null;
   }
 
   /**
@@ -2843,7 +2875,7 @@ export class TmSearchHost implements OnInit {
   #preload(row: TmPlanRow): void {
     const target = this.#targetOf()(row);
     if (target !== null) {
-      this.#urls.preload(target);
+      this.#urls.preload(target.url);
     }
   }
 
@@ -3046,12 +3078,13 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
-   * The drill state the history entry carries in a drill-through list (spec
-   * 0034 §8.2): the page the drill came from, which its crumb returns to.
+   * The drill state the history entry carries in a drill-through list: the
+   * page the drill came from, which its crumb returns to.
    *
    * @returns The state, or `null` outside a list or for an entry with none.
    */
   #drillState(): { readonly fromUrl: string; readonly fromTitle: string } | null {
+    // The entry's `tmDrill` (spec 0034 §8.2).
     const entry = this.mode === 'list' ? (this.#location.getState() as { readonly tmDrill?: unknown } | null) : null;
     const drill = entry?.tmDrill as { readonly fromUrl?: unknown; readonly fromTitle?: unknown } | undefined;
     // Only an app path returns: a URL from elsewhere would leave the app.
@@ -3265,19 +3298,18 @@ export class TmSearchHost implements OnInit {
   #publish(): void {
     const { ɵtemplate } = this.#data;
     const template =
-      this.mode === 'picker'
-        ? 'picker:search'
-        : ɵtemplate === undefined
-          ? '/:t/:segment'
-          : this.mode === 'list' || this.#segment === undefined
-            ? ɵtemplate
-            : ɵtemplate.replace(':segment', this.#segment);
+      ɵtemplate === undefined
+        ? '/:t/:segment'
+        : this.mode === 'list' || this.#segment === undefined
+          ? ɵtemplate
+          : ɵtemplate.replace(':segment', this.#segment);
     this.#contexts.register(
       {
         kind: 'search',
         entity: this.descriptor().name,
         routeTemplate: template,
-        ...(this.mode === 'picker' && { overlay: true }),
+        // A picker's is an overlay above the page beneath, under the picker's own template.
+        ...this.#picker?.context,
         title: this.title,
         status: this.#status,
         state: computed(() => this.#contextState()),

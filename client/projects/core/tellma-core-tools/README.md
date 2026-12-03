@@ -210,7 +210,8 @@ paging chunk into a chunk of its own: 112.76 before, 113.65 after on Acme's buil
 column editor; then to 115 for the selection bar's deferred block and the leading group's swap in the
 search entry point's main chunk: 114.62 on Acme's build and the fixture's; then to 116 for the
 search page's picker mode, drill-through list mode and hatch in the search entry point's main
-chunk, the picker page itself being a lazy chunk: 114.62 before, 115.81 after on Acme's build),
+chunk, the picker page and the owner resolution being lazy chunks: 114.62 before, 115.67 after on Acme's
+build),
 `detailsRoute` (87, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through

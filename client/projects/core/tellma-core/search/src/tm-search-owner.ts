@@ -10,7 +10,8 @@ import { TmEntities, type TmEntityDescriptor, type TmId, type TmPlanRow, type Tm
 // its top-level owner on the row. A child row opens its owner with the row
 // as the child in view; a grandchild row opens its top-level owner on the
 // intermediate child it sits under. The list reads each owner's key beside
-// the shown columns, so a row knows the records it opens.
+// the shown columns, so a row knows the records it opens. A chunk of its
+// own: only a child entity's list loads it, and reads its rows once it has.
 
 /** How a child entity's rows reach their top-level owner. */
 export interface TmSearchOwner {
@@ -22,6 +23,8 @@ export interface TmSearchOwner {
   readonly ownerKey: string;
   /** The path of the level-one child's id, such as `LineId`; `null` when the row is that child itself. */
   readonly childKey: string | null;
+  /** The paths the list reads beside its shown columns: the owner's key, and for a grandchild the level-one child's. */
+  readonly paths: readonly string[];
 }
 
 /** The deepest chain of owners followed, which guards against metadata that loops. */
@@ -48,7 +51,7 @@ export function tmSearchOwnerOf(descriptor: TmEntityDescriptor, entities: TmEnti
     const key = `${prefix}${navigation.foreignKey}`;
     const above = entities.get(owner.entity);
     if (above.owner === undefined) {
-      return { entity: above.name, collection: owner.collection, ownerKey: key, childKey };
+      return { entity: above.name, collection: owner.collection, ownerKey: key, childKey, paths: childKey === null ? [key] : [key, childKey] };
     }
     // One level up: the owner's own id is the next level's child id.
     childKey = key;
@@ -56,20 +59,6 @@ export function tmSearchOwnerOf(descriptor: TmEntityDescriptor, entities: TmEnti
     current = above;
   }
   return null;
-}
-
-/**
- * The paths a drill-through list reads beside its shown columns so its
- * child rows can open their top-level owner: the owner's key, and for a
- * grandchild the intermediate child's.
- *
- * @param descriptor - The entity's descriptor.
- * @param entities - The entities.
- * @returns The paths; none for an entity that is no child.
- */
-export function tmSearchOwnerPaths(descriptor: TmEntityDescriptor, entities: TmEntities): readonly string[] {
-  const owner = descriptor.owner === undefined ? null : tmSearchOwnerOf(descriptor, entities);
-  return owner === null ? [] : owner.childKey === null ? [owner.ownerKey] : [owner.ownerKey, owner.childKey];
 }
 
 /**

@@ -8,7 +8,7 @@ import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import { TmApiError, TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 
@@ -21,8 +21,9 @@ import { tmSearchTestPayload } from './tm-search.testing.util';
 // with its `#d=` payload: the fixed leaf, sent with inactive rows, and no
 // Active only switch; a malformed payload; the crumb back to the page the
 // drill came from, kept across the list's own changes; the way to the
-// entity's own search page; and a child entity's rows, which open their
-// owner on the row. Then the `search` hatch: a declared component in place
+// entity's own search page, which a selection or a refused filter hides;
+// and a child entity's rows, which read once the owner's code has landed
+// and open their owner on the row. Then the `search` hatch: a declared component in place
 // of the results region, which drives the page through its context.
 
 /** One row as the fake server holds it, by select term. */
@@ -152,7 +153,7 @@ describe('the drill-through list and the search hatch', () => {
   // The route's code and the chunks a first read loads load once up front: each test waits on its page with a
   // deadline, which a cold fetch of that code from the test server must not spend.
   beforeAll(async () => {
-    await Promise.all([import('@tellma/core/search' as string), import('./tm-search-return'), import('./tm-search-bulk-bar')]);
+    await Promise.all([import('@tellma/core/search' as string), import('./tm-search-return'), import('./tm-search-bulk-bar'), import('./tm-search-owner')]);
   });
 
   describe('the drill-through list', () => {
@@ -176,6 +177,36 @@ describe('the drill-through list and the search hatch', () => {
       await tmSettleUntil(() => address() === target && settled(), 'the search page opens');
       expect(reads(rig).at(-1)).toEqual(expect.objectContaining({ filters: ['CreditLimit > 0'] }));
       expect(reads(rig).at(-1)!['includeInactive']).toBeUndefined();
+    });
+
+    it('offers no way to the search page while rows are selected, or once the server refuses the link’s filter', async () => {
+      const { rig, page } = await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
+      const openIn = (): Element | null => host()!.querySelector('[data-tm-open-in]');
+      expect(openIn()).not.toBeNull();
+      // The selection bar takes the leading group's place.
+      await page.toggleRowSelected(0);
+      await tmSettleUntil(() => openIn() === null, 'the selection hides Open in');
+      await page.clearSelection();
+      await tmSettleUntil(() => openIn() !== null, 'Open in returns with no selection');
+
+      // A refused fixed leaf is the link's invalid filter, which the search page would refuse too.
+      rig.api.respond('customers/query', () => {
+        throw new TmApiError({
+          kind: 'query-invalid',
+          status: 400,
+          code: 'query-invalid',
+          problem: {
+            code: 'query-invalid',
+            instance: 'trace-1',
+            status: 400,
+            errors: [{ code: 'Queryex.UnknownProperty', message: 'Unknown property CreditLimit.', path: 'filters[0]' }],
+            errorDetails: { diagnostics: [{ clause: 'filters[0]', code: 'Queryex.UnknownProperty', start: 0, length: 11, location: null, arguments: {} }] },
+          },
+        });
+      });
+      await page.refresh();
+      await tmSettleUntil(() => settled() && openIn() === null, 'the refusal lands');
+      expect(await page.getStateHeading()).toBe("This link's filter is not valid");
     });
 
     it('says a malformed payload’s filter is not valid, and reads nothing', async () => {
@@ -226,7 +257,8 @@ describe('the drill-through list and the search hatch', () => {
 
     it('opens a child entity’s row on its owner, with the row as the child in view', async () => {
       const { rig, page } = await open(() => TestBed.inject(TmUrls).list('customer-contacts', { filter: "Name <> ''" }));
-      // The owner's key rides beside the shown columns.
+      // One read, held until the owner's code has landed, with the owner's key beside the shown columns.
+      expect(reads(rig, 'customer-contacts/query')).toHaveLength(1);
       const read = reads(rig, 'customer-contacts/query').at(-1)!;
       expect(String(read['select']).split(',')).toContain('CustomerId');
       expect(read).toEqual(expect.objectContaining({ filters: ["Name <> ''"], includeInactive: true }));

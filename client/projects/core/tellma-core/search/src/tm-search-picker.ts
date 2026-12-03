@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { InjectionToken, type Signal } from '@angular/core';
-import type { TmId, TmSearchContext } from '@tellma/core';
+import type { TmId, TmPageContext, TmSearchContext } from '@tellma/core';
 
 import type { TmSearchShown } from './tm-search-grid-page';
 
@@ -34,6 +34,15 @@ export interface ɵTmSearchPicker {
   readonly gridPrefix: string;
   /** Whether the rows show checkboxes: a multi-picker's page edits a selection. */
   readonly multiple: boolean;
+  /** How the page's context is published: as an overlay above the routed page, under the picker's own template. */
+  readonly context: Pick<TmPageContext, 'routeTemplate' | 'overlay'>;
+  /**
+   * The id of the modal's title, which stands for the page's own and
+   * describes the search field. Read once the host is in the page.
+   *
+   * @returns The id, or `null` when the modal has no title.
+   */
+  titleId(): string | null;
   /**
    * Takes the host's view, as the host is made.
    *
