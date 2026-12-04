@@ -40,6 +40,7 @@ export const TM_DETAILS_DRAFT_STRINGS_EN = {
   dropped: "{count, plural, one {# change} other {# changes}} couldn't be carried over.",
   changed: 'This record changed since you started editing. Saving will ask how to resolve it.',
   restored: 'Your unsaved changes were restored.',
+  withheld: "Secret values weren't kept. Enter them again before saving.",
 } as const satisfies TmStringTree;
 
 /** The ownerships the client writes, whose values a draft carries over; the server's come from the fresh read. */
@@ -77,9 +78,10 @@ export interface TmDetailsDraftSentence {
  * The notice a restored draft shows, the first version that applies: a
  * write the reload cut short, then a reconcile over a changed contract
  * (with what did not carry over), then a record the server changed since
- * the draft's stamp, else the plain restore.
+ * the draft's stamp, else the plain restore; then, after any of them, that
+ * the secrets the edit changed must be entered again.
  *
- * @param facts - Whether a write was in flight, whether the draft was reconciled and how many changes it dropped, and whether the server's stamp differs from the draft's.
+ * @param facts - Whether a write was in flight, whether the draft was reconciled and how many changes it dropped, whether the server's stamp differs from the draft's, and whether the edit changed a secret the draft did not keep.
  * @returns The notice's sentences, in order.
  */
 export function tmDetailsDraftNotice(facts: {
@@ -87,14 +89,16 @@ export function tmDetailsDraftNotice(facts: {
   readonly reconciled: boolean;
   readonly dropped: number;
   readonly changed: boolean;
+  readonly withheld?: boolean;
 }): readonly TmDetailsDraftSentence[] {
+  const secrets: readonly TmDetailsDraftSentence[] = facts.withheld === true ? [{ key: 'withheld' }] : [];
   if (facts.saving) {
-    return [{ key: 'saving' }];
+    return [{ key: 'saving' }, ...secrets];
   }
   if (facts.reconciled) {
-    return facts.dropped > 0 ? [{ key: 'updated' }, { key: 'dropped', args: { count: facts.dropped } }] : [{ key: 'updated' }];
+    return facts.dropped > 0 ? [{ key: 'updated' }, { key: 'dropped', args: { count: facts.dropped } }, ...secrets] : [{ key: 'updated' }, ...secrets];
   }
-  return [{ key: facts.changed ? 'changed' : 'restored' }];
+  return [{ key: facts.changed ? 'changed' : 'restored' }, ...secrets];
 }
 
 /**
@@ -240,6 +244,26 @@ export function tmDetailsWithout(model: TmJson, paths: Iterable<string>): TmJson
 }
 
 /**
+ * The value at a dotted path, read as {@link tmDetailsWithout} drops it: a
+ * member named by the whole remaining path first, else the first segment
+ * leading deeper.
+ *
+ * @param model - The value.
+ * @param path - The path.
+ * @returns The value there; `undefined` when the path holds none.
+ */
+export function tmDetailsAt(model: TmJson, path: string): TmJson | undefined {
+  if (!isObject(model) || path === '') {
+    return undefined;
+  }
+  if (Object.hasOwn(model, path)) {
+    return model[path];
+  }
+  const dot = path.indexOf('.');
+  return dot < 0 || model[path.slice(0, dot)] === undefined ? undefined : tmDetailsAt(model[path.slice(0, dot)]!, path.slice(dot + 1));
+}
+
+/**
  * A value without the member at one path, copied along the path only.
  *
  * @param value - The value.
@@ -360,18 +384,21 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
     // An edit's source may keep less than the whole copy, such as only the entries a settings page changed.
     const model = untracked(record.model);
     const kept = mode === 'edit' && base !== null && record.source.draftOf !== undefined ? record.source.draftOf(model, base as T) : model;
+    // A secret a field edits never reaches the tab's storage; a restored draft leaves it untouched, and says so when the
+    // edit had changed it, so the user enters it again rather than saving without it.
+    const secrets = [...untracked(record.fields)].filter(([, field]) => field.secret === true).map(([path]) => path);
+    const withheld =
+      secrets.some((path) => JSON.stringify(tmDetailsAt(model as TmJson, path) ?? null) !== JSON.stringify(tmDetailsAt((base ?? {}) as TmJson, path) ?? null)) ||
+      (mode === 'edit' && base !== null && record.source.withheld?.(model, base as T) === true);
     const draft: TmDetailsDraft = {
       v: 1,
       mode,
       contract: fingerprint,
-      // A secret a field edits never reaches the tab's storage; a restored draft leaves it untouched.
-      model: tmDetailsWithout(
-        kept as TmJson,
-        [...untracked(record.fields)].filter(([, field]) => field.secret === true).map(([path]) => path),
-      ),
+      model: tmDetailsWithout(kept as TmJson, secrets),
       baseModifiedAt: mode === 'edit' && typeof stamp === 'string' ? stamp : null,
       ...(mode === 'create' && host.clonedFrom !== null && { clonedFrom: host.clonedFrom }),
       ...(savingAt !== null && { savingAt }),
+      ...(withheld && { withheld: true }),
       ...(staged.length > 0 && { uploads: staged }),
       tabs: untracked(record.view.tabs),
     };
@@ -505,7 +532,7 @@ export async function ɵtmDetailsRestoreDraft<T>(
 
   // --- The notice, and the restore's record ---
   const saving = draft.savingAt !== undefined;
-  const sentences = tmDetailsDraftNotice({ saving, reconciled, dropped, changed });
+  const sentences = tmDetailsDraftNotice({ saving, reconciled, dropped, changed, withheld: draft.withheld === true });
   host.notice(
     computed(() =>
       sentences.map(({ key, args }) => l10n.ɵtext(`tm.detailsDraft.${key}`, { ...args, displayName: l10n.displayName() })()).join(' '),

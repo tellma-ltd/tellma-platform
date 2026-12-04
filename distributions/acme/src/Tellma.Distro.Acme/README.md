@@ -20,8 +20,9 @@ AcmeComposition.Compose(tellma); // what both hosts call
 
 | Folder | What |
 |---|---|
-| `Entities/` | `Currency` (cacheable), `Customer` (activatable, with `Contacts`), `SalesInvoice` (with `Lines` and `Attachments`, and the child query surface `acme.SalesInvoiceLine`), and `MyCenter`, which adds `ManagerId` → `core.User` to `gl.Center`. Their annotations alone produce the `acme` tables. |
-| `Services/` | `CustomerService` with the `set-credit-limit` action (`SetCreditLimitArguments`), refusing a negative limit on a save and on the action; `SalesInvoiceService` with the `close` action; and `RelatedDocumentsContributor`, the invoices' `related-documents` details extra: the requested invoices' customers' other invoices the caller may read, latest first, at most 10. |
+| `Entities/` | `Currency` (cacheable), `Customer` (activatable, with `Contacts`), `SalesInvoice` (assignable, with `Lines` and `Attachments`, and the child query surface `acme.SalesInvoiceLine`), and `MyCenter`, which adds `ManagerId` → `core.User` to `gl.Center`. Their annotations alone produce the `acme` tables. |
+| `Services/` | `CustomerService` with the `set-credit-limit` action (`SetCreditLimitArguments`), refusing a negative limit on a save and on the action; `SalesInvoiceService` with the `close` action, the `assign` action (`AssignInvoiceArguments`), which hands at most 100 invoices to a user in one assignments call and emails them through `acme.invoice.assigned`, and the `post` action, which posts them and completes their assignments; and `RelatedDocumentsContributor`, the invoices' `related-documents` details extra: the requested invoices' customers' other invoices the caller may read, latest first, at most 10. |
+| `AcmeNotifications.cs` | `acme.invoice.assigned`, a channel-only notification type (no inbox row; the assignments tray shows the assignment) in the `sales` category, which an assignee can switch off. |
 | `AcmeSettings.cs` | The five setting keys: `acme.invoicing.prefix`, `acme.invoicing.padding` (1 to 12), `acme.sales.defaultCurrencyId`, `acme.sales.allowedCustomerTypes` and the secret `acme.integration.marminApiKey`. |
 | `Development/` | The development tenants' data: `AcmeSampleCenters`, the 40-node center tree that replaces GL's default, and `AcmeSampleDataStep` (`acme.sample-data`, after GL's step), which writes `AcmeSampleData`'s rows and the end-to-end principals of `AcmeDevelopmentPrincipals`. |
 | `Resources/` | `Strings.resx` and `Strings.ar.resx`: the labels of every entity, member, action, enum value and setting, and the validation messages. |
@@ -42,7 +43,8 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   `tabs@localhost` (`Sales`), whom the browser suite's flows over several tabs alone sign in as, in
   tenant 2 only `sandbox@localhost` (`Sales`), and the service account "Acme Integration"
   (`Sales`, no credentials until a test issues them);
-- 20 sales invoices over the invoiced sales centers, the six oldest closed.
+- 20 sales invoices over the invoiced sales centers, the six oldest closed, and the three newest
+  assigned to the administrator the tenant was provisioned with.
 
 Provisioning runs in the migrator, where no identity server is reachable, so the individuals are not
 invited: each is bound to the fixed subject the web host's in-proc identity server seeds for its

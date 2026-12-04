@@ -294,6 +294,7 @@ export interface TmDetailsSource<T> {
     schema?(path: SchemaPathTree<T>): void;
     readonly titleKey?: string;
     validate?(model: T): Promise<readonly TmValidationProblem[]> | readonly TmValidationProblem[];
+    withheld?(model: T, base: T): boolean;
     write(change: TmDetailsChange<T>): Promise<TmDetailsRecord<T>>;
     readonly writeRoute: string;
 }

@@ -1123,7 +1123,7 @@ The first partner, **Banan LLC** (MENA), is **customer-zero**: it runs its own b
 
 The control plane never touches a distribution's databases directly (distributions pin different `Tellma.Core` versions, so Catalog schemas are not uniform, and direct access would concentrate blast radius). It crosses the boundary two ways:
 
-- **Command path** — control plane → a distribution's **admin contract surface** (a versioned extension of the [distribution contract surface](#distribution-repo-layout): `info`, `tenants`, `tenants/{id}/state`, `tenants/{id}/members`), authenticated machine-to-machine through the shared identity provider.
+- **Command path** — control plane → a distribution's **admin contract surface** (a versioned extension of the [distribution contract surface](#distribution-repo-layout): `info`, `tenants`, `tenants/{id}/state`, `tenants/{id}/members`, and the support team's reads of a tenant's in-app problem reports, `tenants/{id}/support-requests` with each request's `dump` and `screenshot`), authenticated machine-to-machine through the shared identity provider.
 - **Telemetry path** — each distribution emits per-tenant usage and health, tagged `tenantId` + `distributionId`, to the shared Log Analytics / metering store; the control plane reads aggregates. The per-tenant telemetry dimension is the primitive that makes billing and fleet views possible.
 
 ### Tenant suspension

@@ -52,6 +52,8 @@ export interface TmDetailsActionHost<T> {
   readonly injector: Injector;
   /** Whether the host is the routed details page, whose crumb leads to the entity's list. */
   readonly routed: boolean;
+  /** The URL of the list the record belongs to, where the crumb leads: the one the page was opened from, else the entity's search page. */
+  list(): string;
   /** Whether the page is gone. */
   destroyed(): boolean;
   /** The record on screen. */
@@ -115,8 +117,9 @@ export async function ɵtmDetailsDelete<T>(host: TmDetailsActionHost<T>, record:
   host.wrote(null);
   track(injector, id, 'ok');
   if (host.routed && !host.destroyed() && host.current() === record) {
-    // Nothing is dirty in view mode and the write has ended, so the leave guard lets the page go.
-    await injector.get(Router).navigateByUrl(urls.search(entity), { replaceUrl: true });
+    // Nothing is dirty in view mode and the write has ended, so the leave guard lets the page go; spec 0031 §10.2
+    // step 3: the crumb's target replaces the URL, the list the record was opened from when there is one.
+    await injector.get(Router).navigateByUrl(host.list(), { replaceUrl: true });
   }
   // The list shows the row gone, so no toast: a polite announcement says it, after the list's own page has taken focus.
   void injector.get(LiveAnnouncer).announce(l10n.ɵtext('tm.detailsActions.deleted', { entity: injector.get(TmEntities).label(entity)() })(), 'polite');

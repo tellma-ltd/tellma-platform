@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.Globalization;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Validation;
@@ -33,9 +34,6 @@ namespace Tellma.Core.Crud
 
         /// <summary>The unique index two batches race on when both open the first assignment of one target.</summary>
         private const string OpenAssignmentIndex = "UX_Assignments_OpenTarget";
-
-        /// <summary>The code of that race, which the user retries.</summary>
-        private const string AssignmentsConcurrentCode = "Assignments.Concurrent";
 
         /// <summary>The argument a persist-time refusal of a blob reference carries.</summary>
         private const string PersistReason = "persist";
@@ -160,7 +158,7 @@ namespace Tellma.Core.Crud
         {
             if (string.Equals(unique.IndexName, OpenAssignmentIndex, StringComparison.OrdinalIgnoreCase))
             {
-                return AtRoot(AssignmentsConcurrentCode, Arguments());
+                return AtRoot(AssignmentsValidationCodes.Concurrent, Arguments());
             }
 
             foreach (EntityMetadata entity in Entities(context.Root))

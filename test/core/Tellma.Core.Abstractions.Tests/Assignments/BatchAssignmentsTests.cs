@@ -27,6 +27,26 @@ namespace Tellma.Core.Abstractions.Tests.Assignments
         }
 
         [Fact]
+        public void A_set_of_targets_is_one_call_for_the_bound_stack_sharing_the_assignee_and_comment()
+        {
+            (IAssignments service, RecordingProxy recorder) = RecordingProxy.For<IAssignments>();
+            IDataBatch batch = CrudTestItems.UnusedBatch();
+            BatchAssignments assignments = new(service, batch, "Widget");
+            AssignmentCaption caption = new(Code: "W-4");
+
+            assignments.Assign([new AssignmentTarget(4, caption), new AssignmentTarget(5)], 9, "Please check");
+
+            RecordedCall call = recorder.Single(nameof(IAssignments.Assign));
+            Assert.Same(batch, call.Arguments[0]);
+            Assert.Equal(
+                [new AssignmentRequest("Widget", 4, 9, "Please check", caption), new AssignmentRequest("Widget", 5, 9, "Please check")],
+                (IEnumerable<AssignmentRequest>)call.Arguments[1]!);
+            _ = Assert.Throws<ArgumentNullException>(() => assignments.Assign(null!, 9));
+            _ = Assert.Throws<ArgumentNullException>(() => assignments.Assign([new AssignmentTarget(6), null!], 9));
+            _ = Assert.Single(recorder.Calls);
+        }
+
+        [Fact]
         public void Completing_or_withdrawing_names_the_bound_stack_and_the_rows()
         {
             (IAssignments service, RecordingProxy recorder) = RecordingProxy.For<IAssignments>();

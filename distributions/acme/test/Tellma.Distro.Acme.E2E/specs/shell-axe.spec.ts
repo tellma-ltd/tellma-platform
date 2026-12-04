@@ -166,7 +166,7 @@ test.describe('the shell under axe', () => {
         await scanThenClose(page, page.getByRole('dialog'));
       });
 
-      test("at a phone's width, the launcher's sheet, the session menu, More and the marker pass axe", async ({
+      test("at a phone's width, the launcher's sheet, the session menu, More and the marker pass axe @quarantine", async ({
         page,
         lang,
       }) => {

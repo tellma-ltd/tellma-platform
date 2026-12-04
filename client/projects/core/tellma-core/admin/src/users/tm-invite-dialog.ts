@@ -19,7 +19,9 @@ import { tmRegisterAdminStrings } from '../tm-admin-strings';
 // user invited closes it; otherwise it lists each user's result. A 502
 // partial failure lists the results the server got to, then offers to try
 // again for the users it never attempted, whose ids the problem carries as
-// strings. A 422, or any other failure, shows in the dialog's alert.
+// strings; the server kept those results, so closing the dialog reports them
+// and the page re-reads. A step-up asks the user to sign in again; a 422, or
+// any other failure, shows in the dialog's alert.
 
 /** One user's result, as `users/invite` answers it. */
 interface TmInviteResult {

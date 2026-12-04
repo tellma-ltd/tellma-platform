@@ -85,6 +85,24 @@ namespace Tellma.Core.Abstractions.Validation
         /// <summary>The before images, parallel to <see cref="Entities" /> and null for an insert; set by the pipeline once the first round ran.</summary>
         internal IReadOnlyList<TEntity?>? BeforeImages { get; set; }
 
+        /// <summary>Finds the path of a payload row at any depth, by reference; set by the pipeline.</summary>
+        internal Func<object, ValidationPath?>? RowPaths { get; init; }
+
+        /// <summary>
+        ///     The path of a payload row at any depth, such as <c>[0].Lines[2]</c>, where the payload
+        ///     placed it: a child row the preprocessing kept keeps its index in the payload even when
+        ///     rows before it were dropped or collapsed, so an error recorded under it lands on the row
+        ///     the caller sent. Null for a row the payload does not hold.
+        /// </summary>
+        /// <param name="row">The row, as the payload holds it after preprocessing.</param>
+        /// <returns>The row's path, or null.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="row" /> is null.</exception>
+        public ValidationPath? PathOf(object row)
+        {
+            ArgumentNullException.ThrowIfNull(row);
+            return RowPaths?.Invoke(row);
+        }
+
         /// <summary>
         ///     The before image of an update row, loaded under the caller's read filter, with every child
         ///     collection the payload carries populated (grandchildren nested) and a collection the

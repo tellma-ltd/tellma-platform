@@ -134,6 +134,8 @@ export const tmRoles: TmEntityDeclaration = tmEntity('core.Role', {
   icon: 'shield',
   columns: ['Name', 'Code', 'IsPublic', 'IsActive'],
   orderBy: 'Name',
+  // The members list shows each member's name, state and Active: a user's write makes a remembered role read again.
+  embeds: ['core.User'],
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmRoleDetails),
 });
 
