@@ -9,9 +9,9 @@ import { expect, test } from '../support/acme';
 import {
   hubLock,
   installTabControls,
-  leaveAndReport,
   openTab,
   recordLeaderAcquired,
+  sendTelemetry,
   setTabHidden,
   setTabMuted,
 } from '../support/tabs';
@@ -81,7 +81,7 @@ test.describe('a hung leader', () => {
     await setTabMuted(page, false);
 
     // --- The new leader reports how it took the lead: through the hung-leader rule ---
-    await leaveAndReport(follower.page);
+    await sendTelemetry(follower.page);
     expect(acquired.get(follower.page) ?? []).toContain('stolen-hung');
   });
 });

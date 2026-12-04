@@ -429,17 +429,24 @@ export function recordLeaderAcquired(context: BrowserContext): Map<Page, string[
 }
 
 /**
- * Leaves a tab, so it sends the telemetry it holds, and waits for that batch.
+ * Makes a tab send the telemetry it holds, as it does when it is left, and
+ * waits for that batch to be answered. The tab stays open: a tab that
+ * navigates away has its post cut short when the service worker controls
+ * it, and the page's side of a post is reported only once the worker
+ * answers, so the batch would never reach {@link recordLeaderAcquired}.
  *
  * @param page - The tab.
  */
-export async function leaveAndReport(page: Page): Promise<void> {
+export async function sendTelemetry(page: Page): Promise<void> {
   const sent = page
     .waitForRequest((request) => request.url().endsWith('/api/client-telemetry'), {
       timeout: 10_000,
     })
     .catch(() => undefined);
-  await page.goto('about:blank');
+  // The app sends its queue on pagehide; a synthetic one sends it with the tab still open.
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })),
+  );
   await sent;
 }
 
