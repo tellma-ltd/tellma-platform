@@ -14,7 +14,9 @@ export const CATEGORIES = [
   'ServiceWorker',
   'disabled-by-default-ServiceWorker',
   'blink.resource',
+  'blink',
   'loading',
+  'devtools.timeline',
   'navigation',
   'disabled-by-default-network',
   'CacheStorage',
@@ -111,12 +113,22 @@ export function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
   };
   const timed = events.filter((event) => event.ph !== 'M' && typeof event.ts === 'number').sort((a, b) => a.ts - b.ts);
 
-  // The failure's time: the first event that names a failed file with a failed outcome.
-  const named = timed.filter(mentions);
-  const failedOutcome = (event: TraceEvent): boolean =>
-    event.args?.['outcome'] === 'Fail' ||
-    (event.name === 'ResourceFinish' && (event.args?.['data'] as { didFail?: boolean } | undefined)?.didFail === true);
-  const fail = named.find(failedOutcome);
+  // Blink's request ids for the failed files, from their send events, so that the events that carry
+  // only an id (the finish, the priority and render-blocking changes) count as naming the file too.
+  const requestIdOf = (event: TraceEvent): string | undefined =>
+    (event.args?.['data'] as { requestId?: string } | undefined)?.requestId;
+  const requestIds = new Set(
+    timed.filter((event) => event.name === 'ResourceSendRequest' && mentions(event)).map(requestIdOf).filter((id) => id !== undefined),
+  );
+  const named = timed.filter((event) => mentions(event) || (requestIdOf(event) !== undefined && requestIds.has(requestIdOf(event)!)));
+
+  // The failure's time: the failed load's finish, else the memory cache's eviction of it. ResourceLoad's
+  // "outcome: Fail" is no failure: it marks a request served by an earlier resource, such as a preload.
+  const fail =
+    named.find(
+      (event) =>
+        event.name === 'ResourceFinish' && (event.args?.['data'] as { didFail?: boolean } | undefined)?.didFail === true,
+    ) ?? named.find((event) => event.name === 'MemoryCache::evict');
   const anchor = fail?.ts ?? named.at(-1)?.ts ?? timed.at(-1)?.ts ?? 0;
   const show = (event: TraceEvent): string => {
     const args = JSON.stringify(event.args ?? {});
@@ -125,9 +137,9 @@ export function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
   const between = (event: TraceEvent, from: number, to: number): boolean =>
     event.ts >= anchor + from * 1000 && event.ts <= anchor + to * 1000;
 
-  const lines = [`${timed.length} events; anchor ${fail ? `${fail.name} failed` : 'last mention'}`];
+  const lines = [`${timed.length} events; anchor ${fail ? fail.name : 'last mention'}`];
   lines.push(`-- events naming a failed file (${named.length}) --`);
-  lines.push(...named.slice(0, 250).map(show));
+  lines.push(...named.slice(0, 400).map(show));
 
   // The scopes open on the failing event's thread at the failure: a stack of trace scopes.
   if (fail) {
@@ -153,30 +165,30 @@ export function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
   const thread = fail
     ? timed.filter(
         (event) =>
-          event.pid === fail.pid && event.tid === fail.tid && between(event, -12, 2) && !/^Timer(Remove|Install)$/.test(event.name),
+          event.pid === fail.pid && event.tid === fail.tid && between(event, -25, 3) && !/^Timer(Remove|Install)$/.test(event.name),
       )
     : [];
-  lines.push(`-- the failing thread from -12 ms to +2 ms (${thread.length}) --`);
+  lines.push(`-- the failing thread from -25 ms to +3 ms (${thread.length}) --`);
   lines.push(...thread.slice(0, 900).map(show));
 
   // The service worker's own thread, from 60 ms before to 2 ms after: what its script ran and answered.
   const workerThread = timed.filter(
     (event) =>
-      between(event, -60, 2) &&
+      between(event, -90, 5) &&
       where(event).includes('ServiceWorker thread') &&
       !/^(Timer(Remove|Install)|ThrottlingURLLoader::(ThrottlingURLLoader|Start|StartNow))$/.test(event.name),
   );
-  lines.push(`-- the service worker thread from -60 ms to +2 ms (${workerThread.length}) --`);
+  lines.push(`-- the service worker thread from -90 ms to +5 ms (${workerThread.length}) --`);
   lines.push(...workerThread.slice(0, 1500).map(show));
 
   // The worker's subresource loaders and the cache storage, elsewhere, from 60 ms before to 2 ms after.
   const loaders = timed.filter(
     (event) =>
-      between(event, -60, 2) &&
+      between(event, -90, 5) &&
       !where(event).includes('ServiceWorker thread') &&
       (event.cat.includes('ServiceWorker') || /CacheStorage|cache_storage|Cache::|BlobDataHandle|SideData/i.test(`${event.cat} ${event.name}`)),
   );
-  lines.push(`-- worker loaders and cache storage elsewhere from -60 ms to +2 ms (${loaders.length}) --`);
+  lines.push(`-- worker loaders and cache storage elsewhere from -90 ms to +5 ms (${loaders.length}) --`);
   lines.push(...loaders.slice(0, 1200).map(show));
   return lines;
 }
