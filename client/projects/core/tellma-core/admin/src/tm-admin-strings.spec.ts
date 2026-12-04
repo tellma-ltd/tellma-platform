@@ -6,13 +6,18 @@
 import { tmEnglish, type TmStringTree } from '@tellma/core';
 import { TM_ADMIN_STRINGS_AR } from '@tellma/locale-ar/admin-strings';
 
+import { TM_ACCESS_PAGE_STRINGS_EN } from './access/tm-access-page-strings';
+import { TM_USER_ACCESS_STRINGS_EN } from './access/tm-user-access-strings';
 import { TM_ROLE_STRINGS_EN } from './roles/tm-role-strings';
 import { TM_ADMIN_STRINGS_EN, TM_DIGITS_STRINGS_EN } from './tm-admin-strings';
+import { TM_USER_PREFERENCES_STRINGS_EN } from './users/tm-user-preferences-strings';
 
 // The stock admin pages' strings against the Arabic pack's part for them:
 // the primary's eager `tm.admin` keys and the entry point's own, under
 // `tm.admin` and `tm.digits`, with the role page's chunks' own under
-// `tm.admin.roles`. A key the pack lacks falls back to English
+// `tm.admin.roles`, the Access tab's under `tm.admin.userAccess`, the
+// access page's tabs' under `tm.admin.access` and the Preferences dialog's
+// under `tm.admin.preferences`. A key the pack lacks falls back to English
 // mid-page, and an argument it drops or invents deletes a value from the
 // sentence or renders empty text.
 
@@ -59,7 +64,15 @@ describe("the stock admin pages' strings", () => {
   }
 
   it('have their Arabic under the same keys, each message with the English arguments', async () => {
-    const admin = { ...(await eager()), ...TM_ADMIN_STRINGS_EN, roles: { ...TM_ADMIN_STRINGS_EN.roles, ...TM_ROLE_STRINGS_EN } };
+    const primary = await eager();
+    const admin = {
+      ...primary,
+      ...TM_ADMIN_STRINGS_EN,
+      roles: { ...TM_ADMIN_STRINGS_EN.roles, ...TM_ROLE_STRINGS_EN },
+      access: { ...(primary['access'] as TmStringTree), ...TM_ACCESS_PAGE_STRINGS_EN },
+      userAccess: TM_USER_ACCESS_STRINGS_EN,
+      preferences: TM_USER_PREFERENCES_STRINGS_EN,
+    };
     const english = messages({ admin, digits: TM_DIGITS_STRINGS_EN });
     const arabic = messages(TM_ADMIN_STRINGS_AR);
 
@@ -75,5 +88,11 @@ describe("the stock admin pages' strings", () => {
 
   it("keep the role page's chunks' keys apart from the entry point's own under the same scope", () => {
     expect(Object.keys(TM_ROLE_STRINGS_EN).filter((key) => key in TM_ADMIN_STRINGS_EN.roles)).toEqual([]);
+  });
+
+  it("keep the access page's tabs' keys apart from the primary's page title, and the chunks' scopes off the entry point's own", async () => {
+    const title = (await eager())['access'] as TmStringTree;
+    expect(Object.keys(TM_ACCESS_PAGE_STRINGS_EN).filter((key) => key in title)).toEqual([]);
+    expect(['access', 'userAccess', 'preferences'].filter((scope) => scope in TM_ADMIN_STRINGS_EN)).toEqual([]);
   });
 });

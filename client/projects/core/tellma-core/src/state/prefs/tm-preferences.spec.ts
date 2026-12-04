@@ -25,6 +25,7 @@ import type { TmMeResult, TmPreferencesResult, TmTenantFacts, TmTenantSettingsFo
 import { tmUnhandled } from '../../routes/tm-app.testing.util';
 import { TmClientStore, type TmStoredDoc } from '../store/tm-client-store';
 import type { TmTenantPartition } from '../store/tm-store-layout';
+import { TM_STATE_PARTS } from '../tm-state-parts';
 import { tmPreferenceKey } from './tm-preference-key';
 import { TmPreferences } from './tm-preferences';
 
@@ -379,6 +380,30 @@ describe('TmPreferences', () => {
       await flush();
       expect(rig.writes()).toHaveLength(2);
       expect(rig.bag['nav.recent']).toBe('["agents","centers"]');
+    });
+
+    it("sends every unsaved key at once on a sign-out's flush, nav.recent's spacing and the settle wait aside", async () => {
+      const rig = await setUp();
+      rig.prefs.set(RECENT, ['centers']);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flush();
+      expect(rig.writes()).toHaveLength(1);
+
+      // A minute later, inside nav.recent's 5 min and a column change's 2 s.
+      await vi.advanceTimersByTimeAsync(60_000);
+      rig.prefs.set(RECENT, ['agents', 'centers']);
+      rig.prefs.set(SIZE, 20);
+      TestBed.inject(TM_STATE_PARTS).preferencesFlush?.();
+      await flush();
+      expect(rig.writes().slice(1).map((call) => call.body)).toEqual([
+        {
+          items: [
+            { key: 'nav.recent', value: '["agents","centers"]' },
+            { key: 'search.gl.Center.pageSize', value: '20' },
+          ],
+        },
+      ]);
+      expect(rig.prefs.ɵdirty()).toEqual([]);
     });
 
     it('adopts the result: the bag and its tag are stored, and the key is no longer dirty', async () => {

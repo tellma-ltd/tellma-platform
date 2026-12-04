@@ -3,7 +3,18 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { tmOneLine, tmPageReport, tmTelemetryItems, tmWorkerState } from './tm-page-report';
+import {
+  TM_DEVTOOLS_START,
+  type TmDevtoolsEvent,
+  type TmDevtoolsState,
+  tmDevtoolsFailureLine,
+  tmDevtoolsStep,
+  tmOneLine,
+  tmPageGone,
+  tmPageReport,
+  tmTelemetryItems,
+  tmWorkerState,
+} from './tm-page-report';
 
 describe('the page watch report', () => {
   // --- One line of bounded length ---
@@ -11,6 +22,222 @@ describe('the page watch report', () => {
     expect(tmOneLine('a\n  b\tc ')).toBe('a b c');
     expect(tmOneLine('abcdef', 4)).toBe('abc…');
     expect(tmOneLine('abcd', 4)).toBe('abcd');
+  });
+
+  // --- A page whose own state is gone ---
+  it('says why a closed page, or one that left the app, is not read, and reads a page of the app', () => {
+    expect(tmPageGone(true, 'https://localhost:5001/1')).toBe(
+      'the page was closed before the report',
+    );
+    expect(tmPageGone(false, 'about:blank')).toBe(
+      'the page had left the app for about:blank before the report',
+    );
+    expect(tmPageGone(false, 'https://localhost:5001/1')).toBeNull();
+    expect(tmPageGone(false, 'http://localhost:5000/')).toBeNull();
+  });
+
+  // --- A failed request as Chromium's DevTools protocol saw it ---
+  it("names a failed request's document and what had become of it, who had begun to answer, and the bytes received", () => {
+    const base = {
+      url: 'https://localhost:5001/tm-boot.js',
+      errorText: 'net::ERR_ABORTED',
+      blockedReason: null,
+    };
+    // A body cut off mid-stream while its document was still the page's.
+    expect(
+      tmDevtoolsFailureLine({
+        ...base,
+        loader: 'A1B2',
+        document: { state: 'current' },
+        response: { status: 200, workerSource: 'cache-storage' },
+        bytes: 65_536,
+      }),
+    ).toBe(
+      'devtools: failed (net::ERR_ABORTED): https://localhost:5001/tm-boot.js; ' +
+        "sent by document loader A1B2, still the page's document; " +
+        'the worker had answered 200 from cache-storage, 65536 bytes received',
+    );
+    // A request of a document a newer one had replaced, cancelled before any answer.
+    expect(
+      tmDevtoolsFailureLine({
+        ...base,
+        loader: 'A1B2',
+        document: { state: 'replaced', by: 'C3D4', before: 12 },
+        response: null,
+        bytes: 0,
+      }),
+    ).toBe(
+      'devtools: failed (net::ERR_ABORTED): https://localhost:5001/tm-boot.js; ' +
+        'sent by document loader A1B2, replaced by loader C3D4 12 ms before; ' +
+        'no answer had begun, 0 bytes received',
+    );
+    expect(
+      tmDevtoolsFailureLine({
+        ...base,
+        loader: 'A1B2',
+        document: { state: 'detached', before: 3 },
+        response: null,
+        bytes: 0,
+      }),
+    ).toContain('sent by document loader A1B2, whose frame had detached 3 ms before; ');
+    expect(
+      tmDevtoolsFailureLine({
+        ...base,
+        loader: 'E5',
+        document: { state: 'unseen' },
+        response: null,
+        bytes: 0,
+      }),
+    ).toContain("sent by document loader E5, never seen as the page's document; ");
+    // A request not seen sent, and one the browser blocked, answered by the network.
+    expect(
+      tmDevtoolsFailureLine({
+        ...base,
+        errorText: 'net::ERR_BLOCKED_BY_CLIENT',
+        blockedReason: 'csp',
+        loader: null,
+        document: null,
+        response: { status: 304, workerSource: null },
+        bytes: 0,
+      }),
+    ).toBe(
+      'devtools: failed (net::ERR_BLOCKED_BY_CLIENT, blocked: csp): https://localhost:5001/tm-boot.js; ' +
+        'sent by a document loader not seen; the network had answered 304, 0 bytes received',
+    );
+  });
+
+  // --- The DevTools events, in the protocol's order, into the watch's state and lines ---
+  /**
+   * Takes a run of events from the start, as the watch does.
+   *
+   * @param events - The events, in order.
+   * @returns The state after them, and the lines they recorded.
+   */
+  const replay = (
+    events: readonly TmDevtoolsEvent[],
+  ): { state: TmDevtoolsState; lines: string[] } => {
+    let state = TM_DEVTOOLS_START;
+    const lines: string[] = [];
+    for (const event of events) {
+      const next = tmDevtoolsStep(state, event);
+      state = next.state;
+      if (next.line !== null) {
+        lines.push(next.line);
+      }
+    }
+    return { state, lines };
+  };
+  const commit = (at: number, loader: string): TmDevtoolsEvent => ({
+    type: 'frameNavigated',
+    at,
+    frame: 'F',
+    child: false,
+    loader,
+    navigation: 'Navigation',
+  });
+  const sent = (id: string, loader: string): TmDevtoolsEvent => ({
+    type: 'requestWillBeSent',
+    id,
+    url: `https://localhost/${id}.js`,
+    loader,
+    document: false,
+  });
+  const failed = (at: number, id: string): TmDevtoolsEvent => ({
+    type: 'loadingFailed',
+    at,
+    id,
+    errorText: 'net::ERR_ABORTED',
+    blockedReason: null,
+  });
+
+  it("names the newer document that had replaced a failed request's, and when it committed", () => {
+    const { lines } = replay([commit(0, 'A'), sent('r', 'A'), commit(100, 'B'), failed(112, 'r')]);
+    expect(lines).toEqual([
+      "devtools: the page's document is now loader A (Navigation)",
+      "devtools: the page's document is now loader B (Navigation)",
+      'devtools: failed (net::ERR_ABORTED): https://localhost/r.js; ' +
+        'sent by document loader A, replaced by loader B 12 ms before; no answer had begun, 0 bytes received',
+    ]);
+  });
+
+  it('reads a request cancelled just before the commit that replaces its document as still current', () => {
+    const { lines } = replay([commit(0, 'A'), sent('r', 'A'), failed(50, 'r'), commit(51, 'B')]);
+    expect(lines.slice(1)).toEqual([
+      'devtools: failed (net::ERR_ABORTED): https://localhost/r.js; ' +
+        "sent by document loader A, still the page's document; no answer had begun, 0 bytes received",
+      "devtools: the page's document is now loader B (Navigation)",
+    ]);
+  });
+
+  it("marks a removed frame's document alone as detached, and a swapped one not at all", () => {
+    const removed = replay([
+      commit(0, 'A'),
+      sent('r', 'A'),
+      { type: 'frameDetached', at: 50, frame: 'F', reason: 'remove' },
+      failed(53, 'r'),
+      commit(60, 'C'),
+      sent('s', 'C'),
+      failed(70, 's'),
+    ]).lines;
+    expect(removed).toContain("devtools: the page's frame detached (remove)");
+    expect(removed).toContain(
+      'devtools: failed (net::ERR_ABORTED): https://localhost/r.js; ' +
+        'sent by document loader A, whose frame had detached 3 ms before; no answer had begun, 0 bytes received',
+    );
+    // The detach marked loader A, not the document that came after it.
+    expect(removed.at(-1)).toContain("sent by document loader C, still the page's document;");
+
+    const swapped = replay([
+      commit(0, 'A'),
+      sent('r', 'A'),
+      { type: 'frameDetached', at: 50, frame: 'F', reason: 'swap' },
+      failed(53, 'r'),
+    ]).lines;
+    expect(swapped.at(-1)).toContain("sent by document loader A, still the page's document;");
+  });
+
+  it('sums the bytes of each part of a body, after the answer that began it', () => {
+    const { lines, state } = replay([
+      commit(0, 'A'),
+      sent('r', 'A'),
+      { type: 'responseReceived', id: 'r', status: 200, workerSource: 'network' },
+      { type: 'dataReceived', id: 'r', bytes: 100 },
+      { type: 'dataReceived', id: 'r', bytes: 200 },
+      failed(9, 'r'),
+    ]);
+    expect(lines.at(-1)).toBe(
+      'devtools: failed (net::ERR_ABORTED): https://localhost/r.js; ' +
+        "sent by document loader A, still the page's document; the worker had answered 200 from network, 300 bytes received",
+    );
+    expect(state.requests.size).toBe(0);
+  });
+
+  it('seeds the document from the frame tree only before a commit, and passes over a subframe', () => {
+    const tree: TmDevtoolsEvent = { type: 'frameTree', frame: 'F', loader: 'T' };
+    expect(replay([tree]).state.current).toBe('T');
+    expect(replay([commit(0, 'A'), tree]).state.current).toBe('A');
+    const child = replay([
+      commit(0, 'A'),
+      {
+        type: 'frameNavigated',
+        at: 5,
+        frame: 'G',
+        child: true,
+        loader: 'K',
+        navigation: 'Navigation',
+      },
+      sent('r', 'K'),
+      failed(9, 'r'),
+      failed(10, 'unknown'),
+    ]);
+    expect(child.state.current).toBe('A');
+    expect(child.lines.at(-2)).toContain(
+      "sent by document loader K, never seen as the page's document;",
+    );
+    expect(child.lines.at(-1)).toBe(
+      'devtools: failed (net::ERR_ABORTED): request unknown; sent by a document loader not seen; ' +
+        'no answer had begun, 0 bytes received',
+    );
   });
 
   // --- What the app's telemetry said ---
@@ -80,11 +307,38 @@ describe('the page watch report', () => {
       events: Array.from({ length: 125 }, (_, index) => ({ at: index, text: `event ${index}` })),
     });
     const lines = report.split('\n');
-    expect(lines).toContain('Events (the latest 120; 5 earlier left out):');
+    expect(lines).toContain('Events (120 of 125: around each new document, and the latest 120):');
+    expect(lines).toContain('  … 5 left out');
     expect(lines).not.toContain('    0.004s event 4');
     expect(lines).toContain('    0.005s event 5');
     expect(lines.at(-1)).toBe('    0.124s event 124');
     expect(lines.find((line) => line.startsWith('  xxx'))).toBe(`  ${'x'.repeat(2_999)}…`);
+  });
+
+  it('keeps the events just before and after each new document, however many came later', () => {
+    // A document commits at 1s, among an event every 100 ms for 60 s.
+    const events = Array.from({ length: 600 }, (_, index) => ({
+      at: index * 100,
+      text: `event ${index}`,
+      ...(index === 10 ? { commit: true } : {}),
+    }));
+    const lines = tmPageReport({
+      elapsed: 60_000,
+      state: [],
+      worker: '',
+      document: 1,
+      pending: [],
+      events,
+    }).split('\n');
+    expect(lines).toContain('Events (143 of 600: around each new document, and the latest 120):');
+    // 250 ms before the commit, through 2 s after it.
+    expect(lines).toContain('  … 8 left out');
+    expect(lines).toContain('    0.800s event 8');
+    expect(lines).toContain('    1.000s event 10');
+    expect(lines).toContain('    3.000s event 30');
+    expect(lines).not.toContain('    3.100s event 31');
+    expect(lines).toContain('  … 449 left out');
+    expect(lines.at(-1)).toBe('   59.900s event 599');
   });
 
   it('lists the oldest 40 unanswered requests and counts the rest', () => {

@@ -7,7 +7,10 @@
  * (`tm-user-details`), the parts a distribution's layout reuses
  * (`tm-user-fields`, `tm-user-tabs`, `tm-user-memberships`,
  * `tm-user-sign-in`, `tm-signature-field`) and the Invite and Issue
- * credentials dialogs, each in a chunk of its own; the role page, its
+ * credentials and Preferences dialogs, each in a chunk of its own; the
+ * Access tab (`tm-user-access`), what a user can do and why, which the
+ * user page and the access page show; the access page (`TmAccessPage`),
+ * who holds a permission and what a user can do; the role page, its
  * layout (`tm-role-details`) and the parts a distribution's layout reuses
  * (`tm-role-fields`, `tm-role-tabs`), whose permissions grid and members
  * list load in chunks of their own; and the settings page
@@ -39,6 +42,8 @@ export { TmSignatureField } from './src/users/tm-signature-field';
 export { TmUserDetails, TmUserFields, TmUserLocaleFields, TmUserStateBadge, TmUserTabs } from './src/users/tm-user-details';
 export { TmUserMemberships } from './src/users/tm-user-memberships';
 export { TmUserSignIn } from './src/users/tm-user-sign-in';
+export { TmUserAccess } from './src/access/tm-user-access';
+export { TmAccessPage } from './src/access/tm-access-page';
 export { TM_ADMIN_DIALOGS as ɵTM_ADMIN_DIALOGS, type TmAdminDialogs as ɵTmAdminDialogs } from './src/tm-admin-dialogs';
 
 // --- The role page: its layout and the parts a distribution's layout reuses ---

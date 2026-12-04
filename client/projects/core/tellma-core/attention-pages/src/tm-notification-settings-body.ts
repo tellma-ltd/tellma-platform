@@ -704,7 +704,7 @@ export class TmNotificationSettingsBody {
       errors = await this.#injector.get(TM_NOTIFICATION_SETTINGS_ERRORS_LOAD)();
     } catch (failure) {
       // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
-      this.#injector.get(TmTelemetry).error(failure, { source: 'tm-notification-settings' });
+      this.#injector.get(TmTelemetry).error(failure, { where: 'tm-notification-settings' });
       const update = await this.#injector.get(ɵTM_API_UPDATES).check();
       if (run === this.#errorRun) {
         this.#errorsFailure.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline');

@@ -178,7 +178,7 @@ export class TmArrivals {
     );
     this.#arrivals.then(show, (error: unknown) => {
       this.#arrivals = null;
-      this.#telemetry.error(error, { source: 'tm-arrivals' });
+      this.#telemetry.error(error, { where: 'tm-arrivals' });
     });
   }
 }

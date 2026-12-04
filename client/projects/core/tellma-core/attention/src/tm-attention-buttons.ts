@@ -208,7 +208,7 @@ export class TmAttentionButton {
       (error: unknown) => {
         // Offline, or after a deploy removed the chunk: a panel the press
         // opened closes again, so the next hover, focus or press tries again.
-        this.#telemetry.error(error, { source: 'tm-attention-buttons' });
+        this.#telemetry.error(error, { where: 'tm-attention-buttons' });
         this.#loading = null;
         if (untracked(this.#attention.open) === this.#panel) {
           this.#attention.toggle(this.#panel, 'click');

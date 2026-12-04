@@ -130,9 +130,9 @@ export class TmRecordingSessionFlows implements Pick<
     this.#record('started', sub);
   }
 
-  /** Records the expiry path. */
-  expired(): void {
-    this.#record('expired');
+  /** Records the expiry path, with what found the expiry. */
+  expired(source: 'cookie' | '401'): void {
+    this.#record('expired', source);
   }
 
   /** Records the changed-user path. */

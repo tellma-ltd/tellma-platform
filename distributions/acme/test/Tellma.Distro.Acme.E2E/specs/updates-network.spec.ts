@@ -7,9 +7,10 @@ import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 
-// The updates and network flows (spec 0024 §13). The update and offline
-// banners are spec 0028's, so the flows that read them are pending; the
-// hung request is the foundation's own.
+// The updates and network flows (spec 0024 §13). The hung request is the
+// foundation's own. The flows that read the update and offline banners are
+// pending until spec 0028's banner flows, which drive the banners' sources,
+// cover them; the 412 flows wait for a page read to answer with 412.
 
 test.describe('updates and network', () => {
   test('a hung request does not block navigation', async ({ page, text, cast }) => {
@@ -34,7 +35,7 @@ test.describe('updates and network', () => {
   test.fixme('a page read answered 412 with a newer server build offers the update', async () => {});
   test.fixme('a page read answered 412 with an older server build reloads into the server build', async () => {});
   test.fixme('a 412 whose update download is blocked shows the download failure, then Reload anyway', async () => {});
-  // --- Pending: the banners (spec 0028) ---
+  // --- Pending: the banners' flows (spec 0028 §12) ---
   test.fixme('the update banner shows when the worker finds a new version', async () => {});
   test.fixme('an old tab whose background client sync answers 412 after a deployment shows the update banner', async () => {});
   test.fixme('the offline banner shows while the device is offline', async () => {});

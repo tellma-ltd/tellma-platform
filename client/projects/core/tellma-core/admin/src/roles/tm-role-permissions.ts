@@ -35,7 +35,7 @@ import Users from 'lucide/dist/esm/icons/users.mjs';
 
 import { ɵTmPermissionChoiceEditor, type TmPermissionChoiceGroup, ɵTmPermissionFilterEditor } from './tm-permission-editors';
 import { TM_ADMINISTRATOR_ROLE_ID } from './tm-role-ids';
-import { type TmPermissionProblem, tmDiagnosticKey, tmPermissionProblems, tmProblemKey } from './tm-role-problems';
+import { type TmPermissionProblem, tmPermissionProblems, tmProblemText } from './tm-role-problems';
 import { TM_PERMISSION_WILDCARD, ɵTmRoleSecurables } from './tm-role-securables';
 import { tmRegisterRoleStrings } from './tm-role-strings';
 
@@ -832,13 +832,7 @@ export class TmRolePermissions {
    * @returns The text.
    */
   #problemText(problem: TmPermissionProblem): string {
-    const key = tmProblemKey(problem.code);
-    if (key === undefined) {
-      return problem.code;
-    }
-    const first = problem.diagnostics[0];
-    const diagnostic = first === undefined ? '' : this.#server.message(tmDiagnosticKey(first.code), first.arguments)();
-    return this.#server.message(key, { diagnostic })();
+    return tmProblemText(this.#server, problem);
   }
 
   /**

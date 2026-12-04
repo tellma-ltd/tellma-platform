@@ -81,7 +81,7 @@ export class TmShellLazyContent {
       (component) => this.#component.set(component),
       (error: unknown) => {
         // Offline, or after a deploy removed the chunk.
-        telemetry.error(error, { source: 'tm-shell-lazy-content' });
+        telemetry.error(error, { where: 'tm-shell-lazy-content' });
         this.#failed.set(true);
       },
     );
