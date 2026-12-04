@@ -104,39 +104,17 @@ interface TmSearchModule {
   readonly TmSearchHost: Type<unknown>;
 }
 
-/** The search host, from its own entry point, which the app's build splits into a chunk of its own. */
-const search: TmLazyComponent = () => (import('@tellma/core/search' as string) as Promise<TmSearchModule>).then((module) => module.TmSearchHost);
-
 /** What `@tellma/core/dashboards` holds for the route table. */
 interface TmDashboardsModule {
   /** The home page's host. */
   readonly TmHomeHost: Type<unknown>;
 }
 
-/**
- * Loads the home page's host from `@tellma/core/dashboards`, whose specifier
- * is cast for the reason {@link tmShellComponent} gives: the dashboards entry
- * point imports this one.
- *
- * @returns The host's component.
- */
-const home: TmLazyComponent = () => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost);
-
 /** The details entry point's module, as far as the primary reads it. */
 interface TmDetailsModule {
   /** The routed details host. */
   readonly TmDetailsHost: Type<unknown>;
 }
-
-/**
- * Loads the details host from `@tellma/core/details`, whose specifier is
- * cast for the reason {@link tmShellComponent} gives: the details entry
- * point imports this one.
- *
- * @returns The host's component.
- */
-const details: TmLazyComponent = () =>
-  (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost);
 
 /** What `@tellma/core/admin` holds for the route table. */
 interface TmAdminModule {
@@ -148,21 +126,22 @@ interface TmAdminModule {
 
 /** The host of each route family whose component the route data does not name. */
 export const TM_ROUTE_HOSTS = {
-  /** The tenant home's host, which picks the `home` hatch or the default home. */
-  home,
-  /** The search host: an entity's search page and a drill-through list, which hosts the entity's `search` hatch. */
-  search,
-  /** The details host, which hosts an entity's `details` page, for create and view. */
-  details,
+  // Each entry point's specifier is cast for the reason tmShellComponent
+  // gives: the entry point imports this one. Each loader is written in
+  // place, so the bundle holds no binding of its own for it.
+  /** The tenant home's host, from `@tellma/core/dashboards`, which picks the `home` hatch or the default home. */
+  home: () => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost),
+  /**
+   * The search host, from `@tellma/core/search`: an entity's search page and
+   * a drill-through list, which hosts the entity's `search` hatch.
+   */
+  search: () => (import('@tellma/core/search' as string) as Promise<TmSearchModule>).then((module) => module.TmSearchHost),
+  /** The details host, from `@tellma/core/details`, which hosts an entity's `details` page, for create and view. */
+  details: () => (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost),
   /** The coded report host. */
   report: placeholder,
-  /**
-   * The settings page, from `@tellma/core/admin`, whose specifier is cast
-   * for the reason {@link tmShellComponent} gives: the admin entry point
-   * imports this one. The loader is written in place, so the bundle holds
-   * no binding of its own for it.
-   */
+  /** The settings page, from `@tellma/core/admin`. */
   settings: () => (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmSettingsPage),
-  /** The My settings hub, from `@tellma/core/admin`, loaded as the settings page is. */
+  /** The My settings hub, from `@tellma/core/admin`. */
   me: () => (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmMeHub),
 } as const satisfies Readonly<Record<string, TmLazyComponent>>;

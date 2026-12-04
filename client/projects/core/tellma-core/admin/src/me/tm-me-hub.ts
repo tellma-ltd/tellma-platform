@@ -41,12 +41,11 @@ import {
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
-import { TmIcon, type TmIconSource } from '@tellma/core-ui/icon';
+import { TmIcon, type TmIconNode, type TmIconSource } from '@tellma/core-ui/icon';
 import { type TmMenuEntry, TmMenu, TmMenuTrigger } from '@tellma/core-ui/menu';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmDetailsPage } from '@tellma/core/details';
-import Bell from 'lucide/dist/esm/icons/bell.mjs';
 import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
 import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
 import Globe from 'lucide/dist/esm/icons/globe.mjs';
@@ -79,6 +78,18 @@ import { tmMeTenant } from './tm-me-tenant';
 // sections' bodies load in chunks of their own, Notifications' from the
 // attention pages' entry point, as each one first shows.
 
+/**
+ * Lucide's `bell`, as `lucide/dist/esm/icons/bell.mjs` draws it. The data is
+ * written here rather than imported from that module: the app bar's bell in
+ * the first frame imports the module, and a lazy chunk importing it too has
+ * the app's build split it out of the first frame's chunk into a file of
+ * its own, which every first frame would then load.
+ */
+const BELL: TmIconNode = [
+  ['path', { d: 'M10.268 21a2 2 0 0 0 3.464 0' }],
+  ['path', { d: 'M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326' }],
+];
+
 /** A section of the hub, as its child route names it. */
 type TmMeSection = 'profile' | 'region' | 'display' | 'notifications';
 
@@ -87,7 +98,7 @@ const SECTIONS: readonly { readonly id: TmMeSection; readonly icon: TmIconSource
   { id: 'profile', icon: IdCard },
   { id: 'region', icon: Globe },
   { id: 'display', icon: SunMoon },
-  { id: 'notifications', icon: Bell },
+  { id: 'notifications', icon: BELL },
 ];
 
 /** Account's icons: the person, and the mirrored arrow that says it opens elsewhere. */
