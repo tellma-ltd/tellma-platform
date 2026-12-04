@@ -58,9 +58,16 @@ async function paste(page: Page, text: string): Promise<void> {
   await page.evaluate((text) => {
     const data = new DataTransfer();
     data.setData('text/plain', text);
-    (document.activeElement ?? document.body).dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
-    );
+    const event = new ClipboardEvent('paste', {
+      clipboardData: data,
+      bubbles: true,
+      cancelable: true,
+    });
+    // Firefox gives a constructed paste event a clipboard of its own, empty but writable.
+    if (event.clipboardData?.getData('text/plain') !== text) {
+      event.clipboardData?.setData('text/plain', text);
+    }
+    (document.activeElement ?? document.body).dispatchEvent(event);
   }, text);
 }
 
