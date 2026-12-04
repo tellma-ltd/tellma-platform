@@ -384,6 +384,16 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-463 — No nightly job runs Acme @quarantine tests; PC-F129 adds one (2026-12-03)
+
+PC-170's Review 2 (R2-4) found that every Acme step in nightly-tier.yml excludes @quarantine, and that client-e2e-quarantine runs only client/e2e. So an Acme test quarantined under PROCESS §5.3 never runs, which defeats §5.3's non-blocking quarantine job.
+- It also undercuts D-460: there, PC-206 quarantined shell-axe:169 and tenant-shell:153 on the assumption that they keep producing evidence nightly.
+
+Ruling:
+- The fix row PC-F138 goes to PC-F129, which owns those quarantines and the flake family (D-462). It adds an acme-e2e-quarantine job modelled on client-e2e-quarantine.
+- PC-170's quarantined Enter probe becomes a test.fail() tagged @perf, so it runs nightly and flags when PC-F135 lands.
+- During that review, a gh api log download was refused by a permission check. The reviewer did not retry it, and gh api is forbidden in this run anyway, so this is not a §9 notification.
+
 ### D-462 — Six platform-core PR runs are red on single flaky Acme e2e tests: PC-F129 is the stop-the-line fix, and integrations continue (2026-12-03)
 
 The §5.3 run list shows six red pull_request runs on platform-core: 47158622045 (3c8f6efd), 47158814389 (b490a1c9), 47197233278 (27835170), 47209452101 (d8c65305), 47209756933 (2e72e4c8) and 47222524659 (2691058f).
