@@ -8,6 +8,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  DOCUMENT,
   inject,
   Injectable,
   Injector,
@@ -38,8 +39,9 @@ import { TM_STORE_DATABASE } from '../state/store/tm-store-layout';
 import { TM_BOOT_RECORD_KEY } from '../state/tm-boot-record';
 import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { TmUrls } from '../urls/tm-urls';
-import { tmParseProfileCookie } from './tm-profile';
+import { type TmProfile, tmParseProfileCookie } from './tm-profile';
 import { TmSession } from './tm-session';
+import { type TmSessionEnd, tmWriteSessionEnd } from './tm-session-end';
 import { TM_SESSION_HOST } from './tm-session-host';
 import { TM_PROFILE_COOKIE_DELETE, TmSessionPaths } from './tm-session-paths';
 
@@ -50,14 +52,28 @@ import { TM_PROFILE_COOKIE_DELETE, TmSessionPaths } from './tm-session-paths';
 //   second while any tab saves (at most the 60 s write watchdog), the one
 //   confirm about what is still at risk, then the telemetry flush, the
 //   signing-out broadcast, `/bff/logout`, the session clean-up and the
-//   signed-out broadcast; a failure restores the session and shows a toast;
+//   signed-out broadcast; a failure restores the session and shows a toast.
+//   Each drafts query first makes every tab send what it holds unsaved
+//   behind a timer (preferences, the locale write), so the wait for running
+//   saves covers those writes too. The tab leaves with a replace, so Back
+//   never returns to its page;
 // - the other tabs' side: the signing-out overlay, lifted after 15 s with no
 //   signed-out message; the signed-out page; the session-ended dialog; the
-//   reload after the user signed in again; another user's session;
-// - signed out elsewhere, which the leader tab hears from its hub;
+//   reload after the user signed in again; another user's session. A
+//   message about a session the cookie no longer names is stale, and
+//   neither deletes the newer session's cookie nor clears its drafts;
+// - signed out elsewhere, which the leader tab hears from its hub, and which
+//   a tab that is already signing out ignores: it is the echo of its own
+//   sign-out;
 // - the expiry path: the clean-up, the stale cookie, the broadcast and the
 //   session-ended dialog, or the sign-in-failed page right after a sign-in;
-// - the changed-user path, and the re-check triggers of §8.8.
+// - the changed-user path, and the re-check triggers of §8.8, among them a
+//   page that comes back from the back-forward cache after it left, which
+//   leaves again at once, hidden.
+//
+// The session ends that no longer have a session to send their telemetry
+// under (an expiry, a sign-out heard from another tab or the server, a
+// change of user) are kept for the tab's next authenticated start to report.
 
 /** The session flows' English strings, under `tm.session`. */
 export const TM_SESSION_STRINGS_EN = {
@@ -158,6 +174,7 @@ export class TmSessionFlows {
   readonly #injector = inject(Injector);
   readonly #paths = inject(TmSessionPaths);
   readonly #host = inject(TM_SESSION_HOST);
+  readonly #document = inject(DOCUMENT);
   readonly #telemetry = inject(TmTelemetry);
   readonly #bus = inject(TmTabBus);
   readonly #l10n = inject(TmLocalization);
@@ -168,8 +185,10 @@ export class TmSessionFlows {
 
   /** The sign-out in progress, which a second call joins. */
   #signingOut: Promise<void> | null = null;
-  /** Whether the tab is leaving for good: signed out, or restarting for another user. */
+  /** Whether the tab is leaving for good: signing out, signed out, or restarting for another user. */
   #leaving = false;
+  /** Where the tab left for, which a return from the back-forward cache leaves for again. */
+  #leftFor: string | null = null;
   /** Whether the session-ended dialog is open. */
   #ended = false;
   /** Lifts the overlay another tab's sign-out showed here, while it shows. */
@@ -180,12 +199,14 @@ export class TmSessionFlows {
     this.#l10n.ɵregisterStrings('session', TM_SESSION_STRINGS_EN);
     // --- Re-check triggers (§8.8): the tab comes into view, or back from the back-forward cache ---
     // A `pageshow` after this chunk loaded is always a return from the
-    // cache: the document's own first one fired long before.
+    // cache: the document's own first one fired long before. A page that
+    // had left for good (a sign-out, another user) leaves again at once,
+    // hidden, so Back never shows the previous session's page.
     const host = inject(TM_API_HOST);
     const recheck = (): void => this.#recheck();
     const stops = [
       host.listen('document', 'visibilitychange', () => host.visible() && recheck()),
-      host.listen('window', 'pageshow', recheck),
+      host.listen('window', 'pageshow', () => this.#restored()),
     ];
     inject(DestroyRef).onDestroy(() => stops.forEach((stop) => stop()));
   }
@@ -200,18 +221,21 @@ export class TmSessionFlows {
     switch (message.type) {
       case 'drafts.query':
         // The query travels on the user's channel, so it is this user's.
+        // What the tab holds unsaved goes out first, so the answer counts it
+        // as a running save and the sign-out waits for it.
         if (own !== null) {
+          this.#flush();
           this.#bus.post({ type: 'drafts.reply', replyTo: message.replyTo, ...this.#answer(own) });
         }
         break;
       case 'session.signing-out':
-        if (message.sub === own) {
+        if (message.sub === own && this.#newer(message.sh) === null) {
           this.#otherSigningOut();
         }
         break;
       case 'session.signed-out':
         if (message.sub === own) {
-          void this.#signedOut(own, 'other-tab');
+          void this.#signedOut(own, 'other-tab', message.sh);
         }
         break;
       case 'session.expired':
@@ -260,18 +284,22 @@ export class TmSessionFlows {
 
   /**
    * The rest of the expiry path, once the session turned expired: the
-   * session clean-up, the stale cookie's delete and the broadcast, then the
-   * session-ended dialog, whose Sign in waits for them. Right after a
-   * sign-in the sign-in is failing, so the boot's sign-in-failed page shows
-   * instead, and its Try again signs in.
+   * session clean-up, the stale cookie's delete, the expiry kept for the
+   * next sign-in to report, and the broadcast, then the session-ended
+   * dialog, whose Sign in waits for them. Right after a sign-in the sign-in
+   * is failing, so the boot's sign-in-failed page shows instead, and its
+   * Try again signs in.
+   *
+   * @param source - What found the expiry: the cookie check, or a `401` from the server.
    */
-  expired(): void {
+  expired(source: 'cookie' | '401'): void {
     const sub = this.#sub();
     // Spec 0024 §8.6 step 2: the expiry keeps the drafts, and the boot record's user and tenant.
     const done = this.#cleanUp(sub, false).then(() => {
       // After a 401 the cookie may still be present; deleting it keeps the
       // returning boot from running the app again into the same 401.
       this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
+      this.#keepEnd({ event: 'expired', source });
       if (sub !== null) {
         this.#bus.post({ type: 'session.expired', sub });
       }
@@ -299,8 +327,9 @@ export class TmSessionFlows {
       return;
     }
     this.#leaving = true;
+    // Spec 0026 §3.4: the previous user's queue is never sent; the new
+    // session's start reports the change.
     this.#telemetry.event('tm.session.changed-user');
-    this.#telemetry.flush();
     const previous = this.#sub();
     if (previous !== null) {
       this.#clearDrafts(previous);
@@ -309,17 +338,22 @@ export class TmSessionFlows {
     if (now !== null) {
       this.#bus.post({ type: 'session.changed', sub: now.sub });
     }
-    this.#host.location.replace('/');
+    this.#keepEnd({ event: 'changed-user' });
+    this.#depart('/');
   }
 
   /**
    * Runs the signed-out-elsewhere path: this tab cleans up
-   * for every tab, tells them, and shows the signed-out page.
+   * for every tab, tells them, and shows the signed-out page. A tab already
+   * signing out ignores it: the server ends the session it signs out of
+   * before it answers, so this is the echo of that sign-out, which its own
+   * tab finishes and announces.
    */
   signedOutElsewhere(): void {
     const sub = this.#sub();
-    if (sub !== null) {
-      void this.#signedOut(sub, 'elsewhere');
+    if (sub !== null && untracked(this.#paths.state) !== 'signing-out') {
+      // The session that ended is the one the cookie names; the other tabs check it against theirs.
+      void this.#signedOut(sub, 'elsewhere', tmParseProfileCookie(this.#host.cookies())?.sh);
     }
   }
 
@@ -396,6 +430,8 @@ export class TmSessionFlows {
    */
   async #ask(sub: string): Promise<TmDraftsAnswers> {
     const replyTo = crypto.randomUUID();
+    // This tab's unsaved preferences go out first, as every other tab's do on the query.
+    this.#flush();
     const replies = [this.#answer(sub)];
     const subscription = this.#bus.messages.subscribe((message) => {
       if (message.type === 'drafts.reply' && message.replyTo === replyTo) {
@@ -452,25 +488,32 @@ export class TmSessionFlows {
    * @returns A promise that never settles once the tab leaves.
    */
   async #leave(sub: string): Promise<never> {
+    // From here the tab is leaving: the server's session-ended push and the
+    // other tabs' signed-out messages are the echo of this sign-out.
+    this.#leaving = true;
+    const sh = tmParseProfileCookie(this.#host.cookies())?.sh;
     this.#telemetry.event('tm.session.signed-out', { origin: 'self' });
     this.#telemetry.flush();
     this.#paths.state.set('signing-out');
-    this.#bus.post({ type: 'session.signing-out', sub });
+    this.#bus.post({ type: 'session.signing-out', sub, ...(sh === undefined ? {} : { sh }) });
     let redirect: unknown;
     try {
       redirect = (await this.#injector.get(TmApi).write<{ readonly redirectUrl?: unknown } | null>(LOGOUT_ROUTE, { scope: 'global' }))
         ?.redirectUrl;
     } catch (error) {
       // Spec 0028 §8.1: a failure is a sticky toast; the other tabs lift their overlay after 15 s.
+      this.#leaving = false;
       this.#paths.state.set('active');
       this.#injector.get(TmToasts).show({ tone: 'error', title: this.#text('failed')(), duration: 'sticky' });
       throw error;
     }
     await this.#cleanUp(sub, true);
-    this.#bus.post({ type: 'session.signed-out', sub });
+    this.#bus.post({ type: 'session.signed-out', sub, ...(sh === undefined ? {} : { sh }) });
     // The BFF answers its end-session URL; the signed-out page is the
-    // local sign-out's, and the fallback for an answer without one.
-    this.#host.location.assign(typeof redirect === 'string' && redirect !== '' ? redirect : this.#injector.get(TmUrls).signedOut());
+    // local sign-out's, and the fallback for an answer without one. A
+    // return from the back-forward cache goes to the signed-out page.
+    const signedOut = this.#injector.get(TmUrls).signedOut();
+    this.#depart(typeof redirect === 'string' && redirect !== '' ? redirect : signedOut, signedOut);
     return new Promise<never>(() => undefined);
   }
 
@@ -505,11 +548,27 @@ export class TmSessionFlows {
    * for every tab first and tells them; every other tab clears its own
    * session storage.
    *
+   * A message about a session the cookie no longer names arrived after the
+   * user signed in again: the tab reloads into the new session, or, for
+   * another user, takes the changed-user path, and in neither case deletes
+   * the cookie or clears the drafts.
+   *
    * @param sub - The user.
    * @param origin - Where the sign-out came from.
+   * @param sh - The handle of the session that ended, when known.
    */
-  async #signedOut(sub: string, origin: 'other-tab' | 'elsewhere'): Promise<void> {
+  async #signedOut(sub: string, origin: 'other-tab' | 'elsewhere', sh: string | undefined): Promise<void> {
     if (this.#leaving) {
+      return;
+    }
+    const newer = this.#newer(sh);
+    if (newer !== null) {
+      this.#lift?.();
+      if (newer.sub === sub) {
+        this.#host.location.reload();
+      } else {
+        this.changedUser();
+      }
       return;
     }
     this.#leaving = true;
@@ -518,14 +577,75 @@ export class TmSessionFlows {
     this.#telemetry.event('tm.session.signed-out', { origin });
     if (origin === 'elsewhere') {
       await this.#cleanUp(sub, true);
-      this.#bus.post({ type: 'session.signed-out', sub });
+      this.#bus.post({ type: 'session.signed-out', sub, ...(sh === undefined ? {} : { sh }) });
     } else {
       // The signing-out tab swept the shared stores; a tab's session storage is its own.
       await this.#injector.get(TmClientCache).clearAll({ keep: (_name, area) => area !== 'session-storage' });
       this.#clearDrafts(sub);
     }
+    this.#keepEnd({ event: 'signed-out', origin });
     this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
-    this.#host.location.replace(this.#injector.get(TmUrls).signedOut());
+    this.#depart(this.#injector.get(TmUrls).signedOut());
+  }
+
+  /**
+   * The cookie's session when it is a newer one than the session a message
+   * names: the user signed in again, as the same user or another, after
+   * that session ended. `null` when the message names no session, no
+   * session runs, or the cookie's is the one named.
+   *
+   * @param sh - The handle of the session the message names, when known.
+   * @returns The newer session's profile, or `null`.
+   */
+  #newer(sh: string | undefined): TmProfile | null {
+    const current = sh === undefined ? null : tmParseProfileCookie(this.#host.cookies());
+    return current !== null && current.sh !== sh ? current : null;
+  }
+
+  /**
+   * Leaves the tab for good with a replace, so the page it leaves is not in
+   * the history.
+   *
+   * @param url - Where to go.
+   * @param restore - Where a return from the back-forward cache goes, when not `url`.
+   */
+  #depart(url: string, restore = url): void {
+    this.#leftFor = restore;
+    this.#host.location.replace(url);
+  }
+
+  /**
+   * Handles a return from the back-forward cache: a page that had left for
+   * good hides and leaves again at once; any other re-checks its cookie.
+   */
+  #restored(): void {
+    if (this.#leftFor !== null) {
+      this.#document.documentElement.style.setProperty('visibility', 'hidden');
+      this.#host.location.replace(this.#leftFor);
+      return;
+    }
+    this.#recheck();
+  }
+
+  /**
+   * Keeps a session end for the tab's next authenticated start to report:
+   * its telemetry can no longer leave under the session that ended.
+   *
+   * @param end - The session end.
+   */
+  #keepEnd(end: TmSessionEnd): void {
+    tmWriteSessionEnd(this.#host.sessionStorage, end);
+  }
+
+  /** Runs the services' sign-out flushes, so what they hold unsaved goes out as writes now; one that throws stops none of the others. */
+  #flush(): void {
+    for (const flush of [this.#parts.preferencesFlush, this.#parts.localeFlush]) {
+      try {
+        flush?.();
+      } catch (error) {
+        this.#telemetry.error(error, { where: 'tm-session' });
+      }
+    }
   }
 
   /**

@@ -10,6 +10,7 @@ import { TmApiError } from '../api/tm-api-error';
 import { TM_API_HOST } from '../api/tm-api-host';
 import type { TmMeLocaleResult } from '../state/launch/tm-launch-docs';
 import { TmCacheRefresher } from '../state/sync/tm-cache-refresher';
+import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { TM_LOCALE_FIELDS } from './tm-locale-resolution';
 
 // The coalesced locale write (spec 0024 §7.2): the localization service's
@@ -23,7 +24,7 @@ import { TM_LOCALE_FIELDS } from './tm-locale-resolution';
 // failure left the server counted reachable, after a backoff; any other
 // failure is reported. A queue left when the page hides goes out at once to
 // its tenant, as a send whose answer is never read, and a queue left when
-// the tab enters another tenant goes out at once.
+// the tab enters another tenant, or when the user signs out, goes out at once.
 //
 // The applied change stands either way: the writer keeps each member's
 // latest choice, which stands over the stored preference while a write of
@@ -146,6 +147,8 @@ export class TmLocaleWrite {
   constructor() {
     // --- Leaving the page: every queue goes out at once, its answer unread ---
     const stop = inject(TM_API_HOST).listen('window', 'pagehide', () => this.#sendNow());
+    // --- A sign-out: every waiting queue goes out at once, while the session can still save it ---
+    inject(TM_STATE_PARTS).localeFlush = () => this.#fireOthers(null);
     this.#app.onDestroy(() => {
       stop();
       for (const entry of this.#queues.values()) {

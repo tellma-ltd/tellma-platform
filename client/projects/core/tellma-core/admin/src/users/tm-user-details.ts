@@ -3,11 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal } from '@angular/core';
-import { type TmEntityType, type TmId, TmLocalization, TmPermissions } from '@tellma/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { type TmEntityType, TmLocalization, TmPermissions } from '@tellma/core';
 import { TmBadge } from '@tellma/core-ui/badge';
 import { injectTmDetails, TmDetailsKit, TmFieldGroup } from '@tellma/core/details';
 
+import { TmUserAccess } from '../access/tm-user-access';
 import { TmCalendarField, TmDigitsField, TmLanguageField, TmRegionField, TmTimeZoneField } from '../locale/tm-locale-fields';
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { TmSignatureField } from './tm-signature-field';
@@ -149,20 +150,6 @@ export class TmUserFields {
 }
 
 /**
- * The Access tab's body: what the user may do, which a later version
- * shows. Internal: the user tabs render it while it is a placeholder.
- */
-@Component({
-  selector: 'tm-user-access',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: ``,
-})
-export class ɵTmUserAccess {
-  /** The user whose access the tab shows. */
-  readonly user: InputSignal<TmId | null> = input<TmId | null>(null);
-}
-
-/**
  * A user's tabs, for a details card's section: Roles, the memberships
  * grid; Sign-in, how the user signs in and was last active; and Access,
  * for a reader of roles.
@@ -174,7 +161,7 @@ export class ɵTmUserAccess {
  */
 @Component({
   selector: 'tm-user-tabs',
-  imports: [TmDetailsKit, TmUserMemberships, TmUserSignIn, ɵTmUserAccess],
+  imports: [TmDetailsKit, TmUserAccess, TmUserMemberships, TmUserSignIn],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <tm-details-tabs>

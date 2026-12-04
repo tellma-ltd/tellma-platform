@@ -143,6 +143,7 @@ export const TM_SHELL_STRINGS_AR: TmStringTree = {
       loading: 'جارٍ التحميل…',
       failed: `تعذّر فتح هذا. ${imperative('تحقّق', 'تحقّقي')} من اتصالك ثم ${imperative('حاول', 'حاولي')} مجددًا.`,
     },
+    shortcuts: { toasts: 'الانتقال إلى أحدث رسالة' },
   },
   aboutDialog: {
     copy: 'نسخ الإصدار',

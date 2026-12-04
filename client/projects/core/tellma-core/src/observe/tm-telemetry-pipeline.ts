@@ -13,6 +13,7 @@ import { TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import { TmRequestLog, type TmRequestRecord } from '../requests/tm-request-log';
 import { type TmRequestCollection, TmRequestMeasures } from '../requests/tm-request-measures';
 import { TmSession } from '../session/tm-session';
+import { tmReportSessionEnd } from '../session/tm-session-end';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import { TmUrls } from '../urls/tm-urls';
@@ -27,11 +28,14 @@ import type { TmTelemetryCall, TmTelemetryCallContext, TmTelemetryItem, TmTeleme
 // after an error, when the tab hides or the page is hidden, on a tenant
 // switch and on `flush()`; a flush cuts it into one tenant's batches of at
 // most 100 items and 16 KB, sent through TmApi.send one a second, so the
-// `pagehide` of an unload sends one batch. An item takes its tenant, page and
-// recent requests from what its call saw where it was made, so a call the
-// front held until this chunk loaded is recorded as it was made. Offline,
-// without an active session or before the UI version is known, the queue
-// holds within its cap of 200. The request outcomes (§5.3) are measured here
+// `pagehide` of an unload sends one batch; an explicit `flush()` sends its
+// batches at once, every tenant's, since its page may be about to leave. An item takes its
+// tenant, page and recent requests from what its call saw where it was made,
+// so a call the front held until this chunk loaded is recorded as it was
+// made. Offline, without an active session of the tab's own user (the
+// cookie names none or another's) or before the UI version is known, the
+// queue holds within its cap of 200, rather than cutting batches the send
+// would drop. The request outcomes (§5.3) are measured here
 // too: each change of the request log is collected into the flush window's
 // summaries, and its slow requests are recorded as they settle; each flush
 // first records the window's summaries, and the page hidden for good first
@@ -110,7 +114,7 @@ export interface TmTelemetryHost {
   readonly tenantId: () => number | null;
   /** The routed page, or `null` before the first page. */
   readonly page: () => TmTelemetryPage | null;
-  /** Whether sending is held: offline, or no active session. */
+  /** Whether sending is held: offline, or no active session of the tab's own user. */
   readonly held: () => boolean;
   /** The three most recent requests' trace ids, newest first. */
   readonly recentTraceIds: () => readonly string[];
@@ -175,6 +179,9 @@ const ERROR_MS = 1_000;
 
 /** The pause between the batches of one flush. */
 const PACE_MS = 1_000;
+
+/** The most batches an explicit flush sends at once, before the rest go paced. */
+const FLUSH_NOW_BATCHES = 5;
 
 /** The most items in a batch. */
 const BATCH_ITEMS = 100;
@@ -252,7 +259,7 @@ export class TmTelemetryPipeline {
             this.#error(args[0], args[1], args[2], at);
             break;
           case 'flush':
-            this.flush();
+            this.#flushNow();
             break;
         }
       });
@@ -299,6 +306,26 @@ export class TmTelemetryPipeline {
         this.flush();
       }, PACE_MS);
     });
+  }
+
+  /**
+   * The flush a caller asks for, as a page about to leave does (a sign-out,
+   * a reload): its batches go now, every tenant's (up to five), even within
+   * the second after the last one, where the pacing would hold them until the
+   * page is gone.
+   */
+  #flushNow(): void {
+    // Each pass sends one batch and arms the pace timer; a pass that sends
+    // nothing (held, or nothing queued) arms none and ends the loop, and what
+    // remains after the last pass goes paced.
+    for (let batch = 0; batch < FLUSH_NOW_BATCHES; batch++) {
+      clearTimeout(this.#paceTimer);
+      this.#paceTimer = undefined;
+      this.flush();
+      if (this.#paceTimer === undefined || (this.#queue.length === 0 && this.#drops.size === 0)) {
+        break;
+      }
+    }
   }
 
   /**
@@ -767,7 +794,9 @@ function tmAppTelemetryHost(injector: Injector, recent: WritableSignal<readonly 
       const context = contexts.current();
       return context === null ? null : { route: context.routeTemplate, pageKind: context.kind };
     },
-    held: () => !api.online() || session.state() !== 'active',
+    // A batch goes only under the tab's own session: once the cookie names
+    // none or another user's, the send would be dropped, so the queue waits.
+    held: () => !api.online() || session.state() !== 'active' || session.check() !== 'same',
     recentTraceIds: () => requests.recent().slice(0, 3).map((request) => request.traceId),
     requests: () => requests.recent(),
     send: (batch) => api.send(TM_TELEMETRY_ROUTE, batch, { background: true }),
@@ -854,5 +883,8 @@ export function tmStartTelemetry(
       });
     }
   }
+  // --- The end of the tab's previous session, which only this session can send ---
+  // After the front has made this pipeline its sink, so the event comes here.
+  queueMicrotask(() => tmReportSessionEnd(injector));
   return { take, errors: () => pipeline.errors };
 }
