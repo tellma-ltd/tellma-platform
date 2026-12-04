@@ -4,14 +4,17 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChildren, type Signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import {
   TM_APP_DECLARATIONS,
   TmEntities,
   TmLocalization,
   TmPermissions,
   TmUrls,
+  ɵtmRoutedTenant,
   type TmDashboardWidgetModel,
   type TmReportArgs,
+  type TmTenantUrls,
   type TmTextSlots,
   type TmWidgetDefinition,
   type TmWidgetTypeDeclaration,
@@ -102,8 +105,26 @@ export class TmDashboardGrid {
   readonly #l10n = inject(TmLocalization);
   readonly #permissions = inject(TmPermissions);
   readonly #attention = inject(TmAttention);
-  readonly #urls = inject(TmUrls);
   readonly #entities = inject(TmEntities);
+
+  /**
+   * The grid's own tenant's URL builders: the app may navigate out of the
+   * tenant while the grid still shows, and its layout, which builds the
+   * lists' "View all" links, may run again before it goes. A grid routed
+   * under a tenant keeps that tenant; one shown outside the routes builds
+   * into the routed tenant.
+   */
+  readonly #urls: TmTenantUrls = ((urls: TmUrls, path: string): TmTenantUrls => {
+    const tenant = ɵtmRoutedTenant(path);
+    return tenant === null ? urls : urls.forTenant(tenant);
+  })(
+    inject(TmUrls),
+    '/' +
+      (inject(ActivatedRoute, { optional: true })
+        ?.snapshot.pathFromRoot.flatMap((route) => route.url)
+        .map((segment) => segment.path)
+        .join('/') ?? ''),
+  );
 
   /** The app's widget type declarations, by key. */
   readonly #types: ReadonlyMap<string, TmWidgetTypeDeclaration> = new Map(

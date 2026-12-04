@@ -92,8 +92,9 @@ describe("the core feature's attention pages", () => {
     expect(member(tmJobs, 'details')).toBeTypeOf('function');
   });
 
-  it('hold the Assignments page back from the core feature until the server composes its entity', () => {
-    expect(TM_CORE_FEATURE.entities).not.toContain(tmAssignments);
+  it('join the Assignments page to the core feature with its tabs, leaving the tray actions out of pages', () => {
+    expect(TM_CORE_FEATURE.entities).toContain(tmAssignments);
+    expect(member(tmAssignments, 'actions')).toEqual([{ name: 'summary' }, { name: 'seen' }]);
     expect(member(tmAssignments, 'tabs')).toEqual([
       { key: 'to-me', labelKey: 'Core_Assignment_Tab_ToMe', queryex: "AssigneeId = me() and State = 'Open'" },
       { key: 'by-me', labelKey: 'Core_Assignment_Tab_ByMe', queryex: "AssignedById = me() and AssigneeId != me() and State = 'Open'" },

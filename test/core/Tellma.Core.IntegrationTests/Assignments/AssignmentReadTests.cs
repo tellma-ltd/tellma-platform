@@ -5,6 +5,8 @@
 
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -68,7 +70,13 @@ namespace Tellma.Core.IntegrationTests.Assignments
             int toDee = await fixture.InsertAsync(dee, caller, secondsAgo: 15);
             _ = await fixture.InsertAsync(dee, caller, secondsAgo: 8, state: AssignmentState.Handed, closedById: dee);
 
+            using MetricCollector<long> summaries = new(fixture.Instance.GetRequiredService<IMeterFactory>(), AssignmentsTelemetryNames.MeterName, AssignmentsTelemetryNames.Summaries);
             AssignmentsSummary summary = await fixture.InvokeAsync<AssignmentsSummary>(subject, AssignmentService.SummaryAction);
+
+            // --- One summary counted, tagged with nothing that names the tenant or the caller ---
+            CollectedMeasurement<long> counted = Assert.Single(summaries.GetMeasurementSnapshot());
+            Assert.Equal(1, counted.Value);
+            Assert.Empty(counted.Tags);
 
             Assert.Equal((4, 2, 1), (summary.Open, summary.New, summary.OpenByMe));
             Assert.Equal(await fixture.SeenAtAsync(caller), summary.SeenAt);
@@ -296,6 +304,11 @@ namespace Tellma.Core.IntegrationTests.Assignments
             int closed = await fixture.InsertAsync(caller, ben, secondsAgo: 60, AssignmentState.Handed, nodes[0], captionJson: /*lang=json,strict*/ """{"code":"N-1"}""", closedById: caller);
             int open = await fixture.InsertAsync(ben, ada, secondsAgo: 30, AssignmentState.Open, nodes[0], comment: "Over to you", captionJson: /*lang=json,strict*/ """{"code":"N-1"}""");
 
+            // The newest two share one instant, as two writes of one batch do: the higher id comes first.
+            await fixture.Connect.ExecuteAsync(
+                ConnectDatabase.TenantA,
+                Invariant($"UPDATE [core].[Assignments] SET [AssignedAt] = (SELECT [AssignedAt] FROM [core].[Assignments] WHERE [Id] = {closed}) WHERE [Id] = {open};"));
+
             // --- The hidden node's row, which no trail shows ---
             _ = await fixture.InsertAsync(hidden, hidden, secondsAgo: 10, AssignmentState.Open, nodes[1]);
 
@@ -315,6 +328,11 @@ namespace Tellma.Core.IntegrationTests.Assignments
             // --- The users of the rows the trail holds, and nobody else's ---
             JsonProperty users = Assert.Single(trail.GetProperty("related").EnumerateObject());
             Assert.Equal([caller, ada, ben], users.Value.EnumerateArray().Select(static user => user.GetProperty("id").GetInt32()).Order());
+
+            // --- They stay with the trail: the read's own related entities name none of them ---
+            int[] alsoRelated = [.. (read.Related?.Sets.Values ?? []).SelectMany(static set => set.Entities).OfType<User>().Select(static user => user.Id)];
+            Assert.DoesNotContain(ada, alsoRelated);
+            Assert.DoesNotContain(ben, alsoRelated);
         }
 
         [Fact]

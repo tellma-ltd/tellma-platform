@@ -100,27 +100,20 @@ export function tmRouteTestMetadata(): TmClientMetadata {
 }
 
 /**
- * The route test metadata and a feature that give assignments their own
- * search page at `/17/assignments`, with the lists' two tabs, so the home's
- * assignment lists link to it.
+ * The route test metadata and a feature that route the core feature's
+ * Assignments page, at `/17/assignments` with its tabs, to the test page, so
+ * the home's assignment lists link to it and following a link loads nothing
+ * real. The recorded metadata already names the assignments' stack.
  *
- * @returns The metadata, and the feature that declares the page.
+ * @returns The metadata, and the feature that patches the page.
  */
 export function tmAssignmentsTestRoute(): { readonly metadata: TmClientMetadata; readonly feature: TmFeature } {
-  const base = tmRouteTestMetadata();
   return {
-    metadata: { ...base, entities: [...base.entities, summary('core.Assignment', 'assignments', 'stack')] },
+    metadata: tmRouteTestMetadata(),
     feature: tmFeature({
       key: 'acme-assignments',
-      entities: [
-        tmEntity('core.Assignment', {
-          tabs: [
-            { key: 'to-me', labelKey: 'Tab_ToMe' },
-            { key: 'by-me', labelKey: 'Tab_ByMe' },
-          ],
-          search: tmLoadTestPage,
-        }),
-      ],
+      // The core feature declares the page; a second declaration would take its key.
+      overrides: [tmEntity('core.Assignment', { search: tmLoadTestPage })],
     }),
   };
 }

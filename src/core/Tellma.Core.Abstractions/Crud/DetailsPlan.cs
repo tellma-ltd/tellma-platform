@@ -189,7 +189,8 @@ namespace Tellma.Core.Abstractions.Crud
         ///     The query is one statement of the details batch, rooted at <typeparamref name="TRow" />'s
         ///     entity; a related column is selected with its navigation's key, so the related entity can
         ///     be found by id. The form suits an extra whose value carries its rows and their related
-        ///     entities together, as a self-contained document.
+        ///     entities together, as a self-contained document. Internal: only the platform's own
+        ///     extras use it.
         /// </remarks>
         /// <typeparam name="TRow">The query's entity type.</typeparam>
         /// <typeparam name="TValue">The extra's value type.</typeparam>
@@ -203,7 +204,7 @@ namespace Tellma.Core.Abstractions.Crud
         ///     The name is not requested or not declared, or was added already; or the query is not
         ///     rooted at <typeparamref name="TRow" />'s entity.
         /// </exception>
-        public void AddComputedExtra<TRow, TValue>(
+        internal void AddComputedExtra<TRow, TValue>(
             string name, QuerySpec spec, QueryArguments? arguments, Func<IReadOnlyList<TEntity>, IReadOnlyList<TRow>, RelatedEntities, TValue> compute)
             where TRow : class
         {
