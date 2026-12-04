@@ -244,9 +244,14 @@ export class TmSupportRequestDetailsBody {
   protected readonly page = computed(() => {
     const url = textOf(this.#request(), 'pageUrl');
     const template = textOf(this.#request(), 'routeTemplate');
-    // Only an app path links: a value the client sent is never followed off the app.
-    if (url.startsWith('/') && !url.startsWith('//')) {
-      return { url, text: url, href: this.#location.prepareExternalUrl(url) };
+    // Only an app path links: a value the client sent is never followed off the app. The path is
+    // rebuilt by the router, whose serializer escapes what a browser would read as a slash or
+    // drop (a backslash, a tab, a line break), and the address it resolves to must still be this
+    // app's origin.
+    const internal = url.startsWith('/') && !url.startsWith('//') ? this.#router.serializeUrl(this.#router.parseUrl(url)) : '';
+    const href = internal === '' ? '' : this.#location.prepareExternalUrl(internal);
+    if (href !== '' && this.#sameOrigin(href)) {
+      return { url: internal, text: url, href };
     }
     return template === '' && url === '' ? null : { url: '', text: template || url, href: null };
   });
@@ -280,6 +285,20 @@ export class TmSupportRequestDetailsBody {
   /** Creates the body, whose strings ship in its own chunk. */
   constructor() {
     tmRegisterSupportRequestStrings(this.#l10n);
+  }
+
+  /**
+   * Whether an address resolves to this app's origin, from the document's base.
+   *
+   * @param href - The address.
+   * @returns True when it stays on the app's origin.
+   */
+  #sameOrigin(href: string): boolean {
+    try {
+      return new URL(href, this.#document.baseURI).origin === this.#document.location.origin;
+    } catch {
+      return false;
+    }
   }
 
   /**

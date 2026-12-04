@@ -34,10 +34,17 @@ import {
 // flush, held offline and flushed once back online, and never called while
 // the distribution turns telemetry off; and the support dialog and the
 // Diagnostics panel at the four widths, mirrored in Arabic. Each project
-// runs them in its own language and direction.
+// runs them in its own language and direction. Pull requests run the phone
+// and the desktop widths, whose footers stack and sit in a row; the tablet
+// and `lg` widths run nightly.
 
-/** The widths the dialog and the panel are checked at: a phone, a tablet, the `lg` breakpoint and a desktop. */
-const WIDTHS = [390, 768, 992, 1440] as const;
+/** The widths the dialog and the panel are checked at: a phone, a tablet, the `lg` breakpoint and a desktop, each with whether it runs on pull requests. */
+const WIDTHS = [
+  { width: 390, pr: true },
+  { width: 768, pr: false },
+  { width: 992, pr: false },
+  { width: 1440, pr: true },
+] as const;
 
 /** The copy shortcut's chord, as Playwright presses it. */
 const COPY_KEYS = 'ControlOrMeta+Alt+Shift+D';
@@ -51,7 +58,7 @@ const RUN_EVENT = 'acme.credit-exposure.run';
 /** How long a flow waits for a send a hold no longer stops. */
 const FLUSH_MS = 15_000;
 
-/** A whole flush window and a little more: the queue's timer fires 30 s after its first item. */
+/** A whole flush window and a little more, run on the page's fake clock: the queue's timer fires 30 s after its first item. */
 const FLUSH_WINDOW_MS = 32_000;
 
 /**
@@ -169,7 +176,13 @@ test.describe('support', () => {
     await bell.click();
     const panel = admin.locator('#tm-attention-bell-panel');
     await expect(panel).toBeVisible();
-    await expect(panel).toContainText(String(receipt.id));
+    // The notification's own sentence ends "(request N)", N this request's number in either digit
+    // set, so no other row's number, time or date can stand in for it.
+    const id = String(receipt.id);
+    const indic = id.replace(/\d/gu, (digit) => String.fromCharCode(0x0660 + Number(digit)));
+    await expect(panel).toContainText(
+      new RegExp(`\\(${text.request}\\s[\u2066-\u2069]?(?:${id}|${indic})[\u2066-\u2069]?\\)`, 'u'),
+    );
   });
 
   test.describe('with the worker blocked', () => {
@@ -204,7 +217,8 @@ test.describe('support', () => {
     lang,
     cast,
   }) => {
-    test.setTimeout(120_000);
+    // The page's timers run on a fake clock, which passes on its own until the test runs it ahead.
+    await page.clock.install();
     await signInAs(page, cast.user);
     await warmUp(page, '/1/credit-review');
     await openCreditReview(page, lang, 1);
@@ -213,7 +227,7 @@ test.describe('support', () => {
     await runReview(page);
     const online = await goOffline(page);
     const calls = recordTelemetry(page);
-    await page.waitForTimeout(FLUSH_WINDOW_MS);
+    await page.clock.runFor(FLUSH_WINDOW_MS);
     expect(calls).toEqual([]);
 
     // --- Back online, the hold lifts and the queue flushes, the run in it ---
@@ -256,8 +270,8 @@ test.describe('support', () => {
     });
   });
 
-  for (const width of WIDTHS) {
-    test(`the support dialog and the Diagnostics panel fit and mirror at ${width} px`, async ({
+  for (const { width, pr } of WIDTHS) {
+    test(`the support dialog and the Diagnostics panel fit and mirror at ${width} px${pr ? '' : ' @nightly'}`, async ({
       page,
       lang,
       cast,

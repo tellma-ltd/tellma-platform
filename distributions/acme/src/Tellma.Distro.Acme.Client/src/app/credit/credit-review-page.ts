@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, Injector, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Injector, signal } from '@angular/core';
 import {
   type TmActionResult,
   TmApi,
@@ -38,7 +38,8 @@ import { TmSegment, TmSegmented } from '@tellma/core-ui/segmented';
 // with a shortcut, which the toolbar button invokes through the dispatcher
 // as every view does, and the `acme.credit-exposure.run` event each run
 // records. A run that fails shows the platform's error dialog, Report this
-// problem included.
+// problem included; a run the user leaves the page during is aborted, and
+// shows nothing over the page they went to.
 
 /** The threshold the page lists customers from, as a percentage of their credit limit. */
 const THRESHOLD = tmPreferenceKey<number>('acme.creditReview.threshold', 'write-behind', 90);
@@ -144,14 +145,19 @@ export default class AcmeCreditReviewPage {
   /** What went wrong in the last run, for the page's context. */
   readonly #errors = signal<readonly TmContextError[]>([]);
 
+  /** The run in flight, which leaving the page aborts; `null` when none is. */
+  #run: AbortController | null = null;
+
   /** The last run's count, worded; empty before the first. */
   protected readonly summary = computed(() => {
     const count = this.#reviewed();
     return count === null ? '' : this.#text.message('Acme_CreditReview_Reviewed', { count })();
   });
 
-  /** Publishes the page's context and its run, both ending with the page. */
+  /** Publishes the page's context and its run, both ending with the page, which aborts a run in flight. */
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.#run?.abort());
+
     // --- The page context: kind `custom`, which replaces the route host's (spec 0026 §9.2) ---
     inject(TmPageContexts).register({
       kind: 'custom',
@@ -194,18 +200,20 @@ export default class AcmeCreditReviewPage {
    * Runs the review: counts the active customers that have a credit limit,
    * records the run, and shows the count. A failed read shows the
    * platform's error dialog for an action, from which the user can report
-   * the problem.
+   * the problem. A run the page's end aborts shows nothing.
    *
-   * @returns `done`, or `failed` with the error.
+   * @returns `done`, `cancelled` when the page ended first, or `failed` with the error.
    */
   async #review(): Promise<TmActionResult> {
+    const run = new AbortController();
+    this.#run = run;
     this.#status.set('loading');
     this.#errors.set([]);
     try {
       const result = await this.#api.read<AcmeCountResult>(
         'customers/query',
         { select: 'Id', filters: ['CreditLimit > 0'], take: 1, includeCount: true },
-        { signal: new AbortController().signal },
+        { signal: run.signal },
       );
       const rows = result.count ?? 0;
       this.#reviewed.set(rows);
@@ -213,6 +221,10 @@ export default class AcmeCreditReviewPage {
       this.#telemetry.event('acme.credit-exposure.run', { kind: 'summary', rows });
       return { outcome: 'done', data: { rows } };
     } catch (error: unknown) {
+      // The page ended while the run read: nothing is shown over the page the user went to.
+      if (run.signal.aborted) {
+        return { outcome: 'cancelled' };
+      }
       this.#status.set('error');
       if (!(error instanceof TmApiError)) {
         throw error;

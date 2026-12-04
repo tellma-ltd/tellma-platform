@@ -44,6 +44,8 @@ export interface SupportText {
   readonly copy: string;
   /** The details page's summary card's title. */
   readonly summary: string;
+  /** The word before a request's number in the administrators' notification, as in "(request 12)". */
+  readonly request: string;
 }
 
 /** The support tools' texts in each language, as the app's string packs word them. */
@@ -62,6 +64,7 @@ export const SUPPORT_TEXT: Readonly<Record<AcmeLanguage, SupportText>> = {
     close: 'Close',
     copy: 'Copy diagnostics',
     summary: 'Diagnostic summary',
+    request: 'request',
   },
   ar: {
     run: 'تشغيل المراجعة',
@@ -77,6 +80,7 @@ export const SUPPORT_TEXT: Readonly<Record<AcmeLanguage, SupportText>> = {
     close: 'إغلاق',
     copy: 'نسخ بيانات التشخيص',
     summary: 'ملخص التشخيص',
+    request: 'البلاغ',
   },
 };
 

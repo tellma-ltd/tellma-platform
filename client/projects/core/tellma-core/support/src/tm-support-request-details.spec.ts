@@ -4,10 +4,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, input, type Provider, type Type } from '@angular/core';
 import { type ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { type TmJsonObject, TmUrls } from '@tellma/core';
+import { type TmJsonObject, TmUrls, ɵTM_API_UPDATES, type ɵTmApiUpdateCheck } from '@tellma/core';
 import { tmFakeDetails } from '@tellma/core-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { TmFilePreview } from '@tellma/core-ui/file-preview';
@@ -16,6 +16,7 @@ import axe from 'axe-core';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { TM_SUPPORT_RELOAD } from './tm-support-chunk-error';
 import { TmSupportRequestDetails } from './tm-support-request-details';
 
 // The support request details layout over the recorded entity model, in a
@@ -145,14 +146,16 @@ describe('the support request details page', () => {
    *
    * @param language - The user's language.
    * @param deferBlocks - How the shell's deferred block runs: through, or by the test's hand.
+   * @param providers - Seams the test replaces.
    */
-  async function start(language: 'en' | 'ar' = 'en', deferBlocks = DeferBlockBehavior.Playthrough): Promise<void> {
+  async function start(language: 'en' | 'ar' = 'en', deferBlocks = DeferBlockBehavior.Playthrough, providers: readonly Provider[] = []): Promise<void> {
     rig = await tmEntityRig({
       access: { isSystem: true },
       language,
       labels: { en: LABELS },
       deferBlocks,
       tmStrings: { ar: { supportRequest: TM_SUPPORT_STRINGS_AR['supportRequest']! } },
+      providers,
     });
   }
 
@@ -260,6 +263,18 @@ describe('the support request details page', () => {
       expect(field(fixture, 'ServerVersion')).toBe('Server version 1.4.0+3f9c2ab');
       expect(host(fixture).querySelector('tm-field[path="RouteTemplate"] a')).toBeNull();
       expect(field(fixture, 'RouteTemplate')).toContain('/:t/credit-review');
+    });
+
+    it('never links a page address that a browser would resolve off the app', async () => {
+      // A backslash reads as a slash, and a tab or a line break is dropped, as the browser parses an address.
+      for (const pageUrl of ['/\\evil.example/x', '/\t/evil.example/x', '/\n/evil.example', '//evil.example/x']) {
+        const fixture = await render(request({ pageUrl }));
+        const link = host(fixture).querySelector<HTMLAnchorElement>('tm-field[path="RouteTemplate"] a');
+        if (link !== null) {
+          expect(new URL(link.href).origin, pageUrl).toBe(document.location.origin);
+        }
+        fixture.destroy();
+      }
     });
 
     it('shows the message in its own direction, and each trace id as a reference', async () => {
@@ -395,9 +410,66 @@ describe('the support request details page', () => {
   });
 
   describe('the shell', () => {
-    beforeEach(() => start('en', DeferBlockBehavior.Manual));
+    /** How many times the page reloaded. */
+    let reloads: number;
 
-    it("holds the body's place with a skeleton, and shows offline in its place when its chunk does not load", async () => {
+    /**
+     * Starts the app with the shell's block in the test's hand, and the worker's update check answering as given.
+     *
+     * @param update - What the update check answers.
+     */
+    async function startShell(update: ɵTmApiUpdateCheck): Promise<void> {
+      reloads = 0;
+      await start('en', DeferBlockBehavior.Manual, [
+        { provide: ɵTM_API_UPDATES, useValue: { check: () => Promise.resolve(update) } },
+        { provide: TM_SUPPORT_RELOAD, useValue: () => void reloads++ },
+      ]);
+    }
+
+    /**
+     * Renders the shell over a request, with its block failed to load.
+     *
+     * @returns The host's fixture.
+     */
+    async function failed(): Promise<ComponentFixture<TmTestSupportRequestHost>> {
+      const details = TestBed.runInInjectionContext(() =>
+        tmFakeDetails<TmJsonObject>({ entity: 'core.SupportRequest', record: { entity: request(), related: {}, extras: {} } }),
+      );
+      const injector = Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) });
+      const fixture = TestBed.createComponent(TmTestSupportRequestHost);
+      fixture.componentRef.setInput('layout', TmSupportRequestDetails);
+      fixture.componentRef.setInput('injector', injector);
+      await tmSettleUntil(() => host(fixture).querySelector('tm-support-request-details') !== null, 'the shell renders');
+      const [block] = await fixture.getDeferBlocks();
+      await block!.render(DeferBlockState.Error);
+      await tmSettleUntil(() => host(fixture).querySelector('tm-route-error button') !== null, 'the error view shows');
+      return fixture;
+    }
+
+    it("shows offline with Try again, which reloads the page, when its chunk does not load and no update explains it", async () => {
+      await startShell('none');
+      const fixture = await failed();
+
+      const view = host(fixture).querySelector('tm-route-error')!;
+      expect(view.textContent).toContain("You're offline");
+      expect(rig.telemetry.recent().some((item) => item.name === 'tm.error.captured' && JSON.stringify(item).includes('tm-support-request-details'))).toBe(true);
+      button(fixture, 'Try again')!.click();
+      await tmSettle();
+      expect(reloads).toBe(1);
+    });
+
+    it('shows client-outdated with Reload when the worker has an update', async () => {
+      await startShell('ready');
+      const fixture = await failed();
+
+      const view = host(fixture).querySelector('tm-route-error')!;
+      expect(view.textContent).toContain('was updated');
+      expect(button(fixture, 'Reload')).toBeDefined();
+      expect([...view.querySelectorAll('button')].map((candidate) => candidate.textContent?.trim())).not.toContain('Try again');
+    });
+
+    it("holds the body's place with a skeleton", async () => {
+      await start('en', DeferBlockBehavior.Manual);
       const details = TestBed.runInInjectionContext(() =>
         tmFakeDetails<TmJsonObject>({ entity: 'core.SupportRequest', record: { entity: request(), related: {}, extras: {} } }),
       );
@@ -410,10 +482,6 @@ describe('the support request details page', () => {
 
       await block!.render(DeferBlockState.Placeholder);
       expect(host(fixture).querySelector('.tm-support-request-details__placeholder tm-skeleton')).not.toBeNull();
-
-      await block!.render(DeferBlockState.Error);
-      await tmSettleUntil(() => host(fixture).querySelector('tm-route-error') !== null, 'the error view shows');
-      expect(rig.telemetry.recent().some((item) => item.name === 'tm.error.captured' && JSON.stringify(item).includes('tm-support-request-details'))).toBe(true);
     });
   });
 

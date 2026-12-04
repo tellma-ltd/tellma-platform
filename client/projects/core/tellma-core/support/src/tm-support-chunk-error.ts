@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, DOCUMENT, inject, input, type InputSignal, type OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, inject, InjectionToken, input, type InputSignal, type OnInit, signal } from '@angular/core';
 import { ɵTM_API_UPDATES, ɵTM_ROUTE_ERROR_VIEWS, ɵTmRouteError, type ɵTmRouteErrorKind, TmTelemetry } from '@tellma/core';
 
 // The `@error` view of the support pages' deferred blocks. A chunk that
@@ -14,6 +14,18 @@ import { ɵTM_API_UPDATES, ɵTM_ROUTE_ERROR_VIEWS, ɵTmRouteError, type ɵTmRout
 // in the chunk that failed. Angular keeps a deferred block that failed
 // failed for the life of the document, so offline's Try again reloads the
 // page, which the service worker serves from its cache.
+
+/**
+ * Loads the page again: the document's own reload unless a test provides
+ * another. Internal to the support entry point.
+ */
+export const TM_SUPPORT_RELOAD = new InjectionToken<() => void>('TM_SUPPORT_RELOAD', {
+  providedIn: 'root',
+  factory: () => {
+    const document = inject(DOCUMENT);
+    return () => document.location.reload();
+  },
+});
 
 /**
  * What a support page's deferred block shows when its chunk does not load:
@@ -51,8 +63,8 @@ export class TmSupportChunkError implements OnInit {
   /** The worker's update check, which tells an outdated client from an offline one. */
   readonly #updates = inject(ɵTM_API_UPDATES);
 
-  /** The document, which Try again reloads. */
-  readonly #document = inject(DOCUMENT);
+  /** Loads the page again, for Try again. */
+  readonly #reload = inject(TM_SUPPORT_RELOAD);
 
   /** Where a failed load is reported from, as its telemetry names it, such as `tm-support-request-details`. */
   readonly where: InputSignal<string> = input.required<string>();
@@ -72,6 +84,6 @@ export class TmSupportChunkError implements OnInit {
 
   /** Offline's Try again: loads the page again, since the failed block cannot load in this document. */
   protected reload(): void {
-    this.#document.location.reload();
+    this.#reload();
   }
 }

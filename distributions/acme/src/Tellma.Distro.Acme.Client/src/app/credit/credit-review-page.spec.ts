@@ -148,6 +148,22 @@ describe("Acme's credit-review page", () => {
     expect(host().querySelector('[role="status"]')?.textContent?.trim()).toBe('1 customer has a credit limit.');
   });
 
+  it('aborts a run the user leaves the page during, and shows no error dialog over the next page', async () => {
+    const present = vi.spyOn(TmErrorPresenter.prototype, 'present').mockResolvedValue();
+    let fail!: (error: unknown) => void;
+    api.respond('customers/query', () => new Promise((_, reject) => (fail = reject)));
+
+    const result = TestBed.inject(TmPageActions).invoke(RUN, {}, 'user');
+    await settle();
+    fixture.destroy();
+    fail(new TmApiError({ kind: 'server', status: 500, code: 'server.internal' }));
+
+    await expect(result).resolves.toEqual({ outcome: 'cancelled' });
+    const read = api.calls().find((call) => call.route === 'customers/query')!;
+    expect((read.options as { readonly signal: AbortSignal }).signal.aborted).toBe(true);
+    expect(present).not.toHaveBeenCalled();
+  });
+
   it("shows a failed run through the platform's error dialog for an action, and names it in the context", async () => {
     const present = vi.spyOn(TmErrorPresenter.prototype, 'present').mockResolvedValue();
     const error = new TmApiError({ kind: 'server', status: 500, code: 'server.internal', traceId: '0af7651916cd43dd8448eb211c80319c' });
