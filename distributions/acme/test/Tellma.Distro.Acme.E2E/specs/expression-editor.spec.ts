@@ -84,7 +84,7 @@ test.describe('expression editor', () => {
     expect(await shownFrame(page, 'the number token')).toBeLessThanOrEqual(1);
   });
 
-  // Quarantined: the worker's preferences/set POST went unanswered for 55 s, seen in chromium-ar.
+  // Quarantined: the Filters editor's textarea, once shown, was gone for the click, in chromium-ar.
   test('names the first problem, counts the rest, and selects each from the list and with F8 @quarantine', async ({
     page,
     lang,
