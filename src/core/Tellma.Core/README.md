@@ -1291,6 +1291,41 @@ once. A channel that throws fails the claim, and the job retries.
 `UnreadRetention`, `RetentionPageSize` rows per maintenance batch, counting each page as
 `tellma.notifications.retained` by band and reporting the totals as progress.
 
+## Assignments
+
+An assignment hands one row of an assignable stack to one user for action. A feature marks the
+entity `[Assignable]`; the realizer then gives its stack the `assignable` capability and appends
+`AssignableDeleteEffect<TEntity>`, attached by `core`, after the stack's other components, so every
+delete of its rows (by ids, by query, with descendants) deletes their assignments in any state in
+the same persist batch. `core.Assignments` keeps every hand-off: the open row of a target (at most
+one, `UX_Assignments_OpenTarget`), and the rows it replaced, closed as `Handed`, `Completed` or
+`Withdrawn` with the time and the user who closed them (none for the system).
+
+`IAssignments` (scoped, `AssignmentsWriter`) writes them. `Assign`, `Complete` and `Withdraw` append
+one fixed statement each to the caller's persist batch (a hook's or action's context offers them
+over its own resource as `context.Assignments`); `AssignAsync`, `CompleteAsync` and `WithdrawAsync`
+run in a persist batch of their own and send nothing when there is nothing to append. A call that
+breaks a rule (an unknown or unassignable resource, an id that is not positive or named twice, more
+than `MaxRequestsPerCall` requests, a comment or a serialised caption over its limit, a batch that
+does not write or autocommits each statement) throws before anything is appended. The assign
+statement refuses an assignee who is not an active individual (`Assignments.AssigneeInvalid`,
+rolling the batch back), closes each target's open row as `Handed` by the new row's assigner, and
+inserts one open row per request from one contiguous id range, flagged `IsReturn` when it goes back
+to the replaced row's assigner. Two batches that both open a target's first assignment race on the
+open-target index, which the persist pipeline reports as `Assignments.Concurrent`. The closes leave
+every row that is not open alone, so running one twice changes nothing.
+
+Once a batch commits, one `assignments.changed` event per batch reaches every party of the rows it
+changed (the new and old assignees and assigners; for a delete, those of the rows that were open);
+a commit only the commit probe proved reaches the whole tenant. `tellma.assignments.written` counts
+the rows by operation (`assign`, `hand-off`, `complete`, `withdraw`, `delete`) and resource.
+
+| Check | Fails when | Needs infrastructure |
+|---|---|---|
+| `assignments` | an assignable entity is keyed by anything but an `int` or a `long`, has no stack, or has a stack that does not serve both `Query` and `Details` | no |
+
+`AssignmentsOptions` binds from `Tellma:Assignments` and is validated by `core.options`.
+
 ## The email outbox
 
 `IEmailOutbox.EnqueueAsync(host, requests)` writes mail in the transaction of the change that
@@ -3055,6 +3090,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Access/` | Internally: the access tables' configurations and seeds, the user stamp and preference rows, the securable registry with its name grammar and feature contributor, the securables section of the client metadata, the permission set build: the classifier, the builder, the interner and the access instruments and logs; and the user connection: the connect prologue, the connect, permissions and profile caches, the connector, the guarded runner and the connect initializer; and the permission filter rules the role save and the Queryex discovery share. |
 | `Identity/` | `IdentityServerClient`; internally its transport and token cache, the wire shapes and their source-generated JSON metadata, the options' settling and validator, the composition step that binds them and registers the named HTTP client, the instruments and the log events. |
 | `Notifications/` | `NotificationTypeRegistry`, `NotificationChannelRegistry`, `ClientEventRegistry`, `NotificationsClientAssetContributor`, `ClientEventPublisher`, `NullClientEventPublisher`, `NotificationConfiguration` and `NotificationDeliveryArguments`; internally the notifier, its statements and the delivering channels, the email channel's sender, the renderer, the preference row, the metrics, the name grammars, the hub-less real-time status, the composition step and the log events. |
+| `Assignments/` | Internally: the assignment table's model configuration, the writer behind `IAssignments` with its fixed statements, instrument and log events, the `[Assignable]` realizer's delete effect, the `assignments` check and the composition step that binds the options. |
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
 | `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. |
 | `Dashboards/` | Internally: the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |

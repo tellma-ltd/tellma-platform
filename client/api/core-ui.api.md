@@ -173,7 +173,7 @@ export const TM_UI_STRINGS_EN: {
             readonly undoSkipped: "Undo skipped — the affected rows no longer exist";
             readonly redoSkipped: "Redo skipped — the affected rows no longer exist";
             readonly rowsInserted: "{count, plural, one {1 row} other {# rows}} inserted";
-            readonly rowsDeleted: "{count, plural, one {1 row} other {# rows}} deleted";
+            readonly rowsDeleted: "{count, plural, one {1 row} other {# rows}} deleted{kept, plural, =0 {} other {; # can't be deleted}}";
             readonly rowsMoved: "{count, plural, one {1 row} other {# rows}} moved";
             readonly moveRejected: "Cannot move a row into its own subtree";
             readonly editorCancelledRowRemoved: "Editing cancelled — the row was removed";

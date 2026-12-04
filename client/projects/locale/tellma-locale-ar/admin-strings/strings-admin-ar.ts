@@ -11,7 +11,8 @@ import type { TmStringTree } from '@tellma/core';
 // fields' names and default option, under `tm.admin.locale`, the user page,
 // its memberships' Period and its Invite and Issue credentials dialogs,
 // under `tm.admin.users`, `tm.admin.memberships`, `tm.admin.invite` and
-// `tm.admin.credentials`, the settings page, under `tm.admin.settingsPage`,
+// `tm.admin.credentials`, the role page, under `tm.admin.roles`, the
+// settings page, under `tm.admin.settingsPage`,
 // and the numbering systems' names, under `tm.digits`. It is a table of its
 // own beside the platform's main one, so each one's ceiling holds, and it holds
 // the whole `admin` scope, since `tmArabic()` merges the tables under `tm`
@@ -94,6 +95,26 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       day1: 'يوم',
       week1: 'أسبوع',
       custom: 'مخصص',
+    },
+    roles: {
+      administratorNotice: 'يمنح هذا الدور كل شيء دائمًا. يمكنك إعادة تسميته وإضافة صلاحيات إليه.',
+      publicHint: 'ينطبق الدور العام على كل مستخدم نشط وليس له أعضاء.',
+      members: 'الأعضاء',
+      status: 'الحالة',
+      allResources: 'كل الموارد',
+      allActions: 'كل الإجراءات',
+      sensitive: 'يتطلب تأكيد الهوية',
+      filterHint: 'سجلات {root} التي تشملها هذه الصلاحية. اتركه فارغًا لكل السجلات. ‎me()‎ هو المستخدم الذي سجّل الدخول، كما في ‎CreatedById = me()‎.',
+      allRecords: 'كل السجلات',
+      allRecordsDescription: 'لا يمكن قصر هذه الصلاحية على بعض السجلات.',
+      whoHasThisLabel: 'من يملك {permission}',
+      drift: '{n, plural, zero {لا توجد صلاحيات غير سارية.} one {صلاحية واحدة غير سارية. أصلحها أو أزلها.} two {صلاحيتان غير ساريتين. أصلحهما أو أزلهما.} few {# صلاحيات غير سارية. أصلحها أو أزلها.} many {# صلاحية غير سارية. أصلحها أو أزلها.} other {# صلاحية غير سارية. أصلحها أو أزلها.}}',
+      membersCapped: 'يُعرض أول {n} عضو.',
+      searchMembers: 'البحث في الأعضاء',
+      addMembers: 'أضف دورًا إلى مستخدم من صفحة المستخدم.',
+      membersHidden: 'لا يمكنك رؤية أعضاء هذا الدور.',
+      noMembers: 'ليس لهذا الدور أعضاء.',
+      noMatch: 'لا يطابق أي عضو.',
     },
     invite: {
       one: 'دعوة {name}؟',

@@ -325,7 +325,7 @@ stack fixture.Node
   key: int
   description: -
   operations: All
-  capabilities: activatable, tree, excel
+  capabilities: activatable, tree, excel, assignable
   properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, ParentId:Editable, SubtreeCount:ServerOwned, IsActive:ServerOwned, ActiveSubtreeCount:ServerOwned, Code:Editable, Name:Editable
   children: Links(Link by NodeId, max 10000)
   searchable: -

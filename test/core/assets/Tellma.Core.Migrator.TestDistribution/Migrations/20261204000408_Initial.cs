@@ -25,6 +25,11 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 name: "probe");
 
             migrationBuilder.CreateSequence<int>(
+                name: "sq_Assignments",
+                schema: "core",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
                 name: "sq_Blobs",
                 schema: "core",
                 startValue: 1000L);
@@ -188,6 +193,32 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_VersionTags", x => x.Name);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Assignments",
+                schema: "core",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    Resource = table.Column<string>(type: "varchar(128)", unicode: false, maxLength: 128, nullable: false),
+                    TargetId = table.Column<long>(type: "bigint", nullable: false),
+                    State = table.Column<string>(type: "varchar(9)", unicode: false, maxLength: 9, nullable: false),
+                    AssigneeId = table.Column<int>(type: "int", nullable: false),
+                    AssignedById = table.Column<int>(type: "int", nullable: true),
+                    AssignedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: false),
+                    IsReturn = table.Column<bool>(type: "bit", nullable: false, defaultValue: false)
+                        .Annotation("Relational:DefaultConstraintName", "DF_Assignments_IsReturn"),
+                    Comment = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    CaptionJson = table.Column<string>(type: "nvarchar(4000)", maxLength: 4000, nullable: true),
+                    ClosedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: true),
+                    ClosedById = table.Column<int>(type: "int", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Assignments", x => x.Id);
+                    table.CheckConstraint("CK_Assignments_Closed", "([State] = 'Open' AND [ClosedAt] IS NULL) OR ([State] <> 'Open' AND [ClosedAt] IS NOT NULL)");
+                    table.CheckConstraint("CK_Assignments_Id", "[Id] > 0");
                 });
 
             migrationBuilder.CreateTable(
@@ -3445,6 +3476,56 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_Assignments_Assignee",
+                schema: "core",
+                table: "Assignments",
+                columns: new[] { "AssigneeId", "AssignedAt", "Id" },
+                descending: new[] { false, true, true })
+                .Annotation("SqlServer:Include", new[] { "State", "AssignedById" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Assignments_AssigneeOpen",
+                schema: "core",
+                table: "Assignments",
+                columns: new[] { "AssigneeId", "AssignedAt", "Id" },
+                descending: new[] { false, true, true },
+                filter: "[State] = 'Open'")
+                .Annotation("SqlServer:Include", new[] { "AssignedById" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Assignments_Assigner",
+                schema: "core",
+                table: "Assignments",
+                columns: new[] { "AssignedById", "AssignedAt", "Id" },
+                descending: new[] { false, true, true },
+                filter: "[AssignedById] IS NOT NULL")
+                .Annotation("SqlServer:Include", new[] { "State", "AssigneeId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Assignments_AssignerOpen",
+                schema: "core",
+                table: "Assignments",
+                columns: new[] { "AssignedById", "AssignedAt", "Id" },
+                descending: new[] { false, true, true },
+                filter: "[State] = 'Open' AND [AssignedById] IS NOT NULL")
+                .Annotation("SqlServer:Include", new[] { "AssigneeId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Assignments_Target",
+                schema: "core",
+                table: "Assignments",
+                columns: new[] { "Resource", "TargetId", "AssignedAt", "Id" },
+                descending: new[] { false, false, true, true });
+
+            migrationBuilder.CreateIndex(
+                name: "UX_Assignments_OpenTarget",
+                schema: "core",
+                table: "Assignments",
+                columns: new[] { "Resource", "TargetId" },
+                unique: true,
+                filter: "[State] = 'Open'");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Blobs_Expiry",
                 schema: "core",
                 table: "Blobs",
@@ -3890,6 +3971,33 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Annotation("SqlServer:Include", new[] { "Kind", "IsActive", "State" });
 
             migrationBuilder.AddForeignKey(
+                name: "FK_Assignments_AssignedById",
+                schema: "core",
+                table: "Assignments",
+                column: "AssignedById",
+                principalSchema: "core",
+                principalTable: "Users",
+                principalColumn: "Id");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_Assignments_AssigneeId",
+                schema: "core",
+                table: "Assignments",
+                column: "AssigneeId",
+                principalSchema: "core",
+                principalTable: "Users",
+                principalColumn: "Id");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_Assignments_ClosedById",
+                schema: "core",
+                table: "Assignments",
+                column: "ClosedById",
+                principalSchema: "core",
+                principalTable: "Users",
+                principalColumn: "Id");
+
+            migrationBuilder.AddForeignKey(
                 name: "FK_Blobs_CreatedById",
                 schema: "core",
                 table: "Blobs",
@@ -3897,6 +4005,30 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 principalSchema: "core",
                 principalTable: "Users",
                 principalColumn: "Id");
+
+            migrationBuilder.CreateTableType(
+                name: "AssignmentsList",
+                physicalName: "AssignmentsList_6194a486",
+                schema: "core",
+                scope: "tellma.tenant",
+                definitionHash: "6194a486ca633bafdd4050d84fd642a523aff3ae101cedf188a8b84d43101277",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Resource", StoreType = "varchar(128)", MaxLength = 128 },
+                    new TableTypeColumnDefinition { Name = "TargetId", StoreType = "bigint" },
+                    new TableTypeColumnDefinition { Name = "State", StoreType = "varchar(9)", MaxLength = 9 },
+                    new TableTypeColumnDefinition { Name = "AssigneeId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "AssignedById", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "AssignedAt", StoreType = "datetimeoffset(3)", Precision = 3 },
+                    new TableTypeColumnDefinition { Name = "IsReturn", StoreType = "bit" },
+                    new TableTypeColumnDefinition { Name = "Comment", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "CaptionJson", StoreType = "nvarchar(4000)", IsNullable = true, MaxLength = 4000 },
+                    new TableTypeColumnDefinition { Name = "ClosedAt", StoreType = "datetimeoffset(3)", IsNullable = true, Precision = 3 },
+                    new TableTypeColumnDefinition { Name = "ClosedById", StoreType = "int", IsNullable = true },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
 
             migrationBuilder.CreateTableType(
                 name: "ExportsList",
@@ -4326,6 +4458,25 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 grants: new[] { "tellma_app" });
 
             migrationBuilder.CreateTableType(
+                name: "AssignmentRequestList",
+                physicalName: "AssignmentRequestList_5bd62995",
+                schema: "dbo",
+                scope: "tellma.tenant",
+                definitionHash: "5bd629952f0e288c92d30191ba03804c8112aa17f2b6c85d1150de0f7bbbdad2",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Ordinal", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Resource", StoreType = "varchar(128)" },
+                    new TableTypeColumnDefinition { Name = "TargetId", StoreType = "bigint" },
+                    new TableTypeColumnDefinition { Name = "AssigneeId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "AssignedById", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "Comment", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "CaptionJson", StoreType = "nvarchar(4000)", IsNullable = true, MaxLength = 4000 },
+                },
+                primaryKey: new[] { "Ordinal" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
                 name: "BigIdList",
                 physicalName: "BigIdList_7629c0a3",
                 schema: "dbo",
@@ -4657,7 +4808,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
 
-            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRowList_2c2b24d8", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
+            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRowList_2c2b24d8", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
         }
 
         /// <inheritdoc />
@@ -4675,6 +4826,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.DropTable(
                 name: "__TellmaSchema",
                 schema: "dbo");
+
+            migrationBuilder.DropTable(
+                name: "Assignments",
+                schema: "core");
 
             migrationBuilder.DropTable(
                 name: "CalendarMonths",
@@ -4821,6 +4976,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.DropTable(
                 name: "Blobs",
+                schema: "core");
+
+            migrationBuilder.DropSequence(
+                name: "sq_Assignments",
                 schema: "core");
 
             migrationBuilder.DropSequence(

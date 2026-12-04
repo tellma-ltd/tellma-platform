@@ -42,7 +42,8 @@ namespace Tellma.Distro.Acme.Web.Tests
 
         /// <summary>
         ///     The surfaces the client specs rely on: Acme's stacks with their actions and extra, the
-        ///     invoice lines' child query surface, and GL's centers served over Acme's leaf.
+        ///     invoices assignable, the invoice lines' child query surface, and GL's centers served over
+        ///     Acme's leaf.
         /// </summary>
         /// <returns>A task that completes when the registry is read.</returns>
         [Fact]
@@ -58,6 +59,9 @@ namespace Tellma.Distro.Acme.Web.Tests
             Assert.Contains(customers.Actions.OfType<EntityActionDescriptor>(), static action => action is { Name: CustomerService.SetCreditLimitAction, Action: "SetCreditLimit" } && action.ArgumentsType == typeof(SetCreditLimitArguments));
             StackDescriptor invoices = stacks.Find("acme.SalesInvoice")!;
             Assert.Contains(invoices.Actions.OfType<EntityActionDescriptor>(), static action => action is { Name: SalesInvoiceService.CloseAction, Action: "Close", ArgumentsType: null });
+            Assert.Contains(invoices.Actions.OfType<EntityActionDescriptor>(), static action => action is { Name: SalesInvoiceService.AssignAction, Action: "Assign" } && action.ArgumentsType == typeof(AssignInvoiceArguments));
+            Assert.Contains(invoices.Actions.OfType<EntityActionDescriptor>(), static action => action is { Name: SalesInvoiceService.PostAction, Action: "Post", ArgumentsType: null });
+            Assert.Contains("assignable", invoices.Capabilities);
             Assert.Contains(RelatedDocumentsContributor.RelatedDocumentsExtra, invoices.Extras);
 
             // --- The lines' child surface under the invoices, and the centers over Acme's leaf ---
