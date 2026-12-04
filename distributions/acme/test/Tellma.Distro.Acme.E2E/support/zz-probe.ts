@@ -3,40 +3,26 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-// TEMPORARY CI PROBE, removed before review. It repeats the shape of the Linux
-// boot stall (a warm-up, then the first document the worker answers) and, when
-// that document loses a script to net::ERR_ABORTED, prints what Chromium's own
-// trace and the page's timing say about it.
+// TEMPORARY CI PROBE, removed before review: Chromium's trace of each test's
+// page, sliced and printed when a document loses one of its own scripts to
+// net::ERR_ABORTED with no newer document after it (the Linux boot stall).
 
-import type { Page, Request } from '@playwright/test';
-import { signInAs, warmUp } from '@tellma/core-testing/e2e';
-
-import { readPageReport, test } from '../support/acme';
+import type { Browser, Page, Request } from '@playwright/test';
 
 /** The trace categories that cover the worker's loaders, Blink's resource loads and navigations. */
-const CATEGORIES = [
+export const CATEGORIES = [
   'ServiceWorker',
   'disabled-by-default-ServiceWorker',
   'blink.resource',
   'loading',
   'devtools.timeline',
   'navigation',
-  'blink',
-  'content',
   'disabled-by-default-network',
-  'netlog',
-  'disabled-by-default-netlog',
-  'toplevel',
-  'toplevel.flow',
-  'v8.execute',
   'CacheStorage',
   'disabled-by-default-CacheStorage',
   'storage',
   'Blob',
 ];
-
-/** The routes a flow goes to after its warm-up, as the stalled tests did. */
-const TARGETS = ['/1/customers', '/1/centers', '/1'];
 
 /** One trace event. */
 interface TraceEvent {
@@ -53,86 +39,13 @@ interface TraceEvent {
   readonly args?: Record<string, unknown>;
 }
 
-const tracing = process.env['PROBE_TRACE'] === '1';
-
-test.describe('stall probe @stallprobe', () => {
-  test.describe.configure({ retries: 0 });
-
-  for (let index = 0; index < TARGETS.length; index++) {
-    const target = TARGETS[index]!;
-    test(`warm-up then the first worker-answered document at ${target}`, async ({
-      page,
-      cast,
-      browser,
-    }, testInfo) => {
-      test.setTimeout(90_000);
-      const iteration = `${testInfo.project.name} #${testInfo.repeatEachIndex} ${target}`;
-      await signInAs(page, cast.user);
-      await warmUp(page, '/1');
-
-      // --- Arm: the failures of the next document's own requests, after its commit ---
-      let committed = false;
-      const failures: { url: string; error: string; at: number; timing: unknown }[] = [];
-      const started = Date.now();
-      page.on('framenavigated', (frame) => {
-        if (frame === page.mainFrame()) {
-          committed = true;
-        }
-      });
-      page.on('requestfailed', (request: Request) => {
-        if (committed && request.serviceWorker() === null && /\.js(\?|$)/.test(request.url())) {
-          failures.push({
-            url: request.url(),
-            error: request.failure()?.errorText ?? '?',
-            at: Date.now() - started,
-            timing: request.timing(),
-          });
-        }
-      });
-
-      if (tracing) {
-        await browser.startTracing(page, { categories: CATEGORIES });
-      }
-      try {
-        await page.goto(target).catch(() => undefined);
-        // The family's burst comes within 60 ms of the commit; a second covers a starved runner.
-        await page.waitForTimeout(1_500);
-      } finally {
-        const trace = tracing ? await browser.stopTracing().catch(() => null) : null;
-        if (failures.length === 0) {
-          // The worker's slowest answer to a script of this document: the stall's enabling condition.
-          const slowest = await page
-            .evaluate(() =>
-              (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
-                .filter((entry) => entry.name.endsWith('.js') && entry.startTime < 400 && entry.responseStart > 0)
-                .map((entry) => [Math.round(entry.responseStart - entry.startTime), entry.name.replace(location.origin, '')] as const)
-                .sort((a, b) => b[0] - a[0])
-                .slice(0, 3),
-            )
-            .catch(() => []);
-          console.log(`PROBE ok ${iteration} slowest=${JSON.stringify(slowest)}`);
-        } else {
-          console.log(`PROBE CATCH ${iteration}: ${JSON.stringify(failures)}`);
-          console.log(`PROBE page facts ${iteration}: ${await pageFacts(page)}`);
-          if (trace !== null) {
-            for (const line of traceSlices(trace, failures.map((failure) => failure.url))) {
-              console.log(`PROBE trace ${iteration}: ${line}`);
-            }
-          }
-          console.log(`PROBE page watch ${iteration}:\n${await readPageReport(page)}`);
-        }
-      }
-    });
-  }
-});
-
 /**
  * The page's own account of its document and script loads.
  *
  * @param page - The page.
  * @returns One line of JSON, or why it could not be read.
  */
-async function pageFacts(page: Page): Promise<string> {
+export async function pageFacts(page: Page): Promise<string> {
   return page
     .evaluate(() => {
       const pick = (entry: PerformanceResourceTiming) => ({
@@ -178,7 +91,7 @@ async function pageFacts(page: Page): Promise<string> {
  * @param urls - The failed files.
  * @returns The lines to print.
  */
-function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
+export function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(buffer.toString('utf8'));
@@ -270,4 +183,64 @@ function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
   lines.push(`-- worker loaders and cache storage elsewhere from -60 ms to +2 ms (${loaders.length}) --`);
   lines.push(...loaders.slice(0, 1200).map(show));
   return lines;
+}
+
+/** The probe over one test's page. */
+export interface StallProbe {
+  /** Stops the trace and prints it when the page lost a script of its own. */
+  finish(label: string): Promise<void>;
+}
+
+/**
+ * Starts the probe over a test's page, when PROBE_TRACE is set.
+ *
+ * @param browser - The test's browser.
+ * @param page - The test's page.
+ * @returns The probe, or null.
+ */
+export async function startStallProbe(browser: Browser, page: Page): Promise<StallProbe | null> {
+  if (process.env['PROBE_TRACE'] !== '1') {
+    return null;
+  }
+  const commits: number[] = [];
+  const failures: { url: string; at: number }[] = [];
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) {
+      commits.push(Date.now());
+    }
+  });
+  page.on('requestfailed', (request: Request) => {
+    if (
+      request.serviceWorker() === null &&
+      /\.js(\?|$)/.test(request.url()) &&
+      request.failure()?.errorText === 'net::ERR_ABORTED'
+    ) {
+      failures.push({ url: request.url(), at: Date.now() });
+    }
+  });
+  const traced = await browser
+    .startTracing(page, { categories: CATEGORIES })
+    .then(() => true)
+    .catch(() => false);
+  return {
+    finish: async (label) => {
+      const trace = traced ? await browser.stopTracing().catch(() => null) : null;
+      // A departing document's loads fail just before the next commit; the stall's have no commit after them.
+      const stalled = failures.filter(
+        (failure) => !commits.some((commit) => commit >= failure.at && commit - failure.at < 2_000),
+      );
+      if (stalled.length === 0) {
+        return;
+      }
+      console.log(`PROBE CATCH ${label}: ${JSON.stringify(stalled)}`);
+      if (!page.isClosed()) {
+        console.log(`PROBE page facts ${label}: ${await pageFacts(page)}`);
+      }
+      if (trace !== null) {
+        for (const line of traceSlices(trace, stalled.map((failure) => failure.url))) {
+          console.log(`PROBE trace ${label}: ${line}`);
+        }
+      }
+    },
+  };
 }

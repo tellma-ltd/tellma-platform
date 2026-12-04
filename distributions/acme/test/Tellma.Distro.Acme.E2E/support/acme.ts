@@ -19,6 +19,8 @@ import {
   type TmPageWatch,
 } from '@tellma/core-testing/e2e';
 
+import { startStallProbe } from './zz-probe';
+
 // The suite's shared fixture and its Acme facts: every test's context runs
 // under a watch of the production content security policy, which fails the
 // test on any violation; every test's page runs under a page watch, whose
@@ -286,10 +288,13 @@ export async function reportIfFailed(
 export const test = base.extend<AcmeFixtures>({
   // A failed test prints what its page and the context's service worker did
   // and held: on a CI runner the log is often all a rare failure leaves.
-  page: async ({ page }, use, testInfo) => {
+  page: async ({ page, browser }, use, testInfo) => {
     const watched: WatchedPage = { watch: tmWatchPage(page), report: null };
     WATCHED.set(page, watched);
+    // TEMPORARY CI PROBE, removed before review.
+    const probe = await startStallProbe(browser, page);
     await use(page);
+    await probe?.finish(`${testInfo.titlePath.join(' › ')} [${testInfo.project.name}]`);
     if (testInfo.status !== testInfo.expectedStatus) {
       // The list reporter prints stdout raw, so the header names the project and the attempt.
       // A hook that left the page read the report before it did (reportIfFailed).
