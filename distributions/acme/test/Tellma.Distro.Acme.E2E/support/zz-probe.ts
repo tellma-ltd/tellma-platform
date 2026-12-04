@@ -15,13 +15,9 @@ export const CATEGORIES = [
   'disabled-by-default-ServiceWorker',
   'blink.resource',
   'loading',
-  'devtools.timeline',
   'navigation',
   'disabled-by-default-network',
   'CacheStorage',
-  'disabled-by-default-CacheStorage',
-  'storage',
-  'Blob',
 ];
 
 /** One trace event. */
@@ -187,12 +183,13 @@ export function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
 
 /** The probe over one test's page. */
 export interface StallProbe {
-  /** Stops the trace and prints it when the page lost a script of its own. */
+  /** Stops the trace if it still runs, and prints it when the page lost a script of its own. */
   finish(label: string): Promise<void>;
 }
 
 /**
- * Starts the probe over a test's page, when PROBE_TRACE is set.
+ * Starts the probe over a test's page, when PROBE_TRACE is set. The trace stops 3 s after the
+ * first document the service worker answers, and the page facts are read then, while the page is open.
  *
  * @param browser - The test's browser.
  * @param page - The test's page.
@@ -204,9 +201,42 @@ export async function startStallProbe(browser: Browser, page: Page): Promise<Sta
   }
   const commits: number[] = [];
   const failures: { url: string; at: number }[] = [];
+  const notes: string[] = [];
+  let workerCommitAt: number | null = null;
+  let trace: Buffer | null = null;
+  let facts: string | null = null;
+  let tracing = false;
+  let stopping: Promise<void> | null = null;
+  const stalled = () =>
+    // A departing document's loads fail just before the next commit; the stall's have no commit after them.
+    failures.filter((failure) => !commits.some((commit) => commit >= failure.at && commit - failure.at < 2_000));
+  const stop = (why: string): Promise<void> => {
+    stopping ??= (async () => {
+      if (tracing) {
+        tracing = false;
+        const started = Date.now();
+        trace = await browser.stopTracing().catch((error: unknown) => {
+          notes.push(`stopTracing failed (${why}): ${String(error)}`);
+          return null;
+        });
+        notes.push(`trace stopped (${why}) in ${Date.now() - started} ms: ${trace?.length ?? 0} bytes`);
+      }
+      if (stalled().length > 0 && !page.isClosed()) {
+        facts = await pageFacts(page);
+      }
+    })();
+    return stopping;
+  };
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) {
       commits.push(Date.now());
+    }
+  });
+  page.on('response', (response) => {
+    if (workerCommitAt === null && response.request().isNavigationRequest() && response.fromServiceWorker()) {
+      workerCommitAt = Date.now();
+      notes.push(`first worker-answered document: ${response.url()}`);
+      setTimeout(() => void stop('3 s after the first worker-answered document'), 3_000);
     }
   });
   page.on('requestfailed', (request: Request) => {
@@ -218,26 +248,32 @@ export async function startStallProbe(browser: Browser, page: Page): Promise<Sta
       failures.push({ url: request.url(), at: Date.now() });
     }
   });
-  const traced = await browser
-    .startTracing(page, { categories: CATEGORIES })
-    .then(() => true)
-    .catch(() => false);
+  try {
+    await browser.startTracing(page, { categories: CATEGORIES });
+    tracing = true;
+  } catch (error) {
+    notes.push(`startTracing failed: ${String(error)}`);
+    console.log(`PROBE startTracing failed: ${String(error)}`);
+  }
   return {
     finish: async (label) => {
-      const trace = traced ? await browser.stopTracing().catch(() => null) : null;
-      // A departing document's loads fail just before the next commit; the stall's have no commit after them.
-      const stalled = failures.filter(
-        (failure) => !commits.some((commit) => commit >= failure.at && commit - failure.at < 2_000),
-      );
-      if (stalled.length === 0) {
+      await stop('the test ended');
+      const lost = stalled();
+      if (lost.length === 0) {
         return;
       }
-      console.log(`PROBE CATCH ${label}: ${JSON.stringify(stalled)}`);
-      if (!page.isClosed()) {
-        console.log(`PROBE page facts ${label}: ${await pageFacts(page)}`);
-      }
+      console.log(`PROBE CATCH ${label}: ${JSON.stringify(lost)}`);
+      const relative = lost.map((failure) => (workerCommitAt === null ? 'n/a' : `${failure.at - workerCommitAt} ms`));
+      console.log(`PROBE status ${label}: failures after the first worker-answered response: ${relative.join(', ')}; ${notes.join('; ')}`);
+      console.log(`PROBE page facts ${label}: ${facts ?? 'not read (page closed or no stall when the trace stopped)'}`);
       if (trace !== null) {
-        for (const line of traceSlices(trace, stalled.map((failure) => failure.url))) {
+        let lines: string[];
+        try {
+          lines = traceSlices(trace, lost.map((failure) => failure.url));
+        } catch (error) {
+          lines = [`slicing failed: ${String(error)}`];
+        }
+        for (const line of lines) {
           console.log(`PROBE trace ${label}: ${line}`);
         }
       }
