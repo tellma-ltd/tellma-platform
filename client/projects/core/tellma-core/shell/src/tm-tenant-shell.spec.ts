@@ -7,9 +7,10 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import { type TmLaunchDocs, TmApiError, TmShellMain, tmFeature } from '@tellma/core';
+import { type TmLaunchDocs, TM_RESERVED_SHORTCUTS, TmApiError, TmShellMain, TmShortcuts, tmFeature } from '@tellma/core';
 import { TmFakeSession, TmTenantShellHarness, tmTestShellSlot, tmWarmTenant } from '@tellma/core-testing';
 import { tmAvatarTone } from '@tellma/core-ui/initials';
+import { TmToasts } from '@tellma/core-ui/toast';
 import { page } from 'vitest/browser';
 
 import {
@@ -530,7 +531,59 @@ describe('the tenant shell', () => {
     await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-shortcuts-dialog section') !== null, 'the shortcuts render');
     const general = document.querySelector('tm-shortcuts-dialog section');
     expect(general?.querySelector('h3')?.textContent?.trim()).toBe('General');
-    expect(Array.from(general?.querySelectorAll('tbody tr td:first-child') ?? []).map((cell) => cell.textContent?.trim())).toContain('Keyboard shortcuts');
+    const labels = Array.from(general?.querySelectorAll('tbody tr td:first-child') ?? []).map((cell) => cell.textContent?.trim());
+    expect(labels).toContain('Keyboard shortcuts');
+    expect(labels).toContain('Go to the latest message');
+  });
+
+  describe("the toasts' key", () => {
+    /** Presses Alt+Shift+J on a target, and says whether a shortcut took it. */
+    const pressToasts = (target: EventTarget): boolean => {
+      const event = new KeyboardEvent('keydown', { key: 'J', code: 'KeyJ', altKey: true, shiftKey: true, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    it("registers every platform shortcut the shell owns, with its reserved keys, the toasts' from fields and over modals", async () => {
+      await start();
+      await open();
+      const active = TestBed.inject(TmShortcuts).active();
+      for (const reserved of TM_RESERVED_SHORTCUTS.filter((entry) => entry.owner === 'shell')) {
+        expect(active.find((shortcut) => shortcut.id === reserved.id)?.keys, reserved.id).toBe(reserved.keys);
+      }
+      expect(active.find((shortcut) => shortcut.id === 'tm.toasts.focus')).toMatchObject({ scope: 'global', inFields: true, overModals: true });
+    });
+
+    it('moves focus from a field to the newest toast, and lets the key go on while no toast shows', async () => {
+      await start();
+      await open();
+      const field = document.createElement('input');
+      document.body.append(field);
+      try {
+        field.focus();
+        expect(pressToasts(field)).toBe(false);
+        expect(document.activeElement).toBe(field);
+
+        TestBed.inject(TmToasts).show({ tone: 'success', title: 'First' });
+        TestBed.inject(TmToasts).show({ tone: 'success', title: 'Saved' });
+        await tmSettle();
+        expect(pressToasts(field)).toBe(true);
+        expect(document.activeElement?.closest('.tm-toast')?.textContent).toContain('Saved');
+      } finally {
+        field.remove();
+      }
+    });
+
+    it('moves focus to the newest toast over a modal dialog', async () => {
+      await start();
+      await open();
+      press({ key: '/', code: 'Slash', ctrlKey: true });
+      await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-shortcuts-dialog section') !== null, 'the dialog opens');
+      TestBed.inject(TmToasts).show({ tone: 'success', title: 'Saved' });
+      await tmSettle();
+      expect(pressToasts(document.activeElement ?? document.body)).toBe(true);
+      expect(document.activeElement?.closest('.tm-toast')?.textContent).toContain('Saved');
+    });
   });
 
   describe('installed mode', () => {

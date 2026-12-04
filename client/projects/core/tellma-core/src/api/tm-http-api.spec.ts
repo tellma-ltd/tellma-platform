@@ -433,7 +433,7 @@ describe('TmHttpApi', () => {
       expect(write.error).toMatchObject({ kind: 'unauthenticated' });
       expect(rig.paths.state()).toBe('expired');
       // The session's flows run the rest of the expiry path.
-      expect(await flowsRan()).toEqual(['expired']);
+      expect(await flowsRan()).toEqual(['expired "cookie"']);
     });
 
     it('runs the changed-user path and rejects cancelled, unsent, under another user', async () => {
@@ -492,7 +492,7 @@ describe('TmHttpApi', () => {
       await flush();
       expect(write.error).toMatchObject({ kind: 'unauthenticated' });
       // The session's flows run the rest of the expiry path.
-      expect(await flowsRan()).toEqual(['expired']);
+      expect(await flowsRan()).toEqual(['expired "cookie"']);
     });
 
     it.each(['/api/distribution-info', '/health/ready', '/.well-known/openid-configuration'])('skips the anonymous route %s', async (route) => {
@@ -514,7 +514,7 @@ describe('TmHttpApi', () => {
       await flush();
       expect(read.error).toMatchObject({ kind: 'unauthenticated', status: 401 });
       // The session's flows run the rest of the expiry path.
-      expect(await flowsRan()).toEqual(['expired']);
+      expect(await flowsRan()).toEqual(['expired "401"']);
     });
 
     it('cancels, ending nothing, a 401 for a session the cookie no longer names', async () => {

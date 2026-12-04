@@ -110,7 +110,9 @@ test.describe('keyboard only', () => {
       await closeHeld(page);
     });
 
-    test("Alt+ArrowDown opens a header's filter, and the editor's handles move a column", async ({
+    // Quarantined: on the Linux runner the flow sometimes waits a minute for a response and fails
+    // with its page already closed.
+    test("Alt+ArrowDown opens a header's filter, and the editor's handles move a column @quarantine", async ({
       page,
       lang,
     }) => {
@@ -197,7 +199,9 @@ test.describe('keyboard only', () => {
       }
     });
 
-    test('Space selects the highlighted row, and its Actions menu deactivates it, then activates it again', async ({
+    // Quarantined: on the Linux runner the highlighted row is sometimes the next one, not the one
+    // the flow expects, in both languages.
+    test('Space selects the highlighted row, and its Actions menu deactivates it, then activates it again @quarantine', async ({
       page,
       lang,
     }) => {

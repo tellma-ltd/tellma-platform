@@ -45,7 +45,7 @@ describe('tmSessionGuard', () => {
     // The session's flows, a chunk of their own, run the rest of the path once it loads.
     const flows = TestBed.inject(TmRecordingSessionFlows);
     await tmSettleUntil(() => flows.calls.length > 0, 'the flows ran a path');
-    expect(flows.calls).toEqual(['expired']);
+    expect(flows.calls).toEqual(['expired "cookie"']);
   });
 
   it('denies another user and runs the changed-user path', async () => {
