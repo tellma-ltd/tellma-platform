@@ -9,9 +9,9 @@ import { expect, test } from '../support/acme';
 import {
   hubLock,
   installTabControls,
+  leaderAcquired,
   openTab,
   recordLeaderAcquired,
-  sendTelemetry,
   setTabHidden,
   setTabMuted,
 } from '../support/tabs';
@@ -44,7 +44,7 @@ test.describe('a hung leader', () => {
     browserName,
   }) => {
     await installTabControls(context);
-    const acquired = recordLeaderAcquired(context);
+    await recordLeaderAcquired(context);
     await signInAs(page, cast.user);
     // Only Chromium registers the service worker over the host's development certificate, with
     // the switch its project launches with; the other engines launch cold, as they would warm.
@@ -81,7 +81,6 @@ test.describe('a hung leader', () => {
     await setTabMuted(page, false);
 
     // --- The new leader reports how it took the lead: through the hung-leader rule ---
-    await sendTelemetry(follower.page);
-    expect(acquired.get(follower.page) ?? []).toContain('stolen-hung');
+    expect(await leaderAcquired(follower.page)).toContain('stolen-hung');
   });
 });

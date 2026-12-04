@@ -400,54 +400,66 @@ export async function comeIntoView(page: Page): Promise<void> {
 
 // --- The leader's telemetry ---
 
+/** How long {@link leaderAcquired} waits for the tab's batch after its pagehide. */
+const TELEMETRY_WAIT_MS = 2_000;
+
+/** The window member the recording keeps each `leader-acquired` event's `how` in. */
+interface LeaderWindow {
+  /** The ways the tab became the leader, in the order its telemetry reported them. */
+  __acmeLeaderAcquired?: string[];
+}
+
 /**
- * Records how each tab of a context became the leader, from the telemetry
- * the tabs send: each `tm.realtime.leader-acquired` event's `how`.
+ * Records, in every tab of a context, how the tab became the leader: each
+ * `tm.realtime.leader-acquired` event's `how`, read from the telemetry
+ * batches the app hands to `fetch`. The batches are read in the page, not
+ * on the network: the service worker carries them, and the page's side of
+ * such a post is reported unreliably, often as aborted and without its body.
+ * Install it before the context's first navigation, and read it with
+ * {@link leaderAcquired}.
  *
  * @param context - The context.
- * @returns For each tab, the ways it became the leader, in order.
+ * @returns A promise that settles once the recording is installed.
  */
-export function recordLeaderAcquired(context: BrowserContext): Map<Page, string[]> {
-  const acquired = new Map<Page, string[]>();
-  context.on('request', (request) => {
-    if (
-      request.serviceWorker() !== null ||
-      !new URL(request.url()).pathname.endsWith('/api/client-telemetry')
-    ) {
-      return;
-    }
-    const page = pageOf(request);
-    if (page === null) {
-      return;
-    }
-    const body = request.postData() ?? '';
-    for (const match of body.matchAll(/"tm\.realtime\.leader-acquired"[^}]*"how":"([a-z-]+)"/g)) {
-      acquired.set(page, [...(acquired.get(page) ?? []), match[1]!]);
-    }
+export async function recordLeaderAcquired(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const acquired: string[] = [];
+    (window as LeaderWindow).__acmeLeaderAcquired = acquired;
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      // The app sends each batch as a JSON string.
+      if (url.pathname.endsWith('/api/client-telemetry') && typeof init?.body === 'string') {
+        for (const match of init.body.matchAll(
+          /"tm\.realtime\.leader-acquired"[^}]*"how":"([a-z-]+)"/g,
+        )) {
+          acquired.push(match[1]!);
+        }
+      }
+      return fetch(input, init);
+    };
   });
-  return acquired;
 }
 
 /**
  * Makes a tab send the telemetry it holds, as it does when it is left, and
- * waits for that batch to be answered. The tab stays open: a tab that
- * navigates away has its post cut short when the service worker controls
- * it, and the page's side of a post is reported only once the worker
- * answers, so the batch would never reach {@link recordLeaderAcquired}.
+ * returns how it became the leader, as {@link recordLeaderAcquired} read it.
+ * A synthetic pagehide sends the queue with the tab still open.
  *
  * @param page - The tab.
+ * @returns The ways the tab became the leader, in order.
  */
-export async function sendTelemetry(page: Page): Promise<void> {
-  const sent = page
-    .waitForRequest((request) => request.url().endsWith('/api/client-telemetry'), {
-      timeout: 10_000,
-    })
-    .catch(() => undefined);
-  // The app sends its queue on pagehide; a synthetic one sends it with the tab still open.
-  await page.evaluate(() =>
-    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })),
-  );
-  await sent;
+export async function leaderAcquired(page: Page): Promise<readonly string[]> {
+  return page.evaluate(async (waitMs) => {
+    const acquired = (window as LeaderWindow).__acmeLeaderAcquired ?? [];
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+    // The app hands its queue to fetch on the pagehide; a queue sent earlier is recorded already.
+    const until = performance.now() + waitMs;
+    while (acquired.length === 0 && performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return [...acquired];
+  }, TELEMETRY_WAIT_MS);
 }
 
 // --- A browser of real tabs ---
