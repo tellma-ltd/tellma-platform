@@ -229,6 +229,7 @@ export async function startStallProbe(browser: Browser, page: Page): Promise<Sta
         const started = Date.now();
         trace = await browser.stopTracing().catch((error: unknown) => {
           notes.push(`stopTracing failed (${why}): ${String(error)}`);
+          console.log(`PROBE stopTracing failed (${why}): ${String(error)}`);
           return null;
         });
         notes.push(`trace stopped (${why}) in ${Date.now() - started} ms: ${trace?.length ?? 0} bytes`);
@@ -244,11 +245,19 @@ export async function startStallProbe(browser: Browser, page: Page): Promise<Sta
       commits.push(Date.now());
     }
   });
-  page.on('response', (response) => {
-    if (workerCommitAt === null && response.request().isNavigationRequest() && response.fromServiceWorker()) {
+  // The trace stops 3 s after the client's first script load routed through the worker: a script the
+  // worker answered, a document it answered, or a script lost to net::ERR_ABORTED.
+  const trigger = (what: string) => {
+    if (workerCommitAt === null) {
       workerCommitAt = Date.now();
-      notes.push(`first worker-answered document: ${response.url()}`);
-      setTimeout(() => void stop('3 s after the first worker-answered document'), 3_000);
+      notes.push(`first worker-routed load: ${what}`);
+      setTimeout(() => void stop('3 s after the first worker-routed load'), 3_000);
+    }
+  };
+  page.on('response', (response) => {
+    const request = response.request();
+    if (response.fromServiceWorker() && (request.isNavigationRequest() || request.resourceType() === 'script')) {
+      trigger(`${request.resourceType()} ${response.url()}`);
     }
   });
   page.on('requestfailed', (request: Request) => {
@@ -258,11 +267,15 @@ export async function startStallProbe(browser: Browser, page: Page): Promise<Sta
       request.failure()?.errorText === 'net::ERR_ABORTED'
     ) {
       failures.push({ url: request.url(), at: Date.now() });
+      trigger(`lost ${request.url()}`);
     }
   });
   try {
-    await browser.startTracing(page, { categories: CATEGORIES });
+    // Bound to the browser, not the page, so that a test that closes its page cannot leave it recording.
+    await browser.startTracing(undefined, { categories: CATEGORIES });
     tracing = true;
+    // A test with no worker-routed load stops at 20 s, which keeps the trace small.
+    setTimeout(() => void stop('20 s with no worker-routed load'), 20_000);
   } catch (error) {
     notes.push(`startTracing failed: ${String(error)}`);
     console.log(`PROBE startTracing failed: ${String(error)}`);
@@ -276,7 +289,7 @@ export async function startStallProbe(browser: Browser, page: Page): Promise<Sta
       }
       console.log(`PROBE CATCH ${label}: ${JSON.stringify(lost)}`);
       const relative = lost.map((failure) => (workerCommitAt === null ? 'n/a' : `${failure.at - workerCommitAt} ms`));
-      console.log(`PROBE status ${label}: failures after the first worker-answered response: ${relative.join(', ')}; ${notes.join('; ')}`);
+      console.log(`PROBE status ${label}: failures after the first worker-routed load: ${relative.join(', ')}; ${notes.join('; ')}`);
       console.log(`PROBE page facts ${label}: ${facts ?? 'not read (page closed or no stall when the trace stopped)'}`);
       if (trace !== null) {
         let lines: string[];
