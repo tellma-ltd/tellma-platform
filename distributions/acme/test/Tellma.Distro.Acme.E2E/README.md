@@ -18,6 +18,7 @@ Tellma.Distro.Acme.E2E/
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
+├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 └── specs/                   # the flows
 ```
@@ -133,6 +134,16 @@ the development host on `ACME_WEB` or with another worktree.
   and the shell's overlays (`shellOverlaysLanded`), the contrast reader (`contrastOf`) and the
   box reader (`boxes`); `support/layout.ts` records layout
   shifts.
+- `support/search.ts` holds the search pages' texts in both languages (`SEARCH_TEXT`), their parts
+  (the rows, the headers, the tiles, the field, the progress bar), the wait for a read to settle
+  (`settleRead`, `settled`), the record of the reads the app sends and aborts
+  (`recordReadSignals`), the boxes of the controls the geometry flows hold still
+  (`controlBoxes`) and the keyboard helpers (`pressUntilFocused`, `chooseMenuItem`,
+  `highlighted`); a search flow that pins "no request", or waits for a popup's finite
+  animations, takes `recordEntityReads`, `readsBeforeBarrier` and `animationsFinished` from
+  `support/entity.ts`. A new search flow warms the app up first (`warmUp`), so its lazy chunks come
+  from the service worker's cache: a cold load's chunk fetches can abort and leave the page
+  loading. `search-page.spec.ts` stays cold on purpose, so the cold load it covers keeps a flow.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's
@@ -157,7 +168,9 @@ the development host on `ACME_WEB` or with another worktree.
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the
   pull-request tier.
 - A flow whose surface a later spec ships is a `test.fixme`, with a comment naming that spec. A
-  known gap in a shipped surface is a `test.fail()` with a comment, so its fix shows.
+  known gap in a shipped surface is pinned as it stands, so its fix shows and any other failure
+  stays red: an ordinary test asserting the gap, its message starting "known gap", where the gap
+  can be observed directly; else a `test.fail()` with a comment.
 - Format with `run format`; CI runs `typecheck`, `lint` and `test` on both of its legs.
 
 ## Manual checks per release

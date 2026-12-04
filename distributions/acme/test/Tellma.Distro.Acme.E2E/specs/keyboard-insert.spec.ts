@@ -113,7 +113,8 @@ test.describe('keyboard insert', () => {
   });
 
   test('the tree checks fields with Space and Enter, and the grid shows them', async ({ page }) => {
-    await settleSearch(page, 'customers', () => page.goto('/1/customers'));
+    // An explicit column list, so the flow holds whatever the declared default columns are.
+    await settleSearch(page, 'customers', () => page.goto('/1/customers?cols=Code,Name'));
     const before = await columnKeys(page);
     const editor = await openFromKeyboard(page);
 
