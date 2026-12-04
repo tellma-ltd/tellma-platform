@@ -80,7 +80,10 @@ test('a fresh deployment signs its administrator in and serves search, details a
     await settleRead(page, 'customers', () => page.goto(`${tenant}/customers`));
     await expect(page.getByRole('heading', { level: 1, name: TEXT.customers })).toBeVisible();
     await expect(gridRows(page).first()).toBeVisible();
+    // The customer is also first by code before any search, so the check is that the search
+    // narrows the page to exactly that one row, not just that the row is there.
     await settleRead(page, 'customers', () => searchField(page).fill(FIRST_CUSTOMER.en.name));
+    await expect(gridRows(page)).toHaveCount(1);
     await expect(gridRows(page).first()).toContainText(FIRST_CUSTOMER.en.name);
   });
 

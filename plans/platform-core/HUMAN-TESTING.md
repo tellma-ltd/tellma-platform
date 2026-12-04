@@ -32,10 +32,10 @@ Contents:
 |---|---|---|
 | Git | any recent | any recent |
 | .NET SDK | 10.0.300 or a later 10.0 feature band (`global.json`) | same |
-| Node.js | 24 or later | same |
-| pnpm | 11 (`corepack enable` once, and `package.json` pins 11.9.0) | same |
-| SQL Server | SQL Server Express **LocalDB** (installed with Visual Studio's "Data storage and processing" workload, or with the SQL Server Express installer's LocalDB option) | **Docker**, able to run `mcr.microsoft.com/mssql/server:2022-latest` (about 2 GB of memory) |
-| Browser | Chrome or Edge for exploring; the smoke installs its own Chromium | Chrome or Chromium; same |
+| Node.js | 24 LTS or later | same |
+| pnpm | 11.9.0, the version `package.json` pins: `npm install -g pnpm@11.9.0` (or `corepack enable` on Node 24, which still bundles Corepack) | same |
+| SQL Server | SQL Server **2022** Express **LocalDB** (version 16.x; the platform needs SQL Server 2022, and an older LocalDB fails some date and calendar queries). Install it with the SQL Server 2022 Express installer's LocalDB option, or with Visual Studio 2022's "Data storage and processing" workload | **Docker**, able to run `mcr.microsoft.com/mssql/server:2022-latest` (about 2 GB of memory) |
+| Browser | Chrome or Edge for exploring; the smoke installs its own Chromium | Chrome or Chromium; same, and its system libraries once: `sudo pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install-deps chromium` (after `pnpm install`) |
 
 Check them:
 
@@ -44,8 +44,19 @@ git --version
 dotnet --version      # 10.0.3xx or later
 node --version        # v24 or later
 pnpm --version        # 11.x
-sqllocaldb info       # Windows: lists MSSQLLocalDB
+sqllocaldb info MSSQLLocalDB   # Windows: "Version: 16.x"
 docker info           # Linux: the server answers
+```
+
+If `sqllocaldb info MSSQLLocalDB` shows a version below 16, install SQL Server 2022 Express LocalDB,
+then recreate the instance on it. First delete any Tellma databases it already holds (section
+4.6): the new instance does not list the old ones, and their files on disk would block creating
+them again. If other projects use the instance, ask their owner first.
+
+```bash
+sqllocaldb stop MSSQLLocalDB
+sqllocaldb delete MSSQLLocalDB
+sqllocaldb create MSSQLLocalDB 16.0 -s
 ```
 
 **Trust the ASP.NET development certificate (Windows, once).** The web host serves HTTPS with the
@@ -87,7 +98,7 @@ It proves, end to end and unattended, that your clone can run Acme. It:
 
 1. checks the machine (Node, the .NET SDK, LocalDB or Docker, the installed packages and, on
    Windows, the certificate trust) and stops with a clear message if something is missing;
-2. installs a Chromium for the browser automation, once;
+2. installs a Chromium for the browser automation, once, and checks that it starts;
 3. brings up SQL Server: LocalDB on Windows, a throwaway Docker container on Linux;
 4. **migrates**: creates the catalog database and the identity server's tables, and registers and
    provisions the two seed tenants, Acme and Acme Sandbox, with their sample data;
@@ -175,7 +186,7 @@ of the settings) asks for a stronger sign-in than an email code: a passkey. When
 `https://localhost:4200/id/Identity/Manage/Passkeys` (Windows Hello, a phone, a password manager;
 in Chrome you can also use DevTools > More tools > WebAuthn > "Enable virtual authenticator
 environment"). Then choose **Continue** in the dialog and use the passkey. This round trip is not
-covered by an automated test yet (see section 7), so report anything that goes wrong.
+covered by an automated test yet (PC-F147, section 7.2), so report anything that goes wrong.
 
 ### 4.4 Ports and worktrees
 
@@ -240,7 +251,7 @@ language on the identity server's account page or in the app's account menu.
 
 | Account | Name | Role in each tenant | Good for |
 |---|---|---|---|
-| `admin@localhost` | Development administrator | Administrator | everything; the assigned sales invoices on the home page |
+| `admin@localhost` | Development administrator | Administrator | everything |
 | `admin-ar@localhost` | Arabic Administrator | Administrator | a second administrator; set its language to Arabic to test right to left |
 | `sales@localhost` | Sales Representative | Sales: reads currencies, customers, centers and sales invoices; saves and closes sales invoices | a non-administrator; hidden admin pages |
 | `editor@localhost` | Customer Editor | Customer Editors: reads currencies; reads and saves customers | editing without admin rights |
@@ -259,7 +270,8 @@ credentials), for the integration and API scenarios.
 - **Customers**: 60, codes `C-001` to `C-060` (the first is "Al Noor Trading"), with English and
   Arabic names, some with pictures and contacts; four are deactivated. Sales > Customers.
 - **Sales invoices**: 20, posted every three days back from the provisioning date; the six oldest
-  are closed, and the three newest are assigned to `admin@localhost`, so its home page lists them.
+  are closed, and the three newest are assigned to `admin@localhost`. The assignments are in the
+  data, but the app cannot show them yet (section 7.1).
   Sales > Sales invoices.
 - **Roles**: Administrator, Sales, Center Readers, Customer Editors, with the members above.
 - **Settings**: Acme's own Invoicing settings beside the platform's General settings.
@@ -274,7 +286,7 @@ window, with the mouse and with the keyboard alone.
 |---|---|---|
 | Sign in, sign out, sign in as someone else | `/`, account menu > Sign out | Section 4.3. |
 | Open a tenant, switch tenants | tenant picker (`/tenants`), the app bar's tenant name | `admin@localhost` has two live tenants with the smoke's, one otherwise. |
-| Land on home | `/1` | Greeting, recently visited pages, assignments to you and by you. |
+| Land on home | `/1` | Greeting and recently visited pages. The assignment lists stay empty for now (section 7.1). |
 | Launcher and global search | Ctrl+K (⌘K) | Pages, records (customers, invoices by number or customer name). |
 | Search a list | `/1/customers`, `/1/sales-invoices`, `/1/users`, `/1/roles` | Type to search, sort by a header, page, grid and tiles views, column filters, the Filters popup, tabs (sales invoices: All, Open), the column editor and expression columns, selection and bulk actions. |
 | Browse a tree | `/1/centers` | Expand and collapse, search within the tree, `?list=1` for a flat list. |
@@ -284,7 +296,7 @@ window, with the mouse and with the keyboard alone.
 | Create a user and invite them | `/1/users/new`, then Invite | Saving asks for step-up (section 4.3). The invitation mail is printed on the web host's console. |
 | Give a role a filtered permission | `/1/roles/new` or an existing role | The filter is checked as you type; saving asks for step-up. |
 | Edit settings | `/1/settings` | General (asks for step-up) and Invoicing (does not). |
-| Notifications, assignments, jobs | the bell, `/1/notifications`, `/1/assignments`, `/1/jobs` | |
+| Notifications and jobs | the bell, `/1/notifications`, `/1/jobs` | The bell's tray shows notifications and running jobs; its assignments part stays empty for now (section 7.1). |
 | Pins | the pin button in a page's header, the pinned bar, Manage pins | |
 | Keyboard shortcuts, About, Diagnostics | account menu | Ctrl+Alt+Shift+D copies diagnostics text. |
 | Drafts | edit a record, close the tab, open it again | The unsaved edit comes back. |
@@ -300,9 +312,9 @@ window, with the mouse and with the keyboard alone.
 | Access tab on a user, the `/access` page, another user's Preferences dialog | in flight | PC-165 |
 | My settings hub: Profile, Language & region, Display pages | not started (the Notifications section exists) | PC-166 |
 | Excel export button, import dialog, Exports and Imports pages | not started; the server side of export and import is built, background imports are in flight | PC-178 (in flight), PC-179, PC-180 |
-| Reports: definitions, compiler, run engine, pivot, coded reports, export, report pages, report studio | not started; the report stack and sharing model, measures, and the pivot and chart components are built | PC-183 (in flight), PC-184…PC-192, PC-195…PC-201 |
+| Reports: definitions, compiler, run engine, pivot, coded reports, export, report pages, report studio | not started; the report stack and sharing model, measures, and the pivot and chart components are built | PC-183 (in flight), PC-184…PC-188, PC-191, PC-192, PC-195…PC-201 |
 | Dashboards | not started (the home page is the Tier 1 home) | PC-202…PC-205 |
-| Assignments read side (the assignment summary and trail) | in flight; the write side is built | PC-207 |
+| Assignments read side (the assignment summary and trail): today the tray's and the home page's assignment lists stay empty and there is no Assignments page (`/1/assignments`), although the sample data assigns invoices | in flight; the write side is built | PC-207 |
 | Support: the Report a problem dialog with a screenshot, and the support request pages | in flight / not started; the server side is built | PC-210, PC-211 |
 | Schedules and Outgoing emails pages | not started; the scheduler and outbox are built | PC-215 |
 | File retention housekeeping job | in flight | PC-213 |
@@ -310,17 +322,28 @@ window, with the mouse and with the keyboard alone.
 
 ### 7.2 Known defects and gaps (open fix items)
 
+These are the fix items still open ("todo" or "in progress") in [LEDGER.md](LEDGER.md) §Fix items
+on 2026-12-04, the ones a tester can see first.
+
 | Item | What you may see |
 |---|---|
-| Step-up round trip | Not covered by an automated test (the e2e test is pending); the users and roles suites stop at the "Confirm it's you" dialog. |
-| PC-F123 | Centers search page as a user who can read no root center (`centers@localhost`): the tree stays busy and empty. Use `/1/centers?list=1` instead. |
-| PC-F114 | Some action-field labels in other languages use their own label keys. |
-| PC-F117 | Notification category names may show as raw keys. |
-| PC-F118 | After an image upload that spans a page render, the app can stay "busy" for up to 30 s (delays the service worker's registration). |
-| PC-F119 | The Notifications page's Type column still sorts and filters by its raw key. |
+| PC-F147 | The step-up round trip has no automated test yet: the users and roles suites stop at the "Confirm it's you" dialog. Report anything that goes wrong after **Continue** (section 4.3). |
+| PC-F123 | The centers search page as a user who can read no root center (`centers@localhost`): the tree stays busy and empty. Use `/1/centers?list=1` instead. |
+| PC-F133 | In a narrow window (below the small breakpoint), the selection bar's Clear sits under the pager's Next, and clicks go to Next. |
+| PC-F128 | Saving a record with a required name cleared (for example a center's) fails with a generic server error instead of a "required" message. |
+| PC-F130 | After a page part fails to load (for example offline), **Try again** never recovers on job details, the notification pages, the settings page, a details page's layout and a picker's search page; reload the page instead. |
+| PC-F136 | The generic error page can show a raw message pattern (`{reason, select, …}`) instead of its text. |
+| PC-F139 | The users page (and a role's members) can show a membership saved just before a minute boundary as "Scheduled" until the page is reopened. |
+| PC-F135 | Enter on a highlighted search row paints the details page a few frames late; noticeable only on a slow machine. |
+| PC-F126 | In Safari (WebKit), the first undo after dropping a column into the expression editor leaves mangled text. |
+| PC-F118 | After an image upload that spans a page render, the page stays "busy" until you leave it, which delays the service worker's registration. |
+| PC-F119 | The Notifications page's Type column sorts and filters by its raw key. |
+| PC-F114 | Some action-field labels in other languages use their own label keys (in progress). |
 | PC-F145 | Job progress lines read "Deleted 1 exports" (plural for one). |
+| PC-F131 | Many notices at once are slow; Acme refuses to assign more than 100 records in one go. |
+| PC-F132 | An assignment change can go unannounced after a save whose outcome was proven late; not visible until assignments show (section 7.1). |
 | PC-F140 | A kept test database (smoke or browser suite) goes stale when a migration is rewritten (section 4.6). |
-| PC-F104, PC-F108, PC-F144, PC-F90 | Test or build hygiene; nothing visible. |
+| PC-F90, PC-F98, PC-F104, PC-F108, PC-F116, PC-F122, PC-F127, PC-F129, PC-F137, PC-F138, PC-F142, PC-F144 | Test, CI or build hygiene, and one deferred migration step; nothing visible. |
 
 ### 7.3 Known flaky tests
 
@@ -371,6 +394,8 @@ something, so mention the item.
 |---|---|
 | `[smoke] SQL Server Express LocalDB is not installed` | Install LocalDB (section 1), or set `TELLMA_E2E_SQL=container` to use Docker on Windows too. |
 | `[smoke] Docker is not running` | Start Docker, or set `TELLMA_E2E_SQL` to a SQL Server connection string. |
+| `[smoke] Chromium does not start` (Linux) | Its system libraries are missing: run `sudo pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install-deps chromium` once (section 1). |
+| SQL errors in date or calendar filters, or `'LEAST' is not a recognized built-in function name` | LocalDB is older than SQL Server 2022: section 1. |
 | Sign-in fails with a certificate or "untrusted root" error in the web host's log | Run `dotnet dev-certs https --trust` (section 1). |
 | `migrate` fails with SQL error 2714 or 50501 | The databases predate a rewritten migration: section 4.6. |
 | No sign-in code arrives | The hourly limit (section 4.3), or you are reading the wrong console: the code is printed by the web host. |

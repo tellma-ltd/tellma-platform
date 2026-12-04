@@ -103,6 +103,23 @@ if (!existsSync(playwright.chromium.executablePath())) {
   }
 }
 
+// On a minimal Linux the download succeeds but the browser cannot start for missing system
+// libraries, which the flow would only find after the host's minutes of setup. A launch now
+// finds it in a second and names the one-time fix.
+try {
+  const browser = await playwright.chromium.launch();
+  await browser.close();
+} catch (error) {
+  const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
+  console.error(`[smoke] Chromium does not start: ${reason}`);
+  if (!windows) {
+    console.error(
+      '[smoke] Install its system libraries once: `sudo pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install-deps chromium`.',
+    );
+  }
+  process.exit(1);
+}
+
 // --- The run: Playwright in this package, its exit code the script's ---
 const port = await hostPort('ACME_WEB_SMOKE');
 const env = { ...process.env, ACME_E2E_PORT: String(port) };

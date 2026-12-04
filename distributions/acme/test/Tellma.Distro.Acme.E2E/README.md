@@ -66,7 +66,7 @@ pnpm run smoke
 
 `scripts/smoke.mjs` checks the machine first (Node, the .NET SDK, LocalDB or Docker, the installed
 packages, and on Windows the development certificate's trust), installs Chromium for Playwright
-when it is missing, and then runs `playwright.smoke.config.ts`. Its web server is the e2e host
+when it is missing and checks that it starts, and then runs `playwright.smoke.config.ts`. Its web server is the e2e host
 below, over databases of the smoke's own, `Tellma.smoke.<DB_SUFFIX>.acme.*`: it migrates the
 catalog, the identity store and the two seed tenants, provisions a third live tenant, "Acme Smoke"
 (id 3), with the migrator's `provision` command, builds the client app and starts the web host.
