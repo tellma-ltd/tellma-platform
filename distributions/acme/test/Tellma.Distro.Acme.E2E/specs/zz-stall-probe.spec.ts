@@ -26,6 +26,9 @@ const CATEGORIES = [
   'disabled-by-default-network',
   'netlog',
   'disabled-by-default-netlog',
+  'toplevel',
+  'toplevel.flow',
+  'v8.execute',
 ];
 
 /** The routes a flow goes to after its warm-up, as the stalled tests did. */
@@ -41,6 +44,7 @@ interface TraceEvent {
   readonly pid: number;
   readonly tid: number;
   readonly id?: string;
+  readonly bind_id?: string;
   readonly id2?: unknown;
   readonly args?: Record<string, unknown>;
 }
@@ -184,26 +188,62 @@ function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
   };
   const timed = events.filter((event) => event.ph !== 'M' && typeof event.ts === 'number').sort((a, b) => a.ts - b.ts);
 
-  // The failure's time: the first event that names a failed file and ends it, else the last event that names one.
+  // The failure's time: the first event that names a failed file with a failed outcome.
   const named = timed.filter(mentions);
-  const finish = named.find(
-    (event) => event.name === 'ResourceFinish' && (event.args?.['data'] as { didFail?: boolean } | undefined)?.didFail === true,
-  );
-  const anchor = finish?.ts ?? named.at(-1)?.ts ?? timed.at(-1)?.ts ?? 0;
+  const failedOutcome = (event: TraceEvent): boolean =>
+    event.args?.['outcome'] === 'Fail' ||
+    (event.name === 'ResourceFinish' && (event.args?.['data'] as { didFail?: boolean } | undefined)?.didFail === true);
+  const fail = named.find(failedOutcome);
+  const anchor = fail?.ts ?? named.at(-1)?.ts ?? timed.at(-1)?.ts ?? 0;
   const show = (event: TraceEvent): string => {
     const args = JSON.stringify(event.args ?? {});
-    return `${((event.ts - anchor) / 1000).toFixed(2)}ms ${event.ph} ${event.cat} ${event.name}${event.dur !== undefined ? ` dur=${(event.dur / 1000).toFixed(2)}ms` : ''} [${where(event)}]${event.id !== undefined ? ` id=${event.id}` : ''} ${args.length > 600 ? `${args.slice(0, 600)}…` : args}`;
+    return `${((event.ts - anchor) / 1000).toFixed(3)}ms ${event.ph} ${event.cat} ${event.name}${event.dur !== undefined ? ` dur=${(event.dur / 1000).toFixed(3)}ms` : ''} [${where(event)}]${event.id !== undefined ? ` id=${event.id}` : ''}${event.bind_id !== undefined ? ` bind=${event.bind_id}` : ''} ${args.length > 700 ? `${args.slice(0, 700)}…` : args}`;
   };
+  const between = (event: TraceEvent, from: number, to: number): boolean =>
+    event.ts >= anchor + from * 1000 && event.ts <= anchor + to * 1000;
 
-  const lines = [`${timed.length} events; anchor ${finish ? 'ResourceFinish didFail' : 'last mention'}`];
+  const lines = [`${timed.length} events; anchor ${fail ? `${fail.name} failed` : 'last mention'}`];
   lines.push(`-- events naming a failed file (${named.length}) --`);
   lines.push(...named.slice(0, 250).map(show));
-  // Everything about loading, the worker and navigation from 80 ms before the failure to 20 ms after.
-  const noisy = /^(ThreadControllerImpl|SequenceManager|TaskQueue|RunTask|ThreadPool|MessageLoop|Scheduler|Graphics|cc::|viz|Layer|Paint|v8\.|V8\.|GC|Blink.GC|ScheduledAction|Receive mojo|Send mojo)/;
-  const near = timed.filter(
-    (event) => event.ts >= anchor - 80_000 && event.ts <= anchor + 20_000 && !noisy.test(event.name) && !mentions(event),
+
+  // The scopes open on the failing event's thread at the failure: a stack of trace scopes.
+  if (fail) {
+    const open = timed.filter(
+      (event) =>
+        event.pid === fail.pid &&
+        event.tid === fail.tid &&
+        event.ph === 'X' &&
+        event.ts <= fail.ts &&
+        event.ts + (event.dur ?? 0) >= fail.ts,
+    );
+    lines.push(`-- scopes open on the failing thread at the failure (${open.length}) --`);
+    lines.push(...open.map(show));
+  }
+
+  // The flows and async ids the failed files' events carry, and every event that shares one.
+  const ids = new Set(named.flatMap((event) => [event.id, event.bind_id].filter((id) => id !== undefined)));
+  const flows = timed.filter((event) => (event.id !== undefined && ids.has(event.id)) || (event.bind_id !== undefined && ids.has(event.bind_id)));
+  lines.push(`-- events sharing a flow or async id with them (${flows.length}) --`);
+  lines.push(...flows.slice(0, 300).map(show));
+
+  // The failing thread from 12 ms before to 2 ms after, everything but timers.
+  const thread = fail
+    ? timed.filter(
+        (event) =>
+          event.pid === fail.pid && event.tid === fail.tid && between(event, -12, 2) && !/^Timer(Remove|Install)$/.test(event.name),
+      )
+    : [];
+  lines.push(`-- the failing thread from -12 ms to +2 ms (${thread.length}) --`);
+  lines.push(...thread.slice(0, 900).map(show));
+
+  // The worker's loaders and the service worker itself, from 40 ms before to 2 ms after.
+  const worker = timed.filter(
+    (event) =>
+      between(event, -40, 2) &&
+      (event.cat.includes('ServiceWorker') || event.cat.includes('loading')) &&
+      !(fail && event.pid === fail.pid && event.tid === fail.tid),
   );
-  lines.push(`-- other events from -80 ms to +20 ms (${near.length}) --`);
-  lines.push(...near.slice(0, 700).map(show));
+  lines.push(`-- service worker and loading events elsewhere from -40 ms to +2 ms (${worker.length}) --`);
+  lines.push(...worker.slice(0, 900).map(show));
   return lines;
 }

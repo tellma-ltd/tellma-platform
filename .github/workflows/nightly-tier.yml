@@ -79,19 +79,9 @@ jobs:
       - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: Runner
         run: nproc; free -m; df -h /dev/shm; uname -a
-      - name: Probe without the trace (rate)
-        continue-on-error: true
-        timeout-minutes: 13
-        env:
-          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
-          TELLMA_E2E_CONFIGURATION: Release
-        run: >
-          node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs
-          --project chromium --project chromium-ar --grep "@stallprobe" --repeat-each 400
-          --workers 4 --retries 0 --reporter list --global-timeout 660000
       - name: Probe with the trace
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 35
         env:
           PROBE_TRACE: '1'
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
@@ -99,4 +89,4 @@ jobs:
         run: >
           node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs
           --project chromium --project chromium-ar --grep "@stallprobe" --repeat-each 400
-          --workers 4 --retries 0 --reporter list --global-timeout 1080000
+          --workers 4 --retries 0 --reporter list --global-timeout 1860000
