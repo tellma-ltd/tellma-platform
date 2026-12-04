@@ -125,7 +125,8 @@ test.describe('tree in either direction', () => {
     );
   });
 
-  test('a second tab opens the tree as the first left it expanded, in one call', async ({
+  // Quarantined: tm-boot.js ERR_ABORTED boot stall on the Linux runner, seen in chromium-ar.
+  test('a second tab opens the tree as the first left it expanded, in one call @quarantine', async ({
     page,
   }) => {
     await settleRead(page, 'centers', () => page.goto('/1/centers'));

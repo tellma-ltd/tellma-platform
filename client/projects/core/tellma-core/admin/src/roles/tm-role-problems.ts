@@ -3,13 +3,16 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmJson, TmJsonObject } from '@tellma/core';
+import type { TmJson, TmJsonObject, TmServerText } from '@tellma/core';
 
 // A role's drifted permissions (spec 0032 §5.5): the record's `problems`
 // extra, one entry per stored permission that grants nothing, with its
 // reason's code and, for an invalid filter, the engine's diagnostics as a
 // role save would report them. The reasons read through the server's
-// `Access_Problem_<Code>` strings.
+// `Access_Problem_<Code>` strings. The Access tab and the access page read
+// the same reasons from `access/check` and `access/holders` (spec 0032 §4.6,
+// §4.9), whose diagnostics carry their arguments as a list of key and value
+// pairs rather than an object.
 
 /** One diagnostic of an invalid stored filter. */
 export interface TmPermissionDiagnostic {
@@ -71,6 +74,60 @@ function objectOf(value: TmJson | undefined): TmJsonObject | undefined {
 }
 
 /**
+ * A diagnostic's arguments as an object: an object as it is, or a list of
+ * `{ key, value }` pairs, as the access endpoints write them, by key. Any
+ * other value reads as none.
+ *
+ * @param value - The arguments.
+ * @returns The arguments, by name.
+ */
+function argumentsOf(value: TmJson | undefined): TmJsonObject {
+  if (!Array.isArray(value)) {
+    return objectOf(value) ?? {};
+  }
+  const found: Record<string, TmJson> = {};
+  for (const item of value) {
+    const pair = objectOf(item);
+    if (typeof pair?.['key'] === 'string') {
+      found[pair['key']] = pair['value'] ?? null;
+    }
+  }
+  return found;
+}
+
+/**
+ * Reads a problem's diagnostics; an item of another shape is skipped.
+ *
+ * @param value - The diagnostics, `undefined` when the problem has none.
+ * @returns The diagnostics.
+ */
+export function tmPermissionDiagnostics(value: TmJson | undefined): readonly TmPermissionDiagnostic[] {
+  return (Array.isArray(value) ? value : []).flatMap((diagnostic) => {
+    const shape = objectOf(diagnostic);
+    return typeof shape?.['code'] === 'string' ? [{ code: shape['code'], arguments: argumentsOf(shape['arguments']) }] : [];
+  });
+}
+
+/**
+ * Why a stored permission grants nothing, in the active language: its
+ * reason's text, which an invalid filter's first diagnostic completes, or
+ * the code itself for a reason the client does not know.
+ *
+ * @param server - The server's strings.
+ * @param problem - The problem's code and diagnostics.
+ * @returns The text.
+ */
+export function tmProblemText(server: TmServerText, problem: Pick<TmPermissionProblem, 'code' | 'diagnostics'>): string {
+  const key = tmProblemKey(problem.code);
+  if (key === undefined) {
+    return problem.code;
+  }
+  const first = problem.diagnostics[0];
+  const diagnostic = first === undefined ? '' : server.message(tmDiagnosticKey(first.code), first.arguments)();
+  return server.message(key, { diagnostic })();
+}
+
+/**
  * Reads the `problems` extra: each drifted permission by its id. A value of
  * another shape reads as none.
  *
@@ -86,11 +143,7 @@ export function tmPermissionProblems(value: TmJson | undefined): ReadonlyMap<num
     if (typeof id !== 'number' || typeof code !== 'string') {
       continue;
     }
-    const diagnostics = (Array.isArray(entry?.['diagnostics']) ? (entry['diagnostics'] as readonly TmJson[]) : []).flatMap((diagnostic) => {
-      const shape = objectOf(diagnostic);
-      return typeof shape?.['code'] === 'string' ? [{ code: shape['code'], arguments: objectOf(shape['arguments']) ?? {} }] : [];
-    });
-    found.set(id, { permissionId: id, code, diagnostics });
+    found.set(id, { permissionId: id, code, diagnostics: tmPermissionDiagnostics(entry?.['diagnostics']) });
   }
   return found;
 }

@@ -88,7 +88,8 @@ test.describe('type-to-search', () => {
     await expect(gridRows(page).first()).toBeVisible();
   });
 
-  test('a key typed in the grid lands in the field, replacing its text, and searches @cross-engine', async ({
+  // Quarantined: chunk-*.js ERR_ABORTED at boot, then the offline view; Linux runner, chromium-ar.
+  test('a key typed in the grid lands in the field, replacing its text, and searches @cross-engine @quarantine', async ({
     page,
   }) => {
     // --- From a highlighted row, a key goes to the field and searches ---

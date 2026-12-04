@@ -153,6 +153,25 @@ describe('TmModal', () => {
     }
   });
 
+  it('hides the open modal, its panel and its backdrop, without moving them, and shows it again', async () => {
+    const { fixture, modal } = await setup();
+    const ref = modal.open(ContentProbe, { title: 'Hidden' });
+    await fixture.whenStable();
+    const panel = document.querySelector('.tm-modal-panel') as HTMLElement;
+    const backdrop = document.querySelector('.tm-modal-backdrop') as HTMLElement;
+    const box = panel.getBoundingClientRect();
+    ref.ɵsetHidden(true);
+    // Hidden at once, in the caller's task, with the same geometry.
+    expect(getComputedStyle(panel).visibility).toBe('hidden');
+    expect(getComputedStyle(backdrop).visibility).toBe('hidden');
+    expect(panel.getBoundingClientRect()).toEqual(box);
+    expect(shell()).not.toBeNull();
+    ref.ɵsetHidden(false);
+    expect(getComputedStyle(panel).visibility).toBe('visible');
+    expect(getComputedStyle(backdrop).visibility).toBe('visible');
+    ref.close();
+  });
+
   it('the X button dismisses with {via: close-button}; showClose: false removes it', async () => {
     const { fixture, modal } = await setup();
     const ref = modal.open(ContentProbe, { title: 'Closable' });

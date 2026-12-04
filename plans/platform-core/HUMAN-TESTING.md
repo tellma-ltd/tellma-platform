@@ -258,6 +258,7 @@ language on the identity server's account page or in the app's account menu.
 | `centers@localhost` | Center Reader | Center Readers: reads only the sales centers (filter `CenterType = 'Sale'`) | row-level (filtered) permissions |
 | `sandbox@localhost` | Sandbox Tester | Sales, in tenant 2 only | a user with no live tenant |
 | `pins-en@localhost`, `pins-ar@localhost` | Pins Tester, Arabic Pins Tester | Sales | spare sales users (the automated suites write their pins) |
+| `tabs@localhost` | Tabs Tester | Sales | a spare sales user (the automated multi-tab suites use it) |
 
 Every tenant also holds a service account, "Acme Integration" (a Sales member with no
 credentials), for the integration and API scenarios.
@@ -293,6 +294,8 @@ window, with the mouse and with the keyboard alone.
 | Open details, edit, save | click a row, or Enter on it | Edit, Save, Cancel; validation messages; a corporate customer needs a credit limit. |
 | Hit a save conflict | the same record in two tabs, save both | The second save offers Reload saved version or Overwrite. |
 | Deactivate and activate | details > Actions, or select rows on the search page | Customers, centers, users, roles. |
+| See what a user can do | a user's details > Access tab, or `/1/access` | Each permission with the reasons it is allowed or not, a search, and the All / Allowed / Not allowed filter. |
+| Report a problem | account menu > Report a problem | The dialog can attach a screenshot and sends the request; the pages that list sent requests are not built yet (section 7.1). |
 | Create a user and invite them | `/1/users/new`, then Invite | Saving asks for step-up (section 4.3). The invitation mail is printed on the web host's console. |
 | Give a role a filtered permission | `/1/roles/new` or an existing role | The filter is checked as you type; saving asks for step-up. |
 | Edit settings | `/1/settings` | General (asks for step-up) and Invoicing (does not). |
@@ -309,16 +312,14 @@ window, with the mouse and with the keyboard alone.
 
 | Area | Status on 2026-12-04 | Checkpoints |
 |---|---|---|
-| Access tab on a user, the `/access` page, another user's Preferences dialog | in flight | PC-165 |
-| My settings hub: Profile, Language & region, Display pages | not started (the Notifications section exists) | PC-166 |
-| Excel export button, import dialog, Exports and Imports pages | not started; the server side of export and import is built, background imports are in flight | PC-178 (in flight), PC-179, PC-180 |
+| My settings hub: Profile, Language & region, Display pages | in flight (the Notifications section exists) | PC-166 |
+| Excel export button, import dialog, and the Exports and Imports pages' own details (job following, downloads, pending confirmations) | in flight or not started; the server side of export and import is built, and the two search pages list the jobs | PC-178, PC-179 (in flight), PC-180 |
 | Reports: definitions, compiler, run engine, pivot, coded reports, export, report pages, report studio | not started; the report stack and sharing model, measures, and the pivot and chart components are built | PC-183 (in flight), PC-184…PC-188, PC-191, PC-192, PC-195…PC-201 |
 | Dashboards | not started (the home page is the Tier 1 home) | PC-202…PC-205 |
 | Assignments read side (the assignment summary and trail): today the tray's and the home page's assignment lists stay empty and there is no Assignments page (`/1/assignments`), although the sample data assigns invoices | in flight; the write side is built | PC-207 |
-| Support: the Report a problem dialog with a screenshot, and the support request pages | in flight / not started; the server side is built | PC-210, PC-211 |
-| Schedules and Outgoing emails pages | not started; the scheduler and outbox are built | PC-215 |
-| File retention housekeeping job | in flight | PC-213 |
-| Remaining automated suites: Acme details and stock pages e2e, attention e2e, multi-tab soaks | in flight or not started (test-only) | PC-171, PC-172, PC-208, PC-216 |
+| Support requests pages (the requests a tester's Report a problem sends) | in flight; the Report a problem dialog itself is built | PC-211 |
+| Schedules and Outgoing emails pages' own details (built-in schedule locks, run now, the email body viewer) | not started; the scheduler and outbox are built, and the two search pages list them | PC-215 |
+| Remaining automated suites: Acme details and stock pages e2e, attention e2e | in flight or not started (test-only) | PC-171, PC-172, PC-208 |
 
 ### 7.2 Known defects and gaps (open fix items)
 
@@ -329,11 +330,15 @@ on 2026-12-04, the ones a tester can see first.
 |---|---|
 | PC-F147 | The step-up round trip has no automated test yet: the users and roles suites stop at the "Confirm it's you" dialog. Report anything that goes wrong after **Continue** (section 4.3). |
 | PC-F123 | The centers search page as a user who can read no root center (`centers@localhost`): the tree stays busy and empty. Use `/1/centers?list=1` instead. |
+| PC-F149, PC-F150 | After signing out everywhere (or after a session was ended and cleaned up), a browser that kept its sign-in cookie can get a server error page on its next sign-in instead of the sign-in form; clear the site's cookies for `localhost` and sign in again. |
+| PC-F151 | In Firefox and Safari, setting a customer's picture fails ("This type of file isn't accepted." in Safari; no preview after Replace in Firefox). Chrome and Edge work. |
 | PC-F133 | In a narrow window (below the small breakpoint), the selection bar's Clear sits under the pager's Next, and clicks go to Next. |
 | PC-F128 | Saving a record with a required name cleared (for example a center's) fails with a generic server error instead of a "required" message. |
 | PC-F130 | After a page part fails to load (for example offline), **Try again** never recovers on job details, the notification pages, the settings page, a details page's layout and a picker's search page; reload the page instead. |
 | PC-F136 | The generic error page can show a raw message pattern (`{reason, select, …}`) instead of its text. |
 | PC-F139 | The users page (and a role's members) can show a membership saved just before a minute boundary as "Scheduled" until the page is reopened. |
+| PC-F146 | On a details page, **New** shows the new record a few frames after the click. |
+| PC-F148 | In Arabic, a screen reader announces a child row by its number in Arabic-Indic digits instead of the row phrase. |
 | PC-F135 | Enter on a highlighted search row paints the details page a few frames late; noticeable only on a slow machine. |
 | PC-F126 | In Safari (WebKit), the first undo after dropping a column into the expression editor leaves mangled text. |
 | PC-F118 | After an image upload that spans a page render, the page stays "busy" until you leave it, which delays the service worker's registration. |
@@ -342,8 +347,9 @@ on 2026-12-04, the ones a tester can see first.
 | PC-F145 | Job progress lines read "Deleted 1 exports" (plural for one). |
 | PC-F131 | Many notices at once are slow; Acme refuses to assign more than 100 records in one go. |
 | PC-F132 | An assignment change can go unannounced after a save whose outcome was proven late; not visible until assignments show (section 7.1). |
+| PC-F162 | Support requests (server side only for now) are listed by id, not strictly newest first. |
 | PC-F140 | A kept test database (smoke or browser suite) goes stale when a migration is rewritten (section 4.6). |
-| PC-F90, PC-F98, PC-F104, PC-F108, PC-F116, PC-F122, PC-F127, PC-F129, PC-F137, PC-F138, PC-F142, PC-F144 | Test, CI or build hygiene, and one deferred migration step; nothing visible. |
+| PC-F90, PC-F104, PC-F108, PC-F116, PC-F122, PC-F127, PC-F137, PC-F138, PC-F142, PC-F144, PC-F152 to PC-F156, PC-F158 to PC-F161 | Test, CI or build hygiene, and one deferred migration step; nothing visible. |
 
 ### 7.3 Known flaky tests
 

@@ -1653,6 +1653,12 @@
   <data name="JobHandler_core_tree-verify" xml:space="preserve">
     <value>فحص الأشجار</value>
   </data>
+  <data name="JobHandler_core_file-retention" xml:space="preserve">
+    <value>حذف عمليات التصدير والاستيراد وبلاغات المشكلات المنتهية</value>
+  </data>
+  <data name="Jobs_FileRetentionProgress" xml:space="preserve">
+    <value>حُذفت عمليات تصدير: {exports}، وعمليات استيراد: {imports}، وبلاغات مشكلات: {supportRequests}.</value>
+  </data>
   <data name="JobHandler_core_blob-sweep" xml:space="preserve">
     <value>حذف الملفات غير المستخدمة</value>
   </data>

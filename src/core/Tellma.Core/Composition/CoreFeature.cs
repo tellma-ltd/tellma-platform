@@ -341,13 +341,18 @@ namespace Tellma.Core.Composition
             // requested; Schedule's service and rules are closed over the leaf, like the users' and
             // roles'. The schedule state and the worker heartbeat are platform tables, never stacks.
             // The handlers Core owns come with their built-in schedules, retention at 03:00 ahead of
-            // the other nightly retentions, and the client metadata lists every registered handler.
+            // the other nightly retentions and the file retention at 04:00 after them, and the client
+            // metadata lists every registered handler. The file retention deletes through the
+            // exports', imports' and support requests' stacks registered above.
             _ = contribution
                 .Entity<Job, JobService>()
                 .Singleton<IAccessCriteriaProvider, JobAccessCriteria>()
                 .Singleton<IClientAssetContributor, JobHandlersClientAssetContributor>()
                 .JobHandler<JobRetentionHandler>()
                 .BuiltInSchedule(JobRetentionHandler.ScheduleId, JobRetentionHandler.Key, JobRetentionHandler.Cron)
+                .Scoped<IFileRetentionPages, FileRetentionPages>()
+                .JobHandler<FileRetentionHandler>()
+                .BuiltInSchedule(FileRetentionHandler.ScheduleId, FileRetentionHandler.Key, FileRetentionHandler.Cron)
                 .JobHandler<TreeVerifyHandler>()
                 .BuiltInSchedule(TreeVerifyHandler.ScheduleId, TreeVerifyHandler.Key, TreeVerifyHandler.Cron)
                 .Entity<Schedule, ScheduleService<Schedule>>()
