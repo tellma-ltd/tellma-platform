@@ -384,6 +384,18 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-479 (orchestrator, 2026-12-04): the MVP gate review runs as PC-G01 in pc-b, and its fixer holds
+
+PC-140 landed at 3b133ca0. PLAN.md §7.2 then calls for a scenario review of the main journeys, with its findings fixed before the gate closes. It runs as a PROCESS.md §13 workflow, recorded as PC-G01 (branch pc/PC-G01 in pc-b, from 67525686). The finders run on Fable, because the Fable meter is at 14%. Three journey finders split the §7.2 walk:
+
+1. sign in, open a tenant, land on home;
+2. create a user, invite them, assign a role with a filtered permission, edit settings;
+3. browse centers in a tree, search, open details, edit, hit a save conflict, deactivate.
+
+A fourth finder follows HUMAN-TESTING.md on a fresh clone of platform-core in the scratchpad. It uses a .dev-ports.local of its own (DB_SUFFIX=mvpgate, ports 7152/4352/4452, guide section 4.4) so it does not touch any slot's ports or databases. It may drop only the Tellma.*.mvpgate.* databases it created.
+
+PROCESS.md §13's fixer integrates on its own, but that breaks the serial release queue (D-087/D-467). So the fixer holds instead: it commits and pushes only pc/PC-G01, runs a merge-tree check, and returns status=held. Because PC-G01 closes the Tier-1 MVP gate, it is released right after PC-207 lands, ahead of the held T2/T3 items (D-229). Ahmad is notified when it is on platform-core with green CI.
+
 ### D-478 (orchestrator, 2026-12-04): PC-207 parks on D-471; the queue moves past it
 
 PC-207's integration merge (99e3a059, local in pc-f5, not pushed) measures Acme initialJs at 243.67 KB against the 243.5 warn line. Its own share is +0.26 KB: the Assignments page declaration that spec 0028 §10.4 requires, with no lazy form; the agent found no honest saving. Under D-471 it stops. PC-207 is parked until Ahmad answers D-471 (raise the line to 244, or a savings item first), and he has been notified. So that nothing waits on him, the release queue moves past it: PC-140 next, then PC-171, PC-166 and PC-179, each with the same gate. When he answers, PC-207 re-integrates from pc-f5 (or a fresh merge) ahead of whatever is then held.
