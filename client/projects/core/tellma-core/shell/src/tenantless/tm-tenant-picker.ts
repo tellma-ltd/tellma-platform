@@ -537,7 +537,7 @@ export class TmTenantPicker {
         },
         (error: unknown) => {
           // Offline, or after a deploy removed the chunk: say so, and offer Try again.
-          telemetry.error(error, { source: 'tm-tenant-picker' });
+          telemetry.error(error, { where: 'tm-tenant-picker' });
           if (live) {
             this.#errorViewsMissing.set(true);
           }

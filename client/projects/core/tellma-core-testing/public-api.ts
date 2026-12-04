@@ -35,6 +35,16 @@ export {
   TmPermissionsEditorHarness,
   TmRoleMembersHarness,
 } from './src/tm-permissions-editor-harness';
+export {
+  type TmAccessEveryone,
+  type TmAccessHolder,
+  TmAccessPageHarness,
+  type TmUserAccessFilter,
+  TmUserAccessHarness,
+  TmUserAccessReasonHarness,
+  TmUserAccessRowHarness,
+  type TmUserAccessRowHarnessFilters,
+} from './src/tm-access-harness';
 export { type TmFieldGeometry, TmFieldHarness, type TmFieldHarnessFilters, type TmFieldMode } from './src/tm-field-harness';
 export {
   type TmDashboardBox,

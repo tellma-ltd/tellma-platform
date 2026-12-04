@@ -1499,6 +1499,23 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         },
                         new
                         {
+                            Id = 3,
+                            CatchUpWindowMinutes = 1440,
+                            Code = "core.file-retention",
+                            CreatedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedById = 1,
+                            CronExpression = "0 4 * * *",
+                            HandlerKey = "core.file-retention",
+                            IsActive = true,
+                            MissedPolicy = "Coalesce",
+                            ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            ModifiedById = 1,
+                            Name = "core.file-retention",
+                            OverlapPolicy = "Skip",
+                            RunAsUserId = 1
+                        },
+                        new
+                        {
                             Id = 6,
                             CatchUpWindowMinutes = 1440,
                             Code = "core.tree-verify",
@@ -19920,6 +19937,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         new
                         {
                             ScheduleId = 1
+                        },
+                        new
+                        {
+                            ScheduleId = 3
                         },
                         new
                         {

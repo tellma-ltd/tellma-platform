@@ -17,7 +17,10 @@ import type { TmStringTree } from '@tellma/core';
 // own beside the platform's main one, so each one's ceiling holds, and it holds
 // the whole `admin` scope, since `tmArabic()` merges the tables under `tm`
 // one scope deep. Labels are nouns, as Arabic interfaces write them; the
-// tenant is "الشركة", as the shell's strings name it.
+// tenant is "الشركة", as the shell's strings name it. The Access tab, the
+// access page's tabs and another user's Preferences dialog sit under
+// `tm.admin.userAccess`, `tm.admin.access` (beside the page's title) and
+// `tm.admin.preferences`.
 
 /**
  * The Arabic of the stock admin pages, under `tm`: the `admin` and `digits`
@@ -27,7 +30,67 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
   admin: {
     settings: { title: 'الإعدادات' },
     me: { title: 'إعداداتي' },
-    access: { title: 'الوصول' },
+    access: {
+      title: 'الوصول',
+      // The access page's tabs and their pickers.
+      byPermission: 'حسب الصلاحية',
+      byUser: 'حسب المستخدم',
+      permission: 'الصلاحية',
+      permissionPlaceholder: 'ابحث بالاسم أو الاسم البرمجي',
+      user: 'المستخدم',
+      openUser: 'فتح صفحة المستخدم',
+      pickPermission: 'اختر صلاحية لمعرفة من يملكها.',
+      pickUser: 'اختر مستخدمًا لمعرفة ما يمكنه فعله.',
+      // The Everyone banner and a public role's mark.
+      everyone: 'الجميع يملكون هذه الصلاحية',
+      everyoneFiltered: 'الجميع يملكون هذه الصلاحية لبعض السجلات',
+      publicRole: 'دور عام',
+      // The holders grid.
+      holder: 'المستخدم',
+      access: 'الوصول',
+      roles: 'الأدوار',
+      filters: 'عوامل التصفية',
+      unrestricted: 'مسموح',
+      filtered: 'مسموح لبعض السجلات',
+      until: 'حتى {time}',
+      noHolders: 'لا أحد يملك هذه الصلاحية من خلال أدواره.',
+      // The counts under the grid, the permissions not in effect and a failed read.
+      capped: 'يُعرض أول {n}.',
+      hidden: '{n} آخرون لا يمكنك رؤيتهم.',
+      notInEffect: 'غير سارية ({n})',
+      failed: 'تعذّر تحميل من يملك هذه الصلاحية.',
+    },
+    // The Access tab: what a user can do, and why.
+    userAccess: {
+      search: 'البحث في الصلاحيات',
+      show: 'عرض',
+      all: 'الكل',
+      allowed: 'مسموح',
+      denied: 'غير مسموح',
+      refresh: 'تحديث',
+      unrestricted: 'مسموح',
+      filtered: 'مسموح لبعض السجلات',
+      publicRole: 'الجميع لديهم هذا الدور',
+      until: 'حتى {time}',
+      system: 'مستخدم النظام',
+      noGrant: 'لا يمنح أي دور هذه الصلاحية.',
+      notInEffect: 'غير سارية',
+      whoElse: 'من يملكها أيضًا',
+      failed: 'تعذّر التحقق من صلاحيات هذا المستخدم.',
+      noMatch: 'لا توجد صلاحيات مطابقة.',
+    },
+    // Another user's Preferences dialog.
+    preferences: {
+      title: 'تفضيلات {name}',
+      hint: 'تنطبق هذه على {name} في جميع أجهزته.',
+      display: 'العرض',
+      pinnedBar: 'إظهار الشريط المثبّت',
+      saving: 'جارٍ الحفظ…',
+      saved: 'حُفظت جميع التغييرات',
+      failed: 'تعذّر حفظ تغييراتك',
+      loadFailed: 'تعذّر تحميل هذه التفضيلات.',
+      close: 'إغلاق',
+    },
     emails: { attention: 'تحتاج إلى متابعة' },
     json: { invalid: 'هذا النص ليس JSON صالحًا.' },
     locale: {

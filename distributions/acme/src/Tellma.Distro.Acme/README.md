@@ -39,7 +39,8 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
 - the end-to-end principals: `sales@localhost` (`Sales`), `centers@localhost` (`CenterReaders`),
   `editor@localhost` (`CustomerEditors`), the two pin keepers `pins-en@localhost` and
   `pins-ar@localhost` (`Sales`), whose stored pins the browser suite's pin flows alone write,
-  `admin-ar@localhost` (`Administrator`), the Arabic browser suite's administrator, in
+  `admin-ar@localhost` (`Administrator`), the Arabic browser suite's administrator,
+  `tabs@localhost` (`Sales`), whom the browser suite's flows over several tabs alone sign in as, in
   tenant 2 only `sandbox@localhost` (`Sales`), and the service account "Acme Integration"
   (`Sales`, no credentials until a test issues them);
 - 20 sales invoices over the invoiced sales centers, the six oldest closed, and the three newest

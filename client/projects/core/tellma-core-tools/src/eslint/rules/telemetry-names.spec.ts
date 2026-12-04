@@ -53,6 +53,11 @@ describe('tm/telemetry-names', { timeout: 120_000 }, () => {
         { code: "const action = { id: 'acme.credit-review.suggest-limits', labelKey: 'Acme_Suggest', invoke: () => undefined };" },
         { code: "const banner = { id: 'Acme banner', labelKey: 'Acme_Banner' };" },
         { code: "router.invoke('Not an id');" },
+        { code: "this.#telemetry.error(error, { where: 'tm-launcher' });" },
+        { code: "telemetry.error(error, { source: 'api' });" },
+        { code: "telemetry.error(error, { source: retried ? 'render' : 'global' });" },
+        { code: 'telemetry.error(error, { source: this.#source });' },
+        { code: "logger.error(error, { source: 'tm-launcher' });" },
       ],
       invalid: [
         { code: "telemetry.event('acme.report');", errors: [{ messageId: 'badName', data: { name: 'acme.report' } }] },
@@ -65,6 +70,11 @@ describe('tm/telemetry-names', { timeout: 120_000 }, () => {
         { code: "telemetry.timing(cold ? 'tm.launch.cold' : 'tm.lunch.warm', 5);", errors: [{ messageId: 'unknownArea', data: { area: 'lunch' } }] },
         { code: "pageActions.invoke('Activate', {}, 'user');", errors: [{ messageId: 'badActionId', data: { id: 'Activate' } }] },
         { code: "inject(TmPageActions).invoke('gl', {}, 'user');", errors: [{ messageId: 'badActionId' }] },
+        {
+          code: "this.#telemetry.error(error, { source: 'tm-launcher' });",
+          errors: [{ messageId: 'badSource', data: { source: 'tm-launcher' } }],
+        },
+        { code: "telemetry.error(error, { source: failed ? 'api' : 'tm-sync' } as const);", errors: [{ messageId: 'badSource' }] },
         {
           code: "const action = { id: 'acme.credit_review.suggest', labelKey: 'Acme_Suggest', invoke: () => undefined };",
           errors: [{ messageId: 'badActionId' }],
@@ -85,12 +95,15 @@ describe('tm/telemetry-names', { timeout: 120_000 }, () => {
         valid("declare const telemetry: AcmeCalendar; telemetry.event('Board meeting');"),
         valid("declare const a: TmPageActions; void a.invoke('search.refresh', {}, 'user');"),
         valid("declare const actions: { invoke(id: string): void }; actions.invoke('Not an id');"),
+        valid("declare const t: TmTelemetry; t.error(new Error(), { source: 'global', where: 'tm-hub' });"),
+        valid("declare const telemetry: AcmeCalendar; telemetry.error(new Error(), { source: 'calendar' });"),
       ],
       invalid: [
         invalid("declare const t: TmTelemetry; t.event('acme.report');", 'badName'),
         invalid("declare const fake: TmFakeTelemetry; fake.event('tm.nope.run');", 'unknownArea'),
         invalid("declare const t: TmTelemetry | null; t?.timing('Acme.Report.Run', 1);", 'badName'),
         invalid("declare const a: TmPageActions; void a.invoke('Search', {}, 'user');", 'badActionId'),
+        invalid("declare const fake: TmFakeTelemetry; fake.error(new Error(), { source: 'tm-tenant-shell' });", 'badSource'),
       ],
     });
   });

@@ -26,7 +26,7 @@ export class TmDeferredHost<C, T> {
   readonly #telemetry = inject(TmTelemetry);
   readonly #window = inject(DOCUMENT).defaultView;
   readonly #value = signal<T | null>(null);
-  readonly #source: string;
+  readonly #where: string;
   readonly #load: () => Promise<C>;
   readonly #create: (chunk: C, host: ViewContainerRef) => T;
   #host: ViewContainerRef | null = null;
@@ -40,12 +40,12 @@ export class TmDeferredHost<C, T> {
   /**
    * Creates the host.
    *
-   * @param source - The telemetry source of a failed load.
+   * @param where - Where a failed load is reported from, as its telemetry names it.
    * @param load - Loads the chunk.
    * @param create - Creates the chunk's content in the shell's host, rendered at once, and returns it.
    */
-  constructor(source: string, load: () => Promise<C>, create: (chunk: C, host: ViewContainerRef) => T) {
-    this.#source = source;
+  constructor(where: string, load: () => Promise<C>, create: (chunk: C, host: ViewContainerRef) => T) {
+    this.#where = where;
     this.#load = load;
     this.#create = create;
     inject(DestroyRef).onDestroy(() => {
@@ -136,7 +136,7 @@ export class TmDeferredHost<C, T> {
       },
       (error: unknown) => {
         // Offline, or after a deploy removed the chunk: the next gesture tries again.
-        this.#telemetry.error(error, { source: this.#source });
+        this.#telemetry.error(error, { where: this.#where });
         this.#loading = null;
         return null;
       },

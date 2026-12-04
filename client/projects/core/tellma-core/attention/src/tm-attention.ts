@@ -438,7 +438,7 @@ export class TmAttention {
     });
     return this.#calls.then(run, (error: unknown) => {
       this.#calls = null;
-      this.#telemetry.error(error, { source: 'tm-attention' });
+      this.#telemetry.error(error, { where: 'tm-attention' });
       return null;
     });
   }

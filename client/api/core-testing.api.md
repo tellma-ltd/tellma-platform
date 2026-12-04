@@ -29,6 +29,45 @@ export function provideTellmaStateTesting(): EnvironmentProviders;
 export function provideTellmaTesting(): EnvironmentProviders;
 
 // @public
+export interface TmAccessEveryone {
+    readonly heading: string;
+    readonly reasons: readonly string[];
+}
+
+// @public
+export interface TmAccessHolder {
+    readonly access: string;
+    readonly filters: readonly string[];
+    readonly href: string | null;
+    readonly name: string;
+    readonly roles: readonly string[];
+}
+
+// @public
+export class TmAccessPageHarness extends ComponentHarness {
+    getCounts(): Promise<string | null>;
+    getEmptyText(): Promise<string | null>;
+    getError(): Promise<string | null>;
+    getEveryone(): Promise<TmAccessEveryone | null>;
+    getGrid(): Promise<TmGridHarness | null>;
+    getHolders(): Promise<TmAccessHolder[]>;
+    getLine(): Promise<string | null>;
+    getPermissionPicker(): Promise<TmEntityPickerHarness>;
+    getProblems(): Promise<string[]>;
+    getProblemsSummary(): Promise<string | null>;
+    getTabs(): Promise<TmTabGroupHarness>;
+    getTitle(): Promise<string>;
+    getUserAccess(): Promise<TmUserAccessHarness | null>;
+    getUserField(): Promise<TmEntityFieldHarness | null>;
+    getUserPageLink(): Promise<string | null>;
+    static hostSelector: string;
+    pickPermission(query: string, label?: string): Promise<void>;
+    retry(): Promise<void>;
+    searchPermissions(query: string): Promise<string[]>;
+    selectTab(label: string): Promise<void>;
+}
+
+// @public
 export abstract class TmAttentionPanelHarness extends ComponentHarness {
     getEmptyText(): Promise<string | null>;
     getFocusedText(): Promise<string | null>;
@@ -1238,6 +1277,51 @@ export interface TmTrayPanelRow {
     readonly line: string;
     readonly new: boolean;
     readonly title: string;
+}
+
+// @public
+export type TmUserAccessFilter = 'All' | 'Allowed' | 'Not allowed';
+
+// @public
+export class TmUserAccessHarness extends ComponentHarness {
+    filter(filter: TmUserAccessFilter): Promise<void>;
+    getError(): Promise<string | null>;
+    getGroups(): Promise<string[]>;
+    getNoMatch(): Promise<string | null>;
+    getRow(raw: string): Promise<TmUserAccessRowHarness>;
+    getRows(filters?: TmUserAccessRowHarnessFilters): Promise<TmUserAccessRowHarness[]>;
+    static hostSelector: string;
+    isLoading(): Promise<boolean>;
+    refresh(): Promise<void>;
+    retry(): Promise<void>;
+    search(text: string): Promise<void>;
+}
+
+// @public
+export class TmUserAccessReasonHarness extends ComponentHarness {
+    getFilters(): Promise<string[]>;
+    getHref(): Promise<string | null>;
+    getKind(): Promise<string>;
+    getText(): Promise<string>;
+    static hostSelector: string;
+}
+
+// @public
+export class TmUserAccessRowHarness extends ComponentHarness {
+    getLabel(): Promise<string>;
+    getOutcome(): Promise<string>;
+    getRaw(): Promise<string>;
+    getReasons(): Promise<TmUserAccessReasonHarness[]>;
+    getWhoElse(): Promise<string | null>;
+    static hostSelector: string;
+    isExpanded(): Promise<boolean>;
+    toggle(): Promise<void>;
+    static with(options?: TmUserAccessRowHarnessFilters): HarnessPredicate<TmUserAccessRowHarness>;
+}
+
+// @public
+export interface TmUserAccessRowHarnessFilters extends BaseHarnessFilters {
+    readonly raw?: string;
 }
 
 // @public
