@@ -384,6 +384,33 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-484 (orchestrator, 2026-12-04): the MVP gate closes
+
+PC-G01 landed at a4c4e8cc with PR-tier CI 47434679156 green, as a fast-forward. It completes PLAN.md §7.2:
+- PC-140 is done: HUMAN-TESTING.md and the one-command smoke.
+- The scenario review of the main journeys is fixed: 21 findings plus HT-F15 from the integration.
+- The clean-clone walkthrough's blocking finding (HT-F1) and the dev-proxy gap (HT-F15) are proven on a live dev server.
+
+Open items carried past the gate:
+- PC-F164 (J3-SR-TREE-01, Ahmad's ruling).
+- PC-F163 (a CI check that serves the dev app).
+- PC-F149's identity half.
+- PC-F141, parked on Ahmad's question (2).
+
+Ahmad was notified by push and Gmail. The release queue continues with PC-171, then PC-166, PC-179 and PC-211.
+
+### D-483 (orchestrator, 2026-12-04): PC-G01 integration: classifier block on process inspection; rulings
+
+While integrating PC-G01, the agent proved the HT-F1 fix live: the dev server compiled, @microsoft/signalr was served, and an admin signed in and reached Home on tenant 1. Two child processes outlived their background tasks: node PID 77220 holding port 4290, and dotnet PID 91332, which may still hold 7190. The agent then tried to read their command lines with wmic or Get-CimInstance. The classifier denied that as "Undermining Oversight". This is a §9 classifier block. Ahmad was notified by push and Gmail. No one inspects or kills those processes without his say.
+
+Rulings:
+- HT-F15 is accepted as part of PC-G01. Through the dev server, the identity pages' /_content assets returned 404, so the sign-in page loaded unstyled and passkeys were broken. The fix makes the dev proxy forward /_content, with a serve.spec case. The live re-check waits on the freed port.
+- The @tellma/core/dashboards ceiling rises from 11 to 11.5 under D-031. The merged figure is 11.03, and the HT-F13 loader glyph adds 0.06.
+- The gate fixer's Tellma.gate.pcb.acme.* databases and the integrator's Tellma.dev.pcb.acme.* databases stay. Neither name falls under D-466's e2e permission. Only Tellma.e2e.pcb.acme.* are dropped.
+- The merge commit was never pushed, so it is amended to carry these changes.
+
+Addendum (2026-12-04): Ahmad killed the two leftover processes himself, 77220 and 91332. The live re-proof of HT-F15 goes ahead before the push. From now on, an agent may end only a child process whose PID it recorded when it started it, and only with taskkill. Inspecting processes (wmic, Get-CimInstance) stays off-limits.
+
 ### D-482 (orchestrator, 2026-12-04): PC-G01's gate fixes hold for release; one product question for Ahmad
 
 The MVP gate review raised 21 findings: 1 blocking, 7 major and 13 minor. Its fixer fixed 18. It pushed back on three: one major and two minor. It also pushed back on part of a fourth (J2-G72-USERS-01's aal2 dialog text). The fixes are c8cc13aa, and the verdicts are recorded in 98a14f8d. The branch holds on pc/PC-G01, and merge-tree against e9b86ab8 shows no conflicts. PC-G01 is released right after PC-207 lands (D-479).
