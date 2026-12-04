@@ -26,6 +26,7 @@ import { TmToasts } from '@tellma/core-ui/toast';
 
 import { TM_API_HOST } from '../api/tm-api-host';
 import { TmApi } from '../api/tm-api';
+import { TmApiError } from '../api/tm-api-error';
 import type { TmStringTree } from '../app/tm-app-config';
 import { TM_NOW } from '../app/tm-now';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
@@ -34,6 +35,7 @@ import { TmTelemetry } from '../observe/tm-telemetry';
 import type { TmBusMessage } from '../state/bus/tm-bus-messages';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
 import { TM_DRAFT_KEY_PREFIX, TM_DRAFTS_STORAGE, tmDraftPrefix, tmRemoveDrafts, tmStorageKeys } from '../state/memory/tm-draft-keys';
+import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TM_STORE_DATABASE } from '../state/store/tm-store-layout';
 import { TM_BOOT_RECORD_KEY } from '../state/tm-boot-record';
@@ -93,7 +95,36 @@ export const TM_SESSION_STRINGS_EN = {
     title: 'Your session ended',
     message: 'Sign in to continue. Your work is kept.',
   },
+  stepUpFailed: {
+    title: "Couldn't confirm it's you",
+    unmet: "This needs a stronger way to sign in, such as a passkey, which your account doesn't have yet. Add one on your account page, then try again.",
+    other: 'Try again. If it keeps happening, contact your administrator.',
+    account: 'My account',
+  },
 } as const satisfies TmStringTree;
+
+/** The cookie in which the BFF names the protocol error of a sign-in that came back without completing. */
+export const TM_SIGN_IN_ERROR_COOKIE = 'tellma.signin-error';
+
+/** The assignment that deletes the sign-in error cookie, with the attributes the server sets it with. */
+const TM_SIGN_IN_ERROR_COOKIE_DELETE = `${TM_SIGN_IN_ERROR_COOKIE}=; Max-Age=0; Path=/; Secure`;
+
+/**
+ * Reads one cookie's value out of a `document.cookie` string.
+ *
+ * @param cookies - The cookie string.
+ * @param name - The cookie's name.
+ * @returns The first value of that name, or `null` when there is none.
+ */
+function tmReadCookie(cookies: string, name: string): string | null {
+  for (const pair of cookies.split(';')) {
+    const at = pair.indexOf('=');
+    if (at >= 0 && pair.slice(0, at).trim() === name) {
+      return pair.slice(at + 1).trim();
+    }
+  }
+  return null;
+}
 
 /** The sign-out write's route. */
 const LOGOUT_ROUTE = '/bff/logout';
@@ -269,6 +300,54 @@ export class TmSessionFlows {
    */
   started(sub: string): void {
     this.#bus.post({ type: 'session.started', sub });
+    this.#signInError(sub);
+  }
+
+  /**
+   * Says why a sign-in again as the same user came back without completing:
+   * a step-up the identity server refused returns to the page it left, with
+   * the session it left from, and the BFF names the protocol error in a
+   * short-lived cookie. The cookie is deleted however it is read.
+   *
+   * @param sub - The signed-in user's subject identifier.
+   */
+  #signInError(sub: string): void {
+    const error = tmReadCookie(this.#host.cookies(), TM_SIGN_IN_ERROR_COOKIE);
+    if (error === null) {
+      return;
+    }
+    this.#host.writeCookie(TM_SIGN_IN_ERROR_COOKIE_DELETE);
+    // Only a tab that left as this user hears it: after a first sign-in, or
+    // another user's, the error belongs to an earlier attempt, whose own
+    // page (the boot's sign-in-failed page) has already said so.
+    if (this.#boot?.mark?.sub !== sub) {
+      return;
+    }
+    // The one error a user can act on: the account has no method strong enough.
+    const unmet = error === 'unmet_authentication_requirements';
+    const accountUrl = unmet ? this.#injector.get(TmLaunchCache).distribution()?.identity?.accountUrl : undefined;
+    const language = this.#host.language() || 'en';
+    const view = this.#document.defaultView;
+    this.#injector.get(TmToasts).show({
+      tone: 'error',
+      title: this.#text('stepUpFailed.title')(),
+      detail: this.#text(unmet ? 'stepUpFailed.unmet' : 'stepUpFailed.other')(),
+      duration: 'sticky',
+      ...(accountUrl === undefined || view === null
+        ? {}
+        : {
+            action: {
+              label: this.#text('stepUpFailed.account')(),
+              // Spec 0027 §10.1's account link: it returns to this page, in the active language.
+              run: () =>
+                void view.open(
+                  `${accountUrl}&return_url=${encodeURIComponent(view.location.href)}&ui_locales=${encodeURIComponent(language)}`,
+                  '_blank',
+                  'noopener',
+                ),
+            },
+          }),
+    });
   }
 
   /**
@@ -481,8 +560,9 @@ export class TmSessionFlows {
   /**
    * Leaves: the telemetry goes first, then every tab turns signing-out, the
    * BFF ends the session, the clean-up runs, the other tabs hear it, and
-   * the tab follows the identity server's sign-out. A failure restores the
-   * session and says so.
+   * the tab follows the identity server's sign-out. A session that had
+   * already ended counts as signed out, and leaves for the signed-out page;
+   * any other failure restores the session and says so.
    *
    * @param sub - The user.
    * @returns A promise that never settles once the tab leaves.
@@ -497,15 +577,28 @@ export class TmSessionFlows {
     this.#paths.state.set('signing-out');
     this.#bus.post({ type: 'session.signing-out', sub, ...(sh === undefined ? {} : { sh }) });
     let redirect: unknown;
+    let ended = false;
     try {
       redirect = (await this.#injector.get(TmApi).write<{ readonly redirectUrl?: unknown } | null>(LOGOUT_ROUTE, { scope: 'global' }))
         ?.redirectUrl;
     } catch (error) {
-      // Spec 0028 §8.1: a failure is a sticky toast; the other tabs lift their overlay after 15 s.
-      this.#leaving = false;
-      this.#paths.state.set('active');
-      this.#injector.get(TmToasts).show({ tone: 'error', title: this.#text('failed')(), duration: 'sticky' });
-      throw error;
+      // A session that had already ended (the server answered 401, or the
+      // cookie was gone before the call left) is signed out already: the
+      // user gets the sign-out they asked for rather than a toast whose
+      // advice cannot work (spec 0024 §8.6, which §8.4's failure rule
+      // otherwise covers).
+      ended = error instanceof TmApiError && error.kind === 'unauthenticated';
+      if (!ended) {
+        // Spec 0028 §8.1: a failure is a sticky toast; the other tabs lift their overlay after 15 s.
+        this.#leaving = false;
+        this.#paths.state.set('active');
+        this.#injector.get(TmToasts).show({ tone: 'error', title: this.#text('failed')(), duration: 'sticky' });
+        throw error;
+      }
+    }
+    if (ended) {
+      // The server cleared no cookie, so the stale profile cookie goes here.
+      this.#host.writeCookie(TM_PROFILE_COOKIE_DELETE);
     }
     await this.#cleanUp(sub, true);
     this.#bus.post({ type: 'session.signed-out', sub, ...(sh === undefined ? {} : { sh }) });
