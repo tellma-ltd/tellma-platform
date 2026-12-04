@@ -103,6 +103,7 @@ public sealed class SaveContext<TEntity>
     public CancellationToken CancellationToken { get; init; }
     public EnlistmentDescriptor? Enlistment { get; init; }
     public TEntity? Before(int index)
+    public ValidationPath? PathOf(object row)
     public bool Changed<TValue>(int index, Func<TEntity, TValue> property)
     public bool IsNew(int index)
     public ctor()

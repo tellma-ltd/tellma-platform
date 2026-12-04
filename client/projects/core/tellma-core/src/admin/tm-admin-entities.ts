@@ -17,7 +17,8 @@ import type { TmEntityType } from '../entity/tm-entity-types';
 // the eager primary; everything they render loads lazily. The layouts, the
 // dialogs, the custom cells and the access page's body ship in
 // @tellma/core/admin as their pages land (spec 0032 §4 to §11): the users'
-// layout and their Invite and Issue credentials dialogs have landed; until
+// layout and their Invite and Issue credentials dialogs, and the roles'
+// layout, have landed; until
 // the rest do, such an entity has its search page only, an action opens
 // the generated dialog its metadata describes, a column renders its value's
 // own cell, and the access page shows the shell's placeholder page.
@@ -26,6 +27,8 @@ import type { TmEntityType } from '../entity/tm-entity-types';
 interface TmAdminParts {
   /** The user page's layout. */
   readonly TmUserDetails: Type<unknown>;
+  /** The role page's layout. */
+  readonly TmRoleDetails: Type<unknown>;
   /** The action dialogs' loaders. */
   readonly ɵTM_ADMIN_DIALOGS: {
     /** Loads the Invite dialog. */
@@ -124,13 +127,16 @@ export const tmUsers: TmEntityDeclaration = tmEntity('core.User', {
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmUserDetails),
 });
 
-/** The roles' page. */
+/** The roles' page, whose layout edits a role's permissions and lists its members. */
 export const tmRoles: TmEntityDeclaration = tmEntity('core.Role', {
   section: 'administration',
   order: 20,
   icon: 'shield',
   columns: ['Name', 'Code', 'IsPublic', 'IsActive'],
   orderBy: 'Name',
+  // The members list shows each member's name, state and Active: a user's write makes a remembered role read again.
+  embeds: ['core.User'],
+  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmRoleDetails),
 });
 
 /**

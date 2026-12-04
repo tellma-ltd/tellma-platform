@@ -11,6 +11,7 @@ import { Router } from '@angular/router';
 import { TmApiError, type TmEntityDescriptor, type TmJsonObject, TmPageActions, type TmQueryRowSet, type TmSearchSnapshot, TmUrls } from '@tellma/core';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmDetailsPageHarness, TmPageContextHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmConfirmHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, tmWaitUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
@@ -32,6 +33,7 @@ import {
 // own request, Back across that edge reading the entry's page again with the
 // pager in place, an edge read that is held, fails or finds no rows, a stale
 // mark kept through a step, a drill-through list's URL on a crossed page, a
+// delete that returns to the drill-through list the record came from, a
 // jump to the list's entry adopting the snapshot that supersedes it, paging
 // within the ids of a snapshot with no request, a neighbour deleted since
 // the search, and fast steps where only the last read lands.
@@ -215,7 +217,7 @@ describe('the details pager', () => {
   /** Starts the app with the customers' search page and their reads. */
   async function start(): Promise<void> {
     rig = await tmEntityRig({
-      access: { securables: ['Read', 'Save'].map((action) => ({ resource: 'acme.Customer', action, hasFilter: false })) },
+      access: { securables: ['Read', 'Save', 'Delete'].map((action) => ({ resource: 'acme.Customer', action, hasFilter: false })) },
       customer: { columns: ['Code', 'Name'], orderBy: 'Code' },
     });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {
@@ -546,6 +548,21 @@ describe('the details pager', () => {
 
     await next(51);
     expect(snapshot()).toMatchObject({ query: { page: 2 }, canonical: urls.list('customers', { filter: 'CreditLimit > 0' }, { page: 2 }), supersedes: list, highlight: 51 });
+  });
+
+  it('replaces a deleted record’s page with the drill-through list it was opened from, where its crumb leads', async () => {
+    const urls = TestBed.inject(TmUrls);
+    const list = urls.list('customers', { filter: 'CreditLimit > 0' });
+    TestBed.inject(TmPageState).remember(tmPageStateKey(FROM), { ...paged(1, ALL.slice(0, 50).map((row) => row.Id), 293), canonical: list });
+    await openWithState(5);
+    expect(TmTestPagingLayout.latest).not.toBeNull();
+    rig.api.respond('customers/delete', null);
+
+    await (await (await page()).openActions()).clickItem('Delete');
+    // The question opens once the action's code has loaded.
+    await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-confirm-content') !== null, 'the question opens');
+    await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Delete');
+    await tmSettleUntil(() => TestBed.inject(Router).url === list, 'the list replaces the page');
   });
 
   it('adopts the snapshot that supersedes the list’s entry on a jump straight to it, with no request', async () => {

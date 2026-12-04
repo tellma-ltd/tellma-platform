@@ -3,11 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { NgComponentOutlet } from '@angular/common';
+import { Location, NgComponentOutlet } from '@angular/common';
+import { SpyLocation } from '@angular/common/testing';
 import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { TmApiError, type TmJsonObject, TmPageContexts, type TmSecurableMetadata } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
@@ -29,9 +31,10 @@ import { TmUserDetails, TmUserStateBadge } from './tm-user-details';
 // the signature on its paper, and the Sign-in tab in each state with every
 // delivery answer. The Invite and Issue credentials dialogs open through the
 // entity's actions as the page opens them, over the fake server: every
-// invite outcome, the sandbox and sensitive lines, and the credentials shown
+// invite outcome, the results a 502 got to reported on close, a step-up's
+// question, the sandbox and sensitive lines, and the credentials shown
 // once, never reaching a page context, storage, the telemetry or the
-// outcome, however the dialog closes.
+// outcome, however the dialog closes, Back asking first.
 
 /** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
 const NOW = Date.parse('2026-11-20T09:00:00+03:00');
@@ -720,6 +723,43 @@ describe('the user page', () => {
       expect(dialogText()).not.toContain("weren't attempted");
     });
 
+    it('reports the results a 502 got to when the user closes the list, so the page re-reads them', async () => {
+      await start();
+      rig.api.respond('users/invite', () => {
+        throw new TmApiError({
+          kind: 'partial-failure',
+          status: 502,
+          code: 'partial-failure',
+          problem: {
+            code: 'partial-failure',
+            status: 502,
+            instance: 'trace-2',
+            title: 'The identity server stopped responding',
+            errorDetails: { results: [{ id: 7, status: 'Invited', error: null }], failed: ['8'] },
+          },
+        });
+      });
+      const { closed } = await openInvite([7, 8]);
+      await choose(inviteLabel());
+      expect(dialogText()).toContain('Huda: Invitation sent');
+      await choose('Close');
+      expect(await closed).toEqual({ kind: 'own', result: [{ id: 7, status: 'Invited', error: null }] });
+    });
+
+    it("asks the user to confirm it's them on a step-up, with nothing in the dialog's alert", async () => {
+      await start();
+      rig.api.respond('users/invite', () => {
+        throw new TmApiError({ kind: 'step-up', status: 401, code: 'step-up-required' });
+      });
+      await openInvite([7]);
+      await choose(inviteLabel());
+      await tmSettleUntil(() => (modals().at(-1)?.textContent ?? '').includes("Confirm it's you"), 'the step-up dialog opens');
+      await choose('Cancel');
+      expect(dialogText()).toContain('Invite Huda?');
+      expect(modals().at(-1)!.querySelector('.tm-action-dialog__failure')).toBeNull();
+      expect(telemetry('tm.admin.users.invite')).toEqual([{ count: '1', outcome: 'error' }]);
+    });
+
     it("shows a 500 in the dialog's alert", async () => {
       await start();
       rig.api.respond('users/invite', () => {
@@ -818,6 +858,20 @@ describe('the user page', () => {
       await tmSettleUntil(() => (modals().at(-1)?.textContent ?? '').includes('Close without copying the secret?'), 'the guard asks');
       await choose('Close');
       await tmSettleUntil(() => modals().length === 0, 'the dialog closes');
+    });
+
+    it('asks before Back closes it when nothing was copied, and keeps the secret on screen on Keep open', async () => {
+      await start();
+      const location = TestBed.inject(Location) as SpyLocation;
+      // The router hears the history's steps, as a browser's Back.
+      TestBed.inject(Router).setUpLocationChangeListener();
+      await rig.router.navigateByUrl('/17?step=1');
+      await rig.router.navigateByUrl('/17?step=2');
+      await issue();
+      location.back();
+      await tmSettleUntil(() => (modals().at(-1)?.textContent ?? '').includes('Close without copying the secret?'), 'the guard asks');
+      await choose('Keep open');
+      expect([...document.querySelectorAll<HTMLInputElement>('tm-credentials-dialog input')].map((field) => field.value)).toEqual(['svc-9', SECRET]);
     });
   });
 });

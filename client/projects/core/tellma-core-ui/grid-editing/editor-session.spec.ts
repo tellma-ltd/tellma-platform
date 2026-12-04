@@ -48,7 +48,7 @@ function sessionWith(
   session.stage({
     kind: 'template',
     template,
-    context: { $implicit: null, row: undefined, readonly: false },
+    context: { $implicit: null, row: undefined, readonly: false, commit: () => undefined },
   });
   return session;
 }

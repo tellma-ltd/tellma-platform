@@ -58,6 +58,13 @@ export interface TmGridEditorContext<T = unknown, V = unknown> {
    * hosted control's `readonly`; nothing the pane holds is committed.
    */
   readonly readonly: boolean;
+  /**
+   * Commits the editor and closes the cell, keeping the active cell where it
+   * is: what a pick in a built-in dropdown does, so a template whose control
+   * offers choices calls it when one is picked. Does nothing in a read-only
+   * view.
+   */
+  readonly commit: () => void;
 }
 
 /**
@@ -67,7 +74,10 @@ export interface TmGridEditorContext<T = unknown, V = unknown> {
  * Exactly one control registers: a composite editor (a small sub-form of
  * tm-* controls, each of which registers itself) provides its own
  * `TM_CELL_EDITOR_HOST` to its controls and registers itself through the
- * grid's, injected with `{ skipSelf: true }`.
+ * grid's, injected with `{ skipSelf: true }`. An editor with a panel of
+ * choices implements the contract's `isDropdownOpen` and `openDropdown`,
+ * so the cell opens with its choices showing as an enum cell does, and
+ * calls the context's `commit` when one is picked.
  *
  * @example
  * ```ts

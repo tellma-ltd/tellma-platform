@@ -13,13 +13,15 @@ namespace Tellma.Distro.Acme
 {
     // Spec 0018 §1.4. Acme writes no model configuration and registers no securable by hand: the
     // entities' annotations produce their tables, and the stacks' descriptors their securables and
-    // routes. The reports, the report seed and the assignment notification join with specs 0033 and
-    // 0028.
+    // routes. The invoices are assignable (spec 0028 §3.5), and their assign action emails the
+    // assignee through acme.invoice.assigned (§3.6). The reports and the report seed join with spec
+    // 0033.
     /// <summary>
     ///     Acme's own feature, named <c>acme</c>: the feature its client app's declarations belong to.
     ///     It contributes the currencies, customers and sales invoices with their actions and the
-    ///     invoices' related-documents extra, Acme's settings, and the development tenants' sample
-    ///     data, which replaces GL's default center tree with Acme's own.
+    ///     invoices' related-documents extra, Acme's settings, the notice an invoice's assignee
+    ///     receives, and the development tenants' sample data, which replaces GL's default center tree
+    ///     with Acme's own.
     /// </summary>
     /// <remarks>
     ///     It requires GL, whose centers the invoice lines are analysed by; the composition substitutes
@@ -49,13 +51,14 @@ namespace Tellma.Distro.Acme
         {
             ArgumentNullException.ThrowIfNull(contribution);
 
-            // --- The stacks, the invoices' extra and the settings ---
+            // --- The stacks, the invoices' extra, the settings and the assignee's notice ---
             _ = contribution
                 .Entity<Currency>()
                 .Entity<Customer, CustomerService>()
                 .Entity<SalesInvoice, SalesInvoiceService>()
                 .DetailsContributor<SalesInvoice, RelatedDocumentsContributor>()
-                .SettingKeys(typeof(AcmeSettings));
+                .SettingKeys(typeof(AcmeSettings))
+                .NotificationType(AcmeNotifications.InvoiceAssigned);
 
             // --- Development data: Acme's center tree in place of GL's default, then the step after GL's ---
             _ = contribution

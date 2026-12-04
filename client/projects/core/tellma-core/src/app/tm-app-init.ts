@@ -89,12 +89,6 @@ export const TM_LEADER_LOAD = new InjectionToken<() => Promise<TmLeaderModule | 
   factory: () => () => import('@tellma/core/leader' as string) as Promise<TmLeaderModule>,
 });
 
-/**
- * The waits, in milliseconds, before each retry of a failed entry-point load
- * after the first render; past the last, only a navigation retries.
- */
-const RETRY_DELAYS: readonly number[] = [2_000, 10_000, 60_000];
-
 /** A promise that never settles: the app does not start under the boot page. */
 const NEVER = new Promise<never>(() => undefined);
 
@@ -180,8 +174,7 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       // An app torn down before either moment starts nothing.
       let alive = true;
       inject(DestroyRef).onDestroy(() => (alive = false));
-      // The entry-point loads, which each navigation's end retries while they
-      // have not succeeded.
+      // The entry-point loads that failed, which the next navigation's end retries.
       const retries: (() => void)[] = [];
       // The page visits know when a navigation has ended for good and its
       // page has rendered, which is the first page's render: not the app's
@@ -192,42 +185,23 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         // Recent pages count visits from the first page on (spec 0025 §13),
         // and the election revalidates a warm launch and connects the hub
         // (§7.2), neither of which the first frame waits for. Their entry
-        // points load now, off the first frame. The worker registers once
-        // the app settles (spec 0024 §5.4), and the update banner shows
-        // from then on; an update check loads the entry point itself.
+        // points load now, off the first frame. A failed load (a deploy
+        // that removed the chunk, a network blip) is retried at the end of
+        // each later navigation until it loads, each failure reported; a
+        // service that fails to start is reported and not retried. The worker registers once the app settles (spec 0024
+        // §5.4), and the update banner shows from then on; an update check
+        // loads the entry point itself.
         const start = <M>(load: () => Promise<M | null>, type: (loaded: M) => Type<unknown>, where: string): void => {
-          // A failed load (a deploy that removed the chunk, a network blip)
-          // is retried after 2 s, 10 s and 60 s, and on each navigation, one
-          // load at a time; its first failure is reported. A load that
-          // succeeded is never run again, and a service that fails to start
-          // is reported and not retried.
-          let failures = 0;
-          // Set while a load runs, and for good once one has succeeded.
-          let busy = false;
-          const attempt = (): void => {
-            if (!alive || busy) {
-              return;
-            }
-            busy = true;
-            load()
-              .then(
-                (loaded) => alive && loaded !== null && injector.get(type(loaded)),
-                (error: unknown) => {
-                  busy = false;
-                  if (alive && failures < RETRY_DELAYS.length) {
-                    setTimeout(attempt, RETRY_DELAYS[failures++]);
-                    // The first failure goes on to the report below; later ones are not reported again.
-                    if (failures === 1) {
-                      throw error;
-                    }
-                  }
-                },
-              )
-              // A failed first load, or a service that failed to start.
-              .catch((error: unknown) => telemetry.error(error, { where }));
-          };
-          retries.push(attempt);
-          attempt();
+          load()
+            .then(
+              (loaded) => alive && loaded !== null && injector.get(type(loaded)),
+              (error: unknown) => {
+                retries.push(() => start(load, type, where));
+                // The failure goes on to the report below.
+                throw error;
+              },
+            )
+            .catch((error: unknown) => telemetry.error(error, { where }));
         };
         start(loadRecents, (recents) => recents.TmRecents, 'tm-recents');
         start(loadLeader, (leader) => leader.ɵTmLeaderElection, 'tm-leader');
@@ -263,12 +237,13 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       });
       // Entering a tenant route records it as the last tenant, for the next
       // warm launch at `/`; each navigation's end also retries the failed
-      // entry-point loads.
+      // entry-point loads, each once.
       router.events.subscribe((event) => {
-        if (event instanceof NavigationEnd) {
-          retries.forEach((retry) => retry());
+        const ended = event instanceof NavigationEnd;
+        if (ended) {
+          retries.splice(0).forEach((retry) => retry());
         }
-        const tenantId = event instanceof NavigationEnd ? tmRoutedTenant(event.urlAfterRedirects) : null;
+        const tenantId = ended ? tmRoutedTenant(event.urlAfterRedirects) : null;
         if (tenantId !== null && store.boot.read().lastTenantId !== tenantId) {
           store.boot.patch({ lastTenantId: tenantId });
         }

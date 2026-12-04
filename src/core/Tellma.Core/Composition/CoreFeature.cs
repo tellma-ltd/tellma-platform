@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Client;
@@ -24,6 +25,7 @@ using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Api;
+using Tellma.Core.Assignments;
 using Tellma.Core.Blobs;
 using Tellma.Core.Caching;
 using Tellma.Core.Calendars;
@@ -261,6 +263,17 @@ namespace Tellma.Core.Composition
                 .NotificationChannel(new NotificationChannelDescriptor(EmailChannel, DefaultEnabled: false))
                 .ClientEvent(Notifier.InboxChangedEvent)
                 .ClientEvent(SessionEndedEvent.Name);
+
+            // --- Assignments: the hand-off table, the writer and its statements' table type, and the event ---
+            // spec 0028 §2.1, §3 and §4.5. The table is mapped here; its read-only stack, the self-scope
+            // and the summary come with the read side. The [Assignable] realizer runs with the stacks:
+            // the descriptor's capability, the delete effect, and the assignments check, which the
+            // composition registers with the options.
+            _ = contribution
+                .Model<AssignmentConfiguration>()
+                .TableType<AssignmentRequestList>()
+                .Scoped<IAssignments, AssignmentsWriter>()
+                .ClientEvent(AssignmentsWriter.ChangedEvent);
 
             // --- The email outbox: the rows and their stack, the outbox, the sending jobs' handler and
             // its failure notice, the delivery events' handler, the nightly retention, the attachments'

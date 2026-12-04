@@ -789,6 +789,43 @@ export class TmPathPickerHarness extends ComponentHarness {
 }
 
 // @public
+export interface TmPermissionErrorCell {
+    readonly column: TmPermissionsColumn;
+    readonly row: number;
+}
+
+// @public
+export type TmPermissionsColumn = 'action' | 'filter' | 'notes' | 'resource' | 'status';
+
+// @public
+export class TmPermissionsEditorHarness extends ComponentHarness {
+    commitFilter(): Promise<void>;
+    getCellText(row: number, column: TmPermissionsColumn): Promise<string>;
+    getChoices(row: number, column: 'action' | 'resource'): Promise<{
+        readonly label: string;
+        readonly disabled: boolean;
+    }[]>;
+    getDriftBanner(): Promise<string | null>;
+    getErrorCells(): Promise<TmPermissionErrorCell[]>;
+    getFilterEditor(): Promise<TmExpressionEditorHarness>;
+    getFilterHint(): Promise<string>;
+    getFilterPane(): Promise<TmGridEditorPopupHarness | null>;
+    getGrid(): Promise<TmGridHarness>;
+    getRowCount(): Promise<number>;
+    getStatus(row: number): Promise<string | null>;
+    getWhoHasThis(row: number): Promise<{
+        readonly href: string;
+        readonly label: string;
+    } | null>;
+    static hostSelector: string;
+    isReadonly(row: number, column: TmPermissionsColumn): Promise<boolean>;
+    isSensitive(row: number): Promise<boolean>;
+    isStatusError(row: number): Promise<boolean>;
+    openFilter(row: number, via?: 'enter' | 'f2'): Promise<TmGridEditorPopupHarness>;
+    pick(row: number, column: 'action' | 'resource', label: string): Promise<void>;
+}
+
+// @public
 export class TmPinnedBarChipHarness extends ComponentHarness {
     click(modifiers?: ModifierKeys): Promise<void>;
     focus(): Promise<void>;
@@ -849,6 +886,20 @@ export class TmPinnedBarHarness extends ComponentHarness {
     openManagePins(): Promise<TmModalHarness>;
     openMenu(label: string | RegExp): Promise<TmMenuHarness>;
     openPopover(): Promise<TmPopoverHarness>;
+}
+
+// @public
+export class TmRoleMembersHarness extends ComponentHarness {
+    getEmptyText(): Promise<string | null>;
+    getGrid(): Promise<TmGridHarness | null>;
+    getLines(): Promise<string[]>;
+    getLinks(): Promise<(string | null)[]>;
+    getNames(): Promise<string[]>;
+    getPeriods(): Promise<string[]>;
+    getStates(): Promise<string[]>;
+    hasSearch(): Promise<boolean>;
+    static hostSelector: string;
+    search(text: string): Promise<void>;
 }
 
 // @public

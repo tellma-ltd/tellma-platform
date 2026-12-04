@@ -2630,6 +2630,203 @@
       }
     },
     {
+      "name": "core.Assignment",
+      "segment": null,
+      "labelKey": "Core_Assignment",
+      "pluralLabelKey": "Core_Assignment_Plural",
+      "newLabelKey": "Entity_New",
+      "operations": [],
+      "capabilities": [],
+      "displayName": {
+        "source": "Id",
+        "multilingual": false
+      },
+      "kind": "readonly",
+      "key": {
+        "property": "Id",
+        "type": "int"
+      },
+      "properties": [
+        {
+          "name": "Id",
+          "json": "id",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "unique": true,
+          "labelKey": "Id",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "Resource",
+          "json": "resource",
+          "type": "string",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_Resource",
+          "excel": true,
+          "ownership": "server-owned",
+          "maxLength": 128
+        },
+        {
+          "name": "TargetId",
+          "json": "targetId",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "long": true,
+          "labelKey": "Core_Assignment_TargetId",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "State",
+          "json": "state",
+          "type": "enum",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_State",
+          "excel": true,
+          "ownership": "server-owned",
+          "enum": "core.AssignmentState"
+        },
+        {
+          "name": "AssigneeId",
+          "json": "assigneeId",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_AssigneeId",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "Assignee"
+        },
+        {
+          "name": "AssignedById",
+          "json": "assignedById",
+          "type": "integer",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_AssignedById",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "AssignedBy"
+        },
+        {
+          "name": "AssignedAt",
+          "json": "assignedAt",
+          "type": "instant",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_AssignedAt",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "IsReturn",
+          "json": "isReturn",
+          "type": "bool",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_IsReturn",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "Comment",
+          "json": "comment",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_Comment",
+          "excel": true,
+          "ownership": "server-owned",
+          "maxLength": 1024
+        },
+        {
+          "name": "CaptionJson",
+          "json": "captionJson",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_CaptionJson",
+          "excel": true,
+          "ownership": "server-owned",
+          "maxLength": 4000
+        },
+        {
+          "name": "ClosedAt",
+          "json": "closedAt",
+          "type": "instant",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_ClosedAt",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "ClosedById",
+          "json": "closedById",
+          "type": "integer",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_ClosedById",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "ClosedBy"
+        }
+      ],
+      "navigations": [
+        {
+          "name": "Assignee",
+          "json": "assignee",
+          "foreignKey": "AssigneeId",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": false,
+          "labelKey": "Core_Assignment_AssigneeId"
+        },
+        {
+          "name": "AssignedBy",
+          "json": "assignedBy",
+          "foreignKey": "AssignedById",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": true,
+          "labelKey": "Core_Assignment_AssignedById"
+        },
+        {
+          "name": "ClosedBy",
+          "json": "closedBy",
+          "foreignKey": "ClosedById",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": true,
+          "labelKey": "Core_Assignment_ClosedById"
+        }
+      ],
+      "children": [],
+      "actions": [],
+      "relatedSelect": [
+        "Id"
+      ],
+      "defaultOrderBy": "Id desc",
+      "searchable": [],
+      "prefixSearchable": [],
+      "naturalKeys": [],
+      "extras": [],
+      "limits": {
+        "maxTake": 10000,
+        "countCap": 10000,
+        "maxSkipWindow": 100000,
+        "maxSearchLength": 200,
+        "maxIds": 10000,
+        "maxExtras": 16,
+        "maxFilterLength": 8192
+      }
+    },
+    {
       "name": "core.Blob",
       "segment": null,
       "labelKey": "Core_Blob",
@@ -10845,6 +11042,27 @@
         {
           "value": "VIP",
           "label": "VIP"
+        }
+      ]
+    },
+    {
+      "name": "core.AssignmentState",
+      "values": [
+        {
+          "value": "Open",
+          "labelKey": "Core_AssignmentState_Open"
+        },
+        {
+          "value": "Handed",
+          "labelKey": "Core_AssignmentState_Handed"
+        },
+        {
+          "value": "Completed",
+          "labelKey": "Core_AssignmentState_Completed"
+        },
+        {
+          "value": "Withdrawn",
+          "labelKey": "Core_AssignmentState_Withdrawn"
         }
       ]
     },

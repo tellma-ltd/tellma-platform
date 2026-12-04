@@ -3,8 +3,11 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { Location } from '@angular/common';
+import { SpyLocation } from '@angular/common/testing';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import {
   TmApiError,
   TmDisplayNames,
@@ -33,7 +36,8 @@ import { injectTmActionDialog, ɵtmLoad, TmEntityActions, type TmActionDialogCon
 // button, a declared dialog's context (staying open, a subset of rows, the
 // failures it rethrows, a dismissal after a success, a declined warning, the
 // guard on the user's ways of closing it, the outcome it reports in place of
-// a run's, and the failures it is told of), the
+// a run's, the failures it is told of, a partial failure's kept results, a
+// step-up's sign-in over it, and a history move), the
 // failure alert's reference and wording, a job an action starts, a chunk that
 // cannot load, and the default confirmation of a destructive action.
 
@@ -789,6 +793,104 @@ describe('TmEntityActions', () => {
 
       await expect(invite!.run({ message: 'Hi' }, options)).rejects.toMatchObject({ kind: 'partial-failure' });
       expect(failures).toHaveLength(1);
+    });
+
+    it('reports the results a partial failure carries however the dialog closes, and nothing for one that carries none', async () => {
+      const { rig, actions } = await start();
+      const partial = (results: readonly TmJsonObject[]): TmApiError =>
+        new TmApiError({
+          kind: 'partial-failure',
+          status: 502,
+          code: 'partial-failure',
+          problem: { code: 'partial-failure', status: 502, instance: 't', errorDetails: { results: [...results], failed: ['3'] } },
+        });
+      const answers = [partial([{ id: 1, status: 'Invited' }, { id: 2, status: 'Invited' }]), partial([])];
+      rig.api.respond('customers/invite', () => {
+        throw answers.shift()!;
+      });
+      const options = { keepOpen: true, rethrow: ['partial-failure'] as const };
+
+      // The server kept the first two: closing with no outcome still reports them, so the page re-reads.
+      const kept = actions.dialog('acme.Customer', 'invite', [1, 2, 3]);
+      await tmSettleUntil(() => invite !== null);
+      await expect(invite!.run({ message: 'Hi' }, options)).rejects.toMatchObject({ kind: 'partial-failure' });
+      invite!.close();
+      expect(await kept).toEqual({ kind: 'own', result: [{ id: 1, status: 'Invited' }, { id: 2, status: 'Invited' }] });
+
+      // A partial failure that kept nothing reports nothing.
+      invite = null;
+      const none = actions.dialog('acme.Customer', 'invite', [1, 2, 3]);
+      await tmSettleUntil(() => invite !== null);
+      await expect(invite!.run({ message: 'Hi' }, options)).rejects.toMatchObject({ kind: 'partial-failure' });
+      invite!.close();
+      expect(await none).toBeNull();
+    });
+
+    it("asks to sign in again over the dialog on a step-up, listing nothing in the dialog's alert", async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/invite', () => {
+        throw new TmApiError({ kind: 'step-up', status: 401, code: 'step-up-required' });
+      });
+      const opened = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      const failures: unknown[] = [];
+
+      expect(await invite!.run({ message: 'Hi' }, { keepOpen: true, failed: (error) => failures.push(error) })).toBeNull();
+      await tmSettleUntil(() => modals().length === 2, 'the step-up dialog opens');
+      expect(top().textContent).toContain("Confirm it's you");
+      expect(failures.map((error) => (error as TmApiError).kind)).toEqual(['step-up']);
+
+      // Cancel leaves the action dialog as it was, with no alert, for the user to try again.
+      await click('Cancel');
+      expect(modals()).toHaveLength(1);
+      expect(top().querySelector('tm-alert')).toBeNull();
+      expect(invite!.running()).toBe(false);
+      invite!.close();
+      expect(await opened).toBeNull();
+    });
+
+    it('closes on a history move the page lets through, unless its guard keeps it or a run is in flight', async () => {
+      const { rig, actions } = await start();
+      const location = TestBed.inject(Location) as SpyLocation;
+      // The router hears the history's steps, as a browser's Back.
+      TestBed.inject(Router).setUpLocationChangeListener();
+      await rig.router.navigateByUrl('/17?step=1');
+      await rig.router.navigateByUrl('/17?step=2');
+      await tmSettle();
+
+      // A guard that keeps the dialog: Back moves the page, and the dialog stays for the user to answer.
+      const guarded = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      let asked = 0;
+      invite!.guard(() => {
+        asked++;
+        return false;
+      });
+      location.back();
+      await tmSettleUntil(() => asked === 1, 'the guard is asked');
+      expect(modals()).toHaveLength(1);
+
+      // Its guard let go: the next move closes it.
+      invite!.guard(null);
+      location.forward();
+      await tmSettleUntil(() => modals().length === 0, 'the dialog closes');
+      expect(await guarded).toBeNull();
+
+      // A run in flight keeps the dialog through a move, and its answer is still reported.
+      let answer: ((value: unknown) => void) | undefined;
+      rig.api.respond('customers/invite', () => new Promise((resolve) => (answer = resolve)));
+      invite = null;
+      const running = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      const run = invite!.run({ message: 'Hi' }, { keepOpen: true });
+      await tmSettleUntil(() => answer !== undefined);
+      location.back();
+      await tmSettle();
+      expect(modals()).toHaveLength(1);
+      answer!({ invited: 1 });
+      expect(await run).toEqual({ kind: 'own', result: { invited: 1 } });
+      invite!.close();
+      expect(await running).toEqual({ kind: 'own', result: { invited: 1 } });
     });
 
     it('throws outside an action dialog', async () => {

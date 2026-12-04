@@ -182,9 +182,17 @@ export class TmPreferences {
   constructor() {
     const parts = inject(TM_STATE_PARTS);
     parts.preferences = () => this.ɵdirty();
+    // The hidden flush: every tenant's write-behind keys at once.
+    const hidden = (): void => this.#tenants.forEach((tenant) => this.#fire(tenant, true));
     // A sign-out sends every unsaved key at once, while the session can still
     // save it: its pagehide send would be too late, the session gone by then.
-    parts.preferencesFlush = () => this.#tenants.forEach((tenant) => this.#fire(tenant, false, true));
+    // It is the hidden flush with nav.recent's spacing waived; a key waiting
+    // after a failure keeps its wait, so a sign-out that asks again each
+    // second does not send it again each second.
+    parts.preferencesFlush = () => {
+      this.#lastRecent = -Infinity;
+      hidden();
+    };
 
     // --- Another tab's choice replaces this tab's ---
     const subscription = this.#bus.messages.subscribe((message) => {
@@ -197,7 +205,7 @@ export class TmPreferences {
     const stops = [
       this.#host.listen('document', 'visibilitychange', () => {
         if (!this.#host.visible()) {
-          this.#tenants.forEach((tenant) => this.#fire(tenant, true));
+          hidden();
         }
       }),
       this.#host.listen('window', 'pagehide', () => this.#pagehide()),
@@ -499,14 +507,8 @@ export class TmPreferences {
     }
   }
 
-  /**
-   * Flushes the tenant's due keys, one write per kind, then arms the next
-   * flush. `hidden` flushes write-behind keys at once; `all` flushes every
-   * key at once, as a sign-out does, but one waiting after a failure, which
-   * keeps its wait so a sign-out that asks again each second does not send
-   * it again each second.
-   */
-  #fire(tenant: TmTenantPrefs, hidden: boolean, all = false): void {
+  /** Flushes the tenant's due keys, one write per kind, then arms the next flush. */
+  #fire(tenant: TmTenantPrefs, hidden: boolean): void {
     // A flush the app's end overtook, such as the one queued for the end of its last task, sends nothing.
     if (this.#app.destroyed || this.#frozen(tenant.t)) {
       return;
@@ -514,7 +516,7 @@ export class TmPreferences {
     const now = this.#now();
     const due: Record<TmPreferenceKind, string[]> = { curated: [], 'write-behind': [] };
     tenant.dirty.forEach((dirty, key) => {
-      if (!dirty.sending && (all ? dirty.retryAt : this.#due(key, dirty, hidden)) <= now) {
+      if (!dirty.sending && this.#due(key, dirty, hidden) <= now) {
         due[dirty.kind].push(key);
       }
     });

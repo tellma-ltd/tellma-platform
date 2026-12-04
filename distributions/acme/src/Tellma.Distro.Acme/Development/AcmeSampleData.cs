@@ -98,6 +98,9 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The serial numbers of the invoices the sample data closes: the six oldest.</summary>
         public static IReadOnlyList<int> ClosedInvoices { get; } = [1, 2, 3, 4, 5, 6];
 
+        /// <summary>The serial numbers of the invoices the sample data assigns to the first administrator: the three newest.</summary>
+        public static IReadOnlyList<int> AssignedInvoices { get; } = [18, 19, 20];
+
         /// <summary>The code of the customer at a position: <c>C-001</c> for the first.</summary>
         /// <param name="position">The position, from 0.</param>
         /// <returns>The code.</returns>

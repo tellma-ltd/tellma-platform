@@ -304,54 +304,20 @@ describe('the startup sequence', () => {
     const telemetry = TestBed.inject(TmFakeTelemetry);
     await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
 
-    // A navigation retries, and the load fails again: reported once only.
+    // A navigation retries, and the load fails again: reported again.
     await TestBed.inject(Router).navigateByUrl('/second');
-    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(telemetry.errors().length).toBe(2));
+    expect(load).toHaveBeenCalledTimes(2);
     // The next navigation retries, and the load now succeeds.
     load.mockImplementation(() => Promise.resolve({ ɵTmLeaderElection: TmCountedElection }));
     await TestBed.inject(Router).navigateByUrl('/third');
     await vi.waitFor(() => expect(electionsCreated).toBe(1));
     expect(load).toHaveBeenCalledTimes(3);
-    expect(telemetry.errors().length).toBe(1);
+    expect(telemetry.errors().length).toBe(2);
 
     // A loaded election is never loaded again.
     await TestBed.inject(Router).navigateByUrl('/fourth');
     expect(load).toHaveBeenCalledTimes(3);
-  });
-
-  it('retries a failed load of the leader election after 2, 10 and 60 seconds, then only on a navigation', async () => {
-    let fail!: () => void;
-    const load = vi.fn(
-      (): Promise<never> =>
-        load.mock.calls.length === 1
-          ? new Promise<never>((_, reject) => (fail = () => reject(new TypeError('Failed to fetch'))))
-          : Promise.reject(new TypeError('Failed to fetch')),
-    );
-    await start(loaders, [{ provide: TM_LEADER_LOAD, useValue: load }]);
-    await firstPage();
-    TestBed.tick();
-    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
-
-    // The waits run on fake time from the first failure on.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      fail();
-      for (const [wait, calls] of [
-        [2_000, 2],
-        [10_000, 3],
-        [60_000, 4],
-      ] as const) {
-        await vi.advanceTimersByTimeAsync(wait - 1);
-        expect(load).toHaveBeenCalledTimes(calls - 1);
-        await vi.advanceTimersByTimeAsync(1);
-        expect(load).toHaveBeenCalledTimes(calls);
-      }
-      // No timer retries past the last wait.
-      await vi.advanceTimersByTimeAsync(600_000);
-      expect(load).toHaveBeenCalledTimes(4);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('loads the leader election from its entry point by default', async () => {

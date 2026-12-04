@@ -272,6 +272,11 @@ export class TmGridEngine<T = unknown> {
     selectActiveCols(additive?: boolean): void;
     selectActiveRows(additive?: boolean): void;
     readonly selection: TmGridSelectionModel;
+    selectionDeletion(): {
+        readonly ids: readonly TmRowId[];
+        readonly rows: number;
+        readonly kept: number;
+    };
     setExpanded(rowId: TmRowId, expanded: boolean): void;
 }
 
@@ -304,6 +309,7 @@ export interface TmGridEngineOptions<T = unknown> {
     readonly calendar?: SignalLike<string>;
     readonly canAddRows: SignalLike<boolean>;
     readonly columns: SignalLike<ReadonlyArray<TmGridEngineColumn<T>>>;
+    dependentEdits?(edit: TmCellEdit, row: T): readonly TmCellEdit[];
     readonly direction: SignalLike<'ltr' | 'rtl'>;
     readonly distributionKey?: string;
     readonly editable: SignalLike<boolean>;
@@ -311,6 +317,7 @@ export interface TmGridEngineOptions<T = unknown> {
     readonly host: TmGridEngineHost<T>;
     readonly locale: SignalLike<string>;
     readonly pageSize: SignalLike<number>;
+    rowDeletable?(row: T): boolean;
     rowId(row: T): TmRowId;
     readonly rows: SignalLike<readonly T[]>;
     readonly tenantId?: SignalLike<string | undefined>;
@@ -341,6 +348,7 @@ export class TmGridHistory<T = unknown> {
 export interface TmGridHistoryOptions<T = unknown> {
     readonly annotations: TmGridCellAnnotations;
     readonly capacity?: number;
+    dependentEdits?(edit: TmCellEdit, row: T): readonly TmCellEdit[];
     readonly editable?: SignalLike<boolean>;
     readonly host?: Pick<TmGridEngineHost<T>, 'onNotice' | 'onWarn'>;
     readonly model: TmGridDataModel<T>;
@@ -446,6 +454,7 @@ export type TmGridNotice = {
 } | {
     readonly kind: 'rowsDeleted';
     readonly count: number;
+    readonly kept: number;
 } | {
     readonly kind: 'rowsInserted';
     readonly count: number;
