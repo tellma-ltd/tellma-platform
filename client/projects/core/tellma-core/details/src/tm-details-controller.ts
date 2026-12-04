@@ -567,6 +567,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   readonly ɵpaging = signal<TmDetailsPaging | null>(null);
 
   /**
+   * The list the record belongs to: the canonical URL of the search
+   * results or list the page was opened from, with its query, else the
+   * entity's search page (spec 0031 §12.2). The crumb, the error state's
+   * way out and a delete's navigation lead to it. Internal.
+   */
+  readonly ɵlist: Signal<string> = computed(() => this.ɵpaging()?.list() ?? this.#urls.search(this.source().entity));
+
+  /**
    * Where the pager stands: `none` on a page opened elsewhere, `loading`
    * while its chunk loads, then `ready`, or `failed` when it could not load.
    * Internal: the frame holds Refresh back while it loads, so the trailing
@@ -825,6 +833,18 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
           );
         }
       });
+    });
+
+    // --- A record whose entity's shape moved starts again under the new one, once it is in view mode ---
+    // A record completes its server copy and builds its form against the descriptor it started under, so a member the
+    // new shape adds, such as the name in a language the tenant just added, would have no field and stay locked. An
+    // edit keeps its form until it ends; then, or at once in view mode, the landed record starts again.
+    effect(() => {
+      const descriptor = this.descriptor();
+      const record = this.#record();
+      if (record !== null && record.descriptor !== descriptor && record.mode() === 'view' && record.landed() && record.entity() !== undefined) {
+        untracked(() => this.#reshape(record, descriptor));
+      }
     });
 
     // --- A landing that brings the server's latest copy refreshes the snapshot the tab holds of it ---
@@ -1238,6 +1258,46 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       }
     }
     return record;
+  }
+
+  /**
+   * Starts a landed record in view mode again under its entity's current
+   * descriptor: its server copy, related rows and extras land on the new
+   * record, which keeps the page's URL, tabs, cards and scroll.
+   *
+   * @param record - The record on screen.
+   * @param descriptor - The entity's current descriptor.
+   */
+  #reshape(record: TmDetailsRecordState<T>, descriptor: TmEntityDescriptor): void {
+    const next = new TmDetailsRecordState<T>({
+      key: record.key,
+      id: untracked(record.id),
+      mode: 'view',
+      model: {} as T,
+      landed: false,
+      source: record.source,
+      descriptor,
+      host: this,
+      parent: this.#injector,
+      entities: this.#entities,
+      rules: this.#rules,
+      gridPrefix: record.ɵgridPrefix,
+      hatch: untracked(this.ɵpage).hatch,
+    });
+    // The page's URL and the child-row link the record already answered carry over, so neither is acted on again.
+    const page = this.#pages.get(record);
+    if (page !== undefined) {
+      this.#pages.set(next, page);
+    }
+    this.#linkValues.set(next, this.#linkValues.get(record));
+    next.land({ entity: untracked(record.entity) as T, related: record.ɵrelatedRows(), extras: untracked(record.extras) });
+    next.view.tabs.set(untracked(record.view.tabs));
+    next.view.cards.set(untracked(record.view.cards));
+    const { scroll } = record.view;
+    Object.assign(next.view.scroll, { body: scroll.body, aside: scroll.aside });
+    Object.assign(next.view.scroll.panels, scroll.panels);
+    next.view.restore = { body: scroll.body, aside: scroll.aside, panels: { ...scroll.panels } };
+    this.#replace(next);
   }
 
   /**

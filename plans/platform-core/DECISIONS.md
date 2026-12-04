@@ -384,6 +384,14 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-464 — PC-B07 batch review: the fixer's four rulings stand
+Date: 2026-12-03. PC-B07 (PC-124…PC-139) closed with 11 findings (0 blocking, 4 major, 7 minor), all handled in reviews/PC-B07.md. The fixer made four calls the orchestrator accepts, each a listed deviation:
+1. In action dialogs, step-up and unauthenticated errors go to TmErrorPresenter, following spec 0032 §4.3 over spec 0031 §10.4's inline alert. The two specs disagree, so this goes to Ahmad's list of spec rulings.
+2. Spec 0025 §10 staleness now reaches the other entities a page shows, through a new declaration member `embeds` (core.Role embeds core.User) plus related-row keys.
+3. The tm-action-dialog chunk ceiling rose from 4 to 4.25 KB (4.04 measured), over spec 0031 §2's 4 KB per dialog. This is within D-414's 1.25 times, so it is a listed deviation. /details rose to 29 KB, /memory to 1.75 KB and Acme detailsRoute to 89.5 KB, each the measure rounded up to the next 0.5 KB (D-031).
+4. FCS-2 is a notice only: withheld secrets are neither marked on their fields nor blocked from saving.
+The X2 fix keeps sent payload indexes on the server. A row a hook adds takes its position index, which can collide with a kept row's index. No hook adds child rows today, so this is recorded rather than given a fix row. The Acme initialJs warning (243.17 against 243) is already handled by D-461 through PC-170.
+
 ### D-463 — No nightly job runs Acme @quarantine tests; PC-F129 adds one (2026-12-03)
 
 PC-170's Review 2 (R2-4) found that every Acme step in nightly-tier.yml excludes @quarantine, and that client-e2e-quarantine runs only client/e2e. So an Acme test quarantined under PROCESS §5.3 never runs, which defeats §5.3's non-blocking quarantine job.

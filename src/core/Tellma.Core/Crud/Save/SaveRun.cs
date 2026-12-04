@@ -97,6 +97,9 @@ namespace Tellma.Core.Crud.Save
         /// <summary>The payload's roots, in payload order.</summary>
         private readonly List<SaveRow> _roots = [];
 
+        /// <summary>Each walked row's path, by the row's reference.</summary>
+        private readonly Dictionary<object, ValidationPath> _paths = new(ReferenceEqualityComparer.Instance);
+
         /// <summary>The concurrency stamp each root echoed, read before the server-owned columns were reset; null for an entity with none.</summary>
         private readonly DateTimeOffset?[] _stamps = new DateTimeOffset?[entities.Count];
 
@@ -280,12 +283,20 @@ namespace Tellma.Core.Crud.Save
                 Enlistment = _enlisted?.Site.Pair,
                 CancellationToken = _cancellationToken,
                 NewRows = [.. _entities.Select(static entity => entity.Id <= TKey.Zero)],
+                RowPaths = row => _paths.TryGetValue(row, out ValidationPath? path) ? path : null,
             };
         }
 
-        /// <summary>Walks the payload into its rows at every depth, each with its path and its owner.</summary>
+        /// <summary>
+        ///     Walks the payload into its rows at every depth, each with its path and its owner. A walk
+        ///     after the preprocessing hook keeps the path each child row had in the payload, so a row
+        ///     after one the hook dropped or collapsed keeps its own index; a row the hook added takes
+        ///     its position.
+        /// </summary>
         private void Walk()
         {
+            Dictionary<object, ValidationPath> sent = new(_paths, ReferenceEqualityComparer.Instance);
+            _paths.Clear();
             _rows.Clear();
             _roots.Clear();
             var rules = RowRules.Of(_root);
@@ -294,13 +305,15 @@ namespace Tellma.Core.Crud.Save
                 SaveRow root = new(rules, _entities[index], ValidationPath.Root.Index(index), index, owner: null, collection: null);
                 _roots.Add(root);
                 _rows.Add(root);
-                Descend(root);
+                _paths[root.Row] = root.Path;
+                Descend(root, sent);
             }
         }
 
         /// <summary>Adds a row's children, and theirs, in collection order.</summary>
         /// <param name="owner">The row.</param>
-        private void Descend(SaveRow owner)
+        /// <param name="sent">The paths the payload gave its rows, by reference; empty on the first walk.</param>
+        private void Descend(SaveRow owner, Dictionary<object, ValidationPath> sent)
         {
             foreach (ChildCollectionMetadata collection in owner.Entity.Children)
             {
@@ -313,10 +326,13 @@ namespace Tellma.Core.Crud.Save
                 ValidationPath path = owner.Path.Property(collection.Property);
                 for (int index = 0; index < children.Count; index++)
                 {
-                    SaveRow child = new(rules, children[index], path.Index(index), owner.RootIndex, owner, collection);
+                    // An error path indexes the payload as the caller sent it, not as the hook left it.
+                    ValidationPath at = sent.TryGetValue(children[index], out ValidationPath? kept) ? kept : path.Index(index);
+                    SaveRow child = new(rules, children[index], at, owner.RootIndex, owner, collection);
                     owner.Children.Add(child);
                     _rows.Add(child);
-                    Descend(child);
+                    _paths[child.Row] = child.Path;
+                    Descend(child, sent);
                 }
             }
         }
