@@ -877,7 +877,7 @@ export class TmAppBar {
         this.#loadHistory().then(
           (chunk) => this.#historyButtons.set(chunk.TmShellHistory),
           (error: unknown) => {
-            this.#telemetry.error(error, { source: 'tm-app-bar' });
+            this.#telemetry.error(error, { where: 'tm-app-bar' });
             loading = false;
           },
         );

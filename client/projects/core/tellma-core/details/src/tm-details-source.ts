@@ -170,6 +170,17 @@ export interface TmDetailsSource<T> {
    */
   draftOf?(model: T, base: T): T;
   /**
+   * Whether the working copy changed a secret value that `draftOf` leaves
+   * out, such as a settings page's secret key, whose field may be off
+   * screen: the restored draft then says the secrets must be entered
+   * again. Secrets a field marks are found without it.
+   *
+   * @param model - The working copy.
+   * @param base - The copy the edit started from.
+   * @returns Whether a secret changed.
+   */
+  withheld?(model: T, base: T): boolean;
+  /**
    * Lays an edit's draft over the fresh read, the counterpart of
    * `draftOf`, and alone says whether the server changed what the draft
    * changes, carrying the stamps the save checks in the working copy; the

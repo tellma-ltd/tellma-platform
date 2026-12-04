@@ -1291,6 +1291,41 @@ once. A channel that throws fails the claim, and the job retries.
 `UnreadRetention`, `RetentionPageSize` rows per maintenance batch, counting each page as
 `tellma.notifications.retained` by band and reporting the totals as progress.
 
+## Assignments
+
+An assignment hands one row of an assignable stack to one user for action. A feature marks the
+entity `[Assignable]`; the realizer then gives its stack the `assignable` capability and appends
+`AssignableDeleteEffect<TEntity>`, attached by `core`, after the stack's other components, so every
+delete of its rows (by ids, by query, with descendants) deletes their assignments in any state in
+the same persist batch. `core.Assignments` keeps every hand-off: the open row of a target (at most
+one, `UX_Assignments_OpenTarget`), and the rows it replaced, closed as `Handed`, `Completed` or
+`Withdrawn` with the time and the user who closed them (none for the system).
+
+`IAssignments` (scoped, `AssignmentsWriter`) writes them. `Assign`, `Complete` and `Withdraw` append
+one fixed statement each to the caller's persist batch (a hook's or action's context offers them
+over its own resource as `context.Assignments`); `AssignAsync`, `CompleteAsync` and `WithdrawAsync`
+run in a persist batch of their own and send nothing when there is nothing to append. A call that
+breaks a rule (an unknown or unassignable resource, an id that is not positive or named twice, more
+than `MaxRequestsPerCall` requests, a comment or a serialised caption over its limit, a batch that
+does not write or autocommits each statement) throws before anything is appended. The assign
+statement refuses an assignee who is not an active individual (`Assignments.AssigneeInvalid`,
+rolling the batch back), closes each target's open row as `Handed` by the new row's assigner, and
+inserts one open row per request from one contiguous id range, flagged `IsReturn` when it goes back
+to the replaced row's assigner. Two batches that both open a target's first assignment race on the
+open-target index, which the persist pipeline reports as `Assignments.Concurrent`. The closes leave
+every row that is not open alone, so running one twice changes nothing.
+
+Once a batch commits, one `assignments.changed` event per batch reaches every party of the rows it
+changed (the new and old assignees and assigners; for a delete, those of the rows that were open);
+a commit only the commit probe proved reaches the whole tenant. `tellma.assignments.written` counts
+the rows by operation (`assign`, `hand-off`, `complete`, `withdraw`, `delete`) and resource.
+
+| Check | Fails when | Needs infrastructure |
+|---|---|---|
+| `assignments` | an assignable entity is keyed by anything but an `int` or a `long`, has no stack, or has a stack that does not serve both `Query` and `Details` | no |
+
+`AssignmentsOptions` binds from `Tellma:Assignments` and is validated by `core.options`.
+
 ## The email outbox
 
 `IEmailOutbox.EnqueueAsync(host, requests)` writes mail in the transaction of the change that
@@ -2846,6 +2881,46 @@ type renders; the server never renders a widget.
 |---|---|---|
 | `core.widget-types` | a key breaks the grammar, or its first segment is not the registering feature's name; a key is registered twice; a settings type is not a concrete, closed class | no |
 
+## Support requests
+
+A member reports a problem from inside the app through `SupportRequestService` (route
+`support-requests`, hidden from MCP), which stores one `core.SupportRequests` row a report. Its
+stack offers query, details, delete and enlist, never a save: the only way in is the member-only
+`submit` action, a mutation that is not idempotent. It takes a `SupportRequestSubmission` and
+answers a `SupportRequestReceipt` with the new id and whether any administrator was told.
+
+- The body's shape is checked before any round trip (`SupportSubmissions`): every trace id is 32
+  lowercase hexadecimal characters and at most twenty are sent (`SupportRequests.TraceId`); the
+  diagnostic document is a JSON object of at most 2 MiB in UTF-8 (`SupportRequests.DumpTooLarge`)
+  whose `format` is `tellma-support-dump` and whose `includesPageData` agrees with the body's
+  (`SupportRequests.DumpInvalid`). A tenant whose `Tellma:Support:Enabled` is false refuses every
+  submit with `SupportRequests.Disabled`.
+- The server fills the rest: its distribution version, the browser's user agent from the request
+  context, the expiry (`RetentionDays` after the submit) and the page address, which keeps its query
+  and fragment only when the request includes page data and the whole address fits. The user agent
+  and the page address are cut to their columns without splitting a surrogate pair; a message, UI
+  version or route template longer than its column is refused at its member by the save's length
+  check. The document is stored as sent.
+- The row is inserted through an enlisted save, so the blob reference's attach rules hold for the
+  screenshot (kind `support-screenshot`: PNG, JPEG or WebP, at most 8 MiB, read by its owner alone),
+  and the validation round counts the sender's requests since the start of the day in the tenant's
+  zone: `MaxRequestsPerUserPerDay` refuses the next with `SupportRequests.DailyLimit`. The persist
+  batch counts again under an exclusive application lock on the sender, held until the transaction
+  ends, so concurrent submits by one member never store more than the limit between them.
+- In the same transaction every administrator but the sender receives a `core.support.requested`
+  notice (category `support`, a warning shown as a toast and in the inbox, not mutable), deduplicated
+  by the request and naming the sender in the tenant's languages. A delete of the row withdraws it.
+- After the commit, `tellma.support.requests` counts the request on the `Tellma.Core` meter, tagged
+  `screenshot` and `page_data`, and `SupportRequestSubmitted` logs its tenant and id. A rolled-back
+  submit counts, logs and notifies nothing.
+
+`SupportRequestAccessCriteria` lets a member read their own requests alone (`CreatedById = me()`);
+the diagnostic document is a JSON column, left out of the query schema, so only a details read
+returns it. The provider's support team reads requests over
+the admin surface, which `Tellma.Core.AspNetCore` maps. `SupportOptions` binds `Tellma:Support`
+(`Enabled`, `RetentionDays` from 1 to 365, default 30, and `MaxRequestsPerUserPerDay` from 1 to
+1000, default 20).
+
 ## Excel
 
 `Excel/` holds the workbook features' runtime contracts and the engine that writes them. Workbooks
@@ -3015,10 +3090,12 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Access/` | Internally: the access tables' configurations and seeds, the user stamp and preference rows, the securable registry with its name grammar and feature contributor, the securables section of the client metadata, the permission set build: the classifier, the builder, the interner and the access instruments and logs; and the user connection: the connect prologue, the connect, permissions and profile caches, the connector, the guarded runner and the connect initializer; and the permission filter rules the role save and the Queryex discovery share. |
 | `Identity/` | `IdentityServerClient`; internally its transport and token cache, the wire shapes and their source-generated JSON metadata, the options' settling and validator, the composition step that binds them and registers the named HTTP client, the instruments and the log events. |
 | `Notifications/` | `NotificationTypeRegistry`, `NotificationChannelRegistry`, `ClientEventRegistry`, `NotificationsClientAssetContributor`, `ClientEventPublisher`, `NullClientEventPublisher`, `NotificationConfiguration` and `NotificationDeliveryArguments`; internally the notifier, its statements and the delivering channels, the email channel's sender, the renderer, the preference row, the metrics, the name grammars, the hub-less real-time status, the composition step and the log events. |
+| `Assignments/` | Internally: the assignment table's model configuration, the writer behind `IAssignments` with its fixed statements, instrument and log events, the `[Assignable]` realizer's delete effect, the `assignments` check and the composition step that binds the options. |
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
 | `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. |
 | `Dashboards/` | Internally: the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
 | `Reports/` | `ReportService`, the reports' stack service, and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding and expressions, the dashboards' null read-through and the composition step that binds `Tellma:Reports`. |
+| `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |
 | `Client/` | Internally: the client entity model, its data types, the action arguments' fields and schema, the declarations writer and the client-asset contributor; and `ClientSyncService`, the `client/sync` route. |
 | `Localization/` | `LanguageCatalog`, `LanguageDeclaration`, `LocalizationNegotiator`, `ValueSetRegistry`, `IcuStringLocalizerFactory`, `ConventionalStringKeys`; internally the catalogue's data, the declaration's resolution, the `Accept-Language` reader, the negotiated cultures, the pinned culture data with its reader, writer and generator source, the localizer's resource reader, ICU renderer, calendar formatter, argument reader and missing-key telemetry, the string-pack composer with its resource sources and client-asset contributor, the label provider, the label key chains, the named enums, the key conventions and the name humanizer. |
 | `Resources/` | `Strings.resx`, Core's shared resources (English), with its `ar` and `am` satellites and the `Strings` marker; `ServerStrings.resx`, the server-only resources (the email notification's subject and bodies), with its `ar` satellite and its marker. |

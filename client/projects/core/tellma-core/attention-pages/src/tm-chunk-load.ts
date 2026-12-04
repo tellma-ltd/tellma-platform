@@ -35,8 +35,8 @@ export class TmChunkLoad {
   /** Whether the shell is torn down, so a late chunk is dropped. */
   #ended = false;
 
-  /** The shell's telemetry source. */
-  readonly #source: string;
+  /** Where a failed load is reported from, as its telemetry names it. */
+  readonly #where: string;
 
   /** Why the chunk did not load, or `null` while it loads or has loaded. */
   readonly failure: Signal<ɵTmRouteErrorKind | null> = this.#failure.asReadonly();
@@ -44,10 +44,10 @@ export class TmChunkLoad {
   /**
    * Creates the loads of one shell.
    *
-   * @param source - The shell's telemetry source, such as `tm-job-details`.
+   * @param where - Where a failed load is reported from, such as `tm-job-details`.
    */
-  constructor(source: string) {
-    this.#source = source;
+  constructor(where: string) {
+    this.#where = where;
     inject(DestroyRef).onDestroy(() => (this.#ended = true));
   }
 
@@ -73,7 +73,7 @@ export class TmChunkLoad {
         }
       },
       (error: unknown) => {
-        this.#telemetry.error(error, { source: this.#source });
+        this.#telemetry.error(error, { where: this.#where });
         // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
         void this.#updates.check().then((update) => {
           this.#loading = false;

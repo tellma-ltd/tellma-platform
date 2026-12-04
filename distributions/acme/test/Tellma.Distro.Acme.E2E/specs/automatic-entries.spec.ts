@@ -12,6 +12,7 @@ import {
 } from '@tellma/core-testing/e2e';
 
 import { expect, expireInApp, recordSeen, test, wasSeen } from '../support/acme';
+import { SHELL_TEXT } from '../support/shell';
 
 // The automatic entries (spec 0024 §13): the tenant the platform picks for a
 // launch at the root after an expiry, and what an entry the user did not
@@ -123,8 +124,26 @@ test.describe('automatic entries', () => {
       await expect(page).toHaveURL('/tenants?notice=tenant-not-found&from=99');
       await expect(page.getByRole('heading', { level: 1, name: text.chooseTenant })).toBeVisible();
     });
-  });
 
-  // The picker renders the not-found notice from its address with the tenant shell (spec 0027).
-  test.fixme("a typed tenant that is not the user's shows the picker's not-found notice", async () => {});
+    test("a typed tenant that is not the user's shows the picker's not-found notice until it is dismissed", async ({
+      page,
+      lang,
+      cast,
+    }) => {
+      const shell = SHELL_TEXT[lang];
+      await signInAs(page, cast.user);
+
+      await page.goto('/99');
+
+      // The notice names the tenant by its number: it is none of the user's.
+      const notice = page.locator('.tm-tenant-picker__notice');
+      await expect(notice).toContainText(shell.tenantNotFound(99));
+      await notice.getByRole('button', { name: shell.dismiss }).click();
+
+      // Dismissed, the notice is gone, and so is its record in the address.
+      await expect(notice).toHaveCount(0);
+      await expect(page).toHaveURL('/tenants');
+      await expect(page.getByRole('link', { name: 'Acme', exact: true })).toBeVisible();
+    });
+  });
 });

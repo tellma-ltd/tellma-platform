@@ -3,15 +3,17 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { NgComponentOutlet } from '@angular/common';
+import { Location, NgComponentOutlet } from '@angular/common';
+import { SpyLocation } from '@angular/common/testing';
 import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { TmApiError, type TmJsonObject, TmPageContexts, type TmSecurableMetadata } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
-import { type TmFakeDetails, TmFieldHarness, TmMembershipsHarness, tmFakeDetails } from '@tellma/core-testing';
+import { type TmFakeApiCall, type TmFakeDetails, TmFieldHarness, TmMembershipsHarness, tmFakeDetails } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmTabGroupHarness } from '@tellma/core-ui-testing';
@@ -26,12 +28,13 @@ import { TmUserDetails, TmUserStateBadge } from './tm-user-details';
 // with its Period words, its window editor writing both bounds as one undo
 // step on a stored row and on the placeholder row, the places its errors
 // land and where a summary item takes the user, the Role picker's filter,
-// the signature on its paper, and the Sign-in tab in each state with every
-// delivery answer. The Invite and Issue credentials dialogs open through the
+// the signature on its paper, the Sign-in tab in each state with every
+// delivery answer, and the Access tab's checks as the tabs switch. The Invite and Issue credentials dialogs open through the
 // entity's actions as the page opens them, over the fake server: every
-// invite outcome, the sandbox and sensitive lines, and the credentials shown
+// invite outcome, the results a 502 got to reported on close, a step-up's
+// question, the sandbox and sensitive lines, and the credentials shown
 // once, never reaching a page context, storage, the telemetry or the
-// outcome, however the dialog closes.
+// outcome, however the dialog closes, Back asking first.
 
 /** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
 const NOW = Date.parse('2026-11-20T09:00:00+03:00');
@@ -589,6 +592,86 @@ describe('the user page', () => {
     });
   });
 
+  describe('the Access tab', () => {
+    /**
+     * Securables beside the rig's own: a widget's actions.
+     *
+     * @param count - How many.
+     * @returns The securables.
+     */
+    function widgets(count: number): TmSecurableMetadata[] {
+      return Array.from({ length: count }, (_, index) => {
+        const action = `S${String(index + 1).padStart(3, '0')}`;
+        return {
+          resource: 'acme.Widget',
+          action,
+          isSensitive: false,
+          feature: 'acme',
+          featureLabelKey: 'Feature',
+          resourceLabelKey: 'Acme_Widget_Plural',
+          actionLabelKey: `Acme_Widget_${action}`,
+          actionLabelFallback: `Step ${action}`,
+        };
+      });
+    }
+
+    /**
+     * The pairs an `access/check` call checks, as raw names.
+     *
+     * @param call - The call.
+     * @returns The pairs.
+     */
+    function pairsOf(call: TmFakeApiCall): string[] {
+      return (call.body as { readonly securables: readonly { readonly resource: string; readonly action: string }[] }).securables.map(
+        ({ resource, action }) => `${resource} · ${action}`,
+      );
+    }
+
+    it('aborts the checks in flight when another tab is selected, keeps the rows that landed, and checks the rest when the tab is selected again', async () => {
+      await start({ securables: widgets(250) });
+      // Each check waits for the test, then denies every pair it checks.
+      const held: (() => void)[] = [];
+      rig.api.respond(
+        'access/check',
+        (call: { readonly body: { readonly securables: readonly TmJsonObject[] } }) =>
+          new Promise((resolve) =>
+            held.push(() => resolve(call.body.securables.map((pair) => ({ ...pair, outcome: 'Denied', isAllowed: false, grants: [], problems: [] })))),
+          ),
+      );
+      const checks = (): TmFakeApiCall[] => rig.api.calls().filter((call) => call.route === 'access/check');
+      const rows = (): number => rendered.fixture.nativeElement.querySelectorAll('.tm-user-access__row').length;
+      const rendered = await render();
+      const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
+      const first = await (await tabs.getTabs())[0]!.getLabel();
+      await tabs.selectTab('Access');
+      await tmSettleUntil(() => checks().length === 2, 'both chunks are in flight');
+      const [landed, cut] = checks() as [TmFakeApiCall, TmFakeApiCall];
+      held.shift()!();
+      await tmSettleUntil(() => rows() === pairsOf(landed).length, "the first chunk's rows show");
+
+      // --- Leaving the tab aborts the chunk in flight; the tab stays rendered with its rows ---
+      await tabs.selectTab(first.trim());
+      await tmSettle();
+      expect((cut.options as { readonly signal: AbortSignal }).signal.aborted).toBe(true);
+      expect(checks()).toHaveLength(2);
+      expect(rows()).toBe(pairsOf(landed).length);
+
+      // --- Coming back checks only the pairs still without a decision, the rows staying meanwhile ---
+      await tabs.selectTab('Access');
+      await tmSettleUntil(() => checks().length === 3, 'the rest is checked again');
+      expect(rows()).toBe(pairsOf(landed).length);
+      expect(pairsOf(checks()[2]!)).toEqual(pairsOf(cut));
+      held.splice(0).forEach((release) => release());
+      await tmSettleUntil(() => rows() === pairsOf(landed).length + pairsOf(cut).length, 'every row shows');
+
+      // --- Once every pair has its decision, switching tabs sends nothing ---
+      await tabs.selectTab(first.trim());
+      await tabs.selectTab('Access');
+      await tmSettle();
+      expect(checks()).toHaveLength(3);
+    }, 30_000);
+  });
+
   describe('the Invite dialog', () => {
     /**
      * Opens the Invite dialog over users, as the page's action does.
@@ -720,6 +803,43 @@ describe('the user page', () => {
       expect(dialogText()).not.toContain("weren't attempted");
     });
 
+    it('reports the results a 502 got to when the user closes the list, so the page re-reads them', async () => {
+      await start();
+      rig.api.respond('users/invite', () => {
+        throw new TmApiError({
+          kind: 'partial-failure',
+          status: 502,
+          code: 'partial-failure',
+          problem: {
+            code: 'partial-failure',
+            status: 502,
+            instance: 'trace-2',
+            title: 'The identity server stopped responding',
+            errorDetails: { results: [{ id: 7, status: 'Invited', error: null }], failed: ['8'] },
+          },
+        });
+      });
+      const { closed } = await openInvite([7, 8]);
+      await choose(inviteLabel());
+      expect(dialogText()).toContain('Huda: Invitation sent');
+      await choose('Close');
+      expect(await closed).toEqual({ kind: 'own', result: [{ id: 7, status: 'Invited', error: null }] });
+    });
+
+    it("asks the user to confirm it's them on a step-up, with nothing in the dialog's alert", async () => {
+      await start();
+      rig.api.respond('users/invite', () => {
+        throw new TmApiError({ kind: 'step-up', status: 401, code: 'step-up-required' });
+      });
+      await openInvite([7]);
+      await choose(inviteLabel());
+      await tmSettleUntil(() => (modals().at(-1)?.textContent ?? '').includes("Confirm it's you"), 'the step-up dialog opens');
+      await choose('Cancel');
+      expect(dialogText()).toContain('Invite Huda?');
+      expect(modals().at(-1)!.querySelector('.tm-action-dialog__failure')).toBeNull();
+      expect(telemetry('tm.admin.users.invite')).toEqual([{ count: '1', outcome: 'error' }]);
+    });
+
     it("shows a 500 in the dialog's alert", async () => {
       await start();
       rig.api.respond('users/invite', () => {
@@ -818,6 +938,20 @@ describe('the user page', () => {
       await tmSettleUntil(() => (modals().at(-1)?.textContent ?? '').includes('Close without copying the secret?'), 'the guard asks');
       await choose('Close');
       await tmSettleUntil(() => modals().length === 0, 'the dialog closes');
+    });
+
+    it('asks before Back closes it when nothing was copied, and keeps the secret on screen on Keep open', async () => {
+      await start();
+      const location = TestBed.inject(Location) as SpyLocation;
+      // The router hears the history's steps, as a browser's Back.
+      TestBed.inject(Router).setUpLocationChangeListener();
+      await rig.router.navigateByUrl('/17?step=1');
+      await rig.router.navigateByUrl('/17?step=2');
+      await issue();
+      location.back();
+      await tmSettleUntil(() => (modals().at(-1)?.textContent ?? '').includes('Close without copying the secret?'), 'the guard asks');
+      await choose('Keep open');
+      expect([...document.querySelectorAll<HTMLInputElement>('tm-credentials-dialog input')].map((field) => field.value)).toEqual(['svc-9', SECRET]);
     });
   });
 });

@@ -7,7 +7,6 @@ import type { Type } from '@angular/core';
 
 import type { TmJsonObject } from '../json/tm-json';
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
-import type { TmShellComponents } from '../routes/tm-route-hosts';
 import { tmEntity, type TmEntityDeclaration, type TmEntityRules } from '../entity/tm-entity-declaration';
 import type { TmEntityType } from '../entity/tm-entity-types';
 
@@ -17,11 +16,10 @@ import type { TmEntityType } from '../entity/tm-entity-types';
 // the eager primary; everything they render loads lazily. The layouts, the
 // dialogs, the custom cells and the access page's body ship in
 // @tellma/core/admin as their pages land (spec 0032 §4 to §11): the users'
-// layout and their Invite and Issue credentials dialogs, and the roles'
-// layout, have landed; until
-// the rest do, such an entity has its search page only, an action opens
-// the generated dialog its metadata describes, a column renders its value's
-// own cell, and the access page shows the shell's placeholder page.
+// layout and their Invite, Issue credentials and Preferences dialogs, the
+// roles' layout and the access page have landed; until the rest do, such
+// an entity has its search page only, an action opens the generated dialog
+// its metadata describes, and a column renders its value's own cell.
 
 /** The parts of @tellma/core/admin the declarations load, by their exported names; the primary names the entry point by a string, so its code stays out of the primary's bundle. */
 interface TmAdminParts {
@@ -35,7 +33,11 @@ interface TmAdminParts {
     readonly invite: () => Promise<Type<unknown>>;
     /** Loads the Issue credentials dialog. */
     readonly credentials: () => Promise<Type<unknown>>;
+    /** Loads another user's Preferences dialog. */
+    readonly preferences: () => Promise<Type<unknown>>;
   };
+  /** The access page. */
+  readonly TmAccessPage: Type<unknown>;
 }
 
 /** The members of a user the actions' visibility reads, as the wire names them. */
@@ -119,7 +121,13 @@ export const tmUsers: TmEntityDeclaration = tmEntity('core.User', {
       dialog: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_DIALOGS.credentials()),
     },
     // "Preferences" (spec 0032 §4.8).
-    { name: 'notification-preferences/save', icon: 'sliders-horizontal', button: true, visible: (user) => facts<TmUserFacts>(user).kind === 'Individual' },
+    {
+      name: 'notification-preferences/save',
+      icon: 'sliders-horizontal',
+      button: true,
+      visible: (user) => facts<TmUserFacts>(user).kind === 'Individual',
+      dialog: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_DIALOGS.preferences()),
+    },
     // The preferences dialog runs these two itself; neither is a command of its own.
     { name: 'preferences/set', visible: () => false },
     { name: 'preferences/delete', visible: () => false },
@@ -134,6 +142,8 @@ export const tmRoles: TmEntityDeclaration = tmEntity('core.Role', {
   icon: 'shield',
   columns: ['Name', 'Code', 'IsPublic', 'IsActive'],
   orderBy: 'Name',
+  // The members list shows each member's name, state and Active: a user's write makes a remembered role read again.
+  embeds: ['core.User'],
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmRoleDetails),
 });
 
@@ -233,20 +243,12 @@ export const tmImports: TmEntityDeclaration = tmEntity('core.Import', {
   orderBy: 'CreatedAt:desc',
 });
 
-/** What the access page loads from `@tellma/core/shell` until its body ships: the placeholder page. */
-interface TmShellPlaceholder {
-  /** The shell's components' loaders, by name. */
-  readonly ɵTM_SHELL: Pick<TmShellComponents, 'TmPagePlaceholder'>;
-}
-
 /**
  * The access page at `/{t}/access`, the launcher's `access` entry, shown
  * with Read on roles, which the page's reads require.
  */
 export const tmAccessPage: TmPageDeclaration = tmPage('access', {
-  // Spec 0032 §4.9's body joins @tellma/core/admin later; until then the shell's placeholder page shows. The
-  // specifier is cast so that the package build does not follow it: the shell imports this entry point.
-  component: () => (import('@tellma/core/shell' as string) as Promise<TmShellPlaceholder>).then((shell) => shell.ɵTM_SHELL.TmPagePlaceholder()),
+  component: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmAccessPage),
   titleKey: 'tm.admin.access.title',
   kind: 'access',
   section: 'administration',

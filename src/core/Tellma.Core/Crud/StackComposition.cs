@@ -5,6 +5,7 @@
 
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Assignments;
 using Tellma.Core.Blobs;
 using Tellma.Core.Composition;
 using Tellma.Core.Composition.Checks;
@@ -139,6 +140,9 @@ namespace Tellma.Core.Crud
 
             // --- The blob pair, ahead of every other component, on every stack whose aggregate references a blob (spec 0017 §4.2) ---
             BlobReferenceComponents.Attach(stacks, record);
+
+            // --- The assignable stacks' delete effect, after every other component (spec 0028 §3.4) ---
+            AssignableComponents.Attach(stacks, record);
 
             // --- Routed services: no leaf to close over, recorded once each ---
             List<ComposedApiService> apiServices = [.. record.ApiServices.Select(static service => new ComposedApiService(service.ServiceType, service.Owner))];

@@ -4,6 +4,8 @@
 // LICENSE file in the root directory of this source tree.
 
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Assignments;
+using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Client;
@@ -20,10 +22,12 @@ using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Sharing;
+using Tellma.Core.Abstractions.Support;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Api;
+using Tellma.Core.Assignments;
 using Tellma.Core.Blobs;
 using Tellma.Core.Caching;
 using Tellma.Core.Calendars;
@@ -39,6 +43,7 @@ using Tellma.Core.Outbox;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Reports;
 using Tellma.Core.Settings;
+using Tellma.Core.Support;
 using Tellma.Core.Users;
 
 namespace Tellma.Core.Composition
@@ -262,6 +267,17 @@ namespace Tellma.Core.Composition
                 .ClientEvent(Notifier.InboxChangedEvent)
                 .ClientEvent(SessionEndedEvent.Name);
 
+            // --- Assignments: the hand-off table, the writer and its statements' table type, and the event ---
+            // spec 0028 §2.1, §3 and §4.5. The table is mapped here; its read-only stack, the self-scope
+            // and the summary come with the read side. The [Assignable] realizer runs with the stacks:
+            // the descriptor's capability, the delete effect, and the assignments check, which the
+            // composition registers with the options.
+            _ = contribution
+                .Model<AssignmentConfiguration>()
+                .TableType<AssignmentRequestList>()
+                .Scoped<IAssignments, AssignmentsWriter>()
+                .ClientEvent(AssignmentsWriter.ChangedEvent);
+
             // --- The email outbox: the rows and their stack, the outbox, the sending jobs' handler and
             // its failure notice, the delivery events' handler, the nightly retention, the attachments'
             // blob kind and the two table types ---
@@ -300,6 +316,23 @@ namespace Tellma.Core.Composition
                 .Entity<Import, ImportService>()
                 .Model<ImportConfiguration>()
                 .Singleton<IAccessCriteriaProvider, ImportAccessCriteria>();
+
+            // --- Support requests: the rows and their stack, the self-scope, the screenshots' kind and
+            // the administrators' notice ---
+            // spec 0026 §12.3, §12.4, §12.6. A Query | Details | Delete | Enlist stack whose rows arrive
+            // only through its submit action, which enlists them with its own frame. Every member reads
+            // the requests they sent; administrators read and delete them all through roles. The
+            // screenshot's kind comes from the row's blob reference, narrowed to the three image types
+            // the support dialog sends; its thumbnail stays, for the details page.
+            _ = contribution
+                .Entity<SupportRequest, SupportRequestService>()
+                .Model<SupportRequestConfiguration>()
+                .Singleton<IAccessCriteriaProvider, SupportRequestAccessCriteria>()
+                .BlobKind(SupportRequest.ScreenshotKind, static policy => policy with
+                {
+                    AllowedContentTypes = Array.AsReadOnly([BlobContentTypes.Png, BlobContentTypes.Jpeg, BlobContentTypes.WebP]),
+                })
+                .NotificationType(SupportNotices.RequestedDescriptor);
 
             // --- Background jobs: the job and schedule tables, their machinery's tables and table types,
             // and the notices and client event a completion raises ---

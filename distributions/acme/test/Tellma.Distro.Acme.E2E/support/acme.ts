@@ -43,6 +43,11 @@ export const ACME_PRINCIPALS = {
   pinsAr: 'pins-ar@localhost',
   /** A second administrator of every development tenant, whose account reads Arabic. */
   adminAr: 'admin-ar@localhost',
+  /**
+   * A sales representative in every development tenant whom only the flows over several tabs sign
+   * in as, so the syncs they count and the tags they watch move for their own changes alone.
+   */
+  tabs: 'tabs@localhost',
 } as const;
 
 /** The seeded tenants. */

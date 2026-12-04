@@ -7,8 +7,9 @@ import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import { TmLocalization, type TmLanguageDefinition, tmEnglish } from '@tellma/core';
+import { TmLocalization, type TmLanguageDefinition, TmShortcuts, tmEnglish } from '@tellma/core';
 import { TmFakeSession, TmPageContextHarness } from '@tellma/core-testing';
+import { TmToasts } from '@tellma/core-ui/toast';
 import { TmMenuTriggerHarness } from '@tellma/core-ui-testing';
 
 import { tmAppRig, tmNavigate, tmSettleUntil, tmTestMembership, type TmAppRig, type TmAppRigOptions } from '../../../src/routes/tm-app.testing.util';
@@ -116,6 +117,22 @@ describe('the tenantless shell', () => {
       await account.open();
       await (await account.getMenu()).clickItem('Sign out');
       expect(TestBed.inject(TmFakeSession).signOuts()).toBe(1);
+    });
+
+    it("takes Alt+Shift+J, which moves focus to the newest toast, on the picker and the signed-out page", async () => {
+      for (const url of ['/tenants', '/signed-out']) {
+        await open(url);
+        expect(TestBed.inject(TmShortcuts).active().find((shortcut) => shortcut.id === 'tm.toasts.focus'), url).toMatchObject({
+          keys: 'Alt+Shift+J',
+          inFields: true,
+          overModals: true,
+        });
+        TestBed.inject(TmToasts).show({ tone: 'success', title: 'Saved' });
+        await tmSettleUntil(() => document.querySelector('.tm-toast') !== null, 'the toast shows');
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'J', code: 'KeyJ', altKey: true, shiftKey: true, bubbles: true }));
+        expect(document.activeElement?.closest('.tm-toast'), url).not.toBeNull();
+        TestBed.resetTestingModule();
+      }
     });
 
     it('shows the wordmark alone on the signed-out page', async () => {

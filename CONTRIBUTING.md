@@ -37,7 +37,7 @@ created.
 | .NET (xUnit) | `[Trait("Category", "Nightly")]` | Runs in the nightly tier only. Add it beside the test's own category (`Integration`, `E2E`), never instead of it. |
 | Playwright | `@nightly` | Runs in the nightly tier only, on Chromium. |
 | Playwright | `@perf` | A timing or performance budget. Runs in the nightly tier only, on Chromium. |
-| Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier, on Chromium (the Acme browser suite's in its two Chromium projects), so the flake stays visible. See [Flaky tests](#flaky-tests). |
+| Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier in every project that selects it (on Chromium, and on Firefox and WebKit too when it is also `@cross-engine`), so the flake stays visible. See [Flaky tests](#flaky-tests). |
 | Playwright | `@cross-engine` | Runs on Chromium in the PR tier, and on Chromium, Firefox and WebKit in the nightly tier. Combine it with `@nightly` or `@perf` to run a nightly-only test on every engine. |
 
 A Playwright tag goes at the start of the test or `describe` title (`test('@cross-engine pastes …')`,
@@ -316,10 +316,10 @@ The quarantined tests, ten runs each:
 node client/scripts/e2e.mjs --grep "@quarantine" --repeat-each 10 --pass-with-no-tests
 ```
 
-And the Acme browser suite's, in its two Chromium projects, ten runs each:
+And the Acme browser suite's, in every project that selects them, ten runs each:
 
 ```bash
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@quarantine" --repeat-each 10 --pass-with-no-tests
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep "@quarantine" --repeat-each 10 --pass-with-no-tests
 ```
 
 ## Contributor License Agreement

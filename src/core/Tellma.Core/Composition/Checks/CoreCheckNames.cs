@@ -167,6 +167,13 @@ namespace Tellma.Core.Composition.Checks
         public const string Shareables = "core.shareables";
 
         /// <summary>
+        ///     Every assignable entity has a stack that serves queries and details, which an
+        ///     assignment links to, and an <see cref="int" /> or <see cref="long" /> key, which an
+        ///     assignment's target id holds.
+        /// </summary>
+        public const string Assignments = "assignments";
+
+        /// <summary>
         ///     Exactly one blob store is registered; the blob options are positive and the upload
         ///     ceiling covers every kind; and the file-system store's root and the scratch directory
         ///     are usable.

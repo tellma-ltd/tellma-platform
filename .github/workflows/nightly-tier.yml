@@ -35,8 +35,9 @@
 #   - Quarantined Playwright tests (@quarantine) run in jobs of their own, ten times each, and
 #     report per test whether they passed, flaked or failed: the showcase's in
 #     client-e2e-quarantine, on every engine, and the Acme browser suite's in acme-e2e-quarantine,
-#     in its two Chromium projects on Linux. Neither job decides the run's verdict: a known flake
-#     must not hide a new failure in the jobs above.
+#     in every project that selects them (Firefox and WebKit only take @cross-engine flows) on
+#     Linux. Neither job decides the run's verdict: a known flake must not hide a new failure in the
+#     jobs above.
 # An empty tier is a green run: every test step deliberately passes when nothing matches.
 name: Nightly tier
 
@@ -196,10 +197,12 @@ jobs:
   # launch on Slow 4G and the warm chrome under CPU throttling, all through Chromium's DevTools
   # protocol, on the e2e host over a SQL Server container and the published app; then the
   # cross-engine flows in Firefox and WebKit (spec 0029 §17: a field dropped into an expression and
-  # its undo, which each engine implements natively).
+  # its undo, which each engine implements natively; spec 0025 §14: the hung-leader rule over each
+  # engine's Web Locks and broadcast channels). The gates include the 15-minute hidden-leader soak
+  # and the realtime-off polling flow's minutes (spec 0025 §14), which the job's limit leaves room for.
   acme-e2e:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
-    timeout-minutes: 45
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -260,10 +263,12 @@ jobs:
 
   # The Acme browser suite on Windows (spec 0024 §14: the e2e host runs on Ubuntu and Windows):
   # every flow, nightly gates included, against LocalDB, in the two Chromium projects. The PR tier
-  # runs it on Linux alone, and the Linux job above runs the Firefox and WebKit flows.
+  # runs it on Linux alone, and the Linux job above runs the Firefox and WebKit flows. The 15-minute
+  # hidden-leader soak and the realtime-off polling flow each hold a worker for their minutes while
+  # the other flows share the rest, which the job's limit leaves room for.
   acme-e2e-windows:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
-    timeout-minutes: 60
+    timeout-minutes: 75
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -493,7 +498,8 @@ jobs:
   acme-e2e-quarantine:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     continue-on-error: true
-    timeout-minutes: 60
+    # Ten runs of every quarantined flow in each project that selects it.
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     env:
       # The CLI --reporter below replaces the config's reporters, so their output locations are set
@@ -513,10 +519,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # As in acme-e2e, Chromium alone: the Chromium projects are the ones the PR tier runs.
-      - name: Install Chromium
+      # Every engine, as in the cross-engine job: a quarantined @cross-engine flow also runs in the
+      # Firefox and WebKit projects, whose own filter selects only those.
+      - name: Install browsers
         timeout-minutes: 15
-        run: bash eng/playwright-browsers/install-browsers.sh chromium -- distributions/acme/test/Tellma.Distro.Acme.E2E/node_modules/.bin/playwright
+        run: bash eng/playwright-browsers/install-browsers.sh chromium firefox webkit -- distributions/acme/test/Tellma.Distro.Acme.E2E/node_modules/.bin/playwright
       # The publish builds the client app once; the e2e host serves its wwwroot.
       - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: Quarantined Acme flows (ten runs each)
@@ -525,7 +532,7 @@ jobs:
           TELLMA_E2E_CONFIGURATION: Release
         run: >
           node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs
-          --project chromium --project chromium-ar --grep "@quarantine" --repeat-each 10
+          --grep "@quarantine" --repeat-each 10
           --pass-with-no-tests --reporter list,json,html --output .artifacts/quarantine/results
       # The showcase's summary script reads any Playwright JSON report.
       - name: Summarise the quarantined tests

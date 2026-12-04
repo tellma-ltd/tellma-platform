@@ -127,9 +127,12 @@ export interface TmActionDialogContext<A = TmJsonObject> {
    * Sends the action with the arguments, under the busy overlay and through
    * the server's warnings. On success the dialog closes with the outcome,
    * unless `keepOpen`, after which closing it any way still reports that
-   * outcome; a declined warning keeps it open. The server's
-   * argument errors land on `form`; every other failure lists in an alert
-   * atop the dialog, except the kinds `rethrow` names.
+   * outcome; a declined warning keeps it open. A partial failure that
+   * carries results is reported as an `own` outcome of those results, since
+   * the server kept them, whether or not it is rethrown. The server's
+   * argument errors land on `form`; a step-up asks the user to sign in
+   * again, over the dialog; every other failure lists in an alert atop the
+   * dialog, except the kinds `rethrow` names.
    *
    * @param args - The arguments.
    * @param options - The form, whether to stay open, a subset of rows, and the failures to rethrow.
@@ -140,7 +143,7 @@ export interface TmActionDialogContext<A = TmJsonObject> {
   /**
    * Closes the dialog: `TmEntityActions.dialog` resolves to the outcome.
    *
-   * @param outcome - The outcome to report; when omitted, the last successful run's, else `null` (nothing ran).
+   * @param outcome - The outcome to report; when omitted, that of the last run the server kept, else `null` (nothing ran).
    */
   close(outcome?: TmEntityActionOutcome | null): void;
   /**

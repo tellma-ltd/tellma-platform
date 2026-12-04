@@ -660,6 +660,7 @@ export interface TmDetailsDraft {
     readonly tabs?: Readonly<Record<string, string>>;
     readonly uploads?: readonly TmBlobDescriptor[];
     readonly v: 1;
+    readonly withheld?: true;
 }
 
 // @public
@@ -876,6 +877,7 @@ export interface TmEntityDeclarationInput<N extends string = string> {
     readonly columns?: readonly TmColumnInput<N>[];
     readonly defaults?: () => Partial<TmEntityType<N>>;
     readonly details?: TmDetailsDeclaration<N> | TmLazyComponent;
+    readonly embeds?: readonly string[];
     readonly filters?: readonly TmCustomFilterDeclaration[];
     readonly helpKey?: string;
     readonly icon?: string;
@@ -2162,6 +2164,7 @@ export const tmSessionGuard: CanActivateFn;
 
 // @public
 export interface TmSessionMessage {
+    readonly sh?: string;
     readonly sub: string;
     readonly type: 'session.changed' | 'session.expired' | 'session.signed-out' | 'session.signing-out' | 'session.started';
 }

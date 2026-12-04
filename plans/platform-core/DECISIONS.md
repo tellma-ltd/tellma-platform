@@ -384,6 +384,112 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-471 — Acme initialJs is about to cross the 243.5 warn line; Ahmad asked (2026-12-04)
+
+PC-165's integrate merge (1f00d756, with PC-B06) measures Acme initialJs at 243.41 KB against the 243.5 warn line D-461 set. Two queued items add initial-set code: PC-207 (+0.18 KB measured on its branch, from tmAssignments joining TM_CORE_FEATURE) and PC-171 (+0.06 KB). Together they would reach about 243.65. Neither found an honest saving. Under D-451/D-461 the line moves only on Ahmad's say, so the question went to him in chat: raise the warn line (to 244, the merged measure rounded up), or schedule a savings item for the initial set and make PC-207 and PC-171 stop at integration until it lands. Until he answers, items integrate in queue order, and the first one whose merged measure crosses 243.5 stops and reports.
+
+### D-470 — PC-207 R2-2: the assignment "new" mark can be missed; spec question for Ahmad (2026-12-04)
+
+Review 2 of PC-207 found that an assignment's New flag compares AssignedAt, which the assign statement sets before its save commits. If the assignee opens the tray (seen) while that save is still running, the row is never counted as new and the bell shows no accent; the row still appears under Open. The code follows spec 0028 §4.2, so it is recorded as a known gap and not changed.
+- For Ahmad: should spec 0028 §4.2 close it, for example with a rowversion compared against a MIN_ACTIVE_ROWVERSION() that seen stores, as the inbox may need too?
+
+### D-469 — PC-207 budget raises under D-414; D-468's "product-owner cap" corrected (2026-12-04)
+
+PC-207's review 1 fix wires tmAssignments into TM_CORE_FEATURE (R1-1, the PC-164 R1-3 carry). The tmEntity member of a feature has no lazy form, so the declaration joins the primary graph. Measured before and after R1-1: @tellma/core '.' 56.98 to 57.13 KB (line 57), Acme corePrimaryFirstFrame 55.41 to 55.58 KB (error 55.5), Acme initialJs 243.19 to 243.38 (within D-461's 243.5 after the merge). The implementer found no saving in the touched code.
+- Ruling: raise '.' to 57.5 and corePrimaryFirstFrame to 56 under D-031 (each adds under 0.5 KB, rounded up), with budgetNotes entries naming the cost. '.' above spec 0024's 55 KB is a listed deviation within D-414's 68.75 KB ceiling. R2 checks the measurement.
+- Correction: D-468 called '.' a product-owner cap whose raise is Ahmad's call. That was wrong. D-414 lets '.' rise to 68.75 KB under D-031 sizing without parking. D-468's FCS-5 narrowing (navigation-only retry) therefore rested on a mistaken premise. It stays as landed, a listed deviation; for Ahmad: whether the timed backoff, the online trigger and the degraded hub status should be built after all, now that the headroom exists.
+- initialJs is not raised: after the merge it should sit under 243.5, and D-451/D-461 apply if it does not.
+- Addendum: the implementer also moved '.''s paired gzip-9 cap from 57 to 57.5 (57.04 measured). Confirmed: it is the same entry point's paired line, which D-440 moved together with '.', and size:check cannot pass without it. Its dashboards overrun (11.02 against 11, from the grid fix) was saved, not raised (10.97).
+
+### D-468 — PC-B06 batch review: rulings, carries and spec text
+Date: 2026-12-03. PC-B06 (PC-103…PC-123) found 10 findings (0 blocking, 4 major, 6 minor). The fixes are eaad76d9, the record ed36e7cf and the CI fixes d29de937. It merged platform-core three times (D-467). Its last CI run, 47277149274 on 3ef4e220, was red on one flake only: type-to-search.spec:135 in chromium-ar, a highlighted row one off. Under PROCESS §5.3 that test is quarantined, not re-run. It joins PC-F143 with PC-170's two keyboard-only flakes of the same family.
+- FCS-5 is narrowed to retry on navigation only, with each failure reported. The timed backoff, the online trigger and the degraded hub status are pushed back, because @tellma/core '.' is at 57.00 of its 57 KB cap with no headroom. Accepted as a listed deviation. A cap raise is Ahmad's call, since it is a product-owner cap.
+- Carries for the remaining e2e fixmes:
+  - the save-dependent sign-out flows and step-up go to the spec 0031 e2e checkpoint;
+  - banners go to PC-208;
+  - regional formats go to the spec 0032 e2e checkpoint;
+  - signed-out-elsewhere goes to the owner of the hub sign-out push.
+- For Ahmad, spec text to bring in line with the build:
+  - 0024 §8.4-§8.8 and 0025 §8.5/§9.4: sign-out flushes, the echo and stale-sh rules, leaving with replace plus a bfcache leave, and session ends reported at the next start;
+  - 0026 §3.3: an explicit flush sends every tenant's batch at once.
+- Acme corePrimaryFirstFrame is at 55.34 of 55.5.
+
+### D-467 — Orchestrator lapse: integrations had stopped going through the release queue
+Date: 2026-12-03. Ahmad pointed out that integrations were no longer serial. Since PC-209, the orchestrator had sent every finished item straight to integrate (PC-209, PC-170, PC-216, PC-165, PC-F129, alongside the PC-B06 batch). It should have held them and released them one at a time (PROCESS §5.1, D-087). The cost was repeated merges and CI runs: PC-209 merged twice, PC-170 twice, PC-216 three times and PC-B06 three times. Each landing made the others' tested trees stale, and one cancelled CI run was spent on a tree that could no longer land.
+Correction: PC-B06's fixer finishes its current integration (3ef4e220) and lands first. That unblocks the MVP gate, PC-140. The rest hold, with a merge-tree check and only the branch pushed, and are released one at a time in the order they held. Each is released right after the previous platform-core push and waits on its own CI. The order is PC-165 (held at 8099d83b; its out-of-turn CI 47273606102 was cancelled), then PC-216 (its keyboard-only quarantine committed without the integrate marker), then PC-F129 (after fix2). PC-207 and PC-210 join the queue when they finish. Items in fix rounds are unaffected.
+
+### D-466 — Ahmad: a slot may drop its own stale e2e databases
+Date: 2026-12-03. After platform-core squashed the Acme tenant migration (InitialTenant 20261123 to 20261203), the LocalDB e2e databases a slot had kept failed migrate with SQL 2714/50501 (PC-216 in pc-f4). Ahmad ruled ("Yes, any slot's own") that any slot may drop its own databases, `Tellma.e2e.<its DB_SUFFIX from .dev-ports.local>.acme.*`, when a migration change leaves them stale. This is a standing approval for that case only. A slot never drops another slot's databases, the development host's `Tellma.dev.acme.*`, or anything else. PC-F140 still makes the e2e host handle this itself.
+Addendum (same day): the permission check denied PC-216's drop of its own databases, so Ahmad told the orchestrator to run it. He then gave the orchestrator blanket permission: when a slot reports stale `Tellma.e2e.<slot>.acme.*` databases, the orchestrator drops exactly that slot's databases without asking, and records which ones in the ledger.
+
+### D-465 — PC-F129 lands as diagnostics; the stall's root cause moves to blocking PC-F141
+Date: 2026-12-03. PC-F129 (blocking under D-460) delivered readable reports for closed pages, Chromium DevTools lines that R2 checked against Chromium's source, and the non-blocking acme-e2e-quarantine nightly job (D-463). It did not root-cause the Linux-only boot stall: 760 local Windows navigations were clean, including ones behind an untrusted certificate. R2-5 notes that integrating PC-F129 would close a blocking item with its cause still open. Ruling: PC-F129 lands for what it delivers, and the root cause, with the two quarantines, moves to a new blocking row, PC-F141. The quarantine job running every night on platform-core, ten runs per tagged test, is the Linux evidence PC-F141 starts from, so no local Linux setup is requested for now. D-462 still applies: flake-only red PR runs in the Acme browser suite go to PC-F141's family, and integrations continue.
+
+### D-464 — PC-B07 batch review: the fixer's four rulings stand
+Date: 2026-12-03. PC-B07 (PC-124…PC-139) closed with 11 findings (0 blocking, 4 major, 7 minor), all handled in reviews/PC-B07.md. The fixer made four calls the orchestrator accepts, each a listed deviation:
+1. In action dialogs, step-up and unauthenticated errors go to TmErrorPresenter, following spec 0032 §4.3 over spec 0031 §10.4's inline alert. The two specs disagree, so this goes to Ahmad's list of spec rulings.
+2. Spec 0025 §10 staleness now reaches the other entities a page shows, through a new declaration member `embeds` (core.Role embeds core.User) plus related-row keys.
+3. The tm-action-dialog chunk ceiling rose from 4 to 4.25 KB (4.04 measured), over spec 0031 §2's 4 KB per dialog. This is within D-414's 1.25 times, so it is a listed deviation. /details rose to 29 KB, /memory to 1.75 KB and Acme detailsRoute to 89.5 KB, each the measure rounded up to the next 0.5 KB (D-031).
+4. FCS-2 is a notice only: withheld secrets are neither marked on their fields nor blocked from saving.
+The X2 fix keeps sent payload indexes on the server. A row a hook adds takes its position index, which can collide with a kept row's index. No hook adds child rows today, so this is recorded rather than given a fix row. The Acme initialJs warning (243.17 against 243) is already handled by D-461 through PC-170.
+
+### D-463 — No nightly job runs Acme @quarantine tests; PC-F129 adds one (2026-12-03)
+
+PC-170's Review 2 (R2-4) found that every Acme step in nightly-tier.yml excludes @quarantine, and that client-e2e-quarantine runs only client/e2e. So an Acme test quarantined under PROCESS §5.3 never runs, which defeats §5.3's non-blocking quarantine job.
+- It also undercuts D-460: there, PC-206 quarantined shell-axe:169 and tenant-shell:153 on the assumption that they keep producing evidence nightly.
+
+Ruling:
+- The fix row PC-F138 goes to PC-F129, which owns those quarantines and the flake family (D-462). It adds an acme-e2e-quarantine job modelled on client-e2e-quarantine.
+- PC-170's quarantined Enter probe becomes a test.fail() tagged @perf, so it runs nightly and flags when PC-F135 lands.
+- During that review, a gh api log download was refused by a permission check. The reviewer did not retry it, and gh api is forbidden in this run anyway, so this is not a §9 notification.
+
+### D-462 — Six platform-core PR runs are red on single flaky Acme e2e tests: PC-F129 is the stop-the-line fix, and integrations continue (2026-12-03)
+
+The §5.3 run list shows six red pull_request runs on platform-core: 47158622045 (3c8f6efd), 47158814389 (b490a1c9), 47197233278 (27835170), 47209452101 (d8c65305), 47209756933 (2e72e4c8) and 47222524659 (2691058f).
+- Each failed acme-client (ubuntu-latest) alone, on one or two tests that passed on retry ("N flaky"), and a different test each time:
+  - users:59;
+  - layout-shift:16;
+  - launcher:182;
+  - shell-responsive:189 and session:32;
+  - page-watch:69;
+  - launcher:126.
+- The runs on 5943c16a, c941bf8a, 5c81d4e0 and 9cc10a4e, between them, were green, and the pc/** gate runs of the same code were green.
+- No test fails hard, so the tree is not broken.
+
+The orchestrator missed these while it was not reading the §5.3 run list after every completion. It reads it again now.
+
+Ruling:
+- This is one systemic flake source in the Acme browser suite on ubuntu runners, and §8.3's purpose, not integrating onto a broken tree, is not engaged.
+- PC-F129, already blocking (D-460), is treated as the stop-the-line fix. It receives these runs as evidence and must explain them, or split off what it cannot.
+- Integrations continue meanwhile. Each new flake-only red is recorded in the Flaky table under PC-F129, and each test is quarantined when it recurs on a second run.
+- A red PR run with a hard failure, or a flake outside the Acme browser suite, stops the line under §8.3 as written.
+
+### D-461 — Ahmad raises Acme's initialJs warn line (2026-12-03)
+
+Asked whether to raise the 243 KB warn line or schedule a savings item for the initial set (D-459), Ahmad answered in chat: "Raise the warn line". This is the product owner's say that D-451 requires.
+- PC-170 makes the change in its fix1, because it already owns the Acme budget file and is the next to add to the initial set.
+- After merging platform-core, PC-170 sets tellma.budgets.initialJs.warn to its measure of the merged tree rounded up to the next 0.5 KB. That follows the convention the budget's note states, and is likely 243.5.
+- It extends the note with the steps from PC-F125 (243.17) and PC-170.
+- From then on, D-451 applies again at the new line: a checkpoint that adds initial-set code must find a saving to match or stop and report, and the line moves only on Ahmad's say.
+- This replaces the "warning showing" part of D-458 and D-459.
+
+### D-460 — PC-F129 becomes blocking after the tenant-1 cold-boot stall stops a second integration; two tests are quarantined (2026-12-03)
+
+PC-206's integrate CI 47207926995 failed acme-client (ubuntu) on two chromium-ar tests that passed only on retry:
+- shell-axe.spec:169: warmUp('/1') timed out with tenant 1's launch documents not in the store;
+- tenant-shell.spec:153: the session button never showed after goto('/1').
+
+Both belong to the tenant-1 cold-boot stall that PC-F125 left open in PC-F129. PC-F129's row said it becomes blocking when one of those specs fails again with a readable report.
+- This report was not readable: the branch lacked PC-F125, and the afterEach closes the page.
+- But the stall has now stopped two integrations in one day (PC-F125's own CI, then PC-206's), and it has spread to a new spec.
+- The MVP gate review walks the same sign-in and tenant journeys.
+
+Ruling:
+- PC-F129 becomes blocking now, in a new slot pc-f5. Part 1 makes the report readable; part 2 root-causes the stall under CI-like load.
+- Under PROCESS §5.3, PC-206's CI fix quarantines exactly those two tests with @quarantine, so PC-206 is not held by a failure that is not its own. Quarantined tests still run nightly in their own job, so the evidence keeps coming.
+- PC-F129 lifts both quarantines once its fix is proven.
+- PC-206's own failure, the sales rep's sign-in reading the new assignment email as its code message, is fixed in the same CI-fix commit.
+
 ### D-459 — PC-F125 pushes Acme initialJs to 243.17 KB; accepted with the warning showing; the creep goes to Ahmad (2026-12-03)
 
 PC-F125's merged tree d8c65305 measures Acme initialJs at 243.17 KB. platform-core was at 243.09 after PC-139.

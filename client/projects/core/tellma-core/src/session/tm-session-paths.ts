@@ -70,8 +70,9 @@ export class TmSessionPaths {
 
   /**
    * Runs the expiry path, once: the session turns expired at once, the
-   * expiry is reported, and the flows clean up, tell the user's other tabs
-   * and show the session-ended dialog. A `401` for a request sent under a
+   * expiry is recorded, and the flows clean up, keep the expiry for the next
+   * sign-in to report, tell the user's other tabs and show the
+   * session-ended dialog. A `401` for a request sent under a
    * session the cookie no longer names belongs to a session already
    * replaced, and runs nothing.
    *
@@ -87,10 +88,12 @@ export class TmSessionPaths {
     if (sh !== undefined && current !== null && current.sh !== sh) {
       return;
     }
-    this.#telemetry.event('tm.session.expired', { source });
-    this.#telemetry.flush();
+    // The state turns first, so the event waits in the telemetry queue
+    // rather than leaving under the session that ended: the flows write it
+    // for the next sign-in to report (spec 0026 §3.4).
     this.state.set('expired');
-    this.#run((flows) => flows.expired(), this.#reboot);
+    this.#telemetry.event('tm.session.expired', { source });
+    this.#run((flows) => flows.expired(source), this.#reboot);
   }
 
   /**

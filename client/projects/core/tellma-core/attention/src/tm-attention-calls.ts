@@ -204,7 +204,7 @@ export class TmAttentionCalls {
     } catch (error) {
       // The HTTP layer and the store report what needs reporting.
       if (!(error instanceof TmApiError) && !(error instanceof TmStoreRefusedError)) {
-        this.#telemetry.error(error, { source: 'tm-attention' });
+        this.#telemetry.error(error, { where: 'tm-attention' });
       }
     }
   }
@@ -218,7 +218,7 @@ export class TmAttentionCalls {
   #failed(verb: TmVerbName, error: unknown): void {
     this.#done(verb, false);
     if (!(error instanceof TmApiError)) {
-      this.#telemetry.error(error, { source: 'tm-attention' });
+      this.#telemetry.error(error, { where: 'tm-attention' });
     }
   }
 }

@@ -21,7 +21,7 @@ namespace Tellma.Core.IntegrationTests.Access
     ///     The users' and roles' writes against a real tenant database: the tags each kind of write
     ///     moves, the stamp row a new user gains in its own save, a filter's stamp across re-saves,
     ///     escalation through a membership or a permission, a role's duplicate permissions kept
-    ///     once, deletes by query refused, the memberships' window codes, and the preference bag's
+    ///     once with the errors after them at the indexes sent, deletes by query refused, the memberships' window codes, and the preference bag's
     ///     statements, whose key cap holds under two concurrent writes of one bag, by its owner or
     ///     by another user.
     /// </summary>
@@ -246,6 +246,29 @@ namespace Tellma.Core.IntegrationTests.Access
             // --- One row of each: the unfiltered pair and the filtered one ---
             Assert.Equal(2, await fixture.ScalarAsync<int>(ConnectDatabase.TenantA, Where("SELECT COUNT(*) FROM [core].[Permissions]", role, "RoleId")));
             Assert.Equal(1, await fixture.ScalarAsync<int>(ConnectDatabase.TenantA, string.Create(CultureInfo.InvariantCulture, $"SELECT COUNT(*) FROM [core].[Permissions] WHERE [RoleId] = {role} AND [Filter] IS NULL;")));
+        }
+
+        [Fact]
+        public async Task An_error_on_a_permission_after_a_collapsed_duplicate_names_the_index_the_caller_sent()
+        {
+            (_, string subject) = await fixture.SeedAdministratorAsync("Ann");
+            await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject);
+
+            // --- A duplicate at 1, which the save collapses, then an invalid filter at 2 ---
+            Role role = new()
+            {
+                Name = string.Create(CultureInfo.InvariantCulture, $"Duplicated {Guid.NewGuid():N}"),
+                Permissions =
+                [
+                    new Permission { Resource = CoreResources.User, Action = AccessActions.Read },
+                    new Permission { Resource = CoreResources.User, Action = AccessActions.Read },
+                    new Permission { Resource = CoreResources.User, Action = AccessActions.Read, Filter = "Id >" },
+                ],
+            };
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => scope.Roles().SaveAsync([role], new SaveOptions { ReturnEntities = false }, Token));
+
+            // --- The error names the row as sent, not its place after the collapse ---
+            Assert.Equal([("[0].Permissions[2].Filter", AccessCodes.FilterInvalid)], [.. refused.Errors.Select(static error => (error.Path.ToString(), error.Code))]);
         }
 
         // --- Deletes by query ---

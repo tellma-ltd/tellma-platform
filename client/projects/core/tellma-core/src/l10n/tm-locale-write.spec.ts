@@ -12,6 +12,7 @@ import { TmApiError } from '../api/tm-api-error';
 import { tmUnhandled } from '../routes/tm-app.testing.util';
 import type { TmMeLocaleResult } from '../state/launch/tm-launch-docs';
 import { TmCacheRefresher } from '../state/sync/tm-cache-refresher';
+import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { TmLocaleWrite } from './tm-locale-write';
 
 // The locale write alone, over the fake API and a refresher that only
@@ -279,6 +280,16 @@ describe('TmLocaleWrite', () => {
     // The timer it replaced never fires a second copy.
     await later();
     expect(sent(api)).toHaveLength(1);
+  });
+
+  it("writes every waiting queue at once on a sign-out's flush, before its 600 ms are up", async () => {
+    const { write, api } = rig();
+    write.queue(17, { calendar: 'UQ' }, {});
+    TestBed.inject(TM_STATE_PARTS).localeFlush?.();
+    expect(sent(api)).toEqual([{ kind: 'write', tenantId: 17, body: { calendar: 'UQ' } }]);
+    await later();
+    expect(sent(api)).toHaveLength(1);
+    expect(write.state()).toBe('saved');
   });
 
   it('keeps saving after a pagehide while a write is still in flight, until it lands', async () => {

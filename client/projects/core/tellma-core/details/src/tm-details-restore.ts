@@ -105,10 +105,16 @@ export function ɵtmRememberDetailsSnapshot<T>(injector: Injector, url: string, 
     cards: untracked(view.cards),
     scroll: { body: scroll.body, aside: scroll.aside, panels: { ...scroll.panels } },
   };
+  // A write to an entity the snapshot embeds, its related rows' or one the declaration names, makes it stale too.
+  const { descriptor } = record;
+  const embeds = descriptor.declaration['embeds'];
+  const shows = [
+    ...new Set([...Object.keys(snapshot.related), ...(Array.isArray(embeds) ? (embeds as readonly string[]) : [])].filter((name) => name !== descriptor.name)),
+  ];
   if (on === 'leave') {
-    pageState.remember(key, snapshot, { keepStale: true });
+    pageState.remember(key, snapshot, { keepStale: true, shows });
   } else if (pageState.recall(key) !== undefined) {
-    pageState.remember(key, snapshot);
+    pageState.remember(key, snapshot, { shows });
   }
 }
 
