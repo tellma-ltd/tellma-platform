@@ -158,6 +158,29 @@ stack core.Import
   limits: default
   mcp: Full, revision 0
   feature: core
+stack core.SupportRequest
+  segment: support-requests
+  entity: Tellma.Core.Abstractions.Support.SupportRequest
+  service: Tellma.Core.Support.SupportRequestService
+  key: int
+  description: -
+  operations: Query, Details, Delete, Enlist
+  capabilities: blobs, searchable
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Message:Editable, UiVersion:Editable, ServerVersion:Editable, RouteTemplate:Editable, PageUrl:Editable, TraceIds:Editable, UserAgent:Editable, IncludesPageData:Editable, DumpJson:Editable, ScreenshotId:Editable, ExpiresAt:Editable
+  children: -
+  searchable: Message:Contains
+  natural-keys: -
+  default-select: Id,Message,UiVersion,ServerVersion,RouteTemplate,ScreenshotId,IncludesPageData,ExpiresAt,CreatedAt,CreatedById
+  related-select: Id
+  details-expand: CreatedBy, ModifiedBy, Screenshot
+  default-order-by: Id desc
+  display-name: Id group - prefix -
+  extras: permissions
+  named-filters: -
+  limits: default
+  mcp: Hidden, revision 0
+  feature: core
+  action submit: api member-only body SupportRequestSubmission handler SupportRequestService; mutation; result SupportRequestReceipt; mcp Hidden, revision 0; -
 stack core.Job
   segment: jobs
   entity: Tellma.Core.Abstractions.Jobs.Job
@@ -426,4 +449,5 @@ service sm-inbox
   action mark-read: api member-only body - handler InboxService; mutation; result void; mcp Full, revision 0; -
   action purge: api sm.Inbox:Purge body - handler InboxService; mutation, destructive; result int; mcp Full, revision 0; -
 enlistment Tellma.Core.Users.UserService<Tellma.Core.Abstractions.Access.User> -> core.User
+enlistment Tellma.Core.Support.SupportRequestService -> core.SupportRequest
 enlistment Tellma.Core.Outbox.EmailOutbox -> core.OutgoingEmail

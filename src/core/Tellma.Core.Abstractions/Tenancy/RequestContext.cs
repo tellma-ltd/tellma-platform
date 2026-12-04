@@ -191,6 +191,13 @@ namespace Tellma.Core.Abstractions.Tenancy
         /// </summary>
         public string? OriginTraceParent { get; init; }
 
+        /// <summary>
+        ///     The request's <c>User-Agent</c> header as the client sent it; null when it sent none, and
+        ///     for background work. It describes the caller's browser for a support request and nothing
+        ///     more: no decision reads it.
+        /// </summary>
+        public string? UserAgent { get; init; }
+
         /// <summary>Whether the bound tenant is a sandbox, whose work must cause no external side effect. False for tenantless work.</summary>
         public bool IsSandbox => Tenant?.Category == TenantCategory.Sandbox;
 

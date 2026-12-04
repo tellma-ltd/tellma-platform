@@ -54,6 +54,7 @@ namespace Tellma.Core.IntegrationTests.Access
             (CoreResources.Report, AccessActions.Save),
             (CoreResources.Report, AccessActions.Share),
             ("core.RoleMembership", AccessActions.Read),
+            (CoreResources.SupportRequest, AccessActions.Read),
             (CoreResources.User, AccessActions.Read),
             ("core.UserStamp", AccessActions.Read),
         ];
@@ -182,8 +183,8 @@ namespace Tellma.Core.IntegrationTests.Access
 
             // A caller without grants still reads their own user row, and its owned memberships and
             // stamp follow their owner; the reports they own or are granted are theirs through the
-            // sharing criteria, and the exports and imports they created through their creator
-            // criteria; every other securable is denied.
+            // sharing criteria, the exports, imports and support requests they created through their
+            // creator criteria; every other securable is denied.
             Assert.Equal(AccessOutcome.Denied, second.Outcome);
             // With no role grants, the self-scoped securables are filtered by their bespoke criteria alone and every other is denied.
             Assert.Equal(

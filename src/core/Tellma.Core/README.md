@@ -2881,6 +2881,46 @@ type renders; the server never renders a widget.
 |---|---|---|
 | `core.widget-types` | a key breaks the grammar, or its first segment is not the registering feature's name; a key is registered twice; a settings type is not a concrete, closed class | no |
 
+## Support requests
+
+A member reports a problem from inside the app through `SupportRequestService` (route
+`support-requests`, hidden from MCP), which stores one `core.SupportRequests` row a report. Its
+stack offers query, details, delete and enlist, never a save: the only way in is the member-only
+`submit` action, a mutation that is not idempotent. It takes a `SupportRequestSubmission` and
+answers a `SupportRequestReceipt` with the new id and whether any administrator was told.
+
+- The body's shape is checked before any round trip (`SupportSubmissions`): every trace id is 32
+  lowercase hexadecimal characters and at most twenty are sent (`SupportRequests.TraceId`); the
+  diagnostic document is a JSON object of at most 2 MiB in UTF-8 (`SupportRequests.DumpTooLarge`)
+  whose `format` is `tellma-support-dump` and whose `includesPageData` agrees with the body's
+  (`SupportRequests.DumpInvalid`). A tenant whose `Tellma:Support:Enabled` is false refuses every
+  submit with `SupportRequests.Disabled`.
+- The server fills the rest: its distribution version, the browser's user agent from the request
+  context, the expiry (`RetentionDays` after the submit) and the page address, which keeps its query
+  and fragment only when the request includes page data and the whole address fits. The user agent
+  and the page address are cut to their columns without splitting a surrogate pair; a message, UI
+  version or route template longer than its column is refused at its member by the save's length
+  check. The document is stored as sent.
+- The row is inserted through an enlisted save, so the blob reference's attach rules hold for the
+  screenshot (kind `support-screenshot`: PNG, JPEG or WebP, at most 8 MiB, read by its owner alone),
+  and the validation round counts the sender's requests since the start of the day in the tenant's
+  zone: `MaxRequestsPerUserPerDay` refuses the next with `SupportRequests.DailyLimit`. The persist
+  batch counts again under an exclusive application lock on the sender, held until the transaction
+  ends, so concurrent submits by one member never store more than the limit between them.
+- In the same transaction every administrator but the sender receives a `core.support.requested`
+  notice (category `support`, a warning shown as a toast and in the inbox, not mutable), deduplicated
+  by the request and naming the sender in the tenant's languages. A delete of the row withdraws it.
+- After the commit, `tellma.support.requests` counts the request on the `Tellma.Core` meter, tagged
+  `screenshot` and `page_data`, and `SupportRequestSubmitted` logs its tenant and id. A rolled-back
+  submit counts, logs and notifies nothing.
+
+`SupportRequestAccessCriteria` lets a member read their own requests alone (`CreatedById = me()`);
+the diagnostic document is a JSON column, left out of the query schema, so only a details read
+returns it. The provider's support team reads requests over
+the admin surface, which `Tellma.Core.AspNetCore` maps. `SupportOptions` binds `Tellma:Support`
+(`Enabled`, `RetentionDays` from 1 to 365, default 30, and `MaxRequestsPerUserPerDay` from 1 to
+1000, default 20).
+
 ## Excel
 
 `Excel/` holds the workbook features' runtime contracts and the engine that writes them. Workbooks
@@ -3055,6 +3095,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. |
 | `Dashboards/` | Internally: the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
 | `Reports/` | `ReportService`, the reports' stack service, and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding and expressions, the dashboards' null read-through and the composition step that binds `Tellma:Reports`. |
+| `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |
 | `Client/` | Internally: the client entity model, its data types, the action arguments' fields and schema, the declarations writer and the client-asset contributor; and `ClientSyncService`, the `client/sync` route. |
 | `Localization/` | `LanguageCatalog`, `LanguageDeclaration`, `LocalizationNegotiator`, `ValueSetRegistry`, `IcuStringLocalizerFactory`, `ConventionalStringKeys`; internally the catalogue's data, the declaration's resolution, the `Accept-Language` reader, the negotiated cultures, the pinned culture data with its reader, writer and generator source, the localizer's resource reader, ICU renderer, calendar formatter, argument reader and missing-key telemetry, the string-pack composer with its resource sources and client-asset contributor, the label provider, the label key chains, the named enums, the key conventions and the name humanizer. |
 | `Resources/` | `Strings.resx`, Core's shared resources (English), with its `ar` and `am` satellites and the `Strings` marker; `ServerStrings.resx`, the server-only resources (the email notification's subject and bodies), with its `ar` satellite and its marker. |

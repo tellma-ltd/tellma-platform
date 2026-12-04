@@ -178,6 +178,33 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
 
+        [Theory]
+        [InlineData("?take=0")]
+        [InlineData("?take=101")]
+        [InlineData("?before=0")]
+        [InlineData("?before=-3&take=10")]
+        public async Task Support_requests_refuse_a_page_out_of_range(string query)
+        {
+            await using TellmaTestHost host = await StartAsync(new FakeTenantCatalog());
+
+            using HttpResponseMessage response = await SendAsync(host, HttpMethod.Get, "/api/admin/v1/tenants/1/support-requests" + query, body: null);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("bad-request", (await Problem.ReadAsync(response)).Code);
+        }
+
+        [Theory]
+        [InlineData("/api/admin/v1/tenants/9/support-requests")]
+        [InlineData("/api/admin/v1/tenants/9/support-requests/1/dump")]
+        [InlineData("/api/admin/v1/tenants/9/support-requests/1/screenshot")]
+        public async Task Support_requests_of_an_unknown_tenant_are_404(string path)
+        {
+            await using TellmaTestHost host = await StartAsync(new FakeTenantCatalog());
+
+            using HttpResponseMessage response = await SendAsync(host, HttpMethod.Get, path, body: null);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(TenantProblemCodes.NotFound, (await Problem.ReadAsync(response)).Code);
+        }
+
         [Fact]
         public async Task A_control_plane_write_needs_no_csrf_headers()
         {
