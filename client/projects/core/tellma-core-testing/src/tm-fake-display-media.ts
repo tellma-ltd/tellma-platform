@@ -106,9 +106,9 @@ export function tmFakeDisplayMedia(options: TmFakeDisplayMediaOptions = {}): TmF
         options.paint(context, width, height);
       }
     };
-    paint();
-    options.firstFrame?.(context, width, height);
-    // Frames only on request: a stalled stream asks for none.
+    // Frames only on request: a stalled stream asks for none. The canvas stays
+    // unpainted until the first frame's tick, since Chromium sends a painted
+    // canvas as a frame of its own, which would show the first frame twice.
     const stream = canvas.captureStream(0);
     const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
     // --- The surface the track reports ---
@@ -124,7 +124,10 @@ export function tmFakeDisplayMedia(options: TmFakeDisplayMediaOptions = {}): TmF
           clearInterval(timer);
           return;
         }
-        if (tick === 1 && options.firstFrame !== undefined) {
+        if (tick === 0) {
+          paint();
+          options.firstFrame?.(context, width, height);
+        } else if (tick === 1 && options.firstFrame !== undefined) {
           paint();
         }
         context.fillStyle = tick++ % 2 === 0 ? '#000000' : '#ffffff';
