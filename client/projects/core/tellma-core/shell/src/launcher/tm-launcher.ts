@@ -469,7 +469,7 @@ export class TmLauncher {
       (chunk) => chunk,
       (error: unknown) => {
         // Offline, or after a deploy removed the chunk.
-        this.#telemetry.error(error, { source: 'tm-launcher' });
+        this.#telemetry.error(error, { where: 'tm-launcher' });
         this.#chunk = null;
         return null;
       },

@@ -977,6 +977,12 @@
   <data name="Core_Assignment_Tab_All" xml:space="preserve">
     <value>All</value>
   </data>
+  <data name="Core_Assignment_Action_Summary" xml:space="preserve">
+    <value>Summary</value>
+  </data>
+  <data name="Core_Assignment_Action_Seen" xml:space="preserve">
+    <value>Mark as seen</value>
+  </data>
   <data name="Securable_core_UserStamp" xml:space="preserve">
     <value>User activity</value>
   </data>
@@ -1652,6 +1658,12 @@
   </data>
   <data name="JobHandler_core_tree-verify" xml:space="preserve">
     <value>Check the trees</value>
+  </data>
+  <data name="JobHandler_core_file-retention" xml:space="preserve">
+    <value>Delete expired exports, imports and support requests</value>
+  </data>
+  <data name="Jobs_FileRetentionProgress" xml:space="preserve">
+    <value>Deleted {exports, plural, one {# export} other {# exports}}, {imports, plural, one {# import} other {# imports}} and {supportRequests, plural, one {# support request} other {# support requests}}.</value>
   </data>
   <data name="JobHandler_core_blob-sweep" xml:space="preserve">
     <value>Delete unused files</value>

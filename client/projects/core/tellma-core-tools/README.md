@@ -24,7 +24,7 @@ package, built with `tsc -b` into `dist/`, and nothing in it ships to the browse
 | `tm/lazy-layouts` | In `tmEntity`, `tmPage`, `tmFeature`, `tmWidget`, `tmOverride` and `tmCodedReport`, a layout member (`details`, `page`, `create`, `search`, `component`, `display`, `dialog`, `home`, `settingsEditor`, `panel`) that is not an inline `() => import('…')` with a literal specifier, which may be cast (`(import('@tellma/core/x' as string) as Promise<M>)`, as the platform loads its own entry points); an entity's `details` may be an object whose `page` and `create` are checked instead, and `icons` and `providers` are not entered |
 | `tm/literal-declaration-keys` | A declaration key that is not a string literal |
 | `tm/no-decimal-operators` | `+`, `+=`, `<`, `<=`, `>` and `>=` on a `TmDecimal` (type-aware) |
-| `tm/telemetry-names` | A literal name passed to `TmTelemetry`'s `event` or `timing` that is not `<scope>.<area>.<event>` in at most 64 characters, or a `tm.` name outside the platform's areas; a literal page action id (in an object literal with `id`, `labelKey` and `invoke`, or passed to `TmPageActions.invoke`) that is not two to five lowercase parts. With type information the receivers are known by type, else by name |
+| `tm/telemetry-names` | A literal name passed to `TmTelemetry`'s `event` or `timing` that is not `<scope>.<area>.<event>` in at most 64 characters, or a `tm.` name outside the platform's areas; a literal `source` in the context passed to `TmTelemetry.error` other than `api`, `render` or `global`; a literal page action id (in an object literal with `id`, `labelKey` and `invoke`, or passed to `TmPageActions.invoke`) that is not two to five lowercase parts. With type information the receivers are known by type, else by name |
 
 The preset also enables typescript-eslint's `restrict-plus-operands` at its strictest, so a decimal's
 text is never added to a number, and takes the distribution's slug as the component and directive
@@ -223,8 +223,9 @@ page's selection bar, whose new lazy chunks split the shared chunks further: 86.
 86.78 with the stock users pages; then for the page hatch, the compact header and the page action
 bar's element: 88.83 on a local Release build of Acme; then for the record that follows its
 entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (170),
-`workerShell` (warn 1,536), `corePrimaryFirstFrame` (55.5, raised from 55 for the stock admin
-pages' declarations: 55.07 KB measured on Acme's build), `codedReports` (16) and `bootScript`
+`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56, raised from 55 for the stock admin
+pages' declarations: 55.07 KB measured on Acme's build; then for the Assignments page's
+declaration joining the core feature: 55.58 on a local Release build of Acme), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).
 
 A route's figure is what its first visit loads before it renders, beyond the initial set: the

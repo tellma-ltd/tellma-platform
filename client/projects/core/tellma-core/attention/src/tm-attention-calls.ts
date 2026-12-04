@@ -8,6 +8,7 @@ import {
   TM_NOW,
   TmApi,
   TmApiError,
+  type TmAssignmentsSeenResult,
   TmClientStore,
   type TmEntityType,
   type TmInboxSummary,
@@ -166,7 +167,7 @@ export class TmAttentionCalls {
    */
   async seen(panel: TmPanel, tenantId: number): Promise<TmSeenRelease | null> {
     try {
-      const result = await this.#api.write<TmInboxVerbResult | { readonly seenAt: string }>(
+      const result = await this.#api.write<TmInboxVerbResult | TmAssignmentsSeenResult>(
         panel === 'bell' ? 'inbox/seen' : 'assignments/seen',
         {},
         { tenantId },
@@ -204,7 +205,7 @@ export class TmAttentionCalls {
     } catch (error) {
       // The HTTP layer and the store report what needs reporting.
       if (!(error instanceof TmApiError) && !(error instanceof TmStoreRefusedError)) {
-        this.#telemetry.error(error, { source: 'tm-attention' });
+        this.#telemetry.error(error, { where: 'tm-attention' });
       }
     }
   }
@@ -218,7 +219,7 @@ export class TmAttentionCalls {
   #failed(verb: TmVerbName, error: unknown): void {
     this.#done(verb, false);
     if (!(error instanceof TmApiError)) {
-      this.#telemetry.error(error, { source: 'tm-attention' });
+      this.#telemetry.error(error, { where: 'tm-attention' });
     }
   }
 }

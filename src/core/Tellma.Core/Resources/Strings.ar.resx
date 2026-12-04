@@ -977,6 +977,12 @@
   <data name="Core_Assignment_Tab_All" xml:space="preserve">
     <value>الكل</value>
   </data>
+  <data name="Core_Assignment_Action_Summary" xml:space="preserve">
+    <value>الملخص</value>
+  </data>
+  <data name="Core_Assignment_Action_Seen" xml:space="preserve">
+    <value>تعليم كمُشاهَدة</value>
+  </data>
   <data name="Securable_core_UserStamp" xml:space="preserve">
     <value>نشاط المستخدمين</value>
   </data>
@@ -1652,6 +1658,12 @@
   </data>
   <data name="JobHandler_core_tree-verify" xml:space="preserve">
     <value>فحص الأشجار</value>
+  </data>
+  <data name="JobHandler_core_file-retention" xml:space="preserve">
+    <value>حذف عمليات التصدير والاستيراد وبلاغات المشكلات المنتهية</value>
+  </data>
+  <data name="Jobs_FileRetentionProgress" xml:space="preserve">
+    <value>حُذفت عمليات تصدير: {exports}، وعمليات استيراد: {imports}، وبلاغات مشكلات: {supportRequests}.</value>
   </data>
   <data name="JobHandler_core_blob-sweep" xml:space="preserve">
     <value>حذف الملفات غير المستخدمة</value>

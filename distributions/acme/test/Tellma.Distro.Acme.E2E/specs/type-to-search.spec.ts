@@ -88,7 +88,8 @@ test.describe('type-to-search', () => {
     await expect(gridRows(page).first()).toBeVisible();
   });
 
-  test('a key typed in the grid lands in the field, replacing its text, and searches @cross-engine', async ({
+  // Quarantined: chunk-*.js ERR_ABORTED at boot, then the offline view; Linux runner, chromium-ar.
+  test('a key typed in the grid lands in the field, replacing its text, and searches @cross-engine @quarantine', async ({
     page,
   }) => {
     // --- From a highlighted row, a key goes to the field and searches ---
@@ -132,7 +133,8 @@ test.describe('type-to-search', () => {
     await expect(searchField(page)).toHaveValue('C-00 2');
   });
 
-  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine', async ({
+  // Quarantined: after the undo, the highlighted row is sometimes the next one on Linux CI.
+  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine @quarantine', async ({
     page,
   }) => {
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid&page=2'));

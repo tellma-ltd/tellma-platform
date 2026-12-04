@@ -4849,6 +4849,595 @@
         }
       }
     },
+    "/{tenantId}/api/web/assignments/query": {
+      "post": {
+        "tags": [
+          "assignments"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-tellma-securable": {
+          "resource": "core.Assignment",
+          "action": "Read"
+        }
+      }
+    },
+    "/{tenantId}/api/web/assignments/get": {
+      "post": {
+        "tags": [
+          "assignments"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitiesResultOfAssignment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-tellma-securable": {
+          "resource": "core.Assignment",
+          "action": "Read"
+        }
+      }
+    },
+    "/{tenantId}/api/web/assignments/get-by-ids": {
+      "post": {
+        "tags": [
+          "assignments"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetByIdsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitiesResultOfAssignment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-tellma-securable": {
+          "resource": "core.Assignment",
+          "action": "Read"
+        }
+      }
+    },
+    "/{tenantId}/api/web/assignments/summary": {
+      "post": {
+        "tags": [
+          "assignments"
+        ],
+        "summary": "An action whose method takes no body.",
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentsSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{tenantId}/api/web/assignments/seen": {
+      "post": {
+        "tags": [
+          "assignments"
+        ],
+        "summary": "An action whose method takes no body.",
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentsSeenResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{tenantId}/api/web/outgoing-emails/query": {
       "post": {
         "tags": [
@@ -20943,6 +21532,183 @@
           }
         }
       },
+      "Assignment": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "description": "The target's entity name, the resource of an assignable stack (`acme.SalesInvoice`).",
+            "readOnly": true
+          },
+          "targetId": {
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The target row's id.",
+            "format": "int64",
+            "readOnly": true
+          },
+          "state": {
+            "description": "Where the assignment stands.",
+            "readOnly": true,
+            "$ref": "#/components/schemas/AssignmentState"
+          },
+          "assigneeId": {
+            "type": "integer",
+            "description": "The user the target is assigned to: an active individual when it was assigned.",
+            "format": "int32",
+            "readOnly": true
+          },
+          "assignedById": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The user who assigned the target; null when the system did.",
+            "format": "int32",
+            "readOnly": true
+          },
+          "assignedAt": {
+            "description": "When the target was handed to the assignee.",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "isReturn": {
+            "type": "boolean",
+            "description": "Whether the assignee is the one who assigned the row this one replaced: the target came back to them.",
+            "readOnly": true
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The assigner's note; null for none.",
+            "readOnly": true
+          },
+          "captionJson": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The language-neutral data the row is displayed by, a serialised\nAssignmentCaption; null for the default. The client parses it.",
+            "readOnly": true
+          },
+          "closedAt": {
+            "description": "When the assignment was handed on, completed or withdrawn; null while it is open.",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "closedById": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Who handed it on, completed or withdrew it; null while it is open, or when the system closed it.",
+            "format": "int32",
+            "readOnly": true
+          },
+          "id": {
+            "type": "integer",
+            "description": "The primary key. Server-owned: the allocator assigns it to a new row, and a client value\non an existing row only addresses that row.",
+            "format": "int32",
+            "readOnly": true
+          }
+        },
+        "description": "A row of `core.Assignments`: one hand-off of one target row to one assignee.\nSystem-written: only IAssignments and the delete of an assignable target\nwrite it, never a save, and its stack serves reads alone.",
+        "x-tellma-related-select": {
+          "assignee": [
+            "id",
+            "name",
+            "name2",
+            "name3",
+            "imageId"
+          ],
+          "assignedBy": [
+            "id",
+            "name",
+            "name2",
+            "name3",
+            "imageId"
+          ],
+          "closedBy": [
+            "id",
+            "name",
+            "name2",
+            "name3",
+            "imageId"
+          ]
+        }
+      },
+      "AssignmentsSeenResult": {
+        "required": [
+          "seenAt"
+        ],
+        "type": "object",
+        "properties": {
+          "seenAt": {
+            "description": "The seen stamp the mark wrote, the database's clock at the time.",
+            "format": "date-time"
+          }
+        },
+        "description": "What marking the tray seen stored: from then on, no open row assigned before it is new."
+      },
+      "AssignmentsSummary": {
+        "required": [
+          "open",
+          "new",
+          "openByMe",
+          "seenAt",
+          "latest",
+          "latestByMe",
+          "related"
+        ],
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "integer",
+            "description": "How many open rows are assigned to the caller, up to\nint AssignmentsOptions.SummaryCountCap.",
+            "format": "int32"
+          },
+          "new": {
+            "type": "integer",
+            "description": "How many of those were assigned after DateTimeOffset? AssignmentsSummary.SeenAt (any, while it is null) by\nsomeone other than the caller, up to int AssignmentsOptions.SummaryCountCap.",
+            "format": "int32"
+          },
+          "openByMe": {
+            "type": "integer",
+            "description": "How many open rows the caller assigned to someone else, up to\nint AssignmentsOptions.SummaryCountCap.",
+            "format": "int32"
+          },
+          "seenAt": {
+            "description": "When the caller last opened the tray; `null` when never.",
+            "format": "date-time"
+          },
+          "latest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Assignment"
+            },
+            "description": "The newest open rows assigned to the caller, at most\nint AssignmentsOptions.SummaryLatestCount, newest first."
+          },
+          "latestByMe": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Assignment"
+            },
+            "description": "The newest open rows the caller assigned to someone else, at most\nint AssignmentsOptions.SummaryLatestCount, newest first."
+          },
+          "related": {
+            "description": "The users the lists name, as their related projection shows them: the assigners of\nIReadOnlyList&lt;Assignment&gt; AssignmentsSummary.Latest and the assignees of IReadOnlyList&lt;Assignment&gt; AssignmentsSummary.LatestByMe.",
+            "$ref": "#/components/schemas/RelatedEntities"
+          }
+        },
+        "description": "What the tray and the home lists show for the calling user: the capped counts of the open\nrows assigned to them, of those new since they last opened the tray, and of the open rows\nthey assigned to others; the newest of each list; and the users those rows name."
+      },
+      "AssignmentState": {
+        "description": "Where an assignment stands, stored by name. A target has at most one AssignmentState.Open\nassignment; every other state is terminal, so nothing reopens a row."
+      },
       "BespokeAccessGrant": {
         "required": [
           "filter",
@@ -21352,6 +22118,9 @@
         "description": "The body of a stack's `delete-by-query`: delete every visible row a filter matches,\nprovided there are exactly as many as the caller was shown. Web surface only; never an\nagent tool."
       },
       "DigitStyle": {},
+      "EntitiesResultOfAssignment": {
+        "description": "The answer of every operation that returns rows in details shape: `get`,\n`get-by-ids`, `all`, `save`, `activate`, `deactivate` and an\nentity action without a result of its own."
+      },
       "EntitiesResultOfCurrency": {
         "description": "The answer of every operation that returns rows in details shape: `get`,\n`get-by-ids`, `all`, `save`, `activate`, `deactivate` and an\nentity action without a result of its own."
       },
@@ -26148,6 +26917,9 @@
   "tags": [
     {
       "name": "access"
+    },
+    {
+      "name": "assignments"
     },
     {
       "name": "centers"

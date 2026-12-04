@@ -909,9 +909,12 @@ describe('the details save flow', () => {
     expect(telemetry('tm.details.save').map((props) => props['outcome'])).toEqual(['ok']);
   });
 
-  it('reloads the saved version on Reload, in view mode, sending no second write and clearing the draft', async () => {
+  it('reloads the saved version on Reload, in view mode, sending no second write, clearing the draft and marking the lists stale', async () => {
     await start();
     const harness = await editCustomer();
+    const pageState = TestBed.inject(TmPageState);
+    const list = tmPageStateKey(TestBed.inject(TmUrls).search('acme.Customer'));
+    pageState.remember(list, { rows: [] });
     form()['name']!().value.set('Renamed');
     const drafts = TestBed.inject(TmDrafts);
     const key = draftKey();
@@ -930,6 +933,8 @@ describe('the details save flow', () => {
     expect([writes().length, reads().length]).toEqual([1, 2]);
     expect(layout().details.entity()?.['name']).toBe('Customer 5');
     expect(drafts.load(key)).toBeUndefined();
+    // The list remembered before the edit no longer shows the saved version: it refetches on return.
+    expect(pageState.isStale(list)).toBe(true);
     expect(telemetry('tm.details.conflict')).toEqual([{ choice: 'reload', self: false }]);
   });
 
@@ -1077,7 +1082,7 @@ describe('the details save flow', () => {
 
   // --- The deletion dialog ---
 
-  it("goes to the list on Discard changes once the record was deleted, clearing the draft and the snapshot, and keeps the edit on Escape", async () => {
+  it("goes to the list on Discard changes once the record was deleted, clearing the draft and the snapshot, marking the lists stale, and keeps the edit on Escape", async () => {
     await start();
     const location = TestBed.inject(Location);
     await router.navigateByUrl('/17');
@@ -1101,13 +1106,15 @@ describe('the details save flow', () => {
     await escape();
     expect([layout().details.mode(), TestBed.inject(Location).path()]).toEqual(['edit', '/17/customers/5']);
 
-    // --- Discard changes replaces the record's URL with the list's ---
+    // --- Discard changes replaces the record's URL with the list's, which refetches rather than show the deleted row ---
+    const stale = vi.spyOn(pageState, 'markStale');
     await harness.click('save');
     await tmSettleUntil(() => modals().length === 1, 'the deletion dialog opens again');
     await choose('Discard changes');
     await tmSettleUntil(() => location.path() === TestBed.inject(TmUrls).search('acme.Customer'), 'the list opens');
     expect(modals()).toEqual([]);
     expect([drafts.load(key), pageState.recall(snapshot)]).toEqual([undefined, undefined]);
+    expect(stale).toHaveBeenCalledWith({ tenantId: 17, entity: 'acme.Customer' });
 
     // --- The list replaced the record's entry: Back goes to the page before it ---
     location.back();

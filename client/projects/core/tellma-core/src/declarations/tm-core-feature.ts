@@ -7,6 +7,7 @@ import { afterNextRender, inject, Injector, provideEnvironmentInitializer } from
 import { TmIconRegistry } from '@tellma/core-ui/icon';
 
 import { TM_ADMIN_ENTITIES, tmAccessPage } from '../admin/tm-admin-entities';
+import { tmAssignments } from '../attention/tm-assignments-page-declaration';
 import { tmJobs, tmNotificationOpen, tmNotifications } from '../attention/tm-attention-page-declarations';
 import { TM_CORE_WIDGETS } from '../dashboards/tm-core-widgets';
 import { TM_CORE_ENTRIES, TM_CORE_SECTIONS } from '../nav/tm-core-nav';
@@ -17,8 +18,8 @@ import { tmFeature, type TmFeature } from './tm-feature';
 // of the platform's page frameworks: each framework adds its declarations to
 // it as the framework lands. The launcher's core sections and entries are
 // spec 0027 §3.2's; the widget types are spec 0035 §4.2's; the attention
-// pages (the Notifications and Jobs search pages, the job details page and
-// the notification open route) are spec 0028 §10's; the stock entities and
+// pages (the Notifications, Jobs and Assignments search pages, the job details
+// page and the notification open route) are spec 0028 §10's; the stock entities and
 // the access page are spec 0032 §3's.
 
 /** The key of the platform's implicit feature. */
@@ -29,7 +30,7 @@ export const TM_CORE_FEATURE: TmFeature = tmFeature({
   key: 'core',
   sections: TM_CORE_SECTIONS,
   entries: TM_CORE_ENTRIES,
-  entities: [...TM_ADMIN_ENTITIES, tmNotifications, tmJobs],
+  entities: [...TM_ADMIN_ENTITIES, tmNotifications, tmJobs, tmAssignments],
   pages: [tmAccessPage, tmNotificationOpen],
   widgets: TM_CORE_WIDGETS,
   providers: [

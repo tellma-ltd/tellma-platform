@@ -22,9 +22,11 @@ import type { TmBusMessage } from '../state/bus/tm-bus-messages';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
 import { TmRecordingTabBus } from '../state/bus/tm-tab-bus.testing.util';
 import { TM_DRAFT_KEY_PREFIX, TM_DRAFTS_STORAGE, tmDraftPrefix, tmStorageKeys } from '../state/memory/tm-draft-keys';
+import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { TM_PROFILE_COOKIE_DELETE, TmSessionPaths } from './tm-session-paths';
-import { TM_SIGN_OUT_WAIT_MS, TM_SIGNING_OUT_LIFT_MS, TmSessionFlows } from './tm-session-flows';
+import { TM_SIGN_IN_ERROR_COOKIE, TM_SIGN_OUT_WAIT_MS, TM_SIGNING_OUT_LIFT_MS, TmSessionFlows } from './tm-session-flows';
 import { tmProfileCookies } from './tm-profile.testing.util';
+import { TM_SESSION_END_KEY } from './tm-session-end';
 import { TM_SESSION_HOST, type TmSessionStorage } from './tm-session-host';
 import { TmFakeSessionHost } from './tm-session.testing.util';
 
@@ -161,6 +163,15 @@ function drafts(rig: TmFlowsRig): number {
   return tmStorageKeys(rig.drafts, TM_DRAFT_KEY_PREFIX).length;
 }
 
+/** The handle of the test user's session, as the cookie names it. */
+const SH = `sh-${TM_TEST_SUB}`;
+
+/** The session end the tab kept for its next start to report, or `null`. */
+function ended(rig: TmFlowsRig): unknown {
+  const stored = rig.host.sessionStorage.getItem(TM_SESSION_END_KEY);
+  return stored === null ? null : JSON.parse(stored);
+}
+
 /** A draft key of the test user's, as session storage holds it. */
 const DRAFT_KEY = `${tmDraftPrefix(TM_TEST_SUB)}17:gl.Center:5`;
 
@@ -228,6 +239,7 @@ describe('TmSessionFlows', () => {
       expect(stores(rig)).toEqual({ ...SIGNED_OUT_STORES, 'session-storage': [DRAFT_KEY] });
       expect(rig.store.boot.read()).toMatchObject({ sub: TM_TEST_SUB, lastTenantId: 17 });
       expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.expired', props: { source: '401' } }]);
+      expect(ended(rig)).toEqual({ event: 'expired', source: '401' });
     });
 
     it('shows the session-ended alert dialog, focused on Sign in, which only Sign in leaves', async () => {
@@ -322,6 +334,47 @@ describe('TmSessionFlows', () => {
     });
   });
 
+  describe('a sign-in that came back without completing', () => {
+    /** Starts the app as a tab that left to sign in again as the test user, or as no one. */
+    async function returned(sub: string | null, error: string): Promise<TmFlowsRig> {
+      const mark = { at: Date.now() - 5_000, expired: false, returnUrl: '/17/centers', auto: false, sub, hash: '' };
+      const rig = await setUp({ boot: { mark, profile: null, cold: false, auto: null } });
+      rig.host.cookieJar = `${tmProfileCookies(TM_TEST_SUB, 'en')}; ${TM_SIGN_IN_ERROR_COOKIE}=${error}`;
+      return rig;
+    }
+
+    it('says that a step-up needs a stronger sign-in method the account does not have, once', async () => {
+      const rig = await returned(TM_TEST_SUB, 'unmet_authentication_requirements');
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      rig.flows.started(TM_TEST_SUB);
+      expect(toast).toHaveBeenCalledWith({
+        tone: 'error',
+        title: "Couldn't confirm it's you",
+        detail: "This needs a stronger way to sign in, such as a passkey, which your account doesn't have yet. Add one on your account page, then try again.",
+        duration: 'sticky',
+      });
+      // The note is read once: the cookie goes with it.
+      expect(rig.host.cookieWrites).toEqual([`${TM_SIGN_IN_ERROR_COOKIE}=; Max-Age=0; Path=/; Secure`]);
+    });
+
+    it('asks to try again after any other error of a step-up', async () => {
+      const rig = await returned(TM_TEST_SUB, 'access_denied');
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      rig.flows.started(TM_TEST_SUB);
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Couldn't confirm it's you", detail: 'Try again. If it keeps happening, contact your administrator.' }),
+      );
+    });
+
+    it('drops the note of an earlier attempt after a first sign-in, saying nothing', async () => {
+      const rig = await returned(null, 'login_required');
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      rig.flows.started(TM_TEST_SUB);
+      expect(toast).not.toHaveBeenCalled();
+      expect(rig.host.cookieWrites).toEqual([`${TM_SIGN_IN_ERROR_COOKIE}=; Max-Age=0; Path=/; Secure`]);
+    });
+  });
+
   describe('the changed-user path', () => {
     it("drops the previous user's drafts, tells the other tabs of the new user, and restarts at the root, once", async () => {
       const rig = await setUp();
@@ -334,6 +387,7 @@ describe('TmSessionFlows', () => {
       expect(rig.bus.session()).toEqual([{ type: 'session.changed', sub: 'new-user' }]);
       expect(drafts(rig)).toBe(1);
       expect(sessionEvents(rig).map((event) => event.name)).toEqual(['tm.session.changed-user']);
+      expect(ended(rig)).toEqual({ event: 'changed-user' });
     });
 
     it("follows another tab's announcement of another user, and ignores its own user's", async () => {
@@ -383,8 +437,8 @@ describe('TmSessionFlows', () => {
       const sweep = vi.spyOn(rig.store, 'sweep');
       let settled = false;
       void rig.paths.ɵsignOut().finally(() => (settled = true));
-      await tmSettleUntil(() => rig.host.assigned.length > 0, 'the tab left for the sign-out');
-      expect(rig.host.assigned).toEqual(['https://id.example/connect/endsession?id_token_hint=x']);
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the sign-out');
+      expect(rig.host.replaced).toEqual(['https://id.example/connect/endsession?id_token_hint=x']);
       expect(settled).toBe(false);
       expect(rig.confirm.asked).toEqual([]);
       // The overlay shows at once, labelled "Signing out…".
@@ -422,8 +476,8 @@ describe('TmSessionFlows', () => {
       rig.confirm.answer = true;
       rig.api.respond('/bff/logout', {});
       void rig.paths.ɵsignOut();
-      await tmSettleUntil(() => rig.host.assigned.length > 0, 'the tab left for the signed-out page');
-      expect(rig.host.assigned).toEqual(['/signed-out']);
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      expect(rig.host.replaced).toEqual(['/signed-out']);
       expect(rig.confirm.asked).toHaveLength(2);
       expect(drafts(rig)).toBe(0);
     });
@@ -438,8 +492,8 @@ describe('TmSessionFlows', () => {
       const label = (): string => (overlay.mock.calls[0]?.[1]?.label as () => string)();
       await tmSettleUntil(() => overlay.mock.calls.length > 0 && label() === 'Waiting for a save to finish…', 'the overlay says it waits for a save');
       other.busy = false;
-      await tmSettleUntil(() => rig.host.assigned.length > 0, 'the tab left for the signed-out page');
-      expect(rig.host.assigned).toEqual(['/signed-out']);
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      expect(rig.host.replaced).toEqual(['/signed-out']);
       expect(rig.confirm.asked).toEqual([]);
       expect(rig.bus.types().filter((type) => type === 'drafts.query').length).toBeGreaterThan(1);
     });
@@ -467,8 +521,8 @@ describe('TmSessionFlows', () => {
       // the fake clock held where the confirm left it: a second wait for the
       // save would stop at its first query's window, and the tab would never
       // leave.
-      await tmWaitUntil(() => rig.host.assigned.length > 0, () => vi.advanceTimersByTimeAsync(0), 'the tab left for the signed-out page');
-      expect(rig.host.assigned).toEqual(['/signed-out']);
+      await tmWaitUntil(() => rig.host.replaced.length > 0, () => vi.advanceTimersByTimeAsync(0), 'the tab left for the signed-out page');
+      expect(rig.host.replaced).toEqual(['/signed-out']);
       expect(rig.bus.types().filter((type) => type === 'drafts.query').length).toBe(queries);
     });
 
@@ -503,7 +557,28 @@ describe('TmSessionFlows', () => {
         title: "Couldn't sign out. Check your connection and try again.",
         duration: 'sticky',
       });
-      expect(rig.host.assigned).toEqual([]);
+      expect(rig.host.replaced).toEqual([]);
+    });
+
+    it.each([
+      ['the server answers 401', new TmApiError({ kind: 'unauthenticated', status: 401, code: 'unauthenticated' })],
+      ['the cookie was gone before the call left', new TmApiError({ kind: 'unauthenticated' })],
+    ])('signs out to the signed-out page when the session had already ended: %s', async (_case, failure) => {
+      const rig = await setUp();
+      rig.store.boot.patch({ sub: TM_TEST_SUB, lastTenantId: 17 });
+      rig.api.respond('/bff/logout', () => Promise.reject(failure));
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      let settled = false;
+      void rig.paths.ɵsignOut().finally(() => (settled = true));
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      // The sign-out the user asked for, not a toast blaming the connection.
+      expect(rig.host.replaced).toEqual(['/signed-out']);
+      expect(settled).toBe(false);
+      expect(toast).not.toHaveBeenCalled();
+      expect(rig.paths.state()).toBe('signing-out');
+      expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+      expect(rig.bus.types()).toEqual(['drafts.query', 'session.signing-out', 'session.signed-out']);
+      expect(rig.store.boot.read()).toMatchObject({ sub: null, lastTenantId: null });
     });
 
     it("shows another tab's sign-out, and lifts it after 15 s without the signed-out message", async () => {
@@ -540,6 +615,7 @@ describe('TmSessionFlows', () => {
       });
       expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
       expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.signed-out', props: { origin: 'other-tab' } }]);
+      expect(ended(rig)).toEqual({ event: 'signed-out', origin: 'other-tab' });
     });
 
     it('signs every tab out when the session ended elsewhere: this tab cleans up for all and tells them', async () => {
@@ -553,8 +629,106 @@ describe('TmSessionFlows', () => {
       expect(sessionSweeps(sweep)).toEqual([['session-ended']]);
       expect(stores(rig)).toEqual(SIGNED_OUT_STORES);
       expect(rig.store.boot.read()).toMatchObject({ sub: null, lastTenantId: null });
-      expect(rig.bus.session()).toEqual([{ type: 'session.signed-out', sub: TM_TEST_SUB }]);
+      expect(rig.bus.session()).toEqual([{ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH }]);
       expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.signed-out', props: { origin: 'elsewhere' } }]);
+      expect(ended(rig)).toEqual({ event: 'signed-out', origin: 'elsewhere' });
+    });
+
+    it('takes the echo of its own sign-out for neither the session ending elsewhere nor another tab signing out', async () => {
+      const rig = await setUp();
+      let answer: (value: unknown) => void = () => undefined;
+      rig.api.respond('/bff/logout', () => new Promise((resolve) => (answer = resolve)));
+      void rig.paths.ɵsignOut();
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === '/bff/logout'), 'the sign-out reached the server');
+      // The server ends the session before it answers: the hub's push and a
+      // leader tab's signed-out message arrive while the logout is in flight.
+      rig.paths.ɵsignedOutElsewhere();
+      rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH });
+      await tmSettle();
+      expect([rig.host.replaced, rig.host.cookieWrites]).toEqual([[], []]);
+      answer({ redirectUrl: 'https://id.example/connect/endsession?id_token_hint=x' });
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the sign-out');
+      expect(rig.host.replaced).toEqual(['https://id.example/connect/endsession?id_token_hint=x']);
+      expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.signed-out', props: { origin: 'self' } }]);
+    });
+
+    it("lets another tab's sign-out finish when the session's end reaches this tab first", async () => {
+      const rig = await setUp();
+      rig.bus.receive({ type: 'session.signing-out', sub: TM_TEST_SUB, sh: SH });
+      await tmSettleUntil(() => rig.paths.state() === 'signing-out', "another tab's sign-out shows");
+      rig.paths.ɵsignedOutElsewhere();
+      await tmSettle();
+      expect([rig.host.replaced, rig.bus.session()]).toEqual([[], []]);
+      rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH });
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      expect(rig.host.replaced).toEqual(['/signed-out']);
+      expect(ended(rig)).toEqual({ event: 'signed-out', origin: 'other-tab' });
+    });
+
+    it('ignores a late sign-out of a session the user has signed in again since, keeping the new cookie and the drafts', async () => {
+      const rig = await setUp();
+      draft(rig, '17:gl.Center:5');
+      const overlay = vi.spyOn(TestBed.inject(TmBusyOverlay), 'run');
+      rig.bus.receive({ type: 'session.signing-out', sub: TM_TEST_SUB, sh: 'sh-of-the-ended-session' });
+      rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: 'sh-of-the-ended-session' });
+      await tmSettleUntil(() => rig.host.reloads > 0, 'the tab reloaded into the new session');
+      expect(overlay).not.toHaveBeenCalled();
+      expect(rig.paths.state()).toBe('active');
+      expect([rig.host.cookieWrites, rig.host.replaced, drafts(rig)]).toEqual([[], [], 1]);
+    });
+
+    it('takes the changed-user path, without deleting the cookie, on a late sign-out when another user signed in since', async () => {
+      const rig = await setUp();
+      rig.host.cookieJar = tmProfileCookies('new-user', 'en');
+      rig.bus.receive({ type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH });
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the app restarted');
+      expect(rig.host.replaced).toEqual(['/']);
+      expect(rig.host.cookieWrites).toEqual([]);
+      expect(ended(rig)).toEqual({ event: 'changed-user' });
+    });
+
+    it('sends what every tab holds unsaved behind a timer before the session ends, and waits for it', async () => {
+      const rig = await setUp();
+      // The preference writes wait until the spec lets them land; the
+      // page's own visit to Centers may add one of nav.recent meanwhile.
+      const SAVED = { preferences: {}, preferencesTag: 'P2' };
+      const saves: ((value: unknown) => void)[] = [];
+      let held = true;
+      rig.api.respond('users/me/preferences/set', () => (held ? new Promise((resolve) => saves.push(resolve)) : SAVED));
+      rig.api.respond('/bff/logout', {});
+      // A service's flush: its unsaved keys go out as a write of their own, once.
+      let unsaved = true;
+      TestBed.inject(TM_STATE_PARTS).preferencesFlush = () => unsaved && ((unsaved = false), void rig.api.write('users/me/preferences/set', { items: [] }));
+      void rig.paths.ɵsignOut();
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === 'users/me/preferences/set'), 'the preferences went out');
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      expect(rig.api.calls().some((call) => call.route === '/bff/logout')).toBe(false);
+      held = false;
+      saves.forEach((save) => save(SAVED));
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left');
+      const routes = rig.api.calls().map((call) => call.route);
+      expect(routes.indexOf('users/me/preferences/set')).toBeLessThan(routes.indexOf('/bff/logout'));
+      expect(rig.confirm.asked).toEqual([]);
+    });
+
+    it("sends its own unsaved preferences on another tab's drafts query, and answers that a save runs", async () => {
+      const rig = await setUp();
+      rig.api.respond('users/me/preferences/set', () => new Promise(() => undefined));
+      TestBed.inject(TM_STATE_PARTS).preferencesFlush = () => void rig.api.write('users/me/preferences/set', { items: [] });
+      rig.bus.receive({ type: 'drafts.query', replyTo: 'q3' });
+      await tmSettleUntil(() => rig.bus.session().length > 0, 'the drafts query was answered');
+      expect(rig.bus.session()).toEqual([{ type: 'drafts.reply', replyTo: 'q3', dirty: 0, busy: true }]);
+    });
+
+    it('carries the ended session on its messages', async () => {
+      const rig = await setUp();
+      rig.api.respond('/bff/logout', {});
+      void rig.paths.ɵsignOut();
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left');
+      expect(rig.bus.session().filter((message) => message.type.startsWith('session.'))).toEqual([
+        { type: 'session.signing-out', sub: TM_TEST_SUB, sh: SH },
+        { type: 'session.signed-out', sub: TM_TEST_SUB, sh: SH },
+      ]);
     });
 
     it("sweeps the store, then the browser's stores, then clears the boot record and the drafts, and only then leaves", async () => {
@@ -572,15 +746,15 @@ describe('TmSessionFlows', () => {
       // the draft are still there.
       await tmSettle();
       expect(sessionSweeps(sweep)).toEqual([['session-ended']]);
-      expect([rig.host.assigned, rig.bus.types().includes('session.signed-out'), rig.store.boot.read().sub, drafts(rig)]).toEqual([
+      expect([rig.host.replaced, rig.bus.types().includes('session.signed-out'), rig.store.boot.read().sub, drafts(rig)]).toEqual([
         [],
         false,
         TM_TEST_SUB,
         1,
       ]);
       release();
-      await tmSettleUntil(() => rig.host.assigned.length > 0, 'the tab left for the signed-out page');
-      expect(rig.host.assigned).toEqual(['/signed-out']);
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      expect(rig.host.replaced).toEqual(['/signed-out']);
       expect(rig.store.boot.read()).toMatchObject({ sub: null, lastTenantId: null });
       expect(drafts(rig)).toBe(0);
       expect(rig.bus.types().at(-1)).toBe('session.signed-out');
@@ -594,6 +768,28 @@ describe('TmSessionFlows', () => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       expect(rig.paths.state()).toBe('expired');
       expect(sessionEvents(rig)).toEqual([{ name: 'tm.session.expired', props: { source: 'cookie' } }]);
+    });
+
+    it('leaves again at once, hidden, when the page comes back from the back-forward cache after it left', async () => {
+      const rig = await setUp();
+      rig.api.respond('/bff/logout', { redirectUrl: 'https://id.example/connect/endsession?id_token_hint=x' });
+      void rig.paths.ɵsignOut();
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the sign-out');
+      const style = document.documentElement.style;
+      expect(style.visibility).toBe('');
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      expect(style.visibility).toBe('hidden');
+      style.removeProperty('visibility');
+      expect(rig.host.replaced).toEqual(['https://id.example/connect/endsession?id_token_hint=x', '/signed-out']);
+
+      // A tab that restarted for another user goes back to the root.
+      TestBed.resetTestingModule();
+      const other = await setUp();
+      other.host.cookieJar = tmProfileCookies('new-user', 'en');
+      other.flows.changedUser();
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      expect([style.visibility, other.host.replaced]).toEqual(['hidden', ['/', '/']]);
+      style.removeProperty('visibility');
     });
 
     it('runs the changed-user path when the tab comes into view under another user', async () => {

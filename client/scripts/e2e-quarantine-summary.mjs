@@ -120,12 +120,15 @@ if (report === undefined) {
 /** @type {Map<string, { name: string, location: string, project: string, passed: number, flaky: number, failed: number, skipped: number, error?: string }>} */
 const rows = new Map();
 for (const { spec, titlePath } of collectReportSpecs(report.suites)) {
+  // A test declared in a loop (one per theme, say) shares its location with
+  // its siblings, so its describe-title path keeps each one its own row.
+  const name = [...titlePath, spec.title].join(' › ');
   for (const run of spec.tests ?? []) {
-    const key = `${spec.file}:${spec.line}:${spec.column} ${run.projectName}`;
+    const key = `${spec.file}:${spec.line}:${spec.column} ${name} ${run.projectName}`;
     let row = rows.get(key);
     if (row === undefined) {
       row = {
-        name: [...titlePath, spec.title].join(' › '),
+        name,
         location: `${spec.file}:${spec.line}`,
         project: run.projectName,
         passed: 0,
@@ -170,7 +173,10 @@ function verdict(row) {
 }
 
 const sorted = [...rows.values()].sort(
-  (a, b) => a.location.localeCompare(b.location) || a.project.localeCompare(b.project),
+  (a, b) =>
+    a.location.localeCompare(b.location) ||
+    a.name.localeCompare(b.name) ||
+    a.project.localeCompare(b.project),
 );
 const lines = ['## Quarantined e2e tests', ''];
 if (sorted.length === 0) {

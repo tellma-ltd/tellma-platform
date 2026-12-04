@@ -93,17 +93,20 @@
   },
   {
     "name": "core.Assignment",
-    "segment": null,
+    "segment": "assignments",
     "labelKey": "Core_Assignment",
     "pluralLabelKey": "Core_Assignment_Plural",
     "newLabelKey": "Entity_New",
-    "operations": [],
+    "operations": [
+      "query",
+      "details"
+    ],
     "capabilities": [],
     "displayName": {
       "source": "Id",
       "multilingual": false
     },
-    "kind": "readonly"
+    "kind": "stack"
   },
   {
     "name": "core.Blob",

@@ -47,6 +47,18 @@ import { WritableSignal } from '@angular/core';
 export function injectTmSettings(): TmSettingsContext;
 
 // @public
+export class TmAccessPage {
+    constructor();
+    readonly action: InputSignal<string | undefined>;
+    readonly resource: InputSignal<string | undefined>;
+    readonly tab: InputSignal<string | undefined>;
+    protected readonly title: i0.Signal<string>;
+    readonly user: InputSignal<string | undefined>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmAccessPage, "tm-access-page", never, { "tab": { "alias": "tab"; "required": false; "isSignal": true; }; "resource": { "alias": "resource"; "required": false; "isSignal": true; }; "action": { "alias": "action"; "required": false; "isSignal": true; }; "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmAccessPage, never>;
+}
+
+// @public
 export class TmCalendarField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "calendar";
@@ -264,6 +276,13 @@ export class TmTimeZoneField extends ɵTmLocaleField {
     protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmTimeZoneField, "tm-time-zone-field", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmTimeZoneField, never>;
+}
+
+// @public
+export class TmUserAccess {
+    readonly user: InputSignal<TmId | null>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserAccess, "tm-user-access", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserAccess, never>;
 }
 
 // @public

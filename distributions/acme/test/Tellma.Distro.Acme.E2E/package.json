@@ -6,10 +6,11 @@
   "type": "module",
   "scripts": {
     "e2e": "node scripts/e2e.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test host/containers.test.mjs",
-    "lint": "prettier --config ../../../../client/.prettierrc --check \"*.ts\" \"host/**/*.mjs\" \"scripts/**/*.mjs\" \"specs/**/*.ts\" \"support/**/*.ts\"",
-    "format": "prettier --config ../../../../client/.prettierrc --write \"*.ts\" \"host/**/*.mjs\" \"scripts/**/*.mjs\" \"specs/**/*.ts\" \"support/**/*.ts\""
+    "lint": "prettier --config ../../../../client/.prettierrc --check \"*.ts\" \"host/**/*.mjs\" \"scripts/**/*.mjs\" \"smoke/**/*.ts\" \"specs/**/*.ts\" \"support/**/*.ts\"",
+    "format": "prettier --config ../../../../client/.prettierrc --write \"*.ts\" \"host/**/*.mjs\" \"scripts/**/*.mjs\" \"smoke/**/*.ts\" \"specs/**/*.ts\" \"support/**/*.ts\""
   },
   "devDependencies": {
     "@playwright/test": "catalog:",

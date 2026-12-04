@@ -267,13 +267,16 @@ namespace Tellma.Core.Composition
                 .ClientEvent(Notifier.InboxChangedEvent)
                 .ClientEvent(SessionEndedEvent.Name);
 
-            // --- Assignments: the hand-off table, the writer and its statements' table type, and the event ---
-            // spec 0028 §2.1, §3 and §4.5. The table is mapped here; its read-only stack, the self-scope
-            // and the summary come with the read side. The [Assignable] realizer runs with the stacks:
-            // the descriptor's capability, the delete effect, and the assignments check, which the
-            // composition registers with the options.
+            // --- Assignments: the hand-off table and its read-only stack with the summary and seen
+            // actions, the self-scope, the writer and its statements' table type, and the event ---
+            // spec 0028 §2, §3, §4. The stack serves query and details reads under the self-scope;
+            // its service's collaborators are registered by the composition with the options. The
+            // [Assignable] realizer runs with the stacks: the descriptor's capability, the trail
+            // extra, the delete effect, and the assignments check, which the composition registers.
             _ = contribution
+                .Entity<Assignment, AssignmentService>()
                 .Model<AssignmentConfiguration>()
+                .Singleton<IAccessCriteriaProvider, AssignmentAccessCriteria>()
                 .TableType<AssignmentRequestList>()
                 .Scoped<IAssignments, AssignmentsWriter>()
                 .ClientEvent(AssignmentsWriter.ChangedEvent);
@@ -341,13 +344,18 @@ namespace Tellma.Core.Composition
             // requested; Schedule's service and rules are closed over the leaf, like the users' and
             // roles'. The schedule state and the worker heartbeat are platform tables, never stacks.
             // The handlers Core owns come with their built-in schedules, retention at 03:00 ahead of
-            // the other nightly retentions, and the client metadata lists every registered handler.
+            // the other nightly retentions and the file retention at 04:00 after them, and the client
+            // metadata lists every registered handler. The file retention deletes through the
+            // exports', imports' and support requests' stacks registered above.
             _ = contribution
                 .Entity<Job, JobService>()
                 .Singleton<IAccessCriteriaProvider, JobAccessCriteria>()
                 .Singleton<IClientAssetContributor, JobHandlersClientAssetContributor>()
                 .JobHandler<JobRetentionHandler>()
                 .BuiltInSchedule(JobRetentionHandler.ScheduleId, JobRetentionHandler.Key, JobRetentionHandler.Cron)
+                .Scoped<IFileRetentionPages, FileRetentionPages>()
+                .JobHandler<FileRetentionHandler>()
+                .BuiltInSchedule(FileRetentionHandler.ScheduleId, FileRetentionHandler.Key, FileRetentionHandler.Cron)
                 .JobHandler<TreeVerifyHandler>()
                 .BuiltInSchedule(TreeVerifyHandler.ScheduleId, TreeVerifyHandler.Key, TreeVerifyHandler.Cron)
                 .Entity<Schedule, ScheduleService<Schedule>>()

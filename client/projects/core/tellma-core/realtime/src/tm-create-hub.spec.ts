@@ -196,7 +196,7 @@ describe('tmCreateHub', () => {
     answer = () => Promise.resolve(new Response('', { status: 503 }));
     hub.start();
     await until(() => telemetry.errors().length > 0);
-    expect(telemetry.recent().filter((item) => item.name === 'tm.error.captured').every((item) => item.props['source'] === 'tm-hub')).toBe(true);
+    expect(telemetry.recent().filter((item) => item.name === 'tm.error.captured').every((item) => item.props['where'] === 'tm-hub')).toBe(true);
     // The first retry after a failed start goes at once, and it fails the same way.
     await until(() => negotiates.length >= 2);
     expect(reports).toEqual(['connecting']);

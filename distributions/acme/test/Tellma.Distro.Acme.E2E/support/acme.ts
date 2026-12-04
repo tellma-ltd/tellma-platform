@@ -7,6 +7,7 @@ import {
   type BrowserContext,
   type Locator,
   type Page,
+  type TestInfo,
   test as base,
   expect,
 } from '@playwright/test';
@@ -15,6 +16,7 @@ import {
   tmExpireSession,
   tmWatchPage,
   type TmCspWatch,
+  type TmPageWatch,
 } from '@tellma/core-testing/e2e';
 
 // The suite's shared fixture and its Acme facts: every test's context runs
@@ -41,6 +43,11 @@ export const ACME_PRINCIPALS = {
   pinsAr: 'pins-ar@localhost',
   /** A second administrator of every development tenant, whose account reads Arabic. */
   adminAr: 'admin-ar@localhost',
+  /**
+   * A sales representative in every development tenant whom only the flows over several tabs sign
+   * in as, so the syncs they count and the tags they watch move for their own changes alone.
+   */
+  tabs: 'tabs@localhost',
   /** An administrator of every development tenant whose sessions only the English flows that sign out or step up use. */
   sessionEn: 'session-en@localhost',
   /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
@@ -239,21 +246,74 @@ export interface AcmeFixtures {
   readonly cast: AcmeCast;
 }
 
+/** The watch over a test's page, and its report once one was read. */
+interface WatchedPage {
+  /** The watch. */
+  readonly watch: TmPageWatch;
+  /** The report, read once: by a hook about to leave the page, or by the fixture's teardown. */
+  report: Promise<string> | null;
+}
+
+/** Each test's page and its watch. */
+const WATCHED = new WeakMap<Page, WatchedPage>();
+
+/**
+ * Reads the page watch's report of a test's page, once: the first call reads
+ * the page and keeps the report, and every later call returns that report,
+ * even once the page has gone. A failed test's fixture prints it.
+ *
+ * @param page - The test's page.
+ * @returns The report, or `null` for a page the suite's fixture does not watch.
+ */
+export function readPageReport(page: Page): Promise<string> | null {
+  const watched = WATCHED.get(page);
+  if (watched === undefined) {
+    return null;
+  }
+  watched.report ??= watched.watch.report();
+  return watched.report;
+}
+
+/** How a test has ended so far: its status, and the one it was expected to end with. */
+export type AcmeTestOutcome = Pick<TestInfo, 'status' | 'expectedStatus'>;
+
+/**
+ * Reads the page watch's report of the test's page now, when the test has
+ * failed, while the page still shows the app. Playwright runs the
+ * `afterEach` hooks before the fixture's teardown, so a hook that leaves or
+ * closes the page calls this first; the fixture then prints the report read
+ * here. A passing test reads nothing.
+ *
+ * @param page - The test's page.
+ * @param outcome - How the test has ended so far, the running test's when omitted.
+ * @returns A promise that settles once the report is read, or at once.
+ */
+export async function reportIfFailed(
+  page: Page,
+  outcome: AcmeTestOutcome = test.info(),
+): Promise<void> {
+  if (outcome.status !== outcome.expectedStatus) {
+    await readPageReport(page);
+  }
+}
+
 /** The suite's `test`: Playwright's, with every context under the policy watch and every page under a page watch. */
 export const test = base.extend<AcmeFixtures>({
   // A failed test prints what its page and the context's service worker did
   // and held: on a CI runner the log is often all a rare failure leaves.
   page: async ({ page }, use, testInfo) => {
-    const watch = tmWatchPage(page);
+    const watched: WatchedPage = { watch: tmWatchPage(page), report: null };
+    WATCHED.set(page, watched);
     await use(page);
     if (testInfo.status !== testInfo.expectedStatus) {
       // The list reporter prints stdout raw, so the header names the project and the attempt.
+      // A hook that left the page read the report before it did (reportIfFailed).
       const header = `The page watch of "${testInfo.titlePath.join(' › ')}" [${testInfo.project.name}, attempt ${testInfo.retry + 1}]:`;
-      const report = `${header}\n${await watch.report()}`;
+      const report = `${header}\n${await readPageReport(page)}`;
       await testInfo.attach('page-watch', { body: report, contentType: 'text/plain' });
       console.log(report);
     }
-    watch.stop();
+    watched.watch.stop();
   },
   lang: async ({ locale }, use) => {
     await use(locale?.startsWith('ar') === true ? 'ar' : 'en');

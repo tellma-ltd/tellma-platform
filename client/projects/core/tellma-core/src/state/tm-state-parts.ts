@@ -7,7 +7,10 @@ import { InjectionToken } from '@angular/core';
 
 // The parts of the client state's support dump section (spec 0025 §15) that
 // the preferences, the drafts and the page state report when they are
-// created, so reading the section never creates them. The first frame
+// created, so reading the section never creates them. Beside them, the
+// flushes a sign-out runs (spec 0024 §8.4, spec 0025 §9.4): the services that
+// hold unsaved choices behind a timer each set theirs when they are created,
+// so the session's flows reach them without importing them. The first frame
 // reaches this file through the preferences and the session's paths; the
 // section's builder, TmStateDump, is a file of its own, which only the
 // support host's chunk reaches.
@@ -30,9 +33,13 @@ export interface TmStateParts {
    * user's drafts, pending saves included.
    */
   draftsService?: { readonly dirtyCount: () => number; clearAll(sub: string): void };
+  /** Sends, at once, every preference key this tab holds unsaved, as writes a sign-out waits for. */
+  preferencesFlush?: () => void;
+  /** Sends, at once, every queued locale write, as a write a sign-out waits for. */
+  localeFlush?: () => void;
 }
 
-/** The parts the services report: the dump's readers, and the drafts service. Internal. */
+/** The parts the services report: the dump's readers, the drafts service and the sign-out's flushes. Internal. */
 export const TM_STATE_PARTS = new InjectionToken<TmStateParts>('TM_STATE_PARTS', {
   providedIn: 'root',
   factory: () => ({}),

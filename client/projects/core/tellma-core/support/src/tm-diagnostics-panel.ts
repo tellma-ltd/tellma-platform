@@ -5,7 +5,6 @@
 
 import {
   afterNextRender,
-  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -15,7 +14,6 @@ import {
   ElementRef,
   inject,
   Injector,
-  input,
   isDevMode,
   signal,
   type Signal,
@@ -32,13 +30,10 @@ import {
   type TmRequestRecord,
   TmSupport,
   TmTabBus,
-  TmTelemetry,
   TmUrls,
   ɵTM_UPDATES_LOAD,
   ɵtmDiagnosticsLine,
-  type ɵTmSupportSnapshot,
 } from '@tellma/core';
-import type { TmPageContextSnapshot } from '@tellma/core/page-snapshot';
 import { TmButton } from '@tellma/core-ui/button';
 import type { TmRowId } from '@tellma/core-ui/contracts';
 import { TmCopyButton, TmReference } from '@tellma/core-ui/copy';
@@ -47,13 +42,11 @@ import { TmGrid, TmGridColumn, TmGridDisplayDef, TmGridEmptyDef, type TmGridRowA
 import { TmSwitch } from '@tellma/core-ui/switch';
 import { TmToasts } from '@tellma/core-ui/toast';
 
-import { tmBuildSupportDump, tmDownloadSupportDump } from './tm-support-dump';
-import { TM_SUPPORT_STRINGS_EN } from './tm-support-strings';
+import { type TmSupportText, tmSupportText } from './tm-support-strings';
 
-// The Diagnostics panel (spec 0026 §8.4): the About dialog's Diagnostics tab
-// and, until the support dialog's own states land, the support dialog's
-// content. A header names the builds and where the tab stands; a read-only
-// grid lists the request log, newest first, with a switch that keeps only
+// The Diagnostics panel (spec 0026 §8.4): the About dialog's Diagnostics
+// tab. A header names the builds and where the tab stands; a read-only grid
+// lists the request log, newest first, with a switch that keeps only
 // the slow and failed requests; Enter or a click on a row copies that
 // request's line of the diagnostics text, in the gesture. A pending
 // request's duration ticks each second while one is pending. The panel's
@@ -275,9 +268,7 @@ let nextId = 0;
     <div class="tm-diagnostics__actions">
       <button tmButton type="button" variant="secondary" (click)="copy()">{{ text.copy() }}</button>
       <button tmButton type="button" variant="secondary" [pending]="downloading()" (click)="download()">{{ text.download() }}</button>
-      @if (reportable()) {
-        <button tmButton type="button" variant="secondary" (click)="report()">{{ text.report() }}</button>
-      }
+      <button tmButton type="button" variant="secondary" (click)="report()">{{ text.report() }}</button>
     </div>
   `,
 })
@@ -291,17 +282,8 @@ export class TmDiagnosticsPanel {
   readonly #urls = inject(TmUrls);
   readonly #now = inject(TM_NOW);
 
-  /**
-   * The snapshot the support dialog took, from which Download builds the
-   * file; without one, Download snapshots the tab when pressed.
-   */
-  readonly snapshot = input<ɵTmSupportSnapshot<TmPageContextSnapshot> | undefined>(undefined);
-
-  /** Whether the panel offers Report a problem; the support dialog's own panel does not. */
-  readonly reportable = input(true, { transform: booleanAttribute });
-
   /** The labels. */
-  protected readonly text = this.#strings();
+  protected readonly text: TmSupportText = tmSupportText(this.#l10n);
 
   /** The heading's id, which names the grid. */
   protected readonly titleId = `tm-diagnostics-${nextId++}`;
@@ -472,23 +454,16 @@ export class TmDiagnosticsPanel {
     this.#support.copyDiagnostics('button');
   }
 
-  /** Download diagnostic file: from the support dialog's snapshot, or a snapshot taken now; never with page data. */
+  /** Download diagnostic file: a snapshot taken now, never with page data. */
   protected async download(): Promise<void> {
     // One download at a time: a second press while one is pending does nothing.
     if (untracked(this.downloading)) {
       return;
     }
-    const snapshot = this.snapshot();
     this.downloading.set(true);
     try {
-      if (snapshot === undefined) {
-        // The facade never rejects; it reports its own failures.
-        await this.#support.downloadDump();
-      } else {
-        tmDownloadSupportDump(await tmBuildSupportDump(snapshot, { includeData: false, injector: this.#injector }), this.#injector);
-      }
-    } catch (error) {
-      this.#injector.get(TmTelemetry).error(error, { where: 'tm.support.download' });
+      // The facade never rejects; it reports its own failures.
+      await this.#support.downloadDump();
     } finally {
       this.downloading.set(false);
     }
@@ -498,30 +473,7 @@ export class TmDiagnosticsPanel {
   protected report(): void {
     this.#support.open();
   }
-
-  /**
-   * The panel's labels, as signals in the active language.
-   *
-   * @returns The labels, shaped as the English strings.
-   */
-  #strings(): TmSupportText {
-    this.#l10n.ɵregisterStrings('support', TM_SUPPORT_STRINGS_EN);
-    const of = (prefix: string, tree: object): object =>
-      Object.fromEntries(
-        Object.entries(tree).map(([key, value]) => [
-          key,
-          typeof value === 'string' ? this.#l10n.ɵtext(`${prefix}.${key}`) : of(`${prefix}.${key}`, value as object),
-        ]),
-      );
-    return of('tm.support', TM_SUPPORT_STRINGS_EN) as TmSupportText;
-  }
 }
-
-/** The panel's labels: the English strings' shape, each string a signal. */
-type TmSupportText = TmTextTree<typeof TM_SUPPORT_STRINGS_EN>;
-
-/** A string tree with each string replaced by its signal. */
-type TmTextTree<T> = { readonly [K in keyof T]: T[K] extends string ? Signal<string> : TmTextTree<T[K]> };
 
 /**
  * Whether a request was slow or failed.
