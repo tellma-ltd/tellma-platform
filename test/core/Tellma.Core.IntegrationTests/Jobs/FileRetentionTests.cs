@@ -27,7 +27,8 @@ namespace Tellma.Core.IntegrationTests.Jobs
     ///     requests deleted through their stacks, each deleted row's file released for the sweep and
     ///     each deleted request's notices withdrawn, while the rows not yet expired and the expired
     ///     imports whose job may still run stay with their files; more expired rows than a page
-    ///     holds deleted page by page; and the run going on while the tenant is read-only.
+    ///     holds deleted page by page; and the run going on while the tenant is read-only, deleting
+    ///     from all three tables and withdrawing a deleted request's notices.
     /// </summary>
     /// <remarks>The class has its own databases; each test works on rows of its own and counts only those.</remarks>
     /// <param name="fixture">The databases and the instance that takes support requests and runs the jobs.</param>
@@ -152,9 +153,16 @@ namespace Tellma.Core.IntegrationTests.Jobs
         public async Task The_retention_runs_and_deletes_on_a_read_only_tenant()
         {
             const int Tenant = ConnectDatabase.TenantB;
-            (int member, _) = await fixture.SeedMemberAsync(Tenant, "Otto Readonly");
+            (int member, string memberSubject) = await fixture.SeedMemberAsync(Tenant, "Otto Readonly");
+            (int administrator, _) = await fixture.SeedMemberAsync(Tenant, "Ada Readonly", administrator: true);
             Row expired = await SeedExportAsync(Tenant, member, expired: true);
             Row ended = await SeedImportAsync(Tenant, member, expired: true, nameof(JobStatus.Cancelled));
+
+            // --- A support request submitted while the tenant is active, its administrator's notice
+            // stored, then moved past its expiry: its delete also withdraws the notice ---
+            Row request = await SubmitAsync(Tenant, memberSubject);
+            await fixture.Connect.ExecuteAsync(Tenant, Sql($"UPDATE [core].[SupportRequests] SET [ExpiresAt] = DATEADD(minute, -1, SYSUTCDATETIME()) WHERE [Id] = {request.Id};"));
+            Assert.Contains(administrator, await NoticeRecipientsAsync(Tenant, request.Id));
             int jobId = await InsertRetentionJobAsync(Tenant);
 
             // --- The worker claims the handler on a read-only tenant, and its deletes pass the tenant-state verdict ---
@@ -172,8 +180,14 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.Equal((jobId, JobStatus.Succeeded), (polled.JobId, polled.Status));
             Assert.Empty(await IdsAsync(Tenant, "Exports", expired));
             Assert.Empty(await IdsAsync(Tenant, "Imports", ended));
-            Assert.Equal(nameof(BlobState.Released), await BlobStateAsync(Tenant, expired.FileId));
-            Assert.Equal(nameof(BlobState.Released), await BlobStateAsync(Tenant, ended.FileId));
+            Assert.Empty(await IdsAsync(Tenant, "SupportRequests", request));
+            foreach (Row deleted in new[] { expired, ended, request })
+            {
+                Assert.Equal(nameof(BlobState.Released), await BlobStateAsync(Tenant, deleted.FileId));
+            }
+
+            // --- The withdrawal of the notices, a write to a second table, passed the verdict too ---
+            Assert.Empty(await NoticeRecipientsAsync(Tenant, request.Id));
         }
 
         // --- Helpers ---
