@@ -32,9 +32,11 @@
 #     top, so a @nightly or @perf test reaches them only when it is also tagged @cross-engine.
 #   - The Acme browser suite: its @nightly and @perf gates on Linux, and every flow on Windows
 #     against LocalDB, quarantined tests excluded; the PR tier runs the other flows on Linux.
-#   - Quarantined Playwright tests (@quarantine) run in a job of their own, ten times each, and
-#     report per test whether they passed, flaked or failed. That job never decides the run's
-#     verdict: a known flake must not hide a new failure in the jobs above.
+#   - Quarantined Playwright tests (@quarantine) run in jobs of their own, ten times each, and
+#     report per test whether they passed, flaked or failed: the showcase's in
+#     client-e2e-quarantine, on every engine, and the Acme browser suite's in acme-e2e-quarantine,
+#     in its two Chromium projects on Linux. Neither job decides the run's verdict: a known flake
+#     must not hide a new failure in the jobs above.
 # An empty tier is a green run: every test step deliberately passes when nothing matches.
 name: Nightly tier
 
@@ -482,3 +484,61 @@ jobs:
           name: nightly-quarantine-e2e-report
           path: client/.artifacts/e2e-quarantine
           if-no-files-found: ignore
+
+  # The quarantined tests of the Acme browser suite, as client-e2e-quarantine runs the showcase's:
+  # each ten times, in the two Chromium projects, on the e2e host over a SQL Server container and
+  # the published app, as the PR tier's Linux leg runs them. It never decides the run's verdict; the
+  # per-test table goes to the job summary, and the full report, with each failed run's page watch
+  # and the host's log, is uploaded whatever the outcome.
+  acme-e2e-quarantine:
+    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
+    continue-on-error: true
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    env:
+      # The CLI --reporter below replaces the config's reporters, so their output locations are set
+      # here, relative to the suite's package, where its script runs Playwright: the JSON report
+      # feeds the summary step, the HTML report is uploaded.
+      PLAYWRIGHT_JSON_OUTPUT_FILE: .artifacts/quarantine/report.json
+      PLAYWRIGHT_HTML_OUTPUT_DIR: .artifacts/quarantine/report
+      PLAYWRIGHT_HTML_OPEN: never
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: pnpm/action-setup@v6 # version from the root package.json packageManager
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # As in acme-e2e, Chromium alone: the Chromium projects are the ones the PR tier runs.
+      - name: Install Chromium
+        timeout-minutes: 15
+        run: bash eng/playwright-browsers/install-browsers.sh chromium -- distributions/acme/test/Tellma.Distro.Acme.E2E/node_modules/.bin/playwright
+      # The publish builds the client app once; the e2e host serves its wwwroot.
+      - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
+      - name: Quarantined Acme flows (ten runs each)
+        env:
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+        run: >
+          node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs
+          --project chromium --project chromium-ar --grep "@quarantine" --repeat-each 10
+          --pass-with-no-tests --reporter list,json,html --output .artifacts/quarantine/results
+      # The showcase's summary script reads any Playwright JSON report.
+      - name: Summarise the quarantined tests
+        if: always()
+        run: node client/scripts/e2e-quarantine-summary.mjs distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/quarantine/report.json
+      - name: Upload the quarantined-test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-acme-quarantine-report
+          path: |
+            distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/quarantine
+            distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/host/host.log
+          if-no-files-found: ignore
+          # The report's folder is hidden, which the action skips unless told otherwise.
+          include-hidden-files: true

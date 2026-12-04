@@ -3,7 +3,14 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { tmOneLine, tmPageReport, tmTelemetryItems, tmWorkerState } from './tm-page-report';
+import {
+  tmDevtoolsFailureLine,
+  tmOneLine,
+  tmPageGone,
+  tmPageReport,
+  tmTelemetryItems,
+  tmWorkerState,
+} from './tm-page-report';
 
 describe('the page watch report', () => {
   // --- One line of bounded length ---
@@ -11,6 +18,54 @@ describe('the page watch report', () => {
     expect(tmOneLine('a\n  b\tc ')).toBe('a b c');
     expect(tmOneLine('abcdef', 4)).toBe('abc…');
     expect(tmOneLine('abcd', 4)).toBe('abcd');
+  });
+
+  // --- A page whose own state is gone ---
+  it('says why a closed page, or one that left the app, is not read, and reads a page of the app', () => {
+    expect(tmPageGone(true, 'https://localhost:5001/1')).toBe(
+      'the page was closed before the report',
+    );
+    expect(tmPageGone(false, 'about:blank')).toBe(
+      'the page had left the app for about:blank before the report',
+    );
+    expect(tmPageGone(false, 'https://localhost:5001/1')).toBeNull();
+    expect(tmPageGone(false, 'http://localhost:5000/')).toBeNull();
+  });
+
+  // --- A failed request as Chromium's DevTools protocol saw it ---
+  it("names a failed request's document loader, whether it was cancelled, and who had begun to answer", () => {
+    const base = {
+      url: 'https://localhost:5001/tm-boot.js',
+      errorText: 'net::ERR_ABORTED',
+      blockedReason: null,
+    };
+    expect(
+      tmDevtoolsFailureLine({
+        ...base,
+        canceled: true,
+        loader: 'A1B2',
+        response: { status: 200, workerSource: 'cache-storage' },
+      }),
+    ).toBe(
+      'devtools: failed (net::ERR_ABORTED, cancelled): https://localhost:5001/tm-boot.js of document loader A1B2; ' +
+        'the worker had answered 200 from cache-storage',
+    );
+    expect(tmDevtoolsFailureLine({ ...base, canceled: false, loader: null, response: null })).toBe(
+      'devtools: failed (net::ERR_ABORTED, not cancelled): https://localhost:5001/tm-boot.js of document loader unseen; ' +
+        'no answer had begun',
+    );
+    expect(
+      tmDevtoolsFailureLine({
+        ...base,
+        canceled: false,
+        blockedReason: 'csp',
+        loader: 'C3',
+        response: { status: 304, workerSource: null },
+      }),
+    ).toBe(
+      'devtools: failed (net::ERR_ABORTED, not cancelled, blocked: csp): https://localhost:5001/tm-boot.js of document loader C3; ' +
+        'the network had answered 304',
+    );
   });
 
   // --- What the app's telemetry said ---

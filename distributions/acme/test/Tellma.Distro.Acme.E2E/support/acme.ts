@@ -15,6 +15,7 @@ import {
   tmExpireSession,
   tmWatchPage,
   type TmCspWatch,
+  type TmPageWatch,
 } from '@tellma/core-testing/e2e';
 
 // The suite's shared fixture and its Acme facts: every test's context runs
@@ -224,21 +225,68 @@ export interface AcmeFixtures {
   readonly cast: AcmeCast;
 }
 
+/** The watch over a test's page, and its report once one was read. */
+interface WatchedPage {
+  /** The watch. */
+  readonly watch: TmPageWatch;
+  /** The report, read once: by a hook about to leave the page, or by the fixture's teardown. */
+  report: Promise<string> | null;
+}
+
+/** Each test's page and its watch. */
+const WATCHED = new WeakMap<Page, WatchedPage>();
+
+/**
+ * Reads the page watch's report of a test's page, once: the first call reads
+ * the page and keeps the report, and every later call returns that report,
+ * even once the page has gone. A failed test's fixture prints it.
+ *
+ * @param page - The test's page.
+ * @returns The report, or `null` for a page the suite's fixture does not watch.
+ */
+export function readPageReport(page: Page): Promise<string> | null {
+  const watched = WATCHED.get(page);
+  if (watched === undefined) {
+    return null;
+  }
+  watched.report ??= watched.watch.report();
+  return watched.report;
+}
+
+/**
+ * Reads the page watch's report of the test's page now, when the test has
+ * failed, while the page still shows the app. Playwright runs the
+ * `afterEach` hooks before the fixture's teardown, so a hook that leaves or
+ * closes the page calls this first; the fixture then prints the report read
+ * here. A passing test reads nothing.
+ *
+ * @param page - The test's page.
+ * @returns A promise that settles once the report is read, or at once.
+ */
+export async function reportIfFailed(page: Page): Promise<void> {
+  const info = test.info();
+  if (info.status !== info.expectedStatus) {
+    await readPageReport(page);
+  }
+}
+
 /** The suite's `test`: Playwright's, with every context under the policy watch and every page under a page watch. */
 export const test = base.extend<AcmeFixtures>({
   // A failed test prints what its page and the context's service worker did
   // and held: on a CI runner the log is often all a rare failure leaves.
   page: async ({ page }, use, testInfo) => {
-    const watch = tmWatchPage(page);
+    const watched: WatchedPage = { watch: tmWatchPage(page), report: null };
+    WATCHED.set(page, watched);
     await use(page);
     if (testInfo.status !== testInfo.expectedStatus) {
       // The list reporter prints stdout raw, so the header names the project and the attempt.
+      // A hook that left the page read the report before it did (reportIfFailed).
       const header = `The page watch of "${testInfo.titlePath.join(' › ')}" [${testInfo.project.name}, attempt ${testInfo.retry + 1}]:`;
-      const report = `${header}\n${await watch.report()}`;
+      const report = `${header}\n${await readPageReport(page)}`;
       await testInfo.attach('page-watch', { body: report, contentType: 'text/plain' });
       console.log(report);
     }
-    watch.stop();
+    watched.watch.stop();
   },
   lang: async ({ locale }, use) => {
     await use(locale?.startsWith('ar') === true ? 'ar' : 'en');

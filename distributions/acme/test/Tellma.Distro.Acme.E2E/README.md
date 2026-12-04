@@ -40,6 +40,17 @@ node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project ch
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine"
 ```
 
+The nightly tier also runs the quarantined flows (`@quarantine`) in a job of their own,
+`acme-e2e-quarantine`, that never decides the run's verdict: each ten times in the two Chromium
+projects, on Linux against the published app as the pull-request tier runs them. Its job summary
+holds one row per test and project, counting the runs that passed, flaked or failed, with the
+first error; the uploaded report holds each failed run's page watch and the host's log. The same
+run locally:
+
+```bash
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@quarantine" --repeat-each 10 --pass-with-no-tests
+```
+
 Arguments pass through to `playwright test`; `--project chromium` or `--project chromium-ar` runs
 one language. A run that names no project runs all four, so it needs every engine installed. The report and traces go to `.artifacts/`, beside the host's log
 (`.artifacts/host/host.log`), its mail drop and blob root, and the kept sign-ins. CI passes
@@ -102,7 +113,11 @@ the development host on `ACME_WEB` or with another worktree.
   with its error, what the page and the service worker did (navigations, loads, errors, failed and
   unanswered requests, the current document's apart from those an earlier document left behind,
   the app's telemetry) and what the page, the store and the worker held at the end, so a failure on
-  a CI runner can be read from the run's log alone.
+  a CI runner can be read from the run's log alone. Playwright runs the `afterEach` hooks before
+  the fixture's teardown, so a helper that leaves or closes the page (`closeHeld`,
+  `releaseUserWrites`) first calls `reportIfFailed(page)`, which reads the report while the page
+  still shows the app when the test failed; the fixture then prints that report. A report read
+  only after the page went says so in one line instead of reading it.
 - Sign in with `signInAs(page, email)` for a ready session, or `tmSignInToIdentityAs(context, email)`
   to sign in through the app's own round trip. The identity engine sends at most ten codes per
   address an hour, so each principal spends one code per host at most: its identity sign-in is kept

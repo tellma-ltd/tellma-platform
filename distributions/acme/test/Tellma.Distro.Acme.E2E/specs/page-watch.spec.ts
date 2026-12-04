@@ -6,13 +6,15 @@
 import type { Route } from '@playwright/test';
 import { signInAs, tmWatchPage, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { expect, readPageReport, test } from '../support/acme';
 
 // The page watch, whose report the suite's fixture prints for a failed test:
 // on a page stuck on its boot script the report still comes back within its
 // bounds and names the document's state and the held request, and on a warm
 // app it lists none of the requests the service worker answered as
-// unanswered.
+// unanswered. The report a hook reads before it leaves and closes the page
+// holds the live app's document, store and worker, and is the one the
+// fixture prints; a report read only after the page closed says so at once.
 
 /** The longest a report may take: four reads capped at 5 s each, and the 2 s telemetry wait. */
 const REPORT_BOUND_MS = 25_000;
@@ -92,6 +94,43 @@ test.describe('the page watch', () => {
       ).toEqual([]);
     } finally {
       watch.stop();
+    }
+  });
+
+  test('keeps the report read before the page went, and says so of a page already closed', async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await warmUp(page, '/1');
+    const late = tmWatchPage(page);
+    try {
+      // --- Read as a hook reads it, before it leaves the app and closes the page ---
+      const before = await readPageReport(page);
+      expect(before, "the suite's fixture watches the test's page").not.toBeNull();
+      expect(before).toMatch(/^ {2}document: complete; boot run/m);
+      expect(before).toMatch(/^ {2}store \(read in \d+ ms\): .*u:\S+\/t1 \[/m);
+      expect(before).toContain('Driver state: NORMAL');
+      // Chromium's DevTools protocol names each document's loader and the worker's running state.
+      expect(before).toMatch(/devtools: document request https:\/\/[^/]+\/1 with loader \S+/);
+      expect(before).toMatch(
+        /devtools: worker version \S+ \(\S+\/ngsw-worker\.js\): activated, running/,
+      );
+      await page.goto('about:blank');
+      await page.close();
+
+      // --- The fixture's later read returns the same report; a first read now reads nothing ---
+      expect(await readPageReport(page)).toBe(before);
+      const started = Date.now();
+      const after = await late.report();
+      expect(Date.now() - started, 'a closed page is not probed').toBeLessThan(1_000);
+      expect(after).toContain(
+        'the page was closed before the report, so its document, the store and the worker were not read',
+      );
+      expect(after).toContain('not asked: the page had gone');
+      expect(after).toMatch(/navigated to about:blank/);
+    } finally {
+      late.stop();
     }
   });
 });

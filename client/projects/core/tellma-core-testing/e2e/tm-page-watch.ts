@@ -3,12 +3,23 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { ConsoleMessage, Frame, Page, Request, Response, Worker } from '@playwright/test';
+import type {
+  CDPSession,
+  ConsoleMessage,
+  Frame,
+  Page,
+  Request,
+  Response,
+  Worker,
+} from '@playwright/test';
 
 import { tmStoredDocs } from './tm-app';
 import {
+  type TmDevtoolsFailure,
   type TmPageEvent,
   type TmPendingRequest,
+  tmDevtoolsFailureLine,
+  tmPageGone,
   tmPageReport,
   tmTelemetryItems,
 } from './tm-page-report';
@@ -29,7 +40,10 @@ export interface TmPageWatch {
    * watch recorded. Each read gives up after a few seconds, so a stuck page
    * still gets its report, in about 22 s at most. The `pagehide` makes the
    * app act as if the page were going away, so a report is meant for a page
-   * whose test has ended.
+   * whose test has ended. A page already closed, or gone from the app to a
+   * page of no origin such as `about:blank`, is not read: the report says
+   * so, and holds what the watch recorded. Report before a hook leaves the
+   * page.
    *
    * @returns The report, in plain text lines.
    */
@@ -70,7 +84,11 @@ interface TmDocumentFacts {
  * navigations, loads, console errors and warnings, page errors and crash,
  * and every request of the page's context, its service worker's included,
  * with the failed ones, the ones answered 400 or above, and the telemetry
- * the app posts. Install it before the test's first navigation.
+ * the app posts. In Chromium it also records what the DevTools protocol
+ * says of each failed request (its document's loader, whether that loader
+ * cancelled it, and who had begun to answer), each document request's
+ * loader, and each change in the service worker's running state. Install it
+ * before the test's first navigation.
  *
  * @param page - The page.
  * @returns The watch.
@@ -201,6 +219,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
   context.on('response', answered);
   context.on('requestfinished', finished);
   context.on('requestfailed', failed);
+  const devtools = watchDevtools(page, record);
 
   const stop = (): void => {
     page.off('framenavigated', navigated);
@@ -215,6 +234,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
     context.off('response', answered);
     context.off('requestfinished', finished);
     context.off('requestfailed', failed);
+    void devtools.then((session) => session?.detach()).catch(() => undefined);
   };
 
   return {
@@ -225,6 +245,30 @@ export function tmWatchPage(page: Page): TmPageWatch {
       const waiting = [...pending.values()];
       const current = documentNumber;
       const state: string[] = [`url: ${page.url()}`];
+
+      // --- A page that is closed or has left the app: nothing of its own is left to read ---
+      // The suite reports before a hook leaves the page; a report that comes too late says why it
+      // read nothing, and keeps what the watch recorded.
+      const gone = tmPageGone(page.isClosed(), page.url());
+      if (gone !== null) {
+        state.push(
+          `${gone}, so its document, the store and the worker were not read`,
+          `service workers: ${
+            context
+              .serviceWorkers()
+              .map((worker) => worker.url())
+              .join(', ') || 'none'
+          }`,
+        );
+        return tmPageReport({
+          elapsed,
+          state,
+          worker: 'not asked: the page had gone',
+          document: current,
+          pending: waiting,
+          events: [...events],
+        });
+      }
 
       // --- The document: the boot's decision, the worker in control, what rendered ---
       const facts = await within(() =>
@@ -356,4 +400,91 @@ async function within<T>(read: () => Promise<T>): Promise<T | string> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * In Chromium, records what its DevTools protocol says that Playwright's
+ * events do not: each failed request's document loader, whether that loader
+ * cancelled it, and whether an answer had begun and where the service worker
+ * took it from; each document request's loader; and each change in the
+ * running state of the context's service worker versions, with the errors
+ * they report. In another engine it records nothing.
+ *
+ * @param page - The watched page.
+ * @param record - Records one line of the watch's events.
+ * @returns The protocol session once it listens, or `null` in another engine or when it could not attach.
+ */
+async function watchDevtools(
+  page: Page,
+  record: (text: string) => void,
+): Promise<CDPSession | null> {
+  if (page.context().browser()?.browserType().name() !== 'chromium') {
+    return null;
+  }
+  let session: CDPSession;
+  try {
+    session = await page.context().newCDPSession(page);
+  } catch {
+    // The page closed before the session attached: nothing is left to watch.
+    return null;
+  }
+
+  // --- Requests: what each was sent by and answered with, kept until it ends ---
+  const sent = new Map<string, { readonly url: string; readonly loader: string }>();
+  const answered = new Map<string, NonNullable<TmDevtoolsFailure['response']>>();
+  session.on('Network.requestWillBeSent', (event) => {
+    sent.set(event.requestId, { url: event.request.url, loader: event.loaderId });
+    if (event.type === 'Document') {
+      record(`devtools: document request ${event.request.url} with loader ${event.loaderId}`);
+    }
+  });
+  session.on('Network.responseReceived', (event) => {
+    answered.set(event.requestId, {
+      status: event.response.status,
+      workerSource: event.response.fromServiceWorker
+        ? (event.response.serviceWorkerResponseSource ?? 'an unnamed source')
+        : null,
+    });
+  });
+  session.on('Network.loadingFinished', (event) => {
+    sent.delete(event.requestId);
+    answered.delete(event.requestId);
+  });
+  session.on('Network.loadingFailed', (event) => {
+    const request = sent.get(event.requestId);
+    record(
+      tmDevtoolsFailureLine({
+        url: request?.url ?? `request ${event.requestId}`,
+        errorText: event.errorText,
+        canceled: event.canceled ?? false,
+        blockedReason: event.blockedReason ?? null,
+        loader: request?.loader ?? null,
+        response: answered.get(event.requestId) ?? null,
+      }),
+    );
+    sent.delete(event.requestId);
+    answered.delete(event.requestId);
+  });
+
+  // --- The service worker: each version's state as it changes, and the errors it reports ---
+  const states = new Map<string, string>();
+  session.on('ServiceWorker.workerVersionUpdated', (event) => {
+    for (const version of event.versions) {
+      const state = `${version.status}, ${version.runningStatus}`;
+      if (states.get(version.versionId) !== state) {
+        states.set(version.versionId, state);
+        record(`devtools: worker version ${version.versionId} (${version.scriptURL}): ${state}`);
+      }
+    }
+  });
+  session.on('ServiceWorker.workerErrorReported', (event) => {
+    const error = event.errorMessage;
+    record(
+      `devtools: worker error: ${error.errorMessage} at ${error.sourceURL}:${error.lineNumber}`,
+    );
+  });
+
+  // Each domain on its own: one an engine build lacks leaves the other's lines.
+  await Promise.allSettled([session.send('Network.enable'), session.send('ServiceWorker.enable')]);
+  return session;
 }

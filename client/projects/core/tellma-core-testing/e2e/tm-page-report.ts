@@ -81,6 +81,68 @@ export function tmOneLine(text: string, max = MAX_LINE_CHARS): string {
 }
 
 /**
+ * Why the page's own state can no longer be read: it was closed, or it left
+ * the app for a page of no origin, such as `about:blank`, where the app's
+ * document is gone and the store and the worker cannot be reached. A report
+ * written then says so once, rather than reading three probes as failed.
+ *
+ * @param closed - Whether the page is closed.
+ * @param url - The page's URL now.
+ * @returns The reason, or `null` when the page can be read.
+ */
+export function tmPageGone(closed: boolean, url: string): string | null {
+  if (closed) {
+    return 'the page was closed before the report';
+  }
+  return /^https?:/.test(url) ? null : `the page had left the app for ${url} before the report`;
+}
+
+/** A request that failed, as Chromium's DevTools protocol saw it. */
+export interface TmDevtoolsFailure {
+  /** Its URL. */
+  readonly url: string;
+  /** The network error, such as `net::ERR_ABORTED`. */
+  readonly errorText: string;
+  /** Whether the loader that sent it cancelled it, rather than the network failing it. */
+  readonly canceled: boolean;
+  /** Why the browser blocked it, if it did. */
+  readonly blockedReason: string | null;
+  /** The loader of the document that sent it, or `null` when the request was not seen sent. */
+  readonly loader: string | null;
+  /** Its response before it failed, if one began: the status and who answered. */
+  readonly response: {
+    /** The HTTP status. */
+    readonly status: number;
+    /** Where the service worker took the answer from (`cache-storage`, `network`, ...), or `null` when the network answered the page itself. */
+    readonly workerSource: string | null;
+  } | null;
+}
+
+/**
+ * The line a report gives a failed request that Chromium's DevTools protocol
+ * saw: which document's loader sent it, whether that loader cancelled it,
+ * and whether an answer had begun and where it came from. Playwright's own
+ * failure event says only `net::ERR_ABORTED`, which a document going away and
+ * a worker's answer breaking off mid-body both give.
+ *
+ * @param failure - The failure.
+ * @returns The line.
+ */
+export function tmDevtoolsFailureLine(failure: TmDevtoolsFailure): string {
+  const how = [failure.errorText, failure.canceled ? 'cancelled' : 'not cancelled'];
+  if (failure.blockedReason !== null) {
+    how.push(`blocked: ${failure.blockedReason}`);
+  }
+  const answer =
+    failure.response === null
+      ? 'no answer had begun'
+      : failure.response.workerSource === null
+        ? `the network had answered ${failure.response.status}`
+        : `the worker had answered ${failure.response.status} from ${failure.response.workerSource}`;
+  return `devtools: failed (${how.join(', ')}): ${failure.url} of document loader ${failure.loader ?? 'unseen'}; ${answer}`;
+}
+
+/**
  * The items of a client telemetry batch, as the app posts it: each one's
  * name with its properties, so a report shows what the app said about itself
  * (a store that fell back to memory, a worker in an unrecoverable state, a

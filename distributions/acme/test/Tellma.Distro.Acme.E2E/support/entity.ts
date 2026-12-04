@@ -6,7 +6,7 @@
 import { type BrowserContext, type Locator, type Page, type Route, expect } from '@playwright/test';
 import { tmIsServerPath } from '@tellma/core-testing/e2e';
 
-import type { AcmeLanguage } from './acme';
+import { type AcmeLanguage, reportIfFailed } from './acme';
 
 // The entity model's facts the entity flows share: the search page's parts
 // that host the expression editor, the path tree picker and the column
@@ -530,8 +530,9 @@ export async function holdUserWrites(context: BrowserContext): Promise<readonly 
 }
 
 /**
- * Ends a flow whose user writes were held: aborts the writes held and any
- * the app sends as it goes, leaves the app's page, then closes it. A write
+ * Ends a flow whose user writes were held: when the test failed, has the
+ * page watch read the page first; then aborts the writes held and any the
+ * app sends as it goes, leaves the app's page, and closes it. A write
  * left paused when its page closes would go on to the server, so none is.
  *
  * @param page - The flow's page.
@@ -540,6 +541,9 @@ export async function releaseUserWrites(page: Page): Promise<void> {
   const context = page.context();
   // A later route runs first, so it aborts the writes the app sends as it leaves.
   await context.route(userWrites, (route) => route.abort().catch(() => undefined));
+  // A failed test's page watch reads the page before it goes; a write the report's pagehide
+  // flushes is held or aborted by the routes, and the held ones are aborted next.
+  await reportIfFailed(page);
   const held = HELD.get(context)?.splice(0) ?? [];
   await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
   await page.goto('about:blank');
