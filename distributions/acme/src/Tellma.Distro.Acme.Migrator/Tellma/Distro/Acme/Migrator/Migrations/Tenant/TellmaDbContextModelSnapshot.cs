@@ -95,6 +95,9 @@ namespace Tellma.Distro.Acme.Migrator.Migrations.Tenant
             modelBuilder.HasSequence<int>("sq_Settings", "core")
                 .StartsAt(1000L);
 
+            modelBuilder.HasSequence<int>("sq_SupportRequests", "core")
+                .StartsAt(1000L);
+
             modelBuilder.HasSequence<int>("sq_Users", "core")
                 .StartsAt(1000L);
 
@@ -2015,6 +2018,94 @@ namespace Tellma.Distro.Acme.Migrator.Migrations.Tenant
                             TenantId = 0,
                             TimeZone = "UTC"
                         });
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Support.SupportRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DumpJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<bool>("IncludesPageData")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("ModifiedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PageUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<string>("RouteTemplate")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int?>("ScreenshotId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ServerVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("TraceIds")
+                        .HasMaxLength(700)
+                        .HasColumnType("nvarchar(700)");
+
+                    b.Property<string>("UiVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_SupportRequests");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("IX_SupportRequests_ExpiresAt");
+
+                    b.HasIndex("ScreenshotId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SupportRequests_ScreenshotId")
+                        .HasFilter("[ScreenshotId] IS NOT NULL");
+
+                    b.HasIndex("CreatedById", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_SupportRequests_CreatedBy");
+
+                    b.ToTable("SupportRequests", "core", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupportRequests_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
                 });
 
             modelBuilder.Entity("Tellma.Core.Access.UserPreference", b =>
@@ -20641,6 +20732,29 @@ namespace Tellma.Distro.Acme.Migrator.Migrations.Tenant
                         .HasConstraintName("FK_Settings_ModifiedById");
                 });
 
+            modelBuilder.Entity("Tellma.Core.Abstractions.Support.SupportRequest", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SupportRequests_CreatedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SupportRequests_ModifiedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Blobs.Blob", null)
+                        .WithOne()
+                        .HasForeignKey("Tellma.Core.Abstractions.Support.SupportRequest", "ScreenshotId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_SupportRequests_ScreenshotId");
+                });
+
             modelBuilder.Entity("Tellma.Core.Access.UserPreference", b =>
                 {
                     b.HasOne("Tellma.Core.Abstractions.Access.User", null)
@@ -21178,6 +21292,27 @@ namespace Tellma.Distro.Acme.Migrator.Migrations.Tenant
                 .Column(name: "TimeZone", storeType: "varchar(64)")
                 .Column(name: "Region", storeType: "varchar(2)", nullable: true)
                 .Column(name: "Digits", storeType: "varchar(8)", nullable: true, maxLength: 8)
+                .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "CreatedById", storeType: "int")
+                .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "ModifiedById", storeType: "int")
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("SupportRequestsList", "core", type => type
+                .ForTable("SupportRequests", "core")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "Message", storeType: "nvarchar(2000)", nullable: true, maxLength: 2000)
+                .Column(name: "UiVersion", storeType: "nvarchar(128)", maxLength: 128)
+                .Column(name: "ServerVersion", storeType: "nvarchar(128)", maxLength: 128)
+                .Column(name: "RouteTemplate", storeType: "nvarchar(256)", nullable: true, maxLength: 256)
+                .Column(name: "PageUrl", storeType: "nvarchar(2048)", nullable: true, maxLength: 2048)
+                .Column(name: "TraceIds", storeType: "nvarchar(700)", nullable: true, maxLength: 700)
+                .Column(name: "UserAgent", storeType: "nvarchar(512)", nullable: true, maxLength: 512)
+                .Column(name: "IncludesPageData", storeType: "bit")
+                .Column(name: "DumpJson", storeType: "nvarchar(max)")
+                .Column(name: "ScreenshotId", storeType: "int", nullable: true)
+                .Column(name: "ExpiresAt", storeType: "datetimeoffset(3)", precision: 3)
                 .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
                 .Column(name: "CreatedById", storeType: "int")
                 .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)

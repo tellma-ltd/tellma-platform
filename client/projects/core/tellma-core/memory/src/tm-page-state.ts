@@ -19,8 +19,9 @@ import {
 // user returns within the app, kept per tab and in memory only, by the page's
 // canonical path. The container is bounded and least recently used; a write
 // marks the entries it touches stale, so they render at once and refetch
-// their rows, and a change of the tenant's grants or languages reaches every
-// entry of the tenant.
+// their rows: those whose page shows the written entity, and those whose
+// state embeds its rows, such as a details page's related rows. A change of
+// the tenant's grants or languages reaches every entry of the tenant.
 
 /** A page-state key: a page's canonical path, without its query or fragment. */
 export type TmPageStateKey = string & { readonly __tmPageStateKey: true };
@@ -48,6 +49,12 @@ export interface TmRememberOptions {
    * the user leaves keeps a stale mark a write set meanwhile.
    */
   readonly keepStale?: boolean;
+  /**
+   * The other entities whose rows the state embeds, such as a details
+   * page's related rows or a members list: a write to one of them marks
+   * the entry stale too.
+   */
+  readonly shows?: readonly string[];
 }
 
 /** One remembered page. */
@@ -56,6 +63,8 @@ interface TmPageEntry {
   readonly state: unknown;
   /** Whether the rows must be refetched. */
   readonly stale: boolean;
+  /** The other entities whose rows the state embeds. */
+  readonly shows: readonly string[];
 }
 
 /** The facts of a tenant whose change reaches its entries: its grants' tag and its languages. */
@@ -133,12 +142,12 @@ export class TmPageState {
    *
    * @param key - The page's key.
    * @param state - The state, held by reference.
-   * @param options - Whether a stale mark stays.
+   * @param options - Whether a stale mark stays, and the other entities the state embeds.
    */
   remember<T>(key: TmPageStateKey, state: T, options: TmRememberOptions = {}): void {
     const stale = options.keepStale === true && this.#entries.get(key)?.stale === true;
     this.#entries.delete(key);
-    this.#entries.set(key, { state, stale });
+    this.#entries.set(key, { state, stale, shows: options.shows ?? [] });
     // The least recently used goes past the bound.
     if (this.#entries.size > CAPACITY) {
       this.#entries.delete(this.#entries.keys().next().value!);
@@ -179,13 +188,15 @@ export class TmPageState {
   /**
    * Marks entries stale after a write or a permissions move: with an
    * entity, the tenant's entries whose page shows that entity (its search,
-   * details and list pages); without one, every entry of the tenant.
+   * details and list pages) or whose state embeds its rows; without one,
+   * every entry of the tenant.
    *
    * @param scope - The tenant, and the entity a write changed.
    */
   markStale(scope: { readonly tenantId: number; readonly entity?: string }): void {
     for (const [key, entry] of this.#entries) {
-      if (ɵtmRoutedTenant(key) === scope.tenantId && (scope.entity === undefined || this.#entity(key) === scope.entity)) {
+      const touched = scope.entity === undefined || this.#entity(key) === scope.entity || entry.shows.includes(scope.entity);
+      if (ɵtmRoutedTenant(key) === scope.tenantId && touched) {
         // Replaced in place, so the entry keeps its place in the order.
         this.#entries.set(key, { ...entry, stale: true });
       }

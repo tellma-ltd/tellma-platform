@@ -72,6 +72,8 @@ namespace Tellma.Core.Tests.Composition.Checks
                     new SecurableDescriptor("core.Schedule", "Activate", "core.Schedule", true, "core", null),
                     new SecurableDescriptor("core.Settings.General", "Read", null, false, "core", null),
                     new SecurableDescriptor("core.Settings.General", "Save", null, true, "core", null),
+                    new SecurableDescriptor("core.SupportRequest", "Read", "core.SupportRequest", false, "core", null),
+                    new SecurableDescriptor("core.SupportRequest", "Delete", "core.SupportRequest", false, "core", null),
                     new SecurableDescriptor("core.User", "Read", "core.User", false, "core", null),
                     new SecurableDescriptor("core.User", "Save", "core.User", true, "core", null),
                     new SecurableDescriptor("core.User", "Delete", "core.User", true, "core", null),

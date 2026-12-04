@@ -40,6 +40,8 @@ export interface TmDetailsDraft {
   readonly clonedFrom?: TmId;
   /** When a write began, in epoch milliseconds; absent once its answer arrived. */
   readonly savingAt?: number;
+  /** Whether the working copy changed a secret value, which the draft never keeps; absent when it changed none. */
+  readonly withheld?: true;
   /** The staged uploads the working copy references, for their previews. */
   readonly uploads?: readonly TmBlobDescriptor[];
   /** The selected tab of each tab group, by the group's id. */

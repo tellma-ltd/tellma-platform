@@ -235,7 +235,14 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // is that measure rounded up to the next 0.5 KB, within 1.25 times the
   // 80 KB the route was specified at. The bar's buttons and menu are a lazy
   // chunk the route never loads statically.
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89 },
+  // Raised from 89 KB to 89.5 KB for the record that follows its entity's
+  // shape (a landed record rebuilt from the same read when a save adds a
+  // content language) and the one list URL the crumb and a delete's
+  // navigation share: a local Release build of Acme measured the route at
+  // 89.17, as the details entry point measured 28.92 against its last noted
+  // 28.72 (+0.20 KB). The level is that measure rounded up to the next
+  // 0.5 KB, within 1.25 times the route's specified 80 KB.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89.5 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.

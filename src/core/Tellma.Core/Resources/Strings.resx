@@ -2131,6 +2131,76 @@
   <data name="Excel_Import_ConcurrencyConflict" xml:space="preserve">
     <value>{exported, select, true {Someone changed this record ({modifiedBy}, {modifiedAt}) after the file was exported. Export it again and redo your changes.} other {Someone changed this record ({modifiedBy}, {modifiedAt}) while it was being imported. Import the file again.}}</value>
   </data>
+  <!-- Support requests: the requests' labels, the submit's codes, and the administrators' notice with its category -->
+  <data name="Core_SupportRequest" xml:space="preserve">
+    <value>Support request</value>
+  </data>
+  <data name="Core_SupportRequest_Plural" xml:space="preserve">
+    <value>Support requests</value>
+  </data>
+  <data name="Core_SupportRequest_Message" xml:space="preserve">
+    <value>Message</value>
+  </data>
+  <data name="Core_SupportRequest_UiVersion" xml:space="preserve">
+    <value>App version</value>
+  </data>
+  <data name="Core_SupportRequest_ServerVersion" xml:space="preserve">
+    <value>Server version</value>
+  </data>
+  <data name="Core_SupportRequest_RouteTemplate" xml:space="preserve">
+    <value>Page</value>
+  </data>
+  <data name="Core_SupportRequest_PageUrl" xml:space="preserve">
+    <value>Address</value>
+  </data>
+  <data name="Core_SupportRequest_TraceIds" xml:space="preserve">
+    <value>Trace ids</value>
+  </data>
+  <data name="Core_SupportRequest_UserAgent" xml:space="preserve">
+    <value>Browser</value>
+  </data>
+  <data name="Core_SupportRequest_IncludesPageData" xml:space="preserve">
+    <value>Includes page data</value>
+  </data>
+  <data name="Core_SupportRequest_DumpJson" xml:space="preserve">
+    <value>Diagnostic file</value>
+  </data>
+  <data name="Core_SupportRequest_ScreenshotId" xml:space="preserve">
+    <value>Screenshot</value>
+  </data>
+  <data name="Core_SupportRequest_ExpiresAt" xml:space="preserve">
+    <value>Expires at</value>
+  </data>
+  <data name="Core_SupportRequest_Action_Submit" xml:space="preserve">
+    <value>Report a problem</value>
+  </data>
+  <data name="Core_SupportRequest_Action_Submit_Dump" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="SupportRequests_Disabled" xml:space="preserve">
+    <value>This app does not accept problem reports.</value>
+  </data>
+  <data name="SupportRequests_DailyLimit" xml:space="preserve">
+    <value>You reached today’s limit of problem reports. Try again tomorrow, or download the diagnostic file instead.</value>
+  </data>
+  <data name="SupportRequests_TraceId" xml:space="preserve">
+    <value>This is not a trace id, or there are more than {max}.</value>
+  </data>
+  <data name="SupportRequests_DumpInvalid" xml:space="preserve">
+    <value>The diagnostic file is damaged or does not match this report.</value>
+  </data>
+  <data name="SupportRequests_DumpTooLarge" xml:space="preserve">
+    <value>The diagnostic file is larger than the {maxBytes} bytes a report may carry. Download it instead.</value>
+  </data>
+  <data name="NotificationCategory_support" xml:space="preserve">
+    <value>Support</value>
+  </data>
+  <data name="NotificationType_core_support_requested" xml:space="preserve">
+    <value>Problem reports</value>
+  </data>
+  <data name="Notification_core_support_requested" xml:space="preserve">
+    <value>{actorName} reported a problem (request {id}).</value>
+  </data>
   <!-- Queryex diagnostics, with the arguments the engine gives each -->
   <data name="Queryex_QX1001" xml:space="preserve">
     <value>Unterminated text literal.</value>

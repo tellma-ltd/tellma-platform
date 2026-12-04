@@ -6,7 +6,7 @@
 import type { TmEntityDescriptor, TmJsonObject, TmPropertyDescriptor } from '@tellma/core';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmDetailsBlobPaths, tmDetailsDraftNotice, tmDetailsReconcile, tmDetailsWithout } from './tm-details-draft';
+import { tmDetailsAt, tmDetailsBlobPaths, tmDetailsDraftNotice, tmDetailsReconcile, tmDetailsWithout } from './tm-details-draft';
 
 // A restored draft's pure rules over the recorded entity model: the
 // reconcile that carries a draft over a changed write contract, the notice
@@ -163,6 +163,17 @@ describe('the draft rules', () => {
       expect(tmDetailsDraftNotice({ saving: false, reconciled: false, dropped: 0, changed: true })).toEqual([{ key: 'changed' }]);
       expect(tmDetailsDraftNotice({ saving: false, reconciled: false, dropped: 0, changed: false })).toEqual([{ key: 'restored' }]);
     });
+
+    it('adds after any version that the secrets the edit changed must be entered again', () => {
+      expect(tmDetailsDraftNotice({ saving: false, reconciled: false, dropped: 0, changed: false, withheld: true })).toEqual([{ key: 'restored' }, { key: 'withheld' }]);
+      expect(tmDetailsDraftNotice({ saving: true, reconciled: false, dropped: 0, changed: false, withheld: true })).toEqual([{ key: 'saving' }, { key: 'withheld' }]);
+      expect(tmDetailsDraftNotice({ saving: false, reconciled: true, dropped: 1, changed: false, withheld: true })).toEqual([
+        { key: 'updated' },
+        { key: 'dropped', args: { count: 1 } },
+        { key: 'withheld' },
+      ]);
+      expect(tmDetailsDraftNotice({ saving: false, reconciled: false, dropped: 0, changed: true, withheld: false })).toEqual([{ key: 'changed' }]);
+    });
   });
 
   describe('the blob paths', () => {
@@ -182,6 +193,14 @@ describe('the draft rules', () => {
       });
       expect(tmDetailsWithout(model, ['entries.acme.sales.missing', 'name.first', 'absent'])).toBe(model);
       expect(model.entries['acme.integration.marminApiKey']).toBe('sk-new');
+    });
+
+    it('reads a member by the same paths', () => {
+      const model = { name: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new' }, contact: { token: 't' } };
+      expect(tmDetailsAt(model, 'entries.acme.integration.marminApiKey')).toBe('sk-new');
+      expect(tmDetailsAt(model, 'contact.token')).toBe('t');
+      expect(tmDetailsAt(model, 'entries.acme.sales.missing')).toBeUndefined();
+      expect(tmDetailsAt(model, 'name.first')).toBeUndefined();
     });
   });
 });
