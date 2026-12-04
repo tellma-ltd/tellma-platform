@@ -47,8 +47,9 @@ import { ɵTM_SEARCH_TRANSFER_STRINGS_EN } from './tm-search-transfer-strings';
 // after its first render, so the route's first load carries none of them.
 // In the leading group after Create: the Export menu (Export grid, Export
 // for import, the import template), a plain Export button when the entity
-// offers one export only, as a child surface does, and the Import button;
-// below `sm`, their items open the More menu instead; while rows are
+// offers one export only, as a child surface does, and the Import button.
+// A drill-through list imports nothing (spec 0030 §17), so it offers a
+// plain Export, the import's file and template riding Import. Below `sm`, their items open the More menu instead; while rows are
 // selected, the selection bar has their place. Each item is disabled with
 // its reason while a permission or the tenant's state refuses it. The
 // controls register `search.export { kind, scope? }` and `search.import`,
@@ -152,8 +153,11 @@ export class ɵTmSearchTransfer implements OnInit {
   /** The entity's name. */
   readonly #entity = computed(() => this.page().context.descriptor.name);
 
-  /** The operations the entity's endpoint takes. */
-  readonly #operations = computed(() => this.page().context.descriptor.operations);
+  /** The operations the controls offer: the entity's endpoint's, but no import in a drill-through list. */
+  readonly #operations = computed(() => {
+    const { mode, descriptor } = this.page().context;
+    return new Set([...descriptor.operations].filter((operation) => operation !== 'import' || mode !== 'list'));
+  });
 
   /** Whether the controls show in the toolbar: from `sm` up, and while no rows are selected. */
   protected readonly shown = computed(() => !this.page().compact() && !this.page().selecting());

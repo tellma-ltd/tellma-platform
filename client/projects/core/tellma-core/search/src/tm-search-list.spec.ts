@@ -10,7 +10,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TmApiError, TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
-import { TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
@@ -26,7 +26,8 @@ import { tmSearchTestPayload } from './tm-search.testing.util';
 // entity's own search page, which a selection or a refused filter hides;
 // a child entity's rows, which read once the owner's code has landed
 // and open their owner on the row, or read without their owner's links when
-// that code fails to load, and its export at its own route. Then the `search` hatch: a declared component in place
+// that code fails to load, and its export at its own route; a list imports
+// nothing, so it offers a plain Export. Then the `search` hatch: a declared component in place
 // of the results region, which drives the page through its context.
 
 /** One row as the fake server holds it, by select term. */
@@ -307,6 +308,26 @@ describe('the drill-through list and the search hatch', () => {
       const body = reads(rig, 'customer-contacts/export')[0]!;
       expect(body).toEqual(expect.objectContaining({ filters: ["Name <> ''"], includeInactive: true, columns: expect.any(Array) }));
       expect([body['select'], body['skip'], body['take']]).toEqual([undefined, undefined, undefined]);
+    });
+
+    it('offers a plain Export over a list of an entity that imports, without Import, its file or its template', async () => {
+      const { page } = await open(() => TestBed.inject(TmUrls).list('customers', { filter: 'CreditLimit > 0' }));
+      await tmSettleUntil(() => host()!.querySelector('tm-search-transfer [data-tm-export]') !== null, 'the Export controls load');
+
+      // The stand-in drew the same plain Export from the first frame.
+      expect(host()!.querySelector('.tm-search-transfer-standin')!.getAttribute('data-transfer')).toBe('export');
+      expect(await page.getImport()).toBeNull();
+      expect(host()!.querySelector('tm-search-transfer [data-tm-export]')!.hasAttribute('aria-haspopup')).toBe(false);
+      expect(TestBed.inject(TmPageContextHarness).action('search.import')).toBeUndefined();
+      expect(await TestBed.inject(TmPageContextHarness).invoke('search.export', { kind: 'for-import' })).toEqual({ outcome: 'refused', reason: 'disabled' });
+
+      // --- Over the selection, the Actions menu's Export, and no Export for import ---
+      await tmSettleUntil(() => host()!.querySelector('tm-search-bulk') !== null, 'the selection bar loads');
+      await page.toggleRowSelected(0);
+      const items = await (await page.openSelectionActions()).getItems();
+      const labels = await Promise.all(items.map((item) => item.getText()));
+      expect(labels).toContain('Export');
+      expect(labels).not.toContain('Export for import');
     });
 
     it('reads a child entity’s rows without their owner’s links when the owner’s code fails to load, and reports it', async () => {

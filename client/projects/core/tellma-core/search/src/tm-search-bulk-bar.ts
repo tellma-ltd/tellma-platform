@@ -339,10 +339,10 @@ export class ɵTmSearchBulk implements OnInit {
       );
     };
 
-    // --- Export and Export for import over the selection, which the Export controls' page action runs ---
+    // --- Export and Export for import over the selection, which the Export controls' page action runs; a drill-through list imports nothing ---
     if (segment !== null) {
       for (const { kind, labelKey, operation } of EXPORTS) {
-        if (operations.has(operation)) {
+        if (operations.has(operation) && (operation === 'export' || untracked(this.page).context.mode !== 'list')) {
           entries.push({
             id: `search.export.${kind}`,
             labelKey: `tm.searchBulk.${labelKey}`,

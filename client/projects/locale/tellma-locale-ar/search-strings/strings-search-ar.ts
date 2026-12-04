@@ -175,6 +175,7 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     sheetManifest: 'تفاصيل الاستيراد',
     sheetIgnored: 'لا تُستورد',
     sheetDuplicate: 'ورقة مكررة، لا تُستورد',
+    columns: 'الأعمدة',
     column: 'العمود',
     importsInto: 'يُستورد إلى',
     columnIgnored: 'لا يُستورد',

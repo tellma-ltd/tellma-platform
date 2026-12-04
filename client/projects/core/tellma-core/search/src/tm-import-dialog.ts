@@ -30,6 +30,7 @@ import {
   type TmSearchContext,
   TmTelemetry,
   TmUrls,
+  ɵTmLeaveChecks,
 } from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
 import { ɵtmByteSize, ɵtmLoad } from '@tellma/core/entity';
@@ -60,12 +61,15 @@ import { ɵtmImportCount, ɵtmImportItems, ɵtmImportText, ɵtmImportTexts } fro
 //    The chunk starts loading with the upload, so the first inspection
 //    seldom waits for it.
 // 3. Import: in the tab, `import`, a write that is never aborted, while the
-//    dialog cannot be dismissed; in the background, `import/start`.
+//    dialog cannot be dismissed nor the page left; in the background,
+//    `import/start`. Leaving the page between writes closes the dialog.
 // 4. Result: the import result view over the outcome, after which the
 //    entity's remembered pages turn stale and the page reads again; or over
 //    a 422's errors, with Back, Choose another file and, when every error is
 //    a warning the user may confirm, Import anyway, which sends the import
-//    again with the warnings' codes confirmed. A background start closes
+//    again with the codes of every refusal's warnings since the last plain
+//    Import confirmed (spec 0019 §11.3 lists the first 100 of a refusal's
+//    errors, so a later refusal can name warnings the first did not). A background start closes
 //    the dialog and toasts with Track.
 
 /** What the import dialog reads from the search page. Internal: the Export and Import controls build it over the search host. */
@@ -84,7 +88,7 @@ export interface ɵTmImportDialogHost {
 
 /** What the dialog is handed: the host, and whether it may not be dismissed, which the modal's guard reads. */
 interface TmImportDialogData extends ɵTmImportDialogHost {
-  /** Whether an upload's or an import's write is in flight, so the dialog may not be dismissed. */
+  /** Whether an import's write is in flight, so neither the dialog may be dismissed nor the page left. */
   readonly busy: WritableSignal<boolean>;
 }
 
@@ -128,27 +132,22 @@ function bucket(rows: number): string {
 }
 
 /**
- * The distinct codes of a refused import's errors when every one is a
+ * The codes of a refused import's errors when every listed one is a
  * warning the user may confirm, so the import may run again with them
- * confirmed; none otherwise.
+ * confirmed; none otherwise. A refusal over unconfirmed warnings carries
+ * nothing else, so the errors past the listed ones are warnings too, whose
+ * codes a later refusal names.
  *
  * @param problem - The refusal's problem body.
  * @returns The codes.
  */
 function confirmableOf(problem: TmJsonObject): readonly string[] {
   const errors = ɵtmImportItems(problem['errors']);
-  const details = problem['errorDetails'];
-  const total = details !== null && typeof details === 'object' && !Array.isArray(details) ? ɵtmImportCount((details as TmJsonObject)['totalErrors']) : 0;
-  // An error past the listed ones may be no warning, so a truncated list confirms nothing.
-  const confirmable =
-    errors.length > 0 &&
-    total <= errors.length &&
-    errors.every((error) => {
-      const args = error['arguments'];
-      return args !== null && typeof args === 'object' && !Array.isArray(args) && (args as TmJsonObject)['confirmable'] === true;
-    });
-  const codes = confirmable ? [...new Set(errors.map((error) => ɵtmImportText(error['code']) ?? ''))] : [];
-  return codes.length > 0 && codes.length <= MAX_CONFIRMATIONS && codes.every((code) => code !== '') ? codes : [];
+  const codes = errors.map((error) => {
+    const args = error['arguments'];
+    return args !== null && typeof args === 'object' && !Array.isArray(args) && (args as TmJsonObject)['confirmable'] === true ? ɵtmImportText(error['code']) : null;
+  });
+  return codes.length > 0 && codes.every((code) => code !== null && code !== '') ? (codes as string[]) : [];
 }
 
 /**
@@ -183,6 +182,8 @@ export async function ɵtmOpenImportDialog(host: ɵTmImportDialogHost): Promise<
     // A stray click outside never throws an upload or a plan away; a running write may not be dismissed at all.
     backdropDismiss: false,
     canDismiss: () => !untracked(busy),
+    // Leaving the page closes it through the page's leave check, which a running write refuses.
+    closeOnNavigation: false,
   });
   await ref.closed;
 }
@@ -344,8 +345,11 @@ export class ɵTmImportDialog {
   /** Whether the result is a refusal. */
   protected readonly failed = signal(false);
 
-  /** The codes Import anyway confirms: a refusal's, when every error is a warning; none otherwise. */
+  /** The codes Import anyway confirms: every refusal's since the last plain Import, while each error is a warning; none otherwise. */
   protected readonly confirmable = signal<readonly string[]>([]);
+
+  /** The warnings' codes the refusals since the last plain Import named, which Import anyway confirms together. */
+  #warned: readonly string[] = [];
 
   /** The check step's component, once its chunk has loaded. */
   protected readonly check = signal<Type<ɵTmImportCheck> | null>(checkType);
@@ -374,9 +378,22 @@ export class ɵTmImportDialog {
   /** The upload or the inspection in flight, which a new one and the dialog's end abort. */
   #controller: AbortController | null = null;
 
-  /** Aborts what is in flight as the dialog ends, and moves focus to each later step's lead as it shows. */
+  /**
+   * Aborts what is in flight as the dialog ends, closes it as the page is
+   * left between writes, and moves focus to each later step's lead as it
+   * shows.
+   */
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.#controller?.abort());
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => this.#controller?.abort());
+    // Leaving the page closes the dialog, but not while an import writes: its outcome would show nowhere.
+    this.data.injector.get(ɵTmLeaveChecks, null)?.add(() => {
+      const writing = untracked(this.data.busy);
+      if (!writing) {
+        this.ref.close();
+      }
+      return !writing;
+    }, destroyRef);
     // The modal places focus as it opens; each step after the first takes it to its lead, so the pressed button's removal never drops it.
     let opened = false;
     effect(() => {
@@ -400,9 +417,9 @@ export class ɵTmImportDialog {
   }
 
   /**
-   * Takes a pick: the first workbook uploads at once while the check
-   * step's chunk loads, then the file is inspected; a file the drop zone
-   * refused says why.
+   * Takes a pick: the first workbook starts over from nothing of the last
+   * file's and uploads at once while the check step's chunk loads, then
+   * the file is inspected; a file the drop zone refused says why.
    *
    * @param selection - The files picked.
    */
@@ -417,12 +434,12 @@ export class ɵTmImportDialog {
       );
       return;
     }
-    this.problem.set(null);
+    // A new file starts with nothing of the last one's: its plan, its choices, its mode and its key.
+    this.another();
     // A failed load says so as the inspection needs it.
     loadCheck().catch(() => undefined);
     const controller = this.#restart();
     this.uploading.set({ name: file.name, percent: 0 });
-    this.data.busy.set(true);
     try {
       const blob = await this.#api.upload(this.policy.kind, file, {
         fileName: file.name,
@@ -435,7 +452,6 @@ export class ɵTmImportDialog {
       return;
     } finally {
       this.uploading.set(null);
-      this.data.busy.set(false);
     }
     await this.#inspect();
   }
@@ -443,7 +459,9 @@ export class ɵTmImportDialog {
   /**
    * Imports the file: in the tab, a write that is never aborted while the
    * dialog may not be dismissed, its outcome or its refusal shown as the
-   * result; a large file in the background, which closes the dialog.
+   * result; a large file in the background, which closes the dialog. A
+   * plain Import, with nothing confirmed, forgets the warnings the earlier
+   * refusals named.
    *
    * @param confirmations - The warnings' codes the user confirmed.
    */
@@ -451,6 +469,10 @@ export class ɵTmImportDialog {
     const answer = untracked(this.answer);
     if (answer === null || this.#fileId === null || untracked(this.data.busy)) {
       return;
+    }
+    // A plain Import starts the warnings to confirm afresh.
+    if (confirmations.length === 0) {
+      this.#warned = [];
     }
     const mode = untracked(this.#mode);
     const rowKey = mode === 'Insert' ? null : (untracked(this.#rowKey) ?? ɵtmImportText(answer['defaultRowKey']));
@@ -576,8 +598,8 @@ export class ɵTmImportDialog {
    * Answers a failure. A cancelled call says nothing. A refusal with errors
    * (an `ImportException`) shows them as the result, with Import anyway
    * when each is a warning the user may confirm. Any other API failure
-   * shows under the drop zone before an import, and in the error
-   * presenter's dialog once one ran, back on the check.
+   * shows under the drop zone before the first plan, and in the error
+   * presenter's dialog once there is one, back on the check.
    *
    * @param error - The failure.
    * @param imported - Whether an import's write failed, rather than an upload or an inspection.
@@ -596,14 +618,18 @@ export class ɵTmImportDialog {
     if (error.kind === 'validation' && problem !== null && problem.code !== 'blob-rejected' && Array.isArray(problem['errors'])) {
       this.result.set(problem);
       this.failed.set(true);
-      this.confirmable.set(imported ? confirmableOf(problem) : []);
+      // Each refusal's warnings join the earlier ones', so a resend confirms them all, up to the most one request may.
+      const codes = imported ? confirmableOf(problem) : [];
+      this.#warned = codes.length > 0 ? [...new Set([...this.#warned, ...codes])] : [];
+      this.confirmable.set(this.#warned.length <= MAX_CONFIRMATIONS ? this.#warned : []);
       this.step.set('result');
       return;
     }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     const presenter = this.data.injector.get(EnvironmentInjector).get(TmErrorPresenter);
-    if (imported) {
-      this.step.set(untracked(this.answer) === null ? 'file' : 'check');
+    // With a plan in hand (an import's write, or a choice's inspection), the check stays, so the step can be tried again.
+    if (untracked(this.answer) !== null) {
+      this.step.set('check');
       await presenter.present(error, { kind: 'action', entity: this.#entity });
     } else {
       this.problem.set(untracked(presenter.describe(error, { kind: 'action', entity: this.#entity }).message));

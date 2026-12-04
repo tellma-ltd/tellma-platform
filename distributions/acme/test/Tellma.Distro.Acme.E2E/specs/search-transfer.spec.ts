@@ -60,7 +60,8 @@ test.describe('export and import', () => {
     page,
     lang,
   }) => {
-    // The server's refusal of a file too large for the tab, which a count that is stale or unknown lets through.
+    // The server's refusal of a file too large for the tab, which a count that is stale or unknown lets
+    // through, naming the background export as its remedy, as it does when the main sheet is over the cap.
     await page.context().route(
       (url) => url.pathname === '/2/api/web/customers/export',
       (route) =>
@@ -70,7 +71,12 @@ test.describe('export and import', () => {
               contentType: 'application/problem+json',
               json: {
                 code: 'limit-exceeded',
-                arguments: { limit: 'Excel.Export.RowLimitExceeded' },
+                arguments: {
+                  limit: 'Excel.Export.RowLimitExceeded',
+                  actual: 70000,
+                  maximum: 50000,
+                  remedy: 'export/start',
+                },
               },
             })
           : route.fallback(),

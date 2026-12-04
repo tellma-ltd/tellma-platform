@@ -6,6 +6,7 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import {
   TmApiError,
   type TmEntityDeclarationInput,
@@ -34,9 +35,13 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // anyway when every error is a warning to confirm, sending the import again
 // with their codes; a large file starts in the background and closes the
 // dialog; a stopped import names the rows it saved; a file too large or a
-// failed inspection says why under the drop zone; the write may not be
-// dismissed while it runs, Cancel aborts an upload, and a sensitive save is
-// noted on the file step; and the telemetry.
+// first inspection that fails says why under the drop zone, and a later one
+// keeps the check, while another file starts from nothing of the last
+// one's; Import anyway over a refusal listing some of its warnings confirms
+// every round's codes, and a refusal mixing a warning with an error offers
+// none; the write may not be dismissed while it runs, nor the page left,
+// which then closes the dialog; Cancel and Escape abort an upload; a
+// sensitive save is noted on the file step; and the telemetry.
 
 /** One customer as the fake server holds it, by select term. */
 type TmCustomerRow = Readonly<Record<string, TmJson>>;
@@ -414,6 +419,58 @@ describe('the search page’s import dialog', () => {
     expect(await (await dialog.getResult()).getCounts()).toBe('2 added, 0 updated');
   });
 
+  it('imports anyway over a refusal that lists only some of its warnings, confirming every round’s codes together', async () => {
+    // A warning on 150 rows lists the first 100; the resend confirms it and meets a second warning past them.
+    const warning = (code: string, row: number): TmJsonObject => ({ code, message: `Row ${row} is a duplicate.`, sheet: 'Customers', row, arguments: { confirmable: true } });
+    const opened = await open();
+    opened.api.respond('customers/import', (call: TmFakeApiCall) => {
+      const confirmed = (call.options as { readonly confirmations?: readonly string[] }).confirmations ?? [];
+      if (confirmed.length === 0) {
+        throw refusal(
+          Array.from({ length: 100 }, (_, index) => warning('Acme.Customer.SameName', index + 2)),
+          150,
+        );
+      }
+      if (confirmed.length === 1) {
+        throw refusal([warning('Acme.Customer.SameCode', 160)]);
+      }
+      return { inserted: 2, updated: 0, warnings: [] };
+    });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    await dialog.import();
+    await result();
+    expect(await dialog.hasImportAnyway()).toBe(true);
+
+    await dialog.importAnyway();
+    await result();
+    expect(await dialog.hasImportAnyway()).toBe(true);
+    await dialog.importAnyway();
+    await result();
+    const sent = calls(opened.api, 'customers/import');
+    expect(sent.map((call) => (call.options as { readonly confirmations?: readonly string[] }).confirmations)).toEqual([
+      [],
+      ['Acme.Customer.SameName'],
+      ['Acme.Customer.SameName', 'Acme.Customer.SameCode'],
+    ]);
+    expect(await (await dialog.getResult()).getCounts()).toBe('2 added, 0 updated');
+  });
+
+  it('offers no Import anyway when a refusal mixes a warning with an error', async () => {
+    const opened = await open();
+    opened.api.respond('customers/import', () => {
+      throw refusal([
+        { code: 'Excel.Import.Duplicate', message: 'Row 3 repeats row 2.', sheet: 'Customers', row: 3, arguments: { confirmable: true } },
+        { code: 'Required', message: 'Name is required.', sheet: 'Customers', row: 4, column: 'B', header: 'Name', arguments: {} },
+      ]);
+    });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    await dialog.import();
+    await result();
+    expect(await dialog.hasImportAnyway()).toBe(false);
+  });
+
   it('starts a large file in the background, all or nothing when asked, and closes', async () => {
     const opened = await open({ ...PLAN, requiresBackground: true, atomicAllowed: true, totalRows: 25_000 });
     const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
@@ -473,6 +530,72 @@ describe('the search page’s import dialog', () => {
     expect(await (await dialog.getResult()).getCounts()).toBe('2 added, 0 updated');
     pressEscape();
     await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+  });
+
+  it('stays while the import writes as the page is left, shows its outcome, and closes as the page is left after it', async () => {
+    const opened = await open();
+    let release!: () => void;
+    opened.api.respond('customers/import', () => new Promise((resolve) => (release = () => resolve({ inserted: 2, updated: 0, warnings: [] }))));
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    await dialog.import();
+    await tmSettleUntil(() => calls(opened.api, 'customers/import').length === 1, 'the import is sent');
+
+    // --- Leaving while the write runs: refused, so the page and the dialog stay ---
+    expect(await TestBed.inject(Router).navigateByUrl('/17/customers/1')).toBe(false);
+    await tmSettle();
+    expect(dialogOpen()).toBe(true);
+    expect(document.querySelector('tm-search-host')).not.toBeNull();
+
+    // --- The write ends: its counts show; leaving now closes the dialog with the page ---
+    release();
+    await result();
+    expect(await (await dialog.getResult()).getCounts()).toBe('2 added, 0 updated');
+    expect(await TestBed.inject(Router).navigateByUrl('/17/customers/1')).toBe(true);
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+  });
+
+  it('keeps the check when an inspection again fails, and inspects another file with nothing of the last one’s', async () => {
+    let inspections = 0;
+    const opened = await open(() => {
+      inspections++;
+      if (inspections === 2) {
+        throw new TmApiError({ kind: 'offline', code: 'network' });
+      }
+      return UNMAPPED;
+    });
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    await dialog.setMode('Update existing rows');
+    await tmSettle();
+
+    // --- The choice's inspection fails: the check stays, and the failure is presented ---
+    await dialog.chooseColumn('B', 'Name');
+    await tmSettleUntil(() => presented.mock.calls.length === 1, 'the failure is presented');
+    expect(await dialog.getStep()).toBe('check');
+
+    // --- Another file: inspected with no choices, and the mode adds rows again ---
+    await dialog.chooseAnother();
+    await tmSettle();
+    await check(dialog);
+    expect((calls(opened.api, 'customers/inspect-import')[2]!.body as TmJsonObject)['columnMappings']).toEqual([]);
+    expect(await dialog.getMode()).toBe('Add new rows');
+  });
+
+  it('closes on Escape while a file uploads, aborting the upload', async () => {
+    const opened = await open();
+    opened.api.respond('blobs/import-file', () => new Promise(() => undefined));
+    const dialog = await openDialog(opened);
+    await dialog.chooseFile(FILE);
+    await tmSettleUntil(() => calls(opened.api, 'blobs/import-file').length === 1, 'the upload starts');
+    const signal = (calls(opened.api, 'blobs/import-file')[0]!.options as TmUploadOptions).signal!;
+
+    pressEscape();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+    expect(signal.aborted).toBe(true);
+    expect(calls(opened.api, 'customers/inspect-import')).toEqual([]);
   });
 
   it('aborts the upload on Cancel, and closes', async () => {

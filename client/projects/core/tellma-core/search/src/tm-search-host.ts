@@ -598,7 +598,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           @defer (on immediate) {
             <tm-search-transfer [page]="bulkPage" />
           } @error {
-            <span class="tm-search-transfer-failed"></span>
+            <span hidden></span>
           }
           <span class="tm-search-transfer-standin" inert [attr.data-transfer]="transfer()">
             <button tmButton>{{ text.export() }}</button>
@@ -615,6 +615,12 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           }
           {{ action.label }}
         </button>
+      }
+
+      <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. Before More,
+           whose menu code arrives after the first render, so More's arrival moves nothing. -->
+      @if (!selecting() && openIn(); as link) {
+        <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
       }
 
       <!-- More: the menu page actions; in the narrowest form, every declared one. The menu's code
@@ -642,11 +648,6 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             <!-- No bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
           }
         </span>
-      }
-
-      <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. -->
-      @if (!selecting() && openIn(); as link) {
-        <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
       }
 
       <!-- Refresh re-reads the query; the pager ends the toolbar. Neither renders while the first load's
@@ -1628,7 +1629,11 @@ export class TmSearchHost implements OnInit {
   /** The wire cells of the rows on screen, in their order, which name the tiles. */
   protected readonly heldSet = computed(() => this.shown().set);
 
-  /** Whether the invalid filter's and the calculation's states offer Edit filter: every mode but a drill-through list, which has no filter expression. */
+  /**
+   * Whether the page edits what it lists: every mode but a drill-through
+   * list, which has no filter expression for the invalid filter's and the
+   * calculation's states to offer Edit filter on, and imports nothing.
+   */
   protected readonly editable = this.mode !== 'list';
 
   /** The declared tabs, each with its label in the active language. */
@@ -1842,12 +1847,15 @@ export class TmSearchHost implements OnInit {
    * Which of Export and Import show, from `sm` up while no rows are
    * selected, by the operation they rest on: `import` when the entity
    * imports (Export, a menu its file for import and its template join, and
-   * Import), `export` for a plain Export alone, `undefined` for neither.
+   * Import), `export` for a plain Export alone, as in a drill-through list,
+   * which imports nothing, and `undefined` for neither.
    */
   protected transfer(): 'import' | 'export' | undefined {
     const operations = this.ɵcontext.descriptor.operations;
-    // The first of the two the entity offers: import brings Export with it.
-    return this.compact() || this.selecting() ? undefined : (['import', 'export'] as const).find((operation) => operations.has(operation));
+    // The first of the two the page offers: import brings Export with it.
+    return this.compact() || this.selecting()
+      ? undefined
+      : (['import', 'export'] as const).find((operation) => operations.has(operation) && (operation === 'export' || this.editable));
   }
 
   /** The ids of the page actions running, which their buttons show busy. */
@@ -1864,23 +1872,10 @@ export class TmSearchHost implements OnInit {
     link: Link,
   };
 
-  /** The field's, the toolbar's, the grid's and the row menu's labels. */
-  protected readonly text = {
-    refresh: this.#l10n.ɵtext('tm.search.refresh'),
-    more: this.#l10n.ɵtext('tm.search.more'),
-    moreActions: this.#l10n.ɵtext('tm.search.moreActions'),
-    export: this.#l10n.ɵtext('tm.search.export'),
-    import: this.#l10n.ɵtext('tm.search.import'),
-    chooseColumns: this.#l10n.ɵtext('tm.search.chooseColumns'),
-    loading: this.#l10n.ɵtext('tm.search.loading'),
-    openInNewTab: this.#l10n.ɵtext('tm.search.openInNewTab'),
-    copyLink: this.#l10n.ɵtext('tm.search.copyLink'),
-    tabs: this.#l10n.ɵtext('tm.search.tabs'),
-    view: this.#l10n.ɵtext('tm.search.view'),
-    viewGrid: this.#l10n.ɵtext('tm.search.viewGrid'),
-    viewTiles: this.#l10n.ɵtext('tm.search.viewTiles'),
-    filters: this.#l10n.ɵtext('tm.search.filters'),
-  };
+  /** The field's, the toolbar's, the grid's and the row menu's labels, each its key's under `tm.search`. */
+  protected readonly text = Object.fromEntries(
+    ['refresh', 'more', 'moreActions', 'export', 'import', 'chooseColumns', 'loading', 'openInNewTab', 'copyLink', 'tabs', 'view', 'viewGrid', 'viewTiles', 'filters'].map((key) => [key, this.#l10n.ɵtext(`tm.search.${key}`)]),
+  ) as Readonly<Record<'refresh' | 'more' | 'moreActions' | 'export' | 'import' | 'chooseColumns' | 'loading' | 'openInNewTab' | 'copyLink' | 'tabs' | 'view' | 'viewGrid' | 'viewTiles' | 'filters', Signal<string>>>;
 
   /** The page actions, for the host's own controls. */
   readonly #actions = inject(TmPageActions);

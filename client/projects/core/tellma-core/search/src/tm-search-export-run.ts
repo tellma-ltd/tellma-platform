@@ -33,7 +33,9 @@ import type { TmSearchRequest } from './tm-search-request';
 // starts in the background at once; any other downloads in the tab under a
 // sticky Exporting… toast with its progress and Cancel, which leaving the
 // page also does, and saves under the server's file name. A download over
-// the server's row limit starts the same body in the background, once.
+// the server's row limit starts the same body in the background, once,
+// when the server names the background export as its remedy; a child
+// sheet over its cap, which is the same on both routes, has none.
 
 /** Which file an export writes: the grid as shown, the editable shape for a re-import, or that shape's template with no rows. Internal. */
 export type ɵTmSearchExportKind = 'grid' | 'for-import' | 'template';
@@ -107,8 +109,8 @@ export async function ɵtmSearchExport(
         onProgress: (bytes) => toast.update({ detail: l10n.ɵtext('tm.searchTransfer.received', { size: ɵtmByteSize(bytes, untracked(l10n.locale)) })() }),
       });
     } catch (error) {
-      // Over the server's row limit, which a stale or unknown count lets through: the same body in the background, once.
-      if (kind !== 'template' && error instanceof TmApiError && error.kind === 'limit' && limitOf(error) === ROW_LIMIT) {
+      // Over the server's row limit, which a stale or unknown count lets through: the same body in the background, once, when the server names it the remedy.
+      if (kind !== 'template' && error instanceof TmApiError && error.kind === 'limit' && remedied(error)) {
         mode = 'background';
         return await start(host, route, body, record);
       }
@@ -192,15 +194,18 @@ function bodyOf(host: ɵTmSearchExportHost, kind: ɵTmSearchExportKind, ids: rea
 }
 
 /**
- * The limit a 413 names.
+ * Whether a 413 is the row limit with a remedy: the parent sheet over the
+ * tab's cap, which the background export's larger one takes. A child
+ * sheet's cap is the same on both routes, so the server names no remedy
+ * for it, and the background could only fail the same way.
  *
  * @param error - The refusal.
- * @returns The limit's code, or `null`.
+ * @returns Whether the background export may take the same body.
  */
-function limitOf(error: TmApiError): string | null {
+function remedied(error: TmApiError): boolean {
   const args = error.problem?.['arguments'];
-  const limit = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as TmJsonObject)['limit'] : undefined;
-  return typeof limit === 'string' ? limit : null;
+  const named: TmJsonObject = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as TmJsonObject) : {};
+  return named['limit'] === ROW_LIMIT && typeof named['remedy'] === 'string';
 }
 
 /**

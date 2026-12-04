@@ -237,6 +237,13 @@ function planOf(body: TmJsonObject): TmImportPlan {
       overflow: auto;
     }
 
+    /* The box takes focus, so the keyboard scrolls it; a transparent real outline under the ring, which forced colors repaint. */
+    .tm-import-check__columns:focus-visible {
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--focus-ring);
+    }
+
     table {
       inline-size: 100%;
       border-collapse: collapse;
@@ -276,7 +283,8 @@ function planOf(body: TmJsonObject): TmImportPlan {
 
       <!-- The columns of the sheets that import, each with what it imports into or its choice. -->
       @if (columns().length > 0) {
-        <div class="tm-import-check__columns">
+        <!-- A region of its own that takes focus, so a keyboard scrolls a long file where the browser does not. -->
+        <div class="tm-import-check__columns" tabindex="0" role="region" [attr.aria-label]="text('columns')">
           <table data-tm-import-columns>
             <thead>
               <tr>

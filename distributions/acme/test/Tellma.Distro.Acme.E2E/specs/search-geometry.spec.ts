@@ -34,7 +34,8 @@ import {
 // in the Filters popup below sm, a menu button at sm and md, a segmented
 // control from lg; a switch of tab moves nothing. Export's and Import's
 // stand-in, which holds their place until their code lands, has their
-// exact boxes. The pull-request tier runs
+// exact boxes, and a drill-through list's Open in sits before More, whose
+// late arrival below sm moves nothing. The pull-request tier runs
 // the widest and the narrowest widths; the nightly tier the two between.
 
 test.use({
@@ -359,6 +360,43 @@ test.describe('search geometry', () => {
     });
     // Export as a menu, and Import.
     expect(boxes.shown).toHaveLength(2);
+    expect(boxes.held).toEqual(boxes.shown);
+  });
+
+  test("a drill-through list's Open in comes before More, so More's late arrival moves nothing (390)", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+    await warmUp(page, '/1');
+    // A drill's list of every customer but one code no customer has, its filter riding the payload.
+    const payload = Buffer.from(JSON.stringify({ filter: "Code != 'none'" })).toString('base64url');
+    await openAt(page, `/1/list/customers#d=${payload}`, 'customers', 390);
+    // Below sm, Export's item reaches More only once the controls' code lands, so More arrives late.
+    await expect(page.locator('tm-search-host [data-tm-more]')).toBeVisible();
+    await expect(page.locator('tm-search-host [data-tm-open-in]')).toBeVisible();
+
+    // --- Open in's box with More, then as the first frame showed it, before More arrived ---
+    const boxes = await page.evaluate(() => {
+      const box = () => {
+        const { x, y, width, height } = document
+          .querySelector('tm-search-host [data-tm-open-in]')!
+          .getBoundingClientRect();
+        return {
+          x: Math.round(x),
+          y: Math.round(y),
+          width: Math.round(width),
+          height: Math.round(height),
+        };
+      };
+      const more = document.querySelector<HTMLElement>('tm-search-host .tm-search-host__more')!;
+      const shown = box();
+      more.style.display = 'none';
+      const held = box();
+      more.style.display = '';
+      return { shown, held };
+    });
     expect(boxes.held).toEqual(boxes.shown);
   });
 

@@ -308,8 +308,10 @@ test.describe('keyboard only', () => {
     await expect(dialog).toHaveAttribute('data-step', 'file');
 
     // --- Tab reaches the drop zone, and Enter opens the file picker ---
-    await pressUntilFocused(page, 'Tab', 'tm-import-dialog tm-dropzone');
+    // The chooser is awaited before the Tabs, which open none: the browser intercepts the picker
+    // only once that interception is on, and Enter's click on the file input follows at once.
     const chooser = page.waitForEvent('filechooser');
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog tm-dropzone');
     await page.keyboard.press('Enter');
     await (await chooser).setFiles(file);
     await expect(dialog).toHaveAttribute('data-step', 'check');

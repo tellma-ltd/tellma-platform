@@ -174,22 +174,7 @@ export class TmSearchHost implements OnInit {
     protected readonly tabsForm: Signal<"menu" | "popup" | "segmented" | null>;
     protected readonly targetFn: Signal<(row: TmPlanRow) => TmSearchTarget | null>;
     protected targetOf(row: unknown): UrlTree | null;
-    protected readonly text: {
-        refresh: Signal<string>;
-        more: Signal<string>;
-        moreActions: Signal<string>;
-        export: Signal<string>;
-        import: Signal<string>;
-        chooseColumns: Signal<string>;
-        loading: Signal<string>;
-        openInNewTab: Signal<string>;
-        copyLink: Signal<string>;
-        tabs: Signal<string>;
-        view: Signal<string>;
-        viewGrid: Signal<string>;
-        viewTiles: Signal<string>;
-        filters: Signal<string>;
-    };
+    protected readonly text: Readonly<Record<"chooseColumns" | "copyLink" | "export" | "filters" | "import" | "loading" | "more" | "moreActions" | "openInNewTab" | "refresh" | "tabs" | "view" | "viewGrid" | "viewTiles", Signal<string>>>;
     protected readonly title: Signal<string>;
     protected titleId: string;
     protected readonly total: Signal<number | null>;

@@ -36,8 +36,9 @@ import { ɵTM_SEARCH_TRANSFER_STRINGS_EN } from './tm-search-transfer-strings';
 // filters) without paging; the export for import and
 // the template; the selection's exports from the Actions menu, with the ids
 // and the order; a capped count straight to the background, and a row
-// limit's 413 retried there; the Exporting… toast's progress, Cancel and a
-// failure; an export the user may not run; an entity with one export; the
+// limit's 413 retried there when the server names it the remedy, and
+// presented when it names none; the Exporting… toast's progress, Cancel,
+// leaving the page and a failure; an export the user may not run; an entity with one export; the
 // telemetry; and the Arabic of the controls and the import dialog.
 
 /** One customer as the fake server holds it, by select term. */
@@ -181,6 +182,17 @@ function saves(): string[] {
     names.push(this.download);
   });
   return names;
+}
+
+/**
+ * The server's refusal of a download over its row limit.
+ *
+ * @param remedy - The route the server names as the remedy, the background export's start; `null` for none.
+ * @returns The refusal.
+ */
+function rowLimit(remedy: string | null): TmApiError {
+  const args = { limit: 'Excel.Export.RowLimitExceeded', actual: 70_000, maximum: 50_000, ...(remedy !== null && { remedy }) };
+  return new TmApiError({ kind: 'limit', status: 413, code: 'limit', problem: { code: 'limit', arguments: args } as never });
 }
 
 /** The Exporting… toast as a spy sees it: its Cancel, its updates and whether it closed. */
@@ -373,12 +385,12 @@ describe('the search page’s Export controls', () => {
       void page;
     });
 
-    it('starts the same body in the background when the download is over the row limit', async () => {
+    it('starts the same body in the background when the download is over the row limit the background export takes', async () => {
       const { api, rig } = await open();
       exportingToasts();
       const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
       api.respond('customers/export', () => {
-        throw new TmApiError({ kind: 'limit', status: 413, code: 'limit', problem: { code: 'limit', arguments: { limit: 'Excel.Export.RowLimitExceeded' } } as never });
+        throw rowLimit('export/start');
       });
       api.respond('customers/export/start', { jobId: 82, resourceId: null });
 
@@ -386,6 +398,45 @@ describe('the search page’s Export controls', () => {
       expect(calls(api, 'customers/export/start').map((call) => call.body)).toEqual(calls(api, 'customers/export').map((call) => call.body));
       expect(started).toHaveBeenCalledWith(82);
       expect(events(rig, 'tm.search.export')).toEqual([{ kind: 'grid', scope: 'query', mode: 'background', outcome: 'ok' }]);
+    });
+
+    it('presents a row limit the server names no remedy for, a child sheet’s, and starts nothing', async () => {
+      const { api, rig } = await open();
+      exportingToasts();
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+      api.respond('customers/export', () => {
+        throw rowLimit(null);
+      });
+
+      expect(await contexts().invoke('search.export', { kind: 'grid' })).toEqual({ outcome: 'failed', error: expect.any(TmApiError) });
+      expect(calls(api, 'customers/export/start')).toEqual([]);
+      await tmSettleUntil(() => presented.mock.calls.length === 1, 'the refusal is presented');
+      expect(events(rig, 'tm.search.export')).toEqual([{ kind: 'grid', scope: 'query', mode: 'sync', outcome: 'error' }]);
+    });
+
+    it('stops when the page is left, saving nothing', async () => {
+      const { api, rig } = await open();
+      const names = saves();
+      const toasts = exportingToasts();
+      let release!: () => void;
+      api.respond('customers/export', () => new Promise((resolve) => (release = () => resolve(WORKBOOK))));
+
+      const running = contexts().invoke('search.export', { kind: 'grid' });
+      await tmSettleUntil(() => toasts.length === 1, 'the toast shows');
+      const signal = (calls(api, 'customers/export')[0]!.options as TmDownloadOptions).signal!;
+      expect(signal.aborted).toBe(false);
+
+      // --- A customer's details page: the search host ends, and its end aborts the download ---
+      await rig.router.navigateByUrl('/17/customers/1');
+      await tmSettleUntil(() => document.querySelector('tm-search-host') === null, 'the page is left');
+      expect(signal.aborted).toBe(true);
+      expect(await running).toEqual({ outcome: 'cancelled' });
+      release();
+      await tmSettle();
+      expect(names).toEqual([]);
+      expect(toasts[0]!.closed).toBe(true);
+      expect(events(rig, 'tm.search.export')).toEqual([{ kind: 'grid', scope: 'query', mode: 'sync', outcome: 'cancelled' }]);
     });
 
     it('stops on Cancel, saving nothing', async () => {

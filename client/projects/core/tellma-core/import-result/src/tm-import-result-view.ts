@@ -181,6 +181,13 @@ function cell(text: string): string {
       border-radius: var(--radius-md);
     }
 
+    /* The box takes focus, so the keyboard scrolls it; a transparent real outline under the ring, which forced colors repaint. */
+    .tm-import-result-view__table:focus-visible {
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--focus-ring);
+    }
+
     table {
       inline-size: 100%;
       border-collapse: collapse;
@@ -243,7 +250,8 @@ function cell(text: string): string {
         @if (view.kind === 'outcome') {
           <p class="tm-import-result-view__heading" data-tm-import-warnings>{{ text('warnings') }}</p>
         }
-        <div class="tm-import-result-view__table">
+        <!-- A region of its own that takes focus, so a keyboard scrolls a long list where the browser does not. -->
+        <div class="tm-import-result-view__table" tabindex="0" role="region" [attr.aria-label]="view.kind === 'errors' ? view.heading : text('warnings')">
           <table [attr.data-tm-import-table]="view.kind">
             <thead>
               <tr>

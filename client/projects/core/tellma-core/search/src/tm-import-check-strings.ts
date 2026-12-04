@@ -24,6 +24,7 @@ export const ɵTM_IMPORT_CHECK_STRINGS_EN = {
   sheetManifest: 'Import details',
   sheetIgnored: 'Not imported',
   sheetDuplicate: 'Duplicate sheet, not imported',
+  columns: 'Columns',
   column: 'Column',
   importsInto: 'Imports into',
   columnIgnored: 'Not imported',

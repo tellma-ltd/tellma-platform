@@ -54,7 +54,7 @@
 
   .tm-search-transfer-standin:not([data-transfer]),
   tm-search-transfer:not(:empty) ~ .tm-search-transfer-standin,
-  .tm-search-transfer-failed ~ .tm-search-transfer-standin {
+  .tm-search-host__transfer > [hidden] ~ .tm-search-transfer-standin {
     display: none;
   }
 
