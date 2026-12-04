@@ -20,6 +20,7 @@ export { type TmDetailsPageButton, TmDetailsPageHarness } from './src/tm-details
 export { TmDetailsSummaryHarness, TmDetailsSummaryItemHarness } from './src/tm-details-summary-harness';
 export { TmPageActionBarHarness } from './src/tm-page-action-bar-harness';
 export { type TmDiagnosticsPanelButton, TmDiagnosticsPanelHarness, TmSupportOfflineHarness } from './src/tm-diagnostics-panel-harness';
+export { type TmSupportDialogAlert, TmSupportDialogHarness, type TmSupportDialogState } from './src/tm-support-dialog-harness';
 export { TmEntityFieldHarness, TmEntityMultiFieldHarness } from './src/tm-entity-field-harness';
 export {
   type TmMembershipErrorCell,
@@ -68,6 +69,12 @@ export {
 export { TmFakeApi, type TmFakeApiCall, type TmFakeApiCallKind, type TmFakeApiResponder } from './src/tm-fake-api';
 export { TmFakeClientCache, type TmFakeClientCacheSweep } from './src/tm-fake-client-cache';
 export { TmFakeDiscover, type TmFakeDiscoverAnswer } from './src/tm-fake-discover';
+export {
+  type TmFakeDisplayMedia,
+  type TmFakeDisplayMediaOptions,
+  type TmFakeDisplayMediaOutcome,
+  tmFakeDisplayMedia,
+} from './src/tm-fake-display-media';
 export { TmFakeHub, TmFakeHubConnection } from './src/tm-fake-hub';
 export { TmFakeLocks } from './src/tm-fake-locks';
 export { TmFakeSession, tmTestProfile } from './src/tm-fake-session';

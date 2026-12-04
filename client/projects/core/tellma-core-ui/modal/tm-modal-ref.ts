@@ -43,6 +43,8 @@ interface AttachableDialogRef<R> {
   readonly closed: Observable<R | undefined>;
   readonly keydownEvents: Observable<KeyboardEvent>;
   readonly backdropClick: Observable<MouseEvent>;
+  /** The overlay the dialog sits in: its host (holding the panel) and its backdrop. */
+  readonly overlayRef?: { readonly hostElement: HTMLElement; readonly backdropElement: HTMLElement | null };
   close(result?: R): void;
 }
 
@@ -114,6 +116,20 @@ export class TmModalRef<R = void> {
    */
   ɵsetCanDismiss(guard: (() => boolean | Promise<boolean>) | undefined): void {
     this.contentGuard = guard;
+  }
+
+  /**
+   * Hides the open modal — its panel and its backdrop — with
+   * `visibility: hidden`, or shows it again, so nothing beneath moves: for
+   * content that captures the page beneath it, such as a screenshot. The
+   * modal stays open, and its focus trap stays in place, while hidden.
+   * @internal
+   */
+  ɵsetHidden(hidden: boolean): void {
+    const overlay = this.dialogRef?.overlayRef;
+    for (const element of [overlay?.hostElement, overlay?.backdropElement]) {
+      element?.style.setProperty('visibility', hidden ? 'hidden' : null);
+    }
   }
 
   /**
