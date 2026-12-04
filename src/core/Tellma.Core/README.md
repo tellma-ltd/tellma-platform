@@ -1329,7 +1329,8 @@ from agents:
 - `summary` is one Read batch: the caller's seen stamp first, then the counts capped at
   `SummaryCountCap` (open, new since the stamp, never the caller's own assigns, and open rows the
   caller assigned to others), the newest `SummaryLatestCount` rows of both lists, and the users
-  those rows name, read through the users' stack under the caller's read. Every statement seeks an
+  those rows name, through the users' stack's related select over the ids the statement chose,
+  with no row filter, as any read's related column is. Every statement seeks an
   open-row index, so closed history never lengthens it. The web host stamps no activity for it, and
   `tellma.assignments.summaries` counts the calls.
 - `seen` is one Persist batch that sets `core.UserStamps.AssignmentsSeenAt` to the database's clock
