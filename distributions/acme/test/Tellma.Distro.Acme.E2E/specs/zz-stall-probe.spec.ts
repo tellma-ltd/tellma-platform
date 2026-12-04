@@ -1,0 +1,209 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+// TEMPORARY CI PROBE, removed before review. It repeats the shape of the Linux
+// boot stall (a warm-up, then the first document the worker answers) and, when
+// that document loses a script to net::ERR_ABORTED, prints what Chromium's own
+// trace and the page's timing say about it.
+
+import type { Page, Request } from '@playwright/test';
+import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+
+import { readPageReport, test } from '../support/acme';
+
+/** The trace categories that cover the worker's loaders, Blink's resource loads and navigations. */
+const CATEGORIES = [
+  'ServiceWorker',
+  'disabled-by-default-ServiceWorker',
+  'blink.resource',
+  'loading',
+  'devtools.timeline',
+  'navigation',
+  'blink',
+  'content',
+  'disabled-by-default-network',
+  'netlog',
+  'disabled-by-default-netlog',
+];
+
+/** The routes a flow goes to after its warm-up, as the stalled tests did. */
+const TARGETS = ['/1/customers', '/1/centers', '/1'];
+
+/** One trace event. */
+interface TraceEvent {
+  readonly name: string;
+  readonly cat: string;
+  readonly ph: string;
+  readonly ts: number;
+  readonly dur?: number;
+  readonly pid: number;
+  readonly tid: number;
+  readonly id?: string;
+  readonly id2?: unknown;
+  readonly args?: Record<string, unknown>;
+}
+
+const tracing = process.env['PROBE_TRACE'] === '1';
+
+test.describe('stall probe @stallprobe', () => {
+  test.describe.configure({ retries: 0 });
+
+  for (let index = 0; index < TARGETS.length; index++) {
+    const target = TARGETS[index]!;
+    test(`warm-up then the first worker-answered document at ${target}`, async ({
+      page,
+      cast,
+      browser,
+    }, testInfo) => {
+      test.setTimeout(90_000);
+      const iteration = `${testInfo.project.name} #${testInfo.repeatEachIndex} ${target}`;
+      await signInAs(page, cast.user);
+      await warmUp(page, '/1');
+
+      // --- Arm: the failures of the next document's own requests, after its commit ---
+      let committed = false;
+      const failures: { url: string; error: string; at: number; timing: unknown }[] = [];
+      const started = Date.now();
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) {
+          committed = true;
+        }
+      });
+      page.on('requestfailed', (request: Request) => {
+        if (committed && request.serviceWorker() === null && /\.js(\?|$)/.test(request.url())) {
+          failures.push({
+            url: request.url(),
+            error: request.failure()?.errorText ?? '?',
+            at: Date.now() - started,
+            timing: request.timing(),
+          });
+        }
+      });
+
+      if (tracing) {
+        await browser.startTracing(page, { categories: CATEGORIES });
+      }
+      try {
+        await page.goto(target).catch(() => undefined);
+        // The family's burst comes within 60 ms of the commit; a second covers a starved runner.
+        await page.waitForTimeout(1_500);
+      } finally {
+        const trace = tracing ? await browser.stopTracing().catch(() => null) : null;
+        if (failures.length === 0) {
+          console.log(`PROBE ok ${iteration}`);
+        } else {
+          console.log(`PROBE CATCH ${iteration}: ${JSON.stringify(failures)}`);
+          console.log(`PROBE page facts ${iteration}: ${await pageFacts(page)}`);
+          if (trace !== null) {
+            for (const line of traceSlices(trace, failures.map((failure) => failure.url))) {
+              console.log(`PROBE trace ${iteration}: ${line}`);
+            }
+          }
+          console.log(`PROBE page watch ${iteration}:\n${await readPageReport(page)}`);
+        }
+      }
+    });
+  }
+});
+
+/**
+ * The page's own account of its document and script loads.
+ *
+ * @param page - The page.
+ * @returns One line of JSON, or why it could not be read.
+ */
+async function pageFacts(page: Page): Promise<string> {
+  return page
+    .evaluate(() => {
+      const pick = (entry: PerformanceResourceTiming) => ({
+        name: entry.name.replace(location.origin, ''),
+        type: entry.initiatorType,
+        start: Math.round(entry.startTime),
+        workerStart: Math.round(entry.workerStart),
+        fetchStart: Math.round(entry.fetchStart),
+        responseStart: Math.round(entry.responseStart),
+        responseEnd: Math.round(entry.responseEnd),
+        transfer: entry.transferSize,
+        body: entry.encodedBodySize,
+        status: (entry as { responseStatus?: number }).responseStatus,
+        delivery: (entry as { deliveryType?: string }).deliveryType,
+      });
+      const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      return JSON.stringify({
+        ready: document.readyState,
+        boot: (window as { __tmBoot?: { state?: string } }).__tmBoot?.state ?? null,
+        scripts: [...document.scripts].map((script) => `${script.type || 'classic'} ${script.src.replace(location.origin, '')}`),
+        modulepreloads: document.querySelectorAll('link[rel=modulepreload]').length,
+        htmlLength: document.documentElement.outerHTML.length,
+        navigation: navigation
+          ? {
+              ...pick(navigation),
+              domInteractive: Math.round(navigation.domInteractive),
+              dcl: Math.round(navigation.domContentLoadedEventStart),
+              load: Math.round(navigation.loadEventStart),
+            }
+          : null,
+        resources: (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+          .filter((entry) => /\.(js|css|json)(\?|$)/.test(entry.name))
+          .map(pick),
+      });
+    })
+    .catch((error: unknown) => `unreadable: ${String(error)}`);
+}
+
+/**
+ * The trace's events about the failed files, and every loading event around the first failure.
+ *
+ * @param buffer - The trace.
+ * @param urls - The failed files.
+ * @returns The lines to print.
+ */
+function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(buffer.toString('utf8'));
+  } catch (error) {
+    return [`unparsable trace: ${String(error)}`];
+  }
+  const events = (Array.isArray(parsed) ? parsed : (parsed as { traceEvents: TraceEvent[] }).traceEvents) as TraceEvent[];
+  const names = new Map<string, string>();
+  for (const event of events) {
+    if (event.ph === 'M' && (event.name === 'process_name' || event.name === 'thread_name')) {
+      const key = event.name === 'process_name' ? `${event.pid}` : `${event.pid}/${event.tid}`;
+      names.set(key, String((event.args as { name?: string } | undefined)?.name ?? ''));
+    }
+  }
+  const where = (event: TraceEvent): string =>
+    `${names.get(`${event.pid}`) ?? event.pid}/${names.get(`${event.pid}/${event.tid}`) ?? event.tid}`;
+  const files = urls.map((url) => new URL(url).pathname);
+  const mentions = (event: TraceEvent): boolean => {
+    const text = JSON.stringify(event.args ?? {});
+    return files.some((file) => text.includes(file));
+  };
+  const timed = events.filter((event) => event.ph !== 'M' && typeof event.ts === 'number').sort((a, b) => a.ts - b.ts);
+
+  // The failure's time: the first event that names a failed file and ends it, else the last event that names one.
+  const named = timed.filter(mentions);
+  const finish = named.find(
+    (event) => event.name === 'ResourceFinish' && (event.args?.['data'] as { didFail?: boolean } | undefined)?.didFail === true,
+  );
+  const anchor = finish?.ts ?? named.at(-1)?.ts ?? timed.at(-1)?.ts ?? 0;
+  const show = (event: TraceEvent): string => {
+    const args = JSON.stringify(event.args ?? {});
+    return `${((event.ts - anchor) / 1000).toFixed(2)}ms ${event.ph} ${event.cat} ${event.name}${event.dur !== undefined ? ` dur=${(event.dur / 1000).toFixed(2)}ms` : ''} [${where(event)}]${event.id !== undefined ? ` id=${event.id}` : ''} ${args.length > 600 ? `${args.slice(0, 600)}…` : args}`;
+  };
+
+  const lines = [`${timed.length} events; anchor ${finish ? 'ResourceFinish didFail' : 'last mention'}`];
+  lines.push(`-- events naming a failed file (${named.length}) --`);
+  lines.push(...named.slice(0, 250).map(show));
+  // Everything about loading, the worker and navigation from 80 ms before the failure to 20 ms after.
+  const noisy = /^(ThreadControllerImpl|SequenceManager|TaskQueue|RunTask|ThreadPool|MessageLoop|Scheduler|Graphics|cc::|viz|Layer|Paint|v8\.|V8\.|GC|Blink.GC|ScheduledAction|Receive mojo|Send mojo)/;
+  const near = timed.filter(
+    (event) => event.ts >= anchor - 80_000 && event.ts <= anchor + 20_000 && !noisy.test(event.name) && !mentions(event),
+  );
+  lines.push(`-- other events from -80 ms to +20 ms (${near.length}) --`);
+  lines.push(...near.slice(0, 700).map(show));
+  return lines;
+}
