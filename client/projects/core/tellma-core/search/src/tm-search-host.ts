@@ -62,7 +62,6 @@ import {
   type TmActionResult,
   type TmColumnInput,
   type TmColumnPlan,
-  type TmColumnPreference,
   type TmContextError,
   type TmEntityDeclarationInput,
   type TmEntityDescriptor,
@@ -131,7 +130,6 @@ import {
   tmSearchIsExpression,
   tmSearchIsTree,
   tmSearchMaxPage,
-  tmSearchOneValue,
   tmSearchPageSizes,
   tmSearchSameColumns,
   type TmSearchDeclaration,
@@ -163,6 +161,7 @@ import { TmSearchState as TmSearchStateView, tmSearchStateMessage, type TmSearch
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTmSearchTabsMenu } from './tm-search-tabs-menu';
 import { ɵTmSearchTiles } from './tm-search-tiles';
+import { ɵTmSearchTransfer } from './tm-search-transfer';
 import type { ɵTmSearchReturn, ɵTmSearchReturnHost } from './tm-search-return';
 import type { ɵTmSearchTreeGrid } from './tm-search-tree-grid';
 import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-model';
@@ -260,6 +259,16 @@ let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 
 /** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
 let returnModule: typeof import('./tm-search-return') | null = null;
+
+/**
+ * Loads the reading of `search.query`'s and `search.set-columns`'s
+ * arguments, which only an invocation of either needs.
+ *
+ * @returns The chunk's exports.
+ */
+function argsChunk(): Promise<typeof import('./tm-search-args')> {
+  return import('./tm-search-args');
+}
 
 /**
  * The owner's module and its loader, which a test may replace to fail the
@@ -464,6 +473,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     ɵTmSearchBulk,
     ɵTmSearchTabsMenu,
     ɵTmSearchTiles,
+    ɵTmSearchTransfer,
   ],
   providers: [{ provide: ɵTM_SEARCH_CONTEXT, useFactory: (): TmSearchContext => inject(TmSearchHost).ɵcontext }],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -576,7 +586,17 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         </button>
       }
 
-      <!-- The declaration's primary page actions, after Create. -->
+      <!-- Export and Import, whose code loads apart from the route's right after the first render; below sm their
+           items open More, and while rows are selected the selection bar has their place. A picker has neither. -->
+      @if (bulkPage !== null) {
+        <span tmPageToolbar class="tm-search-host__transfer">
+          @defer (on immediate) {
+            <tm-search-transfer [page]="bulkPage" />
+          }
+        </span>
+      }
+
+      <!-- The declaration's primary page actions, after Create, Export and Import. -->
       @for (action of primaryActions(); track action.id) {
         <button tmButton tmPageToolbar type="button" [attr.data-tm-action]="action.id" [pending]="running().has(action.id)" (click)="invoke(action.id)">
           @if (action.icon) {
@@ -1783,21 +1803,28 @@ export class TmSearchHost implements OnInit {
           .map((action) => ({ id: action.id, icon: action.icon, label: this.#l10n.ɵtext(action.labelKey)() })),
   );
 
-  /** The More menu's items: the `menu` page actions, and in the narrowest form every declared one; none while rows are selected. */
+  /**
+   * The More menu's items: the `menu` page actions, and in the narrowest
+   * form Export's and Import's, then every declared one; none while rows
+   * are selected.
+   */
   protected readonly menuActions = computed<readonly TmMenuItem[]>(() => {
     const running = this.#actions.running();
     if (this.selecting()) {
       return [];
     }
-    return this.#declaredActions()
-      .filter((action) => this.compact() || action.group === 'menu')
-      .map((action) => ({
-        id: action.id,
-        label: this.#l10n.ɵtext(action.labelKey)(),
-        ...(action.icon !== undefined && { icon: action.icon }),
-        disabled: running.has(action.id),
-        action: () => void this.invoke(action.id),
-      }));
+    return [
+      ...(this.bulkPage?.more()?.() ?? []),
+      ...this.#declaredActions()
+        .filter((action) => this.compact() || action.group === 'menu')
+        .map((action) => ({
+          id: action.id,
+          label: this.#l10n.ɵtext(action.labelKey)(),
+          ...(action.icon !== undefined && { icon: action.icon }),
+          disabled: running.has(action.id),
+          action: () => void this.invoke(action.id),
+        })),
+    ];
   });
 
   /** The ids of the page actions running, which their buttons show busy. */
@@ -1846,7 +1873,7 @@ export class TmSearchHost implements OnInit {
   /** The page's context, which `injectTmSearch()` returns and the page actions receive. Internal. */
   readonly ɵcontext: TmSearchContext;
 
-  /** What the selection bar reads of the page; `null` in a picker, whose selection has no bar. */
+  /** What the selection bar and the Export and Import controls read of the page; `null` in a picker, which has none of them. */
   protected readonly bulkPage: ɵTmSearchBulkPage | null;
 
   /** Creates the host: its strings and icons, the read's side effects, and the address it follows. */
@@ -1891,6 +1918,9 @@ export class TmSearchHost implements OnInit {
         : {
             context: this.ɵcontext,
             compact: this.compact,
+            selecting: this.selecting,
+            request: this.request,
+            more: signal<Signal<readonly TmMenuItem[]> | null>(null),
             actions: computed(() => (this.#declared().pageActions ?? []).filter((action) => action.selection === true)),
             injector: this.#injector,
             region: this.ids.region,
@@ -3428,9 +3458,9 @@ export class TmSearchHost implements OnInit {
         id: 'search.query',
         labelKey: 'tm.search.query',
         params: QUERY_PARAMS,
-        invoke: (args) => {
-          this.#update(queryPatch(args));
-          return Promise.resolve(done);
+        invoke: async (args) => {
+          this.#update((await argsChunk()).ɵtmSearchQueryPatch(args));
+          return done;
         },
       },
       destroyRef,
@@ -3440,13 +3470,13 @@ export class TmSearchHost implements OnInit {
         id: 'search.set-columns',
         labelKey: 'tm.search.setColumns',
         params: COLUMNS_PARAMS,
-        invoke: (args) => {
+        invoke: async (args) => {
           // Each entry reads as a stored preference's does: a declared expression keeps its label and type.
-          const columns = columnsArgs(args);
+          const columns = (await argsChunk()).ɵtmSearchColumnsArgs(args);
           if (columns.length > 0) {
             this.#setColumns(tmSearchColumnsFromPreference(this.#declaration(), columns));
           }
-          return Promise.resolve(done);
+          return done;
         },
       },
       destroyRef,
@@ -3531,60 +3561,3 @@ function columnIdentity(column: TmColumnInput<string>): string {
   return tmSearchIsExpression(column) ? `=${column.expression}` : tmSearchColumnKey(column).toLowerCase();
 }
 
-/**
- * The columns `search.set-columns`'s arguments name: each column key and
- * each expression that is one value with no parameter, as the column
- * editor's form takes them; the rest left out.
- *
- * @param args - The arguments.
- * @returns The columns, as a preference stores them.
- */
-function columnsArgs(args: TmJson): readonly TmColumnPreference[] {
-  const given = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as TmJsonObject)['columns'] : undefined;
-  return (Array.isArray(given) ? given : []).filter(
-    (entry): entry is TmColumnPreference =>
-      (typeof entry === 'string' && entry !== '') ||
-      (typeof entry === 'object' &&
-        entry !== null &&
-        !Array.isArray(entry) &&
-        typeof entry['expression'] === 'string' &&
-        entry['expression'].trim() !== '' &&
-        tmSearchOneValue(entry['expression'])),
-  );
-}
-
-/**
- * The query patch `search.query`'s arguments name: each known member of
- * its type, the rest left out.
- *
- * @param args - The arguments.
- * @returns The patch.
- */
-function queryPatch(args: TmJson): Partial<TmSearchQuery> {
-  const given = (typeof args === 'object' && args !== null && !Array.isArray(args) ? args : {}) as TmJsonObject;
-  const patch: { -readonly [K in keyof TmSearchQuery]?: TmSearchQuery[K] } = {};
-  const text = (name: 'q' | 'tab' | 'filter' | 'order'): void => {
-    if (typeof given[name] === 'string') {
-      patch[name] = given[name];
-    }
-  };
-  const record = (name: 'columnFilters' | 'custom'): void => {
-    const value = given[name];
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      patch[name] = Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
-    }
-  };
-  text('q');
-  text('tab');
-  text('filter');
-  text('order');
-  record('columnFilters');
-  record('custom');
-  if (typeof given['inactive'] === 'boolean') {
-    patch.inactive = given['inactive'];
-  }
-  if (typeof given['page'] === 'number' && Number.isInteger(given['page']) && given['page'] >= 1) {
-    patch.page = given['page'];
-  }
-  return patch;
-}

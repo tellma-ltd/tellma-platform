@@ -19,6 +19,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
+├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 └── specs/                   # the flows
 ```
@@ -144,6 +145,11 @@ the development host on `ACME_WEB` or with another worktree.
   `support/entity.ts`. A new search flow warms the app up first (`warmUp`), so its lazy chunks come
   from the service worker's cache: a cold load's chunk fetches can abort and leave the page
   loading. `search-page.spec.ts` stays cold on purpose, so the cold load it covers keeps a flow.
+- The export and import flows take their texts in both languages (`TRANSFER_TEXT`), the Export and
+  Import controls, the import dialog and the Export menu's download (`exportByMenu`) from
+  `support/transfer.ts`. An import runs in the sandbox tenant (2), as an update of a customer's
+  own export for import, which writes its values back unchanged; each flow and project imports a
+  customer of its own (`IMPORT_CODES`), so no two parallel runs write one row.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's

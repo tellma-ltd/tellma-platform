@@ -19,6 +19,13 @@ import {
   settled,
 } from '../support/search';
 import { closeHeld, holdPreferenceWrites } from '../support/shell';
+import {
+  IMPORT_CODES,
+  TRANSFER_TEXT,
+  importButton,
+  importDialog,
+  isPost,
+} from '../support/transfer';
 
 // The search page by keyboard alone (spec 0030 §6, §19): a printable key
 // typed on the page searches, the arrows move the highlight from the field,
@@ -269,6 +276,62 @@ test.describe('keyboard only', () => {
     });
   });
 
-  // The import dialog arrives with the export and import checkpoint (spec 0030 §13.3).
-  test.fixme('an import runs by keyboard alone', async () => {});
+  test('an import runs by keyboard alone, from the Export menu to Done', async ({
+    page,
+    lang,
+    cast,
+  }, testInfo) => {
+    const text = TRANSFER_TEXT[lang];
+    const code = IMPORT_CODES.keyboard[lang];
+    await signInAs(page, cast.user);
+    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+    await warmUp(page, '/1');
+    await settleRead(page, 'customers', () =>
+      page.goto(`/2/customers?view=grid&q=${encodeURIComponent(code)}`),
+    );
+    await expect(gridRows(page)).toHaveCount(1);
+
+    // --- Tab reaches Export; Enter opens its menu, and Export for import downloads the file ---
+    await pressUntilFocused(page, 'Tab', 'tm-search-host [data-tm-export]');
+    await page.keyboard.press('Enter');
+    const download = page.waitForEvent('download');
+    await chooseMenuItem(page, text.exportForImport);
+    const file = testInfo.outputPath(`${code}.xlsx`);
+    await (await download).saveAs(file);
+
+    // --- Tab reaches Import; Enter opens the dialog ---
+    await pressUntilFocused(page, 'Tab', 'tm-search-host [data-tm-import]');
+    await page.keyboard.press('Enter');
+    const dialog = importDialog(page);
+    await expect(dialog).toHaveAttribute('data-step', 'file');
+
+    // --- Tab reaches the drop zone, and Enter opens the file picker ---
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog tm-dropzone');
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Enter');
+    await (await chooser).setFiles(file);
+    await expect(dialog).toHaveAttribute('data-step', 'check');
+
+    // --- Tab reaches the mode, and the arrows choose Update existing rows ---
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog [data-tm-import-mode]');
+    const update = dialog.getByRole('radio', { name: text.update });
+    for (let press = 0; press < 3 && !(await update.isChecked()); press++) {
+      await page.keyboard.press('ArrowDown');
+    }
+    await expect(update).toBeChecked();
+
+    // --- Tab reaches Import, and Enter imports: the customer's own values go back unchanged ---
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog [data-tm-import-run]');
+    const imported = page.waitForResponse((response) => isPost(response, 2, 'customers/import'));
+    await page.keyboard.press('Enter');
+    const response = await imported;
+    expect(response.ok(), `the import: ${response.status()}`).toBe(true);
+
+    // --- The result step; Tab reaches Done, and Enter closes the dialog, focus back on Import ---
+    await expect(dialog).toHaveAttribute('data-step', 'result');
+    await pressUntilFocused(page, 'Tab', 'tm-import-dialog [data-tm-import-done]');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(importButton(page)).toBeFocused();
+  });
 });
