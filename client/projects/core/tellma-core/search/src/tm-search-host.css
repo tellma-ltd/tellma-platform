@@ -103,11 +103,12 @@
 
 /* ---- the Filters button ---- */
 
-/* The count keeps room for two digits, so the button keeps its width as filters apply. */
+/* The count keeps room for the counter's own two-digit pill (two of its 11px digits, its padding and its border,
+   about 24px), so the button keeps its width as filters apply: 3.5ch of the button's larger face covers it. */
 .tm-search-host__filters-count {
   display: inline-flex;
   justify-content: center;
-  min-inline-size: 2.5ch;
+  min-inline-size: 3.5ch;
 }
 
 /* The error tone while the filter expression is not valid. */

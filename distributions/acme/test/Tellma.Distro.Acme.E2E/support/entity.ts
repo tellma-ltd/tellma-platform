@@ -360,10 +360,11 @@ export function recordedFetches(page: Page): Promise<readonly RecordedFetch[]> {
 /**
  * The paths of the shell's own traffic, which runs whatever page shows:
  * syncs, the inbox summary, the hub, the user's own writes, telemetry, and
- * the session and distribution reads. The shell's specs pin it.
+ * the session and distribution reads, and the files the rows name (a tile's
+ * picture is a file, not a read). The shell's specs pin it.
  */
 const SHELL_TRAFFIC =
-  /\/(?:client\/sync|inbox\/summary|users\/me\/|client-telemetry|distribution-info)|^\/(?:\d+\/hub|bff)\//;
+  /\/(?:client\/sync|inbox\/summary|users\/me\/|client-telemetry|distribution-info)|^\/(?:\d+\/hub|\d+\/blobs|bff)\//;
 
 /** The barrier request's URL, less its token: a read of the distribution's facts, marked as the flow's. */
 const BARRIER = '/api/distribution-info?e2e-barrier=';
@@ -371,7 +372,7 @@ const BARRIER = '/api/distribution-info?e2e-barrier=';
 /**
  * Records the paths of the requests the context's pages send from now on
  * for entity data or metadata: every server request but the shell's own
- * traffic, and every read of the Entities chunk. The service worker's own
+ * traffic and the rows' files, and every read of the Entities chunk. The service worker's own
  * fetch of a page's request is that request again, so only the pages'
  * count.
  *
@@ -548,15 +549,20 @@ export async function releaseUserWrites(page: Page): Promise<void> {
 }
 
 /**
- * Waits until every animation on the page has finished, so an overlay that
- * fades in is measured or scanned as it rests.
+ * Waits until every finite animation on the page has finished, so an
+ * overlay that fades in is measured or scanned as it rests. An endless one,
+ * such as a skeleton's shimmer or a progress bar's sweep, never finishes,
+ * so it is left running.
  *
  * @param page - The page.
  */
 export async function animationsFinished(page: Page): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
-      document.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
 }

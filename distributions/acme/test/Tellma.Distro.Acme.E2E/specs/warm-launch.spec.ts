@@ -17,11 +17,16 @@ import {
   recordRequests,
   test,
 } from '../support/acme';
+import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { gridRows, settled } from '../support/search';
 
 // The instant warm launch (spec 0024 §14): once the app is warm, every route
 // family shows its chrome within a second from the device alone, with every
 // server request held and with the device offline; and the app's first
-// server request starts only after its first render.
+// server request starts only after its first render. A search page, a list
+// and a tree alike, also draws its column headers and skeleton rows within
+// that second, and its rows then replace the skeleton with no layout shift
+// (spec 0030 §5.3, §19).
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -30,6 +35,9 @@ const FAMILIES = [
   { family: 'a drill-through list', path: '/1/list/customers', heading: 'customers' },
   { family: 'the tenant picker', path: '/tenants', heading: 'chooseTenant' },
 ] as const satisfies readonly { family: string; path: string; heading: keyof AcmeText }[];
+
+/** The search pages whose headers and skeleton rows the warm launch checks: a list and a tree. */
+const SEARCH_PAGES = ['/1/customers', '/1/centers'] as const;
 
 /** The chrome's budget on a warm launch, on a quiet machine. */
 const WARM_CHROME_MS = 1_000;
@@ -71,6 +79,30 @@ async function launchWarm(
   );
 }
 
+/**
+ * When the search page's Code header and its skeleton rows first showed,
+ * measured in the page from the document's start.
+ *
+ * @param page - The page, navigating to a search page.
+ * @returns The time, in milliseconds.
+ */
+function headersShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible('tm-search-host [role="columnheader"][data-key="Code"]') &&
+          visible('tm-search-host [data-tm-skeleton]')
+          ? performance.now()
+          : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
 test.describe('warm launch', () => {
   test.beforeEach(async ({ page, cast }) => {
     await recordRequests(page.context());
@@ -96,5 +128,34 @@ test.describe('warm launch', () => {
       await launchWarm(page, family, text, false);
     }
     await online();
+  });
+
+  test('a search page shows its headers and skeleton rows within a second with every server request held, then its rows with no shift', async ({
+    page,
+  }) => {
+    await recordShifts(page);
+    for (const path of SEARCH_PAGES) {
+      // --- The headers and the skeleton rows, from the device alone, a few times ---
+      const hold = await holdNetwork(page);
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await headersShownAt(page));
+      }
+      expect(
+        median(shown),
+        `${path}: the headers and the skeleton rows, ${shown.map(Math.round).join(', ')} ms`,
+      ).toBeLessThan(WARM_CHROME_MS * ACME_PERF_MULTIPLIER);
+
+      // --- The rows replace the last sample's skeleton, and nothing moves ---
+      await hold.release();
+      await expect(gridRows(page).first()).toBeVisible();
+      await settled(page);
+      const shifts = await settledShifts(page);
+      expect(
+        shifts.map((shift) => shift.value),
+        `${path}: ${describeShifts(shifts)}`,
+      ).toEqual([]);
+    }
   });
 });
