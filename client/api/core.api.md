@@ -258,6 +258,11 @@ export class TmAppVersion {
 }
 
 // @public
+export interface TmAssignmentsSeenResult {
+    readonly seenAt: string;
+}
+
+// @public
 export interface TmAssignmentsSummary {
     readonly latest: readonly TmEntityType<'core.Assignment'>[];
     readonly latestByMe: readonly TmEntityType<'core.Assignment'>[];

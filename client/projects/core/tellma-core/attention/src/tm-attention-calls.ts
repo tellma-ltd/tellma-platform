@@ -8,6 +8,7 @@ import {
   TM_NOW,
   TmApi,
   TmApiError,
+  type TmAssignmentsSeenResult,
   TmClientStore,
   type TmEntityType,
   type TmInboxSummary,
@@ -166,7 +167,7 @@ export class TmAttentionCalls {
    */
   async seen(panel: TmPanel, tenantId: number): Promise<TmSeenRelease | null> {
     try {
-      const result = await this.#api.write<TmInboxVerbResult | { readonly seenAt: string }>(
+      const result = await this.#api.write<TmInboxVerbResult | TmAssignmentsSeenResult>(
         panel === 'bell' ? 'inbox/seen' : 'assignments/seen',
         {},
         { tenantId },

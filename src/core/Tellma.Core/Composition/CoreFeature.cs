@@ -267,13 +267,16 @@ namespace Tellma.Core.Composition
                 .ClientEvent(Notifier.InboxChangedEvent)
                 .ClientEvent(SessionEndedEvent.Name);
 
-            // --- Assignments: the hand-off table, the writer and its statements' table type, and the event ---
-            // spec 0028 §2.1, §3 and §4.5. The table is mapped here; its read-only stack, the self-scope
-            // and the summary come with the read side. The [Assignable] realizer runs with the stacks:
-            // the descriptor's capability, the delete effect, and the assignments check, which the
-            // composition registers with the options.
+            // --- Assignments: the hand-off table and its read-only stack with the summary and seen
+            // actions, the self-scope, the writer and its statements' table type, and the event ---
+            // spec 0028 §2, §3, §4. The stack serves query and details reads under the self-scope;
+            // its service's collaborators are registered by the composition with the options. The
+            // [Assignable] realizer runs with the stacks: the descriptor's capability, the trail
+            // extra, the delete effect, and the assignments check, which the composition registers.
             _ = contribution
+                .Entity<Assignment, AssignmentService>()
                 .Model<AssignmentConfiguration>()
+                .Singleton<IAccessCriteriaProvider, AssignmentAccessCriteria>()
                 .TableType<AssignmentRequestList>()
                 .Scoped<IAssignments, AssignmentsWriter>()
                 .ClientEvent(AssignmentsWriter.ChangedEvent);

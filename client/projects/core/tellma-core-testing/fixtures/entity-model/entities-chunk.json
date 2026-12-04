@@ -2631,17 +2631,20 @@
     },
     {
       "name": "core.Assignment",
-      "segment": null,
+      "segment": "assignments",
       "labelKey": "Core_Assignment",
       "pluralLabelKey": "Core_Assignment_Plural",
       "newLabelKey": "Entity_New",
-      "operations": [],
+      "operations": [
+        "query",
+        "details"
+      ],
       "capabilities": [],
       "displayName": {
         "source": "Id",
         "multilingual": false
       },
-      "kind": "readonly",
+      "kind": "stack",
       "key": {
         "property": "Id",
         "type": "int"
@@ -2807,11 +2810,39 @@
         }
       ],
       "children": [],
-      "actions": [],
+      "actions": [
+        {
+          "name": "summary",
+          "kind": "api",
+          "builtIn": false,
+          "action": null,
+          "labelKey": "Core_Assignment_Action_Summary",
+          "mutation": false,
+          "idempotent": true,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own"
+        },
+        {
+          "name": "seen",
+          "kind": "api",
+          "builtIn": false,
+          "action": null,
+          "labelKey": "Core_Assignment_Action_Seen",
+          "mutation": true,
+          "idempotent": true,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own"
+        }
+      ],
       "relatedSelect": [
         "Id"
       ],
-      "defaultOrderBy": "Id desc",
+      "defaultOrderBy": "AssignedAt desc, Id desc",
       "searchable": [],
       "prefixSearchable": [],
       "naturalKeys": [],
