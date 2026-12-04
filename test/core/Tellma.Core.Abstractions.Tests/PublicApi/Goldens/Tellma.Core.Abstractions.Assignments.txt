@@ -11,6 +11,7 @@ public sealed class Assignment : Entity<int>
     public const int CommentLength = 1024
     public const int ResourceLength = 128
     public const int StateLength = 9
+    public const string DefaultSelectText = "Id,Resource,TargetId,State,AssigneeId,AssignedById,AssignedAt,IsReturn,Comment,CaptionJson,ClosedAt,ClosedById"
     public ctor()
     public int AssigneeId { get; set; }
     public int? AssignedById { get; set; }
@@ -68,6 +69,20 @@ public sealed record AssignmentTarget : IEquatable<AssignmentTarget>
     public static bool op_Inequality(AssignmentTarget? left, AssignmentTarget? right)
     public void Deconstruct(out long TargetId, out AssignmentCaption? Caption)
 
+public sealed record AssignmentTrail : IEquatable<AssignmentTrail>
+    public IReadOnlyList<Assignment> Rows { get; init; }
+    public RelatedEntities Related { get; init; }
+    public bool Equals(AssignmentTrail? other)
+    public bool HasMore { get; init; }
+    public const string ExtraName = "assignments"
+    public ctor(IReadOnlyList<Assignment> Rows, RelatedEntities Related, bool HasMore)
+    public override bool Equals(object? obj)
+    public override int GetHashCode()
+    public override string ToString()
+    public static bool op_Equality(AssignmentTrail? left, AssignmentTrail? right)
+    public static bool op_Inequality(AssignmentTrail? left, AssignmentTrail? right)
+    public void Deconstruct(out IReadOnlyList<Assignment> Rows, out RelatedEntities Related, out bool HasMore)
+
 public sealed class AssignmentsOptions
     public const string SectionPath = "Tellma:Assignments"
     public ctor()
@@ -78,6 +93,34 @@ public sealed class AssignmentsOptions
     public int SummaryLatestCount { get; set; }
     public int TrailRowCount { get; set; }
 
+public sealed record AssignmentsSeenResult : IEquatable<AssignmentsSeenResult>
+    public DateTimeOffset SeenAt { get; init; }
+    public bool Equals(AssignmentsSeenResult? other)
+    public ctor(DateTimeOffset SeenAt)
+    public override bool Equals(object? obj)
+    public override int GetHashCode()
+    public override string ToString()
+    public static bool op_Equality(AssignmentsSeenResult? left, AssignmentsSeenResult? right)
+    public static bool op_Inequality(AssignmentsSeenResult? left, AssignmentsSeenResult? right)
+    public void Deconstruct(out DateTimeOffset SeenAt)
+
+public sealed record AssignmentsSummary : IEquatable<AssignmentsSummary>
+    public DateTimeOffset? SeenAt { get; init; }
+    public IReadOnlyList<Assignment> Latest { get; init; }
+    public IReadOnlyList<Assignment> LatestByMe { get; init; }
+    public RelatedEntities Related { get; init; }
+    public bool Equals(AssignmentsSummary? other)
+    public ctor(int Open, int New, int OpenByMe, DateTimeOffset? SeenAt, IReadOnlyList<Assignment> Latest, IReadOnlyList<Assignment> LatestByMe, RelatedEntities Related)
+    public int New { get; init; }
+    public int Open { get; init; }
+    public int OpenByMe { get; init; }
+    public override bool Equals(object? obj)
+    public override int GetHashCode()
+    public override string ToString()
+    public static bool op_Equality(AssignmentsSummary? left, AssignmentsSummary? right)
+    public static bool op_Inequality(AssignmentsSummary? left, AssignmentsSummary? right)
+    public void Deconstruct(out int Open, out int New, out int OpenByMe, out DateTimeOffset? SeenAt, out IReadOnlyList<Assignment> Latest, out IReadOnlyList<Assignment> LatestByMe, out RelatedEntities Related)
+
 public static class AssignmentsTelemetryNames
     public const string AssignOperation = "assign"
     public const string CompleteOperation = "complete"
@@ -86,6 +129,7 @@ public static class AssignmentsTelemetryNames
     public const string MeterName = "Tellma.Core"
     public const string OperationTag = "op"
     public const string ResourceTag = "resource"
+    public const string Summaries = "tellma.assignments.summaries"
     public const string WithdrawOperation = "withdraw"
     public const string Written = "tellma.assignments.written"
 

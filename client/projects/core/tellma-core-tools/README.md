@@ -223,8 +223,9 @@ page's selection bar, whose new lazy chunks split the shared chunks further: 86.
 86.78 with the stock users pages; then for the page hatch, the compact header and the page action
 bar's element: 88.83 on a local Release build of Acme; then for the record that follows its
 entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (170),
-`workerShell` (warn 1,536), `corePrimaryFirstFrame` (55.5, raised from 55 for the stock admin
-pages' declarations: 55.07 KB measured on Acme's build), `codedReports` (16) and `bootScript`
+`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56, raised from 55 for the stock admin
+pages' declarations: 55.07 KB measured on Acme's build; then for the Assignments page's
+declaration joining the core feature: 55.58 on a local Release build of Acme), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).
 
 A route's figure is what its first visit loads before it renders, beyond the initial set: the

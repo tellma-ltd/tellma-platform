@@ -25,8 +25,8 @@ import { tmWritePlatformAssets } from './platform-assets.js';
 // the built app does), exports the ASP.NET Core development certificate, and
 // runs `ng serve` over HTTPS on the worktree's client port, with the brand
 // files' ratios defined for the app's code as `build` defines them, proxying
-// every path the server owns (the routing words, websockets included) to the
-// distribution's web host. It sets no CSP and registers no worker: the dev
+// every path the server owns (the routing words and ASP.NET Core's static web
+// assets, websockets included) to the distribution's web host. It sets no CSP and registers no worker: the dev
 // server serves the app unbuilt. Inside the platform's own repository it
 // first writes the platform's generated assets (the token stylesheets and
 // the boot script template), which a published package already holds.
@@ -76,9 +76,17 @@ function escape(text: string): string {
 }
 
 /**
- * The dev server's proxy configuration: the server's first segments, and its
- * segments under a tenant id, to the web host, websockets included. The
- * keys are regular expressions over the request URL.
+ * The first segment of ASP.NET Core's static web assets (a Razor class
+ * library's files, under `/_content/{library}/`), which the server's own
+ * pages, such as the identity server's sign-in page, link from the root.
+ */
+const STATIC_WEB_ASSETS_SEGMENT = '_content';
+
+/**
+ * The dev server's proxy configuration: the server's first segments, ASP.NET
+ * Core's static web assets, and the server's segments under a tenant id, to
+ * the web host, websockets included. The keys are regular expressions over
+ * the request URL.
  *
  * @param routing - The routing words of the Core chunk.
  * @param webPort - The web host's port on localhost.
@@ -88,9 +96,10 @@ export function tmProxyConfig(routing: TmEmittedRouting, webPort: number): Recor
   const target = { target: `https://localhost:${webPort}`, secure: false, ws: true };
   const words = (list: readonly string[]): string => list.map(escape).join('|');
   const config: Record<string, unknown> = {};
-  if (routing.serverFirstSegments.length > 0) {
-    config[`^/(?:${words(routing.serverFirstSegments)})(?:[/?#]|$)`] = target;
-  }
+  // The routing words leave out the static web assets: in production the web
+  // host serves them beside the app from one origin, so only the dev server,
+  // on an origin of its own, must send them on.
+  config[`^/(?:${words([...routing.serverFirstSegments, STATIC_WEB_ASSETS_SEGMENT])})(?:[/?#]|$)`] = target;
   if (routing.serverTenantSegments.length > 0) {
     config[`^/[0-9]+/(?:${words(routing.serverTenantSegments)})(?:[/?#]|$)`] = target;
   }
