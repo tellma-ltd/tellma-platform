@@ -92,6 +92,20 @@
     "kind": "stack"
   },
   {
+    "name": "core.Assignment",
+    "segment": null,
+    "labelKey": "Core_Assignment",
+    "pluralLabelKey": "Core_Assignment_Plural",
+    "newLabelKey": "Entity_New",
+    "operations": [],
+    "capabilities": [],
+    "displayName": {
+      "source": "Id",
+      "multilingual": false
+    },
+    "kind": "readonly"
+  },
+  {
     "name": "core.Blob",
     "segment": null,
     "labelKey": "Core_Blob",

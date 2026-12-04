@@ -11,6 +11,9 @@ export type AcmeCustomerType = 'Retail' | 'wholesale-trade';
 /** The values of the enum `acme.Priority`, as the wire spells them. */
 export type AcmePriority = 'Low' | 'High';
 
+/** The values of the enum `core.AssignmentState`, as the wire spells them. */
+export type CoreAssignmentState = 'Open' | 'Handed' | 'Completed' | 'Withdrawn';
+
 /** The values of the enum `core.BlobState`, as the wire spells them. */
 export type CoreBlobState = 'Staged' | 'Committed' | 'Released' | 'Deleting';
 
@@ -160,6 +163,34 @@ export interface AcmeCustomerExtra {
   id: number;
   /** The property `Note`. */
   note?: string | null;
+}
+
+/** A row of the entity `core.Assignment`, as the wire carries it. */
+export interface CoreAssignment {
+  /** The property `Id`. */
+  id: number;
+  /** The property `Resource`. */
+  resource: string;
+  /** The property `TargetId`. */
+  targetId: TmDecimal;
+  /** The property `State`. */
+  state: CoreAssignmentState;
+  /** The property `AssigneeId`. */
+  assigneeId: number;
+  /** The property `AssignedById`. */
+  assignedById?: number | null;
+  /** The property `AssignedAt`. */
+  assignedAt: string;
+  /** The property `IsReturn`. */
+  isReturn: boolean;
+  /** The property `Comment`. */
+  comment?: string | null;
+  /** The property `CaptionJson`. */
+  captionJson?: string | null;
+  /** The property `ClosedAt`. */
+  closedAt?: string | null;
+  /** The property `ClosedById`. */
+  closedById?: number | null;
 }
 
 /** A row of the entity `core.Blob`, as the wire carries it. */
@@ -737,6 +768,8 @@ declare module '@tellma/core' {
     'acme.CustomerContact': AcmeCustomerContact;
     /** The entity `acme.CustomerExtra`. */
     'acme.CustomerExtra': AcmeCustomerExtra;
+    /** The entity `core.Assignment`. */
+    'core.Assignment': CoreAssignment;
     /** The entity `core.Blob`. */
     'core.Blob': CoreBlob;
     /** The entity `core.Export`. */
@@ -801,6 +834,13 @@ declare module '@tellma/core' {
       scalars: 'Id' | 'Note';
       groups: never;
       navigations: {};
+      children: {};
+    };
+    /** The path shape of the entity `core.Assignment`. */
+    'core.Assignment': {
+      scalars: 'Id' | 'Resource' | 'TargetId' | 'State' | 'AssigneeId' | 'AssignedById' | 'AssignedAt' | 'IsReturn' | 'Comment' | 'CaptionJson' | 'ClosedAt' | 'ClosedById';
+      groups: never;
+      navigations: { Assignee: 'core.User'; AssignedBy: 'core.User'; ClosedBy: 'core.User' };
       children: {};
     };
     /** The path shape of the entity `core.Blob`. */

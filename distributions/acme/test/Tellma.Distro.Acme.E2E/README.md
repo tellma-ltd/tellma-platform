@@ -16,7 +16,7 @@ Tellma.Distro.Acme.E2E/
 ├── scripts/e2e.mjs          # picks the host's port and runs Playwright
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
-├── support/acme.ts          # the fixture (the CSP watch), the casts and texts, shared page probes
+├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
@@ -99,7 +99,11 @@ the development host on `ACME_WEB` or with another worktree.
 
 - Import `test` and `expect` from `support/acme.ts`. Every context, the test's own and each one
   `newContext()` opens, runs under a watch of the content security policy, and a test fails on any
-  `securitypolicyviolation`.
+  `securitypolicyviolation`. The test's own page runs under `tmWatchPage`: a failed test prints,
+  with its error, what the page and the service worker did (navigations, loads, errors, failed and
+  unanswered requests, the current document's apart from those an earlier document left behind,
+  the app's telemetry) and what the page, the store and the worker held at the end, so a failure on
+  a CI runner can be read from the run's log alone.
 - Sign in with `signInAs(page, email)` for a ready session, or `tmSignInToIdentityAs(context, email)`
   to sign in through the app's own round trip. The identity engine sends at most ten codes per
   address an hour, so each principal spends one code per host at most: its identity sign-in is kept

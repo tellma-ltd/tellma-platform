@@ -14,7 +14,10 @@ import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmBootResult } from '../boot/tm-boot-types';
 import { TmPageActions } from '../context/tm-page-actions';
 import { TmPageContexts } from '../context/tm-page-contexts';
+import { TmEntities } from '../entity/tm-entities';
 import type { TmTelemetryItem } from '../observe/tm-telemetry';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { TmFakeSessionHost } from '../session/tm-session.testing.util';
 import { TmClientStore } from '../state/store/tm-client-store';
 import {
   tmAppRig,
@@ -269,6 +272,56 @@ describe('the route host', () => {
     await tmSettle();
     const error = harness.fixture.debugElement.query(By.directive(TmRouteError));
     expect((error.componentInstance as TmRouteError).view()).toBe(TM_ROUTE_ERROR_VIEWS[kind]);
+  });
+
+  it('loads the document again on Try again after a chunk fails to load, and imports nothing more in place', async () => {
+    // Chromium today keeps a module that failed to load as failed until its document goes.
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
+    tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    const harness = await tmNavigate('/17/credit-review');
+    await tmSettle();
+    const retry = [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again');
+    expect(retry).toBeDefined();
+
+    retry!.click();
+    await tmSettle();
+    expect(page.reloads).toBe(1);
+    expect(tmLoadTestPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the view on Try again after a chunk fails to load while the browser is offline', async () => {
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
+    tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    const harness = await tmNavigate('/17/credit-review');
+    await tmSettle();
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
+      await tmSettle();
+      expect(page.reloads).toBe(0);
+      expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).not.toBeNull();
+    } finally {
+      offline.mockRestore();
+    }
+  });
+
+  it('loads in place on Try again after the Entities chunk failed to load, which no new document needs', async () => {
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
+    // The Entities chunk is a fetch of the metadata, not a module: its failure is no module's.
+    const load = vi.spyOn(TestBed.inject(TmEntities), 'load').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const harness = await tmNavigate('/17/centers');
+    await tmSettle();
+    const error = harness.fixture.debugElement.query(By.directive(TmRouteError));
+    expect((error.componentInstance as TmRouteError).view()).toBe(TM_ROUTE_ERROR_VIEWS.offline);
+
+    [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
+    await tmSettleUntil(() => harness.fixture.debugElement.query(By.directive(TmRouteError)) === null);
+    expect(page.reloads).toBe(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(hostElement(harness).getAttribute('aria-busy')).toBeNull();
   });
 
   it('titles the document after the page and moves focus to its title on a path change', async () => {

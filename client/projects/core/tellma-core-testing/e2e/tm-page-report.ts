@@ -1,0 +1,222 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+// The report of a watched page, written when a test fails: what the page
+// and its context's service worker did while the test ran, which requests
+// never got an answer, and the page's state at the end. A CI run's logs are
+// often the only evidence of a rare failure, so the report is plain text,
+// bounded in size, and printed with the failure. These functions are pure,
+// so the unit suite checks them; the recorder that feeds them is in
+// `tm-page-watch.ts`.
+
+/** One moment the watch recorded. */
+export interface TmPageEvent {
+  /** When it happened, in milliseconds since the watch started. */
+  readonly at: number;
+  /** What happened, in one line. */
+  readonly text: string;
+}
+
+/** A request of the page or its context's worker that had no answer when the report was written. */
+export interface TmPendingRequest {
+  /** When it was sent, in milliseconds since the watch started. */
+  readonly at: number;
+  /** Its HTTP method. */
+  readonly method: string;
+  /** Its URL. */
+  readonly url: string;
+  /** Whether the service worker sent it, rather than a page. */
+  readonly worker: boolean;
+  /** The page's document it was sent under: 0 for the one the watch started on, then one more for each document that replaced it. */
+  readonly document: number;
+}
+
+/** What the report says about the page at its end. */
+export interface TmPageReportInput {
+  /** How long the watch ran, in milliseconds. */
+  readonly elapsed: number;
+  /** The page's state now, one `name: value` line each; a probe that failed says why. */
+  readonly state: readonly string[];
+  /** The text of the worker's `/ngsw/state` page, or why it could not be read. */
+  readonly worker: string;
+  /** The page's document now, counted as {@link TmPendingRequest.document} counts it. */
+  readonly document: number;
+  /** The requests still unanswered. */
+  readonly pending: readonly TmPendingRequest[];
+  /** Everything the watch recorded, oldest first. */
+  readonly events: readonly TmPageEvent[];
+}
+
+/** The most events a report lists: the latest ones. */
+const MAX_EVENTS = 120;
+
+/** The most unanswered requests a report lists: the oldest ones. */
+const MAX_PENDING = 40;
+
+/** The most characters of the worker's state a report keeps. */
+const MAX_WORKER_CHARS = 3_000;
+
+/** The most characters of the worker's state before its debug log that a report keeps. */
+const MAX_WORKER_HEAD_CHARS = 1_500;
+
+/** The most characters one line keeps. */
+const MAX_LINE_CHARS = 300;
+
+/** The start of an entry of the worker's debug log: its age in brackets, such as `[2s752u]`. */
+const DEBUG_ENTRY = /^\[[0-9a-z]+\] /;
+
+/**
+ * Shortens a text to one line of at most `max` characters: line breaks and
+ * runs of spaces become one space, and a cut text ends with an ellipsis.
+ *
+ * @param text - The text.
+ * @param max - The most characters it keeps.
+ * @returns The line.
+ */
+export function tmOneLine(text: string, max = MAX_LINE_CHARS): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/**
+ * The items of a client telemetry batch, as the app posts it: each one's
+ * name with its properties, so a report shows what the app said about itself
+ * (a store that fell back to memory, a worker in an unrecoverable state, a
+ * chunk that failed to load).
+ *
+ * @param body - The posted body; `null` when the request had none.
+ * @returns One line per item, or the body itself when it is not a batch.
+ */
+export function tmTelemetryItems(body: string | null): readonly string[] {
+  if (!body) {
+    return [];
+  }
+  let batch: unknown;
+  try {
+    batch = JSON.parse(body);
+  } catch {
+    return [tmOneLine(body, 120)];
+  }
+  const items = (batch as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) {
+    return [tmOneLine(body, 120)];
+  }
+  return items.map((item: unknown) => {
+    const { name, properties } = (item ?? {}) as { name?: unknown; properties?: unknown };
+    const props =
+      properties && typeof properties === 'object' && Object.keys(properties).length > 0
+        ? ` ${JSON.stringify(properties)}`
+        : '';
+    return tmOneLine(`${String(name)}${props}`, 200);
+  });
+}
+
+/**
+ * Cuts the worker's `/ngsw/state` page to a bounded size. The part before
+ * its debug log (the driver's state, the versions and their clients, the
+ * idle queue) is kept first. The debug log lists its entries oldest first,
+ * each with its error's stack, so when the log does not fit, its first entry
+ * and its last one, the closest to the end of the test, are kept, each cut
+ * to half of what is left, with a line that counts what was left out.
+ *
+ * @param text - The page's text, or why it could not be read.
+ * @returns Its lines, without blank ones.
+ */
+export function tmWorkerState(text: string): readonly string[] {
+  const cut = (part: string, max: number): string =>
+    part.length > max ? `${part.slice(0, Math.max(0, max - 1))}…` : part;
+  const all = text
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== '');
+  const marker = all.findIndex((line) => line.trim() === 'Debug log:');
+  const head = cut(
+    (marker < 0 ? all : all.slice(0, marker + 1)).join('\n'),
+    marker < 0 ? MAX_WORKER_CHARS : MAX_WORKER_HEAD_CHARS,
+  );
+  if (marker < 0) {
+    return head.split('\n');
+  }
+
+  // --- The debug log's entries: each starts with its age in brackets ---
+  const entries: string[] = [];
+  for (const line of all.slice(marker + 1)) {
+    if (DEBUG_ENTRY.test(line) || entries.length === 0) {
+      entries.push(line);
+    } else {
+      entries[entries.length - 1] += `\n${line}`;
+    }
+  }
+  const room = MAX_WORKER_CHARS - head.length;
+  const log = entries.join('\n');
+  if (log.length <= room) {
+    return [...head.split('\n'), ...(log ? log.split('\n') : [])];
+  }
+
+  // --- A log that does not fit: its first entry and its last, each in half the room ---
+  const first = cut(entries[0], Math.floor(room / 2));
+  const last = entries.length > 1 ? cut(entries[entries.length - 1], Math.floor(room / 2)) : '';
+  const left = Math.max(0, log.length - first.length - last.length);
+  return [
+    ...head.split('\n'),
+    ...first.split('\n'),
+    `… ${left} characters of the debug log left out …`,
+    ...(last ? last.split('\n') : []),
+  ];
+}
+
+/**
+ * Writes the report: the page's state, the worker's state, the current
+ * document's requests still unanswered with how long each waited, apart from
+ * the requests an earlier document left behind, and the latest events.
+ *
+ * @param input - What the watch recorded and read.
+ * @returns The report, in plain text lines.
+ */
+export function tmPageReport(input: TmPageReportInput): string {
+  const seconds = (ms: number): string => `${(ms / 1_000).toFixed(3)}s`;
+  const lines: string[] = [`The page, ${seconds(input.elapsed)} after the watch started:`];
+
+  // --- The page and the store now ---
+  lines.push(...input.state.map((line) => `  ${tmOneLine(line)}`));
+
+  // --- The service worker's own account, cut to a bounded size ---
+  lines.push('The service worker (/ngsw/state):');
+  lines.push(...tmWorkerState(input.worker).map((line) => `  ${line}`));
+
+  // --- The requests that never got an answer: the oldest ones, with a count of the rest ---
+  // A request whose document has gone may never get an end event, so the
+  // current document's requests are listed apart from the ones left behind.
+  const listed = (heading: string, requests: readonly TmPendingRequest[]): void => {
+    lines.push(`${heading}: ${requests.length}`);
+    const sorted = [...requests].sort((a, b) => a.at - b.at);
+    for (const request of sorted.slice(0, MAX_PENDING)) {
+      lines.push(
+        `  sent ${seconds(request.at)}, waited ${seconds(input.elapsed - request.at)}: ${request.method} ${tmOneLine(request.url)}${request.worker ? ' (by the worker)' : ''}`,
+      );
+    }
+    if (sorted.length > MAX_PENDING) {
+      lines.push(`  … ${sorted.length - MAX_PENDING} more`);
+    }
+  };
+  listed(
+    'Unanswered requests',
+    input.pending.filter((request) => request.document === input.document),
+  );
+  const leftBehind = input.pending.filter((request) => request.document !== input.document);
+  if (leftBehind.length > 0) {
+    listed('Left with an earlier document, no end event', leftBehind);
+  }
+
+  // --- The latest events, with a count of the ones left out ---
+  const dropped = Math.max(0, input.events.length - MAX_EVENTS);
+  lines.push(
+    `Events${dropped > 0 ? ` (the latest ${MAX_EVENTS}; ${dropped} earlier left out)` : ''}:`,
+  );
+  for (const event of input.events.slice(dropped)) {
+    lines.push(`  ${seconds(event.at).padStart(8)} ${tmOneLine(event.text)}`);
+  }
+  return lines.join('\n');
+}

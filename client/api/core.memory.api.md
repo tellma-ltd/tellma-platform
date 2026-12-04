@@ -34,6 +34,7 @@ export function tmPageStateKey(path: string): TmPageStateKey;
 // @public
 export interface TmRememberOptions {
     readonly keepStale?: boolean;
+    readonly shows?: readonly string[];
 }
 
 // @public

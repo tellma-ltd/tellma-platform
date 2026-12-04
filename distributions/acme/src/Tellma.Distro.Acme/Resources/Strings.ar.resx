@@ -160,6 +160,24 @@
   <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
     <value>المفتوحة</value>
   </data>
+  <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
+    <value>إسناد</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Assignee" xml:space="preserve">
+    <value>إسناد إلى</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Comment" xml:space="preserve">
+    <value>تعليق</value>
+  </data>
+  <data name="Acme_SalesInvoice_Assignee" xml:space="preserve">
+    <value>المُسنَد إليه</value>
+  </data>
+  <data name="Acme_SalesInvoice_Comment" xml:space="preserve">
+    <value>تعليق</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Post" xml:space="preserve">
+    <value>ترحيل</value>
+  </data>
   <data name="Acme_SalesInvoiceLine" xml:space="preserve">
     <value>بند الفاتورة</value>
   </data>
@@ -245,7 +263,20 @@
   <data name="Acme_Customers_NegativeCreditLimit" xml:space="preserve">
     <value>لا يمكن أن يكون حد الائتمان سالبًا.</value>
   </data>
+  <data name="Acme_SalesInvoices_TooManyToAssign" xml:space="preserve">
+    <value>يمكن إسناد {max} فاتورة على الأكثر في المرة الواحدة.</value>
+  </data>
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>يظهر رقم الفاتورة بعدد أرقام بين 1 و12.</value>
+  </data>
+  <!-- The notice an invoice's assignee receives by email, and its category in the notification settings -->
+  <data name="NotificationCategory_sales" xml:space="preserve">
+    <value>المبيعات</value>
+  </data>
+  <data name="NotificationType_acme_invoice_assigned" xml:space="preserve">
+    <value>أُسندت إليك فاتورة مبيعات</value>
+  </data>
+  <data name="Notification_acme_invoice_assigned" xml:space="preserve">
+    <value>أُسندت إليك فاتورة المبيعات {number}</value>
   </data>
 </root>

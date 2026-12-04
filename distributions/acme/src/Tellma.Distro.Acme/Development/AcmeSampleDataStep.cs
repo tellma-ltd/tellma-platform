@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
@@ -33,8 +34,10 @@ namespace Tellma.Distro.Acme.Development
     ///     <c>acme.sample-data</c>: writes Acme's sample rows into a development tenant (the
     ///     currencies, the customers with some pictures and contacts, the <c>Sales</c>, center
     ///     readers' and customer editors' roles, the end-to-end principals and the sales
-    ///     invoices), then closes the oldest invoices and deactivates some customers and centers.
-    ///     Outside Development it records its completion and writes nothing.
+    ///     invoices), then closes the oldest invoices, deactivates some customers and centers, and
+    ///     assigns the newest invoices to the first administrator, so the assignments tray and the
+    ///     home lists have rows on the first sign-in. Outside Development it records its completion
+    ///     and writes nothing.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -42,7 +45,8 @@ namespace Tellma.Distro.Acme.Development
     ///         are inserted; a stored row is kept as it is, so a re-run at a higher version never
     ///         duplicates and never overwrites a developer's edits. The closed invoices and the
     ///         inactive customers and centers of <see cref="AcmeSampleData" /> and
-    ///         <see cref="AcmeSampleCenters" /> end closed and inactive.
+    ///         <see cref="AcmeSampleCenters" /> end closed and inactive, and an assigned invoice is
+    ///         assigned only while it has no assignment at all, so a developer's hand-off is kept.
     ///     </para>
     ///     <para>
     ///         A row's <c>Name</c> is its name in the tenant's primary language, else its English
@@ -63,10 +67,11 @@ namespace Tellma.Distro.Acme.Development
 
         /// <summary>
         ///     The step's version: 2 added the customer editors' role and its editor, 3 the pinned
-        ///     bar's end-to-end principals, and 4 the Arabic-reading administrator; a re-run at this
-        ///     version inserts what a tenant provisioned at an earlier version lacks.
+        ///     bar's end-to-end principals, 4 the Arabic-reading administrator, and 5 the first
+        ///     administrator's assigned invoices; a re-run at this version inserts what a tenant
+        ///     provisioned at an earlier version lacks.
         /// </summary>
-        public const int StepVersion = 4;
+        public const int StepVersion = 5;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -129,6 +134,7 @@ namespace Tellma.Distro.Acme.Development
             int newUsers = await UsersAsync(services, context.Tenant.Id, languages, roles).ConfigureAwait(false);
             int newInvoices = await InvoicesAsync(services, customers).ConfigureAwait(false);
             await DeactivateCentersAsync(services).ConfigureAwait(false);
+            await AssignInvoicesAsync(services, context.AdminEmail).ConfigureAwait(false);
             AcmeLog.SampleDataProvisioned(logger, context.Tenant.Id, newCurrencies, newCustomers, newRoles, newUsers, newInvoices);
         }
 
@@ -579,6 +585,62 @@ namespace Tellma.Distro.Acme.Development
             }
 
             return rows.Count;
+        }
+
+        // Spec 0018 §6.3: three invoices are assigned to the administrator through
+        // IAssignments.AssignAsync, by the system, as a job would assign them.
+        /// <summary>
+        ///     Assigns the listed invoices that are still open and have never been assigned to the
+        ///     first administrator, by the system, in one call.
+        /// </summary>
+        /// <param name="services">The scope's services.</param>
+        /// <param name="adminEmail">The first administrator's email address; null when the run names none, and nothing is assigned.</param>
+        /// <returns>A task that completes when the invoices are assigned.</returns>
+        private static async Task AssignInvoicesAsync(IServiceProvider services, string? adminEmail)
+        {
+            if (string.IsNullOrWhiteSpace(adminEmail))
+            {
+                return;
+            }
+
+            // --- The administrator, an active individual by the bootstrap ---
+            EntityService<User, int> users = services.GetRequiredService<EntityService<User, int>>();
+            Dictionary<string, int> administrator = await FindAsync(users, nameof(User.Email), [adminEmail], includeInactive: false).ConfigureAwait(false);
+            if (administrator.Count != 1)
+            {
+                return;
+            }
+
+            // --- The listed invoices that are neither closed nor posted ---
+            EntityService<SalesInvoice, int> invoices = services.GetRequiredService<EntityService<SalesInvoice, int>>();
+            Dictionary<string, int> open = await FindAsync(
+                invoices,
+                nameof(SalesInvoice.SerialNumber),
+                [.. AcmeSampleData.AssignedInvoices.Select(static serial => (object)serial)],
+                $"{nameof(SalesInvoice.IsClosed)} = false and {nameof(SalesInvoice.IsPosted)} = false").ConfigureAwait(false);
+            if (open.Count == 0)
+            {
+                return;
+            }
+
+            // --- Those with no assignment in any state: a developer's hand-off or completion is kept ---
+            IDataBatch read = services.GetRequiredService<ITenantDatabase>().CreateBatch(BatchPurpose.Read);
+            BatchResult<RawResult> assigned = read.Sql(
+                $"SELECT DISTINCT [TargetId] FROM [core].[Assignments] WHERE [Resource] = {InvoiceResource};",
+                new SqlOptions(resultSets: 1));
+            _ = await read.ExecuteAsync().ConfigureAwait(false);
+            QueryRowSet rows = assigned.Value.ResultSets[0];
+            HashSet<long> held = [.. ((long[])rows.GetBuffer(0)).Take(rows.RowCount)];
+
+            int assignee = administrator.Values.Single();
+            AssignmentRequest[] requests =
+            [
+                .. open
+                    .Where(invoice => !held.Contains(invoice.Value))
+                    .OrderBy(static invoice => invoice.Value)
+                    .Select(invoice => new AssignmentRequest(InvoiceResource, invoice.Value, assignee, Caption: new AssignmentCaption(Code: invoice.Key))),
+            ];
+            await services.GetRequiredService<IAssignments>().AssignAsync(requests).ConfigureAwait(false);
         }
     }
 }

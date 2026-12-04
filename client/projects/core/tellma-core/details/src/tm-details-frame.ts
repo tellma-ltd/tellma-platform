@@ -738,9 +738,8 @@ export class TmDetailsFrame implements OnInit {
     if (!this.controller.routed || source.kind !== 'details') {
       return null;
     }
-    // Spec 0031 §12.2: the snapshot's canonical URL, which carries its query.
-    const list = this.controller.ɵpaging()?.list() ?? null;
-    const url = list === null ? this.#urls.search(source.entity) : this.#injector.get(Router).parseUrl(list);
+    // Spec 0031 §12.2: the list's canonical URL, which carries its query.
+    const url = this.#injector.get(Router).parseUrl(this.controller.ɵlist());
     return { label: this.#entities.label(source.entity, true), url };
   });
 

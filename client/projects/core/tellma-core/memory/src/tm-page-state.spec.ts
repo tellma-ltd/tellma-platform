@@ -81,6 +81,17 @@ describe('TmPageState', () => {
     expect(pageState.recall(CENTER)).toEqual({ path: CENTER });
   });
 
+  it('marks a page stale for a write to an entity its state embeds, and keeps what it embeds across a remember', () => {
+    rememberAll();
+    pageState.remember(CENTER, { path: CENTER }, { shows: ['acme.Customer'] });
+    pageState.markStale({ tenantId: 17, entity: 'acme.Customer' });
+    expect(stale()).toEqual([CENTER, CUSTOMERS]);
+    // Another tenant's write to it reaches none.
+    pageState.remember(CENTER, { path: CENTER }, { shows: ['acme.Customer'] });
+    pageState.markStale({ tenantId: 18, entity: 'acme.Customer' });
+    expect(pageState.isStale(CENTER)).toBe(false);
+  });
+
   it("marks every page of the tenant stale without an entity, and no other tenant's", () => {
     rememberAll();
     pageState.markStale({ tenantId: 17 });

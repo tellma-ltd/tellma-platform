@@ -43,4 +43,5 @@ export {
   type TmHeldRequest,
   type TmNetworkHold,
 } from './tm-network';
+export { tmWatchPage, type TmPageWatch } from './tm-page-watch';
 export { signInAs, tmExpireSession, tmSignInToIdentityAs } from './tm-sign-in';

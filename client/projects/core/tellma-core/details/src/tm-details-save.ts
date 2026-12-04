@@ -131,6 +131,17 @@ interface TmSaveProblem {
 const RETRIED: ReadonlySet<string> = new Set(['unavailable', 'server']);
 
 /**
+ * Whether a write's failure is one the client never heard the server
+ * answer, so the write may have gone through.
+ *
+ * @param error - The failure.
+ * @returns Whether its outcome is unknown.
+ */
+function unanswered(error: unknown): boolean {
+  return error instanceof TmApiError && error.kind === 'offline' && error.code === 'outcome-unknown';
+}
+
+/**
  * Runs one Save of a record. Internal: the details host calls it with its
  * busy state already set, and clears that state once it settles.
  *
@@ -294,10 +305,23 @@ class TmDetailsSaveRun<T> {
         view?.addEventListener('beforeunload', unload);
         // Spec 0031 §8.1 step 4, §11.1: the draft on disk says a write is in flight until its answer arrives.
         record.ɵdraft?.mark(this.#injector.get(TM_NOW)());
-        return source.write({ model: body, base, concurrency, confirmations: attempt.confirmations }).finally(() => {
-          view?.removeEventListener('beforeunload', unload);
-          record.ɵdraft?.mark(null);
-        });
+        // The mark clears once the write is answered; a write whose answer never came may have gone through, so its
+        // mark stays until a later write is answered, and a reload restores the draft with the warning to check first.
+        return source
+          .write({ model: body, base, concurrency, confirmations: attempt.confirmations })
+          .then(
+            (saved) => {
+              record.ɵdraft?.mark(null);
+              return saved;
+            },
+            (error: unknown) => {
+              if (!unanswered(error)) {
+                record.ɵdraft?.mark(null);
+              }
+              throw error;
+            },
+          )
+          .finally(() => view?.removeEventListener('beforeunload', unload));
       },
       {
         entity: source.entity,

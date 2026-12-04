@@ -217,6 +217,7 @@ namespace Tellma.Core.Tests.Composition
                 ["blobs.deployment"] = true,
                 ["outbox.sender"] = true,
                 ["core.shareables"] = false,
+                ["assignments"] = false,
             };
 
             Assert.Equal(expected, checks);

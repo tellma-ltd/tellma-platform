@@ -269,7 +269,7 @@ namespace Tellma.Core.Access
                 {
                     if (permissions![position].Id == WellKnownIds.AdministratorPermissionId && !IsWildcardGrant(permissions[position]))
                     {
-                        context.Errors.Add(list.Index(position), AccessCodes.AdministratorImmutable);
+                        context.Errors.Add(PermissionPath(context, list, position, permissions[position]), AccessCodes.AdministratorImmutable);
                     }
                 }
             }
@@ -299,8 +299,23 @@ namespace Tellma.Core.Access
             {
                 Permission permission = permissions[position];
                 Permission? was = permission.Id > 0 && stored.TryGetValue(permission.Id, out Permission? found) ? found : null;
-                CheckPermission(context, role, list.Index(position), permission, was, becomesPublic, schema, caller, exempt, now);
+                CheckPermission(context, role, PermissionPath(context, list, position, permission), permission, was, becomesPublic, schema, caller, exempt, now);
             }
+        }
+
+        /// <summary>
+        ///     A permission's path as the caller sent it: the save collapses a role's exact duplicate
+        ///     permissions before the rules run, so a permission's position in the role can sit before
+        ///     its index in the payload.
+        /// </summary>
+        /// <param name="context">The save's context.</param>
+        /// <param name="list">The role's permissions' path.</param>
+        /// <param name="position">The permission's position in the role as saved.</param>
+        /// <param name="permission">The permission.</param>
+        /// <returns>The permission's path.</returns>
+        private static ValidationPath PermissionPath(SaveContext<TRole> context, ValidationPath list, int position, Permission permission)
+        {
+            return context.PathOf(permission) ?? list.Index(position);
         }
 
         /// <summary>The rules of one permission, in the order of the role save's rules; the filter's stamp is set when it validates.</summary>
