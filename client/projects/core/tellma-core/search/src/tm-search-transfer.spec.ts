@@ -16,11 +16,12 @@ import {
 } from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
 import { TmPageContextHarness, TmSearchPageHarness, tmTestEntities, type TmFakeApi, type TmFakeApiCall } from '@tellma/core-testing';
-import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
+import { TM_DEVICE_TIME_ZONE, TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { TM_TEST_CUSTOMERS } from './tm-search.testing.util';
 import { ɵTM_IMPORT_CHECK_STRINGS_EN } from './tm-import-check-strings';
 import { ɵTM_IMPORT_DIALOG_STRINGS_EN } from './tm-import-dialog-strings';
 import { ɵTM_SEARCH_TRANSFER_STRINGS_EN } from './tm-search-transfer-strings';
@@ -28,9 +29,11 @@ import { ɵTM_SEARCH_TRANSFER_STRINGS_EN } from './tm-search-transfer-strings';
 // The search page's Export controls over the entity rig's customers, routed
 // at /17/customers and answered by the fake API: the Export menu's three
 // files and the Import button beside it, their place in More below sm and
-// their absence while rows are selected; the grid's export with the columns
-// on screen (an image column left out, a user's expression headed by
-// itself) and the query's clauses without paging; the export for import and
+// their absence while rows are selected, and their stand-in before their
+// code lands; the grid's export with the columns on screen (an image column
+// left out, a user's expression headed by itself, a zoned column headed
+// without the zone) and the query's clauses (the leaves and the named
+// filters) without paging; the export for import and
 // the template; the selection's exports from the Actions menu, with the ids
 // and the order; a capped count straight to the background, and a row
 // limit's 413 retried there; the Exporting… toast's progress, Cancel and a
@@ -234,6 +237,26 @@ describe('the search page’s Export controls', () => {
       expect(await page.getExport()).not.toBeNull();
     });
 
+    it('hold their place from the first frame with a stand-in of the same buttons, inert', async () => {
+      // The stand-in sits outside the controls' deferred block, so it renders with the route's first frame; its
+      // data-transfer says which controls show, and the global styles show it to match until the controls render.
+      const { page, width } = await open();
+      const standin = (): HTMLElement => document.querySelector('tm-search-host .tm-search-transfer-standin')!;
+      expect(standin().hasAttribute('inert')).toBe(true);
+      expect(standin().getAttribute('data-transfer')).toBe('import');
+      expect([...standin().querySelectorAll('button')].map((button) => button.textContent!.trim())).toEqual(['Export', 'Import']);
+
+      // --- None below sm, nor while rows are selected: the controls show there neither ---
+      width.set('xs');
+      await tmSettle();
+      expect(standin().getAttribute('data-transfer')).toBeNull();
+      width.set('xl');
+      await tmSettle();
+      await page.toggleRowSelected(0);
+      await tmSettle();
+      expect(standin().getAttribute('data-transfer')).toBeNull();
+    });
+
     it('disable each file with its reason while the user may not export it', async () => {
       const { page } = await open({ access: { isSystem: false } });
       const exports = await page.getExport();
@@ -257,6 +280,8 @@ describe('the search page’s Export controls', () => {
       const button = (await page.getExport())!;
       expect(await (await button.host()).getAttribute('aria-haspopup')).toBeNull();
       expect(await page.getImport()).toBeNull();
+      // Its stand-in is the one plain button too.
+      expect(document.querySelector('tm-search-host .tm-search-transfer-standin')!.getAttribute('data-transfer')).toBe('export');
 
       await button.click();
       await tmSettleUntil(() => calls(api, 'customers/export').length === 1, 'the grid exports');
@@ -291,6 +316,32 @@ describe('the search page’s Export controls', () => {
       expect(toasts[0]!.details).toEqual(['2 kB received']);
       expect(toasts[0]!.closed).toBe(true);
       expect(events(rig, 'tm.search.export')).toEqual([{ kind: 'grid', scope: 'query', mode: 'sync', outcome: 'ok' }]);
+    });
+
+    it('sends the leaves and the named filters the read sends, and heads a zoned column without the grid’s zone', async () => {
+      // The device in UTC and the tenant in Riyadh, so the grid heads the instant column with the tenant's zone.
+      const { api, page } = await open({
+        url: '/17/customers?f.Code=eq:A1&x.mine=1&x.shared=1',
+        customer: { columns: ['Code', 'Name', 'CreatedAt'], orderBy: 'Code', filters: TM_TEST_CUSTOMERS.filters },
+        providers: [{ provide: TM_DEVICE_TIME_ZONE, useValue: signal('UTC') }],
+      });
+      saves();
+      exportingToasts();
+      api.respond('customers/export', WORKBOOK);
+      const read = calls(api, 'customers/query').at(-1)!.body as TmJsonObject;
+      // A custom filter's leaf and a column filter's, and the named switch.
+      expect(read['filters']).toEqual([expect.stringContaining('CreatedById = me()'), expect.stringContaining('Code')]);
+      expect(read['namedFilters']).toEqual(['shared-with-me']);
+
+      await (await page.openExportMenu()).clickItem('Export grid');
+      await tmSettleUntil(() => calls(api, 'customers/export').length === 1, 'the export is sent');
+      const body = calls(api, 'customers/export')[0]!.body as TmJsonObject;
+      expect(body['filters']).toEqual(read['filters']);
+      expect(body['namedFilters']).toEqual(['shared-with-me']);
+      const gridHeader = document.querySelector('tm-search-host [role="columnheader"][data-key="CreatedAt"]')!.textContent!.trim();
+      expect(gridHeader).toContain('(GMT+3)');
+      const createdAt = (body['columns'] as TmJsonObject[]).find((column) => column['expression'] === 'CreatedAt')!;
+      expect(createdAt['header']).toBe(gridHeader.replace('(GMT+3)', '').trim());
     });
 
     it('heads a user’s expression column with the expression itself', async () => {

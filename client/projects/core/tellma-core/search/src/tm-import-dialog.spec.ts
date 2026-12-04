@@ -6,7 +6,15 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TmApiError, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import {
+  TmApiError,
+  type TmEntityDeclarationInput,
+  type TmJson,
+  type TmJsonObject,
+  type TmQueryRowSet,
+  type TmSecurableMetadata,
+  type TmUploadOptions,
+} from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
 import { TmPageState } from '@tellma/core/memory';
 import { TmImportDialogHarness, TmPageContextHarness, TmSearchPageHarness, type TmFakeApi, type TmFakeApiCall } from '@tellma/core-testing';
@@ -26,7 +34,9 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // anyway when every error is a warning to confirm, sending the import again
 // with their codes; a large file starts in the background and closes the
 // dialog; a stopped import names the rows it saved; a file too large or a
-// failed inspection says why under the drop zone; and the telemetry.
+// failed inspection says why under the drop zone; the write may not be
+// dismissed while it runs, Cancel aborts an upload, and a sensitive save is
+// noted on the file step; and the telemetry.
 
 /** One customer as the fake server holds it, by select term. */
 type TmCustomerRow = Readonly<Record<string, TmJson>>;
@@ -124,12 +134,13 @@ interface TmOpened {
  * Opens the customers' search page, with the upload and the inspection answered, and waits for its Import button.
  *
  * @param plan - What the inspection answers.
+ * @param securables - Securables beside the rig's own, such as a sensitive save's; none when omitted.
  * @returns What the spec drives.
  */
-async function open(plan: TmJsonObject | ((call: TmFakeApiCall) => unknown) = PLAN): Promise<TmOpened> {
+async function open(plan: TmJsonObject | ((call: TmFakeApiCall) => unknown) = PLAN, securables: readonly TmSecurableMetadata[] = []): Promise<TmOpened> {
   // The page at xl, where Import shows in the toolbar.
   const breakpoints: Partial<TmBreakpoints> = { current: signal<TmBreakpoint>('xl').asReadonly(), atLeast: () => signal(true).asReadonly() };
-  const rig = await tmEntityRig({ access: { isSystem: true }, customer: CUSTOMER, providers: [{ provide: TmBreakpoints, useValue: breakpoints }] });
+  const rig = await tmEntityRig({ access: { isSystem: true }, customer: CUSTOMER, securables, providers: [{ provide: TmBreakpoints, useValue: breakpoints }] });
   rig.api.respond('customers/query', answer());
   rig.api.respond('blobs/import-file', { id: 71, kind: 'import-file', contentType: FILE.type, size: 4 });
   rig.api.respond('customers/inspect-import', plan);
@@ -205,6 +216,11 @@ function dialogOpen(): boolean {
   return document.querySelector('tm-modal-shell tm-import-dialog') !== null;
 }
 
+/** Presses Escape where focus is, as a user dismissing the dialog does. */
+function pressEscape(): void {
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+}
+
 /** An import's refusal at the file's cells, as an `ImportException`'s 422 carries it. */
 function refusal(errors: readonly TmJsonObject[], totalErrors = errors.length): TmApiError {
   return new TmApiError({
@@ -224,6 +240,7 @@ describe('the search page’s import dialog', () => {
     const dialog = await openDialog(opened);
     expect(await dialog.getStep()).toBe('file');
     expect(await dialog.getLead()).toBe('Choose an Excel workbook (.xlsx) to import.');
+    expect(await dialog.isSensitive()).toBe(false);
 
     await check(dialog);
     expect(calls(api, 'blobs/import-file')).toHaveLength(1);
@@ -296,6 +313,39 @@ describe('the search page’s import dialog', () => {
     await dialog.import();
     await result();
     expect((calls(opened.api, 'customers/import')[0]!.body as TmJsonObject)['columnMappings']).toEqual([{ sheet: 'Customers', column: 'B', path: 'Name' }]);
+  });
+
+  it('keeps the row key while a new inspection offers it, takes the default once it does not, and adds rows once none is left', async () => {
+    // Each choice of column B inspects again: the first answer offers Code and Name as keys, the next Code alone, the last none.
+    const answers: readonly TmJsonObject[] = [
+      { ...UNMAPPED, rowKeyCandidates: ['Code', 'Name'], defaultRowKey: 'Code' },
+      { ...UNMAPPED, rowKeyCandidates: ['Code'], defaultRowKey: 'Code' },
+      { ...UNMAPPED, rowKeyCandidates: [], defaultRowKey: null },
+    ];
+    let inspections = 0;
+    const opened = await open(() => answers[Math.min(++inspections, answers.length) - 1]);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    await dialog.setMode('Update existing rows');
+    await tmSettle();
+    await dialog.setRowKey('Name');
+    await tmSettle();
+    expect(await dialog.getRowKey()).toBe('Name');
+
+    // --- Name is no longer offered: the key is the answer's default ---
+    await dialog.chooseColumn('B', 'Name');
+    await tmSettleUntil(() => calls(opened.api, 'customers/inspect-import').length === 2, 'the file is inspected again');
+    await tmSettle();
+    expect(await dialog.getMode()).toBe('Update existing rows');
+    expect(await dialog.getRowKey()).toBe('Code');
+
+    // --- No key at all: the update modes are disabled, and the mode adds rows again ---
+    await dialog.chooseColumn('B', 'Name2');
+    await tmSettleUntil(() => calls(opened.api, 'customers/inspect-import').length === 3, 'the file is inspected a third time');
+    await tmSettle();
+    expect(await dialog.getEnabledModes()).toEqual(['Add new rows']);
+    expect(await dialog.getMode()).toBe('Add new rows');
+    expect(await dialog.getRowKey()).toBeNull();
   });
 
   it('lets Ignore every unmapped column unblock Import', async () => {
@@ -400,6 +450,52 @@ describe('the search page’s import dialog', () => {
     await tmSettleUntil(() => document.querySelector('[data-tm-import-problem]') !== null, 'the problem shows');
     expect(await dialog.getStep()).toBe('file');
     expect(await dialog.getProblem()).not.toBeNull();
+  });
+
+  it('may not be dismissed while the import writes, which nothing aborts, and closes on Escape once it ends', async () => {
+    const opened = await open();
+    let release!: () => void;
+    opened.api.respond('customers/import', () => new Promise((resolve) => (release = () => resolve({ inserted: 2, updated: 0, warnings: [] }))));
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    await dialog.import();
+    await tmSettleUntil(() => calls(opened.api, 'customers/import').length === 1, 'the import is sent');
+
+    // --- Escape while the write runs: the dialog stays, and the write carries no signal to abort it ---
+    pressEscape();
+    await tmSettle();
+    expect(dialogOpen()).toBe(true);
+    expect('signal' in calls(opened.api, 'customers/import')[0]!.options).toBe(false);
+
+    // --- Once it ends, the counts show, and Escape closes the dialog ---
+    release();
+    await result();
+    expect(await (await dialog.getResult()).getCounts()).toBe('2 added, 0 updated');
+    pressEscape();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+  });
+
+  it('aborts the upload on Cancel, and closes', async () => {
+    const opened = await open();
+    opened.api.respond('blobs/import-file', () => new Promise(() => undefined));
+    const dialog = await openDialog(opened);
+    await dialog.chooseFile(FILE);
+    await tmSettleUntil(() => calls(opened.api, 'blobs/import-file').length === 1, 'the upload starts');
+    const signal = (calls(opened.api, 'blobs/import-file')[0]!.options as TmUploadOptions).signal!;
+    expect(signal.aborted).toBe(false);
+
+    await dialog.cancel();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+    expect(signal.aborted).toBe(true);
+    expect(calls(opened.api, 'customers/inspect-import')).toEqual([]);
+  });
+
+  it('notes on the file step that a sensitive save asks the user to confirm it is them', async () => {
+    // The first spec's page, whose save is not sensitive, has no note.
+    const sensitive = await open(PLAN, [
+      { resource: 'acme.Customer', action: 'Save', isSensitive: true, feature: 'acme', featureLabelKey: 'Feature', resourceLabelKey: 'Acme_Customer_Plural', actionLabelKey: 'Action_Save' },
+    ]);
+    expect(await (await openDialog(sensitive)).isSensitive()).toBe(true);
   });
 
   it('opens with the dispatcher’s search.import, which ends as the dialog closes', async () => {

@@ -588,11 +588,22 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
 
       <!-- Export and Import, whose code loads apart from the route's right after the first render; below sm their
            items open More, and while rows are selected the selection bar has their place. A picker has neither. -->
+      <!-- Their stand-in, the same buttons inert, so out of the tab order and the accessibility tree (the global styles
+           draw the chevron's empty box), holds their place from the first frame, so the page actions after them never move. It sits beside the block, not in its placeholder,
+           which the block drops before the controls' first update. Its data-transfer says which controls show: Export and
+           Import ('import'), Export alone ('export'), or none (no attribute); the global styles show it to match, and hide it once
+           the controls render or their chunk fails. -->
       @if (bulkPage !== null) {
         <span tmPageToolbar class="tm-search-host__transfer">
           @defer (on immediate) {
             <tm-search-transfer [page]="bulkPage" />
+          } @error {
+            <span class="tm-search-transfer-failed"></span>
           }
+          <span class="tm-search-transfer-standin" inert [attr.data-transfer]="transfer()">
+            <button tmButton>{{ text.export() }}</button>
+            <button tmButton>{{ text.import() }}</button>
+          </span>
         </span>
       }
 
@@ -1827,6 +1838,18 @@ export class TmSearchHost implements OnInit {
     ];
   });
 
+  /**
+   * Which of Export and Import show, from `sm` up while no rows are
+   * selected, by the operation they rest on: `import` when the entity
+   * imports (Export, a menu its file for import and its template join, and
+   * Import), `export` for a plain Export alone, `undefined` for neither.
+   */
+  protected transfer(): 'import' | 'export' | undefined {
+    const operations = this.ɵcontext.descriptor.operations;
+    // The first of the two the entity offers: import brings Export with it.
+    return this.compact() || this.selecting() ? undefined : (['import', 'export'] as const).find((operation) => operations.has(operation));
+  }
+
   /** The ids of the page actions running, which their buttons show busy. */
   protected readonly running: Signal<ReadonlySet<string>>;
 
@@ -1846,6 +1869,8 @@ export class TmSearchHost implements OnInit {
     refresh: this.#l10n.ɵtext('tm.search.refresh'),
     more: this.#l10n.ɵtext('tm.search.more'),
     moreActions: this.#l10n.ɵtext('tm.search.moreActions'),
+    export: this.#l10n.ɵtext('tm.search.export'),
+    import: this.#l10n.ɵtext('tm.search.import'),
     chooseColumns: this.#l10n.ɵtext('tm.search.chooseColumns'),
     loading: this.#l10n.ɵtext('tm.search.loading'),
     openInNewTab: this.#l10n.ɵtext('tm.search.openInNewTab'),

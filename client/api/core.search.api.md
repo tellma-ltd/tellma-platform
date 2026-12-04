@@ -178,6 +178,8 @@ export class TmSearchHost implements OnInit {
         refresh: Signal<string>;
         more: Signal<string>;
         moreActions: Signal<string>;
+        export: Signal<string>;
+        import: Signal<string>;
         chooseColumns: Signal<string>;
         loading: Signal<string>;
         openInNewTab: Signal<string>;
@@ -191,6 +193,7 @@ export class TmSearchHost implements OnInit {
     protected readonly title: Signal<string>;
     protected titleId: string;
     protected readonly total: Signal<number | null>;
+    protected transfer(): 'export' | 'import' | undefined;
     protected get treeGridComponent(): Type<ɵTmSearchTreeGrid> | null;
     protected readonly treeModel: Signal<ɵTmSearchTreeModel | null>;
     protected readonly treeView: Signal<ɵTmSearchTreeView | null>;

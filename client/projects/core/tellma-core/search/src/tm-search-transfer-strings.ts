@@ -16,14 +16,12 @@ import type { TmStringTree } from '@tellma/core';
  * `tm.searchTransfer`. Internal: the controls register them.
  */
 export const ɵTM_SEARCH_TRANSFER_STRINGS_EN = {
-  // The Export menu's button, and the plain button a menu of one item becomes.
-  export: 'Export',
-  // The Export menu's items.
+  // The Export menu's items. The Export and Import buttons' own labels are the
+  // search page's (tm.search.export, tm.search.import), which the buttons'
+  // stand-ins show before this table loads.
   grid: 'Export grid',
   forImport: 'Export for import',
   template: 'Import template',
-  // The Import button.
-  import: 'Import',
   // The Exporting… toast's progress line.
   received: '{size} received',
 } as const satisfies TmStringTree;

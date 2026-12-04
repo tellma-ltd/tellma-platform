@@ -31,6 +31,8 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     refresh: 'تحديث',
     more: 'المزيد',
     moreActions: 'إجراءات أخرى',
+    export: 'تصدير',
+    import: 'استيراد',
     chooseColumns: 'اختيار الأعمدة',
     loading: 'جارٍ تحميل النتائج',
     search: 'بحث',
@@ -147,11 +149,9 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   // dialog and the Imports page share. Sheet names, column letters and
   // property paths stay as the file and the model write them.
   searchTransfer: {
-    export: 'تصدير',
     grid: 'تصدير الجدول',
     forImport: 'تصدير للاستيراد',
     template: 'قالب الاستيراد',
-    import: 'استيراد',
     received: 'تم استلام {size}',
   },
   searchImport: {

@@ -107,8 +107,9 @@ export const ɵtmSearchTransferLoader: {
   imports: [TmButton, TmIcon, TmMenu, TmMenuTrigger],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
-    /* The controls are items of the toolbar's own row. */
-    :host {
+    /* The controls are items of the toolbar's own row; the Export menu's host, its panel in the overlay, takes no gap. */
+    :host,
+    tm-menu {
       display: contents;
     }
   `,
@@ -117,12 +118,12 @@ export const ɵtmSearchTransferLoader: {
       <!-- Export: a menu of its files, or a plain button when the entity offers one; busy while an export runs. -->
       @if (exports().length > 1) {
         <button tmButton type="button" data-tm-export [pending]="exporting()" [tmMenuTriggerFor]="exportMenu">
-          {{ text('export') }}<tm-icon [svg]="glyphs.down" />
+          {{ label.export() }}<tm-icon [svg]="glyphs.down" />
         </button>
-        <tm-menu #exportMenu [items]="exports()" [aria-label]="text('export')" />
+        <tm-menu #exportMenu [items]="exports()" [aria-label]="label.export()" />
       } @else if (exports()[0]; as only) {
         <button tmButton type="button" data-tm-export [pending]="exporting()" [disabledReason]="only.disabledReason ?? null" (click)="only.action()">
-          {{ text('export') }}
+          {{ label.export() }}
         </button>
       }
 
@@ -177,7 +178,7 @@ export class ɵTmSearchTransfer implements OnInit {
     this.#operations().has('import')
       ? {
           id: 'search.import',
-          label: this.text('import'),
+          label: this.label.import(),
           ...this.#gate('import', this.#actions.running().has('search.import')),
           action: () => void this.#actions.invoke('search.import', {}, 'user'),
         }
@@ -191,6 +192,9 @@ export class ɵTmSearchTransfer implements OnInit {
    * @returns The string.
    */
   protected readonly text: (key: string) => string = (key) => this.#l10n.ɵtext(`tm.searchTransfer.${key}`)();
+
+  /** The Export and Import buttons' labels: the search page's, which their stand-ins show before this code lands. */
+  protected readonly label = { export: this.#l10n.ɵtext('tm.search.export'), import: this.#l10n.ɵtext('tm.search.import') };
 
   /** Registers the strings. */
   constructor() {
@@ -238,7 +242,7 @@ export class ɵTmSearchTransfer implements OnInit {
       this.#actions.register(
         {
           id: 'search.export',
-          labelKey: 'tm.searchTransfer.export',
+          labelKey: 'tm.search.export',
           group: 'menu',
           params: EXPORT_PARAMS,
           enabled: computed(() => EXPORTS.some((entry) => operations.has(entry.operation) && permissions.allows(entity, entry.operation)())),
@@ -254,7 +258,7 @@ export class ɵTmSearchTransfer implements OnInit {
       this.#actions.register(
         {
           id: 'search.import',
-          labelKey: 'tm.searchTransfer.import',
+          labelKey: 'tm.search.import',
           group: 'primary',
           enabled: permissions.allows(entity, 'import'),
           disabledReason: permissions.disabledReason(entity, 'import'),

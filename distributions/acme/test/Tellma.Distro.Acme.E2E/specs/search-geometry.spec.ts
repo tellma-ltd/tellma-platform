@@ -32,7 +32,9 @@ import {
 // with the scrollbars shown, which headless Chromium hides unless told not
 // to. And the tabs take the one form each width fixes:
 // in the Filters popup below sm, a menu button at sm and md, a segmented
-// control from lg; a switch of tab moves nothing. The pull-request tier runs
+// control from lg; a switch of tab moves nothing. Export's and Import's
+// stand-in, which holds their place until their code lands, has their
+// exact boxes. The pull-request tier runs
 // the widest and the narrowest widths; the nightly tier the two between.
 
 test.use({
@@ -315,6 +317,49 @@ test.describe('search geometry', () => {
       expect(end, `at the inline end (${share})`).toBeLessThan(at.width);
       expect(start, `on the inline end's side (${share})`).toBeGreaterThan(end);
     }
+  });
+
+  test("Export and Import's stand-in holds their exact place, so their code's arrival moves nothing (1440)", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+    await warmUp(page, '/1');
+    await openAt(page, '/1/customers?view=grid', 'customers', 1440);
+    await expect(page.locator('tm-search-host tm-search-transfer [data-tm-import]')).toBeVisible();
+    // Once the controls render, the stand-in gives way.
+    await expect(
+      page.locator('tm-search-host .tm-search-transfer-standin button').first(),
+    ).toBeHidden();
+
+    // --- The controls' boxes, then the stand-in's in their place, as the first frame showed it ---
+    const boxes = await page.evaluate(() => {
+      const rects = (selector: string) =>
+        [...document.querySelectorAll(selector)].map((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return {
+            x: Math.round(x),
+            y: Math.round(y),
+            width: Math.round(width),
+            height: Math.round(height),
+          };
+        });
+      const controls = document.querySelector<HTMLElement>('tm-search-host tm-search-transfer')!;
+      const standin = document.querySelector<HTMLElement>(
+        'tm-search-host .tm-search-transfer-standin',
+      )!;
+      const shown = rects('tm-search-host tm-search-transfer button');
+      controls.style.display = 'none';
+      standin.style.display = 'contents';
+      const held = rects('tm-search-host .tm-search-transfer-standin button');
+      controls.style.display = '';
+      standin.style.display = '';
+      return { shown, held };
+    });
+    // Export as a menu, and Import.
+    expect(boxes.shown).toHaveLength(2);
+    expect(boxes.held).toEqual(boxes.shown);
   });
 
   for (const { width, tag } of WIDTHS) {

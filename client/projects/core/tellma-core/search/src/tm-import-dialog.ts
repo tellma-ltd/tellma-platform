@@ -518,8 +518,10 @@ export class ɵTmImportDialog {
 
   /**
    * Inspects the uploaded file with the choices made so far, beside the
-   * check step's chunk; the answer replaces the last one, and the first
-   * sets the row key's default. An inspection aborts the one before it.
+   * check step's chunk; the answer replaces the last one. The row key
+   * stays while the answer still offers it, and otherwise takes the
+   * answer's default; with none offered, the mode is Insert again. An
+   * inspection aborts the one before it.
    */
   async #inspect(): Promise<void> {
     const controller = this.#restart();
@@ -533,8 +535,14 @@ export class ɵTmImportDialog {
         ),
         loadCheck(),
       ]);
-      if (untracked(this.answer) === null) {
-        this.#rowKey.set(ɵtmImportText(answer['defaultRowKey']) ?? ɵtmImportTexts(answer['rowKeyCandidates'])[0] ?? null);
+      // A key the new answer no longer offers (its column now ignored, say) gives way to the answer's default.
+      const candidates = ɵtmImportTexts(answer['rowKeyCandidates']);
+      if (!candidates.includes(untracked(this.#rowKey) as string)) {
+        this.#rowKey.set(ɵtmImportText(answer['defaultRowKey']) ?? candidates[0] ?? null);
+      }
+      // With no key left, the update modes are disabled, so the mode falls back to adding rows.
+      if (candidates.length === 0) {
+        this.#mode.set('Insert');
       }
       this.check.set(check);
       this.answer.set(answer);
