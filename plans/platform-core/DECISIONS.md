@@ -384,6 +384,47 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-481 (orchestrator, 2026-12-04): PC-F141 parks on Ahmad's D-477 question (2)
+
+The last probe (47409472720) produced no usable trace. The trace's overhead pushed 4 of the 6 jobs into the global timeout, and its one catch was a killed test, not a stall. PC-F141 then reverted all 8 probe commits with a normal revert (7c532c7d) and wrote the evidence to its review file (a53bf134, on pc/PC-F141 only).
+
+The evidence comes from 14 reports with one signature. A client's first script loads that go through the service worker all fail within 1 ms with ERR_ABORTED, before any answer begins. Later loads succeed. This covers the first document the worker answers, and also the lazy chunks of a page the worker has claimed. Real users meet it on the first visit after an install or update. A Chromium source read points to the client's subresource loader pipe or factory being torn down around those loads, but that is an inference, not proven. Nothing in our ngsw-config, our registration or our preload tags is implicated.
+
+No fix is possible without Ahmad's call. PC-F141 parks, and the D-465/D-474 quarantines stay. Ahmad is notified, and asked to choose one of:
+- a guarded one-time recovery reload in the product, when boot or a lazy chunk fails with this signature;
+- a warm-up retry in the e2e harness only;
+- both;
+- neither (the quarantines stay).
+
+Slot pc-f2 keeps PC-F141's branch; it is not reused until the answer comes.
+
+### D-480 (orchestrator, 2026-12-04): PC-211's budget figures are accepted
+
+PC-211 reported Acme initialJs at 243.53 KB, as a stop-and-report against the old 243.5 warn line. Ahmad ruled on D-471 to raise that line to 244, which lands with PC-207, so 243.53 is under the line PC-211 will integrate against. It is accepted, and no park is needed.
+
+PC-211's other budget figures:
+- core '.': raised from 57 to 57.5 (57.08 measured; the gzip-9 cap stays at 57, with 56.98 measured). This is the same raise PC-207 made under D-469.
+- ./support: raised from 14.5 to 15 (14.94 measured).
+- A new body-chunk line at 6 (5.66 measured).
+
+All three are within D-031's sizing and are listed as deviations. R1 checks each measurement.
+
+PC-211 also changed one file outside the files it named. The core-ui overlay pane is now a column flex container, so a tall sm or md modal keeps its footer on screen; it has a unit test. R1 checks it for regressions in other dialogs.
+
+### D-479 (orchestrator, 2026-12-04): the MVP gate review runs as PC-G01 in pc-b, and its fixer holds
+
+PC-140 landed at 3b133ca0. PLAN.md §7.2 then calls for a scenario review of the main journeys, with its findings fixed before the gate closes. It runs as a PROCESS.md §13 workflow, recorded as PC-G01 (branch pc/PC-G01 in pc-b, from 67525686). The finders run on Fable, because the Fable meter is at 14%. Three journey finders split the §7.2 walk:
+
+1. sign in, open a tenant, land on home;
+2. create a user, invite them, assign a role with a filtered permission, edit settings;
+3. browse centers in a tree, search, open details, edit, hit a save conflict, deactivate.
+
+A fourth finder follows HUMAN-TESTING.md on a fresh clone of platform-core in the scratchpad. It uses a .dev-ports.local of its own (DB_SUFFIX=mvpgate, ports 7152/4352/4452, guide section 4.4) so it does not touch any slot's ports or databases. It may drop only the Tellma.*.mvpgate.* databases it created.
+
+PROCESS.md §13's fixer integrates on its own, but that breaks the serial release queue (D-087/D-467). So the fixer holds instead: it commits and pushes only pc/PC-G01, runs a merge-tree check, and returns status=held. Because PC-G01 closes the Tier-1 MVP gate, it is released right after PC-207 lands, ahead of the held T2/T3 items (D-229). Ahmad is notified when it is on platform-core with green CI.
+
+Addendum (2026-12-04, corrected probe 47402219758): the probe caught one new case, on path-picker-rtl:128 [chromium-ar]. The document came from the network, and the worker claimed it at 1.7 s. At 4.9 s, two static imports of a lazy route chunk failed together with ERR_ABORTED, with no navigation anywhere. So the exposure is wider than first thought: any client's first script loads routed through the worker can be lost, including the lazy chunks of a claimed page. The loss is one batch abort of every in-flight load, not a per-element cancel; the earlier "Fail" event was the reuse of a preload. A Blink source read points to the client's subresource loader pipe or factory being torn down around its first worker-routed loads, but this is not proven. The probe's traces failed because each trace was bound to a page that later closed. One last probe, with the trace bound to the browser, is approved. After it, PC-F141 either builds a fix in our own code that is neither a retry nor a reload, or reverts the probe and returns blocked with the evidence for Ahmad's question (2).
+
 ### D-478 (orchestrator, 2026-12-04): PC-207 parks on D-471; the queue moves past it
 
 PC-207's integration merge (99e3a059, local in pc-f5, not pushed) measures Acme initialJs at 243.67 KB against the 243.5 warn line. Its own share is +0.26 KB: the Assignments page declaration that spec 0028 §10.4 requires, with no lazy form; the agent found no honest saving. Under D-471 it stops. PC-207 is parked until Ahmad answers D-471 (raise the line to 244, or a savings item first), and he has been notified. So that nothing waits on him, the release queue moves past it: PC-140 next, then PC-171, PC-166 and PC-179, each with the same gate. When he answers, PC-207 re-integrates from pc-f5 (or a fresh merge) ahead of whatever is then held.

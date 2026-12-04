@@ -76,6 +76,13 @@ namespace Tellma.Core.Assignments
                 string user = ReservedSqlNames.UserId;
                 string assignments = AssignmentStatements.Assignments.Delimited;
 
+                // Each statement names its open-row index: the caller's id is a local the optimizer cannot
+                // sniff, so on its averages it may otherwise pick the unfiltered assignee's or assigner's
+                // index, whose seek walks every closed row before the open ones. Every predicate implies
+                // its index's filter, so the hint always compiles.
+                string toMe = $"{assignments} WITH (INDEX([{AssignmentConfiguration.AssigneeOpenIndex}]))";
+                string byMe = $"{assignments} WITH (INDEX([{AssignmentConfiguration.AssignerOpenIndex}]))";
+
                 StringBuilder text = new();
 
                 // --- First: the seen stamp ---
@@ -85,22 +92,22 @@ namespace Tellma.Core.Assignments
                 // The assigner's index is filtered on a non-null assigner, which the explicit test lets
                 // every compilation match whatever the caller's id.
                 _ = text.Append("SELECT\n")
-                    .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {assignments}\n")
+                    .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {toMe}\n")
                     .Append(CultureInfo.InvariantCulture, $"     WHERE [AssigneeId] = {user} AND [State] = {Open}) AS [o]) AS [Open],\n")
-                    .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {assignments}\n")
+                    .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {toMe}\n")
                     .Append(CultureInfo.InvariantCulture, $"     WHERE [AssigneeId] = {user} AND [State] = {Open} AND [AssignedAt] > COALESCE({seenAt}, '0001-01-01')\n")
                     .Append(CultureInfo.InvariantCulture, $"       AND ([AssignedById] IS NULL OR [AssignedById] <> {user})) AS [n]) AS [New],\n")
-                    .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {assignments}\n")
+                    .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {byMe}\n")
                     .Append(CultureInfo.InvariantCulture, $"     WHERE [AssignedById] = {user} AND [AssignedById] IS NOT NULL AND [State] = {Open} AND [AssigneeId] <> {user}) AS [b]) AS [OpenByMe],\n")
                     .Append(CultureInfo.InvariantCulture, $"  {seenAt} AS [SeenAt];\n");
 
                 // --- The newest rows of each list, then the rows themselves, then the users they name ---
                 _ = text.Append(CultureInfo.InvariantCulture, $"DECLARE {rows} TABLE ([List] tinyint NOT NULL, [Id] int NOT NULL PRIMARY KEY, [UserId] int NULL);\n")
                     .Append(CultureInfo.InvariantCulture, $"INSERT INTO {rows} ([List], [Id], [UserId])\n")
-                    .Append(CultureInfo.InvariantCulture, $"SELECT TOP ({latestTop}) {ToMeList}, [Id], [AssignedById] FROM {assignments}\n")
+                    .Append(CultureInfo.InvariantCulture, $"SELECT TOP ({latestTop}) {ToMeList}, [Id], [AssignedById] FROM {toMe}\n")
                     .Append(CultureInfo.InvariantCulture, $"WHERE [AssigneeId] = {user} AND [State] = {Open} ORDER BY [AssignedAt] DESC, [Id] DESC;\n")
                     .Append(CultureInfo.InvariantCulture, $"INSERT INTO {rows} ([List], [Id], [UserId])\n")
-                    .Append(CultureInfo.InvariantCulture, $"SELECT TOP ({latestTop}) {ByMeList}, [Id], [AssigneeId] FROM {assignments}\n")
+                    .Append(CultureInfo.InvariantCulture, $"SELECT TOP ({latestTop}) {ByMeList}, [Id], [AssigneeId] FROM {byMe}\n")
                     .Append(CultureInfo.InvariantCulture, $"WHERE [AssignedById] = {user} AND [AssignedById] IS NOT NULL AND [State] = {Open} AND [AssigneeId] <> {user} ORDER BY [AssignedAt] DESC, [Id] DESC;\n")
                     .Append(CultureInfo.InvariantCulture, $"SELECT [r].[List], {Columns}\n")
                     .Append(CultureInfo.InvariantCulture, $"FROM {rows} AS [r] INNER JOIN {assignments} AS [a] ON [a].[Id] = [r].[Id]\n")

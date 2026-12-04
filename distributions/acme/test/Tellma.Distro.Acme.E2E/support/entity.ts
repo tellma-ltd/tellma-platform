@@ -359,12 +359,13 @@ export function recordedFetches(page: Page): Promise<readonly RecordedFetch[]> {
 
 /**
  * The paths of the shell's own traffic, which runs whatever page shows:
- * syncs, the inbox summary, the hub, the user's own writes, telemetry, and
- * the session and distribution reads, and the files the rows name (a tile's
- * picture is a file, not a read). The shell's specs pin it.
+ * syncs, the inbox's and the assignments' summaries that feed the bell, the
+ * hub, the user's own writes, telemetry, and the session and distribution
+ * reads, and the files the rows name (a tile's picture is a file, not a
+ * read). The shell's specs pin it.
  */
 const SHELL_TRAFFIC =
-  /\/(?:client\/sync|inbox\/summary|users\/me\/|client-telemetry|distribution-info)|^\/(?:\d+\/hub|\d+\/blobs|bff)\//;
+  /\/(?:client\/sync|inbox\/summary|assignments\/summary|users\/me\/|client-telemetry|distribution-info)|^\/(?:\d+\/hub|\d+\/blobs|bff)\//;
 
 /** The barrier request's URL, less its token: a read of the distribution's facts, marked as the flow's. */
 const BARRIER = '/api/distribution-info?e2e-barrier=';
