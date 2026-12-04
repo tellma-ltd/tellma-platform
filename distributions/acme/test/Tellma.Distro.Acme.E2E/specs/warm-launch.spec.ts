@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type Page } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
 import { goOffline, holdNetwork, signInAs, tmIsServerPath, warmUp } from '@tellma/core-testing/e2e';
 
 import {
@@ -128,6 +128,25 @@ test.describe('warm launch', () => {
       await launchWarm(page, family, text, false);
     }
     await online();
+  });
+
+  // Spec 0026 §14: nothing of the telemetry awaits the network, and its switches come from the
+  // cached distribution document, so a relay that never answers leaves the warm launch as fast.
+  test('every route family shows its chrome within a second with the telemetry relay held open', async ({
+    page,
+    text,
+  }) => {
+    const held: Route[] = [];
+    await page.context().route('**/api/client-telemetry', (route) => void held.push(route));
+    for (const family of FAMILIES) {
+      await launchWarm(page, family, text, false);
+    }
+    // The hold was in play: a settled launch's pagehide calls the relay, and the call stays open.
+    await page.waitForLoadState('networkidle');
+    await page.goto('about:blank');
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
   });
 
   test('a search page shows its headers and skeleton rows within a second with every server request held, then its rows with no shift', async ({

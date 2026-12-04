@@ -19,6 +19,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
+├── support/support.ts       # the support tools' texts, the fake screen capture, the ways into the support dialog
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
 └── specs/                   # the flows
@@ -222,3 +223,25 @@ on the release candidate:
   assistant) are reserved with no handler yet: until their owners register them, Chrome's own
   `Alt+Shift+I` feedback form opens, so "the page wins `I`" cannot pass, and the check for `H`
   and `I` waits for those handlers.
+
+### The screenshot's capture
+
+The support dialog's Take screenshot asks the browser to share a surface, which needs a person to
+pick one: the flows replace the browser's capture with a fake canvas stream (`fakeCapture`), so
+the real capture is checked by hand once per release, on the release candidate, in Chrome, Edge,
+Firefox and Safari on the desktop, in English and in Arabic. Record each browser's outcome, with
+its version and the operating system, in the release's checklist.
+
+- From the session menu's Report a problem, Take screenshot offers the current tab first where the
+  browser can (Chrome and Edge), and the dialog is not in the picture.
+- Sharing a tab adds its picture to the dialog's 16:9 slot with no note; sharing a window, or the
+  whole screen where the browser still offers it (Chrome and Edge leave it out), adds it with the
+  note that it may show other windows.
+- Cancelling the browser's picker leaves the slot empty with no error; refusing the permission in
+  the browser's settings shows the capture's failure and Attach image still works.
+- The browser's sharing indicator goes away as soon as the picture is taken.
+- Attach image takes a PNG, a JPEG and a WebP file, and refuses another file with its note; a
+  photo over 8 MiB is drawn smaller.
+- Send uploads the picture: the request's details page under Administration › Support requests
+  shows its thumbnail, and a click opens the full image.
+- In Safari, which shares only a window or a screen, Take screenshot still works, with the note.

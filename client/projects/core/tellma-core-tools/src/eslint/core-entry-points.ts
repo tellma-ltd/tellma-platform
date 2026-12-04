@@ -62,8 +62,13 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // statically.
   './attention-rows': { load: 'shared', imports: ['.'] },
   './realtime': { load: 'lazy', imports: [] },
-  // The support dump reads the page contexts' snapshots.
-  './support': { load: 'lazy', imports: ['./page-snapshot'] },
+  // The support dump reads the page contexts' snapshots. The Support
+  // requests details layout's body, a chunk the entry point loads with
+  // import(), is built from the details kit; the size gate's
+  // staticGraphExcludes keeps the entry point itself from reaching
+  // `/details`, so neither the support dialog nor the Diagnostics panel
+  // carries it.
+  './support': { load: 'lazy', imports: ['./page-snapshot', './details'] },
   './entity': { load: 'lazy', imports: [] },
   // The edit side of spec 0029's /entity (the value editor, the entity
   // picker binding and fields, uploads, the editable grid columns), split

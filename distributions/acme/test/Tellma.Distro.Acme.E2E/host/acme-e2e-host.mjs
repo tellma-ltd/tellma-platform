@@ -167,6 +167,10 @@ try {
       Tellma__Api__AnonymousRequestsPerMinutePerIp: '100000',
       Tellma__Api__RequestsPerMinutePerUser: '100000',
       Tellma__Api__RequestsPerMinutePerUserAcrossTenants: '100000',
+      // The support flows send requests as the shared principals in every project and on every
+      // run, and a local database outlives its run: the daily limit (20 by default) stands for
+      // the office too.
+      Tellma__Support__MaxRequestsPerUserPerDay: '1000',
     },
     join(artifacts, 'host.log'),
   );

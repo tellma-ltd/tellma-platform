@@ -10,6 +10,7 @@ import { TM_ADMIN_ENTITIES, tmAccessPage } from '../admin/tm-admin-entities';
 import { tmJobs, tmNotificationOpen, tmNotifications } from '../attention/tm-attention-page-declarations';
 import { TM_CORE_WIDGETS } from '../dashboards/tm-core-widgets';
 import { TM_CORE_ENTRIES, TM_CORE_SECTIONS } from '../nav/tm-core-nav';
+import { tmSupportRequests } from '../support/tm-support-requests-declaration';
 import { tmFeature, type TmFeature } from './tm-feature';
 
 // The platform's implicit `core` feature (spec 0024 §2.3). It merges before
@@ -19,7 +20,8 @@ import { tmFeature, type TmFeature } from './tm-feature';
 // spec 0027 §3.2's; the widget types are spec 0035 §4.2's; the attention
 // pages (the Notifications and Jobs search pages, the job details page and
 // the notification open route) are spec 0028 §10's; the stock entities and
-// the access page are spec 0032 §3's.
+// the access page are spec 0032 §3's; the Support requests pages are spec
+// 0026 §12.5's.
 
 /** The key of the platform's implicit feature. */
 export const TM_CORE_FEATURE_KEY = 'core';
@@ -29,7 +31,7 @@ export const TM_CORE_FEATURE: TmFeature = tmFeature({
   key: 'core',
   sections: TM_CORE_SECTIONS,
   entries: TM_CORE_ENTRIES,
-  entities: [...TM_ADMIN_ENTITIES, tmNotifications, tmJobs],
+  entities: [...TM_ADMIN_ENTITIES, tmNotifications, tmJobs, tmSupportRequests],
   pages: [tmAccessPage, tmNotificationOpen],
   widgets: TM_CORE_WIDGETS,
   providers: [

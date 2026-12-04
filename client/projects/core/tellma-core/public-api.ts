@@ -234,8 +234,8 @@ export {
   type TmWidgetTypeDeclaration,
 } from './src/dashboards/tm-widget';
 export type { TmSettingsTabDeclaration } from './src/admin/tm-settings-tab';
-// The core feature's stock entities and the access page, which it declares;
-// a distribution patches them through its overrides.
+// The core feature's stock entities, the access page and the Support requests
+// pages, which it declares; a distribution patches them through its overrides.
 export {
   tmAccessPage,
   tmExports,
@@ -246,6 +246,7 @@ export {
   tmSchedules,
   tmUsers,
 } from './src/admin/tm-admin-entities';
+export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';
 

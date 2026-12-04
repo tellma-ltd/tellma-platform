@@ -30,7 +30,7 @@ own.
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
 | `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version and the update banner; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
-| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) and the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use | lazy, through `import()` by `TmSupport` |
+| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use, and the Support requests details layout (`TmSupportRequestDetails`, with `tm-support-dump-summary`) | lazy, through `import()` by `TmSupport` and the Support requests declaration |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
 | `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by | with the code that imports it |
 | `@tellma/core/search-normalize` | `tmSearchNormalize`, the one text folding the launcher, the shortcuts filter, the field tree and the reports list match with | with the code that imports it |
@@ -962,8 +962,8 @@ registry and invokes actions in tests.
 
 The platform's implicit `core` feature declares the stock pages, as data in the primary,
 under the launcher's Administration section: Users (10), Roles (20), the access page (25),
-Settings (40), Schedules (50), Exports (70), Imports (80) and Outgoing emails (90); a pack's pages
-fall between them, as the GL pack's Centers (30) does. Each entity declaration sets its search
+Settings (40), Schedules (50), Exports (70), Imports (80), Outgoing emails (90) and Support
+requests (100); a pack's pages fall between them, as the GL pack's Centers (30) does. Each entity declaration sets its search
 page's columns and order and its promoted actions, with the facts each action's `visible`
 predicate reads: Invite shows on an active person who has not joined, Issue credentials on an
 active service account, Preferences on a person, Retry on an email still on its way or failed and
@@ -980,7 +980,21 @@ hide: ['entry:core.OutgoingEmail'],
 JSON text, as the schedules' arguments do: its check, with Signal Forms, loads with the record's
 form, never with the first frame, and refuses text `JSON.parse` refuses, in the active language.
 
-Everything the pages render loads lazily, from `@tellma/core/admin`. Until a page's layout lands
+Support requests (`tmSupportRequests`) lists the requests the user may read, newest first by the
+stack's own order: every member reads the ones they sent, and an administrator every one. Its
+entry shows only while the distribution accepts support requests (`visibleWhen`), the stack has no
+save, so neither page offers Create or Edit, and `submit`, the support dialog's own call, is listed
+so the pages leave it out on purpose. Its details layout, `TmSupportRequestDetails`, is
+`@tellma/core/support`'s: the request's fields (the number, when and by whom it was sent, the page
+as an in-app link, both builds with a "Differs" badge when they disagree, whether it holds page
+data, and when it expires), the message with its trace ids and the downloads of the diagnostic
+file and the screenshot, then `tm-support-dump-summary` (`TmSupportDumpSummary`), which reads the
+stored diagnostic file member by member: the screenshot's thumbnail in a fixed 16:9 box, which
+opens the full image, the captured errors, the slow requests, the browser and the locale. The
+layout's body is a deferred chunk of its own, so the support dialog and the Diagnostics panel never
+load the details framework.
+
+Everything the other pages render loads lazily, from `@tellma/core/admin`. Until a page's layout lands
 there, its entity has its search page and the generated action dialogs, and the access page shows
 the shell's placeholder. The stock actions' icons load once the app has started, since no first
 frame draws them.

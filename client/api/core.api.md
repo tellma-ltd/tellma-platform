@@ -2339,6 +2339,9 @@ export class TmSupport {
 }
 
 // @public
+export const tmSupportRequests: TmEntityDeclaration;
+
+// @public
 export type TmSweepRule = 'session-ended' | {
     readonly sessionOtherThan: string;
 } | {
