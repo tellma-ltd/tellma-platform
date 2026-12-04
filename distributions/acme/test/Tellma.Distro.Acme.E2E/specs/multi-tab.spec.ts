@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { signInAs, tmBootFacts, tmStoredDocs, warmUp } from '@tellma/core-testing/e2e';
 
 import {
@@ -134,40 +134,62 @@ async function customerId(page: Page, code: string): Promise<number> {
   return row![0];
 }
 
+/**
+ * Signs in, opens a leader and two followers of tenant 1, and closes the
+ * leader: one follower connects the hub and the other keeps waiting.
+ *
+ * @param page - The test's tab, which leads.
+ * @param context - Its context.
+ * @param user - The principal to sign in as.
+ * @returns How long after the close the first follower's handshake was answered, in milliseconds.
+ */
+async function closeLeader(page: Page, context: BrowserContext, user: string): Promise<number> {
+  await signInAs(page, user);
+  const leader = watchHub(page);
+  await warmUp(page, '/1');
+  await hubUp(leader);
+  const followers = [await openTab(context, '/1'), await openTab(context, '/1')];
+  // Both followers wait for the hub lock, and neither connects while they do.
+  await expect.poll(async () => (await hubLock(page, TENANT)).waiting).toBe(2);
+  expect(followers.map((follower) => follower.hub.opened())).toEqual([0, 0]);
+
+  // --- The leader closes; a follower is granted the lock and connects ---
+  const closedAt = Date.now();
+  await page.close();
+  await expect
+    .poll(() => followers.filter((follower) => follower.hub.connected()).length, {
+      timeout: 15_000,
+    })
+    .toBe(1);
+  const connectedAt = Math.min(...followers.flatMap((follower) => follower.hub.connectedAt()));
+
+  // --- The other follower stays one ---
+  const lock = await hubLock(followers[0]!.page, TENANT);
+  expect(lock.waiting).toBe(1);
+  expect(followers.reduce((sum, follower) => sum + follower.hub.opened(), 0)).toBe(1);
+  return connectedAt - closedAt;
+}
+
 test.describe('several tabs', () => {
   // --- The election (§7) ---
 
-  test('closing the leader tab hands the hub to one follower within 2 s', async ({
+  test('closing the leader tab hands the hub to exactly one follower', async ({
     page,
     context,
     cast,
   }) => {
-    await signInAs(page, cast.user);
-    const leader = watchHub(page);
-    await warmUp(page, '/1');
-    await hubUp(leader);
-    const followers = [await openTab(context, '/1'), await openTab(context, '/1')];
-    // Both followers wait for the hub lock, and neither connects while they do.
-    await expect.poll(async () => (await hubLock(page, TENANT)).waiting).toBe(2);
-    expect(followers.map((follower) => follower.hub.opened())).toEqual([0, 0]);
+    await closeLeader(page, context, cast.user);
+  });
 
-    // --- The leader closes; a follower is granted the lock and connects ---
-    const closedAt = Date.now();
-    await page.close();
-    await expect
-      .poll(() => followers.filter((follower) => follower.hub.connected()).length, {
-        timeout: 15_000,
-      })
-      .toBe(1);
-    const connectedAt = Math.min(...followers.flatMap((follower) => follower.hub.connectedAt()));
+  test('closing the leader tab hands the hub to one follower within 2 s @perf', async ({
+    page,
+    context,
+    cast,
+  }) => {
+    const elapsed = await closeLeader(page, context, cast.user);
     // The 2 s are the grant, the realtime chunk and the handshake: a slow runner's share of them
     // takes the multiplier.
-    expect(connectedAt - closedAt).toBeLessThanOrEqual(2_000 * ACME_PERF_MULTIPLIER);
-
-    // --- The other follower stays one ---
-    const lock = await hubLock(followers[0]!.page, TENANT);
-    expect(lock.waiting).toBe(1);
-    expect(followers.reduce((sum, follower) => sum + follower.hub.opened(), 0)).toBe(1);
+    expect(elapsed).toBeLessThanOrEqual(2_000 * ACME_PERF_MULTIPLIER);
   });
 
   test('a leader paused in the debugger loses the hub to a visible follower', async ({
@@ -369,7 +391,11 @@ test.describe('several tabs', () => {
     await signInAs(page, cast.user);
     await page.goto('/1/centers');
     const grid = page.locator('tm-search-host').getByRole('treegrid');
+    // A cold launch reads the tree after its first sync: the grid, then its one root, then the root
+    // collapsed.
+    await expect(grid).toBeVisible();
     const root = grid.locator('[role="row"][aria-level="1"]');
+    await expect(root).toHaveCount(1);
     await expect(root).toHaveAttribute('aria-expanded', 'false');
     await root.locator('[data-tm-expander]').click();
     await expect(root).toHaveAttribute('aria-expanded', 'true');
@@ -439,15 +465,16 @@ test.describe('several tabs', () => {
     expect(await drafted(page, typed)).toBe(false);
   });
 
-  // --- Pending: a role change and a membership's end need a user or role save, which asks for a
-  // step-up this suite's sign-in cannot yet complete (spec 0031's step-up save) ---
+  // --- Pending: a role change and a membership's end need a role or user save, and both are
+  // step-up saves this suite's sign-in cannot yet complete; they come with the step-up flow in
+  // the browser suite (spec 0031) ---
   test.fixme('a role change reaches an idle tab', async () => {});
   test.fixme('a membership that ends while two tabs are open disables its actions in both within 3 s, with one client/sync', async () => {});
-  // --- Pending: setting a tenant ReadOnly needs the control plane's administrator surface,
-  // which the in-process identity host does not serve, and a tenant no other flow uses
-  // (spec 0011) ---
+  // --- Pending: setting a tenant ReadOnly needs a test-only path on the e2e host to set a
+  // tenant's state, which the control plane's own route does not offer the in-process identity,
+  // and a development tenant of its own so no other flow sees it (spec 0011's tenant states) ---
   test.fixme('a tenant set ReadOnly shows the marker and disables writes in every tab within 15 s, with one client/sync', async () => {});
-  // --- Pending: a job the user starts and follows, the search page's background export
-  // (spec 0030) ---
+  // --- Pending: a job the user starts and follows, which arrives with the search page's
+  // background export (spec 0030) ---
   test.fixme("a job whose job.changed events are dropped still moves the bell's ring and progress within 75 s", async () => {});
 });

@@ -6,7 +6,7 @@
 import type { BrowserContext } from '@playwright/test';
 import { signInAs, tmE2eHost, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { ACME_PRINCIPALS, expect, test } from '../support/acme';
 import {
   type SentSync,
   hubLock,
@@ -84,9 +84,7 @@ function onePollApart(
 }
 
 test.describe('realtime off', () => {
-  test('the leader polls every 60 s while one of its tabs is visible, and never while none is @nightly', async ({
-    cast,
-  }) => {
+  test('the leader polls every 60 s while one of its tabs is visible, and never while none is @nightly', async () => {
     test.setTimeout(12 * 60_000);
     const origin = tmE2eHost().origin;
     const tabs = await launchRealTabs();
@@ -99,7 +97,9 @@ test.describe('realtime off', () => {
       // --- The leader: the first tab; a follower opens in front of it ---
       const leader = context.pages()[0] ?? (await context.newPage());
       const leaderHub = watchHub(leader);
-      await signInAs(leader, cast.user);
+      // The tabs tester, whose preferences no long flow writes, so no other flow's write moves the
+      // tags a hidden tab's answer reports.
+      await signInAs(leader, ACME_PRINCIPALS.tabs);
       await warmUp(leader, `${origin}/1`);
       const follower = await openTab(context, `${origin}/1`);
       await expect.poll(async () => (await hubLock(follower.page, TENANT)).waiting).toBe(1);

@@ -322,7 +322,13 @@ export async function installTabControls(context: BrowserContext): Promise<void>
     // The listener goes on each channel before the app's own handler, so
     // stopping the event there keeps it from every later listener.
     const Native = window.BroadcastChannel;
+    /** A `BroadcastChannel` that drops the messages it would deliver or send while the tab is muted. */
     class MutableChannel extends Native {
+      /**
+       * Opens the channel and puts the muting listener ahead of every other.
+       *
+       * @param name - The channel's name.
+       */
       constructor(name: string) {
         super(name);
         this.addEventListener('message', (event) => {
@@ -332,6 +338,11 @@ export async function installTabControls(context: BrowserContext): Promise<void>
         });
       }
 
+      /**
+       * Sends a message to the channel's other ends, unless the tab is muted.
+       *
+       * @param message - The message.
+       */
       override postMessage(message: unknown): void {
         if (!state.muted) {
           super.postMessage(message);
