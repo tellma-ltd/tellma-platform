@@ -373,6 +373,27 @@
     "kind": "readonly"
   },
   {
+    "name": "core.SupportRequest",
+    "segment": "support-requests",
+    "labelKey": "Core_SupportRequest",
+    "pluralLabelKey": "Core_SupportRequest_Plural",
+    "newLabelKey": "Entity_New",
+    "operations": [
+      "query",
+      "details",
+      "delete"
+    ],
+    "capabilities": [
+      "blobs",
+      "searchable"
+    ],
+    "displayName": {
+      "source": "Id",
+      "multilingual": false
+    },
+    "kind": "stack"
+  },
+  {
     "name": "core.User",
     "segment": "users",
     "labelKey": "Core_User",

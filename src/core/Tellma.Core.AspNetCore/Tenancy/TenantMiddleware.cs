@@ -77,7 +77,7 @@ namespace Tellma.Core.AspNetCore.Tenancy
                 throw;
             }
 
-            // --- One write: the tenant and the principal the endpoint's policy authenticated ---
+            // --- One write: the tenant, the principal the endpoint's policy authenticated and its browser ---
             PrincipalPart principal = await PrincipalBinding.BindAsync(context).ConfigureAwait(false);
             RequestContext bound = holder.Current with
             {
@@ -88,6 +88,7 @@ namespace Tellma.Core.AspNetCore.Tenancy
                 SessionId = principal.SessionId,
                 SessionHandle = principal.SessionHandle,
                 Assurance = principal.Assurance,
+                UserAgent = context.Request.Headers.UserAgent is { Count: > 0 } userAgent ? userAgent.ToString() : null,
             };
             if (RequestInputs.ClientOf(context, metadata.Surface) is string client)
             {
