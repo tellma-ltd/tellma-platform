@@ -384,6 +384,40 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-470 — PC-207 R2-2: the assignment "new" mark can be missed; spec question for Ahmad (2026-12-04)
+
+Review 2 of PC-207 found that an assignment's New flag compares AssignedAt, which the assign statement sets before its save commits. If the assignee opens the tray (seen) while that save is still running, the row is never counted as new and the bell shows no accent; the row still appears under Open. The code follows spec 0028 §4.2, so it is recorded as a known gap and not changed.
+- For Ahmad: should spec 0028 §4.2 close it, for example with a rowversion compared against a MIN_ACTIVE_ROWVERSION() that seen stores, as the inbox may need too?
+
+### D-469 — PC-207 budget raises under D-414; D-468's "product-owner cap" corrected (2026-12-04)
+
+PC-207's review 1 fix wires tmAssignments into TM_CORE_FEATURE (R1-1, the PC-164 R1-3 carry). The tmEntity member of a feature has no lazy form, so the declaration joins the primary graph. Measured before and after R1-1: @tellma/core '.' 56.98 to 57.13 KB (line 57), Acme corePrimaryFirstFrame 55.41 to 55.58 KB (error 55.5), Acme initialJs 243.19 to 243.38 (within D-461's 243.5 after the merge). The implementer found no saving in the touched code.
+- Ruling: raise '.' to 57.5 and corePrimaryFirstFrame to 56 under D-031 (each adds under 0.5 KB, rounded up), with budgetNotes entries naming the cost. '.' above spec 0024's 55 KB is a listed deviation within D-414's 68.75 KB ceiling. R2 checks the measurement.
+- Correction: D-468 called '.' a product-owner cap whose raise is Ahmad's call. That was wrong. D-414 lets '.' rise to 68.75 KB under D-031 sizing without parking. D-468's FCS-5 narrowing (navigation-only retry) therefore rested on a mistaken premise. It stays as landed, a listed deviation; for Ahmad: whether the timed backoff, the online trigger and the degraded hub status should be built after all, now that the headroom exists.
+- initialJs is not raised: after the merge it should sit under 243.5, and D-451/D-461 apply if it does not.
+- Addendum: the implementer also moved '.''s paired gzip-9 cap from 57 to 57.5 (57.04 measured). Confirmed: it is the same entry point's paired line, which D-440 moved together with '.', and size:check cannot pass without it. Its dashboards overrun (11.02 against 11, from the grid fix) was saved, not raised (10.97).
+
+### D-468 — PC-B06 batch review: rulings, carries and spec text
+Date: 2026-12-03. PC-B06 (PC-103…PC-123) found 10 findings (0 blocking, 4 major, 6 minor). The fixes are eaad76d9, the record ed36e7cf and the CI fixes d29de937. It merged platform-core three times (D-467). Its last CI run, 47277149274 on 3ef4e220, was red on one flake only: type-to-search.spec:135 in chromium-ar, a highlighted row one off. Under PROCESS §5.3 that test is quarantined, not re-run. It joins PC-F143 with PC-170's two keyboard-only flakes of the same family.
+- FCS-5 is narrowed to retry on navigation only, with each failure reported. The timed backoff, the online trigger and the degraded hub status are pushed back, because @tellma/core '.' is at 57.00 of its 57 KB cap with no headroom. Accepted as a listed deviation. A cap raise is Ahmad's call, since it is a product-owner cap.
+- Carries for the remaining e2e fixmes:
+  - the save-dependent sign-out flows and step-up go to the spec 0031 e2e checkpoint;
+  - banners go to PC-208;
+  - regional formats go to the spec 0032 e2e checkpoint;
+  - signed-out-elsewhere goes to the owner of the hub sign-out push.
+- For Ahmad, spec text to bring in line with the build:
+  - 0024 §8.4-§8.8 and 0025 §8.5/§9.4: sign-out flushes, the echo and stale-sh rules, leaving with replace plus a bfcache leave, and session ends reported at the next start;
+  - 0026 §3.3: an explicit flush sends every tenant's batch at once.
+- Acme corePrimaryFirstFrame is at 55.34 of 55.5.
+
+### D-467 — Orchestrator lapse: integrations had stopped going through the release queue
+Date: 2026-12-03. Ahmad pointed out that integrations were no longer serial. Since PC-209, the orchestrator had sent every finished item straight to integrate (PC-209, PC-170, PC-216, PC-165, PC-F129, alongside the PC-B06 batch). It should have held them and released them one at a time (PROCESS §5.1, D-087). The cost was repeated merges and CI runs: PC-209 merged twice, PC-170 twice, PC-216 three times and PC-B06 three times. Each landing made the others' tested trees stale, and one cancelled CI run was spent on a tree that could no longer land.
+Correction: PC-B06's fixer finishes its current integration (3ef4e220) and lands first. That unblocks the MVP gate, PC-140. The rest hold, with a merge-tree check and only the branch pushed, and are released one at a time in the order they held. Each is released right after the previous platform-core push and waits on its own CI. The order is PC-165 (held at 8099d83b; its out-of-turn CI 47273606102 was cancelled), then PC-216 (its keyboard-only quarantine committed without the integrate marker), then PC-F129 (after fix2). PC-207 and PC-210 join the queue when they finish. Items in fix rounds are unaffected.
+
+### D-466 — Ahmad: a slot may drop its own stale e2e databases
+Date: 2026-12-03. After platform-core squashed the Acme tenant migration (InitialTenant 20261123 to 20261203), the LocalDB e2e databases a slot had kept failed migrate with SQL 2714/50501 (PC-216 in pc-f4). Ahmad ruled ("Yes, any slot's own") that any slot may drop its own databases, `Tellma.e2e.<its DB_SUFFIX from .dev-ports.local>.acme.*`, when a migration change leaves them stale. This is a standing approval for that case only. A slot never drops another slot's databases, the development host's `Tellma.dev.acme.*`, or anything else. PC-F140 still makes the e2e host handle this itself.
+Addendum (same day): the permission check denied PC-216's drop of its own databases, so Ahmad told the orchestrator to run it. He then gave the orchestrator blanket permission: when a slot reports stale `Tellma.e2e.<slot>.acme.*` databases, the orchestrator drops exactly that slot's databases without asking, and records which ones in the ledger.
+
 ### D-465 — PC-F129 lands as diagnostics; the stall's root cause moves to blocking PC-F141
 Date: 2026-12-03. PC-F129 (blocking under D-460) delivered readable reports for closed pages, Chromium DevTools lines that R2 checked against Chromium's source, and the non-blocking acme-e2e-quarantine nightly job (D-463). It did not root-cause the Linux-only boot stall: 760 local Windows navigations were clean, including ones behind an untrusted certificate. R2-5 notes that integrating PC-F129 would close a blocking item with its cause still open. Ruling: PC-F129 lands for what it delivers, and the root cause, with the two quarantines, moves to a new blocking row, PC-F141. The quarantine job running every night on platform-core, ten runs per tagged test, is the Linux evidence PC-F141 starts from, so no local Linux setup is requested for now. D-462 still applies: flake-only red PR runs in the Acme browser suite go to PC-F141's family, and integrations continue.
 
