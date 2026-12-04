@@ -35,8 +35,9 @@ import { tmMeTenant } from './tm-me-tenant';
 // a change shows at once and stays shown while its write is queued. A
 // change goes through the localization service, which applies it and
 // queues the coalesced `users/me/locale` write; "Tenant default" sends the
-// member in `reset`. A refused write marks its field invalid with the
-// server's message and offers Try again. A frozen tenant disables the
+// member in `reset`. The status line is the routed tenant's: a refused
+// write marks its field invalid with the server's message and offers Try
+// again, and another tenant's refusal shows nothing here. A frozen tenant disables the
 // fields that write to it; the automatic time zone is this device's alone,
 // so it stays live.
 
@@ -218,12 +219,24 @@ export class TmMeRegion {
     return tenantId === null ? null : (this.#parts.localeWrite?.failure(tenantId) ?? null);
   });
 
-  /** Whether the save failed, so the status line offers Try again. */
-  protected readonly failed = computed(() => this.#l10n.localeSave() === 'failed');
+  /**
+   * The save's state in the routed tenant: another tenant's refusal or
+   * stalled write is not this section's to report, nor its Try again's.
+   * Reading the localization's state first follows the write's arrival.
+   */
+  readonly #state = computed(() => {
+    const state = this.#l10n.localeSave();
+    const tenantId = this.#urls.tenantId();
+    const write = this.#parts.localeWrite;
+    return write === undefined || tenantId === null ? state : write.stateOf(tenantId);
+  });
+
+  /** Whether the routed tenant's save failed, so the status line offers Try again. */
+  protected readonly failed = computed(() => this.#state() === 'failed');
 
   /** The status line's text. */
   protected readonly status = computed(() => {
-    const state = this.#l10n.localeSave();
+    const state = this.#state();
     return state === 'idle' ? '' : this.#l10n.ɵtext(`tm.admin.me.${state}`)();
   });
 

@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+/// <reference types="@tellma/core-tools/lucide-icons" />
+
 import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Location } from '@angular/common';
@@ -22,7 +24,8 @@ import {
   type TmUserProfileView,
 } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
-import { type TmFakeApiCall, TmDetailsPageHarness } from '@tellma/core-testing';
+import { TmDrafts } from '@tellma/core/drafts';
+import { type TmFakeApiCall, TmDetailsPageHarness, tmWarmTenant } from '@tellma/core-testing';
 import { TmTheme } from '@tellma/core-ui';
 import {
   TmAlertHarness,
@@ -33,10 +36,11 @@ import {
   TmSelectHarness,
   TmSwitchHarness,
 } from '@tellma/core-ui-testing';
+import Bell from 'lucide/dist/esm/icons/bell.mjs';
 import { page } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
-import { TM_TEST_SUB, tmSettle, tmSettleUntil, tmTestMembership } from '../../../src/routes/tm-app.testing.util';
+import { TM_T17, TM_TEST_SUB, tmSettle, tmSettleUntil, tmTestMembership } from '../../../src/routes/tm-app.testing.util';
 import { TmMeProfileLayout } from './tm-me-profile-layout';
 
 // My settings on its route, in a warm tenant 17: the nav with the current
@@ -48,9 +52,11 @@ import { TmMeProfileLayout } from './tm-me-profile-layout';
 // Language & region's changes coalescing into one write, "Tenant default"
 // sending a reset, and a refused write marking its field with Try again;
 // the automatic time zone applying at once; Display's theme and pinned bar;
-// the scope line of a member of several tenants; and a read-only tenant
-// locking Profile alone, a frozen one every control that writes to it but
-// the device's own.
+// the scope line of a member of several tenants; a Profile draft resumed
+// after a reload over a locale change taking the new stamp; Profile's leave
+// guard on a section change; another tenant's refusal kept out of Language
+// & region's status; and a read-only tenant locking Profile alone, a
+// frozen one every control that writes to it but the device's own.
 
 /** The profile's stamp in the stored `me` document. */
 const STAMP = '2026-11-01T00:00:00.0000000+00:00';
@@ -187,6 +193,75 @@ describe('the My settings hub', () => {
     return loader().getHarness(TmDetailsPageHarness);
   }
 
+  /**
+   * Waits for the leave question, which a navigation waits on, and answers
+   * it. A harness would wait for the app to be stable, which it is not until
+   * the navigation ends, so this reads the dialog's elements.
+   *
+   * @param answer - The answer's label.
+   * @returns The question's title.
+   */
+  async function answerLeave(answer: string): Promise<string> {
+    await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-confirm-content') !== null, 'the question shows');
+    const shell = document.querySelector('tm-modal-shell:has(tm-confirm-content)')!;
+    const asked = shell.querySelector('.tm-modal__title')?.textContent?.trim() ?? '';
+    [...shell.querySelectorAll<HTMLButtonElement>('.tm-confirm__choice')].find((choice) => choice.textContent?.trim() === answer)!.click();
+    await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-confirm-content') === null, 'the question closes');
+    return asked;
+  }
+
+  /** Enters Profile's edit mode and changes the mobile number. */
+  async function editMobile(): Promise<void> {
+    await (await profile()).click('edit');
+    await tmSettleUntil(() => record().mode() === 'edit', 'edit mode');
+    record().model.update((model) => ({ ...model, contactMobile: '+966500000000' }));
+    await tmSettle();
+  }
+
+  /**
+   * Answers `users/me/save` as the server would: a stamp other than the row's
+   * current one meets a conflict.
+   *
+   * @param current - The row's current stamp.
+   */
+  function checkStamp(current: () => string): void {
+    rig.api.respond('users/me/save', (call: TmFakeApiCall) => {
+      if ((call.body as { readonly modifiedAt: string }).modifiedAt !== current()) {
+        throw conflict();
+      }
+      return saved({ ...(call.body as TmJsonObject), modifiedAt: '2026-11-21T00:00:00.0000000+00:00' } as Partial<TmUserProfileView>);
+    });
+  }
+
+  /**
+   * Edits Profile and reloads the tab with the edit's draft kept, after a
+   * change elsewhere moved the stored row: the new app starts with the moved
+   * row stored and the draft in the tab's storage.
+   *
+   * @param moved - The stored row's members after the move.
+   */
+  async function reloadWithDraft(moved: Partial<TmUserProfileView>): Promise<void> {
+    await start();
+    await open('/17/me/profile', 'Profile');
+    await landed();
+    await editMobile();
+    const drafts = TestBed.inject(TmDrafts);
+    const key = drafts.key(17, 'core.User/me', record().model().id);
+    await tmSettleUntil(() => drafts.load(key) !== undefined, 'the draft is kept');
+    const draft = drafts.load(key)!;
+    drafts.clear(key);
+
+    // --- The reload ---
+    TestBed.resetTestingModule();
+    await start();
+    const docs = rig.docs;
+    await rig.move({ ...docs, me: { ...docs.me!, user: { ...docs.me!.user, ...moved } } } satisfies TmLaunchDocs);
+    TestBed.inject(TmDrafts).save(key, draft);
+    await rig.router.navigateByUrl('/17/me/profile');
+    await tmSettleUntil(() => rig.router.fixture.debugElement.query(By.directive(TmMeProfileLayout)) !== null && record().mode() === 'edit', 'the draft resumes');
+    await tmSettle();
+  }
+
   /** Waits for Profile's record to land. */
   async function landed(): Promise<void> {
     await tmSettleUntil(() => rig.router.fixture.debugElement.query(By.directive(TmMeProfileLayout)) !== null && record().landed(), 'the profile lands');
@@ -265,6 +340,14 @@ describe('the My settings hub', () => {
       expect(title()?.textContent?.trim()).toBe('Display');
       expect(navLinks().find((link) => link.current === 'page')?.name).toBe('Display');
       expect(document.title).toBe('Display · My settings · Acme');
+    });
+
+    it("draws Notifications' link with Lucide's bell", async () => {
+      await start();
+      await open('/17/me/display', 'Display');
+      const svg = document.querySelector('tm-me-hub nav a[href="/17/me/notifications"] tm-icon svg')!;
+      const drawn = [...svg.children].map((child) => [child.tagName, Object.fromEntries([...child.attributes].map((attribute) => [attribute.name, attribute.value]))]);
+      expect(drawn).toEqual(Bell.map(([tag, attributes]) => [tag, Object.fromEntries(Object.entries(attributes).map(([name, value]) => [name, String(value)]))]));
     });
 
     it('offers the same links in a menu below md, its button naming the current section', async () => {
@@ -406,6 +489,49 @@ describe('the My settings hub', () => {
       expect(document.querySelector('tm-modal-shell')).toBeNull();
     });
 
+    it('resumes a draft after a reload over a locale change with the new stamp, so Save meets no conflict', async () => {
+      await reloadWithDraft({ preferredRegion: 'GB', modifiedAt: LATER });
+      checkStamp(() => LATER);
+      expect([record().model().contactMobile, record().model().preferredRegion, record().base()?.modifiedAt]).toEqual(['+966500000000', 'GB', LATER]);
+      expect(rig.telemetry.recent().filter((item) => item.name === 'tm.details.draft-restored').map((item) => item.props)).toEqual([
+        { mode: 'edit', stale: false, saving: false, reconciled: false },
+      ]);
+
+      await (await profile()).click('save');
+      await tmSettleUntil(() => record().mode() === 'view', 'the save lands');
+      expect(calls('users/me/save').map((call) => (call.body as { readonly modifiedAt: string }).modifiedAt)).toEqual([LATER]);
+      expect(document.querySelector('tm-modal-shell')).toBeNull();
+    });
+
+    it("keeps the draft's stamp when it resumes over a move that changed a profile member", async () => {
+      await reloadWithDraft({ name: 'Farah K.', modifiedAt: LATER });
+      expect([record().model().contactMobile, record().model().name, record().base()?.modifiedAt]).toEqual(['+966500000000', 'Farah K.', STAMP]);
+      expect(rig.telemetry.recent().filter((item) => item.name === 'tm.details.draft-restored').map((item) => item.props)).toEqual([
+        { mode: 'edit', stale: true, saving: false, reconciled: false },
+      ]);
+    });
+
+    it('asks before a dirty Profile leaves for another section, and stays until the question is answered', async () => {
+      await start();
+      await open('/17/me/profile', 'Profile');
+      await landed();
+      await editMobile();
+      const location = TestBed.inject(Location);
+
+      document.querySelector<HTMLAnchorElement>('tm-me-hub nav a[href="/17/me/region"]')!.click();
+      await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-confirm-content') !== null, 'the question shows');
+      expect(location.path()).toBe('/17/me/profile');
+      expect(await answerLeave('Stay')).toBe('Leave without saving?');
+      await tmSettle();
+      expect([location.path(), record().mode(), record().model().contactMobile]).toEqual(['/17/me/profile', 'edit', '+966500000000']);
+
+      // Asked again, Discard changes leaves for the section.
+      document.querySelector<HTMLAnchorElement>('tm-me-hub nav a[href="/17/me/region"]')!.click();
+      await answerLeave('Discard changes');
+      await tmSettleUntil(() => location.path() === '/17/me/region', 'the section opens');
+      await tmSettleUntil(() => title()?.textContent?.trim() === 'Language & region', 'its heading shows');
+    });
+
     it("keeps the base when a move changed a profile member, so Save meets the server's conflict", async () => {
       await start();
       await open('/17/me/profile', 'Profile');
@@ -479,6 +605,27 @@ describe('the My settings hub', () => {
       await tmSettleUntil(() => status() === 'All changes saved', 'Try again saves');
       expect(calls('users/me/locale').map((call) => call.body)).toEqual([calls('users/me/locale')[0]!.body, calls('users/me/locale')[0]!.body]);
       expect(document.querySelector('tm-me-region button')).toBeNull();
+    });
+
+    it("shows another tenant's refusal neither in its status nor with Try again", async () => {
+      await start({}, 2);
+      await open('/17/me/region', 'Language & region');
+      await tmSettleUntil(() => document.querySelector('tm-me-region tm-region-field tm-select') !== null, 'the fields render');
+      rig.api.respond('users/me/locale', () => {
+        throw invalid('region', 'This region is not offered.');
+      });
+      const region = await fieldSelect('tm-region-field');
+      await region.selectOption((await options(region))[1]!);
+      await tmSettleUntil(() => status() === "Couldn't save your changes", 'the write is refused');
+
+      // The tab enters tenant 18, where nothing was refused.
+      await tmWarmTenant(rig.store, { ...TM_T17, tenantId: 18 }, { ...rig.docs, settings: { ...rig.docs.settings, tenantId: 18 }, tenant: { ...rig.docs.tenant, id: 18 } });
+      await open('/18/me/region', 'Language & region');
+      await tmSettleUntil(() => document.querySelector('tm-me-region tm-region-field tm-select') !== null, 'the fields render');
+      expect(status()).toBe('');
+      expect(document.querySelector('tm-me-region button')).toBeNull();
+      const field = await (await loader().getChildLoader('tm-region-field')).getHarness(TmFormFieldHarness);
+      expect(await field.getErrorTexts()).toEqual([]);
     });
 
     it('applies the automatic time zone at once, on this device', async () => {

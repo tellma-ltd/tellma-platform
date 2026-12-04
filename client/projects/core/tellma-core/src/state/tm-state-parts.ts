@@ -5,7 +5,7 @@
 
 import { InjectionToken } from '@angular/core';
 
-import type { TmLocaleFailure, TmLocaleStored } from '../l10n/tm-locale-write';
+import type { TmLocaleFailure, TmLocaleSave, TmLocaleStored } from '../l10n/tm-locale-write';
 
 // The parts of the client state's support dump section (spec 0025 §15) that
 // the preferences, the drafts and the page state report when they are
@@ -33,6 +33,14 @@ export interface TmLocaleWriteFace {
    * @returns The refused members and why, or `null` when none stands.
    */
   failure(tenantId: number): TmLocaleFailure | null;
+  /**
+   * The write's state as one tenant sees it, which another tenant's failure
+   * never makes `failed`. Reads signals.
+   *
+   * @param tenantId - The tenant.
+   * @returns The tenant's state.
+   */
+  stateOf(tenantId: number): TmLocaleSave;
   /** Sends at once every refused write's members, and every write whose offline tries ran out. */
   retry(): void;
   /**

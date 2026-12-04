@@ -15,7 +15,7 @@ import {
   TmUrls,
   type TmUserProfileView,
 } from '@tellma/core';
-import type { TmDetailsRecord, TmDetailsSource } from '@tellma/core/details';
+import type { TmDetailsRecord, TmDetailsResumed, TmDetailsSource } from '@tellma/core/details';
 import { TmDrafts } from '@tellma/core/drafts';
 
 // Profile's source (spec 0032 §8.2): a source page over the stored `me`
@@ -28,9 +28,13 @@ import { TmDrafts } from '@tellma/core/drafts';
 // whenever its eight members equal the base's, so a locale change made
 // meanwhile (Language & region, the session menu, the time-zone update), in
 // this tab or another, never makes Save conflict. A move that changed one of
-// them keeps the base, and Save meets the conflict dialog. The save is
-// self-service, so it declares no permission and needs no recent sign-in;
-// a read-only or frozen tenant refuses it.
+// them keeps the base, and Save meets the conflict dialog. A draft follows
+// the same rule when it resumes, since a locale change can move the stamp
+// while the draft waits behind a reload or a closed tab: the draft keeps the
+// eight members with the eight it started from, and resumes over the fresh
+// read with the fresh stamp unless the server changed one of the eight. The
+// save is self-service, so it declares no permission and needs no recent
+// sign-in; a read-only or frozen tenant refuses it.
 
 /** The members `users/me/save` sends, as the wire names them. */
 const PROFILE_MEMBERS = ['name', 'name2', 'name3', 'imageId', 'signatureId', 'gender', 'contactEmail', 'contactMobile'] as const;
@@ -48,6 +52,70 @@ const ROUTE = 'users/me/save';
  */
 function sameProfile(a: TmUserProfileView, b: TmUserProfileView): boolean {
   return PROFILE_MEMBERS.every((member) => (a[member] ?? null) === (b[member] ?? null));
+}
+
+/** A profile's eight members, by their wire names. */
+type TmProfileMembers = Partial<Record<(typeof PROFILE_MEMBERS)[number], TmUserProfileView[(typeof PROFILE_MEMBERS)[number]]>>;
+
+/** What a Profile draft keeps: the eight members and the stamp, with the eight the edit started from. */
+type TmProfileDraft = TmUserProfileView & {
+  /** The eight members of the copy the edit started from; absent from a draft reconciled under another contract. */
+  readonly profileBase?: TmProfileMembers;
+};
+
+/**
+ * A profile's eight members.
+ *
+ * @param profile - The profile.
+ * @returns Its members, each absent one `null`.
+ */
+function profileOf(profile: TmUserProfileView): TmProfileMembers {
+  return Object.fromEntries(PROFILE_MEMBERS.map((member) => [member, profile[member] ?? null]));
+}
+
+/**
+ * What an edit's draft keeps: the working copy's eight members and stamp,
+ * and the eight members of the copy the edit started from, which tell a
+ * resume whether the server changed any of them since.
+ *
+ * @param model - The working copy.
+ * @param base - The copy the edit started from.
+ * @returns The draft.
+ */
+function profileDraftOf(model: TmUserProfileView, base: TmUserProfileView): TmUserProfileView {
+  const draft: TmProfileDraft = { ...model, profileBase: profileOf(base) };
+  return draft;
+}
+
+/**
+ * Lays a draft over the fresh read: the members the draft changed over the
+ * fresh profile. When the server changed none of the eight since the draft
+ * began, as a locale write does, the working copy takes the fresh stamp, so
+ * Save meets no conflict; otherwise it keeps the draft's, and Save meets the
+ * conflict dialog. A draft without the eight it started from, as a draft
+ * reconciled under another contract is, keeps its stamp whenever the stamps
+ * differ.
+ *
+ * @param draft - The draft.
+ * @param fresh - The fresh read.
+ * @returns The working copy, and whether the server changed what the draft holds.
+ */
+function profileResume(draft: TmUserProfileView, fresh: TmUserProfileView): TmDetailsResumed<TmUserProfileView> {
+  const started = (draft as TmProfileDraft).profileBase;
+  const changed =
+    started === undefined
+      ? (fresh.modifiedAt ?? null) !== (draft.modifiedAt ?? null)
+      : PROFILE_MEMBERS.some((member) => (fresh[member] ?? null) !== (started[member] ?? null));
+  // The members the draft changed, else every member it kept when it cannot tell.
+  const edited = PROFILE_MEMBERS.filter((member) => Object.hasOwn(draft, member) && (started === undefined || (draft[member] ?? null) !== (started[member] ?? null)));
+  return {
+    model: {
+      ...fresh,
+      ...Object.fromEntries(edited.map((member) => [member, draft[member] ?? null])),
+      modifiedAt: changed ? draft.modifiedAt : fresh.modifiedAt,
+    },
+    changed,
+  };
 }
 
 /**
@@ -149,5 +217,7 @@ export function tmMeSource(): TmDetailsSource<TmUserProfileView> {
       const moved = untracked(me)?.user;
       return moved !== undefined && moved.id === base.id && sameProfile(moved, base) ? moved : null;
     },
+    draftOf: profileDraftOf,
+    resume: profileResume,
   };
 }

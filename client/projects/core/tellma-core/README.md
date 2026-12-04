@@ -41,8 +41,9 @@ its name. The package also ships plain assets: `boot/tm-boot.template.js`, the b
 template, `styles.css`, the app's global stylesheet, which a distribution's `src/styles.css`
 imports first (the tokens, the Latin fonts, the directive stylesheets, `styles/tm-frame.css`, the
 shell frame's root variables and grid, `styles/tm-search.css`, the search page's view-toggle
-stand-in, which the page draws before the toggle's code loads, and `styles/tm-boot-page.css`, the
-boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
+stand-in, which the page draws before the toggle's code loads, `styles/tm-me.css`, My settings'
+frame, which the hub and the route host's `me` skeleton both draw with, `styles/tm-page-skeleton.css`,
+the route skeletons' boxes, and `styles/tm-boot-page.css`, the boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
 
 The platform's icon names live in `src/icons/platform-icons.ts`, which `provideTellma` registers
 before each feature's `icons`: a platform surface that draws a new name adds it there. A lazy
@@ -1183,7 +1184,8 @@ id, which reads left to right, keeps its direction in right-to-left text.
 `TmMeHub` renders the `me` route and its four sections: Profile (the bare route's section too),
 Language & region, Display and Notifications. From md up a nav column lists them, the current one
 marked `aria-current="page"`, with Account last, a link into the identity server's account page in
-a new tab; below md a full-width menu button above the section offers the same links. Each section
+a new tab; below md a full-width menu button above the section offers the same links. The frame is
+the global `styles/tm-me.css`, which the route host's `me` skeleton draws too. Each section
 sets the document's title ("Language & region · My settings"), and its heading takes focus as it
 opens. A member of several tenants reads, under the heading, that the section applies in this tenant
 only (never on Display, whose theme is the device's). A read-only tenant locks Profile alone; a
@@ -1193,13 +1195,15 @@ automatic time zone, which are the device's, live.
 - **Profile** is a settings-kind details page over `tmMeSource`, which reads the stored `me`
   document's user with no request, saves the eight profile members through `users/me/save` with no
   step-up, and adopts the `MeResult` it answers. A move of the `me` document that leaves those
-  members alone, such as a locale write's new stamp, rebases an edit, so its Save meets no conflict.
-  Its draft key is its own (`core.User/me`), apart from the user page's.
+  members alone, such as a locale write's new stamp, rebases an edit, so its Save meets no conflict;
+  a draft resumed after a reload follows the same rule, taking the fresh stamp unless one of the
+  eight changed. Its draft key is its own (`core.User/me`), apart from the user page's.
 - **Language & region** is a card of standalone locale fields, saved as each one changes through
   `TmLocalization.setLocale`, which coalesces the changes made within 600 ms into one
   `users/me/locale` write; "Tenant default" sends the member in `reset`. A status line under the
-  card reads the save's state, and after a refusal offers Try again, which sends the refused members
-  once more; a 422 marks its field with the server's message. `tm-auto-time-zone` is the device's
+  card reads the routed tenant's save state, and after a refusal offers Try again, which sends the
+  refused members once more; a 422 marks its field with the server's message. Another tenant's
+  refusal shows nothing there. `tm-auto-time-zone` is the device's
   own "Change my time zone automatically" checkbox over `TmDeviceZone`, applied at once.
 - **Display** holds the theme, a segmented control over `TmTheme`, and the pinned bar's switch,
   whose curated preference is written at once.

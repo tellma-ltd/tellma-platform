@@ -156,6 +156,9 @@ export class TmLocaleWrite {
   /** The members each tenant has queued or in flight, as the queues last published them. */
   readonly #pending = signal<ReadonlyMap<number, ReadonlySet<TmLocaleMember>>>(new Map());
 
+  /** The tenants whose write waits after its offline tries ran out. */
+  readonly #stalled = signal<ReadonlySet<number>>(new Set());
+
   /** The write's state: `saving` from the first queued change, `saved` once it lands, `failed` while a refusal stands. */
   readonly state: Signal<TmLocaleSave> = this.#state.asReadonly();
 
@@ -214,6 +217,8 @@ export class TmLocaleWrite {
     const entry = this.#entry(tenantId);
     entry.members = { ...entry.members, ...members };
     entry.retries = 0;
+    // A new change starts the tries afresh.
+    this.#unstall(tenantId);
     const choices: Partial<Record<TmLocaleMember, TmLocaleChoice>> = { ...untracked(this.#choices).get(tenantId) };
     for (const [member, value] of Object.entries(members) as [TmLocaleMember, string | null][]) {
       choices[member] = { value, base: stored[member] };
@@ -297,15 +302,43 @@ export class TmLocaleWrite {
   }
 
   /**
+   * The write's state as one tenant sees it: `failed` while the tenant's
+   * refusal stands or its write waits after its offline tries ran out,
+   * `saving` while it has members queued or in flight, `saved` while a
+   * choice of its that went out stands, and `idle` otherwise, so another
+   * tenant's failure never shows as this one's. Reads signals, so a computed
+   * that calls it follows the write.
+   *
+   * @param tenantId - The tenant.
+   * @returns The tenant's state.
+   */
+  stateOf(tenantId: number): TmLocaleSave {
+    if (this.#failures().has(tenantId) || this.#stalled().has(tenantId)) {
+      return 'failed';
+    }
+    if (this.#pending().has(tenantId)) {
+      return 'saving';
+    }
+    return this.#choices().has(tenantId) ? 'saved' : 'idle';
+  }
+
+  /**
    * Try again: sends at once every refused write's members, under any
    * change queued since, and every write that waits after its offline
    * tries ran out.
    */
   retry(): void {
     const failures = untracked(this.#failures);
-    const retried = new Set(failures.keys());
+    // Only a tenant with members to send is tried again, so the state never
+    // moves to saving without a write that ends it.
+    const retried = new Set<number>();
     for (const [tenantId, entry] of this.#queues) {
-      if (entry.awaitingOnline) {
+      if (entry.awaitingOnline && Object.keys(entry.members).length > 0) {
+        retried.add(tenantId);
+      }
+    }
+    for (const [tenantId, failure] of failures) {
+      if (Object.keys(failure.members).length > 0) {
         retried.add(tenantId);
       }
     }
@@ -403,6 +436,7 @@ export class TmLocaleWrite {
     entry.sending = members;
     // A write that starts supersedes an earlier offline wait.
     entry.awaitingOnline = false;
+    this.#unstall(tenantId);
     // A sync the write's own hub event starts waits for its result.
     const end = this.#refresher.ɵwriting(tenantId);
     this.#api
@@ -425,9 +459,13 @@ export class TmLocaleWrite {
             this.#retry(tenantId, entry);
           } else {
             // The refused members wait for Try again, but those a change made since replaces.
+            // A refusal whose every member a change replaced leaves nothing to report: that
+            // change follows the write, and its own outcome settles the state.
             const refused = Object.fromEntries(Object.entries(members).filter(([member]) => !Object.hasOwn(entry.members, member)));
-            this.#failures.update((all) => new Map(all).set(tenantId, { members: { ...all.get(tenantId)?.members, ...refused }, error }));
-            this.#state.set('failed');
+            if (Object.keys(refused).length > 0) {
+              this.#failures.update((all) => new Map(all).set(tenantId, { members: { ...all.get(tenantId)?.members, ...refused }, error }));
+              this.#state.set('failed');
+            }
           }
         },
       )
@@ -468,6 +506,7 @@ export class TmLocaleWrite {
       return;
     }
     if (entry.retries >= RETRY_LIMIT) {
+      this.#stalled.update((all) => new Set(all).add(tenantId));
       this.#state.set('failed');
       return;
     }
@@ -499,6 +538,18 @@ export class TmLocaleWrite {
       }
     }
     this.#choices.update((all) => new Map(all).set(tenantId, rebased));
+  }
+
+  /**
+   * Forgets that a tenant's write waits after its offline tries ran out, as
+   * a new change or a new try of it does.
+   *
+   * @param tenantId - The tenant.
+   */
+  #unstall(tenantId: number): void {
+    if (untracked(this.#stalled).has(tenantId)) {
+      this.#stalled.update((all) => new Set([...all].filter((stalled) => stalled !== tenantId)));
+    }
   }
 
   /** Whether any tenant has members queued, a write in flight, or a write waiting to go online. */
@@ -545,6 +596,8 @@ export class TmLocaleWrite {
       }
       this.#prune(tenantId, entry);
     }
+    // Nothing waits after its offline tries any longer: every queue went out.
+    this.#stalled.set(new Set());
     this.#publish();
     // The sends' answers are never read: with no write left in flight, nothing is saving.
     if (this.#state() === 'saving' && !this.#busy()) {

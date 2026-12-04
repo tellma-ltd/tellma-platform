@@ -189,24 +189,17 @@ export class ɵTmMeSectionContext implements OnInit {
     TmSkeleton,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'tm-me-hub' },
+  // The frame (the nav's column beside the section, or the menu's bar over it) is the global stylesheet's
+  // tm-me-frame, which the route host's skeleton draws too.
+  host: { class: 'tm-me-hub tm-me-frame' },
   styles: `
-    /* From md up: the nav's column at the inline start, beside the section, which fills the rest of main. */
-    :host {
-      display: grid;
-      grid-template-columns: 220px minmax(0, 1fr);
-      block-size: 100%;
-      min-block-size: 0;
-    }
-
+    /* The nav: its caption and links in a column that scrolls on its own. */
     .tm-me-hub__nav {
       display: flex;
       flex-direction: column;
       gap: var(--space-1);
       min-block-size: 0;
-      padding: var(--page-header-padding-y) var(--space-2);
       overflow: auto;
-      border-inline-end: var(--border-width) solid var(--border-subtle);
     }
 
     .tm-me-hub__caption {
@@ -300,18 +293,8 @@ export class ɵTmMeSectionContext implements OnInit {
       scrollbar-gutter: stable;
     }
 
-    /* Below md: the menu's button over the section, one column. */
+    /* Below md: the menu's button fills the bar. */
     @media (width < 768px) {
-      :host {
-        grid-template-rows: auto minmax(0, 1fr);
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .tm-me-hub__bar {
-        padding: var(--page-header-padding-narrow);
-        border-block-end: var(--border-width) solid var(--border-subtle);
-      }
-
       .tm-me-hub__menu-button {
         inline-size: 100%;
         justify-content: flex-start;
@@ -332,7 +315,7 @@ export class ɵTmMeSectionContext implements OnInit {
   template: `
     @if (wide()) {
       <!-- From md up: the nav, labelled by its caption, a link per section and Account -->
-      <nav class="tm-me-hub__nav" [attr.aria-labelledby]="captionId">
+      <nav class="tm-me-hub__nav tm-me-frame__nav" [attr.aria-labelledby]="captionId">
         <h2 class="tm-me-hub__caption" [id]="captionId">{{ hubTitle() }}</h2>
         <ul class="tm-me-hub__links">
           @for (link of links(); track link.id) {
@@ -356,7 +339,7 @@ export class ɵTmMeSectionContext implements OnInit {
       </nav>
     } @else {
       <!-- Below md: a full-width button naming the section, which opens a menu of the same links -->
-      <div class="tm-me-hub__bar">
+      <div class="tm-me-frame__bar">
         <button tmButton type="button" class="tm-me-hub__menu-button" [tmMenuTriggerFor]="menu">
           <tm-icon [svg]="current().icon" />
           <span>{{ current().label }}</span>
