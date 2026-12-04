@@ -63,7 +63,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
         private const string Census = """
             SELECT (SELECT COUNT(*) FROM [gl].[Centers]) + (SELECT COUNT(*) FROM [acme].[Currencies])
                 + (SELECT COUNT(*) FROM [acme].[Customers]) + (SELECT COUNT(*) FROM [acme].[CustomerContacts])
-                + (SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] IN (N'Sales', N'CenterReaders', N'CustomerEditors'))
+                + (SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] IN (N'Sales', N'CenterReaders', N'CustomerEditors', N'InvoiceApprovers'))
                 + (SELECT COUNT(*) FROM [core].[Users] WHERE [Id] > 1 AND ([Email] IS NULL OR [Email] <> N'admin@localhost'))
                 + (SELECT COUNT(*) FROM [acme].[SalesInvoices]) + (SELECT COUNT(*) FROM [acme].[SalesInvoiceLines]);
             """;
@@ -80,7 +80,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     provisioned at the step's first version, which has no customer editors, gains their
         ///     role, its editor and the editor's hint on the next run,
         ///     every other row kept; and a tenant provisioned before the pin keepers gains them, their
-        ///     memberships and their hints on the next run, every other row kept.
+        ///     memberships and their hints on the next run, every other row kept. The invoice approvers'
+        ///     role grants the sales pages' reads with the invoices' assign and post.
         /// </summary>
         /// <returns>A task that completes when the data is checked.</returns>
         [Fact]
@@ -125,6 +126,12 @@ namespace Tellma.Distro.Acme.IntegrationTests
                         SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
                         WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
                         """));
+                Assert.Equal(
+                    ["acme.Currency|Read", "acme.Customer|Read", "acme.SalesInvoice|Assign", "acme.SalesInvoice|Post", "acme.SalesInvoice|Read", "acme.SalesInvoiceLine|Read", "gl.Center|Read"],
+                    await ColumnAsync(db, $"""
+                        SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
+                        WHERE R.[Code] = N'{AcmeSampleData.InvoiceApproversRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
+                        """));
 
                 // --- The individuals: bound to their seeded subjects, invited, each in its role; the sandbox's own in tenant 2 alone ---
                 List<AcmeDevelopmentPrincipal> individuals =
@@ -136,6 +143,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.PinsArabic,
                     AcmeDevelopmentPrincipals.AdministratorArabic,
                     AcmeDevelopmentPrincipals.TabsTester,
+                    AcmeDevelopmentPrincipals.AssignerEnglish,
+                    AcmeDevelopmentPrincipals.AssigneeEnglish,
+                    AcmeDevelopmentPrincipals.AssignerArabic,
+                    AcmeDevelopmentPrincipals.AssigneeArabic,
                 ];
                 if (tenant == Sandbox)
                 {
@@ -167,7 +178,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     individuals.Select(static principal => principal.Subject).Order(StringComparer.Ordinal),
                     (await ColumnAsync(acme.CatalogConnectionString, string.Create(
                         CultureInfo.InvariantCulture,
-                        $"SELECT [Subject] FROM [catalog].[TenantMemberships] WHERE [TenantId] = {tenant} AND [IsActive] = 1 AND [Subject] LIKE '00000000-0000-0000-0000-00000000000[2-9]';"))).Order(StringComparer.Ordinal));
+                        $"SELECT [Subject] FROM [catalog].[TenantMemberships] WHERE [TenantId] = {tenant} AND [IsActive] = 1 AND [Subject] LIKE '00000000-0000-0000-0000-0000000000[0-9][0-9]' AND [Subject] > '00000000-0000-0000-0000-000000000001';"))).Order(StringComparer.Ordinal));
 
                 // --- The service account: no subject until it is issued credentials ---
                 Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}' AND [Subject] IS NULL;"));
@@ -633,6 +644,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
             return principal == AcmeDevelopmentPrincipals.CenterReader ? AcmeSampleData.CenterReadersRoleCode
                 : principal == AcmeDevelopmentPrincipals.CustomerEditor ? AcmeSampleData.CustomerEditorsRoleCode
                 : principal == AcmeDevelopmentPrincipals.AdministratorArabic ? AdministratorRoleCode
+                : principal == AcmeDevelopmentPrincipals.AssignerEnglish || principal == AcmeDevelopmentPrincipals.AssigneeEnglish
+                    || principal == AcmeDevelopmentPrincipals.AssignerArabic || principal == AcmeDevelopmentPrincipals.AssigneeArabic
+                    ? AcmeSampleData.InvoiceApproversRoleCode
                 : AcmeSampleData.SalesRoleCode;
         }
 

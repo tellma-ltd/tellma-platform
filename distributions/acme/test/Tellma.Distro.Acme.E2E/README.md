@@ -20,6 +20,7 @@ Tellma.Distro.Acme.E2E/
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
+├── support/attention.ts     # the bell, the tray, their panels, toasts and banners; served summaries, verbs and hub events
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
@@ -166,7 +167,9 @@ the development host on `ACME_WEB` or with another worktree.
 - Sign in with `signInAs(page, email)` for a ready session, or `tmSignInToIdentityAs(context, email)`
   to sign in through the app's own round trip. The identity engine sends at most ten codes per
   address an hour, so each principal spends one code per host at most: its identity sign-in is kept
-  in `.artifacts/state` and every later sign-in completes from it.
+  in `.artifacts/state` and every later sign-in completes from it. Every principal signs in from
+  the one loopback address, so the e2e host raises that cap for its own identity engine, which runs
+  in Development (`TellmaIdentity:Development:MaxEmailCodesPerAddressPerHour`).
 - Every flow runs twice, in the `chromium` project (an English browser) and in `chromium-ar` (an
   Arabic one), except those that pick their languages themselves (`responsive`, `rtl-boot`) and the
   nightly gates. Sign in as the `cast` fixture's principals and match the `text` fixture's texts, so
@@ -177,8 +180,9 @@ the development host on `ACME_WEB` or with another worktree.
 - The principals are `ACME_PRINCIPALS`: the administrator (tenants 1 and 2), the sales
   representative and the center reader (every tenant), the sandbox tester (tenant 2 alone), the
   tabs tester, a sales representative of every tenant whom only the flows over several tabs sign
-  in as, and two pin keepers, sales representatives of every tenant, one per project
-  (`cast.pins`). The pin keepers are the only principals whose stored pins a flow writes:
+  in as, two pin keepers, sales representatives of every tenant, one per project
+  (`cast.pins`), and the invoice approvers, Sara and Farah, one pair per project, whom only the
+  assignment flows sign in as, so their hand-offs move no other flow's badges or toasts. The pin keepers are the only principals whose stored pins a flow writes:
   `pins.spec.ts` signs in as the project's keeper, runs serially, and clears both pin preferences
   before each test. Every other flow that needs pins serves them in the sync's answer
   (`servePins`) and holds the writes (`holdPreferenceWrites`). A held write stays pending, a
@@ -228,8 +232,9 @@ the development host on `ACME_WEB` or with another worktree.
   a tab with a watch of its hub connections (`watchHub`), `hubLock` reads which tab leads and how
   many wait, `recordSyncs` and `refresherSettled` count a context's syncs, and `callWeb` calls the
   web surface through a context's session. A Playwright page reports itself visible in every
-  engine and runs its timers unthrottled, so `installTabControls` lets a flow hide a tab and stop
-  it hearing and answering the others (`setTabHidden`, `setTabMuted`). A flow that needs a tab the
+  engine and runs its timers unthrottled, and has focus whenever it is visible, so
+  `installTabControls` lets a flow hide a tab, take its focus away and stop it hearing and
+  answering the others (`setTabHidden`, `setTabFocused`, `setTabMuted`). A flow that needs a tab the
   browser itself hides and throttles opens `launchRealTabs`: Playwright's Chromium build started
   headless without Playwright's switches and attached without its defaults, whose pages are tabs
   of one window, only the front one visible (`bringToFront`). Its context has no base URL and its
@@ -238,6 +243,15 @@ the development host on `ACME_WEB` or with another worktree.
   tabs tester, since another flow's write of a shared principal's preferences reaches every
   connected tab of that principal through the hub. These flows run in the English project alone:
   no language changes the election, the hub, the bus or the store.
+- The attention flows (spec 0028) take their parts from `support/attention.ts`: the bell's and the
+  tray's buttons, counters and panels, the toasts and the banner row, the texts they match in both
+  languages, and a newer version of the app the worker finds (`serveNewerVersion`). A flow that
+  needs known badges or rows serves the user's summaries (`serveSummaries`, with
+  `inboxSummary`, `assignmentsSummary`, `servedNotice` and `servedAssignment`) and the verbs
+  (`serveVerbs`), and pushes its own events down the real hub (`hubEvents`), so the user's real
+  inbox and assignments never change; `attentionStored` waits until the device holds the copies a
+  warm launch renders from. The assignment flows hand real invoices between the approvers
+  through the invoices' own actions.
 - Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` for a behaviour each engine
   implements natively (such as a text drop and its undo), which the `firefox` and `webkit`
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the

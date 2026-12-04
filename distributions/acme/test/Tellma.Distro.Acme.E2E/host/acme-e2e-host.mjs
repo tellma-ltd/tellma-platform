@@ -195,6 +195,11 @@ try {
       Tellma__Api__AnonymousRequestsPerMinutePerIp: '100000',
       Tellma__Api__RequestsPerMinutePerUser: '100000',
       Tellma__Api__RequestsPerMinutePerUserAcrossTenants: '100000',
+      // The same loopback address asks the identity engine for every
+      // principal's sign-in code, one each on a fresh host: the default of 10
+      // codes an hour per address is one office's, below the suite's
+      // principals. Development accepts the raise; production refuses it.
+      TellmaIdentity__Development__MaxEmailCodesPerAddressPerHour: '200',
     },
     join(artifacts, 'host.log'),
   );

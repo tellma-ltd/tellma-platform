@@ -29,6 +29,9 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The code of the role that reads and saves the customers, with the currencies their form reads.</summary>
         public const string CustomerEditorsRoleCode = "CustomerEditors";
 
+        /// <summary>The code of the role that reads the sales pages and assigns and posts the invoices.</summary>
+        public const string InvoiceApproversRoleCode = "InvoiceApprovers";
+
         /// <summary>The center readers' filter on <c>gl.Center</c>: the sales centers alone.</summary>
         public const string CenterReadersFilter = "CenterType = 'Sale'";
 

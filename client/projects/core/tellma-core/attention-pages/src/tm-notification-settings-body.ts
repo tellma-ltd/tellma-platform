@@ -303,7 +303,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
 
     .tm-notification-settings__status {
       margin: 0;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
     }
 
@@ -350,9 +350,11 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
       color: var(--text-body);
     }
 
+    /* Text to read takes the secondary ink, here and in the status, the hints, the addresses and
+       the results: the muted ink is for disabled text and icons, below AA on a dark card. */
     thead .tm-notification-settings__type,
     .tm-notification-settings__channel {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
       font-weight: var(--weight-semibold);
     }
@@ -373,7 +375,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
 
     .tm-notification-settings__always {
       display: block;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-xs);
     }
 
@@ -455,7 +457,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
     }
 
     .tm-notification-settings__address {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       overflow-wrap: anywhere;
     }
 
@@ -468,7 +470,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
     }
 
     .tm-notification-settings__result {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
     }
 

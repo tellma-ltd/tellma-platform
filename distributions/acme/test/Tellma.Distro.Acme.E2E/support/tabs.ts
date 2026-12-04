@@ -286,10 +286,12 @@ export async function myUserId(context: BrowserContext, tenantId = 1): Promise<n
 
 /** The controls {@link installTabControls} puts in every document. */
 interface TabControlsWindow {
-  /** Hides or shows the tab, and mutes or unmutes its messages. */
+  /** Hides or shows the tab, takes its focus away or gives it back, and mutes or unmutes its messages. */
   __acmeTabControls?: {
     /** Reports the tab hidden, or visible, and fires `visibilitychange`. */
     hidden(hidden: boolean): void;
+    /** Reports whether the tab's document has the focus, and fires `blur` or `focus` on the window. */
+    focused(focused: boolean): void;
     /** Drops every message the tab's broadcast channels send or receive, or stops dropping them. */
     muted(muted: boolean): void;
   };
@@ -297,9 +299,11 @@ interface TabControlsWindow {
 
 /**
  * Puts the flow in charge of each tab of a context: whether the tab reports
- * itself hidden, and whether it still hears and answers the other tabs. A
- * Playwright page reports itself visible in every engine whatever is in
- * front, so a flow that needs a hidden tab hides it here. A muted tab's
+ * itself hidden, whether its document reports the focus, and whether it
+ * still hears and answers the other tabs. A Playwright page reports itself
+ * visible and focused in every engine whatever is in front, so a flow that
+ * needs a hidden tab, or a visible one the user is not in, sets it here. A
+ * hidden tab never reports the focus. A muted tab's
  * broadcast channels deliver nothing and send nothing, as a tab the browser
  * suspended neither hears nor answers; its scripts and its network still
  * run. Install it before the context's first navigation.
@@ -309,7 +313,7 @@ interface TabControlsWindow {
  */
 export async function installTabControls(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
-    const state = { hidden: false, muted: false };
+    const state = { hidden: false, focused: true, muted: false };
 
     // --- Visibility: the document reports what the flow set ---
     Object.defineProperty(document, 'visibilityState', {
@@ -317,6 +321,12 @@ export async function installTabControls(context: BrowserContext): Promise<void>
       get: () => (state.hidden ? 'hidden' : 'visible'),
     });
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => state.hidden });
+
+    // --- Focus: the document has it while the flow says so and the tab is visible ---
+    Object.defineProperty(document, 'hasFocus', {
+      configurable: true,
+      value: () => state.focused && !state.hidden,
+    });
 
     // --- Messages: a muted tab's channels neither deliver nor send ---
     // The listener goes on each channel before the app's own handler, so
@@ -356,6 +366,10 @@ export async function installTabControls(context: BrowserContext): Promise<void>
         state.hidden = hidden;
         document.dispatchEvent(new Event('visibilitychange'));
       },
+      focused: (focused) => {
+        state.focused = focused;
+        window.dispatchEvent(new Event(focused ? 'focus' : 'blur'));
+      },
       muted: (muted) => {
         state.muted = muted;
       },
@@ -373,6 +387,19 @@ export async function setTabHidden(page: Page, hidden: boolean): Promise<void> {
   await page.evaluate((hidden) => {
     (window as TabControlsWindow).__acmeTabControls!.hidden(hidden);
   }, hidden);
+}
+
+/**
+ * Reports a tab's document focused, as the tab the user is in, or not, as a
+ * tab beside it, through {@link installTabControls}.
+ *
+ * @param page - The tab.
+ * @param focused - Whether its document has the focus.
+ */
+export async function setTabFocused(page: Page, focused: boolean): Promise<void> {
+  await page.evaluate((focused) => {
+    (window as TabControlsWindow).__acmeTabControls!.focused(focused);
+  }, focused);
 }
 
 /**

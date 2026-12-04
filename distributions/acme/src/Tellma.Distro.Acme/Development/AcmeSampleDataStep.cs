@@ -33,7 +33,7 @@ namespace Tellma.Distro.Acme.Development
     /// <summary>
     ///     <c>acme.sample-data</c>: writes Acme's sample rows into a development tenant (the
     ///     currencies, the customers with some pictures and contacts, the <c>Sales</c>, center
-    ///     readers' and customer editors' roles, the end-to-end principals and the sales
+    ///     readers', customer editors' and invoice approvers' roles, the end-to-end principals and the sales
     ///     invoices), then closes the oldest invoices, deactivates some customers and centers, and
     ///     assigns the newest invoices to the first administrator, so the assignments tray and the
     ///     home lists have rows on the first sign-in. Outside Development it records its completion
@@ -68,10 +68,11 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>
         ///     The step's version: 2 added the customer editors' role and its editor, 3 the pinned
         ///     bar's end-to-end principals, 4 the Arabic-reading administrator, 5 the first
-        ///     administrator's assigned invoices, and 6 the tabs tester; a re-run at this version
-        ///     inserts what a tenant provisioned at an earlier version lacks.
+        ///     administrator's assigned invoices, 6 the tabs tester, and 7 the invoice approvers' role
+        ///     and the assignment flows' four approvers; a re-run at this version inserts what a tenant
+        ///     provisioned at an earlier version lacks.
         /// </summary>
-        public const int StepVersion = 6;
+        public const int StepVersion = 7;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -96,6 +97,12 @@ namespace Tellma.Distro.Acme.Development
 
         /// <summary>The securable action of the invoices' close action.</summary>
         private const string CloseActionName = "Close";
+
+        /// <summary>The securable action of the invoices' assign action.</summary>
+        private const string AssignActionName = "Assign";
+
+        /// <summary>The securable action of the invoices' post action.</summary>
+        private const string PostActionName = "Post";
 
         /// <summary>The save options of every insert: the system's save, answering ids alone.</summary>
         private static readonly SaveOptions Inserts = new() { ReturnEntities = false, Source = SaveSource.System };
@@ -345,7 +352,7 @@ namespace Tellma.Distro.Acme.Development
             return (ids, rows.Count);
         }
 
-        /// <summary>Inserts the roles the tenant lacks: <c>Sales</c>, the center readers' and the customer editors'.</summary>
+        /// <summary>Inserts the roles the tenant lacks: <c>Sales</c>, the center readers', the customer editors' and the invoice approvers'.</summary>
         /// <param name="services">The scope's services.</param>
         /// <param name="languages">The tenant's content languages.</param>
         /// <returns>The id of each role by code, and how many were inserted.</returns>
@@ -353,9 +360,12 @@ namespace Tellma.Distro.Acme.Development
         {
             EntityService<Role, int> service = services.GetRequiredService<EntityService<Role, int>>();
             Dictionary<string, int> ids = await FindAsync(
-                service, nameof(Role.Code), [AcmeSampleData.SalesRoleCode, AcmeSampleData.CenterReadersRoleCode, AcmeSampleData.CustomerEditorsRoleCode]).ConfigureAwait(false);
+                service,
+                nameof(Role.Code),
+                [AcmeSampleData.SalesRoleCode, AcmeSampleData.CenterReadersRoleCode, AcmeSampleData.CustomerEditorsRoleCode, AcmeSampleData.InvoiceApproversRoleCode]).ConfigureAwait(false);
 
-            // --- The grants: the sales pages for Sales, a filtered read of the centers for the readers, and the customers for their editors ---
+            // --- The grants: the sales pages for Sales, a filtered read of the centers for the readers, the customers for their
+            // editors, and the sales pages' reads with the invoices' assign and post for the approvers ---
             static Permission Grant(string resource, string action, string? filter = null)
             {
                 return new Permission { Resource = resource, Action = action, Filter = filter };
@@ -415,6 +425,28 @@ namespace Tellma.Distro.Acme.Development
                 });
             }
 
+            if (!ids.ContainsKey(AcmeSampleData.InvoiceApproversRoleCode))
+            {
+                (string name, string? name2, string? name3) = Names("Invoice Approvers", "معتمدو الفواتير", languages);
+                rows.Add(new Role
+                {
+                    Code = AcmeSampleData.InvoiceApproversRoleCode,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    Permissions =
+                    [
+                        Grant(CurrencyResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Read),
+                        Grant(InvoiceResource, AccessActions.Read),
+                        Grant(InvoiceResource, AssignActionName),
+                        Grant(InvoiceResource, PostActionName),
+                        Grant(InvoiceLineResource, AccessActions.Read),
+                        Grant(GlResources.Center, AccessActions.Read),
+                    ],
+                });
+            }
+
             if (rows.Count > 0)
             {
                 int[] saved = Saved(await service.SaveAsync(rows, Inserts).ConfigureAwait(false));
@@ -443,6 +475,7 @@ namespace Tellma.Distro.Acme.Development
             int sales = roles[AcmeSampleData.SalesRoleCode];
             int readers = roles[AcmeSampleData.CenterReadersRoleCode];
             int editors = roles[AcmeSampleData.CustomerEditorsRoleCode];
+            int approvers = roles[AcmeSampleData.InvoiceApproversRoleCode];
 
             // --- The tenant's individuals, each with its one role ---
             List<(AcmeDevelopmentPrincipal Principal, int RoleId)> individuals =
@@ -454,6 +487,10 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.PinsArabic, sales),
                 (AcmeDevelopmentPrincipals.AdministratorArabic, WellKnownIds.AdministratorRoleId),
                 (AcmeDevelopmentPrincipals.TabsTester, sales),
+                (AcmeDevelopmentPrincipals.AssignerEnglish, approvers),
+                (AcmeDevelopmentPrincipals.AssigneeEnglish, approvers),
+                (AcmeDevelopmentPrincipals.AssignerArabic, approvers),
+                (AcmeDevelopmentPrincipals.AssigneeArabic, approvers),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {

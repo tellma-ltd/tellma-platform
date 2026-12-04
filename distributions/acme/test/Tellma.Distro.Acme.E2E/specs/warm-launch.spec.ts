@@ -17,6 +17,14 @@ import {
   recordRequests,
   test,
 } from '../support/acme';
+import {
+  assignmentsSummary,
+  attentionCounter,
+  attentionStored,
+  countPattern,
+  inboxSummary,
+  serveSummaries,
+} from '../support/attention';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { gridRows, settled } from '../support/search';
 
@@ -26,7 +34,9 @@ import { gridRows, settled } from '../support/search';
 // server request starts only after its first render. A search page, a list
 // and a tree alike, also draws its column headers and skeleton rows within
 // that second, and its rows then replace the skeleton with no layout shift
-// (spec 0030 §5.3, §19).
+// (spec 0030 §5.3, §19). The app bar's bell and tray show their badges from
+// the device too, with every server request held (spec 0028 §13): the
+// summaries the device stores are served, so the counts are known.
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -38,6 +48,9 @@ const FAMILIES = [
 
 /** The search pages whose headers and skeleton rows the warm launch checks: a list and a tree. */
 const SEARCH_PAGES = ['/1/customers', '/1/centers'] as const;
+
+/** The badges' counts the device holds: the bell's unseen notifications, the tray's open assignments and the new ones among them. */
+const BADGES = { unseen: 4, open: 7, fresh: 2 } as const;
 
 /** The chrome's budget on a warm launch, on a quiet machine. */
 const WARM_CHROME_MS = 1_000;
@@ -118,6 +131,31 @@ test.describe('warm launch', () => {
     const hold = await holdNetwork(page);
     for (const family of FAMILIES) {
       await launchWarm(page, family, text, true);
+    }
+    await hold.release();
+  });
+
+  test('both attention badges show from the device with every server request held', async ({
+    page,
+  }) => {
+    // --- The device stores the summaries the server answers ---
+    await serveSummaries(page.context(), {
+      inbox: inboxSummary(BADGES.unseen),
+      assignments: assignmentsSummary(BADGES.open, BADGES.fresh),
+    });
+    await page.goto('/1');
+    await attentionStored(page, { unseen: BADGES.unseen, open: BADGES.open });
+
+    // --- Each tenant family's launch, held: the bell's count and the tray's, each in its accent ---
+    const hold = await holdNetwork(page);
+    for (const path of ['/1', '/1/customers', '/1/list/customers']) {
+      await page.goto(path, { waitUntil: 'commit' });
+      const bell = attentionCounter(page, 'bell');
+      const tray = attentionCounter(page, 'tray');
+      await expect(bell, path).toHaveText(countPattern(BADGES.unseen));
+      await expect(bell, path).toHaveAttribute('data-tone', 'accent');
+      await expect(tray, path).toHaveText(countPattern(BADGES.open));
+      await expect(tray, path).toHaveAttribute('data-tone', 'accent');
     }
     await hold.release();
   });
