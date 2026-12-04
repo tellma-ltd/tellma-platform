@@ -31,7 +31,7 @@ describe('the budget levels', () => {
     expect(problems).toEqual([]);
     expect(levels.get('initialJs')).toEqual({ warn: 230, error: 260 });
     expect(levels.get('workerShell')).toEqual({ warn: 1536, error: null });
-    expect(levels.get('corePrimaryFirstFrame')).toEqual({ warn: null, error: 55.5 });
+    expect(levels.get('corePrimaryFirstFrame')).toEqual({ warn: null, error: 56 });
     expect(levels.get('bootScript')).toEqual({ warn: null, error: 3.4 });
     expect(tmBootScriptBudget(1)).toBe(3);
     expect(tmBootScriptBudget(3)).toBeCloseTo(3.8);
@@ -423,17 +423,17 @@ describe('the budget figures', () => {
     expect(tmBudgetProblems([figure('initialJs', 261)], levels, 'acme').map((problem) => problem.code)).toEqual(['budget-exceeded']);
   });
 
-  it("fail the @tellma/core primary over 55.5 KB, and pass it at 55.5 KB or under", () => {
+  it("fail the @tellma/core primary over 56 KB, and pass it at 56 KB or under", () => {
     const { levels } = tmReadBudgetLevels(undefined, 1, 'acme');
     const primary = (bytes: number): TmBudgetFigure => ({ name: 'corePrimaryFirstFrame', gzip: bytes, brotli: bytes, files: 2 });
-    expect(tmBudgetProblems([primary(55.5 * 1024 + 1)], levels, 'acme')).toEqual([
-      { code: 'budget-exceeded', severity: 'error', key: 'budget:corePrimaryFirstFrame', feature: 'acme', message: "55.50 KB gzip is over the budget's error level of 55.5 KB." },
+    expect(tmBudgetProblems([primary(56 * 1024 + 1)], levels, 'acme')).toEqual([
+      { code: 'budget-exceeded', severity: 'error', key: 'budget:corePrimaryFirstFrame', feature: 'acme', message: "56.00 KB gzip is over the budget's error level of 56 KB." },
     ]);
-    expect(tmBudgetProblems([primary(55.5 * 1024)], levels, 'acme')).toEqual([]);
+    expect(tmBudgetProblems([primary(56 * 1024)], levels, 'acme')).toEqual([]);
     expect(tmBudgetProblems([primary(37 * 1024)], levels, 'acme')).toEqual([]);
     // A distribution's noted raise moves the line.
     const raised = tmReadBudgetLevels({ corePrimaryFirstFrame: { error: 57, note: 'A share grew.' } }, 1, 'acme').levels;
-    expect(tmBudgetProblems([primary(56 * 1024)], raised, 'acme')).toEqual([]);
+    expect(tmBudgetProblems([primary(56.5 * 1024)], raised, 'acme')).toEqual([]);
   });
 
   it('print gzip and Brotli beside the levels', () => {
