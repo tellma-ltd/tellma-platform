@@ -29,6 +29,10 @@ const CATEGORIES = [
   'toplevel',
   'toplevel.flow',
   'v8.execute',
+  'CacheStorage',
+  'disabled-by-default-CacheStorage',
+  'storage',
+  'Blob',
 ];
 
 /** The routes a flow goes to after its warm-up, as the stalled tests did. */
@@ -96,7 +100,17 @@ test.describe('stall probe @stallprobe', () => {
       } finally {
         const trace = tracing ? await browser.stopTracing().catch(() => null) : null;
         if (failures.length === 0) {
-          console.log(`PROBE ok ${iteration}`);
+          // The worker's slowest answer to a script of this document: the stall's enabling condition.
+          const slowest = await page
+            .evaluate(() =>
+              (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+                .filter((entry) => entry.name.endsWith('.js') && entry.startTime < 400 && entry.responseStart > 0)
+                .map((entry) => [Math.round(entry.responseStart - entry.startTime), entry.name.replace(location.origin, '')] as const)
+                .sort((a, b) => b[0] - a[0])
+                .slice(0, 3),
+            )
+            .catch(() => []);
+          console.log(`PROBE ok ${iteration} slowest=${JSON.stringify(slowest)}`);
         } else {
           console.log(`PROBE CATCH ${iteration}: ${JSON.stringify(failures)}`);
           console.log(`PROBE page facts ${iteration}: ${await pageFacts(page)}`);
@@ -236,14 +250,24 @@ function traceSlices(buffer: Buffer, urls: readonly string[]): string[] {
   lines.push(`-- the failing thread from -12 ms to +2 ms (${thread.length}) --`);
   lines.push(...thread.slice(0, 900).map(show));
 
-  // The worker's loaders and the service worker itself, from 40 ms before to 2 ms after.
-  const worker = timed.filter(
+  // The service worker's own thread, from 60 ms before to 2 ms after: what its script ran and answered.
+  const workerThread = timed.filter(
     (event) =>
-      between(event, -40, 2) &&
-      (event.cat.includes('ServiceWorker') || event.cat.includes('loading')) &&
-      !(fail && event.pid === fail.pid && event.tid === fail.tid),
+      between(event, -60, 2) &&
+      where(event).includes('ServiceWorker thread') &&
+      !/^(Timer(Remove|Install)|ThrottlingURLLoader::(ThrottlingURLLoader|Start|StartNow))$/.test(event.name),
   );
-  lines.push(`-- service worker and loading events elsewhere from -40 ms to +2 ms (${worker.length}) --`);
-  lines.push(...worker.slice(0, 900).map(show));
+  lines.push(`-- the service worker thread from -60 ms to +2 ms (${workerThread.length}) --`);
+  lines.push(...workerThread.slice(0, 1500).map(show));
+
+  // The worker's subresource loaders and the cache storage, elsewhere, from 60 ms before to 2 ms after.
+  const loaders = timed.filter(
+    (event) =>
+      between(event, -60, 2) &&
+      !where(event).includes('ServiceWorker thread') &&
+      (event.cat.includes('ServiceWorker') || /CacheStorage|cache_storage|Cache::|BlobDataHandle|SideData/i.test(`${event.cat} ${event.name}`)),
+  );
+  lines.push(`-- worker loaders and cache storage elsewhere from -60 ms to +2 ms (${loaders.length}) --`);
+  lines.push(...loaders.slice(0, 1200).map(show));
   return lines;
 }

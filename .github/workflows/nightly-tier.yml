@@ -62,6 +62,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pc/PC-F141'
     timeout-minutes: 45
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v5
@@ -89,4 +93,4 @@ jobs:
         run: >
           node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs
           --project chromium --project chromium-ar --grep "@stallprobe" --repeat-each 400
-          --workers 6 --retries 0 --reporter list --global-timeout 1860000
+          --workers 4 --retries 0 --reporter list --global-timeout 1860000
