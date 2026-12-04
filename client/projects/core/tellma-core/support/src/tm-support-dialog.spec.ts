@@ -866,9 +866,30 @@ describe('TmSupportDialog', () => {
   });
 
   describe('accessibility', () => {
-    /** Runs the accessibility rules on the open dialog. */
-    async function violations(): Promise<string[]> {
+    /**
+     * Puts the page in a theme. Called once the app has started, since its
+     * start sets the theme the user's record names.
+     *
+     * @param theme - The theme.
+     */
+    function useTheme(theme: 'light' | 'dark'): void {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+
+    /**
+     * Runs the accessibility rules on the open dialog, at rest: its entrance
+     * animation fades it in, and colours read mid-fade are blends of the
+     * dialog's own with what lies beneath it.
+     *
+     * @param theme - The theme the page must still be in.
+     * @returns The violations, one line each.
+     */
+    async function violations(theme: 'light' | 'dark'): Promise<string[]> {
       await tmSettle();
+      // Every animation that ends (a spinner or a skeleton's shimmer never does).
+      const ending = document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+      await Promise.all(ending.map((animation) => animation.finished));
+      expect(document.documentElement.getAttribute('data-theme')).toBe(theme);
       const results = await axe.run(dialogElement(), { runOnly: { type: 'tag', values: WCAG } });
       return results.violations.map(
         (violation) => `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(' ')} (${node.failureSummary ?? ''})`).join(', ')}`,
@@ -878,8 +899,8 @@ describe('TmSupportDialog', () => {
     for (const language of ['en', 'ar'] as const) {
       for (const theme of ['light', 'dark'] as const) {
         it(`passes the accessibility rules in every state (${language}, ${theme})`, async () => {
-          document.documentElement.setAttribute('data-theme', theme);
           const rig = await setUp({ language });
+          useTheme(theme);
           const dialog = await openDialog(rig);
           expect(getComputedStyle(dialogElement()).direction).toBe(language === 'ar' ? 'rtl' : 'ltr');
 
@@ -887,7 +908,7 @@ describe('TmSupportDialog', () => {
           await dialog.viewDump();
           document.querySelector<HTMLButtonElement>('.tm-support-dialog__shot-actions button')!.click();
           await screenshotShown();
-          expect(await violations()).toEqual([]);
+          expect(await violations(theme)).toEqual([]);
 
           // --- Failed ---
           rig.api.respond('blobs/support-screenshot', staged(9001));
@@ -896,24 +917,24 @@ describe('TmSupportDialog', () => {
           });
           document.querySelector<HTMLButtonElement>('.tm-modal__footer button:last-child')!.click();
           await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the send fails');
-          expect(await violations()).toEqual([]);
+          expect(await violations(theme)).toEqual([]);
 
           // --- Sending, then Sent ---
           let answer!: (receipt: TmJsonObject) => void;
           rig.api.respond('support-requests/submit', () => new Promise((resolve) => (answer = resolve)));
           document.querySelector<HTMLButtonElement>('.tm-modal__footer button:last-child')!.click();
           await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="sending"]') !== null, 'the retry is sent');
-          expect(await violations()).toEqual([]);
+          expect(await violations(theme)).toEqual([]);
           answer({ id: 1050, administratorsNotified: true });
           await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="sent"]') !== null, 'the request is sent');
-          expect(await violations()).toEqual([]);
+          expect(await violations(theme)).toEqual([]);
         });
 
         it(`passes the accessibility rules in Download only (${language}, ${theme})`, async () => {
-          document.documentElement.setAttribute('data-theme', theme);
           const rig = await setUp({ language, state: 'ReadOnly' });
+          useTheme(theme);
           await openDialog(rig);
-          expect(await violations()).toEqual([]);
+          expect(await violations(theme)).toEqual([]);
         });
       }
     }
