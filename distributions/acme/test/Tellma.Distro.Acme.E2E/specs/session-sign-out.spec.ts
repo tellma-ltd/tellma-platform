@@ -34,8 +34,8 @@ import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/
 //
 // Known gap: once the tester has signed out everywhere, the identity
 // engine still takes the ended session's cookie, refuses the grant with
-// login_required, and the BFF answers its sign-in callback with a server
-// error, so the tester cannot sign in again with that cookie. The suite's
+// login_required, and the BFF ends its sign-in callback with no session, so
+// the tester cannot sign in again with that cookie. The suite's
 // kept sign-in is such a cookie, so only the file's last flow completes a
 // sign-out and the gap is pinned after it. The file's first sign-in, whose
 // kept sign-in an earlier run's sign-out may have ended, signs in again with
@@ -70,8 +70,8 @@ const SIGN_OUT_TEXT: Readonly<Record<AcmeLanguage, SignOutText>> = {
 /** The customers' save route, as the app calls it. */
 const SAVE_ROUTE = '**/1/api/web/customers/save';
 
-/** The sign-in failure the known gap ends in: the identity engine's refusal, passed on by the BFF. */
-const ENDED_SESSION = /login_required/;
+/** The sign-in failure the known gap ends in: the BFF's callback returns with no session of the tester. */
+const ENDED_SESSION = /ended without a session of that user/;
 
 /** Whether this worker has signed the tester in yet; a retry runs in a new worker, which renews again. */
 let signedIn = false;
