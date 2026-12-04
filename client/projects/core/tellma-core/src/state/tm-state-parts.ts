@@ -5,6 +5,8 @@
 
 import { InjectionToken } from '@angular/core';
 
+import type { TmLocaleFailure, TmLocaleStored } from '../l10n/tm-locale-write';
+
 // The parts of the client state's support dump section (spec 0025 §15) that
 // the preferences, the drafts and the page state report when they are
 // created, so reading the section never creates them. Beside them, the
@@ -13,7 +15,35 @@ import { InjectionToken } from '@angular/core';
 // so the session's flows reach them without importing them. The first frame
 // reaches this file through the preferences and the session's paths; the
 // section's builder, TmStateDump, is a file of its own, which only the
-// support host's chunk reaches.
+// support host's chunk reaches. The locale write also sets the face My
+// settings' Language & region section reads (spec 0032 §8.3): its refusals,
+// Try again and the choices that stand, so that section never imports the
+// write's chunk.
+
+/**
+ * What the Language & region section reads of the locale write once it
+ * exists: each tenant's refused members, Try again, and the user's stored
+ * preferences under the choices that stand. Internal.
+ */
+export interface TmLocaleWriteFace {
+  /**
+   * A tenant's refused write. Reads a signal.
+   *
+   * @param tenantId - The tenant.
+   * @returns The refused members and why, or `null` when none stands.
+   */
+  failure(tenantId: number): TmLocaleFailure | null;
+  /** Sends at once every refused write's members, and every write whose offline tries ran out. */
+  retry(): void;
+  /**
+   * A tenant's stored members under the latest choices that stand. Reads signals.
+   *
+   * @param tenantId - The tenant.
+   * @param stored - The tenant's stored members.
+   * @returns The members in effect; a member returned to the tenant's default is absent.
+   */
+  overlay(tenantId: number, stored: TmLocaleStored): TmLocaleStored;
+}
 
 /**
  * The parts of the dump the services report once created, each a reader of
@@ -37,6 +67,8 @@ export interface TmStateParts {
   preferencesFlush?: () => void;
   /** Sends, at once, every queued locale write, as a write a sign-out waits for. */
   localeFlush?: () => void;
+  /** The locale write, as My settings' Language & region section reads it. */
+  localeWrite?: TmLocaleWriteFace;
 }
 
 /** The parts the services report: the dump's readers, the drafts service and the sign-out's flushes. Internal. */

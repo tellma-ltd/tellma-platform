@@ -26,6 +26,11 @@ import { TM_LOCALE_FIELDS } from './tm-locale-resolution';
 // its tenant, as a send whose answer is never read, and a queue left when
 // the tab enters another tenant, or when the user signs out, goes out at once.
 //
+// A refused write keeps the members no later change replaced, and why, so
+// My settings' Language & region section can mark a refused field and offer
+// Try again, which sends them once more; the writer reports `failed` while
+// any tenant has such members.
+//
 // The applied change stands either way: the writer keeps each member's
 // latest choice, which stands over the stored preference while a write of
 // that member is queued or in flight, and after that for as long as the
@@ -53,6 +58,14 @@ interface TmLocaleChoice {
   readonly value: string | null;
   /** The stored value the choice stands over. */
   readonly base: string | undefined;
+}
+
+/** A tenant's refused write: the members it carried that no later change replaced, and the refusal. */
+export interface TmLocaleFailure {
+  /** The refused members, as they were sent. */
+  readonly members: TmLocaleQueue;
+  /** The refusal, a `TmApiError` unless the write failed in an unforeseen way. */
+  readonly error: unknown;
 }
 
 /** A tenant's latest choices, by member. */
@@ -137,10 +150,13 @@ export class TmLocaleWrite {
   /** Each tenant's latest choices. */
   readonly #choices = signal<ReadonlyMap<number, TmLocaleChoices>>(new Map());
 
+  /** Each tenant's refused write, while one has members no later change replaced. */
+  readonly #failures = signal<ReadonlyMap<number, TmLocaleFailure>>(new Map());
+
   /** The members each tenant has queued or in flight, as the queues last published them. */
   readonly #pending = signal<ReadonlyMap<number, ReadonlySet<TmLocaleMember>>>(new Map());
 
-  /** The write's state: `saving` from the first queued change, `saved` once it lands, `failed` after a refusal. */
+  /** The write's state: `saving` from the first queued change, `saved` once it lands, `failed` while a refusal stands. */
   readonly state: Signal<TmLocaleSave> = this.#state.asReadonly();
 
   /** Creates the writer, which sends its queues when the page hides and retries once the server is reachable. */
@@ -148,7 +164,10 @@ export class TmLocaleWrite {
     // --- Leaving the page: every queue goes out at once, its answer unread ---
     const stop = inject(TM_API_HOST).listen('window', 'pagehide', () => this.#sendNow());
     // --- A sign-out: every waiting queue goes out at once, while the session can still save it ---
-    inject(TM_STATE_PARTS).localeFlush = () => this.#fireOthers(null);
+    const parts = inject(TM_STATE_PARTS);
+    parts.localeFlush = () => this.#fireOthers(null);
+    // --- My settings reads the refusals and the choices, and offers Try again, without importing this chunk ---
+    parts.localeWrite = this;
     this.#app.onDestroy(() => {
       stop();
       for (const entry of this.#queues.values()) {
@@ -191,6 +210,7 @@ export class TmLocaleWrite {
    */
   queue(tenantId: number, members: TmLocaleQueue, stored: TmLocaleStored): void {
     this.#fireOthers(tenantId);
+    this.#forget(tenantId, members);
     const entry = this.#entry(tenantId);
     entry.members = { ...entry.members, ...members };
     entry.retries = 0;
@@ -260,6 +280,73 @@ export class TmLocaleWrite {
         next.delete(tenantId);
       } else {
         next.set(tenantId, Object.fromEntries(kept));
+      }
+      return next;
+    });
+  }
+
+  /**
+   * A tenant's refused write: the members no later change replaced, and
+   * why. Reads a signal, so a computed that calls it follows the refusals.
+   *
+   * @param tenantId - The tenant.
+   * @returns The refusal, or `null` when none stands.
+   */
+  failure(tenantId: number): TmLocaleFailure | null {
+    return this.#failures().get(tenantId) ?? null;
+  }
+
+  /**
+   * Try again: sends at once every refused write's members, under any
+   * change queued since, and every write that waits after its offline
+   * tries ran out.
+   */
+  retry(): void {
+    const failures = untracked(this.#failures);
+    const retried = new Set(failures.keys());
+    for (const [tenantId, entry] of this.#queues) {
+      if (entry.awaitingOnline) {
+        retried.add(tenantId);
+      }
+    }
+    if (retried.size === 0) {
+      return;
+    }
+    for (const [tenantId, failure] of failures) {
+      const entry = this.#entry(tenantId);
+      entry.members = { ...failure.members, ...entry.members };
+    }
+    this.#failures.set(new Map());
+    for (const tenantId of retried) {
+      const entry = this.#entry(tenantId);
+      entry.retries = 0;
+      entry.awaitingOnline = false;
+    }
+    this.#publish();
+    this.#state.set('saving');
+    for (const tenantId of retried) {
+      this.#fire(tenantId);
+    }
+  }
+
+  /**
+   * Forgets the refused members a new change replaces.
+   *
+   * @param tenantId - The tenant.
+   * @param members - The members the change queues.
+   */
+  #forget(tenantId: number, members: TmLocaleQueue): void {
+    const failure = untracked(this.#failures).get(tenantId);
+    if (failure === undefined || !Object.keys(members).some((member) => Object.hasOwn(failure.members, member))) {
+      return;
+    }
+    const kept = Object.fromEntries(Object.entries(failure.members).filter(([member]) => !Object.hasOwn(members, member)));
+    this.#failures.update((all) => {
+      const next = new Map(all);
+      if (Object.keys(kept).length === 0) {
+        next.delete(tenantId);
+      } else {
+        next.set(tenantId, { members: kept, error: failure.error });
       }
       return next;
     });
@@ -337,6 +424,9 @@ export class TmLocaleWrite {
             entry.members = { ...members, ...entry.members };
             this.#retry(tenantId, entry);
           } else {
+            // The refused members wait for Try again, but those a change made since replaces.
+            const refused = Object.fromEntries(Object.entries(members).filter(([member]) => !Object.hasOwn(entry.members, member)));
+            this.#failures.update((all) => new Map(all).set(tenantId, { members: { ...all.get(tenantId)?.members, ...refused }, error }));
             this.#state.set('failed');
           }
         },
@@ -351,7 +441,8 @@ export class TmLocaleWrite {
         this.#prune(tenantId, entry);
         this.#publish();
         if (this.#state() === 'saving' && !this.#busy()) {
-          this.#state.set('saved');
+          // An earlier refusal that no change has replaced still stands.
+          this.#state.set(untracked(this.#failures).size > 0 ? 'failed' : 'saved');
         }
       });
   }

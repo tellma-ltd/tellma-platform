@@ -11,7 +11,7 @@ own.
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
 | `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context; and, for the core feature's declarations alone, the Notifications, Assignments and Jobs pages' list cells, the job details layout and the notification open route's page | lazy, with the pages that show it |
-| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite, Issue credentials and Preferences dialogs, each dialog in a chunk of its own, the Access tab (`tm-user-access`) and the access page (`TmAccessPage`), whose bodies load in chunks of their own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, and the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite, Issue credentials and Preferences dialogs, each dialog in a chunk of its own, the Access tab (`tm-user-access`) and the access page (`TmAccessPage`), whose bodies load in chunks of their own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`), and the My settings hub (`TmMeHub`: Profile through `tmMeSource` and `TmMeProfileLayout`, Language & region with `tm-auto-time-zone` and Display, each in a chunk of its own, and the Notifications section, which it loads from `@tellma/core/attention-pages` with `import()`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
 | `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
@@ -1167,7 +1167,8 @@ as the field's view does:
 In a details layout a field takes its member's `path`, and a nullable member's first option is
 "Tenant default (…)", naming the value the tenant gives. With no details page above it, a field
 stands alone and binds `value`, with an optional `label`, `nullable` and `defaultLabel` (the default
-option's own text, such as a settings page's "Language default"). The server stays the authority:
+option's own text, such as a settings page's "Language default"), `disabled`, and `error`, the
+message a standalone field shows when the server refused its value. The server stays the authority:
 a value outside its set comes back as the field's error. A stored value outside the options stays
 as an option of its own, so it is never lost. Each option is a `dir="auto"` run, so a code or zone
 id, which reads left to right, keeps its direction in right-to-left text.
@@ -1176,6 +1177,34 @@ id, which reads left to right, keeps its direction in right-to-left text.
 <tm-language-field path="PreferredLanguage" scope="offered" />
 <tm-time-zone-field [(value)]="zone" />
 ```
+
+### My settings
+
+`TmMeHub` renders the `me` route and its four sections: Profile (the bare route's section too),
+Language & region, Display and Notifications. From md up a nav column lists them, the current one
+marked `aria-current="page"`, with Account last, a link into the identity server's account page in
+a new tab; below md a full-width menu button above the section offers the same links. Each section
+sets the document's title ("Language & region · My settings"), and its heading takes focus as it
+opens. A member of several tenants reads, under the heading, that the section applies in this tenant
+only (never on Display, whose theme is the device's). A read-only tenant locks Profile alone; a
+frozen one locks every control that writes to it, under a notice, and leaves the theme and the
+automatic time zone, which are the device's, live.
+
+- **Profile** is a settings-kind details page over `tmMeSource`, which reads the stored `me`
+  document's user with no request, saves the eight profile members through `users/me/save` with no
+  step-up, and adopts the `MeResult` it answers. A move of the `me` document that leaves those
+  members alone, such as a locale write's new stamp, rebases an edit, so its Save meets no conflict.
+  Its draft key is its own (`core.User/me`), apart from the user page's.
+- **Language & region** is a card of standalone locale fields, saved as each one changes through
+  `TmLocalization.setLocale`, which coalesces the changes made within 600 ms into one
+  `users/me/locale` write; "Tenant default" sends the member in `reset`. A status line under the
+  card reads the save's state, and after a refusal offers Try again, which sends the refused members
+  once more; a 422 marks its field with the server's message. `tm-auto-time-zone` is the device's
+  own "Change my time zone automatically" checkbox over `TmDeviceZone`, applied at once.
+- **Display** holds the theme, a segmented control over `TmTheme`, and the pinned bar's switch,
+  whose curated preference is written at once.
+- **Notifications** frames `@tellma/core/attention-pages`' settings page, which the hub loads with
+  `import()`.
 
 ## Navigation and pins
 

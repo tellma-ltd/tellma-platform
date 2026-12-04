@@ -12,7 +12,8 @@ import type { TmLazyComponent } from '../declarations/tm-declaration-types';
 // family's entry point lands, its host is the shell's placeholder page; the
 // home page's is @tellma/core/dashboards (spec 0035 §15.1), the search
 // family's @tellma/core/search, the details family's @tellma/core/details
-// (spec 0031 §1) and the settings page's @tellma/core/admin (spec 0032 §7.1).
+// (spec 0031 §1), and the settings page's and the My settings hub's
+// @tellma/core/admin (spec 0032 §7.1, §8.1).
 
 /**
  * The components the primary entry point loads from `@tellma/core/shell`,
@@ -141,6 +142,8 @@ const details: TmLazyComponent = () =>
 interface TmAdminModule {
   /** The settings page. */
   readonly TmSettingsPage: Type<unknown>;
+  /** The My settings hub. */
+  readonly TmMeHub: Type<unknown>;
 }
 
 /** The host of each route family whose component the route data does not name. */
@@ -160,6 +163,6 @@ export const TM_ROUTE_HOSTS = {
    * no binding of its own for it.
    */
   settings: () => (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmSettingsPage),
-  /** The My settings hub. */
-  me: placeholder,
+  /** The My settings hub, from `@tellma/core/admin`, loaded as the settings page is. */
+  me: () => (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmMeHub),
 } as const satisfies Readonly<Record<string, TmLazyComponent>>;
