@@ -248,19 +248,25 @@ test.describe('session', () => {
     // The order the sign-out's requests leave in, and the events the batches before the logout carry.
     const sent: string[] = [];
     const events: string[] = [];
+    // The service worker carries these pages' requests: its own request is the one that leaves
+    // for the server, while Playwright reports the page's side only once the worker answers it,
+    // which for a batch answered after the logout comes after the logout's, and for a batch the
+    // page's leaving cuts short may come with no body. So each request counts at whichever side
+    // shows it first, a batch once by its body.
+    const batches = new Set<string>();
     context.on('request', (request) => {
       const { pathname } = new URL(request.url());
-      if (request.serviceWorker() !== null) {
-        return;
-      }
-      if (pathname.endsWith('/api/client-telemetry') && !sent.includes('logout')) {
-        sent.push('telemetry');
-        events.push(
-          ...[...(request.postData() ?? '').matchAll(/"(tm\.session\.[a-z-]+)"/g)].map(
-            (match) => match[1]!,
-          ),
-        );
-      } else if (pathname === '/bff/logout') {
+      if (pathname.endsWith('/api/client-telemetry')) {
+        const body = request.postData();
+        if (body === null || batches.has(body)) {
+          return;
+        }
+        batches.add(body);
+        if (!sent.includes('logout')) {
+          sent.push('telemetry');
+          events.push(...[...body.matchAll(/"(tm\.session\.[a-z-]+)"/g)].map((match) => match[1]!));
+        }
+      } else if (pathname === '/bff/logout' && !sent.includes('logout')) {
         sent.push('logout');
       }
     });
