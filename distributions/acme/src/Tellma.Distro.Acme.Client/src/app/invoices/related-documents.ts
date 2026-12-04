@@ -59,7 +59,7 @@ const INVOICES = 'acme.SalesInvoice';
       <ul class="acme-related-documents__list">
         @for (row of invoices(); track row['Id']) {
           <li class="acme-related-documents__item">
-            <a [routerLink]="link(row)">{{ row['SerialNumber'] }}</a>
+            <a [routerLink]="link(row)"><tm-value [property]="serialNumber" [value]="row['SerialNumber']" /></a>
             <tm-value [property]="postingDate" [value]="row['PostingDate']" />
           </li>
         }
@@ -72,6 +72,9 @@ export class AcmeRelatedDocuments {
 
   /** The extra as the details kit hands it: the related invoices, one object per row keyed by the extra's column names. */
   readonly rows: InputSignal<TmJson | readonly TmJsonObject[]> = input.required<TmJson | readonly TmJsonObject[]>();
+
+  /** The serial number's path on the invoices, which writes each row's number in the page's digits, as the header does. */
+  protected readonly serialNumber = inject(TmEntities).resolve(INVOICES, 'SerialNumber')!;
 
   /** The posting date's path on the invoices, which formats each row's date as the page formats its own. */
   protected readonly postingDate = inject(TmEntities).resolve(INVOICES, 'PostingDate')!;

@@ -126,8 +126,16 @@ test.describe('details geometry', () => {
       expect(overflow, 'the page scrolls sideways').toBeLessThanOrEqual(0);
 
       // --- The aside: a column at the inline end once the band is 992 px wide, a card after the main cards below ---
-      // The band's container query decides, so the shell's navigation narrows it below the window.
-      const band = await page.locator(DETAILS.band).evaluate((element) => element.clientWidth);
+      // The band's container query decides, on its content box, so the shell's navigation and the
+      // band's own padding narrow it below the window.
+      const band = await page.locator(DETAILS.band).evaluate((element) => {
+        const style = getComputedStyle(element);
+        return (
+          element.clientWidth -
+          parseFloat(style.paddingInlineStart) -
+          parseFloat(style.paddingInlineEnd)
+        );
+      });
       const main = (await page.locator('.tm-details__main').boundingBox())!;
       const aside = (await page.locator(DETAILS.aside).boundingBox())!;
       if (band >= 992) {

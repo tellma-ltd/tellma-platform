@@ -17,6 +17,7 @@ import {
   freshAmount,
   landed,
 } from '../support/details';
+import { signInFreshOnFailure } from '../support/session';
 import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/shell';
 
 // The session's flows that end or step up the session (spec 0024 §8.3,
@@ -36,9 +37,9 @@ import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/
 // login_required, and the BFF answers its sign-in callback with a server
 // error, so the tester cannot sign in again with that cookie. The suite's
 // kept sign-in is such a cookie, so only the file's last flow completes a
-// sign-out, the gap is pinned after it, and on a kept host database whose
-// earlier run already signed the tester out every flow is skipped, saying
-// why; a fresh host (a container) runs them all.
+// sign-out and the gap is pinned after it; a tester whose kept sign-in
+// fails, in this run or after an earlier one, signs in again with an email
+// code, so every flow runs on every host.
 
 /** What the sign-out flows match beyond the suite's texts, in a project's language. */
 interface SignOutText {
@@ -46,6 +47,8 @@ interface SignOutText {
   readonly waiting: string;
   /** The confirm's title when a tab holds unsaved changes. */
   readonly dirtyTitle: string;
+  /** The overlay's label in a tab another tab's sign-out reached. */
+  readonly signingOut: string;
 }
 
 /** The sign-out texts in each language, as the app's string packs word them. */
@@ -53,10 +56,12 @@ const SIGN_OUT_TEXT: Readonly<Record<AcmeLanguage, SignOutText>> = {
   en: {
     waiting: 'Waiting for a save to finish…',
     dirtyTitle: 'Sign out and discard unsaved changes?',
+    signingOut: 'Signing out…',
   },
   ar: {
     waiting: 'جارٍ انتظار انتهاء الحفظ…',
     dirtyTitle: 'تسجيل الخروج وتجاهل التغييرات غير المحفوظة؟',
+    signingOut: 'جارٍ تسجيل الخروج…',
   },
 };
 
@@ -67,25 +72,15 @@ const SAVE_ROUTE = '**/1/api/web/customers/save';
 const ENDED_SESSION = /login_required/;
 
 /**
- * Signs the context in as the session tester, or skips the flow when a kept
- * host database still holds the tester's session that an earlier run's
- * sign-out ended (the known gap above).
+ * Signs the context in as the session tester, with an email code when its
+ * kept sign-in is one a sign-out ended (the known gap above).
  *
  * @param page - The test's page.
  * @param user - The session tester.
+ * @returns A promise that settles once the context holds the session.
  */
-async function signInTester(page: Page, user: string): Promise<void> {
-  try {
-    await signInAs(page, user);
-  } catch (error) {
-    if (!ENDED_SESSION.test(String(error))) {
-      throw error;
-    }
-    test.skip(
-      true,
-      'known gap: an earlier run signed the session tester out everywhere, and its kept sign-in can no longer sign in',
-    );
-  }
+function signInTester(page: Page, user: string): Promise<void> {
+  return signInFreshOnFailure(user, () => signInAs(page, user));
 }
 
 /**
@@ -168,22 +163,24 @@ async function allSignedOut(tabs: readonly Page[], text: AcmeText): Promise<void
 
 /**
  * Records, across every document of the context, the tabs whose busy
- * overlay ever showed, however briefly: the overlay stays in the document
- * and is active while it shows. A tab's record outlives its document, so a
- * tab that already left still counts.
+ * overlay ever showed a label, however briefly: the overlay stays in the
+ * document and is active while it shows. A tab's record outlives its
+ * document, so a tab that already left still counts.
  *
  * @param context - The context.
- * @returns The tabs, filled in as their overlays show.
+ * @param label - The label, so another run's overlay, such as a save's, does not count.
+ * @returns The tabs, filled in as their overlays show the label.
  */
-async function recordOverlay(context: BrowserContext): Promise<ReadonlySet<Page>> {
+async function recordOverlay(context: BrowserContext, label: string): Promise<ReadonlySet<Page>> {
   const seen = new Set<Page>();
   await context.exposeBinding('__acmeOverlayShown', ({ page }) => {
     seen.add(page);
   });
-  await context.addInitScript(() => {
+  await context.addInitScript((shown) => {
     const report = (window as { __acmeOverlayShown?: () => void }).__acmeOverlayShown;
     const observer = new MutationObserver(() => {
-      if (document.querySelector('tm-busy-overlay.tm-busy-overlay--active') !== null) {
+      const overlay = document.querySelector('tm-busy-overlay.tm-busy-overlay--active');
+      if (overlay?.textContent?.includes(shown)) {
         observer.disconnect();
         report?.();
       }
@@ -193,8 +190,9 @@ async function recordOverlay(context: BrowserContext): Promise<ReadonlySet<Page>
       subtree: true,
       attributes: true,
       attributeFilter: ['class'],
+      characterData: true,
     });
-  });
+  }, label);
   return seen;
 }
 
@@ -345,7 +343,7 @@ test.describe('session sign-out and step-up', () => {
     lang,
     text,
   }) => {
-    const overlays = await recordOverlay(page.context());
+    const overlays = await recordOverlay(page.context(), SIGN_OUT_TEXT[lang].signingOut);
     const { tabs, id } = await threeTabs(page, cast.session, DETAILS_CUSTOMERS[lang].signOut);
     const [a, b, c] = tabs;
     const order: string[] = [];
@@ -360,7 +358,8 @@ test.describe('session sign-out and step-up', () => {
     await a.locator(DETAILS.save).click();
     const save = await held.save;
 
-    // --- The sign-out waits for the save, and says so ---
+    // --- The sign-out waits for the save, and says so; only the requests from the click on count ---
+    order.length = 0;
     await signOut(c, lang);
     await expect(c.locator('tm-busy-overlay')).toContainText(SIGN_OUT_TEXT[lang].waiting);
 
@@ -368,7 +367,8 @@ test.describe('session sign-out and step-up', () => {
     await save.continue();
     await allSignedOut(tabs, text);
 
-    // --- Every other tab showed the overlay before it left; the telemetry went before the logout ---
+    // --- Every other tab showed the sign-out's overlay before it left; a telemetry batch left after
+    // the click and before the logout ---
     expect(overlays.has(a), 'tab A showed the overlay').toBe(true);
     expect(overlays.has(b), 'tab B showed the overlay').toBe(true);
     expect(order).toContain('logout');
@@ -384,5 +384,8 @@ test.describe('session sign-out and step-up', () => {
     cast,
   }) => {
     await expect(signInAs(page, cast.session)).rejects.toThrow(ENDED_SESSION);
+
+    // --- The next run starts from a sign-in that works: a code replaces the ended one ---
+    await signInTester(page, cast.session);
   });
 });

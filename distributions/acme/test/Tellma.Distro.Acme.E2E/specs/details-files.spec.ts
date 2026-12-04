@@ -36,19 +36,15 @@ import {
  * @returns The file's bytes.
  */
 async function squarePng(page: Page, colour: string): Promise<Buffer> {
-  const encoded = await page.evaluate(async (colour) => {
-    const canvas = new OffscreenCanvas(96, 96);
+  // A document canvas, which every engine has, unlike an offscreen one.
+  const encoded = await page.evaluate((colour) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 96;
+    canvas.height = 96;
     const context = canvas.getContext('2d')!;
     context.fillStyle = colour;
     context.fillRect(0, 0, 96, 96);
-    const bytes = new Uint8Array(
-      await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer(),
-    );
-    let binary = '';
-    for (const byte of bytes) {
-      binary += String.fromCharCode(byte);
-    }
-    return btoa(binary);
+    return canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
   }, colour);
   return Buffer.from(encoded, 'base64');
 }
@@ -56,7 +52,8 @@ async function squarePng(page: Page, colour: string): Promise<Buffer> {
 /**
  * Picks a picture in the customer's Picture field, fits it as it opens and
  * waits for its upload: the field shows the local preview until the
- * uploaded file's id replaces the value, then the uploaded file.
+ * uploaded file's id replaces the value, then the uploaded file, staged and
+ * shown before any save.
  *
  * @param page - The page, in edit mode.
  * @param png - The picture's bytes.
@@ -72,6 +69,8 @@ async function pickPicture(page: Page, png: Buffer, name: string): Promise<void>
   await picture.locator('.tm-image__done').click();
   await expect(picture.locator('tm-image-edit-pane')).toHaveCount(0);
   await expect(picture.locator('tm-progress-ring')).toHaveCount(0);
+  // The staged picture shows before the save.
+  await expect(picture.locator('img.tm-image__img')).toBeVisible();
 }
 
 /**

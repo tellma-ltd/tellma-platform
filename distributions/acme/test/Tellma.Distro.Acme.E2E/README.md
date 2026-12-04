@@ -20,6 +20,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/details.ts       # the details pages' texts, parts, records and reads
+├── support/session.ts       # the session testers' sign-in, renewed with a code when the kept one fails
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 └── specs/                   # the flows
 ```
@@ -123,9 +124,10 @@ the development host on `ACME_WEB` or with another worktree.
   testers are the only principals a flow signs out or steps up: `session-sign-out.spec.ts` signs in
   as the project's tester and runs serially, so a sign-out that ends the tester's sessions
   everywhere ends no other flow's. A tester signed out everywhere cannot sign in again with its kept
-  sign-in (a known gap the file pins), so only the file's last flow completes a sign-out, and on a
-  kept database an earlier run signed out the file's flows skip, saying why; run them on a fresh
-  host with `TELLMA_E2E_SQL=container`. The pin
+  sign-in (a known gap the file pins), so only the file's last flow completes a sign-out; a session
+  tester whose kept sign-in fails, there or in the global setup, drops it and signs in again with an
+  email code (`signInFreshOnFailure` in `support/session.ts`), so the file's flows run on a kept
+  database as on a fresh one. The pin
   keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs in as the
   project's keeper, runs serially, and clears both pin preferences before each test. Every other
   flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes

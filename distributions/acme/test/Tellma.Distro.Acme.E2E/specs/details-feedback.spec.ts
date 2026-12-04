@@ -15,10 +15,11 @@ import { shownFrame, watchFrame } from '../support/shell';
 // their click's frame, whatever the read that follows still has to do. Edit
 // swaps the toolbar for Save; Cancel with nothing changed swaps it back; a
 // step and Refresh show the progress bar over the held record; New shows the
-// new record's Save. New is pinned as a known gap: it is a link the router
-// follows to the create page, whose Save shows a few frames after the click
-// (three on a quiet machine), with nothing in the click's own frame; the
-// assertion fails once New shows in its click's frame, so the fix shows. A
+// bar or the new record's Save, whichever comes first. New is pinned as a
+// known gap: it is a link the router follows to the create page, whose Save
+// shows a few frames after the click (three on a quiet machine), with
+// nothing in the click's own frame; the assertion fails once New shows
+// either in its click's frame, so the fix shows. A
 // frame probe per gesture records the frame, a timing
 // gate parallel workers on one machine cannot hold, so the flow runs in the
 // nightly tier's performance gates; the report records each frame.
@@ -67,10 +68,11 @@ test.describe('details feedback', () => {
     frames['refresh'] = await shownFrame(page, "Refresh's bar");
     await landed(page);
 
-    // --- New: the new record's Save, in the click's frame ---
-    await watchFrame(page, 'click', DETAILS.save);
+    // --- New: its first change, the bar or the new record's Save, in the click's frame ---
+    // The record's title shows throughout, so only these two tell New's change apart.
+    await watchFrame(page, 'click', `${DETAILS.bar}, ${DETAILS.save}`);
     await page.locator('.tm-details__create').click();
-    frames['new'] = await shownFrame(page, "New's Save");
+    frames['new'] = await shownFrame(page, "New's bar or Save");
     await expect(page).toHaveURL(/\/1\/customers\/new/);
 
     test.info().annotations.push({ type: 'feedback frames', description: JSON.stringify(frames) });
@@ -80,7 +82,7 @@ test.describe('details feedback', () => {
     }
     expect(
       created,
-      "known gap: New's Save shows only once the router has reached the create page, after its click's frame",
+      "known gap: New changes the screen only once the router has reached the create page, after its click's frame",
     ).toBeGreaterThan(FEEDBACK_FRAME);
   });
 });

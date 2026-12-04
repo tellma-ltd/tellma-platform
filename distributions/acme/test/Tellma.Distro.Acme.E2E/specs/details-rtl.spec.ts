@@ -6,7 +6,7 @@
 import { type Locator } from '@playwright/test';
 
 import { expect, test } from '../support/acme';
-import { DETAILS, landed, openTenant } from '../support/details';
+import { DETAILS, DETAILS_TEXT, landed, openTenant } from '../support/details';
 import { BIDI_CONTROLS } from '../support/entity';
 import { gridRows, settleRead } from '../support/search';
 
@@ -48,6 +48,11 @@ test.describe('details in either direction', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator(DETAILS.next)).toBeVisible();
     await landed(page);
+
+    // --- Acme's own parts: the promoted Close on the toolbar, and the aside under its heading ---
+    const words = DETAILS_TEXT[lang];
+    await expect(page.getByRole('button', { name: words.close, exact: true })).toBeVisible();
+    await expect(page.locator(`${DETAILS.aside} h2`)).toHaveText(words.related);
 
     // --- The aside: at the inline end of the main column ---
     await expect(page.locator(DETAILS.aside)).toBeVisible();

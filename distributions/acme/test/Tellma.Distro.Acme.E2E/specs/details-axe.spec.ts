@@ -23,16 +23,24 @@ import { chooseMenuItem } from '../support/search';
 
 // The details page under axe (spec 0031 §17, §18 WCAG AA): in the light and
 // the dark theme, and in each project's direction, the page passes in view
-// mode with its tabs, cards and aside; while loading and refreshing; in edit
-// mode; with a failed Save's summary expanded and collapsed; in its error
-// state; with every dialog it opens (Discard
-// changes, the leave guard, the delete confirmation, the concurrency and
-// deleted-record dialogs, and an entity action's generated dialog); and
-// with its actions disabled, each with its reason. No flow saves: the
-// dialogs that answer a save meet answers the test serves, and every edit is
-// discarded.
+// mode with its tabs, cards and aside; while loading and refreshing; with a
+// tab's error dot; in edit mode; with a failed Save's summary expanded and
+// collapsed; in its error state; with every dialog it opens (Discard
+// changes, the leave guard, the delete confirmation, the concurrency,
+// deleted-record, warnings and stronger sign-in dialogs, and an entity
+// action's generated dialog); and with its actions disabled, each with its
+// reason. No flow saves: the dialogs that answer a save meet answers the
+// test serves, and every edit is discarded.
 
+/** The themes. */
 const THEMES = ['light', 'dark'] as const;
+
+/** The invoice lines' Amount column's header, by language. */
+const AMOUNT = { en: 'Amount', ar: 'المبلغ' } as const;
+
+/** The challenge a save that needs a stronger sign-in answers with. */
+const STEP_UP_CHALLENGE =
+  'Bearer error="insufficient_user_authentication", acr_values="mfa", max_age=300';
 
 /**
  * Scans the page once its finite animations have run.
@@ -86,20 +94,31 @@ async function holdReads(page: Page, segment: string): Promise<() => Promise<voi
 }
 
 /**
- * Answers the next save of the customers with a problem of the test's.
+ * Answers the next save of a segment with a problem of the test's.
  *
  * @param page - The page.
  * @param status - The answer's status.
  * @param code - The problem's code.
+ * @param more - The problem's further members and the answer's headers.
+ * @param more.problem - Members the problem adds, such as its `errors`.
+ * @param more.headers - The answer's headers.
+ * @param segment - The entity's segment.
  */
-async function answerSave(page: Page, status: number, code: string): Promise<void> {
+async function answerSave(
+  page: Page,
+  status: number,
+  code: string,
+  more: { readonly problem?: object; readonly headers?: Record<string, string> } = {},
+  segment = 'customers',
+): Promise<void> {
   await page.context().route(
-    '**/1/api/web/customers/save',
+    `**/1/api/web/${segment}/save`,
     (route) =>
       route.fulfill({
         status,
         contentType: 'application/problem+json',
-        body: JSON.stringify({ status, code, title: code }),
+        headers: more.headers ?? {},
+        body: JSON.stringify({ status, code, title: code, ...more.problem }),
       }),
     { times: 1 },
   );
@@ -110,10 +129,11 @@ test.describe('the details page under axe', () => {
     test.describe(theme, () => {
       test.use({ colorScheme: theme });
 
-      test('an invoice in view mode, loading and refreshing, with its tabs, cards and aside', async ({
+      test('an invoice in view mode, loading and refreshing, with its tabs, cards and aside, and a tab with an error dot', async ({
         page,
         cast,
         lang,
+        text,
       }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         const client = await openTenant(page, cast.admin);
@@ -142,6 +162,52 @@ test.describe('the details page under axe', () => {
         await scan(page);
         await again();
         await landed(page);
+
+        // --- A tab with an error dot: the first line's amount changed and refused by an answer the test serves ---
+        await page.getByRole('tab', { name: new RegExp(`^${DETAILS_TEXT[lang].lines}`) }).click();
+        await enterEdit(page);
+        const column = await page
+          .locator('tm-child-grid [role="columnheader"]')
+          .filter({ hasText: AMOUNT[lang] })
+          .first()
+          .getAttribute('aria-colindex');
+        await page
+          .locator(`tm-child-grid [role="gridcell"][aria-colindex="${column}"]`)
+          .first()
+          .click();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('ControlOrMeta+a');
+        await page.keyboard.type('1');
+        await page.keyboard.press('Enter');
+        await answerSave(
+          page,
+          422,
+          'validation',
+          {
+            problem: {
+              errors: [
+                {
+                  path: 'entities[0].lines[0].amount',
+                  code: 'E2E.Amount',
+                  message: 'Not this amount.',
+                },
+              ],
+            },
+          },
+          'sales-invoices',
+        );
+        await page.locator(DETAILS.save).click();
+        await page
+          .getByRole('tab', { name: new RegExp(`^${DETAILS_TEXT[lang].attachments}`) })
+          .click();
+        await expect(page.locator('.tm-details-tabs__dot--on')).toHaveCount(1);
+        await scan(page);
+        await page.locator(DETAILS.cancel).click();
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: text.discard, exact: true })
+          .click();
+        await expect(page.locator(DETAILS.edit)).toBeVisible();
       });
 
       test('a customer in edit mode, its failed Save, its error state and its dialogs', async ({
@@ -190,6 +256,27 @@ test.describe('the details page under axe', () => {
         await scanDialog(page, page.getByRole('alertdialog'), 'Escape');
         await page.context().unroute('**/1/api/web/customers/save');
 
+        // --- The warnings to confirm and the stronger sign-in, over answers the test serves, dismissed ---
+        await answerSave(page, 409, 'confirmation-required', {
+          problem: {
+            detail: 'Check this customer first.',
+            errorDetails: { confirmations: [{ key: 'E2E.Warning', ids: [id] }] },
+          },
+        });
+        await page.locator(DETAILS.save).click();
+        await scanDialog(page, page.getByRole('alertdialog'), 'Escape');
+        await page.context().unroute('**/1/api/web/customers/save');
+        await answerSave(page, 401, 'step-up-required', {
+          headers: { 'WWW-Authenticate': STEP_UP_CHALLENGE },
+        });
+        await page.locator(DETAILS.save).click();
+        await scanDialog(
+          page,
+          page.getByRole('alertdialog', { name: words.stepUpTitle }),
+          'Escape',
+        );
+        await page.context().unroute('**/1/api/web/customers/save');
+
         // --- Discard changes?, over the same edit: a reload would only restore it from its draft ---
         await field(page, 'Code').locator('input').fill(`${DETAILS_CUSTOMERS[lang].geometry}-A`);
         await page.locator(DETAILS.cancel).click();
@@ -199,6 +286,7 @@ test.describe('the details page under axe', () => {
         await enterEdit(page);
         await field(page, 'Code').locator('input').fill(`${DETAILS_CUSTOMERS[lang].geometry}-B`);
         await page.locator('.tm-details__crumb').click();
+        await expect(page.getByRole('alertdialog')).toContainText(words.leaveTitle);
         await scanDialog(page, page.getByRole('alertdialog'), words.stay);
         await page.locator(DETAILS.cancel).click();
         await page

@@ -38,10 +38,12 @@ test.describe('paging aborts', () => {
     const before = (await detailsReads(page)).length;
     const first = await pagerPosition(page);
 
-    // --- The reads wait at the network until the third has left ---
-    const held: (() => Promise<void>)[] = [];
+    // --- The reads wait at the network on one gate, which opens once the third has left ---
+    // A handler Playwright invokes only after the gate opened passes at once.
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
     await page.context().route('**/1/api/web/customers/get', async (route) => {
-      await new Promise<void>((resolve) => held.push(async () => resolve()));
+      await gate;
       await route.continue().catch(() => undefined);
     });
 
@@ -52,9 +54,7 @@ test.describe('paging aborts', () => {
       await expect.poll(() => pagerPosition(page)).toBe(first + step);
     }
     await expect.poll(async () => (await detailsReads(page)).length - before).toBe(3);
-    for (const release of held.splice(0)) {
-      await release();
-    }
+    open();
     await page.context().unroute('**/1/api/web/customers/get');
     await landed(page);
 

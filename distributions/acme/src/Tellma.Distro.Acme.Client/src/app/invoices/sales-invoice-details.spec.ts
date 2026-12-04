@@ -385,8 +385,8 @@ describe("Acme's sales invoice details layout", () => {
     expect(aside.querySelector('h2')?.textContent).toBe('Related documents');
     expect(links.map((link) => link.textContent?.trim())).toEqual(['17', '1']);
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['/17/sales-invoices/17', '/17/sales-invoices/1']);
-    expect(aside.querySelectorAll('.acme-related-documents__item tm-value')).toHaveLength(2);
-    expect(aside.querySelector('.acme-related-documents__item tm-value')?.textContent?.trim()).not.toBe('');
+    expect(aside.querySelectorAll('.acme-related-documents__item > tm-value')).toHaveLength(2);
+    expect(aside.querySelector('.acme-related-documents__item > tm-value')?.textContent?.trim()).not.toBe('');
   });
 
   it('says so when the customer has no other invoice', async () => {

@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+import { signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect } from './acme';
 
@@ -261,7 +261,8 @@ export async function enterEdit(page: Page): Promise<void> {
  * Signs in and opens tenant 1, capturing the `Tellma-Client` header the app
  * sends, which a direct call to the API needs, then warms the app up, so
  * the details page's lazy chunks come from the service worker's cache: a
- * cold load's chunk fetches can abort and leave the page loading.
+ * cold load's chunk fetches can abort and leave the page loading. An engine
+ * that refuses the worker waits for the app to run instead.
  *
  * @param page - A fresh page.
  * @param user - The principal.
@@ -272,7 +273,13 @@ export async function openTenant(page: Page, user: string): Promise<string> {
   const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
   await page.goto('/1');
   const client = (await call).headers()['tellma-client']!;
-  await warmUp(page, '/1');
+  if (page.context().browser()?.browserType().name() === 'chromium') {
+    await warmUp(page, '/1');
+  } else {
+    // Firefox and WebKit may refuse the worker behind the host's development certificate, which
+    // they take no switch to accept: the app boots without it.
+    await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+  }
   return client;
 }
 
