@@ -7,6 +7,7 @@ import {
   type BrowserContext,
   type Locator,
   type Page,
+  type TestInfo,
   test as base,
   expect,
 } from '@playwright/test';
@@ -253,6 +254,9 @@ export function readPageReport(page: Page): Promise<string> | null {
   return watched.report;
 }
 
+/** How a test has ended so far: its status, and the one it was expected to end with. */
+export type AcmeTestOutcome = Pick<TestInfo, 'status' | 'expectedStatus'>;
+
 /**
  * Reads the page watch's report of the test's page now, when the test has
  * failed, while the page still shows the app. Playwright runs the
@@ -261,11 +265,14 @@ export function readPageReport(page: Page): Promise<string> | null {
  * here. A passing test reads nothing.
  *
  * @param page - The test's page.
+ * @param outcome - How the test has ended so far, the running test's when omitted.
  * @returns A promise that settles once the report is read, or at once.
  */
-export async function reportIfFailed(page: Page): Promise<void> {
-  const info = test.info();
-  if (info.status !== info.expectedStatus) {
+export async function reportIfFailed(
+  page: Page,
+  outcome: AcmeTestOutcome = test.info(),
+): Promise<void> {
+  if (outcome.status !== outcome.expectedStatus) {
     await readPageReport(page);
   }
 }

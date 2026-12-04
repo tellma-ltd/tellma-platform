@@ -116,8 +116,9 @@ the development host on `ACME_WEB` or with another worktree.
   a CI runner can be read from the run's log alone. Playwright runs the `afterEach` hooks before
   the fixture's teardown, so a helper that leaves or closes the page (`closeHeld`,
   `releaseUserWrites`) first calls `reportIfFailed(page)`, which reads the report while the page
-  still shows the app when the test failed; the fixture then prints that report. A report read
-  only after the page went says so in one line instead of reading it.
+  still shows the app when the test failed; the fixture then prints that report. Each takes the
+  test's outcome, the running test's when omitted, so `page-watch.spec.ts` pins that read. A report
+  read only after the page went says so in one line instead of reading it.
 - Sign in with `signInAs(page, email)` for a ready session, or `tmSignInToIdentityAs(context, email)`
   to sign in through the app's own round trip. The identity engine sends at most ten codes per
   address an hour, so each principal spends one code per host at most: its identity sign-in is kept

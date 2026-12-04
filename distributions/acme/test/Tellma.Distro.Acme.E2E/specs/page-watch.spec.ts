@@ -3,10 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Route } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { signInAs, tmWatchPage, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, readPageReport, test } from '../support/acme';
+import { type AcmeTestOutcome, expect, readPageReport, test } from '../support/acme';
+import { releaseUserWrites } from '../support/entity';
+import { closeHeld } from '../support/shell';
 
 // The page watch, whose report the suite's fixture prints for a failed test:
 // on a page stuck on its boot script the report still comes back within its
@@ -15,6 +17,8 @@ import { expect, readPageReport, test } from '../support/acme';
 // unanswered. The report a hook reads before it leaves and closes the page
 // holds the live app's document, store and worker, and is the one the
 // fixture prints; a report read only after the page closed says so at once.
+// The hooks that leave and close a flow's page read it first when the test
+// has failed, and only then.
 
 /** The longest a report may take: four reads capped at 5 s each, and the 2 s telemetry wait. */
 const REPORT_BOUND_MS = 25_000;
@@ -113,6 +117,7 @@ test.describe('the page watch', () => {
       expect(before).toContain('Driver state: NORMAL');
       // Chromium's DevTools protocol names each document's loader and the worker's running state.
       expect(before).toMatch(/devtools: document request https:\/\/[^/]+\/1 with loader \S+/);
+      expect(before).toMatch(/devtools: the page's document is now loader \S+ \(Navigation\)/);
       expect(before).toMatch(
         /devtools: worker version \S+ \(\S+\/ngsw-worker\.js\): activated, running/,
       );
@@ -132,5 +137,41 @@ test.describe('the page watch', () => {
     } finally {
       late.stop();
     }
+  });
+
+  // --- The hooks that leave and close a flow's page: each reads a failed test's page first ---
+  const FAILED: AcmeTestOutcome = { status: 'failed', expectedStatus: 'passed' };
+  const leaving = [
+    {
+      hook: 'the hook that releases held user writes',
+      leave: (page: Page, outcome: AcmeTestOutcome) => releaseUserWrites(page, outcome),
+    },
+    {
+      hook: 'the hook that ends held pin writes',
+      leave: (page: Page, outcome: AcmeTestOutcome) => closeHeld(page, 1, outcome),
+    },
+  ];
+  for (const { hook, leave } of leaving) {
+    test(`has ${hook} read a failed test's page before it leaves the app`, async ({
+      page,
+      cast,
+    }) => {
+      await signInAs(page, cast.user);
+      await warmUp(page, '/1');
+      await leave(page, FAILED);
+      expect(page.isClosed()).toBe(true);
+      const report = await readPageReport(page);
+      expect(report).toMatch(/^ {2}document: complete; boot run/m);
+      expect(report).not.toContain('the page was closed before the report');
+      expect(report).not.toContain('the page had left the app');
+    });
+  }
+
+  test("has a hook read nothing of a passing test's page", async ({ page, cast }) => {
+    await signInAs(page, cast.user);
+    await warmUp(page, '/1');
+    await releaseUserWrites(page, { status: 'passed', expectedStatus: 'passed' });
+    // Nothing was read before the page closed, so the first read finds it gone.
+    expect(await readPageReport(page)).toContain('the page was closed before the report');
   });
 });

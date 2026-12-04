@@ -12,7 +12,7 @@ import {
   expect,
 } from '@playwright/test';
 
-import { type AcmeLanguage, reportIfFailed } from './acme';
+import { type AcmeLanguage, type AcmeTestOutcome, reportIfFailed } from './acme';
 
 // The tenant shell's facts the shell flows share: its texts in each
 // project's language, its parts by their classes, the calls a flow sends to
@@ -478,8 +478,9 @@ function preferenceWrites(tenant: number): (url: URL) => boolean {
  *
  * @param page - The flow's page.
  * @param tenant - The tenant whose pins the flow served, 1 when omitted.
+ * @param outcome - How the test has ended so far, the running test's when omitted.
  */
-export async function closeHeld(page: Page, tenant = 1): Promise<void> {
+export async function closeHeld(page: Page, tenant = 1, outcome?: AcmeTestOutcome): Promise<void> {
   // --- No held write reaches the server ---
   // A write still paused when the page closes is let through, so the writes
   // held so far are aborted, and a later route, which runs first, aborts the
@@ -488,7 +489,7 @@ export async function closeHeld(page: Page, tenant = 1): Promise<void> {
   await context.route(preferenceWrites(tenant), (route) => route.abort().catch(() => undefined));
   // A failed test's page watch reads the page before it goes; a write the report's pagehide
   // flushes is held or aborted by the routes, and the held ones are aborted next.
-  await reportIfFailed(page);
+  await reportIfFailed(page, outcome);
   const held = HELD_WRITES.get(context)?.splice(0) ?? [];
   await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
   await page.goto('about:blank');

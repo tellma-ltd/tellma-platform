@@ -17,6 +17,8 @@ export interface TmPageEvent {
   readonly at: number;
   /** What happened, in one line. */
   readonly text: string;
+  /** Whether a new document of the page committed then; the report keeps the events around it. */
+  readonly commit?: boolean;
 }
 
 /** A request of the page or its context's worker that had no answer when the report was written. */
@@ -49,8 +51,17 @@ export interface TmPageReportInput {
   readonly events: readonly TmPageEvent[];
 }
 
-/** The most events a report lists: the latest ones. */
+/** The most of the latest events a report lists. */
 const MAX_EVENTS = 120;
+
+/** How long before a new document committed a report keeps the events, in milliseconds. */
+const COMMIT_BEFORE_MS = 250;
+
+/** How long after a new document committed a report keeps the events, in milliseconds. */
+const COMMIT_AFTER_MS = 2_000;
+
+/** The most events a report lists around the new documents, besides the latest ones: the oldest documents' first. */
+const MAX_COMMIT_EVENTS = 200;
 
 /** The most unanswered requests a report lists: the oldest ones. */
 const MAX_PENDING = 40;
@@ -97,18 +108,48 @@ export function tmPageGone(closed: boolean, url: string): string | null {
   return /^https?:/.test(url) ? null : `the page had left the app for ${url} before the report`;
 }
 
+/**
+ * What had become of the document that sent a failed request when the
+ * request failed, as far as the watch had seen the page's main frame.
+ */
+export type TmFailedDocument =
+  | {
+      /** It was still the page's document. */
+      readonly state: 'current';
+    }
+  | {
+      /** A newer document of the page had committed in its place. */
+      readonly state: 'replaced';
+      /** The loader of the document that replaced it. */
+      readonly by: string;
+      /** How many milliseconds before the failure that one committed. */
+      readonly before: number;
+    }
+  | {
+      /** The page's main frame had detached. */
+      readonly state: 'detached';
+      /** How many milliseconds before the failure it detached. */
+      readonly before: number;
+    }
+  | {
+      /** The watch never saw it as the page's document: a subframe's, or a navigation's that had not committed. */
+      readonly state: 'unseen';
+    };
+
 /** A request that failed, as Chromium's DevTools protocol saw it. */
 export interface TmDevtoolsFailure {
   /** Its URL. */
   readonly url: string;
   /** The network error, such as `net::ERR_ABORTED`. */
   readonly errorText: string;
-  /** Whether the loader that sent it cancelled it, rather than the network failing it. */
-  readonly canceled: boolean;
   /** Why the browser blocked it, if it did. */
   readonly blockedReason: string | null;
   /** The loader of the document that sent it, or `null` when the request was not seen sent. */
   readonly loader: string | null;
+  /** What had become of that document, or `null` when the request was not seen sent. */
+  readonly document: TmFailedDocument | null;
+  /** How many bytes of its body it had received before it failed. */
+  readonly bytes: number;
   /** Its response before it failed, if one began: the status and who answered. */
   readonly response: {
     /** The HTTP status. */
@@ -120,26 +161,44 @@ export interface TmDevtoolsFailure {
 
 /**
  * The line a report gives a failed request that Chromium's DevTools protocol
- * saw: which document's loader sent it, whether that loader cancelled it,
- * and whether an answer had begun and where it came from. Playwright's own
- * failure event says only `net::ERR_ABORTED`, which a document going away and
- * a worker's answer breaking off mid-body both give.
+ * saw: which document's loader sent it and whether that document was still
+ * the page's, had been replaced, or had lost its frame; whether an answer had
+ * begun and where it came from; and how many bytes of its body had arrived.
+ * Playwright's own failure event says only `net::ERR_ABORTED`, which a
+ * document going away and a worker's answer breaking off mid-body both give,
+ * and so does the protocol's own `canceled` flag, which only restates that
+ * error.
  *
  * @param failure - The failure.
  * @returns The line.
  */
 export function tmDevtoolsFailureLine(failure: TmDevtoolsFailure): string {
-  const how = [failure.errorText, failure.canceled ? 'cancelled' : 'not cancelled'];
-  if (failure.blockedReason !== null) {
-    how.push(`blocked: ${failure.blockedReason}`);
-  }
+  const how =
+    failure.blockedReason === null
+      ? failure.errorText
+      : `${failure.errorText}, blocked: ${failure.blockedReason}`;
+
+  // --- The sending document, and what had become of it by the failure ---
+  const document = failure.document;
+  const sender =
+    failure.loader === null || document === null
+      ? 'a document loader not seen'
+      : document.state === 'current'
+        ? `document loader ${failure.loader}, still the page's document`
+        : document.state === 'replaced'
+          ? `document loader ${failure.loader}, replaced by loader ${document.by} ${document.before} ms before`
+          : document.state === 'detached'
+            ? `document loader ${failure.loader}, whose frame had detached ${document.before} ms before`
+            : `document loader ${failure.loader}, never seen as the page's document`;
+
+  // --- The answer, if one had begun, and how much of its body had arrived ---
   const answer =
     failure.response === null
       ? 'no answer had begun'
       : failure.response.workerSource === null
         ? `the network had answered ${failure.response.status}`
         : `the worker had answered ${failure.response.status} from ${failure.response.workerSource}`;
-  return `devtools: failed (${how.join(', ')}): ${failure.url} of document loader ${failure.loader ?? 'unseen'}; ${answer}`;
+  return `devtools: failed (${how}): ${failure.url}; sent by ${sender}; ${answer}, ${failure.bytes} bytes received`;
 }
 
 /**
@@ -230,9 +289,36 @@ export function tmWorkerState(text: string): readonly string[] {
 }
 
 /**
+ * Picks the events a report lists: the latest ones, and those just before
+ * and after each new document committed, the oldest documents' first, since
+ * a long failing test would otherwise push a document's first moments out.
+ *
+ * @param events - Everything the watch recorded, oldest first.
+ * @returns Whether each event is listed, by its index.
+ */
+function listedEvents(events: readonly TmPageEvent[]): readonly boolean[] {
+  const listed = events.map((_, index) => index >= events.length - MAX_EVENTS);
+  let room = MAX_COMMIT_EVENTS;
+  for (const commit of events) {
+    if (!commit.commit) {
+      continue;
+    }
+    for (let index = 0; index < events.length && room > 0; index++) {
+      const at = events[index].at - commit.at;
+      if (!listed[index] && at >= -COMMIT_BEFORE_MS && at <= COMMIT_AFTER_MS) {
+        listed[index] = true;
+        room--;
+      }
+    }
+  }
+  return listed;
+}
+
+/**
  * Writes the report: the page's state, the worker's state, the current
  * document's requests still unanswered with how long each waited, apart from
- * the requests an earlier document left behind, and the latest events.
+ * the requests an earlier document left behind, and the events around each
+ * new document with the latest ones.
  *
  * @param input - What the watch recorded and read.
  * @returns The report, in plain text lines.
@@ -272,13 +358,23 @@ export function tmPageReport(input: TmPageReportInput): string {
     listed('Left with an earlier document, no end event', leftBehind);
   }
 
-  // --- The latest events, with a count of the ones left out ---
-  const dropped = Math.max(0, input.events.length - MAX_EVENTS);
+  // --- The events around each new document and the latest ones, each gap counted ---
+  const shown = listedEvents(input.events);
+  const kept = shown.filter(Boolean).length;
   lines.push(
-    `Events${dropped > 0 ? ` (the latest ${MAX_EVENTS}; ${dropped} earlier left out)` : ''}:`,
+    `Events${kept < input.events.length ? ` (${kept} of ${input.events.length}: around each new document, and the latest ${MAX_EVENTS})` : ''}:`,
   );
-  for (const event of input.events.slice(dropped)) {
+  let gap = 0;
+  input.events.forEach((event, index) => {
+    if (!shown[index]) {
+      gap++;
+      return;
+    }
+    if (gap > 0) {
+      lines.push(`  … ${gap} left out`);
+      gap = 0;
+    }
     lines.push(`  ${seconds(event.at).padStart(8)} ${tmOneLine(event.text)}`);
-  }
+  });
   return lines.join('\n');
 }
