@@ -29,7 +29,9 @@ import {
 
 test.describe('export and import', () => {
   test.beforeEach(async ({ page, cast }) => {
-    await signInAs(page, cast.user);
+    // Export for import and Import need the customers' create-and-edit permission, which the
+    // editor holds in both tenants and the Arabic project's user, a sales representative, lacks.
+    await signInAs(page, cast.editor);
     // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
     await warmUp(page, '/1');
   });
@@ -71,6 +73,16 @@ test.describe('export and import', () => {
                 arguments: { limit: 'Excel.Export.RowLimitExceeded' },
               },
             })
+          : route.fallback(),
+    );
+    // The host serves no background routes yet, so the start's acceptance is answered here: the
+    // flow under test is the client's retry of the same body and the toast that names the job.
+    // Once the host serves them, this route goes and the flow starts a real job.
+    await page.context().route(
+      (url) => url.pathname === '/2/api/web/customers/export/start',
+      (route) =>
+        route.request().method() === 'POST'
+          ? route.fulfill({ status: 202, json: { jobId: 1, resourceId: null } })
           : route.fallback(),
     );
     await settleRead(page, 'customers', () => page.goto('/2/customers?view=grid'));
@@ -118,10 +130,11 @@ test.describe('export and import', () => {
       await (await chooser).setFiles(file);
       const inspection = await inspected;
       expect(inspection.ok(), `the inspection: ${inspection.status()}`).toBe(true);
-      // The main sheet holds the one customer; its contacts are rows of a child sheet.
-      const plan = (await inspection.json()) as { sheets: { status: string; rows: number }[] };
+      // The main sheet holds the one customer; its contacts are rows of a child sheet. A sheet's
+      // row count is a 64-bit integer, which the wire carries as a string.
+      const plan = (await inspection.json()) as { sheets: { status: string; rows: string }[] };
       expect(plan.sheets.filter((sheet) => sheet.status === 'Parent')).toEqual([
-        expect.objectContaining({ rows: 1 }),
+        expect.objectContaining({ rows: '1' }),
       ]);
       await expect(dialog).toHaveAttribute('data-step', 'check');
 

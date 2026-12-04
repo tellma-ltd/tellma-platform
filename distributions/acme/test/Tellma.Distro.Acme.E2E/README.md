@@ -79,8 +79,9 @@ sources with the client's Prettier settings.
    is off) with `--webroot` set to the built app and `Tellma__PublicOrigin` set to the host's own
    origin, which also moves the in-process identity authority. Email goes to the **development mail
    drop** (`Email:Provider` = `development-drop`), which writes one JSON file per message. The
-   API's request rates per address and per user are raised: every worker reaches the host from one
-   loopback address, and parallel tests share the principals. It serves HTTPS on the ASP.NET
+   API's request rates per address and per user, and its per-user export and import slots, are
+   raised: every worker reaches the host from one loopback address, and parallel tests share the
+   principals. It serves HTTPS on the ASP.NET
    development certificate, which the host creates. The web host's sign-in fetches the identity
    engine's discovery document from its own origin, so .NET must trust that certificate: on Linux
    the host runs `dotnet dev-certs https --trust`, which needs no prompt there; on Windows,

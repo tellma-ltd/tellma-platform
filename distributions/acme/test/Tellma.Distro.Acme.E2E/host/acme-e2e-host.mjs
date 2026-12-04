@@ -163,10 +163,15 @@ try {
       // Every worker's browser reaches the host from one loopback address, and
       // parallel tests share the principals, so the per-address and per-user
       // request rates stand for a whole office, not one person: the defaults
-      // (60 anonymous requests a minute per address) would refuse a run.
+      // (60 anonymous requests a minute per address) would refuse a run. So
+      // do the per-user Excel slots: one user's flows in parallel workers
+      // export and import at once, where the defaults (2 exports, 1 import)
+      // would refuse all but the first.
       Tellma__Api__AnonymousRequestsPerMinutePerIp: '100000',
       Tellma__Api__RequestsPerMinutePerUser: '100000',
       Tellma__Api__RequestsPerMinutePerUserAcrossTenants: '100000',
+      Tellma__Api__ConcurrentExportsPerUser: '64',
+      Tellma__Api__ConcurrentImportsPerUser: '64',
     },
     join(artifacts, 'host.log'),
   );

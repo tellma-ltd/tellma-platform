@@ -283,7 +283,9 @@ test.describe('keyboard only', () => {
   }, testInfo) => {
     const text = TRANSFER_TEXT[lang];
     const code = IMPORT_CODES.keyboard[lang];
-    await signInAs(page, cast.user);
+    // Export for import and Import need the customers' create-and-edit permission, which the
+    // editor holds and the Arabic project's user, a sales representative, lacks.
+    await signInAs(page, cast.editor);
     // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
     await warmUp(page, '/1');
     await settleRead(page, 'customers', () =>
@@ -315,9 +317,11 @@ test.describe('keyboard only', () => {
     // --- Tab reaches the mode, and the arrows choose Update existing rows ---
     await pressUntilFocused(page, 'Tab', 'tm-import-dialog [data-tm-import-mode]');
     const update = dialog.getByRole('radio', { name: text.update });
-    for (let press = 0; press < 3 && !(await update.isChecked()); press++) {
-      await page.keyboard.press('ArrowDown');
-    }
+    // Insert is checked first and Update comes next, so one ArrowDown checks it; the arrows
+    // move by Up and Down alike in either direction. One press, never a loop that presses until
+    // Update reads checked: the check renders a frame after the key, so an early read would
+    // press again and move past it.
+    await page.keyboard.press('ArrowDown');
     await expect(update).toBeChecked();
 
     // --- Tab reaches Import, and Enter imports: the customer's own values go back unchanged ---
