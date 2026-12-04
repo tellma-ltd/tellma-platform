@@ -203,6 +203,22 @@ test.describe('details keyboard', () => {
     ).toBe(mine);
   });
 
+  /** The customer the keyboard flow made, which the hook below deletes if the flow did not. */
+  let made: { readonly client: string; readonly code: string } | undefined;
+
+  // Runs before the page closes, even after a timeout, so a customer left behind never outlives the flow.
+  test.afterEach(async ({ page }) => {
+    if (made === undefined) {
+      return;
+    }
+    const { client, code } = made;
+    made = undefined;
+    const left = await queryIds(page, client, 'customers', `Code = '${code}'`);
+    if (left.length > 0) {
+      await deleteIds(page, client, 'customers', left);
+    }
+  });
+
   test('a new customer made from the keyboard is deleted through the Actions menu @cross-engine', async ({
     page,
     cast,
@@ -210,55 +226,50 @@ test.describe('details keyboard', () => {
   }) => {
     const words = DETAILS_TEXT[lang];
     const client = await openTenant(page, cast.admin);
-    // A code inside the seeded range (between C-030 and C-031 in either order), so a flow that
-    // reads the list's first or last row never meets it, and gone again however the flow ends.
-    const code = `C-0305-${lang}-${Date.now() % 1_000_000}`;
-    try {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto('/1/customers/new');
-      await expect(page.locator(DETAILS.save)).toBeVisible();
-      await expect(field(page, 'Name').locator('input').first()).toBeVisible();
+    // A code between C-059 and C-060: after every position a flow reads in ascending order, and
+    // never first in descending order, so neither the search page's first rows nor the paging
+    // flow's page edge meets it; the hook below removes it however the flow ends.
+    const code = `C-0595-${lang}-${Date.now() % 1_000_000}`;
+    made = { client, code };
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/1/customers/new');
+    await expect(page.locator(DETAILS.save)).toBeVisible();
+    await expect(field(page, 'Name').locator('input').first()).toBeVisible();
 
-      // --- The new customer: a name, a code, the first type and a credit limit ---
-      await pressUntilFocused(page, 'Tab', '[data-tm-field="Name"] input');
-      await page.keyboard.type(`Keyboard ${code}`);
-      await pressUntilFocused(page, 'Tab', '[data-tm-field="Code"] input');
-      await page.keyboard.type(code);
-      await pressUntilFocused(page, 'Tab', '[data-tm-field="CustomerType"] [role="combobox"]');
-      await page.keyboard.press('ArrowDown');
-      await expect(page.getByRole('option').first()).toBeVisible();
-      await page.keyboard.press('Enter');
-      await pressUntilFocused(page, 'Tab', '[data-tm-field="CreditLimit"] input');
-      await page.keyboard.type('1000');
-      expect(await saveByKey(page)).toBe(200);
-      await expect(page).not.toHaveURL(/\/customers\/new/);
-      await landed(page);
+    // --- The new customer: a name, a code, the first type and a credit limit ---
+    await pressUntilFocused(page, 'Tab', '[data-tm-field="Name"] input');
+    await page.keyboard.type(`Keyboard ${code}`);
+    await pressUntilFocused(page, 'Tab', '[data-tm-field="Code"] input');
+    await page.keyboard.type(code);
+    await pressUntilFocused(page, 'Tab', '[data-tm-field="CustomerType"] [role="combobox"]');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('option').first()).toBeVisible();
+    await page.keyboard.press('Enter');
+    await pressUntilFocused(page, 'Tab', '[data-tm-field="CreditLimit"] input');
+    await page.keyboard.type('1000');
+    expect(await saveByKey(page)).toBe(200);
+    await expect(page).not.toHaveURL(/\/customers\/new/);
+    await landed(page);
 
-      // --- Delete: the Actions menu, its Delete, the confirmation's Delete ---
-      await pressUntilFocused(page, 'Tab', '.tm-details__actions');
-      await page.keyboard.press('Enter');
-      await chooseMenuItem(page, words.delete);
-      const confirm = page.getByRole('alertdialog');
-      await expect(confirm).toContainText(words.deleteTitle);
-      while (
-        (await page.evaluate(() =>
-          document.activeElement?.closest('[role="alertdialog"] button')?.textContent?.trim(),
-        )) !== words.delete
-      ) {
-        await page.keyboard.press('Tab');
-      }
-      const deleted = page.waitForResponse((response) =>
-        new URL(response.url()).pathname.endsWith('/customers/delete'),
-      );
-      await page.keyboard.press('Enter');
-      expect((await deleted).ok()).toBe(true);
-      await expect(page).toHaveURL(/\/1\/customers(?:\?|$)/);
-      await expect(firstRow(page, client, 'customers', 'Id', `Code = '${code}'`)).rejects.toThrow();
-    } finally {
-      const left = await queryIds(page, client, 'customers', `Code = '${code}'`).catch(() => []);
-      if (left.length > 0) {
-        await deleteIds(page, client, 'customers', left);
-      }
+    // --- Delete: the Actions menu, its Delete, the confirmation's Delete ---
+    await pressUntilFocused(page, 'Tab', '.tm-details__actions');
+    await page.keyboard.press('Enter');
+    await chooseMenuItem(page, words.delete);
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toContainText(words.deleteTitle);
+    while (
+      (await page.evaluate(() =>
+        document.activeElement?.closest('[role="alertdialog"] button')?.textContent?.trim(),
+      )) !== words.delete
+    ) {
+      await page.keyboard.press('Tab');
     }
+    const deleted = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/customers/delete'),
+    );
+    await page.keyboard.press('Enter');
+    expect((await deleted).ok()).toBe(true);
+    await expect(page).toHaveURL(/\/1\/customers(?:\?|$)/);
+    await expect(firstRow(page, client, 'customers', 'Id', `Code = '${code}'`)).rejects.toThrow();
   });
 });

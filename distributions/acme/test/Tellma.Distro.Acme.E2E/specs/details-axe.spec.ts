@@ -24,12 +24,12 @@ import { chooseMenuItem } from '../support/search';
 // The details page under axe (spec 0031 §17, §18 WCAG AA): in the light and
 // the dark theme, and in each project's direction, the page passes in view
 // mode with its tabs, cards and aside; while loading and refreshing; with a
-// tab's error dot; in edit mode; with a failed Save's summary expanded and
-// collapsed; in its error state; with every dialog it opens (Discard
-// changes, the leave guard, the delete confirmation, the concurrency,
-// deleted-record, warnings and stronger sign-in dialogs, and an entity
-// action's generated dialog); and with its actions disabled, each with its
-// reason. No flow saves: the dialogs that answer a save meet answers the
+// tab's and a card's error dot; in edit mode; with a failed Save's summary
+// expanded and collapsed; in its error state; with every dialog it opens
+// (Discard changes, the leave guard, the delete confirmation, the
+// concurrency, deleted-record, warnings and stronger sign-in dialogs, and
+// an entity action's generated dialog); and with its actions disabled, each
+// with its reason, left to right and right to left. No flow saves: the dialogs that answer a save meet answers the
 // test serves, and every edit is discarded.
 
 /** The themes. */
@@ -210,7 +210,7 @@ test.describe('the details page under axe', () => {
         await expect(page.locator(DETAILS.edit)).toBeVisible();
       });
 
-      test('a customer in edit mode, its failed Save, its error state and its dialogs', async ({
+      test("a customer in edit mode, its failed Save, a card's error dot, its error state and its dialogs", async ({
         page,
         cast,
         lang,
@@ -277,6 +277,29 @@ test.describe('the details page under axe', () => {
         );
         await page.context().unroute('**/1/api/web/customers/save');
 
+        // --- A card with an error dot: a contact added, then refused by an answer the test serves ---
+        await page
+          .locator('tm-child-grid .tm-grid__row--placeholder [role="gridcell"]')
+          .first()
+          .click();
+        await page.keyboard.type('Axe Contact');
+        await page.keyboard.press('Enter');
+        await answerSave(page, 422, 'validation', {
+          problem: {
+            errors: [
+              {
+                path: 'entities[0].contacts[0].email',
+                code: 'E2E.Email',
+                message: 'Not this email.',
+              },
+            ],
+          },
+        });
+        await page.locator(DETAILS.save).click();
+        await expect(page.locator('tm-details-card .tm-card__dot--on')).toHaveCount(1);
+        await scan(page);
+        await page.context().unroute('**/1/api/web/customers/save');
+
         // --- Discard changes?, over the same edit: a reload would only restore it from its draft ---
         await field(page, 'Code').locator('input').fill(`${DETAILS_CUSTOMERS[lang].geometry}-A`);
         await page.locator(DETAILS.cancel).click();
@@ -313,16 +336,22 @@ test.describe('the details page under axe', () => {
 
       test('a customer whose user may not edit it, its actions disabled with their reasons', async ({
         page,
+        lang,
       }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
-        // The sales representative reads the customers but saves none.
-        await signInAs(page, ACME_PRINCIPALS.sales);
-        await page.goto('/1/customers');
+        // A sales representative reads the customers but saves none: in Arabic the one whose
+        // account reads Arabic, in English the sandbox tester, a sales representative of the
+        // sandbox whose account reads English, so the scan runs in each direction.
+        const [user, tenant] =
+          lang === 'ar' ? [ACME_PRINCIPALS.sales, 1] : [ACME_PRINCIPALS.sandbox, 2];
+        await signInAs(page, user);
+        await page.goto(`/${tenant}/customers`);
         await page
           .locator('tm-search-host [role="row"][data-tm-row], tm-search-host .tm-grid [role="row"]')
           .nth(1)
           .click();
         await landed(page);
+        await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
         await expect(page.locator(DETAILS.edit)).toHaveAttribute('aria-disabled', 'true');
         await scan(page);
       });

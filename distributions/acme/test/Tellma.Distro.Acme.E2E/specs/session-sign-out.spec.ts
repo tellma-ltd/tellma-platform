@@ -37,9 +37,11 @@ import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/
 // login_required, and the BFF answers its sign-in callback with a server
 // error, so the tester cannot sign in again with that cookie. The suite's
 // kept sign-in is such a cookie, so only the file's last flow completes a
-// sign-out and the gap is pinned after it; a tester whose kept sign-in
-// fails, in this run or after an earlier one, signs in again with an email
-// code, so every flow runs on every host.
+// sign-out and the gap is pinned after it. The file's first sign-in, whose
+// kept sign-in an earlier run's sign-out may have ended, signs in again with
+// an email code when it fails, so every flow runs on every host; every later
+// sign-in uses the kept one as it stands, so a flow that ends the tester's
+// session before the last fails the next one rather than costing a code.
 
 /** What the sign-out flows match beyond the suite's texts, in a project's language. */
 interface SignOutText {
@@ -71,16 +73,37 @@ const SAVE_ROUTE = '**/1/api/web/customers/save';
 /** The sign-in failure the known gap ends in: the identity engine's refusal, passed on by the BFF. */
 const ENDED_SESSION = /login_required/;
 
+/** Whether this worker has signed the tester in yet; a retry runs in a new worker, which renews again. */
+let signedIn = false;
+
 /**
- * Signs the context in as the session tester, with an email code when its
- * kept sign-in is one a sign-out ended (the known gap above).
+ * Signs the context in as the session tester: the worker's first sign-in
+ * with an email code when its kept sign-in is one a sign-out ended (the
+ * known gap above), every later one with the kept sign-in alone.
  *
  * @param page - The test's page.
  * @param user - The session tester.
  * @returns A promise that settles once the context holds the session.
  */
-function signInTester(page: Page, user: string): Promise<void> {
-  return signInFreshOnFailure(user, () => signInAs(page, user));
+async function signInTester(page: Page, user: string): Promise<void> {
+  if (signedIn) {
+    await signInAs(page, user);
+    return;
+  }
+  await signInFreshOnFailure(user, () => signInAs(page, user));
+  signedIn = true;
+}
+
+/**
+ * Checks that the session outlived a cancelled sign-out: the tab reloads
+ * onto the tenant's home, still signed in.
+ *
+ * @param page - The tab.
+ * @param text - The project's texts.
+ */
+async function stillSignedIn(page: Page, text: AcmeText): Promise<void> {
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
 }
 
 /**
@@ -283,6 +306,7 @@ test.describe('session sign-out and step-up', () => {
     await confirm.getByRole('button', { name: text.cancel, exact: true }).click();
     await expect(confirm).toBeHidden();
     await expect(c.locator('tm-busy-overlay.tm-busy-overlay--active')).toHaveCount(0);
+    await stillSignedIn(c, text);
   });
 
   test('sign-out across three tabs: a dirty idle tab shows the confirm at once', async ({
@@ -335,6 +359,7 @@ test.describe('session sign-out and step-up', () => {
     await expect(confirm).toContainText(SIGN_OUT_TEXT[lang].dirtyTitle);
     await confirm.getByRole('button', { name: text.cancel, exact: true }).click();
     await expect(confirm).toBeHidden();
+    await stillSignedIn(c, text);
   });
 
   test('sign-out across three tabs: a running save that succeeds signs out with no question, every other tab shows the overlay, and the telemetry batch leaves before the logout', async ({
@@ -383,9 +408,7 @@ test.describe('session sign-out and step-up', () => {
     page,
     cast,
   }) => {
+    // The next run's first sign-in renews the ended one with a code, so this flow asks for none.
     await expect(signInAs(page, cast.session)).rejects.toThrow(ENDED_SESSION);
-
-    // --- The next run starts from a sign-in that works: a code replaces the ended one ---
-    await signInTester(page, cast.session);
   });
 });

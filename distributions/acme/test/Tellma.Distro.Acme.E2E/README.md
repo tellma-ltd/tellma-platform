@@ -124,10 +124,13 @@ the development host on `ACME_WEB` or with another worktree.
   testers are the only principals a flow signs out or steps up: `session-sign-out.spec.ts` signs in
   as the project's tester and runs serially, so a sign-out that ends the tester's sessions
   everywhere ends no other flow's. A tester signed out everywhere cannot sign in again with its kept
-  sign-in (a known gap the file pins), so only the file's last flow completes a sign-out; a session
-  tester whose kept sign-in fails, there or in the global setup, drops it and signs in again with an
-  email code (`signInFreshOnFailure` in `support/session.ts`), so the file's flows run on a kept
-  database as on a fresh one. The pin
+  sign-in (a known gap the file pins), so only the file's last flow completes a sign-out. The
+  global setup's sign-in of the Arabic tester and the file's first sign-in drop a kept sign-in that
+  fails and sign in again with an email code (`signInFreshOnFailure` in `support/session.ts`), so
+  the file's flows run on a kept database as on a fresh one; the file's later sign-ins use the kept
+  one as it stands, so a flow that ends the session early fails the next. A fresh host's run asks
+  the identity engine for one code per principal it signs in, and the engine issues at most ten an
+  hour to one address. The pin
   keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs in as the
   project's keeper, runs serially, and clears both pin preferences before each test. Every other
   flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes

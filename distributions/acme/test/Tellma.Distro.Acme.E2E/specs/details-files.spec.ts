@@ -61,6 +61,9 @@ async function squarePng(page: Page, colour: string): Promise<Buffer> {
  */
 async function pickPicture(page: Page, png: Buffer, name: string): Promise<void> {
   const picture = field(page, 'ImageId');
+  const image = picture.locator('img.tm-image__img');
+  // The picture shown before the pick, if any, which the staged one must replace.
+  const before = (await image.count()) > 0 ? await image.getAttribute('src') : null;
   // The image's chrome picks through its Replace button, empty or not.
   const chooser = page.waitForEvent('filechooser');
   await picture.locator('[data-tm-image-action="replace"]').click();
@@ -69,8 +72,9 @@ async function pickPicture(page: Page, png: Buffer, name: string): Promise<void>
   await picture.locator('.tm-image__done').click();
   await expect(picture.locator('tm-image-edit-pane')).toHaveCount(0);
   await expect(picture.locator('tm-progress-ring')).toHaveCount(0);
-  // The staged picture shows before the save.
-  await expect(picture.locator('img.tm-image__img')).toBeVisible();
+  // The staged picture shows before the save, in place of the one shown before.
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.getAttribute('src')).not.toBe(before);
 }
 
 /**
