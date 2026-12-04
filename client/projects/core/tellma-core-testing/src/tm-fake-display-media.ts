@@ -7,7 +7,8 @@
 // test provides for `TM_DISPLAY_MEDIA` of @tellma/core/support. A granted
 // capture answers a real stream drawn from a canvas the test can paint, a
 // corner pixel changing each tick so the stream keeps sending frames, as a
-// live surface does (or one frame alone, as a still one does), whose track
+// live surface does (or one frame alone, as a still one does), its first
+// frame optionally painted apart so a test can tell it from the next, whose track
 // reports the surface the test picked; a stalled one answers a
 // stream that never delivers a frame; a declined or failed one rejects as a
 // browser does. Every call and every stream is recorded, so a test can check
@@ -34,10 +35,15 @@ export interface TmFakeDisplayMediaOptions {
   /** The surface the track reports, `browser` by default; `null` reports none, as some browsers do. */
   readonly surface?: 'browser' | 'window' | 'monitor' | null;
   /**
-   * Paints the stream's frame; by default a solid fill. Called once, before
-   * the first frame.
+   * Paints the stream's frame; by default a solid fill. Called before the
+   * first frame (and again before the second when `firstFrame` is given).
    */
   readonly paint?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
+  /**
+   * Paints the first frame alone, over `paint`'s; the frames after it show
+   * `paint`'s again. Lets a test tell which frame a capture drew.
+   */
+  readonly firstFrame?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
 }
 
 /** The fake capture: a `getDisplayMedia` stand-in that records its calls and streams. */
@@ -87,17 +93,21 @@ export function tmFakeDisplayMedia(options: TmFakeDisplayMediaOptions = {}): TmF
       return Promise.reject(new DOMException('Could not start the capture.', 'NotReadableError'));
     }
 
-    // --- A canvas's stream, painted once ---
+    // --- A canvas's stream, painted once (and again after a first frame painted apart) ---
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d')!;
-    if (options.paint === undefined) {
-      context.fillStyle = '#3a6ea5';
-      context.fillRect(0, 0, width, height);
-    } else {
-      options.paint(context, width, height);
-    }
+    const paint = (): void => {
+      if (options.paint === undefined) {
+        context.fillStyle = '#3a6ea5';
+        context.fillRect(0, 0, width, height);
+      } else {
+        options.paint(context, width, height);
+      }
+    };
+    paint();
+    options.firstFrame?.(context, width, height);
     // Frames only on request: a stalled stream asks for none.
     const stream = canvas.captureStream(0);
     const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
@@ -113,6 +123,9 @@ export function tmFakeDisplayMedia(options: TmFakeDisplayMediaOptions = {}): TmF
         if (track.readyState === 'ended' || (options.still === true && tick > 0)) {
           clearInterval(timer);
           return;
+        }
+        if (tick === 1 && options.firstFrame !== undefined) {
+          paint();
         }
         context.fillStyle = tick++ % 2 === 0 ? '#000000' : '#ffffff';
         context.fillRect(0, 0, 1, 1);

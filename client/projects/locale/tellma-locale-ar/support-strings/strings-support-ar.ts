@@ -138,6 +138,7 @@ export const TM_SUPPORT_STRINGS_AR: TmStringTree = {
         title: 'تعذّر التأكد من إرسال الطلب',
         message: 'انقطع الاتصال قبل وصول الرد، فربما وصل الطلب.',
       },
+      dropped: 'انقطع الاتصال قبل إرسال الطلب.',
       downloadInstead: 'التنزيل بدلًا من ذلك',
       cancel: 'إلغاء',
       send: 'إرسال',

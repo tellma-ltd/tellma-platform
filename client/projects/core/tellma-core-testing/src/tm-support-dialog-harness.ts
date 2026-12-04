@@ -270,7 +270,9 @@ export class TmSupportDialogHarness extends ComponentHarness {
   }
 
   /**
-   * The last polite announcement of the screenshot's progress.
+   * The last polite announcement of the screenshot's outcome: added, removed
+   * or failed. (That a capture is under way goes through the app's announcer,
+   * outside the dialog, which is hidden meanwhile.)
    *
    * @returns The announcement; empty for none.
    */

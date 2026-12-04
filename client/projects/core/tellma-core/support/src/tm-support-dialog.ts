@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -59,19 +60,24 @@ import { tmBuildSupportDump, tmDownloadSupportDump, type TmSupportDump } from '.
 // under the failure, where Try again re-sends only the step that failed.
 // (Unavailable, when this entry point cannot load, is the support host's.)
 //
-// The dump: built from the snapshot for the page-data box's state before
-// the form replaces the placeholder, once per state (the snapshot is fixed,
-// so a rebuild would give the same dump), and held, so View, Download,
-// Download instead and Send all use what the form shows. Download only never
-// includes page data. When the size cap cut page data from the ticked box's
-// dump, the notice says so, and after the cap's third step the box shows
-// unticked and disabled and the warning takes its unticked variant.
+// The dump: built for the page-data box's state before the form replaces
+// the placeholder, and rebuilt whenever that state changes (the box, or
+// Download only beginning or ending), since only its page contexts come from
+// the snapshot: the request log, the errors, the telemetry, the connection
+// and the storage estimate are read at each build. View, Download, Download
+// instead and Send all use the latest build, awaiting it while it runs.
+// Download only never includes page data. When the size cap cut page data
+// from the ticked box's dump, the notice says so, and after the cap's third
+// step the box shows unticked and disabled and the warning takes its
+// unticked variant.
 //
 // The screenshot: Take screenshot hides the dialog (visibility only, so
 // nothing beneath moves) and calls the browser's capture in the click's own
 // gesture; Attach image takes a file. A sent screenshot is staged once, so a
 // retry after a failed submit does not upload it again, unless submit
-// refused it, or the user replaced it.
+// refused it, or the user replaced it. "Taking a screenshot" goes through the
+// app's announcer, outside the dialog, since the dialog's own status region
+// is hidden with it.
 
 /** The receipt `support-requests/submit` answers. */
 interface TmSupportReceipt {
@@ -137,13 +143,13 @@ function extensionOf(shot: TmScreenshot): string {
 /**
  * The trace ids a request carries: the reported error's first, then those
  * of the dump's errors (newest first), failed and slow requests, then the
- * newest requests', each once, at most 20.
+ * newest requests', each once, at most 20. Internal: exported for tests.
  *
  * @param dump - The dump sent.
  * @param reported - The trace id of the error the dialog opened from, if any.
  * @returns The trace ids.
  */
-function traceIdsOf(dump: TmSupportDump, reported: string | undefined): string[] {
+export function ɵtmSupportTraceIds(dump: Pick<TmSupportDump, 'reported' | 'errors' | 'requests'>, reported: string | undefined): string[] {
   const ids = new Set<string>();
   const add = (id: string | undefined): void => {
     if (id !== undefined && TRACE_ID.test(id) && ids.size < MAX_TRACE_IDS) {
@@ -349,33 +355,33 @@ function refusedScreenshot(error: unknown): boolean {
         </div>
       }
       @default {
+        <!-- The last send's failure, with its reference: in Download only too, as a dropped connection lands there. -->
+        @if (failure(); as shown) {
+          <tm-alert class="tm-support-dialog__alert tm-support-dialog__failure" kind="error" live="assertive" [heading]="shown.heading()">
+            <div class="tm-support-dialog__text">
+              @if (shown.list) {
+                <ul>
+                  @for (line of shown.lines; track $index) {
+                    <li>{{ line() }}</li>
+                  }
+                </ul>
+              } @else {
+                @for (line of shown.lines; track $index) {
+                  <p>{{ line() }}</p>
+                }
+              }
+            </div>
+            @if (shown.traceId) {
+              <tm-reference class="tm-support-dialog__reference" [value]="shown.traceId" />
+            }
+          </tm-alert>
+        }
         @if (state() === 'download-only') {
           <!-- Download only: why sending is out, and what to do instead. -->
           <tm-alert class="tm-support-dialog__alert tm-support-dialog__download-only" kind="info" [heading]="reason()">
             <p class="tm-support-dialog__text">{{ text.dialog.downloadOnly() }}</p>
           </tm-alert>
         } @else {
-          <!-- The last send's failure, with its reference. -->
-          @if (failure(); as shown) {
-            <tm-alert class="tm-support-dialog__alert tm-support-dialog__failure" kind="error" live="assertive" [heading]="shown.heading()">
-              <div class="tm-support-dialog__text">
-                @if (shown.list) {
-                  <ul>
-                    @for (line of shown.lines; track $index) {
-                      <li>{{ line() }}</li>
-                    }
-                  </ul>
-                } @else {
-                  @for (line of shown.lines; track $index) {
-                    <p>{{ line() }}</p>
-                  }
-                }
-              </div>
-              @if (shown.traceId) {
-                <tm-reference class="tm-support-dialog__reference" [value]="shown.traceId" />
-              }
-            </tm-alert>
-          }
           <!-- The message: optional, at most 2,000 characters, its counter from 1,800. -->
           <tm-form-field [label]="text.dialog.message()" [hint]="counter()">
             <textarea
@@ -483,6 +489,7 @@ export class TmSupportDialog {
   readonly #capture = inject(TmScreenCapture);
   readonly #document = inject(DOCUMENT);
   readonly #now = inject(TM_NOW);
+  readonly #announcer = inject(LiveAnnouncer);
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** The snapshot the support facade took in the press. */
@@ -557,8 +564,8 @@ export class TmSupportDialog {
   /** Sent's Close, which takes focus once the request is sent. */
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
 
-  /** The dumps built, by whether they include page data: each built once, from the one snapshot. */
-  readonly #builds = new Map<boolean, Promise<TmSupportDump>>();
+  /** The latest dump build, and whether it includes page data; `null` before the first. */
+  #current: { readonly includeData: boolean; readonly dump: Promise<TmSupportDump> } | null = null;
 
   /** The screenshot staged by the last upload, which a retry reuses. */
   #staged: { readonly shot: TmScreenshot; readonly id: number } | null = null;
@@ -679,20 +686,23 @@ export class TmSupportDialog {
 
   /** Builds the dump for the box's state, guards dismissal while a submit is in flight, and focuses the message. */
   constructor() {
-    // --- The dump for the box's state, built once per state and held ---
+    // --- The dump for the box's state, rebuilt whenever that state changes ---
     effect(() => {
       const includeData = this.#wanted();
       this.snapshot();
-      untracked(() =>
-        this.#build(includeData).then(
+      untracked(() => {
+        // A send between the change and this effect may have started the build already.
+        const build = this.#current?.includeData === includeData ? this.#current.dump : this.#build(includeData);
+        build.then(
           (dump) => {
-            if (untracked(this.#wanted) === includeData) {
+            // Only the latest build shows: an older one that lands late is dropped.
+            if (this.#current?.dump === build) {
               this.#dump.set(dump);
             }
           },
           () => undefined,
-        ),
-      );
+        );
+      });
     });
 
     // --- Escape and the X abort an upload in flight; a submit sent is awaited ---
@@ -777,15 +787,16 @@ export class TmSupportDialog {
     // --- Before any await: capturing, the dialog hidden, and the browser's prompt ---
     this.capturing.set(true);
     this.shotError.set(null);
-    this.announcement.set(untracked(this.text.dialog.capturing));
+    // The app's announcer, outside the dialog: the dialog's own region is about to be hidden.
+    this.announcement.set('');
+    void this.#announcer.announce(untracked(this.text.dialog.capturing), 'polite');
     this.#ref.ɵsetHidden(true);
     const taken = this.#capture.capture();
     void taken
       .then(
         (shot) => {
-          if (shot === null) {
-            // Declined: the dialog returns as it was.
-            this.announcement.set('');
+          if (shot === null || this.#closed) {
+            // Declined, or the dialog went meanwhile: nothing to hold.
             return;
           }
           this.#hold(shot);
@@ -797,6 +808,10 @@ export class TmSupportDialog {
         },
       )
       .finally(() => {
+        if (this.#closed) {
+          // The dialog went meanwhile: nothing to show again, or to focus.
+          return;
+        }
         this.#ref.ɵsetHidden(false);
         this.capturing.set(false);
         this.#refocus();
@@ -825,9 +840,17 @@ export class TmSupportDialog {
     }
     this.shotError.set(null);
     try {
-      this.#hold(await this.#capture.fromFile(file));
+      const shot = await this.#capture.fromFile(file);
+      if (this.#closed) {
+        // The dialog went while the file was read: nothing to hold.
+        return;
+      }
+      this.#hold(shot);
       this.announcement.set(untracked(this.text.dialog.taken));
     } catch {
+      if (this.#closed) {
+        return;
+      }
       this.shotError.set('attach');
       this.announcement.set(untracked(this.text.dialog.attachFailed));
     }
@@ -897,7 +920,7 @@ export class TmSupportDialog {
         uiVersion: dump.versions.ui,
         routeTemplate: dump.page.routeTemplate === '' ? null : dump.page.routeTemplate,
         pageUrl: dump.page.url,
-        traceIds: traceIdsOf(dump, untracked(this.error)?.traceId),
+        traceIds: ɵtmSupportTraceIds(dump, untracked(this.error)?.traceId),
         includesPageData: dump.includesPageData,
         dump,
         screenshotId: shot === null ? null : this.#staged!.id,
@@ -921,7 +944,7 @@ export class TmSupportDialog {
       if (!(error instanceof TmApiError)) {
         this.#telemetry.error(error, { where: 'tm.support.send' });
       }
-      this.failure.set(this.#failure(error));
+      this.failure.set(this.#failure(error, stage));
       this.#phase.set('failed');
     } finally {
       this.#upload = null;
@@ -932,35 +955,34 @@ export class TmSupportDialog {
   }
 
   /**
-   * The dump for the box's state, built once and held.
+   * Builds the dump for a state of the box, as the latest.
    *
    * @param includeData - Whether it includes page data.
    * @returns The dump.
    */
   #build(includeData: boolean): Promise<TmSupportDump> {
-    let build = this.#builds.get(includeData);
-    if (build === undefined) {
-      build = tmBuildSupportDump(untracked(this.snapshot), { includeData, injector: this.#injector });
-      this.#builds.set(includeData, build);
-      build.then(
-        (dump) => {
-          if (includeData && dump.truncated.includes('pageData')) {
-            this.dropped.set(true);
-          }
-        },
-        (error: unknown) => this.#telemetry.error(error, { where: 'tm.support.dump' }),
-      );
-    }
-    return build;
+    const dump = tmBuildSupportDump(untracked(this.snapshot), { includeData, injector: this.#injector });
+    this.#current = { includeData, dump };
+    dump.then(
+      (built) => {
+        if (includeData && built.truncated.includes('pageData')) {
+          this.dropped.set(true);
+        }
+      },
+      (error: unknown) => this.#telemetry.error(error, { where: 'tm.support.dump' }),
+    );
+    return dump;
   }
 
   /**
-   * The dump for the box's state now, awaiting its build when one is in flight.
+   * The latest dump for the box's state now, awaiting its build when one is
+   * in flight, and building it when the state changed since.
    *
    * @returns The dump.
    */
   #held(): Promise<TmSupportDump> {
-    return this.#build(untracked(this.#wanted));
+    const includeData = untracked(this.#wanted);
+    return this.#current?.includeData === includeData ? this.#current.dump : this.#build(includeData);
   }
 
   /**
@@ -994,16 +1016,19 @@ export class TmSupportDialog {
    * title and detail; a dropped connection in its own words.
    *
    * @param error - The failure.
+   * @param stage - The step that failed.
    * @returns The alert's content.
    */
-  #failure(error: unknown): TmSendFailure {
+  #failure(error: unknown, stage: 'upload' | 'submit'): TmSendFailure {
     const api = error instanceof TmApiError ? error : null;
     const traceId = api?.traceId ?? '';
     if (api?.kind === 'offline') {
-      // A submit whose answer never came may have gone through: it is worded apart from one never sent.
-      return api.code === 'outcome-unknown'
+      // A submit whose answer never came may have gone through; anything else
+      // (an upload, or a submit that never left) certainly did not. Both are
+      // worded in the past, as the connection may be back by the time it reads.
+      return stage === 'submit' && api.code === 'outcome-unknown'
         ? { heading: this.text.dialog.unconfirmed.title, lines: [this.text.dialog.unconfirmed.message], list: false, traceId }
-        : { heading: this.text.dialog.failed, lines: [this.text.dialog.offline], list: false, traceId };
+        : { heading: this.text.dialog.failed, lines: [this.text.dialog.dropped], list: false, traceId };
     }
     const problem = api?.problem ?? null;
     const errors = problem?.['errors'];

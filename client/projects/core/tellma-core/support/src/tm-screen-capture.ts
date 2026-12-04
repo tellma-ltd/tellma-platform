@@ -55,6 +55,16 @@ export const ɵTM_SCREENSHOT_MAX_BYTES = new InjectionToken<number>('ɵTM_SCREEN
   factory: () => 8_388_608,
 });
 
+/**
+ * How long a first frame waits for a second before it stands, in
+ * milliseconds: 250, since a still surface sends no second. Internal: a test
+ * lengthens it so that a slow machine's second frame still comes first.
+ */
+export const ɵTM_SCREENSHOT_STILL_MS = new InjectionToken<number>('ɵTM_SCREENSHOT_STILL_MS', {
+  providedIn: 'root',
+  factory: () => 250,
+});
+
 /** A screenshot: the image, its size, and the surface it shows. */
 export interface TmScreenshot {
   /** The image: a PNG when captured; an attached image keeps its type. */
@@ -91,9 +101,6 @@ const OPTIONS: TmDisplayMediaOptions = {
 
 /** How long the granted stream has to deliver its frames, in milliseconds. */
 const FRAME_TIMEOUT_MS = 3_000;
-
-/** How long a first frame waits for a second, in milliseconds: a still surface sends none. */
-const STILL_MS = 250;
 
 /** The image types an attached file may have. */
 const ATTACHABLE: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -153,6 +160,7 @@ export class TmScreenCapture {
   readonly #document = inject(DOCUMENT);
   readonly #displayMedia = inject(TM_DISPLAY_MEDIA);
   readonly #maxBytes = inject(ɵTM_SCREENSHOT_MAX_BYTES);
+  readonly #stillMs = inject(ɵTM_SCREENSHOT_STILL_MS);
   readonly #telemetry = inject(TmTelemetry);
 
   /** Whether this browser can capture the screen: a secure page with `getDisplayMedia`. */
@@ -200,19 +208,24 @@ export class TmScreenCapture {
    * @throws Error named `TmScreenCaptureError` when the file is not such an image, or the browser cannot read it.
    */
   async fromFile(file: File): Promise<TmScreenshot> {
+    // --- The user's file: one of another type, or one the browser cannot decode, is refused, not a fault ---
+    let bitmap: ImageBitmap;
     try {
       if (!ATTACHABLE.has(file.type)) {
         throw captureError('Only PNG, JPEG and WebP images can be attached.');
       }
-      const bitmap = await createImageBitmap(file);
-      try {
-        const fitted = await this.#fit(bitmap, bitmap.width, bitmap.height, file);
-        return this.#report('attached', { ...fitted, surface: 'file' });
-      } finally {
-        bitmap.close();
-      }
+      bitmap = await createImageBitmap(file);
+    } catch (error) {
+      return this.#fail(error, 'file', false);
+    }
+    // --- The image, drawn smaller when too large: a failure here is a fault ---
+    try {
+      const fitted = await this.#fit(bitmap, bitmap.width, bitmap.height, file);
+      return this.#report('attached', { ...fitted, surface: 'file' });
     } catch (error) {
       return this.#fail(error, 'file');
+    } finally {
+      bitmap.close();
     }
   }
 
@@ -316,7 +329,7 @@ export class TmScreenCapture {
               succeed();
               return;
             }
-            still = window.setTimeout(succeed, STILL_MS);
+            still = window.setTimeout(succeed, this.#stillMs);
             next();
           });
         };
@@ -373,11 +386,14 @@ export class TmScreenCapture {
    *
    * @param error - The failure.
    * @param surface - The surface, when known.
+   * @param fault - Whether it is the app's fault, reported as an error too, rather than a file the user picked that is refused.
    * @returns Never: it throws the error.
    */
-  #fail(error: unknown, surface?: 'file'): never {
+  #fail(error: unknown, surface?: 'file', fault = true): never {
     this.#telemetry.event('tm.support.screenshot', { outcome: 'failed', ...(surface === undefined ? {} : { surface }) });
-    this.#telemetry.error(error, { where: 'tm.support.screenshot' });
+    if (fault) {
+      this.#telemetry.error(error, { where: 'tm.support.screenshot' });
+    }
     throw error;
   }
 }

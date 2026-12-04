@@ -116,6 +116,7 @@ export const TM_SUPPORT_STRINGS_EN = {
       title: "We couldn't confirm the request was sent",
       message: 'The connection dropped before the answer came, so it may have gone through.',
     },
+    dropped: 'The connection dropped before the request was sent.',
     downloadInstead: 'Download instead',
     cancel: 'Cancel',
     send: 'Send',

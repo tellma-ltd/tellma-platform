@@ -13,6 +13,7 @@ import {
   type TmDistributionInfo,
   type TmJson,
   type TmJsonObject,
+  TmRequestLog,
   TmSupport,
   tmEnglish,
   type TmUploadOptions,
@@ -36,19 +37,22 @@ import { page } from 'vitest/browser';
 
 import { TM_T17_DOCS, TM_TEST_SUB, tmAppRig, tmNavigate, tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TM_DISPLAY_MEDIA, type TmDisplayMediaRequest, TmScreenCapture } from './tm-screen-capture';
-import { TmSupportDialog } from './tm-support-dialog';
+import { TmSupportDialog, ɵtmSupportTraceIds } from './tm-support-dialog';
 import { TM_SUPPORT_DUMP_MAX_BYTES } from './tm-support-dump';
 
 // The support dialog as a user meets it: Compose with the page-data box
 // ticked on every open, the warning per the provider's access and the box,
-// the counter, View, and Ctrl+Enter; the screenshot taken with the dialog
-// hidden, declined, failed, or attached where capture is missing, with the
-// other-windows note; a send with and without a screenshot, the Sending
-// state's lock and progress, and the Sent text per who was alerted; a
-// failed send, Try again re-sending only the failed step, and a re-upload
-// when submit refuses the screenshot; Escape aborting an upload; the size
-// cap's page-data notice; Download only with its reasons, from the 5xx
-// dialog's Report this problem too; and the accessibility rules on every
+// the counter, View, the dump rebuilt when the box changes, and Ctrl+Enter;
+// the screenshot taken with the dialog hidden and the capture announced
+// outside it, declined, failed, or attached where capture is missing, with
+// the other-windows note, and nothing held once the dialog has gone; a send
+// with and without a screenshot, the Sending state's lock and progress, and
+// the Sent text per who was alerted; the trace ids' order; a failed send,
+// Try again re-sending only the failed step, a re-upload when submit refuses
+// the screenshot or the user replaced it, and a dropped connection worded by
+// the step it dropped in, in Download only too; Escape aborting an upload;
+// the size cap's page-data notice; Download only with its reasons, from the
+// 5xx dialog's Report this problem too; and the accessibility rules on every
 // state, in both themes and both directions.
 
 /** The accessibility rules the platform holds every surface to. */
@@ -323,6 +327,22 @@ describe('TmSupportDialog', () => {
       await (await dialog.getButton('Hide')).click();
       expect(dialogElement().querySelector('.tm-support-dialog__json')).toBeNull();
     });
+
+    it('rebuilds the dump when the box changes, with the requests made since', async () => {
+      const rig = await setUp();
+      const dialog = await openDialog(rig);
+      const traceId = 'feedc0de'.repeat(4);
+      const traced = (dump: unknown): boolean => ((dump as TmJsonObject)['requests'] as TmJsonObject[]).some((request) => request['traceId'] === traceId);
+      expect(traced(await dialog.viewDump())).toBe(false);
+      const box = (await dialog.getPageDataBox())!;
+      await box.toggle();
+      // A request made while the box is unticked: the next build reads it.
+      TestBed.inject(TmRequestLog).begin({ traceId, route: 'centers', tenantId: 17, method: 'GET', background: false }).end({ outcome: 'ok' });
+      await box.toggle();
+      await tmSettleUntil(() => document.querySelector('.tm-support-dialog__json')?.textContent?.includes(traceId) === true, 'the dump is rebuilt');
+      expect(await dialog.viewDump()).toMatchObject({ includesPageData: true });
+      expect(traced(await dialog.viewDump())).toBe(true);
+    });
   });
 
   describe('the screenshot', () => {
@@ -354,6 +374,9 @@ describe('TmSupportDialog', () => {
       expect(await dialog.getScreenshotButtons()).toEqual(['Remove', 'Retake', 'Download']);
       expect(await dialog.getScreenshotNote()).toBe('');
       expect(await dialog.getAnnouncement()).toBe('Screenshot added.');
+      // The capture itself is announced through the app's announcer, which the hidden dialog does not hide.
+      await tmSettleUntil(() => document.querySelector('.cdk-live-announcer-element')?.textContent === 'Taking a screenshot', 'the capture is announced');
+      expect(dialogElement().contains(document.querySelector('.cdk-live-announcer-element'))).toBe(false);
       expect(fake.streams[0]!.getTracks().every((track) => track.readyState === 'ended')).toBe(true);
       expect(events(rig, 'tm.support.screenshot')).toEqual([{ outcome: 'taken', surface: 'browser' }]);
 
@@ -428,6 +451,38 @@ describe('TmSupportDialog', () => {
       expect((uploads(rig.api)[0]!.body as Blob).type).toBe('image/jpeg');
       expect(submissions(rig.api)[0]).toMatchObject({ screenshotId: 9001 });
     });
+
+    it('holds nothing taken or attached once the dialog has gone', async () => {
+      // --- A capture that lands after Escape closed the dialog ---
+      const fake = tmFakeDisplayMedia();
+      let grant!: () => void;
+      const displayMedia: TmDisplayMediaRequest = (options) => new Promise((resolve) => (grant = () => resolve(fake(options))));
+      const rig = await setUp({ displayMedia });
+      const urls = vi.spyOn(URL, 'createObjectURL');
+      onTestFinished(() => urls.mockRestore());
+      let dialog = await openDialog(rig);
+      await (await dialog.getButton('Take screenshot')).click();
+      dialogElement().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog') === null, 'Escape closes');
+      grant();
+      await tmSettleUntil(() => events(rig, 'tm.support.screenshot').length === 1, 'the capture lands');
+      await tmSettle();
+      expect(fake.streams[0]!.getTracks().every((track) => track.readyState === 'ended')).toBe(true);
+      expect(urls).not.toHaveBeenCalled();
+
+      // --- A file still being read when Cancel closed the dialog ---
+      const capture = TestBed.inject(TmScreenCapture);
+      let read!: (shot: Awaited<ReturnType<TmScreenCapture['fromFile']>>) => void;
+      const fromFile = vi.spyOn(capture, 'fromFile').mockImplementation(() => new Promise((resolve) => (read = resolve)));
+      onTestFinished(() => fromFile.mockRestore());
+      dialog = await openDialog(rig);
+      pickFile(new File([await image('image/jpeg')], 'shot.jpg', { type: 'image/jpeg' }));
+      await (await dialog.getButton('Cancel')).click();
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog') === null, 'Cancel closes');
+      read({ blob: await image('image/jpeg'), width: 64, height: 36, surface: 'file' });
+      await tmSettle();
+      expect(urls).not.toHaveBeenCalled();
+    });
   });
 
   describe('Send', () => {
@@ -501,6 +556,40 @@ describe('TmSupportDialog', () => {
       await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="sent"]') !== null, 'the request is sent');
       expect(submissions(rig.api)[0]).toMatchObject({ screenshotId: 9001, message: null });
       expect(events(rig, 'tm.support.sent')).toEqual([{ screenshot: true, pageData: true }]);
+    });
+
+    describe('the trace ids', () => {
+      /** A trace id from a number: 32 lowercase hex digits. */
+      const id = (n: number): string => n.toString(16).padStart(32, '0');
+      /** A dump of errors (oldest first) and requests (newest first). */
+      const dumpOf = (
+        errors: readonly (string | undefined)[],
+        requests: readonly { readonly traceId: string; readonly slow?: boolean; readonly outcome?: string }[],
+        reported?: string,
+      ): Parameters<typeof ɵtmSupportTraceIds>[0] =>
+        ({
+          ...(reported === undefined ? {} : { reported: { traceId: reported, kind: 'server', code: 'internal' } }),
+          errors: errors.map((traceId) => (traceId === undefined ? {} : { traceId })),
+          requests: requests.map((request) => ({ slow: false, outcome: 'ok', ...request })),
+        }) as unknown as Parameters<typeof ɵtmSupportTraceIds>[0];
+
+      it("puts the reported error's first, then the errors newest first, then slow and failed requests, then the newest, each once", () => {
+        const dump = dumpOf(
+          [id(1), undefined, id(2)],
+          [{ traceId: id(10) }, { traceId: id(11), slow: true }, { traceId: id(12) }, { traceId: id(13), outcome: 'error' }, { traceId: id(2) }],
+        );
+        expect(ɵtmSupportTraceIds(dump, id(99))).toEqual([id(99), id(2), id(1), id(11), id(13), id(10), id(12)]);
+      });
+
+      it("takes the dump's reported error when the dialog opened from none", () => {
+        expect(ɵtmSupportTraceIds(dumpOf([id(1)], [], id(5)), undefined)).toEqual([id(5), id(1)]);
+      });
+
+      it('keeps only 32 lowercase hexadecimal digits, and at most 20', () => {
+        const requests = Array.from({ length: 30 }, (_, index) => ({ traceId: id(100 + index) }));
+        const ids = ɵtmSupportTraceIds(dumpOf(['NOT-A-TRACE-ID'], [{ traceId: id(7).toUpperCase().replace(/0/g, 'A') }, ...requests]), 'short');
+        expect(ids).toEqual(requests.slice(0, 20).map((request) => request.traceId));
+      });
     });
 
     it('sends on Ctrl+Enter', async () => {
@@ -587,6 +676,83 @@ describe('TmSupportDialog', () => {
       expect(uploads(rig.api)).toHaveLength(3);
       expect(submissions(rig.api).map((submission) => submission['screenshotId'])).toEqual([9001, 9002]);
     });
+
+    it('uploads the screenshot again when the user replaced it after a failed submit', async () => {
+      const displayMedia = tmFakeDisplayMedia();
+      const rig = await setUp({ displayMedia });
+      const dialog = await openDialog(rig);
+      await (await dialog.getButton('Take screenshot')).click();
+      await screenshotShown();
+      let next = 9001;
+      rig.api.respond('blobs/support-screenshot', () => staged(next++));
+      rig.api.respond('support-requests/submit', () => {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'internal', traceId: FAILED });
+      });
+      await (await dialog.getButton('Send')).click();
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the submit fails');
+
+      // --- Retake: a new screenshot, which Try again uploads ---
+      await (await dialog.getScreenshotButton('Retake')).click();
+      await tmSettleUntil(
+        () => displayMedia.streams.length === 2 && document.querySelector('tm-support-dialog button[disabled]') === null,
+        'the new screenshot shows',
+      );
+      rig.api.respond('support-requests/submit', { id: 1050, administratorsNotified: true });
+      await (await dialog.getButton('Try again')).click();
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="sent"]') !== null, 'the retry is sent');
+      expect(uploads(rig.api)).toHaveLength(2);
+      expect(uploads(rig.api)[1]!.body).not.toBe(uploads(rig.api)[0]!.body);
+      expect(submissions(rig.api).map((submission) => submission['screenshotId'])).toEqual([9001, 9002]);
+    });
+
+    it('says a dropped submit may have gone through, in Download only while offline and in Failed once back', async () => {
+      const rig = await setUp();
+      const dialog = await openDialog(rig);
+      // The connection drops with the submit in flight, as the app's API reports it.
+      rig.api.respond('support-requests/submit', () => {
+        rig.api.setOnline(false);
+        throw new TmApiError({ kind: 'offline', code: 'outcome-unknown', traceId: FAILED });
+      });
+      await (await dialog.getButton('Send')).click();
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="download-only"]') !== null, 'the send fails offline');
+      await tmSettle();
+      const unconfirmed = {
+        heading: "We couldn't confirm the request was sent",
+        text: 'The connection dropped before the answer came, so it may have gone through.',
+        reference: FAILED,
+      };
+      expect(await dialog.getFailure()).toEqual(unconfirmed);
+      expect((await dialog.getDownloadOnly())?.heading).toBe("You're offline.");
+
+      // --- Back online: Failed, with the same words and Try again ---
+      rig.api.setOnline(true);
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the dialog offers a retry');
+      await tmSettle();
+      expect(await dialog.getFailure()).toEqual(unconfirmed);
+      expect(await dialog.getFooterButtons()).toEqual(['Download instead', 'Cancel', 'Try again']);
+      expect(events(rig, 'tm.support.send-failed')).toEqual([{ screenshot: false, pageData: true, stage: 'submit', kind: 'offline' }]);
+    });
+
+    for (const code of ['outcome-unknown', 'network'] as const) {
+      it(`says the connection dropped before the request was sent when the upload drops (${code})`, async () => {
+        const rig = await setUp();
+        const dialog = await openDialog(rig);
+        await (await dialog.getButton('Take screenshot')).click();
+        await screenshotShown();
+        rig.api.respond('blobs/support-screenshot', () => {
+          throw new TmApiError({ kind: 'offline', code, traceId: FAILED });
+        });
+        await (await dialog.getButton('Send')).click();
+        await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the upload fails');
+        await tmSettle();
+        expect(await dialog.getFailure()).toEqual({
+          heading: "Couldn't send the request",
+          text: 'The connection dropped before the request was sent.',
+          reference: FAILED,
+        });
+        expect(submissions(rig.api)).toEqual([]);
+      });
+    }
 
     it('aborts an upload in flight on Escape and closes, but awaits a submit sent', async () => {
       const rig = await setUp();

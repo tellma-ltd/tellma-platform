@@ -8,14 +8,15 @@ import { TestBed } from '@angular/core/testing';
 import { TmTelemetry } from '@tellma/core';
 import { type TmFakeDisplayMedia, type TmFakeDisplayMediaOptions, TmFakeTelemetry, tmFakeDisplayMedia } from '@tellma/core-testing';
 
-import { TM_DISPLAY_MEDIA, ɵTM_SCREENSHOT_MAX_BYTES, TmScreenCapture } from './tm-screen-capture';
+import { TM_DISPLAY_MEDIA, ɵTM_SCREENSHOT_MAX_BYTES, ɵTM_SCREENSHOT_STILL_MS, TmScreenCapture } from './tm-screen-capture';
 
 // The screenshot's capture against a fake of the browser's: the options it
 // asks with, a granted stream drawn to a PNG of its own size with every
-// track stopped, the surface the track reports (or a screen when it reports
-// none), a declined prompt, a failure, a stream that delivers no frame in
-// 3 s, an image too large halved twice, and attached files (their types,
-// one that is not an image, one too large, kept in its own type).
+// track stopped, the second frame drawn rather than the first, the surface
+// the track reports (or a screen when it reports none), a declined prompt, a
+// failure, a stream that delivers no frame in 3 s, an image too large halved
+// twice, and attached files (their types, one that is not an image, which is
+// refused without an error report, one too large, kept in its own type).
 
 /** A deterministic noise painter, which no image format compresses well. */
 function noise(seed: number): NonNullable<TmFakeDisplayMediaOptions['paint']> {
@@ -56,18 +57,20 @@ async function redraw(blob: Blob, width: number, height: number, type: string): 
 }
 
 /**
- * The service over a fake capture, with a size limit of the test's.
+ * The service over a fake capture, with a size limit and a still wait of the test's.
  *
  * @param displayMedia - The fake capture.
  * @param maxBytes - The largest image, in bytes.
+ * @param stillMs - How long a first frame waits for a second, in milliseconds.
  * @returns The service.
  */
-function captureWith(displayMedia: TmFakeDisplayMedia, maxBytes = 8_388_608): TmScreenCapture {
+function captureWith(displayMedia: TmFakeDisplayMedia, maxBytes = 8_388_608, stillMs = 250): TmScreenCapture {
   return Injector.create({
     providers: [
       { provide: TmScreenCapture },
       { provide: TM_DISPLAY_MEDIA, useValue: displayMedia },
       { provide: ɵTM_SCREENSHOT_MAX_BYTES, useValue: maxBytes },
+      { provide: ɵTM_SCREENSHOT_STILL_MS, useValue: stillMs },
     ],
     parent: TestBed.inject(Injector),
   }).get(TmScreenCapture);
@@ -121,6 +124,29 @@ describe('TmScreenCapture', () => {
     expect(allStopped(displayMedia)).toBe(true);
     expect(document.querySelector('video')).toBeNull();
     expect(screenshotEvents()).toEqual([{ outcome: 'taken', surface: 'browser' }]);
+  });
+
+  it('draws the second frame, not the first', async () => {
+    // The first frame red all over; the frames after it the default blue.
+    const displayMedia = tmFakeDisplayMedia({
+      firstFrame: (context, width, height) => {
+        context.fillStyle = '#ff0000';
+        context.fillRect(0, 0, width, height);
+      },
+    });
+    // A still wait long enough that a busy machine's second frame comes first, inside the 3 s deadline.
+    const shot = await captureWith(displayMedia, 8_388_608, 2_500).capture();
+    const bitmap = await createImageBitmap(shot!.blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    // The centre, away from the corner pixel each frame changes; a video's colours are near, not exact.
+    const [red, , blue] = context.getImageData(160, 90, 1, 1).data;
+    expect(red).toBeLessThan(128);
+    expect(blue).toBeGreaterThan(128);
   });
 
   it('keeps the surface the track reports, and takes a track that reports none for a screen', async () => {
@@ -207,6 +233,8 @@ describe('TmScreenCapture', () => {
       { outcome: 'failed', surface: 'file' },
       { outcome: 'failed', surface: 'file' },
     ]);
+    // A file the user picked that is refused is their input, not the app's fault.
+    expect((TestBed.inject(TmTelemetry) as TmFakeTelemetry).errors()).toEqual([]);
   });
 
   it('halves an attached image over the limit in its own type', async () => {

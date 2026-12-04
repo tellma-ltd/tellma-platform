@@ -477,6 +477,7 @@ export function tmFakeDisplayMedia(options?: TmFakeDisplayMediaOptions): TmFakeD
 
 // @public
 export interface TmFakeDisplayMediaOptions {
+    readonly firstFrame?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
     readonly height?: number;
     readonly outcome?: TmFakeDisplayMediaOutcome;
     readonly paint?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
