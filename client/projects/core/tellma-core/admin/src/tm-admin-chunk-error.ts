@@ -24,7 +24,7 @@ import { ɵTM_API_UPDATES, ɵTM_ROUTE_ERROR_VIEWS, ɵTmRouteError, type ɵTmRout
  * @defer (on immediate) {
  *   <tm-user-access-body [user]="user()" />
  * } @error {
- *   <tm-admin-chunk-error source="tm-user-access" />
+ *   <tm-admin-chunk-error where="tm-user-access" />
  * }
  * ```
  */
@@ -49,8 +49,8 @@ export class TmAdminChunkError implements OnInit {
   readonly #updates = inject(ɵTM_API_UPDATES);
   readonly #document = inject(DOCUMENT);
 
-  /** The block's telemetry source, such as `tm-user-access`. */
-  readonly source: InputSignal<string> = input.required<string>();
+  /** Where a failed load is reported from, as its telemetry names it, such as `tm-user-access`. */
+  readonly where: InputSignal<string> = input.required<string>();
 
   /** The inline views of a chunk that did not load. */
   protected readonly views = ɵTM_ROUTE_ERROR_VIEWS;
@@ -60,7 +60,7 @@ export class TmAdminChunkError implements OnInit {
 
   /** Reports the failure, and asks the worker whether an update explains it. */
   ngOnInit(): void {
-    this.#telemetry.error(new Error('A deferred chunk did not load.'), { source: this.source() });
+    this.#telemetry.error(new Error('A deferred chunk did not load.'), { where: this.where() });
     // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
     void this.#updates.check().then((update) => this.kind.set(update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline'));
   }

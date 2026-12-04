@@ -383,7 +383,7 @@ export class TmUserPreferencesDialog {
         this.#notifications.set(ref);
       },
       (error: unknown) => {
-        this.#telemetry.error(error, { source: 'tm-user-preferences-dialog' });
+        this.#telemetry.error(error, { where: 'tm-user-preferences-dialog' });
         // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
         void this.#updates.check().then((update) => {
           this.#loading = false;

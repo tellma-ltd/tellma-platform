@@ -45,7 +45,7 @@ import { TmUserAccessBody } from './tm-user-access-body';
     } @placeholder {
       <tm-skeleton [lines]="6" />
     } @error {
-      <tm-admin-chunk-error source="tm-user-access" />
+      <tm-admin-chunk-error where="tm-user-access" />
     }
   `,
 })

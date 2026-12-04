@@ -72,7 +72,7 @@ import { ɵTmAccessPageState } from './tm-access-page-state';
       } @placeholder {
         <tm-skeleton [lines]="6" />
       } @error {
-        <tm-admin-chunk-error source="tm-access-page" />
+        <tm-admin-chunk-error where="tm-access-page" />
       }
     </div>
   `,

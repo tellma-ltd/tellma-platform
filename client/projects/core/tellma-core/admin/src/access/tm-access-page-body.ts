@@ -430,7 +430,7 @@ function numberIn(row: TmJson | undefined, name: string): number | null {
               } @placeholder {
                 <tm-skeleton class="tm-access-page-body__picker" [lines]="1" />
               } @error {
-                <tm-admin-chunk-error class="tm-access-page-body__picker" source="tm-access-page-user-picker" />
+                <tm-admin-chunk-error class="tm-access-page-body__picker" where="tm-access-page-user-picker" />
               }
               @if (url().user; as user) {
                 @if (userPage(); as href) {
