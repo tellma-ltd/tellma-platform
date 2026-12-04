@@ -389,6 +389,8 @@ test.describe('several tabs', () => {
 
   test('a new tab opens the tree as another tab expanded it', async ({ page, context, cast }) => {
     await signInAs(page, cast.user);
+    // Warmed first, so the page's chunks come from the worker and a cold load cannot outlast a wait.
+    await warmUp(page, '/1');
     await page.goto('/1/centers');
     const grid = page.locator('tm-search-host').getByRole('treegrid');
     // A cold launch reads the tree after its first sync: the grid, then its one root, then the root
@@ -426,7 +428,8 @@ test.describe('several tabs', () => {
     cast,
   }) => {
     await signInAs(page, cast.editor);
-    await page.goto('/1');
+    // Warmed first, so the page's chunks come from the worker and a cold load cannot outlast a wait.
+    await warmUp(page, '/1');
     const id = await customerId(page, DRAFT_CUSTOMER);
     // A value no earlier run left: the record is never saved, so it only marks this run's draft.
     const typed = `${DRAFT_CUSTOMER}-${Date.now() % 100_000}`;
