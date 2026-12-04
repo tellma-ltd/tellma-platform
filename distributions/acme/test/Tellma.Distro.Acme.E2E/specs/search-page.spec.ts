@@ -3,67 +3,38 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { signInAs } from '@tellma/core-testing/e2e';
-import type { Locator, Page } from '@playwright/test';
+import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+import type { Page } from '@playwright/test';
 
 import { expect, holdSelectChunks, test } from '../support/acme';
+import { columnKeys } from '../support/entity';
+import {
+  SEARCH_TEXT,
+  codeOf,
+  columnHeader,
+  gridRows,
+  recordReadSignals,
+  recordedReads,
+  settleRead,
+  tiles,
+} from '../support/search';
 
 // The search page over the sample customers (spec 0030 §3, §7, §14): it
 // lists the real rows the server reads, a header click orders them and a
 // second one reverses the order, each in place of the address, and the
-// pager reads the next page as a history entry of its own.
+// pager reads the next page as a history entry of its own. Then Acme's
+// declarations (spec 0030 §2, §19's reference distribution): the
+// customers' columns with the credit limit's own cell, their tiles, their
+// credit filter and created-by-me switch; and the sales invoices' tabs.
 
 /**
- * The rendered data rows of the page's grid.
- *
- * @param page - The page.
- * @returns The rows.
- */
-function rows(page: Page): Locator {
-  return page.getByRole('grid').locator('[role="rowgroup"] [role="row"]');
-}
-
-/**
- * The first rendered row's code: the text of its cell in the Code column.
+ * The first rendered row's code.
  *
  * @param page - The page.
  * @returns The code.
  */
-async function firstCode(page: Page): Promise<string> {
-  const column = await page
-    .getByRole('grid')
-    .locator('[role="columnheader"][data-key="Code"]')
-    .getAttribute('data-col');
-  return (
-    await rows(page).first().locator(`[role="gridcell"][data-col="${column}"]`).innerText()
-  ).trim();
-}
-
-/**
- * Runs an action that starts the page's read of the customers, then waits
- * for that read to settle: the server's answer has arrived and the results
- * region is no longer busy. A check of the rows that follows then sees the
- * new rows, however long the server took to answer, so its own wait times
- * only the render.
- *
- * @param page - The page.
- * @param action - The action that starts the read: a navigation, a header
- *   click, a page step or Back.
- * @returns A promise that settles once the read has.
- */
-async function settleRead(page: Page, action: () => Promise<unknown>): Promise<void> {
-  // Listening starts before the action, so an answer that comes at once is not missed.
-  const answered = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname.endsWith('/customers/query'),
-  );
-  await action();
-  await answered;
-  await expect(page.locator('tm-search-host .tm-search-host__region')).not.toHaveAttribute(
-    'aria-busy',
-    'true',
-  );
+function firstCode(page: Page): Promise<string> {
+  return codeOf(page, gridRows(page).first());
 }
 
 test.describe('search page', () => {
@@ -73,24 +44,24 @@ test.describe('search page', () => {
     cast,
   }) => {
     await signInAs(page, cast.user);
-    await settleRead(page, () => page.goto('/1/customers'));
+    await settleRead(page, 'customers', () => page.goto('/1/customers'));
     await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
-    await expect(rows(page).first()).toBeVisible();
+    await expect(gridRows(page).first()).toBeVisible();
 
     // --- A header click orders by the column, then reverses it, replacing the address ---
-    const code = page.getByRole('grid').locator('[role="columnheader"][data-key="Code"]');
-    await settleRead(page, () => code.click());
+    const code = columnHeader(page, 'Code');
+    await settleRead(page, 'customers', () => code.click());
     await expect(page).toHaveURL('/1/customers?order=Code');
     await expect.poll(() => firstCode(page)).toBe('C-001');
-    await settleRead(page, () => code.click());
+    await settleRead(page, 'customers', () => code.click());
     await expect(page).toHaveURL('/1/customers?order=Code:desc');
     await expect.poll(() => firstCode(page)).toBe('C-060');
 
     // --- The next page is a history entry of its own, and Back returns to the first ---
-    await settleRead(page, () => page.locator('tm-pager .tm-pager__next').click());
+    await settleRead(page, 'customers', () => page.locator('tm-pager .tm-pager__next').click());
     await expect(page).toHaveURL('/1/customers?order=Code:desc&page=2');
-    await expect.poll(() => rows(page).count()).toBeLessThan(50);
-    await settleRead(page, () => page.goBack());
+    await expect.poll(() => gridRows(page).count()).toBeLessThan(50);
+    await settleRead(page, 'customers', () => page.goBack());
     await expect(page).toHaveURL('/1/customers?order=Code:desc');
     await expect.poll(() => firstCode(page)).toBe('C-060');
   });
@@ -117,7 +88,7 @@ test.describe('search page', () => {
       const select = await holdSelectChunks(page);
       await page.goto('/1/customers');
       await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
-      await expect(rows(page).first()).toBeVisible();
+      await expect(gridRows(page).first()).toBeVisible();
 
       const standIn = page.locator('tm-pager .tm-pager__proxy');
       await standIn.click();
@@ -131,7 +102,110 @@ test.describe('search page', () => {
       await expect(trigger).toHaveAttribute('aria-expanded', 'true');
       await page.getByRole('option').first().click();
       await expect(page).toHaveURL('/1/customers?size=20');
-      await expect.poll(() => rows(page).count()).toBeLessThanOrEqual(20);
+      await expect.poll(() => gridRows(page).count()).toBeLessThanOrEqual(20);
     });
+  });
+});
+
+test.describe("Acme's search declarations", () => {
+  test.beforeEach(async ({ page, cast }) => {
+    await signInAs(page, cast.user);
+    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch;
+    // the first describe keeps the cold load.
+    await warmUp(page, '/1');
+  });
+
+  test('the customers show their declared columns in their declared order, the credit limit in its own cell', async ({
+    page,
+  }) => {
+    await settleRead(page, 'customers', () => page.goto('/1/customers'));
+
+    // --- The columns and the order the declaration sets, with no order in the address ---
+    await expect
+      .poll(() => columnKeys(page))
+      .toEqual(['Code', 'Name', 'CustomerType', 'Currency', 'CreditLimit', 'IsActive']);
+    await expect(page).toHaveURL('/1/customers');
+    await expect.poll(() => firstCode(page)).toBe('C-001');
+
+    // --- C-001's limit of 250,000 draws a quarter of the bar beside its text ---
+    const cell = gridRows(page).first().locator('acme-credit-cell');
+    await expect(cell.locator('.acme-credit-cell__text')).toHaveText(/250[,٬]000|٢٥٠[,٬]٠٠٠/);
+    await expect(cell.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+
+    // --- The number sits physically right of the bar in either direction, where the grid aligns numbers ---
+    const text = (await cell.locator('.acme-credit-cell__text').boundingBox())!;
+    const bar = (await cell.locator('.acme-credit-cell__bar').boundingBox())!;
+    expect(text.x).toBeGreaterThanOrEqual(bar.x + bar.width);
+  });
+
+  test("the customers' tiles show the picture, the code under the name and the active badge", async ({
+    page,
+    lang,
+  }) => {
+    await settleRead(page, 'customers', () => page.goto('/1/customers?view=tiles'));
+
+    // C-001, the first by the declared order, has a picture (every sixth customer does).
+    const first = tiles(page).first();
+    await expect(first).toContainText('C-001');
+    await expect(first).toContainText(SEARCH_TEXT[lang].active);
+    await expect(first.locator('.tm-tiles__image tm-image')).toBeVisible();
+  });
+
+  test('the credit filter and the created-by-me switch apply from the Filters popup, each to its own address key', async ({
+    page,
+    lang,
+  }) => {
+    const text = SEARCH_TEXT[lang];
+    await recordReadSignals(page.context(), 'customers');
+    await settleRead(page, 'customers', () => page.goto('/1/customers'));
+
+    // --- The credit filter's High option: C-005, a limit of a million, is the first such customer ---
+    await page.locator('tm-search-host [data-tm-filters]').click();
+    const credit = page.locator('[data-tm-filters-custom="credit"]');
+    await expect(credit).toBeVisible();
+    await credit.getByRole('radio', { name: text.creditHigh }).check();
+    await settleRead(page, 'customers', () => page.locator('[data-tm-filters-apply]').click());
+    await expect(page).toHaveURL('/1/customers?x.credit=high');
+    await expect.poll(() => firstCode(page)).toBe('C-005');
+    expect(JSON.parse((await recordedReads(page)).at(-1)!.body)).toEqual(
+      expect.objectContaining({ filters: ['CreditLimit >= 500000'] }),
+    );
+
+    // --- The created-by-me switch, beside it: the sample customers are the seed's, so none is the user's ---
+    await page.locator('tm-search-host [data-tm-filters]').click();
+    await page.locator('[data-tm-filters-custom="mine"]').getByRole('switch').click();
+    await settleRead(page, 'customers', () => page.locator('[data-tm-filters-apply]').click());
+    await expect(page).toHaveURL('/1/customers?x.credit=high&x.mine=1');
+    expect(JSON.parse((await recordedReads(page)).at(-1)!.body)).toEqual(
+      expect.objectContaining({ filters: ['CreditLimit >= 500000', 'CreatedById = me()'] }),
+    );
+    await expect(page.locator('tm-search-host tm-search-state')).toContainText(text.noMatches);
+  });
+
+  test("the sales invoices' tabs show at the title, All first and left out of the address, Open in it", async ({
+    page,
+    lang,
+  }) => {
+    const text = SEARCH_TEXT[lang];
+    await recordReadSignals(page.context(), 'sales-invoices');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settleRead(page, 'sales-invoices', () => page.goto('/1/sales-invoices'));
+    await expect(page.getByRole('heading', { level: 1, name: text.invoices })).toBeVisible();
+
+    // --- From xl the tabs are a segmented control after the title, All chosen ---
+    const tabs = page.locator('tm-search-host tm-segmented[data-tm-tabs]');
+    await expect(tabs.getByRole('radio', { name: text.tabAll })).toBeChecked();
+    expect(JSON.parse((await recordedReads(page)).at(-1)!.body)).not.toHaveProperty('filters');
+
+    // --- Open reads the open invoices under its own address key ---
+    await settleRead(page, 'sales-invoices', () =>
+      tabs.getByRole('radio', { name: text.tabOpen }).click(),
+    );
+    await expect(page).toHaveURL('/1/sales-invoices?tab=open');
+    await expect(tabs.getByRole('radio', { name: text.tabOpen })).toBeChecked();
+    expect(JSON.parse((await recordedReads(page)).at(-1)!.body)).toEqual(
+      expect.objectContaining({ filters: ['IsClosed = false'] }),
+    );
+    await expect(gridRows(page).first()).toBeVisible();
   });
 });

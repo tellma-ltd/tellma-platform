@@ -195,7 +195,10 @@ test.describe('content direction', () => {
       .and(page.locator('[data-key="CreditLimit"]'))
       .getAttribute('aria-colindex');
     const cell = gridRows(page).first().locator(`[role="gridcell"][aria-colindex="${index}"]`);
-    const [box, value] = [await span(cell), await span(cell.locator('.tm-grid__text'))];
+    // The credit limit is drawn by Acme's own cell, whose number is its text span.
+    const text = cell.locator('.tm-grid__text, .acme-credit-cell__text');
+    await expect(text).toBeVisible();
+    const [box, value] = [await span(cell), await span(text)];
     expect(box.right - value.right, 'nearer the right edge than the left').toBeLessThan(
       value.left - box.left,
     );
