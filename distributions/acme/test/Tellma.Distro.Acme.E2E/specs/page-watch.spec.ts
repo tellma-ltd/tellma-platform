@@ -18,10 +18,26 @@ import { closeHeld } from '../support/shell';
 // holds the live app's document, store and worker, and is the one the
 // fixture prints; a report read only after the page closed says so at once.
 // The hooks that leave and close a flow's page read it first when the test
-// has failed, and only then.
+// has failed, and only then. In Chromium, a departing document's load is
+// logged as failed while that document is still the page's, before the
+// commit that replaces it, the order the report's readers rely on.
 
 /** The longest a report may take: four reads capped at 5 s each, and the 2 s telemetry wait. */
 const REPORT_BOUND_MS = 25_000;
+
+/** The path of the request a test sends and holds, which no endpoint answers. */
+const PROBE_PATH = '/1/api/web/page-watch-probe';
+
+/** A failure line of that request. */
+const PROBE_FAILED =
+  /devtools: failed \(net::ERR_ABORTED\): https:\/\/[^/]+\/1\/api\/web\/page-watch-probe;/;
+
+/** The part of a failure line for a load that failed before any answer while its document was the page's, with that loader. */
+const CANCELLED_CURRENT =
+  /sent by document loader (\S+), still the page's document; no answer had begun/;
+
+/** A commit line, with the loader of the document it commits. */
+const COMMIT = /devtools: the page's document is now loader (\S+) /;
 
 /**
  * The report's lines under one of its headings, up to the next heading.
@@ -136,6 +152,54 @@ test.describe('the page watch', () => {
       expect(after).toMatch(/navigated to about:blank/);
     } finally {
       late.stop();
+    }
+  });
+
+  // --- Chromium's order: a departing document's loads fail before the commit that replaces it ---
+  test("logs a departing document's held request as failed while still the page's, before the next commit", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await warmUp(page, '/1');
+    // A document the worker answered, as in the cases the report is read for. One the worker
+    // only claimed after it loaded was seen to log no failure for a load cut off as it went, only
+    // the worker's request left behind.
+    await page.goto('/1');
+    await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();
+    // That document sends a request that is held, so it is still loading when the page navigates away.
+    const held: Route[] = [];
+    await page.context().route(`**${PROBE_PATH}`, (route) => {
+      held.push(route);
+    });
+    try {
+      await page.evaluate((path) => {
+        void fetch(path, { method: 'POST' }).catch(() => undefined);
+      }, PROBE_PATH);
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      await page.goto('/1');
+      await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();
+
+      // --- The fixture's watch, which started before the sign-in, saw every commit ---
+      const report = await readPageReport(page);
+      expect(report, "the suite's fixture watches the test's page").not.toBeNull();
+      const events = section(report!, 'Events');
+      const commits = events.map((line) => COMMIT.exec(line)?.[1]);
+
+      // --- The held request failed, still the page's document, with no answer ---
+      const failure = events.findIndex((line) => PROBE_FAILED.test(line));
+      expect(failure, 'the held request has a failure line').toBeGreaterThanOrEqual(0);
+      const loader = CANCELLED_CURRENT.exec(events[failure])?.[1];
+      expect(loader, events[failure]).toBeDefined();
+
+      // --- That loader was the latest commit before the failure, and the next commit replaces it ---
+      expect(commits.slice(0, failure).findLast((id) => id !== undefined)).toBe(loader);
+      const next = commits.slice(failure + 1).find((id) => id !== undefined);
+      expect(next, 'a commit follows the failure').toBeDefined();
+      expect(next).not.toBe(loader);
+    } finally {
+      await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
+      await page.context().unrouteAll({ behavior: 'ignoreErrors' });
     }
   });
 

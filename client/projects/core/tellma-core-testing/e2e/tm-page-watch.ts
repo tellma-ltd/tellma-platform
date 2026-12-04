@@ -15,11 +15,11 @@ import type {
 
 import { tmStoredDocs } from './tm-app';
 import {
-  type TmDevtoolsFailure,
-  type TmFailedDocument,
+  TM_DEVTOOLS_START,
+  type TmDevtoolsEvent,
   type TmPageEvent,
   type TmPendingRequest,
-  tmDevtoolsFailureLine,
+  tmDevtoolsStep,
   tmPageGone,
   tmPageReport,
   tmTelemetryItems,
@@ -86,10 +86,13 @@ interface TmDocumentFacts {
  * and every request of the page's context, its service worker's included,
  * with the failed ones, the ones answered 400 or above, and the telemetry
  * the app posts. In Chromium it also records what the DevTools protocol
- * says of each failed request (its document's loader, whether that loader
- * cancelled it, and who had begun to answer), each document request's
- * loader, and each change in the service worker's running state. Install it
- * before the test's first navigation.
+ * says of each failed request (its document's loader and whether that
+ * document was still the page's, had been replaced by a newer one or had
+ * been removed with its frame; whether an answer had begun and where it came
+ * from; and how many bytes of its body had arrived), each document request's
+ * loader, each document the page commits, each navigation the page asks for,
+ * and each change in the service worker's running state. Install it before
+ * the test's first navigation.
  *
  * @param page - The page.
  * @returns The watch.
@@ -434,71 +437,52 @@ async function watchDevtools(
     return null;
   }
 
-  // --- The page's document: its loader, and when each one was replaced or the frame detached ---
-  // The times are when the watch heard of each change, in the order the
-  // protocol sent them, so a failure is placed after or before each change.
-  let mainFrame: string | null = null;
-  let current: string | null = null;
-  let detachedAt: number | null = null;
-  const replaced = new Map<string, { readonly by: string; readonly at: number }>();
-  const commit = (frame: string, loader: string): void => {
-    mainFrame = frame;
-    if (current !== null && current !== loader) {
-      replaced.set(current, { by: loader, at: Date.now() });
+  // --- The page's documents and their requests: each event, in the protocol's order, into one state ---
+  // The state and each line come from a pure step the unit suite checks; the
+  // times are when the watch heard of each event.
+  let state = TM_DEVTOOLS_START;
+  const step = (event: TmDevtoolsEvent): void => {
+    const next = tmDevtoolsStep(state, event);
+    state = next.state;
+    if (next.line !== null) {
+      record(next.line);
     }
-    current = loader;
-    detachedAt = null;
-  };
-  const seed = (frame: string, loader: string): void => {
-    if (current === null) {
-      commit(frame, loader);
-    }
-  };
-  const documentOf = (loader: string): TmFailedDocument => {
-    const replacement = replaced.get(loader);
-    if (replacement !== undefined) {
-      return { state: 'replaced', by: replacement.by, before: Date.now() - replacement.at };
-    }
-    if (loader !== current) {
-      return { state: 'unseen' };
-    }
-    return detachedAt === null
-      ? { state: 'current' }
-      : { state: 'detached', before: Date.now() - detachedAt };
   };
   session.on('Page.frameNavigated', (event) => {
-    // Only the main frame's documents: a subframe has a parent.
-    if (event.frame.parentId === undefined && event.frame.loaderId !== current) {
-      commit(event.frame.id, event.frame.loaderId);
-      record(`devtools: the page's document is now loader ${event.frame.loaderId} (${event.type})`);
-    }
+    step({
+      type: 'frameNavigated',
+      at: Date.now(),
+      frame: event.frame.id,
+      child: event.frame.parentId !== undefined,
+      loader: event.frame.loaderId,
+      navigation: event.type,
+    });
   });
   session.on('Page.frameDetached', (event) => {
-    if (event.frameId === mainFrame) {
-      detachedAt = Date.now();
-      record(`devtools: the page's frame detached (${event.reason})`);
-    }
+    step({ type: 'frameDetached', at: Date.now(), frame: event.frameId, reason: event.reason });
   });
   session.on('Page.frameRequestedNavigation', (event) => {
-    if (event.frameId === mainFrame) {
-      record(
-        `devtools: the page asked to navigate to ${event.url} (${event.reason}, ${event.disposition})`,
-      );
-    }
+    step({
+      type: 'frameRequestedNavigation',
+      frame: event.frameId,
+      url: event.url,
+      reason: event.reason,
+      disposition: event.disposition,
+    });
   });
-
-  // --- Requests: what each was sent by and answered with, and the bytes received, kept until it ends ---
-  const sent = new Map<string, { readonly url: string; readonly loader: string }>();
-  const answered = new Map<string, NonNullable<TmDevtoolsFailure['response']>>();
-  const received = new Map<string, number>();
   session.on('Network.requestWillBeSent', (event) => {
-    sent.set(event.requestId, { url: event.request.url, loader: event.loaderId });
-    if (event.type === 'Document') {
-      record(`devtools: document request ${event.request.url} with loader ${event.loaderId}`);
-    }
+    step({
+      type: 'requestWillBeSent',
+      id: event.requestId,
+      url: event.request.url,
+      loader: event.loaderId,
+      document: event.type === 'Document',
+    });
   });
   session.on('Network.responseReceived', (event) => {
-    answered.set(event.requestId, {
+    step({
+      type: 'responseReceived',
+      id: event.requestId,
       status: event.response.status,
       workerSource: event.response.fromServiceWorker
         ? (event.response.serviceWorkerResponseSource ?? 'an unnamed source')
@@ -506,31 +490,22 @@ async function watchDevtools(
     });
   });
   session.on('Network.dataReceived', (event) => {
-    received.set(event.requestId, (received.get(event.requestId) ?? 0) + event.dataLength);
+    step({ type: 'dataReceived', id: event.requestId, bytes: event.dataLength });
   });
-  const ended = (requestId: string): void => {
-    sent.delete(requestId);
-    answered.delete(requestId);
-    received.delete(requestId);
-  };
-  session.on('Network.loadingFinished', (event) => ended(event.requestId));
+  session.on('Network.loadingFinished', (event) => {
+    step({ type: 'loadingFinished', id: event.requestId });
+  });
   session.on('Network.loadingFailed', (event) => {
     // The protocol's `canceled` flag only restates `net::ERR_ABORTED`, so the
-    // line gives what does tell a cancel from a cut body: the document's fate
-    // and the bytes that had arrived.
-    const request = sent.get(event.requestId);
-    record(
-      tmDevtoolsFailureLine({
-        url: request?.url ?? `request ${event.requestId}`,
-        errorText: event.errorText,
-        blockedReason: event.blockedReason ?? null,
-        loader: request?.loader ?? null,
-        document: request === undefined ? null : documentOf(request.loader),
-        response: answered.get(event.requestId) ?? null,
-        bytes: received.get(event.requestId) ?? 0,
-      }),
-    );
-    ended(event.requestId);
+    // line gives the document's fate, whether an answer had begun, and the
+    // bytes that had arrived.
+    step({
+      type: 'loadingFailed',
+      at: Date.now(),
+      id: event.requestId,
+      errorText: event.errorText,
+      blockedReason: event.blockedReason ?? null,
+    });
   });
 
   // --- The service worker: each version's state as it changes, and the errors it reports ---
@@ -561,7 +536,11 @@ async function watchDevtools(
   if (pageDomain.status === 'fulfilled') {
     const tree = await session.send('Page.getFrameTree').catch(() => null);
     if (tree !== null) {
-      seed(tree.frameTree.frame.id, tree.frameTree.frame.loaderId);
+      step({
+        type: 'frameTree',
+        frame: tree.frameTree.frame.id,
+        loader: tree.frameTree.frame.loaderId,
+      });
     }
   }
   return session;

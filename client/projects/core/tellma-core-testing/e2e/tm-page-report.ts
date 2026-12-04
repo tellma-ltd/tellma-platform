@@ -201,6 +201,301 @@ export function tmDevtoolsFailureLine(failure: TmDevtoolsFailure): string {
   return `devtools: failed (${how}): ${failure.url}; sent by ${sender}; ${answer}, ${failure.bytes} bytes received`;
 }
 
+/** A request the DevTools watch saw sent and has not seen end. */
+interface TmDevtoolsRequest {
+  /** Its URL. */
+  readonly url: string;
+  /** The loader of the document that sent it. */
+  readonly loader: string;
+  /** Its response, once one began. */
+  readonly response: TmDevtoolsFailure['response'];
+  /** The bytes of its body received so far. */
+  readonly bytes: number;
+}
+
+/**
+ * What the DevTools watch knows of the page's documents and their requests,
+ * built only from the protocol's events, in the order it sent them.
+ */
+export interface TmDevtoolsState {
+  /** The page's main frame, once a commit or the frame tree named it. */
+  readonly mainFrame: string | null;
+  /** The loader of the page's document now, once known. */
+  readonly current: string | null;
+  /** Each loader a newer document replaced: that one's loader, and when it committed. */
+  readonly replaced: ReadonlyMap<string, { readonly by: string; readonly at: number }>;
+  /** Each loader whose frame was removed while it was the page's document, and when. */
+  readonly detached: ReadonlyMap<string, number>;
+  /** The requests sent and not yet ended, by request ID. */
+  readonly requests: ReadonlyMap<string, TmDevtoolsRequest>;
+}
+
+/** The DevTools watch's state before any event. */
+export const TM_DEVTOOLS_START: TmDevtoolsState = {
+  mainFrame: null,
+  current: null,
+  replaced: new Map(),
+  detached: new Map(),
+  requests: new Map(),
+};
+
+/**
+ * One event of Chromium's DevTools protocol that the watch reads, with only
+ * the fields it needs; `at` is when the watch heard of it, in milliseconds.
+ */
+export type TmDevtoolsEvent =
+  | {
+      /** `Page.frameNavigated`: a frame committed a document. */
+      readonly type: 'frameNavigated';
+      /** When the watch heard of it. */
+      readonly at: number;
+      /** The frame. */
+      readonly frame: string;
+      /** Whether the frame has a parent, so is not the page's main frame. */
+      readonly child: boolean;
+      /** The document's loader. */
+      readonly loader: string;
+      /** The kind of navigation, such as `Navigation`. */
+      readonly navigation: string;
+    }
+  | {
+      /** `Page.getFrameTree`'s answer: the main frame's document when the watch attached. */
+      readonly type: 'frameTree';
+      /** The main frame. */
+      readonly frame: string;
+      /** Its document's loader. */
+      readonly loader: string;
+    }
+  | {
+      /** `Page.frameDetached`: a frame was removed or swapped to another process. */
+      readonly type: 'frameDetached';
+      /** When the watch heard of it. */
+      readonly at: number;
+      /** The frame. */
+      readonly frame: string;
+      /** `remove` or `swap`. */
+      readonly reason: string;
+    }
+  | {
+      /** `Page.frameRequestedNavigation`: a frame asked to navigate. */
+      readonly type: 'frameRequestedNavigation';
+      /** The frame. */
+      readonly frame: string;
+      /** Where to. */
+      readonly url: string;
+      /** Why, such as `scriptInitiated`. */
+      readonly reason: string;
+      /** Where the navigation goes, such as `currentTab`. */
+      readonly disposition: string;
+    }
+  | {
+      /** `Network.requestWillBeSent`. */
+      readonly type: 'requestWillBeSent';
+      /** The request. */
+      readonly id: string;
+      /** Its URL. */
+      readonly url: string;
+      /** The loader of the document that sent it, or of the navigation it is. */
+      readonly loader: string;
+      /** Whether it is a document request, a navigation's. */
+      readonly document: boolean;
+    }
+  | {
+      /** `Network.responseReceived`. */
+      readonly type: 'responseReceived';
+      /** The request. */
+      readonly id: string;
+      /** The HTTP status. */
+      readonly status: number;
+      /** Where the service worker took the answer from, or `null` when the network answered the page itself. */
+      readonly workerSource: string | null;
+    }
+  | {
+      /** `Network.dataReceived`: a part of a body arrived. */
+      readonly type: 'dataReceived';
+      /** The request. */
+      readonly id: string;
+      /** The part's bytes. */
+      readonly bytes: number;
+    }
+  | {
+      /** `Network.loadingFinished`. */
+      readonly type: 'loadingFinished';
+      /** The request. */
+      readonly id: string;
+    }
+  | {
+      /** `Network.loadingFailed`. */
+      readonly type: 'loadingFailed';
+      /** When the watch heard of it. */
+      readonly at: number;
+      /** The request. */
+      readonly id: string;
+      /** The network error. */
+      readonly errorText: string;
+      /** Why the browser blocked it, if it did. */
+      readonly blockedReason: string | null;
+    };
+
+/** The DevTools watch's state after one event, and the line it records, if any. */
+export interface TmDevtoolsStep {
+  /** The state after the event. */
+  readonly state: TmDevtoolsState;
+  /** The line for the watch's events, or `null` when the event adds none. */
+  readonly line: string | null;
+}
+
+/**
+ * A map with one key set or, for `undefined`, removed; the map given is left as it was.
+ *
+ * @param map - The map.
+ * @param key - The key.
+ * @param value - Its new value, or `undefined` to remove it.
+ * @returns The new map.
+ */
+function withKey<V>(
+  map: ReadonlyMap<string, V>,
+  key: string,
+  value: V | undefined,
+): ReadonlyMap<string, V> {
+  const next = new Map(map);
+  if (value === undefined) {
+    next.delete(key);
+  } else {
+    next.set(key, value);
+  }
+  return next;
+}
+
+/**
+ * What had become of a document by a moment: replaced by a newer one,
+ * removed with its frame, still the page's, or never seen as the page's.
+ *
+ * @param state - The watch's state at that moment.
+ * @param loader - The document's loader.
+ * @param at - The moment, in milliseconds.
+ * @returns The document's fate.
+ */
+function documentFate(state: TmDevtoolsState, loader: string, at: number): TmFailedDocument {
+  const replacement = state.replaced.get(loader);
+  if (replacement !== undefined) {
+    return { state: 'replaced', by: replacement.by, before: at - replacement.at };
+  }
+  const detached = state.detached.get(loader);
+  if (detached !== undefined) {
+    return { state: 'detached', before: at - detached };
+  }
+  return loader === state.current ? { state: 'current' } : { state: 'unseen' };
+}
+
+/**
+ * Takes one DevTools event into the watch's state, without changing the
+ * state given, and says what line, if any, the watch records for it. The
+ * main frame's commits move the page's document on, and each replaced
+ * document keeps the loader that replaced it. A main frame removed with its
+ * document marks that document alone; a swap to another process is followed
+ * by the commit that replaces the document, so it marks none. Each request
+ * keeps its sending document, its response and the bytes of its body until
+ * it ends; a failed one gets its line, with its document's fate then.
+ *
+ * @param state - The state before the event.
+ * @param event - The event.
+ * @returns The state after it, and its line.
+ */
+export function tmDevtoolsStep(state: TmDevtoolsState, event: TmDevtoolsEvent): TmDevtoolsStep {
+  switch (event.type) {
+    // --- The page's documents ---
+    case 'frameNavigated': {
+      if (event.child || event.loader === state.current) {
+        return { state, line: null };
+      }
+      return {
+        state: {
+          ...state,
+          mainFrame: event.frame,
+          current: event.loader,
+          replaced:
+            state.current === null
+              ? state.replaced
+              : withKey(state.replaced, state.current, { by: event.loader, at: event.at }),
+        },
+        line: `devtools: the page's document is now loader ${event.loader} (${event.navigation})`,
+      };
+    }
+    case 'frameTree':
+      // A commit heard since the watch attached is newer than the tree read.
+      return state.current === null
+        ? { state: { ...state, mainFrame: event.frame, current: event.loader }, line: null }
+        : { state, line: null };
+    case 'frameDetached': {
+      if (event.frame !== state.mainFrame) {
+        return { state, line: null };
+      }
+      const line = `devtools: the page's frame detached (${event.reason})`;
+      return event.reason === 'swap' || state.current === null
+        ? { state, line }
+        : { state: { ...state, detached: withKey(state.detached, state.current, event.at) }, line };
+    }
+    case 'frameRequestedNavigation':
+      return {
+        state,
+        line:
+          event.frame === state.mainFrame
+            ? `devtools: the page asked to navigate to ${event.url} (${event.reason}, ${event.disposition})`
+            : null,
+      };
+
+    // --- Requests: what each was sent by and answered with, and the bytes received, kept until it ends ---
+    case 'requestWillBeSent':
+      return {
+        state: {
+          ...state,
+          requests: withKey(state.requests, event.id, {
+            url: event.url,
+            loader: event.loader,
+            response: null,
+            bytes: 0,
+          }),
+        },
+        line: event.document
+          ? `devtools: document request ${event.url} with loader ${event.loader}`
+          : null,
+      };
+    case 'responseReceived':
+    case 'dataReceived': {
+      const request = state.requests.get(event.id);
+      if (request === undefined) {
+        return { state, line: null };
+      }
+      const next: TmDevtoolsRequest =
+        event.type === 'responseReceived'
+          ? { ...request, response: { status: event.status, workerSource: event.workerSource } }
+          : { ...request, bytes: request.bytes + event.bytes };
+      return { state: { ...state, requests: withKey(state.requests, event.id, next) }, line: null };
+    }
+    case 'loadingFinished':
+      return {
+        state: { ...state, requests: withKey(state.requests, event.id, undefined) },
+        line: null,
+      };
+    case 'loadingFailed': {
+      const request = state.requests.get(event.id);
+      return {
+        state: { ...state, requests: withKey(state.requests, event.id, undefined) },
+        line: tmDevtoolsFailureLine({
+          url: request?.url ?? `request ${event.id}`,
+          errorText: event.errorText,
+          blockedReason: event.blockedReason,
+          loader: request?.loader ?? null,
+          document: request === undefined ? null : documentFate(state, request.loader, event.at),
+          response: request?.response ?? null,
+          bytes: request?.bytes ?? 0,
+        }),
+      };
+    }
+  }
+}
+
 /**
  * The items of a client telemetry batch, as the app posts it: each one's
  * name with its properties, so a report shows what the app said about itself
