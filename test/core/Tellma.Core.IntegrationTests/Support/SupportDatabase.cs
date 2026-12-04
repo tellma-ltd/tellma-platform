@@ -6,6 +6,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -16,6 +17,7 @@ using Tellma.Core.Abstractions.Support;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Composition;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.Jobs;
 using Tellma.Core.Tenancy;
 using Tellma.Core.Testing.Blobs;
 
@@ -23,9 +25,10 @@ namespace Tellma.Core.IntegrationTests.Support
 {
     /// <summary>
     ///     Two tenant databases of their own with a platform instance that takes support requests: the
-    ///     requests enabled with a small daily limit, blobs in memory, every log record collected, a
-    ///     tenant registry whose states a test sets for the admin reads, and a persist effect a test
-    ///     arms to roll a submit back.
+    ///     requests enabled with a small daily limit, blobs in memory, every log record collected (the
+    ///     job machinery's debug records too, which carry a run's progress), a tenant registry whose
+    ///     states a test sets for the admin reads and the jobs' polls, and a persist effect a test arms
+    ///     to roll a submit back.
     /// </summary>
     /// <param name="sql">The SQL Server the databases are created on.</param>
     public sealed class SupportDatabase(SqlServerFixture sql) : IAsyncLifetime
@@ -70,6 +73,7 @@ namespace Tellma.Core.IntegrationTests.Support
                 {
                     Blobs = services.AddInMemoryBlobs();
                     _ = services.AddFakeLogging();
+                    _ = services.AddLogging(static logging => logging.AddFilter(JobsLog.Category, LogLevel.Debug));
                     _ = services.Configure<SupportOptions>(static options => (options.Enabled, options.MaxRequestsPerUserPerDay) = (true, DailyLimit));
                     _ = services.Replace(ServiceDescriptor.Singleton<ITenantRegistry>(Registry));
                     _ = services.AddSingleton(Rollback);

@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Component, signal } from '@angular/core';
+import { Component } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
@@ -18,10 +18,8 @@ import {
   TmSupport,
   TmTabBus,
   ɵtmDiagnosticsLine,
-  type ɵTmSupportSnapshot,
 } from '@tellma/core';
 import { TmDiagnosticsPanelHarness } from '@tellma/core-testing';
-import type { TmPageContextSnapshot } from '@tellma/core/page-snapshot';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { TmModal } from '@tellma/core-ui/modal';
 import { TmToasts } from '@tellma/core-ui/toast';
@@ -41,14 +39,9 @@ import { TmDiagnosticsPanel } from './tm-diagnostics-panel';
 /** The panel in a page of its own. */
 @Component({
   imports: [TmDiagnosticsPanel],
-  template: `<tm-diagnostics [reportable]="reportable()" [snapshot]="snapshot()" />`,
+  template: `<tm-diagnostics />`,
 })
-class TmPanelHost {
-  /** Whether the panel offers Report a problem. */
-  readonly reportable = signal(true);
-  /** The support dialog's snapshot, if any. */
-  readonly snapshot = signal<ɵTmSupportSnapshot<TmPageContextSnapshot> | undefined>(undefined);
-}
+class TmPanelHost {}
 
 /** The test's clock, which the app's TM_NOW reads. */
 let clock = Date.parse('2026-10-20T11:02:40Z');
@@ -175,7 +168,7 @@ describe('TmDiagnosticsPanel', () => {
   });
 
   it('copies the diagnostics, downloads the file once at a time without page data, and opens the support dialog', async () => {
-    const { panel, fixture } = await setUp();
+    const { panel } = await setUp();
     const support = TestBed.inject(TmSupport);
     const copy = vi.spyOn(TestBed.inject(TmRequestLog), 'copy').mockImplementation(() => undefined);
     // The facade's download stays pending until the test lets it start.
@@ -198,29 +191,6 @@ describe('TmDiagnosticsPanel', () => {
     started();
     await tmSettle();
     expect(await button.isPending()).toBe(false);
-
-    // --- In the support dialog: no Report a problem, and the file from the dialog's snapshot ---
-    const clicks: string[] = [];
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      clicks.push(this.download);
-    });
-    // The prototype is the page's, which later files share: restore it with this test.
-    onTestFinished(() => click.mockRestore());
-    fixture.componentInstance.reportable.set(false);
-    fixture.componentInstance.snapshot.set({
-      at: clock,
-      withData: { current: null, overlays: [] },
-      withoutData: { current: null, overlays: [] },
-      url: '/17',
-      routeTemplate: '/:t',
-      historyLength: 1,
-    });
-    await tmSettle();
-    expect(await panel.getButtons()).toEqual(['Copy diagnostics', 'Download diagnostic file']);
-    await (await panel.getButton('Download diagnostic file')).click();
-    await tmSettleUntil(() => clicks.length === 1);
-    expect(clicks[0]).toMatch(/-diagnostics-\d{8}-\d{6}\.json$/);
-    expect(download).toHaveBeenCalledTimes(1);
   });
 });
 

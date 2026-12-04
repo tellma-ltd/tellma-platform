@@ -51,8 +51,17 @@ export class TmFakeTelemetry extends TmTelemetry {
    * Records an error item named `tm.error.captured`, with the context and the
    * error's class as its properties, and keeps the value itself in
    * {@link TmFakeTelemetry.errors}.
+   *
+   * @throws Error when the context's `source` is not `api`, `render` or
+   *   `global`, as the app's telemetry does in development: where the
+   *   caller is goes in another property, such as `where`.
    */
   override error(error: unknown, context: Readonly<Record<string, string>> = {}): void {
+    // The real pipeline's guard, so a test sees the throw a development build would.
+    const source = context['source'];
+    if (source !== undefined && source !== 'api' && source !== 'render' && source !== 'global') {
+      throw new Error(`The error source ${JSON.stringify(source)} is not one of api, render or global.`);
+    }
     const errorClass = error instanceof Error ? error.name : typeof error;
     this.#errors.update((errors) => [...errors, error]);
     this.#record('error', 'tm.error.captured', { ...context, errorClass });

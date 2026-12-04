@@ -1659,6 +1659,12 @@
   <data name="JobHandler_core_tree-verify" xml:space="preserve">
     <value>Check the trees</value>
   </data>
+  <data name="JobHandler_core_file-retention" xml:space="preserve">
+    <value>Delete expired exports, imports and support requests</value>
+  </data>
+  <data name="Jobs_FileRetentionProgress" xml:space="preserve">
+    <value>Deleted {exports, plural, one {# export} other {# exports}}, {imports, plural, one {# import} other {# imports}} and {supportRequests, plural, one {# support request} other {# support requests}}.</value>
+  </data>
   <data name="JobHandler_core_blob-sweep" xml:space="preserve">
     <value>Delete unused files</value>
   </data>

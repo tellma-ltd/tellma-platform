@@ -24,6 +24,7 @@ import { TmMenu, type TmMenuEntry, type TmMenuItem, TmMenuTrigger } from '@tellm
 import Globe from 'lucide/dist/esm/icons/globe.mjs';
 
 import { TmShellFrame } from '../frame/tm-shell-frame';
+import { tmRegisterToastsShortcut } from '../tm-toasts-shortcut';
 import { tmRegisterTenantlessStrings } from './tm-tenantless-strings';
 
 // The tenantless shell (spec 0027 §6.1): the shell frame of `/tenants` and
@@ -32,7 +33,8 @@ import { tmRegisterTenantlessStrings } from './tm-tenantless-strings';
 // the mark, the language's name gives way to the globe icon and the
 // account's name and email to an avatar; the hidden text stays in each
 // button's accessible name. On the signed-out page the bar shows the
-// wordmark alone. The pinned bar's row is 0 outside a tenant.
+// wordmark alone. The pinned bar's row is 0 outside a tenant. The shell
+// registers the toasts' key, as the tenant shell does.
 
 /**
  * The frame of the tenantless pages: the ink app bar with the wordmark, the
@@ -284,9 +286,10 @@ export class TmTenantlessShell {
     ];
   });
 
-  /** Creates the shell, which follows the page's address for the account link. */
+  /** Creates the shell, which follows the page's address for the account link and takes the toasts' key. */
   constructor() {
     tmRegisterTenantlessStrings(this.#l10n);
+    tmRegisterToastsShortcut();
     const subscription = inject(Router).events.subscribe((event) => {
       if (event instanceof NavigationEnd) {
         this.#here.set(this.#location.href);

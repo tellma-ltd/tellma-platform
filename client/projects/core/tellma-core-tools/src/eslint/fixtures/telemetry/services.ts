@@ -13,6 +13,8 @@ export declare abstract class TmTelemetry {
   event(name: string, props?: object): void;
   /** Records a duration. */
   timing(name: string, ms: number, props?: object): void;
+  /** Records an error. */
+  error(error: unknown, context?: object): void;
 }
 
 /** Stands in for a test's telemetry, a subclass of the service. */
@@ -28,4 +30,6 @@ export declare class TmPageActions {
 export declare class AcmeCalendar {
   /** Adds an event. */
   event(title: string): void;
+  /** Reports an error. */
+  error(error: unknown, context?: object): void;
 }

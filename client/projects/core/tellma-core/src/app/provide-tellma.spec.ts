@@ -298,6 +298,32 @@ describe('the startup sequence', () => {
     );
   });
 
+  it('retries a failed load of the leader election on each navigation until it loads', async () => {
+    electionsCreated = 0;
+    const failure = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    const load = vi.fn<() => Promise<TmLeaderModule>>(failure);
+    await start(loaders, [{ provide: TM_LEADER_LOAD, useValue: load }]);
+    await firstPage();
+    TestBed.tick();
+    const telemetry = TestBed.inject(TmFakeTelemetry);
+    await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
+
+    // A navigation retries, and the load fails again: reported again.
+    await TestBed.inject(Router).navigateByUrl('/second');
+    await vi.waitFor(() => expect(telemetry.errors().length).toBe(2));
+    expect(load).toHaveBeenCalledTimes(2);
+    // The next navigation retries, and the load now succeeds.
+    load.mockImplementation(() => Promise.resolve({ ɵTmLeaderElection: TmCountedElection }));
+    await TestBed.inject(Router).navigateByUrl('/third');
+    await vi.waitFor(() => expect(electionsCreated).toBe(1));
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(telemetry.errors().length).toBe(2);
+
+    // A loaded election is never loaded again.
+    await TestBed.inject(Router).navigateByUrl('/fourth');
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
   it('loads the leader election from its entry point by default', async () => {
     const module = await TestBed.inject(TM_LEADER_LOAD)();
     // The name the startup reads is the one the entry point exports.

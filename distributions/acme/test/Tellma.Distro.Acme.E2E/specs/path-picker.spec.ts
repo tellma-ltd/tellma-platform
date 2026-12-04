@@ -69,7 +69,8 @@ test.describe('path picker', () => {
   });
 
   test('a checked field becomes a column of the grid', async ({ page }) => {
-    await settleSearch(page, 'customers', () => page.goto('/1/customers'));
+    // An explicit column list, so the flow holds whatever the declared default columns are.
+    await settleSearch(page, 'customers', () => page.goto('/1/customers?cols=Code,Name'));
     const before = await columnKeys(page);
     expect(before).not.toContain('CreditLimit');
     const editor = await openColumnEditor(page);

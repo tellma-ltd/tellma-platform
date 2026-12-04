@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { computed } from '@angular/core';
+import { computed, Injector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import type { TmBootResult } from '../boot/tm-boot-types';
@@ -13,6 +13,7 @@ import { TM_LOGIN_MARK_KEY, type TmLoginMark } from './tm-login-mark';
 import { tmParseProfileCookie } from './tm-profile';
 import { tmProfileCookies, tmProfileCookieValue } from './tm-profile.testing.util';
 import { TmSession } from './tm-session';
+import { TM_SESSION_END_KEY, tmReportSessionEnd, type TmSessionEnd, tmWriteSessionEnd } from './tm-session-end';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
 import { TmRecordingTabBus } from '../state/bus/tm-tab-bus.testing.util';
 import { TmSessionFlows } from './tm-session-flows';
@@ -207,6 +208,44 @@ describe('TmSession', () => {
       expect(host.sessionStorage.length).toBe(1);
     });
 
+    it("reports, under the new session, how the tab's previous session ended, once, as the telemetry starts", () => {
+      const ends: readonly [TmSessionEnd, { name: string; props?: object }][] = [
+        [{ event: 'expired', source: 'cookie' }, { name: 'tm.session.expired', props: { source: 'cookie' } }],
+        [{ event: 'expired', source: '401' }, { name: 'tm.session.expired', props: { source: '401' } }],
+        [{ event: 'signed-out', origin: 'other-tab' }, { name: 'tm.session.signed-out', props: { origin: 'other-tab' } }],
+        [{ event: 'signed-out', origin: 'elsewhere' }, { name: 'tm.session.signed-out', props: { origin: 'elsewhere' } }],
+        [{ event: 'changed-user' }, { name: 'tm.session.changed-user' }],
+      ];
+      for (const [end, event] of ends) {
+        const host = new TmFakeSessionHost();
+        host.cookieJar = tmProfileCookies(FARAH);
+        tmWriteSessionEnd(host.sessionStorage, end);
+        TestBed.configureTestingModule({ providers: tmSessionTestingProviders(host, { mark: null }, NOW) });
+        tmReportSessionEnd(TestBed.inject(Injector));
+        expect((TestBed.inject(TmTelemetry) as TmRecordingTelemetry).events).toEqual([{ props: undefined, ...event }]);
+        expect(host.sessionStorage.getItem(TM_SESSION_END_KEY)).toBeNull();
+        TestBed.resetTestingModule();
+      }
+    });
+
+    it('keeps the session end while no session runs, and drops a malformed one', () => {
+      const host = new TmFakeSessionHost();
+      host.cookieJar = '';
+      tmWriteSessionEnd(host.sessionStorage, { event: 'signed-out', origin: 'other-tab' });
+      TestBed.configureTestingModule({ providers: tmSessionTestingProviders(host, null, NOW) });
+      tmReportSessionEnd(TestBed.inject(Injector));
+      expect((TestBed.inject(TmTelemetry) as TmRecordingTelemetry).events).toEqual([]);
+      expect(host.sessionStorage.getItem(TM_SESSION_END_KEY)).not.toBeNull();
+      TestBed.resetTestingModule();
+
+      host.cookieJar = tmProfileCookies(FARAH);
+      host.sessionStorage.setItem(TM_SESSION_END_KEY, '{"event":"expired","source":"Farah"}');
+      TestBed.configureTestingModule({ providers: tmSessionTestingProviders(host, null, NOW) });
+      tmReportSessionEnd(TestBed.inject(Injector));
+      expect((TestBed.inject(TmTelemetry) as TmRecordingTelemetry).events).toEqual([]);
+      expect(host.sessionStorage.getItem(TM_SESSION_END_KEY)).toBeNull();
+    });
+
     it('does nothing without a mark', () => {
       const host = new TmFakeSessionHost();
       host.cookieJar = tmProfileCookies(FARAH);
@@ -256,15 +295,24 @@ describe('TmSessionPaths', () => {
     };
   }
 
-  it('expires the session at once and once, reporting what found the expiry before the flows run', async () => {
+  it('expires the session at once and once, recording what found the expiry, unsent, before the flows run', async () => {
     const { paths, telemetry, flows } = setUpPaths();
+    let stateAtEvent: string | undefined;
+    const event = telemetry.event.bind(telemetry);
+    vi.spyOn(telemetry, 'event').mockImplementation((name, props) => {
+      stateAtEvent = TestBed.inject(TmSession).state();
+      event(name, props);
+    });
     paths.expired('401');
     paths.expired('cookie');
     expect(TestBed.inject(TmSession).state()).toBe('expired');
     expect(telemetry.events).toEqual([{ name: 'tm.session.expired', props: { source: '401' } }]);
-    expect(telemetry.flushes).toEqual([1]);
+    // Recorded once the session ended, so the telemetry holds it rather than
+    // sending it under the session that ended; nothing flushes it.
+    expect(stateAtEvent).toBe('expired');
+    expect(telemetry.flushes).toEqual([]);
     await tmSettleUntil(() => flows.calls.length > 0, 'the flows ran a path');
-    expect(flows.calls).toEqual(['expired']);
+    expect(flows.calls).toEqual(['expired "401"']);
   });
 
   it('runs nothing for a 401 to a request sent under a session the cookie no longer names', async () => {

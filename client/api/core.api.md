@@ -2169,6 +2169,7 @@ export const tmSessionGuard: CanActivateFn;
 
 // @public
 export interface TmSessionMessage {
+    readonly sh?: string;
     readonly sub: string;
     readonly type: 'session.changed' | 'session.expired' | 'session.signed-out' | 'session.signing-out' | 'session.started';
 }
