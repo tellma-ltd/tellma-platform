@@ -89,4 +89,4 @@ jobs:
         run: >
           node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs
           --project chromium --project chromium-ar --grep "@stallprobe" --repeat-each 400
-          --workers 4 --retries 0 --reporter list --global-timeout 1860000
+          --workers 6 --retries 0 --reporter list --global-timeout 1860000
