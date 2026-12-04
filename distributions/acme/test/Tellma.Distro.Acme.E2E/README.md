@@ -190,10 +190,10 @@ the development host on `ACME_WEB` or with another worktree.
   fails and sign in again with an email code (`signInFreshOnFailure` in `support/session.ts`), so
   the file's flows run on a kept database as on a fresh one; the file's later sign-ins use the kept
   one as it stands, so a flow that ends the session early fails the next. A fresh host's run asks
-  the identity engine for one code per principal it signs in, and the engine issues at most ten an
-  hour to one address. The pin
-  keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs in as the
-  project's keeper, runs serially, and clears both pin preferences before each test. Every other
+  the identity engine for one code per principal it signs in, all from one loopback address, so
+  the host raises the engine's Development-only cap of codes per address an hour from ten to 200.
+  The pin keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs
+  in as the project's keeper, runs serially, and clears both pin preferences before each test. Every other
   flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes
   (`holdPreferenceWrites`). A held write stays pending, a pending write goes on to the server when
   its page closes, and the page sends it again as it goes, so such a flow ends with `closeHeld`: it

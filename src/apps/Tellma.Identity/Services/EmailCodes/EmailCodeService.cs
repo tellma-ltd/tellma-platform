@@ -5,12 +5,14 @@
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Tellma.Identity.Data;
 using Tellma.Identity.Data.Entities;
 using Tellma.Identity.Infrastructure;
+using Tellma.Identity.Options;
 using Tellma.Identity.Services.Audit;
 using Tellma.Identity.Services.Email;
 using Tellma.Identity.Services.RateLimiting;
@@ -26,6 +28,7 @@ namespace Tellma.Identity.Services.EmailCodes
     /// <param name="auditLogger">Audit emission.</param>
     /// <param name="metrics">Identity metrics.</param>
     /// <param name="timeProvider">The clock.</param>
+    /// <param name="options">The engine's options, whose development affordances may raise the per-address cap.</param>
     public sealed class EmailCodeService(
         TellmaIdentityDbContext context,
         UserManager<TellmaIdentityUser> userManager,
@@ -34,7 +37,8 @@ namespace Tellma.Identity.Services.EmailCodes
         EmailTemplateService templates,
         IAuditLogger auditLogger,
         IdentityMetrics metrics,
-        TimeProvider timeProvider) : IEmailCodeService
+        TimeProvider timeProvider,
+        IOptions<TellmaIdentityOptions> options) : IEmailCodeService
     {
         /// <summary>Failed attempts before the code is invalidated.</summary>
         public const int MaxAttempts = 5;
@@ -42,7 +46,7 @@ namespace Tellma.Identity.Services.EmailCodes
         /// <summary>Codes per user per hour before issuance is suppressed.</summary>
         public const int MaxCodesPerUserPerHour = 5;
 
-        /// <summary>Codes per IP per hour before issuance is suppressed.</summary>
+        /// <summary>Codes per IP per hour before issuance is suppressed, unless a development host raises it.</summary>
         public const int MaxCodesPerIpPerHour = 10;
 
         /// <summary>The code lifetime.</summary>
@@ -65,11 +69,12 @@ namespace Tellma.Identity.Services.EmailCodes
             int perIp = ipAddress is null
                 ? 0
                 : await rateLimits.IncrementAsync($"emailcode:ip:{ipAddress}", window, cancellationToken);
+            int perIpCap = CodesPerAddressPerHour(options.Value);
 
             TellmaIdentityUser? user = await userManager.FindByEmailAsync(email);
-            if (perIp > MaxCodesPerIpPerHour || user is null || user.LifecycleState != UserLifecycleState.Active)
+            if (perIp > perIpCap || user is null || user.LifecycleState != UserLifecycleState.Active)
             {
-                if (perIp > MaxCodesPerIpPerHour)
+                if (perIp > perIpCap)
                 {
                     await auditLogger.LogAsync(
                         new AuditEventEntry
@@ -194,6 +199,18 @@ namespace Tellma.Identity.Services.EmailCodes
 
             metrics.EmailCode(purpose.ToString(), result == EmailCodeVerificationResult.Success ? "verified" : "failed");
             return result;
+        }
+
+        /// <summary>
+        ///     How many codes one network address may request per clock hour: the default, unless the
+        ///     development affordances raise it, which start-up validation accepts in the Development
+        ///     environment alone.
+        /// </summary>
+        /// <param name="options">The engine's options.</param>
+        /// <returns>The cap.</returns>
+        internal static int CodesPerAddressPerHour(TellmaIdentityOptions options)
+        {
+            return options.Development.MaxEmailCodesPerAddressPerHour ?? MaxCodesPerIpPerHour;
         }
 
         /// <summary>Computes the stored hash of a code, bound to its user.</summary>
