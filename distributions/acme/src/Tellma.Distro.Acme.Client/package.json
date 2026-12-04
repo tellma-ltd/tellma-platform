@@ -21,6 +21,10 @@
       "searchRoute": {
         "error": 117.5,
         "note": "Raised from the platform's 116.5 KB to 117.5 KB for the customers' credit limit cell, the search page's display hatch for one column: a component of Acme's own that the page loads with the grid, in a chunk of its own (0.93 KB gzip), which the route then counts among its files. Measured 116.22 KB before (the platform's Release build) and 117.13 KB after (+0.91 KB, 17 files to 18); the level is that measure rounded up to the next 0.5 KB, within 1.25 times the 110 KB the route was specified at."
+      },
+      "detailsRoute": {
+        "error": 91,
+        "note": "Raised from the platform's 89.5 KB to 91 KB for the sales invoices' details layout, Acme's second: its header card, its Lines and Attachments tabs, its aside's list of the customer's other invoices and its audit card, a chunk of its own (1.76 KB gzip) that the route counts among its layouts' files. Measured 89.16 KB before (the platform's Release build) and 90.90 KB after (+1.74 KB, 20 files to 21); the level is that measure rounded up to the next 0.5 KB, within 1.25 times the 80 KB the route was specified at."
       }
     }
   },

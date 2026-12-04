@@ -67,8 +67,25 @@ namespace Tellma.Distro.Acme.Development
         public static readonly AcmeDevelopmentPrincipal AdministratorArabic = new(
             "admin-ar@localhost", "00000000-0000-0000-0000-000000000008", "Arabic Administrator", "المسؤولة");
 
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whose sessions only
+        ///     the English end-to-end flows that sign out or step up use: a sign-out ends every session
+        ///     its identity session started, so no other flow may share the principal.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal SessionEnglish = new(
+            "session-en@localhost", "00000000-0000-0000-0000-000000000009", "Session Tester", "مختبر الجلسات");
+
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whose sessions only
+        ///     the Arabic end-to-end flows that sign out or step up use; the end-to-end setup sets its
+        ///     account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal SessionArabic = new(
+            "session-ar@localhost", "00000000-0000-0000-0000-000000000010", "Arabic Session Tester", "مختبرة الجلسات");
+
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
-        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } = [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic];
+        public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } =
+            [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, SessionEnglish, SessionArabic];
     }
 
     /// <summary>An individual of Acme's development tenants, bound to the subject the development identity server seeds for its address.</summary>
