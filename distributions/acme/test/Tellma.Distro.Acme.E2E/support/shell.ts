@@ -39,6 +39,12 @@ export interface ShellText {
   readonly reportProblem: string;
   /** The session menu's Sign out row. */
   readonly signOut: string;
+  /** The busy overlay's label while every tab of the user signs out. */
+  readonly signingOut: string;
+  /** The tenant picker's notice of a typed tenant the user cannot open. */
+  readonly tenantNotFound: (id: number) => string;
+  /** The Dismiss button of the tenant picker's notice. */
+  readonly dismiss: string;
   /** The session menu's dark theme row. */
   readonly dark: string;
   /** The About dialog's Reload. */
@@ -116,6 +122,9 @@ export const SHELL_TEXT: Readonly<Record<AcmeLanguage, ShellText>> = {
     shortcuts: 'Keyboard shortcuts',
     reportProblem: 'Report a problem',
     signOut: 'Sign out',
+    signingOut: 'Signing out…',
+    tenantNotFound: (id) => `You can no longer open tenant ${id}.`,
+    dismiss: 'Dismiss',
     dark: 'Dark',
     reload: 'Reload',
     reloadAnyway: 'Reload anyway',
@@ -156,6 +165,9 @@ export const SHELL_TEXT: Readonly<Record<AcmeLanguage, ShellText>> = {
     shortcuts: 'اختصارات لوحة المفاتيح',
     reportProblem: 'الإبلاغ عن مشكلة',
     signOut: 'تسجيل الخروج',
+    signingOut: 'جارٍ تسجيل الخروج…',
+    tenantNotFound: (id) => `لم يعد بإمكانك فتح الشركة ${id}.`,
+    dismiss: 'إغلاق',
     dark: 'داكن',
     reload: 'إعادة التحميل',
     reloadAnyway: 'إعادة التحميل على أي حال',

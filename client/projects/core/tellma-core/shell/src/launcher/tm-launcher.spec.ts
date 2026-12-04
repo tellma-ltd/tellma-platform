@@ -1261,7 +1261,7 @@ describe('the launcher', () => {
 
   describe('loading', () => {
     /** Whether the app reported a launcher error. */
-    const reported = (): boolean => rig.telemetry.recent().some((item) => item.name === 'tm.error.captured' && item.props['source'] === 'tm-launcher');
+    const reported = (): boolean => rig.telemetry.recent().some((item) => item.name === 'tm.error.captured' && item.props['where'] === 'tm-launcher');
 
     /** Waits for the launcher's chunk, which the bar loads once the browser is idle. */
     const landed = (): Promise<void> => tmSettleUntil(() => launcher().ɵsurface() !== null, "the launcher's chunk lands");

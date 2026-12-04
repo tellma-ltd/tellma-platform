@@ -1238,7 +1238,7 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
       }
     } catch (error: unknown) {
       // Offline, or after a deploy removed the chunk: the pages still answer, and the buckets stay away until the next open.
-      this.#telemetry.error(error, { source: 'tm-launcher' });
+      this.#telemetry.error(error, { where: 'tm-launcher' });
     } finally {
       this.#runsChunk = null;
     }
@@ -1249,7 +1249,7 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
     this.#sheetChunk ??= this.#pieces.sheet().then(
       (chunk) => chunk,
       (error: unknown) => {
-        this.#telemetry.error(error, { source: 'tm-launcher' });
+        this.#telemetry.error(error, { where: 'tm-launcher' });
         this.#sheetChunk = null;
         return null;
       },

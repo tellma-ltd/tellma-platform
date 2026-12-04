@@ -6,7 +6,7 @@
 import { ErrorHandler, Injectable, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import type { TmFakeApiCall } from '@tellma/core-testing';
+import { type TmFakeApiCall, TmFakeSession } from '@tellma/core-testing';
 
 import { TmRequestLog } from '../requests/tm-request-log';
 import { tmAppRig, type TmAppRig, tmNavigate, tmSettle, tmSettleUntil, tmUnhandled } from '../routes/tm-app.testing.util';
@@ -286,6 +286,24 @@ describe('TmTelemetry', () => {
 
       rig.api.setOnline(true);
       await tmSettleUntil(() => sentNames().includes('acme.report.run'), 'the held item was sent');
+    });
+
+    it("holds the queue while the cookie names no session or another user's, and sends it under the tab's own", async () => {
+      await started();
+      front.flush();
+      const before = sends().length;
+      const session = TestBed.inject(TmFakeSession);
+      for (const check of ['missing', 'changed'] as const) {
+        session.setCheck(check);
+        front.event('acme.report.run', { check });
+        front.flush();
+        TestBed.tick();
+        expect(sends(), check).toHaveLength(before);
+      }
+
+      session.setCheck(null);
+      front.flush();
+      expect(sentItems().filter((item) => item.name === 'acme.report.run').map((item) => item.properties['check'])).toEqual(['missing', 'changed']);
     });
 
     it("flushes on a tenant switch, sending the old tenant's items", async () => {

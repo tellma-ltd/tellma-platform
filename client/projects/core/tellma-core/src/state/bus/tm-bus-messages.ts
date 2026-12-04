@@ -102,6 +102,11 @@ export interface TmSessionMessage {
   readonly type: 'session.signing-out' | 'session.signed-out' | 'session.expired' | 'session.started' | 'session.changed';
   /** The user whose session it is. */
   readonly sub: string;
+  /**
+   * On a signing-out or signed-out message, the handle of the session that
+   * ends, when known: a tab that already runs a newer session ignores it.
+   */
+  readonly sh?: string;
 }
 
 /** One message between the tabs of a browser. */
