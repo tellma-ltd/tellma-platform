@@ -3,14 +3,15 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TmApiError, type TmJsonObject, TmPermissions, type TmSecurableMetadata, TmUrls } from '@tellma/core';
 import { TmAccessPageHarness, type TmFakeApiCall, TmPageContextHarness } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
 
-import { tmEntityRig, type TmEntityRig } from '../../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
 
 // The access page on its route, over the fake server: who holds
@@ -18,8 +19,9 @@ import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util
 // and filters, the hidden and capped counts, the Not in effect disclosure),
 // the Everyone banner, a failed read and Try again; the picker, which finds
 // a pair by label or raw names, replaces the URL and aborts the read a new
-// pick replaces; By user over the Access tab's component; and the page's
-// `access` context.
+// pick replaces; By user over the Access tab's component, whose user pick
+// replaces the URL; the page's and the picker's chunks that do not load;
+// and the page's `access` context.
 
 /** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
 const NOW = Date.parse('2026-11-20T09:00:00+03:00');
@@ -90,13 +92,18 @@ describe('the access page', () => {
     await Promise.all([import('./tm-access-page'), import('./tm-access-page-body'), import('./tm-user-access-body'), import('@tellma/core/entity-editing')]);
   });
 
-  /** Starts the app as the system user, with the sales invoices' securables. */
-  async function start(): Promise<void> {
+  /**
+   * Starts the app as the system user, with the sales invoices' securables.
+   *
+   * @param options - More of the rig's options.
+   */
+  async function start(options: TmEntityRigOptions = {}): Promise<void> {
     rig = await tmEntityRig({
       access: { isSystem: true },
       securables: [invoices('Read'), invoices('Save')],
       labels: { en: LABELS },
       providers: [{ provide: TM_NOW, useValue: () => NOW }],
+      ...options,
     });
     rig.names.remember('core.User', [
       { id: 7, name: 'Huda' },
@@ -264,6 +271,55 @@ describe('the access page', () => {
     expect(await page.getUserAccess()).not.toBeNull();
     expect(new Set(rig.api.calls().filter((call) => call.route === 'access/check').map((call) => (call.body as { readonly userId: number }).userId))).toEqual(new Set([9]));
     expect(TestBed.inject(TmPageContextHarness).current()?.state).toEqual({ tab: 'user', resource: null, action: null, user: 9 });
+  });
+
+  it('replaces the URL when a user is picked, adding no history entry', async () => {
+    await start();
+    rig.api.respond('access/check', (call: TmFakeApiCall) =>
+      (call.body as { readonly securables: readonly TmJsonObject[] }).securables.map((pair) => ({ ...pair, outcome: 'Denied', isAllowed: false, grants: [], problems: [] })),
+    );
+    rig.api.respond('users/query', {
+      rows: {
+        columns: ['Id', 'Name'].map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: false, path: [name], groupingKey: false })),
+        rows: [[9, 'Billing clerk']],
+      },
+    });
+    const page = await open('/17/access?tab=user');
+    await tmSettleUntil(() => document.querySelector('tm-access-page-body tm-entity-field') !== null, 'the picker shows');
+    // The test's location keeps its entries.
+    const location = TestBed.inject(Location) as unknown as Location & { readonly _history: readonly unknown[] };
+    const entries = location._history.length;
+    await (await page.getUserField())!.pick('Billing clerk');
+    await tmSettleUntil(() => TestBed.inject(Router).url === '/17/access?tab=user&user=9', 'the pick is in the URL');
+    await tmSettleUntil(() => document.querySelector('tm-access-page-body tm-user-access .tm-user-access__row') !== null, "the user's rows show");
+    expect(TestBed.inject(TmPageContextHarness).current()?.state).toEqual({ tab: 'user', resource: null, action: null, user: 9 });
+    // The pick replaced the page's entry rather than adding one.
+    expect(location._history).toHaveLength(entries);
+  });
+
+  it("says why when the page's chunk does not load", async () => {
+    await start({ deferBlocks: DeferBlockBehavior.Manual });
+    await rig.router.navigateByUrl('/17/access');
+    await tmSettleUntil(() => document.querySelector('tm-access-page') !== null, 'the shell shows');
+    const [block] = await rig.router.fixture.getDeferBlocks();
+    await block!.render(DeferBlockState.Error);
+    await tmSettleUntil(() => document.querySelector('tm-access-page tm-route-error')?.textContent?.includes("You're offline") === true, 'the error view shows');
+    expect(document.querySelector('tm-access-page tm-skeleton')).toBeNull();
+    expect(document.querySelector('tm-access-page-body')).toBeNull();
+  });
+
+  it("says why when By user's picker does not load", async () => {
+    await start({ deferBlocks: DeferBlockBehavior.Manual });
+    await rig.router.navigateByUrl('/17/access?tab=user');
+    await tmSettleUntil(() => document.querySelector('tm-access-page') !== null, 'the shell shows');
+    const [body] = await rig.router.fixture.getDeferBlocks();
+    await body!.render(DeferBlockState.Complete);
+    await tmSettleUntil(() => document.querySelector('tm-access-page-body .tm-access-page-body__picker') !== null, "By user's placeholder shows");
+    // With no user in the URL, the picker's is the one block inside the page's.
+    const [picker] = await body!.getDeferBlocks();
+    await picker!.render(DeferBlockState.Error);
+    await tmSettleUntil(() => document.querySelector('tm-access-page-body tm-admin-chunk-error tm-route-error') !== null, 'the error view shows');
+    expect(document.querySelector('tm-access-page-body tm-entity-field')).toBeNull();
   });
 
   it('remembers each tab\'s pick across a switch, in the URL', async () => {

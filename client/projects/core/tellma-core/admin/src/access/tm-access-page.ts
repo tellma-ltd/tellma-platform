@@ -8,6 +8,7 @@ import { TmPageContexts, TmTitleStrategy } from '@tellma/core';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
+import { TmAdminChunkError } from '../tm-admin-chunk-error';
 import { TmAccessPageBody } from './tm-access-page-body';
 import { ɵTmAccessPageState } from './tm-access-page-state';
 
@@ -16,7 +17,8 @@ import { ɵTmAccessPageState } from './tm-access-page-state';
 // header, the URL state its query parameters hold and the `access` page
 // context (spec 0026 §9.3), published from the first frame. The tabs, the
 // reads and the grids are a chunk of their own, which loads as the shell
-// renders, a skeleton holding its place meanwhile.
+// renders, a skeleton holding its place meanwhile, and client-outdated or
+// offline in its place if it does not load.
 
 /**
  * The access page: By permission, who holds a resource and action, and
@@ -25,7 +27,7 @@ import { ɵTmAccessPageState } from './tm-access-page-state';
  */
 @Component({
   selector: 'tm-access-page',
-  imports: [TmAccessPageBody, TmPageHeader, TmSkeleton],
+  imports: [TmAccessPageBody, TmAdminChunkError, TmPageHeader, TmSkeleton],
   providers: [ɵTmAccessPageState],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
@@ -69,6 +71,8 @@ import { ɵTmAccessPageState } from './tm-access-page-state';
         <tm-access-page-body />
       } @placeholder {
         <tm-skeleton [lines]="6" />
+      } @error {
+        <tm-admin-chunk-error source="tm-access-page" />
       }
     </div>
   `,

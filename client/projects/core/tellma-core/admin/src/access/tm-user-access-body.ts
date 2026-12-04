@@ -18,6 +18,7 @@ import {
   TmTelemetry,
   TmUrls,
 } from '@tellma/core';
+import { TmDetailsTab, TmDetailsTabs } from '@tellma/core/details';
 import { TM_NOW } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
@@ -58,7 +59,11 @@ import { tmRegisterUserAccessStrings } from './tm-user-access-strings';
 // link to the access page on the pair. A search over labels and raw names,
 // an All / Allowed / Not allowed filter and Refresh sit above the rows; a
 // language switch re-renders them with no request. A new user, Refresh and
-// the body's destruction (leaving the tab) abort the checks in flight.
+// the body's destruction abort the checks in flight. On the user page the
+// body sits in a record tab (spec 0031 §6.6), which stays rendered, hidden
+// and inert, once visited: leaving the tab aborts the checks in flight
+// (spec 0032 §14) and keeps the rows that landed, and coming back checks the
+// pairs still without a decision.
 
 /** The most securables one check sends: the endpoint's cap. */
 const CHUNK = 200;
@@ -433,8 +438,33 @@ export class TmUserAccessBody {
   /** Bumped by Refresh and Try again, which check again. */
   readonly #refresh = signal(0);
 
-  /** The checks in flight, aborted by the next run and the body's destruction. */
+  /** The checks in flight, aborted by the next run, by leaving the tab and by the body's destruction; `null` once they end. */
   #abort: AbortController | null = null;
+
+  /** The user and the Refresh count the rows belong to, as `user:count`; `null` before the first check. */
+  #run: string | null = null;
+
+  /** Whether leaving the tab stopped the rows' run before it ended. */
+  #interrupted = false;
+
+  /** The record tab the body sits in, on the user page; `null` elsewhere. */
+  readonly #tab = inject(TmDetailsTab, { optional: true });
+
+  /** The record tabs around that tab. */
+  readonly #tabs = inject(TmDetailsTabs, { optional: true });
+
+  /**
+   * Whether the body shows: always outside a record tab, else while its tab
+   * is the selected one. Tabs with no selection yet show their first tab,
+   * the only one whose content renders before a selection.
+   */
+  readonly #shown = computed(() => {
+    if (this.#tab === null || this.#tabs === null) {
+      return true;
+    }
+    const selected = this.#tabs.selected();
+    return selected === undefined || selected === this.#tab.id();
+  });
 
   /** The pairs to check: every securable but the wildcard, in the registry's order. */
   readonly #pairs: readonly TmAccessPair[] = tmAccessPairs(inject(ɵTmClientMetadataStore).peek()?.securables ?? []);
@@ -496,11 +526,12 @@ export class TmUserAccessBody {
     tmRegisterUserAccessStrings(this.#l10n);
     inject(DestroyRef).onDestroy(() => this.#abort?.abort());
 
-    // --- A new user, or Refresh: abort what is in flight, and check again ---
+    // --- A new user, Refresh, or the tab left and shown again ---
     effect(() => {
       const user = this.user();
-      this.#refresh();
-      untracked(() => void this.#check(user));
+      const count = this.#refresh();
+      const shown = this.#shown();
+      untracked(() => this.#follow(user, `${user}:${count}`, shown));
     });
   }
 
@@ -604,24 +635,60 @@ export class TmUserAccessBody {
   }
 
   /**
-   * Checks every pair for the user, in chunks of the endpoint's cap, two in
+   * Starts, stops or resumes the checks as the user, Refresh and the tab's
+   * selection change. Hidden, the body sends nothing: leaving the tab aborts
+   * the checks in flight and keeps the rows that landed. Shown, a new user
+   * or a Refresh checks every pair, and a run the tab's leaving stopped
+   * resumes with the pairs still without a decision.
+   *
+   * @param user - The user, or `null` for none.
+   * @param run - The user and the Refresh count, as `user:count`.
+   * @param shown - Whether the body shows.
+   */
+  #follow(user: TmId | null, run: string, shown: boolean): void {
+    if (!shown) {
+      if (this.#abort !== null) {
+        this.#abort.abort();
+        this.#abort = null;
+        this.#interrupted = true;
+      }
+      return;
+    }
+    // The run in flight, or one that ended, stands.
+    if (run === this.#run && !this.#interrupted) {
+      return;
+    }
+    const resume = run === this.#run;
+    this.#run = run;
+    this.#interrupted = false;
+    void this.#check(user, resume);
+  }
+
+  /**
+   * Checks the pairs for the user, in chunks of the endpoint's cap, two in
    * flight, showing each chunk's rows as it lands. A failed chunk aborts the
    * other and keeps the rows landed so far.
    *
    * @param user - The user, or `null` for none.
+   * @param resume - Whether to keep the rows landed and check only the pairs without a decision.
    */
-  async #check(user: TmId | null): Promise<void> {
+  async #check(user: TmId | null, resume: boolean): Promise<void> {
     this.#abort?.abort();
     const abort = new AbortController();
     this.#abort = abort;
-    this.#decisions.set(new Map());
+    const kept = resume ? untracked(this.#decisions) : new Map<string, TmAccessDecision>();
+    this.#decisions.set(kept);
     if (user === null) {
+      this.#abort = null;
       this.status.set('idle');
       return;
     }
     this.status.set('loading');
-    const chunks = tmAccessChunks(this.#pairs, CHUNK);
-    const found = new Map<string, TmAccessDecision>();
+    const chunks = tmAccessChunks(
+      this.#pairs.filter((pair) => !kept.has(tmAccessKey(pair))),
+      CHUNK,
+    );
+    const found = new Map<string, TmAccessDecision>(kept);
     const started = performance.now();
     let next = 0;
 
@@ -651,6 +718,7 @@ export class TmUserAccessBody {
     try {
       await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, chunks.length) }, lane));
       if (!abort.signal.aborted) {
+        this.#abort = null;
         this.status.set('ready');
         this.#telemetry.timing('tm.admin.users.access', performance.now() - started, { chunks: chunks.length });
       }
@@ -658,6 +726,7 @@ export class TmUserAccessBody {
       if (!abort.signal.aborted) {
         // The other lane stops with this one; what landed stays shown.
         abort.abort();
+        this.#abort = null;
         this.status.set('error');
       }
     }

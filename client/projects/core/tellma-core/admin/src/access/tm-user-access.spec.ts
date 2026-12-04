@@ -4,12 +4,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TmApiError, type TmJsonObject, TmPermissions, type TmSecurableMetadata, TmUrls } from '@tellma/core';
+import { type ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
+import { ɵTM_API_UPDATES, TmApiError, type TmJsonObject, TmLocalization, TmPermissions, type TmSecurableMetadata, TmUrls } from '@tellma/core';
 import { type TmFakeApiCall, TmUserAccessHarness } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
 
-import { tmEntityRig, type TmEntityRig } from '../../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
 import { TmUserAccess } from './tm-user-access';
 
@@ -19,8 +19,10 @@ import { TmUserAccess } from './tm-user-access';
 // raw pair; the search by label or raw pair, the filter, Refresh, a failed
 // chunk and Try again; the reasons a row expands to (roles with their
 // links, ends and filters, a criterion's reason, the system user, a
-// permission not in effect) and its link to the access page; and leaving
-// the tab, which aborts the checks in flight.
+// permission not in effect) and its link to the access page; a language
+// switch, which renders the rows again with no request; the chunk that does
+// not load, which says why; and leaving the page, which aborts the checks in
+// flight. The user page's tab switches are the user page spec's.
 
 /** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
 const NOW = Date.parse('2026-11-20T09:00:00+03:00');
@@ -116,9 +118,16 @@ describe('the Access tab', () => {
    * Starts the app as the system user, with more securables.
    *
    * @param extra - The securables beside the rig's own.
+   * @param options - More of the rig's options.
    */
-  async function start(extra: readonly TmSecurableMetadata[] = []): Promise<void> {
-    rig = await tmEntityRig({ access: { isSystem: true }, securables: extra, labels: { en: LABELS }, providers: [{ provide: TM_NOW, useValue: () => NOW }] });
+  async function start(extra: readonly TmSecurableMetadata[] = [], options: TmEntityRigOptions = {}): Promise<void> {
+    rig = await tmEntityRig({
+      access: { isSystem: true },
+      securables: extra,
+      labels: { en: LABELS },
+      ...options,
+      providers: [{ provide: TM_NOW, useValue: () => NOW }, ...(options.providers ?? [])],
+    });
     rig.names.remember('core.Role', [
       { id: 1, name: 'Everyone' },
       { id: 3, name: 'Clerk' },
@@ -302,7 +311,67 @@ describe('the Access tab', () => {
     await tmSettleUntil(() => checks().length === 6, 'Refresh checks again');
   });
 
-  it('aborts the checks in flight when the tab is left', async () => {
+  it('renders the rows again in a new language, with no request', async () => {
+    await start(widgets(2), {
+      languages: 2,
+      labels: { en: LABELS, ar: { Acme_Widget_Plural: 'الأدوات', Acme_Widget_S001: 'الخطوة الأولى' } },
+      tmStrings: { ar: { admin: { userAccess: { denied: 'غير مسموح' } } } },
+    });
+    rig.api.respond('access/check', check);
+    const tab = await render();
+    await tmSettleUntil(() => fixture.nativeElement.querySelector('.tm-user-access__row') !== null, 'the rows show');
+    const permissions = TestBed.inject(TmPermissions);
+    const row = await tab.getRow('acme.Widget · S001');
+    const english = await row.getLabel();
+    expect(await row.getOutcome()).toBe('Not allowed');
+    const sent = checks().length;
+
+    TestBed.inject(TmLocalization).setLanguage('ar');
+    await tmSettleUntil(() => document.documentElement.dir === 'rtl', 'Arabic applies');
+    await tmSettle();
+    // The label, the group and the outcome follow the language; the raw pair stays.
+    expect(await row.getLabel()).not.toBe(english);
+    expect(await row.getLabel()).toBe(permissions.label('acme.Widget', 'S001')());
+    expect(await row.getLabel()).toContain('الخطوة الأولى');
+    expect(await tab.getGroups()).toContain(permissions.label('acme.Widget')());
+    expect(await row.getOutcome()).toBe('غير مسموح');
+    expect(await row.getRaw()).toBe('acme.Widget · S001');
+    expect(checks()).toHaveLength(sent);
+    TestBed.inject(TmLocalization).setLanguage('en');
+    await tmSettleUntil(() => document.documentElement.dir === 'ltr', 'English applies again');
+  });
+
+  describe('when its chunk does not load', () => {
+    /**
+     * Renders the tab with its chunk failing, and waits for the view that says why.
+     *
+     * @param text - Text the view shows.
+     */
+    async function fail(text: string): Promise<void> {
+      fixture = TestBed.createComponent(TmUserAccess);
+      fixture.componentRef.setInput('user', 9);
+      const [block] = await fixture.getDeferBlocks();
+      await block!.render(DeferBlockState.Error);
+      await tmSettleUntil(() => fixture.nativeElement.querySelector('tm-route-error')?.textContent?.includes(text) === true, 'the error view shows');
+      expect(fixture.nativeElement.querySelector('tm-skeleton')).toBeNull();
+      expect(fixture.nativeElement.querySelector('tm-user-access-body')).toBeNull();
+    }
+
+    it('says offline with Try again, and reports it', async () => {
+      await start([], { deferBlocks: DeferBlockBehavior.Manual });
+      await fail("You're offline");
+      expect(fixture.nativeElement.querySelector('tm-route-error button')?.textContent?.trim()).toBe('Try again');
+      expect(rig.telemetry.recent().some((item) => item.kind === 'error')).toBe(true);
+      expect(checks()).toEqual([]);
+    });
+
+    it('says the client was updated when the worker has an update', async () => {
+      await start([], { deferBlocks: DeferBlockBehavior.Manual, providers: [{ provide: ɵTM_API_UPDATES, useValue: { check: () => Promise.resolve('ready') } }] });
+      await fail('was updated');
+    });
+  });
+
+  it('aborts the checks in flight when the page is left', async () => {
     await start(widgets(250));
     rig.api.respond('access/check', () => new Promise(() => undefined));
     await render();

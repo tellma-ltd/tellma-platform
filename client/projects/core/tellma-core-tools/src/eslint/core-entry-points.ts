@@ -101,7 +101,8 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // and the entity's values, and the import result view on the search page.
   // The access page's By user tab picks a user with the edit side's entity
   // field, in a deferred block, so the page loads the edit side only once
-  // that tab shows.
+  // that tab shows. The size gate's staticGraphExcludes keeps the entry
+  // point itself from reaching `/entity-editing` or `/attention-pages`.
   './admin': {
     load: 'lazy',
     imports: ['./entity', './entity-editing', './search', './details', './drafts', './expression-editor', './path-picker'],

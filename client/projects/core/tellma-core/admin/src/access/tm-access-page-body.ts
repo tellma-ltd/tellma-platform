@@ -35,6 +35,7 @@ import { TmTab, TmTabContent, TmTabGroup } from '@tellma/core-ui/tabs';
 import { TmEntityField } from '@tellma/core/entity-editing';
 
 import { tmProblemText } from '../roles/tm-role-problems';
+import { TmAdminChunkError } from '../tm-admin-chunk-error';
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { ɵinjectTmMembershipWindowWords } from '../users/tm-membership-window-words';
 import { ɵTmAccessPageState } from './tm-access-page-state';
@@ -57,7 +58,9 @@ import { TmUserAccess } from './tm-user-access';
 // Not in effect disclosure of the permissions that grant nothing.
 //
 // By user: the user picker above the Access tab's component, with a link
-// to the user's page. The entities' metadata the picker needs loads first.
+// to the user's page. The entities' metadata the picker needs loads first;
+// the picker, the edit side's entity field, loads in a deferred block of
+// its own, with client-outdated or offline in its place if it does not.
 
 /** The fewest body rows the holders' frame shows. */
 const MIN_ROWS = 4;
@@ -164,6 +167,7 @@ function numberIn(row: TmJson | undefined, name: string): number | null {
   selector: 'tm-access-page-body',
   imports: [
     RouterLink,
+    TmAdminChunkError,
     TmAlert,
     TmAvatar,
     TmButton,
@@ -425,6 +429,8 @@ function numberIn(row: TmJson | undefined, name: string): number | null {
                 </tm-form-field>
               } @placeholder {
                 <tm-skeleton class="tm-access-page-body__picker" [lines]="1" />
+              } @error {
+                <tm-admin-chunk-error class="tm-access-page-body__picker" source="tm-access-page-user-picker" />
               }
               @if (url().user; as user) {
                 @if (userPage(); as href) {

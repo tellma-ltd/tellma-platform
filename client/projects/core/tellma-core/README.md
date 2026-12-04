@@ -1023,8 +1023,10 @@ Preferences, for a person, opens "Preferences for {name}": a Display card with "
 bar", read with `users/preferences/get` and written at once with `users/preferences/set` (or
 `delete`, for the default), and the Notifications section of My settings for the user, with no
 test delivery. Every change saves itself; a failed write says "Couldn't save your changes" with Try
-again, and the footer holds Close only. The section loads with `import()` from
-`@tellma/core/attention-pages`, with client-outdated or offline inline when it cannot.
+again, and the footer holds Close only. Its reads and writes go to the tenant it opened in, so a
+write that lands after Close and a tenant switch still reaches its user. The section loads with
+`import()` from `@tellma/core/attention-pages`, with client-outdated or offline inline when it
+cannot.
 
 ### The Access tab and the access page
 
@@ -1032,11 +1034,15 @@ again, and the footer holds Close only. The section loads with `import()` from
 the deployment registers (the wildcard aside), grouped by resource, each named as
 `TmPermissions.label` names it beside its raw pair, and Allowed, Allowed for some records or Not
 allowed. It checks the pairs with `access/check` in chunks of 200, two in flight, rows showing as
-chunks land; leaving it aborts the checks. A row expands to its reasons: the roles behind it (links,
-"until {time}", filters in mono), a criterion's reason, the system user, the permissions not in
-effect, and "Who else has this", a link to the access page on the pair. A search matches labels and
-raw names, a filter shows All, Allowed or Not allowed, and Refresh checks again. Its body is a chunk
-of its own.
+chunks land. Leaving the page aborts the checks in flight. On the user page, whose tabs stay
+rendered once visited, selecting another tab aborts them too and keeps the rows that landed, and
+selecting Access again checks the pairs still without a decision. A row expands to its reasons: the
+roles behind it (links, "until {time}", filters in mono), a criterion's reason, the system user, the
+permissions not in effect, and "Who else has this", a link to the access page on the pair. A search
+matches labels and raw names, a filter shows All, Allowed or Not allowed, and Refresh checks again.
+A language switch renders the rows again with no request. Its body is a chunk of its own; a chunk
+that does not load shows client-outdated (Reload) or offline (Try again, which reloads the page) in
+its place, as do the access page's body and its user picker.
 
 `TmAccessPage`, the `access` page at `/{t}/access`, has two tabs whose state the URL holds:
 By permission (`?resource=acme.JournalEntry&action=Post`) picks a pair from a searchable picker and

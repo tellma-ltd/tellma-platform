@@ -7,22 +7,24 @@ import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TmApiError, type TmJsonObject, TmPermissions } from '@tellma/core';
+import { Router } from '@angular/router';
+import { TmApiError, type TmJsonObject, TmPermissions, TmUrls } from '@tellma/core';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
-import { TmNotificationSettingsHarness } from '@tellma/core-testing';
+import { TmNotificationSettingsHarness, tmWarmTenant } from '@tellma/core-testing';
 import { TmModalHarness, TmSwitchHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
-import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil, TM_T17 } from '../../../src/routes/tm-app.testing.util';
 
 // Another user's Preferences dialog over the fake server, opened as the
 // user page's Preferences button opens it: offered for a person only, and
 // disabled without the grant or on a Frozen tenant; titled with the user's
 // name; the pinned-bar switch read from and written to the user's
 // preferences with the user's id, at once, a failed write saying so with
-// Try again; the Notifications section for the user, whose two grid
-// changes within its wait send one write, with no test delivery; and the
-// footer's Close alone.
+// Try again, and every call sent to the tenant the dialog opened in, even
+// one that lands after Close and a tenant switch; the Notifications section
+// for the user, whose two grid changes within its wait send one write, with
+// no test delivery; and the footer's Close alone.
 
 /** Longer than the 600 ms between the Notifications section's last change and its save. */
 const PAST_WAIT_MS = 750;
@@ -240,6 +242,44 @@ describe("another user's Preferences dialog", () => {
     expect(events()).toEqual([
       { part: 'display', outcome: 'error' },
       { part: 'display', outcome: 'ok' },
+    ]);
+  });
+
+  it('sends a value waiting behind a write to the tenant the dialog opened in, after Close and a switch to another tenant', async () => {
+    await start();
+    let land!: () => void;
+    rig.api.respond('users/preferences/set', () => new Promise((resolve) => (land = () => resolve({ preferences: {} }))));
+    rig.api.respond('users/preferences/delete', { preferences: {} });
+    await open();
+    const sw = await pinnedBar();
+    // Off: the first write stays in flight; back on: the value waits behind it.
+    await sw.toggle();
+    await tmSettleUntil(() => writes('users/preferences/set').length === 1, 'the first write is sent');
+    await sw.toggle();
+    modal().querySelector<HTMLButtonElement>('[tmModalFooter] button')!.click();
+    await tmSettle();
+    expect(document.querySelector('tm-user-preferences-dialog')).toBeNull();
+
+    // --- The administrator switches to tenant 18, then the first write lands ---
+    await tmWarmTenant(rig.store, { ...TM_T17, tenantId: 18 }, {
+      ...rig.docs,
+      settings: { ...rig.docs.settings, tenantId: 18 },
+      tenant: { ...rig.docs.tenant, id: 18 },
+    });
+    await TestBed.inject(Router).navigateByUrl('/18');
+    await tmSettleUntil(() => TestBed.inject(TmUrls).tenantId() === 18, 'tenant 18 is routed');
+    land();
+    await tmSettleUntil(() => writes('users/preferences/delete').length === 1, 'the waiting value is sent');
+    const tenants = rig.api
+      .calls()
+      .filter((call) => call.route.startsWith('users/preferences/'))
+      .map((call) => ({ route: call.route, tenantId: (call.options as { readonly tenantId?: number }).tenantId }));
+    // The Display card's read and the Notifications section's own, then the two writes.
+    expect(tenants).toEqual([
+      { route: 'users/preferences/get', tenantId: 17 },
+      { route: 'users/preferences/get', tenantId: 17 },
+      { route: 'users/preferences/set', tenantId: 17 },
+      { route: 'users/preferences/delete', tenantId: 17 },
     ]);
   });
 

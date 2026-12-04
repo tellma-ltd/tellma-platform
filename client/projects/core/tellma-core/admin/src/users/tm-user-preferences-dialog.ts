@@ -13,6 +13,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
   ViewContainerRef,
 } from '@angular/core';
@@ -28,6 +29,7 @@ import {
   TmPermissions,
   tmPinnedBarVisibleKey,
   TmTelemetry,
+  TmUrls,
 } from '@tellma/core';
 import type { TmNotificationSettings } from '@tellma/core/attention-pages';
 import { TmAlert } from '@tellma/core-ui/alert';
@@ -228,6 +230,13 @@ export class TmUserPreferencesDialog {
   /** The user whose preferences the dialog edits. */
   readonly #id = Number(this.dialog.ids[0] as TmId);
 
+  /**
+   * The tenant the dialog opened in, fixed for its read and its writes: a
+   * write that lands after Close, or follows another after a tenant switch,
+   * still goes to the user it was meant for.
+   */
+  readonly #tenant = { tenantId: untracked(inject(TmUrls).tenantId) ?? undefined };
+
   /** The user's name, else their id while it is unknown. */
   protected readonly name = computed(() => this.#names.label('core.User', this.#id)() ?? String(this.#id));
 
@@ -321,7 +330,7 @@ export class TmUserPreferencesDialog {
   /** Reads the user's display preferences: first as the dialog opens, then on Try again. */
   protected load(): void {
     this.read.set('loading');
-    this.#api.read<TmUserPreferencesBag>('users/preferences/get', { userId: this.#id }, { signal: this.#abort.signal }).then(
+    this.#api.read<TmUserPreferencesBag>('users/preferences/get', { userId: this.#id }, { signal: this.#abort.signal, ...this.#tenant }).then(
       (bag) => {
         // A value waiting or saving is kept: the read would show the stored one.
         if (this.#wanted === undefined && !this.#flying) {
@@ -399,8 +408,8 @@ export class TmUserPreferencesDialog {
     // Spec 0025 §9.1: a value equal to the fallback deletes the key.
     const write =
       value === fallback
-        ? this.#api.write('users/preferences/delete', { id: this.#id, arguments: { keys: [key] } })
-        : this.#api.write('users/preferences/set', { id: this.#id, arguments: { items: [{ key, value: JSON.stringify(value) }] } });
+        ? this.#api.write('users/preferences/delete', { id: this.#id, arguments: { keys: [key] } }, this.#tenant)
+        : this.#api.write('users/preferences/set', { id: this.#id, arguments: { items: [{ key, value: JSON.stringify(value) }] } }, this.#tenant);
     write.then(
       () => this.#settled('ok'),
       () => {
