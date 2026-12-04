@@ -384,6 +384,24 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+### D-482 (orchestrator, 2026-12-04): PC-G01's gate fixes hold for release; one product question for Ahmad
+
+The MVP gate review raised 21 findings: 1 blocking, 7 major and 13 minor. Its fixer fixed 18. It pushed back on three: one major and two minor. It also pushed back on part of a fourth (J2-G72-USERS-01's aal2 dialog text). The fixes are c8cc13aa, and the verdicts are recorded in 98a14f8d. The branch holds on pc/PC-G01, and merge-tree against e9b86ab8 shows no conflicts. PC-G01 is released right after PC-207 lands (D-479).
+
+The blocking finding was HT-F1: on a clean clone the Acme dev server could not resolve @microsoft/signalr. The fix adds the dependency, but the dev server was never started to prove it. So the release brief requires the integrator to follow HUMAN-TESTING.md §4.1 itself: start the dev server and load a signed-in page.
+
+Accepted under D-031: the lazy tm-session-flows chunk ceiling rises from 3.5 to 4 KB (3.40 to 3.95 KB). Sharing the cookie reader instead would have pushed the primary bundle to 57.00 against its 57 line.
+
+Follow-ups:
+- PC-F163, non-blocking, from HT-F1: a CI check that serves the Acme dev app and loads a page, so a broken dev server cannot pass CI again.
+- PC-F149 keeps only its identity half: cookie validation after a global sign-out. The BFF half is closed by PC-G01.
+
+Question for Ahmad (J3-SR-TREE-01, PC-F164): deactivating a grouping center hides its still-active descendants from the default Active-only Centers tree, and nothing tells the user. Both possible fixes change what a spec says:
+- (a) a GL rule refusing to deactivate a center with active descendants, and to activate one under an inactive parent. This changes spec 0018 §5.4's one-round-trip path and adds an error code.
+- (b) the Active-only tree read also returns inactive ancestors of active rows, shown as muted context rows. This changes spec 0030 §16.2.
+
+It does not block the gate. The gap is listed in HUMAN-TESTING.md's known issues once the ruling is known.
+
 ### D-481 (orchestrator, 2026-12-04): PC-F141 parks on Ahmad's D-477 question (2)
 
 The last probe (47409472720) produced no usable trace. The trace's overhead pushed 4 of the 6 jobs into the global timeout, and its one catch was a killed test, not a stall. PC-F141 then reverted all 8 probe commits with a normal revert (7c532c7d) and wrote the evidence to its review file (a53bf134, on pc/PC-F141 only).
