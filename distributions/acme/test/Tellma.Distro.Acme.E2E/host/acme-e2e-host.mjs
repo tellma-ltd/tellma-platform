@@ -24,9 +24,15 @@
  *   TELLMA_E2E_CONFIGURATION   the .NET build configuration, Debug by default
  *   TELLMA_E2E_WEBROOT         an app already built (a published wwwroot, say),
  *                              served as it is with no client build
+ *   TELLMA_E2E_DATABASES       the deployment's name in its databases' names,
+ *                              `e2e` by default (lower-case letters and digits)
+ *   TELLMA_E2E_HOST_DIR        the host's own output (its log and blob root),
+ *                              .artifacts/host by default
+ *   TELLMA_E2E_PROVISION       live tenants to provision after the migration,
+ *                              as `<id>=<name>` pairs separated by semicolons
  *
  * On a server that outlives the run (LocalDB or a named one) the databases
- * are kept between runs, named Tellma.e2e.<DB_SUFFIX from .dev-ports.local>.acme.*,
+ * are kept between runs, named Tellma.<deployment>.<DB_SUFFIX from .dev-ports.local>.acme.*,
  * so a rerun migrates nothing and keeps its signed-in states. A container is
  * fresh every run, and so are the states. The host exits when Playwright
  * stops it, and takes the web host and the container with it.
@@ -51,7 +57,9 @@ import { parseEnv } from 'node:util';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(packageDir, '..', '..', '..', '..');
-const artifacts = join(packageDir, '.artifacts', 'host');
+const artifacts = process.env['TELLMA_E2E_HOST_DIR']
+  ? resolve(process.env['TELLMA_E2E_HOST_DIR'])
+  : join(packageDir, '.artifacts', 'host');
 const acmeSrc = join(repoRoot, 'distributions', 'acme', 'src');
 const windows = process.platform === 'win32';
 
@@ -70,6 +78,11 @@ if (!Number.isInteger(port) || port <= 0 || !mailDrop || !stateDir) {
 }
 const configuration = process.env['TELLMA_E2E_CONFIGURATION'] || 'Debug';
 const origin = `https://localhost:${port}`;
+const deployment = process.env['TELLMA_E2E_DATABASES'] || 'e2e';
+if (!/^[a-z][a-z0-9]*$/.test(deployment)) {
+  fail(`TELLMA_E2E_DATABASES is '${deployment}'; it is a lower-case word, such as e2e.`);
+}
+const provisions = parseProvisions(process.env['TELLMA_E2E_PROVISION'] ?? '');
 
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
@@ -106,21 +119,36 @@ try {
     Tellma__Sql__Profiles__default: sql.profile,
     Tellma__Sql__DatabasePrefix: sql.prefix,
   };
+  const migrator = (/** @type {string[]} */ build, /** @type {string[]} */ command) =>
+    run(
+      'dotnet',
+      [
+        'run',
+        '--project',
+        join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
+        '-c',
+        configuration,
+        ...build,
+        '--no-launch-profile',
+        '--',
+        ...command,
+      ],
+      settings,
+      command[0],
+    );
   log(`migrating ${sql.catalogName}`);
-  await run(
-    'dotnet',
-    [
-      'run',
-      '--project',
-      join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
-      '-c',
-      configuration,
-      '--no-launch-profile',
-      '--',
-      'migrate',
-    ],
-    settings,
-  );
+  await migrator([], ['migrate']);
+
+  // --- The live tenants the run asks for beyond the seed's, each administered by the seeded administrator ---
+  // A line that names its id converges: a rerun on a kept database finds the tenant registered and
+  // active, and changes nothing. The migrate above built the Migrator, so these runs skip the build.
+  for (const tenant of provisions) {
+    log(`provisioning tenant ${tenant.id}, "${tenant.name}"`);
+    await migrator(
+      ['--no-build'],
+      ['provision', '--tenant', String(tenant.id), '--name', tenant.name, '--category', 'Live'],
+    );
+  }
 
   // --- The web host, serving the built app with the mail drop as its email transport ---
   // Kestrel serves HTTPS in Development with the ASP.NET development certificate, which a fresh
@@ -190,7 +218,7 @@ async function bringUpSql() {
     process.env['TELLMA_TEST_SQL'] ||
     (windows ? 'localdb' : 'container');
   const suffix = devPorts()['DB_SUFFIX'];
-  const base = suffix ? `Tellma.e2e.${suffix}.acme` : 'Tellma.e2e.acme';
+  const base = suffix ? `Tellma.${deployment}.${suffix}.acme` : `Tellma.${deployment}.acme`;
 
   // --- A throwaway container, removed when the host stops ---
   if (choice === 'container') {
@@ -373,13 +401,38 @@ function buildClient() {
 }
 
 /**
+ * The live tenants TELLMA_E2E_PROVISION names, failing the host when it is malformed.
+ *
+ * @param {string} text `<id>=<name>` pairs separated by semicolons, or nothing.
+ * @returns {{ id: number, name: string }[]} The tenants, in the order given.
+ */
+function parseProvisions(text) {
+  return text
+    .split(';')
+    .map((pair) => pair.trim())
+    .filter((pair) => pair.length > 0)
+    .map((pair) => {
+      const match = /^(\d{1,3})\s*=\s*(\S.*)$/.exec(pair);
+      const id = match ? Number(match[1]) : 0;
+      // The migrator takes a requested id in 1-999; 1 and 2 are the seed's tenants.
+      if (!match || id < 3) {
+        fail(
+          `TELLMA_E2E_PROVISION holds '${pair}'; each pair is <id>=<name>, with an id from 3 to 999.`,
+        );
+      }
+      return { id, name: match[2].trim() };
+    });
+}
+
+/**
  * Runs a command to its end, failing the host when it fails.
  *
  * @param {string} command The command.
  * @param {string[]} args Its arguments.
  * @param {Record<string, string>} env Variables over the host's own.
+ * @param {string} [what] What the command does, for the failure's message; its last argument by default.
  */
-function run(command, args, env) {
+function run(command, args, env, what = args.at(-1)) {
   return new Promise((settle) => {
     const child = spawn(command, args, {
       cwd: repoRoot,
@@ -389,7 +442,7 @@ function run(command, args, env) {
     child.on('error', (error) => fail(`${command} did not start: ${error.message}`));
     child.on('exit', (code, signal) => {
       if (code !== 0) {
-        fail(`${command} ${args.at(-1)} failed (${signal ?? code}).`);
+        fail(`${command} ${what} failed (${signal ?? code}).`);
       }
       settle();
     });

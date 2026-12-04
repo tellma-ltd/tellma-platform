@@ -13,14 +13,18 @@ It is a pnpm workspace package (`tellma-distro-acme-e2e`), not a .NET project: t
 ```
 Tellma.Distro.Acme.E2E/
 ├── playwright.config.ts     # Chromium in English and in Arabic, Firefox and WebKit for @cross-engine; webServer starts the e2e host
+├── playwright.smoke.config.ts  # the smoke: one Chromium flow on the e2e host, over databases of its own
 ├── scripts/e2e.mjs          # picks the host's port and runs Playwright
-├── host/acme-e2e-host.mjs   # SQL Server, migrate, client build, the web host
+├── scripts/smoke.mjs        # checks the machine, installs Chromium if missing, and runs the smoke
+├── scripts/host-port.mjs    # the host's port: the worktree's pinned one, or one the OS assigns
+├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
+├── smoke/                   # the smoke's flow and the tenant it provisions
 └── specs/                   # the flows
 ```
 
@@ -63,6 +67,36 @@ writes its report for the upload.
 sources without a host, and `run test` runs the host's own unit tests; `run format` formats the
 sources with the client's Prettier settings.
 
+## The smoke
+
+The smoke is the one command that shows a clean clone runs the reference distribution end to end,
+on Windows (LocalDB) and Linux (a Docker container). From the repository root, after
+`pnpm install`:
+
+```bash
+pnpm run smoke
+```
+
+`scripts/smoke.mjs` checks the machine first (Node, the .NET SDK, LocalDB or Docker, the installed
+packages, and on Windows the development certificate's trust), installs Chromium for Playwright
+when it is missing and checks that it starts, and then runs `playwright.smoke.config.ts`. Its web server is the e2e host
+below, over databases of the smoke's own, `Tellma.smoke.<DB_SUFFIX>.acme.*`: it migrates the
+catalog, the identity store and the two seed tenants, provisions a third live tenant, "Acme Smoke"
+(id 3), with the migrator's `provision` command, builds the client app and starts the web host.
+The flow (`smoke/smoke.spec.ts`) then signs the development administrator in through the
+in-process identity engine, with an emailed code the first time, finds the new tenant on the
+tenant picker, opens its home, searches the customers, opens one's details, and opens the users,
+roles and settings pages. Each step prints as it passes.
+
+A first run builds the client (about five minutes) and migrates fresh databases; a rerun on
+LocalDB keeps the databases and the kept sign-in, so it migrates nothing and spends no code.
+The port is `ACME_WEB_SMOKE` from `.dev-ports.local`, else one the OS assigns. The host's inputs
+below apply, so `TELLMA_E2E_WEBROOT` serves an app already built, as CI does; arguments pass
+through to `playwright test`. The output goes to `.artifacts/smoke/`: the host's log
+(`host/host.log`), its mail drop and blob root, the kept sign-in, and the report, which keeps a
+failed run's trace. CI runs the smoke on Linux in the pull-request tier and on Windows in the
+nightly tier, each after the browser suite.
+
 ## The e2e host
 
 `host/acme-e2e-host.mjs`, which Playwright's `webServer` starts and stops:
@@ -72,10 +106,11 @@ sources with the client's Prettier settings.
    Docker CLI, or `TELLMA_TEST_SQL_IMAGE`), or a connection string to a server. Unset, the
    `TELLMA_TEST_SQL` the integration suites read is used when it is set. The databases are
    `Tellma.e2e.<DB_SUFFIX>.acme.*`, with the worktree's `DB_SUFFIX` from `.dev-ports.local`, never
-   the development host's `Tellma.dev.acme.*`. A server that outlives the run keeps them, so a rerun
-   migrates nothing; a container is fresh every run. Each container carries the labels
-   `tellma-e2e=<DB_SUFFIX>`, `tellma-e2e.pid` (its host's process id) and `tellma-e2e.started`.
-   A starting run removes only the stale ones: those whose host process is gone (a killed run's)
+   the development host's `Tellma.dev.acme.*`; `TELLMA_E2E_DATABASES` replaces the `e2e` in the
+   name (the smoke's are `Tellma.smoke.<DB_SUFFIX>.acme.*`). A server that outlives the run keeps
+   them, so a rerun migrates nothing; a container is fresh every run. Each container carries the
+   labels `tellma-e2e=<DB_SUFFIX>`, `tellma-e2e.pid` (its host's process id) and
+   `tellma-e2e.started`. A starting run removes only the stale ones: those whose host process is gone (a killed run's)
    and those older than twelve hours. A concurrent run's container stays (`host/containers.mjs`,
    tested by `run test`).
 2. **Client build.** `tellma-client build` of `Tellma.Distro.Acme.Client`, about five minutes cold.
@@ -86,7 +121,11 @@ sources with the client's Prettier settings.
    the web host's) build with MSBuild's node reuse off (`MSBUILDDISABLENODEREUSE=1`): stopping the
    host ends each `dotnet run`'s whole process tree, which would otherwise take with it the idle
    worker nodes its build left for reuse, and fail any other build on the machine that was using
-   them (error MSB4166).
+   them (error MSB4166). Then each live tenant `TELLMA_E2E_PROVISION` names, as `<id>=<name>`
+   pairs separated by semicolons (ids from 3, past the seed's), goes through the Migrator's
+   `provision --tenant <id> --name <name> --category Live`, administered by the seed's
+   administrator with Acme's development data; a rerun on kept databases finds it provisioned and
+   changes nothing.
 4. **The web host.** `dotnet run --no-launch-profile` of `Tellma.Distro.Acme.Web` (so the SPA proxy
    is off) with `--webroot` set to the built app and `Tellma__PublicOrigin` set to the host's own
    origin, which also moves the in-process identity authority. Email goes to the **development mail
@@ -104,7 +143,9 @@ sources with the client's Prettier settings.
    `--ignore-certificate-errors`, without which Chromium refuses to register the service worker
    on Linux, where its own certificate store does not hold the development certificate.
 
-`TELLMA_E2E_CONFIGURATION` sets the .NET build configuration (Debug by default). The port is
+`TELLMA_E2E_CONFIGURATION` sets the .NET build configuration (Debug by default), and
+`TELLMA_E2E_HOST_DIR` the folder of the host's log and blob root (`.artifacts/host` by default;
+the mail drop's and the kept sign-ins' folders come from the config). The port is
 `ACME_WEB_E2E` from `.dev-ports.local`, else one the OS assigns, so the suite never collides with
 the development host on `ACME_WEB` or with another worktree.
 
