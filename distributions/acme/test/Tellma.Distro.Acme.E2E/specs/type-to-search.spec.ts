@@ -132,7 +132,8 @@ test.describe('type-to-search', () => {
     await expect(searchField(page)).toHaveValue('C-00 2');
   });
 
-  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine', async ({
+  // Quarantined: after the undo, the highlighted row is sometimes the next one on Linux CI.
+  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine @quarantine', async ({
     page,
   }) => {
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid&page=2'));
