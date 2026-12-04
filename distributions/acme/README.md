@@ -52,6 +52,11 @@ dotnet run --project distributions/acme/src/Tellma.Distro.Acme.Web
 `dotnet run --no-launch-profile` runs the web host without the proxy; start the dev server yourself
 with `pnpm start` in the client project.
 
+To check a clone end to end in one command, on Windows or Linux, run `pnpm run smoke` at the
+repository root after `pnpm install`: over databases of its own, it migrates, provisions a third
+tenant, starts the web host and signs the administrator in to open search, details and the admin
+pages (see `test/Tellma.Distro.Acme.E2E/README.md`, "The smoke").
+
 A web host started before `migrate` prints that command instead of a stack trace.
 
 ### Ports

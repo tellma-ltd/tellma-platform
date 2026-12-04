@@ -257,6 +257,15 @@ on Windows, where trusting asks for confirmation, run `dotnet dev-certs https --
 yourself. The nightly Windows leg cannot answer that prompt, so it adds the certificate to
 `LocalMachine\Root` as the runner's administrator before the suite starts.
 
+The smoke of a clean clone runs on the same host, over databases of its own: it migrates,
+provisions a third tenant, starts the web host, signs the administrator in and opens search,
+details and the admin pages. CI runs it on Linux after the browser suite, and the nightly tier on
+Windows:
+
+```bash
+pnpm run smoke
+```
+
 ### Nightly tier
 
 `nightly-tier.yml` runs each night on the `platform-core` branch, and can be started by hand with
