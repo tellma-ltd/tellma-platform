@@ -216,8 +216,8 @@ test.describe('keyboard only', () => {
       const bulkKey = await highlighted(page).getAttribute('data-tm-key');
       expect(bulkKey, "the highlighted row's key").not.toBeNull();
       const href = await highlighted(page).locator('a.tm-search-host__link').getAttribute('href');
-      bulkId = Number(/\/customers\/(\d+)$/.exec(href ?? '')?.[1]);
-      expect(bulkId, "the highlighted row's id").toBeGreaterThan(0);
+      const id = Number(/\/customers\/(\d+)$/.exec(href ?? '')?.[1]);
+      expect(id, "the highlighted row's id").toBeGreaterThan(0);
 
       for (const [action, verb] of [
         [text.deactivate, 'deactivate'],
@@ -248,13 +248,13 @@ test.describe('keyboard only', () => {
             response.request().method() === 'POST' &&
             new URL(response.url()).pathname === `/2/api/web/customers/${verb}`,
         );
+        // From here on the clean-up reactivates the customer, however the flow ends.
+        bulkId = id;
         await chooseMenuItem(page, action);
         const response = await written;
         expect(response.ok(), `the ${verb} write`).toBe(true);
         // The write carries the highlighted row alone.
-        expect(response.request().postDataJSON()).toEqual(
-          expect.objectContaining({ ids: [bulkId] }),
-        );
+        expect(response.request().postDataJSON()).toEqual(expect.objectContaining({ ids: [id] }));
 
         // --- The selection clears, and the page reads again, the row still highlighted ---
         await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveCount(0);

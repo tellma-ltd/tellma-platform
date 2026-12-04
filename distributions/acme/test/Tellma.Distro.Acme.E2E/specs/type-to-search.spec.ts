@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page } from '@playwright/test';
-import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+import { signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import { FIRST_CUSTOMER, readsBeforeBarrier, recordEntityReads } from '../support/entity';
@@ -22,8 +22,10 @@ import {
 // searches; a paste the grid or the page leaves unhandled lands in the field
 // on one line; and an accidental key, undone in the field, brings back the
 // page and the highlighted row it left with no request, its rows from the
-// page's memory. Each engine implements text input, paste and undo itself,
-// so the flows run in Firefox and WebKit as well (`@cross-engine`).
+// page's memory. Each engine implements text input, its keys and undo
+// itself, so the flows run in Firefox and WebKit as well (`@cross-engine`);
+// the paste is a synthetic paste event, so it tests the page's handling of
+// one, not each engine's clipboard.
 
 /**
  * Moves focus from the search field into the results, one Tab stop.
@@ -63,11 +65,18 @@ async function paste(page: Page, text: string): Promise<void> {
 }
 
 test.describe('type-to-search', () => {
-  test.beforeEach(async ({ page, cast }) => {
+  test.beforeEach(async ({ page, cast, browserName }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInAs(page, cast.user);
-    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
-    await warmUp(page, '/1');
+    if (browserName === 'chromium') {
+      // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+      await warmUp(page, '/1');
+    } else {
+      // Firefox and WebKit may refuse the worker behind the host's development certificate, which
+      // they take no switch to accept: the app boots without it.
+      await page.goto('/1');
+      await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+    }
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid'));
     await expect(gridRows(page).first()).toBeVisible();
   });

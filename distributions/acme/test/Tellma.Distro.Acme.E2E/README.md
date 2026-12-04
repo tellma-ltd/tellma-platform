@@ -164,7 +164,9 @@ the development host on `ACME_WEB` or with another worktree.
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the
   pull-request tier.
 - A flow whose surface a later spec ships is a `test.fixme`, with a comment naming that spec. A
-  known gap in a shipped surface is a `test.fail()` with a comment, so its fix shows.
+  known gap in a shipped surface is pinned as it stands, so its fix shows and any other failure
+  stays red: an ordinary test asserting the gap, its message starting "known gap", where the gap
+  can be observed directly; else a `test.fail()` with a comment.
 - Format with `run format`; CI runs `typecheck`, `lint` and `test` on both of its legs.
 
 ## Manual checks per release

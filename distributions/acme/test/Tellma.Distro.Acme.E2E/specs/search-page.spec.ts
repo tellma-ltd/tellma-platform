@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 import type { Page } from '@playwright/test';
 
 import { expect, holdSelectChunks, test } from '../support/acme';
@@ -108,11 +108,16 @@ test.describe('search page', () => {
 });
 
 test.describe("Acme's search declarations", () => {
+  test.beforeEach(async ({ page, cast }) => {
+    await signInAs(page, cast.user);
+    // The worker caches the shell first, so the page's chunks come from it, never a cold fetch;
+    // the first describe keeps the cold load.
+    await warmUp(page, '/1');
+  });
+
   test('the customers show their declared columns in their declared order, the credit limit in its own cell', async ({
     page,
-    cast,
   }) => {
-    await signInAs(page, cast.user);
     await settleRead(page, 'customers', () => page.goto('/1/customers'));
 
     // --- The columns and the order the declaration sets, with no order in the address ---
@@ -136,9 +141,7 @@ test.describe("Acme's search declarations", () => {
   test("the customers' tiles show the picture, the code under the name and the active badge", async ({
     page,
     lang,
-    cast,
   }) => {
-    await signInAs(page, cast.user);
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=tiles'));
 
     // C-001, the first by the declared order, has a picture (every sixth customer does).
@@ -151,11 +154,9 @@ test.describe("Acme's search declarations", () => {
   test('the credit filter and the created-by-me switch apply from the Filters popup, each to its own address key', async ({
     page,
     lang,
-    cast,
   }) => {
     const text = SEARCH_TEXT[lang];
     await recordReadSignals(page.context(), 'customers');
-    await signInAs(page, cast.user);
     await settleRead(page, 'customers', () => page.goto('/1/customers'));
 
     // --- The credit filter's High option: C-005, a limit of a million, is the first such customer ---
@@ -184,12 +185,10 @@ test.describe("Acme's search declarations", () => {
   test("the sales invoices' tabs show at the title, All first and left out of the address, Open in it", async ({
     page,
     lang,
-    cast,
   }) => {
     const text = SEARCH_TEXT[lang];
     await recordReadSignals(page.context(), 'sales-invoices');
     await page.setViewportSize({ width: 1440, height: 900 });
-    await signInAs(page, cast.user);
     await settleRead(page, 'sales-invoices', () => page.goto('/1/sales-invoices'));
     await expect(page.getByRole('heading', { level: 1, name: text.invoices })).toBeVisible();
 

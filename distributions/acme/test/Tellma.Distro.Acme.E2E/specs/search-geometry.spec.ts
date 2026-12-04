@@ -187,47 +187,43 @@ test.describe('search geometry', () => {
       expect(steady(await controlBoxes(page), width), 'with no rows').toEqual(base);
     });
 
-    // A known gap, so the flow is expected to fail until it closes: the pager
+    // A known gap, pinned as it stands so that its fix shows: the pager
     // reserves its status's width for the digits of the total it shows (spec
     // 0023 §8.1), so a total of another digit count (one row against the
-    // page's tens) narrows it and moves Refresh, and below sm the view toggle,
-    // where spec 0030 §19 keeps the pager's reserved width. The two specs
-    // disagree; the flow fails at its one comparison until they are aligned.
-    test(`the pager and Refresh keep their boxes through a result of another total (${width})${tag}`, async ({
+    // page's tens) narrows it, where spec 0030 §19 keeps the pager's reserved
+    // width. The two specs disagree; once they are aligned the pin fails and
+    // turns into the equality it stands for.
+    test(`known gap: the pager narrows for a total of fewer digits (${width})${tag}`, async ({
       page,
       cast,
     }) => {
-      test.fail();
       await signInAs(page, cast.user);
       // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
       await warmUp(page, '/1');
       await openAt(page, '/1/customers?view=grid', 'customers', width);
-      const { pager, refresh, view } = await controlBoxes(page);
+      const { pager } = await controlBoxes(page);
       expect(pager, 'the pager shows').not.toBeNull();
 
       // One customer's code: a total of one.
       await settleRead(page, 'customers', () => searchField(page).fill('C-001'));
       await expect(gridRows(page)).toHaveCount(1);
       const after = await controlBoxes(page);
-      expect(
-        { pager: after.pager, refresh: after.refresh, view: after.view },
-        'once the row lands',
-      ).toEqual({ pager, refresh, view });
+      expect(after.pager!.width, 'known gap: the pager keeps no reserved width').toBeLessThan(
+        pager!.width,
+      );
     });
   }
 
   // The selection bar swaps the leading group alone (spec 0030 §3.2), so its
-  // Clear takes a tap and Next stays where it was. Below sm it is a known
-  // gap: the pager's Next lies over the bar's Clear and takes the tap, so the
-  // page moves on and the selection stays; the flow is expected to fail there
-  // until the layout closes it. The tap lands where the user's would, on
-  // whatever is drawn at Clear's centre.
+  // Clear takes a tap and the page stays. Below sm it is a known gap, pinned
+  // as it stands so that its fix shows: the pager's Next lies over the bar's
+  // Clear, so what is drawn at Clear's centre is Next. From sm the flow taps
+  // there, as a user would, and the selection clears.
   for (const width of [1440, 390] as const) {
     test(`the selection bar's Clear takes a tap, and the page stays (${width})`, async ({
       page,
       cast,
     }) => {
-      test.fail(width < 576, "below sm the pager's Next lies over Clear");
       await signInAs(page, cast.user);
       // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
       await warmUp(page, '/1');
@@ -238,8 +234,27 @@ test.describe('search geometry', () => {
       const clear = page.locator('tm-search-host [data-tm-selection-clear]');
       await expect(clear).toBeVisible();
       const box = (await clear.boundingBox())!;
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 
+      // --- What is drawn at Clear's centre: Next below sm (the known gap), Clear from sm ---
+      const drawn = await page.evaluate(({ x, y }) => {
+        const element = document.elementFromPoint(x, y);
+        return {
+          next: Boolean(element?.closest('.tm-pager__next')),
+          clear: Boolean(element?.closest('[data-tm-selection-clear]')),
+        };
+      }, centre);
+      if (width < 576) {
+        expect(drawn, "known gap: the pager's Next lies over Clear").toEqual({
+          next: true,
+          clear: false,
+        });
+        return;
+      }
+      expect(drawn, 'Clear is drawn at its centre').toEqual({ next: false, clear: true });
+
+      // --- The tap clears the selection, and the page stays ---
+      await page.mouse.click(centre.x, centre.y);
       await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveCount(0);
       expect(page.url(), 'the page stays').toBe(address);
     });
