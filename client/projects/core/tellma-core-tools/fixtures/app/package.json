@@ -1,0 +1,16 @@
+{
+  "name": "tellma-client-fixture",
+  "version": "0.0.0",
+  "description": "A minimal distribution client that the tellma-client command's tests build.",
+  "private": true,
+  "type": "module",
+  "tellma": {
+    "migrator": "../migrator",
+    "budgets": {
+      "initialJs": {
+        "warn": 242,
+        "note": "The warn line is the fixture's measure rounded up to the next 0.5 KB, as a distribution sets its own: 236.14 KB on a clean build with the bell and the tray and the pinned bar, then 237.65 KB once the home route's chunk imports the attention entry point, which the build then splits from the shell's into a modulepreloaded file of its own, then 237.66 KB once the primary also exports the route error view and its views for the Notifications section of My settings, whose shell renders them inline when its body chunk fails to load, then 238.40 KB (238 to 238.5) once the cache refresher waits for the tab's own writes, the shell frame watches whether its scrolling region needs to be a tab stop, the launcher's listbox scrolls itself and the shell's secondary texts take AA-passing inks. That measure still held a set of the tags the tab's own writes replaced, which the refresher then dropped again, so the next measure is a little lower. Then 238.61 KB (238.5 to 239) with the details page's record actions, where the same local build without them stays within 238.5: the primary, the shell and the attention entry points build to the same files, so the cost is the app build splitting out the modules the lazy record actions share with the first frame. Then 240.13 KB (239 to 240.5) on a clean build once the core feature declares its attention pages: the primary carries the Notifications and Jobs pages' declarations, the open route's page and the two icons the Notifications page draws in its first frame, and the app build splits out what the attention pages' chunks share with it. Then 241.09 KB (240.5 to 241.5) on a clean build once the core feature also declares its stock admin pages: the users', roles', schedules', outgoing emails', exports' and imports' declarations with their actions' visible rules, the access page, their strings and the action icons' loader (+0.96 KB against 240.13; +1.07 on the checkpoint's own tree before the merge). The @tellma/core primary's first-frame share measured 54.53 KB against its 55 KB error line. Then 241.57 KB (241.5 to 242) once both shells register the toasts' shortcut, the preferences take part in a sign-out's flush and the startup retries a failed load of the recent pages', the leader election's and the updates' entry points (+0.31 KB on Acme's Release build: 243.03 to 243.34)."
+      }
+    }
+  }
+}

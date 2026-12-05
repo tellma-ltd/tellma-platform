@@ -1,0 +1,100 @@
+/*
+ * Copyright (c) Tellma Ltd. All rights reserved.
+ *
+ * This source code is licensed under the Apache-2.0 license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/* The search page's segmented controls (the tabs from lg, the view toggle at
+   the toolbar's end) load their code right after the first render. Each sits
+   in a wrapper beside a stand-in that holds its place until the control's
+   code lands and its first update pass has run. The view toggle's stand-in
+   takes the control's geometry from the same tokens and rules: the host box,
+   the track with its border and inset, and two segments, each an icon's box
+   and a label that folds under the same container rule as the toggle's. The
+   tabs' stand-in keeps the control's height. The rules are global, not the
+   search page's own, so the route's code does not carry them. Any change to
+   tm-segmented's geometry must be made here too. */
+
+@layer tm.base {
+  /* The wrapper hands down the size step the page resolves for the controls
+     (`data-size`), as tm-segmented points its ladder: the stand-ins read the
+     field tokens it re-points, and so would a control not yet sized. */
+  .tm-search-host__deferred[data-size='sm'] {
+    --field-height: var(--field-height-sm);
+    --field-font-size: var(--field-font-size-sm);
+    --field-padding-x: var(--field-padding-xsm);
+  }
+
+  .tm-search-host__deferred[data-size='lg'] {
+    --field-height: var(--field-height-lg);
+    --field-font-size: var(--field-font-size-lg);
+    --field-padding-x: var(--field-padding-xlg);
+  }
+
+  /* The block inserts the control before its first update pass, and a frame
+     may paint before that pass runs; the control takes no room until the
+     pass binds its `data-labels` (tm-segmented's own rule). The stand-in,
+     which follows the block, gives way only then, so the control replaces it
+     whole, in one frame. */
+  tm-segmented[data-labels] ~ .tm-search-view-standin,
+  tm-segmented[data-labels] ~ .tm-search-host__segmented-placeholder {
+    display: none;
+  }
+
+  /* The tabs' stand-in: the control's height. */
+  .tm-search-host__segmented-placeholder {
+    display: inline-block;
+    block-size: var(--field-height);
+  }
+
+  /* The view toggle's stand-in: the host box. */
+  .tm-search-view-standin {
+    display: inline-block;
+    vertical-align: middle;
+    font-family: var(--font-ui);
+  }
+
+  /* The track: the sunken box, so the stand-in reads as the empty control. */
+  .tm-search-view-standin > span {
+    display: inline-flex;
+    gap: var(--segmented-inset);
+    block-size: var(--field-height);
+    box-sizing: border-box;
+    padding: var(--segmented-inset);
+    border: var(--border-width) solid var(--border-subtle);
+    border-radius: var(--field-radius);
+    background: var(--surface-sunken);
+  }
+
+  /* A segment, its label's text unpainted. */
+  .tm-search-view-standin > span > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--segmented-icon-gap);
+    padding-inline: var(--field-padding-x);
+    border: var(--border-width) solid transparent;
+    font-size: var(--field-font-size);
+    font-weight: var(--weight-medium);
+    line-height: var(--leading-tight);
+    white-space: nowrap;
+    color: transparent;
+  }
+
+  /* The icon's box, whose bottom edge is the segment's baseline, as the icon's is. */
+  .tm-search-view-standin > span > span::before {
+    content: '';
+    flex: none;
+    inline-size: var(--segmented-icon-size);
+    block-size: var(--segmented-icon-size);
+  }
+
+  /* The labels show from xl, as the toggle's `labels="xl"` does: below it a
+     label's text takes no width, and the gap before it goes with it. */
+  @container (width < 1200px) {
+    .tm-search-view-standin > span > span {
+      gap: 0;
+      font-size: 0;
+    }
+  }
+}

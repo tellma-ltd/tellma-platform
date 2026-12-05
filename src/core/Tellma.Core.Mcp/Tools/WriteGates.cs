@@ -1,0 +1,133 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.AspNetCore.Hosting;
+using Tellma.Core.AspNetCore.Problems;
+using Tellma.Core.Localization;
+using Tellma.Core.Mcp.Hosting;
+using Tellma.Core.Mcp.Observability;
+
+namespace Tellma.Core.Mcp.Tools
+{
+    // Spec 0016 §11.6: the refusals a write tool answers before it calls any service. They run in
+    // the order an agent can act on: the agents' exposure first (no grant changes it), then the
+    // sensitive securables (the web app serves them), then the tenant's state (an operator's call).
+    /// <summary>
+    ///     The refusals of the write tools that no service call makes: a stack or action the
+    ///     distribution keeps read-only for agents, an operation on a sensitive securable, and a
+    ///     mutation the tenant's state refuses.
+    /// </summary>
+    internal static class WriteGates
+    {
+        /// <summary>The problem code of a write to an entity or action that is read-only for agents.</summary>
+        public const string AgentReadOnlyCode = "agent-read-only";
+
+        /// <summary>The string a distribution names its product by in the message language.</summary>
+        private const string DisplayNameKey = "Distribution_DisplayName";
+
+        /// <summary>Refuses a write to a stack, or a mutating action, that agents may only read.</summary>
+        /// <param name="stack">The stack.</param>
+        /// <param name="action">The action, when the write is one; null for a save or a delete.</param>
+        /// <exception cref="McpProblemException">The stack or the action is read-only for agents.</exception>
+        public static void EnsureAgentsMayWrite(StackDescriptor stack, ActionDescriptor? action = null)
+        {
+            ArgumentNullException.ThrowIfNull(stack);
+
+            // A read-shaped action stays open on a read-only stack: only a mutation is a write.
+            bool readOnly = action is null
+                ? stack.Mcp == McpExposure.ReadOnly
+                : IsReadOnlyForAgents(stack.Mcp, action);
+            if (readOnly)
+            {
+                throw new McpProblemException(
+                    new ProblemDescription(StatusCodes.Status403Forbidden, AgentReadOnlyCode)
+                    {
+                        Arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["entity"] = stack.Resource },
+                    },
+                    outcome: McpToolOutcome.Denied);
+            }
+        }
+
+        /// <summary>
+        ///     Whether agents may only read through an action: a mutation, on a stack or of an action
+        ///     that agents may only read. The action tool refuses such an action, and the describer
+        ///     flags it as not served, by this one rule.
+        /// </summary>
+        /// <param name="stack">The exposure of the stack the action belongs to.</param>
+        /// <param name="action">The action.</param>
+        /// <returns>Whether the action tool refuses it.</returns>
+        public static bool IsReadOnlyForAgents(McpExposure stack, ActionDescriptor action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            return action.Mutation && (stack == McpExposure.ReadOnly || action.Mcp == McpExposure.ReadOnly);
+        }
+
+        /// <summary>Refuses an operation whose securable is sensitive, which the web app alone serves.</summary>
+        /// <param name="services">The request's services.</param>
+        /// <param name="resource">The securable's resource.</param>
+        /// <param name="action">The securable's action.</param>
+        /// <exception cref="McpProblemException">The securable is sensitive.</exception>
+        public static void EnsureNotSensitive(IServiceProvider services, string resource, string action)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            if (services.GetRequiredService<ISecurableRegistry>().Find(resource, action) is not { IsSensitive: true })
+            {
+                return;
+            }
+
+            // --- The distribution's name in the message language, else as configured ---
+            string displayName = services.GetService<ResourceTexts>() is ResourceTexts texts && texts.Declares(DisplayNameKey) && texts.Render(DisplayNameKey) is string localized
+                ? localized
+                : services.GetRequiredService<IOptions<DistributionOptions>>().Value.DisplayName ?? string.Empty;
+            throw new McpProblemException(
+                new ProblemDescription(StatusCodes.Status403Forbidden, McpToolCallFilter.SensitiveOperationCode)
+                {
+                    Arguments = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["displayName"] = displayName,
+                        ["resource"] = resource,
+                        ["action"] = action,
+                    },
+                },
+                outcome: McpToolOutcome.Denied);
+        }
+
+        /// <summary>
+        ///     Refuses a mutation the tenant's state refuses: any on a frozen tenant, and one that is
+        ///     not allowed when read-only on a read-only tenant.
+        /// </summary>
+        /// <remarks>
+        ///     The pipeline refuses the same mutation at its persist; refusing it here as well means a
+        ///     destructive call never previews a write that cannot run, and an API action that writes
+        ///     through batches of its own is refused before it starts.
+        /// </remarks>
+        /// <param name="services">The request's services.</param>
+        /// <param name="allowWhenReadOnly">Whether the operation declares that a read-only tenant admits it.</param>
+        /// <exception cref="TenantUnavailableException">The tenant's state refuses the mutation.</exception>
+        public static void EnsureTenantWritable(IServiceProvider services, bool allowWhenReadOnly)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            TenantDescriptor tenant = services.GetRequiredService<IRequestContextAccessor>().Current.RequireTenant();
+            string? refused = tenant.State switch
+            {
+                TenantState.ReadOnly when !allowWhenReadOnly => TenantProblemCodes.ReadOnly,
+                TenantState.Frozen => TenantProblemCodes.Frozen,
+                TenantState.Active or TenantState.ReadOnly or TenantState.Provisioning or TenantState.Suspended or TenantState.Retired => null,
+                _ => null,
+            };
+            if (refused is not null)
+            {
+                throw new TenantUnavailableException(tenant.Id, tenant.State, refused, retryAfter: null);
+            }
+        }
+    }
+}

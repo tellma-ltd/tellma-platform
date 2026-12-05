@@ -1,0 +1,210 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Tellma.Core.Mcp.IntegrationTests.Infrastructure;
+using Tellma.Distro.Acme.Development;
+using Tellma.Distro.Acme.TestSupport;
+
+namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
+{
+    /// <summary>
+    ///     The endpoint's bearer rules and the request filter over Acme's composed host: a token for
+    ///     another audience or another tenant, one naming a second audience, an expired one, one
+    ///     without the API scope, an unlisted browser origin and a GET are refused; a valid token of a
+    ///     service account or a non-member learns no tenant and has every call refused; and a member
+    ///     deactivated while connected is refused by the next call, the write tools' included, while
+    ///     the token is still valid.
+    /// </summary>
+    /// <param name="deployment">The deployment.</param>
+    [Collection(McpSuite.Name)]
+    [Trait("Category", "Integration")]
+    public sealed class EndpointTests(McpDeployment deployment)
+    {
+        /// <summary>The live tenant.</summary>
+        private const int Live = McpDeployment.LiveTenant;
+
+        /// <summary>Another tenant of the deployment.</summary>
+        private const int Other = McpDeployment.ReadOnlyTenant;
+
+        /// <summary>The test's cancellation.</summary>
+        private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+        [Fact]
+        public async Task The_endpoint_refuses_another_audience_another_tenant_no_scope_a_foreign_origin_and_a_get()
+        {
+            using HttpClient client = deployment.Host.Server.CreateClient();
+            string metadata = $"{AcmeMigrator.PublicOrigin}/.well-known/oauth-protected-resource/{Live}/mcp";
+
+            // --- No token, and a token for the public API: a challenge naming the tenant's metadata ---
+            using (HttpResponseMessage none = await PostAsync(client, Live, token: null))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, none.StatusCode);
+                Assert.Equal($"Bearer resource_metadata=\"{metadata}\"", none.Headers.WwwAuthenticate.ToString());
+            }
+
+            using (HttpResponseMessage origin = await PostAsync(client, Live, McpDeployment.UserToken(AcmeMigrator.PublicOrigin)))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, origin.StatusCode);
+                Assert.Equal($"Bearer error=\"invalid_token\", resource_metadata=\"{metadata}\"", origin.Headers.WwwAuthenticate.ToString());
+            }
+
+            // --- The live tenant's token at the other tenant ---
+            using (HttpResponseMessage crossed = await PostAsync(client, Other, McpDeployment.UserToken(McpDeployment.Resource(Live))))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, crossed.StatusCode);
+                Assert.Contains($"/.well-known/oauth-protected-resource/{Other}/mcp", crossed.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+            }
+
+            // --- A token naming a second audience beside the tenant's resource, at either tenant: invalid ---
+            foreach (string[] audiences in (string[][])[[McpDeployment.Resource(Live), McpDeployment.Resource(Other)], [McpDeployment.Resource(Live), AcmeMigrator.PublicOrigin]])
+            {
+                foreach (int tenant in (int[])[Live, Other])
+                {
+                    using HttpResponseMessage doubled = await PostAsync(client, tenant, McpDeployment.UserToken(audiences));
+                    Assert.Equal(HttpStatusCode.Unauthorized, doubled.StatusCode);
+                    Assert.StartsWith("Bearer error=\"invalid_token\"", doubled.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+                }
+            }
+
+            // --- An expired token for the tenant's own resource: invalid ---
+            using (HttpResponseMessage expired = await PostAsync(client, Live, McpDeployment.UserToken(McpDeployment.Resource(Live), expired: true)))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+                Assert.StartsWith("Bearer error=\"invalid_token\"", expired.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+            }
+
+            // --- No API scope: insufficient scope ---
+            using (HttpResponseMessage scopeless = await PostAsync(client, Live, McpDeployment.UserToken(McpDeployment.Resource(Live), scope: "openid")))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, scopeless.StatusCode);
+                Assert.StartsWith("Bearer error=\"insufficient_scope\", scope=\"tellma_api\"", scopeless.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+            }
+
+            // --- An unlisted browser origin ---
+            using (HttpResponseMessage foreign = await PostAsync(client, Live, McpDeployment.UserToken(McpDeployment.Resource(Live)), origin: "https://evil.example"))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+                Assert.Contains("\"code\":\"forbidden\"", await foreign.Content.ReadAsStringAsync(Token), StringComparison.Ordinal);
+            }
+
+            // --- A GET: the stateless server streams nothing ---
+            using (HttpRequestMessage request = new(HttpMethod.Get, McpDeployment.Endpoint(Live)))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", McpDeployment.UserToken(McpDeployment.Resource(Live)));
+                request.Headers.Accept.ParseAdd("text/event-stream");
+                using HttpResponseMessage get = await client.SendAsync(request, Token);
+                Assert.Equal(HttpStatusCode.MethodNotAllowed, get.StatusCode);
+            }
+
+            // --- The tenant's metadata names the resource ---
+            using HttpResponseMessage prm = await client.GetAsync(new Uri(metadata), Token);
+            Assert.Equal(HttpStatusCode.OK, prm.StatusCode);
+            using var document = JsonDocument.Parse(await prm.Content.ReadAsStringAsync(Token));
+            Assert.Equal(McpDeployment.Resource(Live), document.RootElement.GetProperty("resource").GetString());
+        }
+
+        [Fact]
+        public async Task A_service_account_s_valid_token_learns_no_tenant_and_every_call_is_refused_as_individual_required()
+        {
+            string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: "acme-agent", service: true);
+            await using McpClient client = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
+
+            await AssertRefusedAsync(client, "individual-required");
+        }
+
+        [Fact]
+        public async Task A_non_member_s_valid_token_learns_no_tenant_and_every_call_is_refused()
+        {
+            await using McpClient client = await deployment.ConnectAsync(subject: Guid.NewGuid().ToString());
+
+            await AssertRefusedAsync(client, expectedCode: null);
+        }
+
+        [Fact]
+        public async Task A_member_deactivated_while_connected_is_refused_by_the_next_call_though_the_token_is_still_valid()
+        {
+            const string Read = /*lang=json,strict*/ """{"entity":"gl.Center","select":"Id","top":1}""";
+            string token = McpDeployment.UserToken(McpDeployment.Resource(Live), subject: McpDeployment.DeactivationSubject);
+            await using McpClient member = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
+
+            // --- Active: the member's read runs, and the host now holds the member's connection ---
+            string before = await McpCalls.CallAsync(member, McpToolNames.Query, Read);
+            Assert.Contains("returned: 1 rows from skip 0", before, StringComparison.Ordinal);
+
+            // --- Deactivated in the tenant's database while the host runs: the same client's next call, same token, is refused ---
+            await deployment.DeactivateAsync(AcmeDevelopmentPrincipals.SalesMember.Email);
+            JsonObject next = await McpCalls.RefusedAsync(member, McpToolNames.Query, Read);
+            Assert.Equal(404, next["status"]!.GetValue<int>());
+
+            // --- A fresh connection with the same token learns no tenant, and is refused every read and write ---
+            await using McpClient again = await McpDeployment.ConnectWithAsync(deployment.Host, Live, token);
+            await AssertRefusedAsync(again, expectedCode: null);
+            JsonObject save = await McpCalls.RefusedAsync(
+                again,
+                McpToolNames.Save,
+                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}""");
+            Assert.Equal(404, save["status"]!.GetValue<int>());
+        }
+
+        /// <summary>Asserts a connected caller learns no tenant and has a call refused.</summary>
+        /// <param name="client">The client.</param>
+        /// <param name="expectedCode">The refusal's code; null for a 404 that names nothing.</param>
+        /// <returns>A task that completes when the assertions have run.</returns>
+        private static async Task AssertRefusedAsync(McpClient client, string? expectedCode)
+        {
+            // The title is the distribution's display name alone, and the instructions name no tenant.
+            Assert.DoesNotContain(" (", client.ServerInfo.Title, StringComparison.Ordinal);
+            Assert.DoesNotContain("a live tenant", client.ServerInstructions, StringComparison.Ordinal);
+            CallToolResult refused = await client.CallToolAsync(McpToolNames.Describe, cancellationToken: Token);
+            Assert.True(refused.IsError);
+            JsonObject problem = McpCalls.Json(McpCalls.Text(refused));
+            if (expectedCode is null)
+            {
+                Assert.Equal(404, problem["status"]!.GetValue<int>());
+            }
+            else
+            {
+                Assert.Equal(expectedCode, McpCalls.Code(problem));
+            }
+        }
+
+        /// <summary>Posts an initialize request to a tenant's endpoint.</summary>
+        /// <param name="client">The client.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="token">The bearer token; null for none.</param>
+        /// <param name="origin">The browser origin; null for a native client.</param>
+        /// <returns>The response.</returns>
+        private static async Task<HttpResponseMessage> PostAsync(HttpClient client, int tenantId, string? token, string? origin = null)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, McpDeployment.Endpoint(tenantId))
+            {
+                Content = new StringContent(
+                    /*lang=json,strict*/ """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"tests","version":"1.0"}}}""",
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+            request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.Accept.ParseAdd("text/event-stream");
+            if (token is not null)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            if (origin is not null)
+            {
+                request.Headers.Add("Origin", origin);
+            }
+
+            return await client.SendAsync(request, Token);
+        }
+    }
+}

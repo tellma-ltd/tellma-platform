@@ -1,0 +1,28 @@
+{
+  "name": "@tellma/module-gl",
+  "version": "0.1.0",
+  "description": "The general ledger pack's client: the GL feature's declarations, with the Centers page, for distributions that compose the GL module.",
+  "license": "Apache-2.0",
+  "peerDependencies": {
+    "@angular/core": "^22.0.0",
+    "@tellma/core": "^0.1.0",
+    "@tellma/core-ui": "^0.1.0"
+  },
+  "dependencies": {
+    "lucide": "^1.66.0",
+    "tslib": "^2.3.0"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "tellma": {
+    "budgetsInKb": {
+      ".": 0.5,
+      "./centers": 1
+    },
+    "budgetNotes": {
+      ".": "Born at 0.49 KB measured, the ceiling being that measurement rounded up to the next 0.5 KB, under the 1 KB spec 0032 sets: the GL feature's declarations and the Financials section's and Centers' icons, which every app that composes the pack loads with its first frame. The details layout loads with import().",
+      "./centers": "Born at 0.53 KB measured, the ceiling being that measurement rounded up to the next 0.5 KB: the Centers page's layout and its field group, which load with a center's details page. No spec states a figure.",
+      "_": "Ceilings are ratchets. Any raise belongs here with its reason; a raise with no note is a bug."
+    }
+  }
+}
