@@ -384,6 +384,38 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
+
+### D-486 (orchestrator, 2026-12-04): LocalDB down machine-wide; PC-208 held with its e2e unverified
+
+At about 16:00 the shared LocalDB instance MSSQLLocalDB stopped starting, failing with "SQL Server process failed to start". Neither `sqllocaldb stop -k` nor a plain start helped. The instance is SQL Server 2019 (15.0.4382.1). LocalDB 2025 (17.0) is also installed. This is a §9 blocker that stops local verification in every lane, and Ahmad was notified by push and Gmail. Repairing it is his call, because recreating the instance drops every database on it, including Tellma.dev.*.
+
+Meanwhile:
+- PC-171 commits its CI root-cause fixes, but does not push them until its touched specs run locally.
+- PC-208 holds at 4aa361d0. Its review 1 fixes pass every .NET and client check, but its touched e2e specs have not run locally. They must run, chromium then chromium-ar, before it integrates.
+
+New rows from PC-208's fix round:
+- PC-F165: tm-route-host.spec "loads in place on Try again after the Entities chunk failed to load" fails on every run in PC-208's slot (aria-busy stays true). It passed earlier, and PC-208's change is not the cause. Investigate before it reaches CI.
+- PC-F166: the three fixme flows that read pages with a 412 have no owner checkpoint.
+
+PC-208's other seven fixmes are carried:
+- the export, export-ready and own-notice flows to PC-179, after PC-178;
+- the job page and import-stop flows to PC-180;
+- the My settings test email to PC-172, after PC-166.
+
+Addendum (2026-12-04, 16:30): LocalDB is restored. A fresh 2019 instance started normally, so the engine was fine. MSSQLLocalDB's own files (master, model, tempdb, error.log) were held open by a leftover sqlservr.exe that LocalDB no longer tracked. Ahmad ended that process from Task Manager, and the instance then started at 16:29 with all 55 databases intact. No databases were dropped and the instance was not recreated. PC-171 resumes its local e2e. PC-208's e2e still run before it integrates.
+
+### D-485 (orchestrator, 2026-12-04): PC-F152's email-code cap moves into PC-171
+
+PC-171's merge with platform-core brings a full Acme e2e run to 11 principals: PC-216 added a tabs tester. The identity server sends at most 10 email codes per IP per hour, and every e2e browser signs in from one loopback address, so the 11th principal gets no code. Concurrent workers signing in the same principal use the codes up sooner.
+
+PC-F152's fix, a Development-only configurable cap for the e2e host, was folded into PC-208 (94e68bdb). PC-208 is still in review and behind PC-171 in the release queue, so CI on PC-171 would go red on a fault whose fix exists but has not landed. PC-171 therefore takes exactly PC-F152's hunks from 94e68bdb, verbatim or ported identically, and nothing else from PC-208. Production keeps 10 per IP per hour. PC-208's later merge is then a no-op on those hunks.
+
+PC-171's other changes are accepted as listed deviations:
+- the detailsRoute line moves from 91 to 91.5 under D-031 (91.00 measured);
+- the session testers move to subjects ...0010 and ...0011, because PC-216's tabs tester holds ...0009;
+- the sign-out known-gap pin is re-matched to PC-G01's no-session callback.
+
 ### D-484 (orchestrator, 2026-12-04): the MVP gate closes
 
 PC-G01 landed at a4c4e8cc with PR-tier CI 47434679156 green, as a fast-forward. It completes PLAN.md §7.2:
