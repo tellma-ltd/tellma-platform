@@ -262,7 +262,9 @@ export async function enterEdit(page: Page): Promise<void> {
  * sends, which a direct call to the API needs, then warms the app up, so
  * the details page's lazy chunks come from the service worker's cache: a
  * cold load's chunk fetches can abort and leave the page loading. An engine
- * that refuses the worker waits for the app to run instead.
+ * that refuses the worker waits for the app to run instead. The page opens
+ * the tenant once: a second navigation that starts while the worker installs
+ * gives a document the worker never claims.
  *
  * @param page - A fresh page.
  * @param user - The principal.
@@ -271,16 +273,18 @@ export async function enterEdit(page: Page): Promise<void> {
 export async function openTenant(page: Page, user: string): Promise<string> {
   await signInAs(page, user);
   const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
-  await page.goto('/1');
-  const client = (await call).headers()['tellma-client']!;
+  // A failed open reports its own error; the wait's later rejection is then no one's.
+  call.catch(() => undefined);
   if (page.context().browser()?.browserType().name() === 'chromium') {
+    // The warm-up's own navigation is the one that sends the header.
     await warmUp(page, '/1');
   } else {
     // Firefox and WebKit may refuse the worker behind the host's development certificate, which
     // they take no switch to accept: the app boots without it.
+    await page.goto('/1');
     await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
   }
-  return client;
+  return (await call).headers()['tellma-client']!;
 }
 
 /**

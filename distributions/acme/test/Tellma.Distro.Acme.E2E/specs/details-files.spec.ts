@@ -51,9 +51,10 @@ async function squarePng(page: Page, colour: string): Promise<Buffer> {
 
 /**
  * Picks a picture in the customer's Picture field, fits it as it opens and
- * waits for its upload: the field shows the local preview until the
- * uploaded file's id replaces the value, then the uploaded file, staged and
- * shown before any save.
+ * waits for its upload, which starts with the pick: the staged picture then
+ * shows before any save, either as the uploaded file or, when the upload
+ * landed while the fit pane was still open, as the picked file's local
+ * preview.
  *
  * @param page - The page, in edit mode.
  * @param png - The picture's bytes.
@@ -61,7 +62,8 @@ async function squarePng(page: Page, colour: string): Promise<Buffer> {
  */
 async function pickPicture(page: Page, png: Buffer, name: string): Promise<void> {
   const picture = field(page, 'ImageId');
-  const image = picture.locator('img.tm-image__img');
+  // The uploaded file or the local preview: the box shows one or the other.
+  const image = picture.locator('tm-image img');
   // The picture shown before the pick, if any, which the staged one must replace.
   const before = (await image.count()) > 0 ? await image.getAttribute('src') : null;
   // The image's chrome picks through its Replace button, empty or not.
