@@ -79,9 +79,11 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     running the step again inserts nothing and records a hint the catalog lost; a tenant
         ///     provisioned at the step's first version, which has no customer editors, gains their
         ///     role, its editor and the editor's hint on the next run,
-        ///     every other row kept; and a tenant provisioned before the pin keepers gains them, their
-        ///     memberships and their hints on the next run, every other row kept. The invoice approvers'
-        ///     role grants the sales pages' reads with the invoices' assign and post.
+        ///     every other row kept; a tenant provisioned before the pin keepers gains them, their
+        ///     memberships and their hints on the next run, every other row kept; and a tenant
+        ///     provisioned before the invoice approvers gains their role with its grants, the four
+        ///     approvers, their memberships and their hints on the next run, every other row kept. The
+        ///     invoice approvers' role grants the sales pages' reads with the invoices' assign and post.
         /// </summary>
         /// <returns>A task that completes when the data is checked.</returns>
         [Fact]
@@ -297,6 +299,55 @@ namespace Tellma.Distro.Acme.IntegrationTests
             }
 
             Assert.Equal(keepers.Length, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {keeperHints} AND [IsActive] = 1;"));
+
+            // --- A tenant provisioned before the invoice approvers: their role, its grants, the four approvers, their memberships and hints removed ---
+            AcmeDevelopmentPrincipal[] approvers =
+            [
+                AcmeDevelopmentPrincipals.AssignerEnglish,
+                AcmeDevelopmentPrincipals.AssigneeEnglish,
+                AcmeDevelopmentPrincipals.AssignerArabic,
+                AcmeDevelopmentPrincipals.AssigneeArabic,
+            ];
+            string approverEmails = string.Join(", ", approvers.Select(static approver => $"N'{approver.Email}'"));
+            string approverSubjects = string.Join(", ", approvers.Select(static approver => $"'{approver.Subject}'"));
+            string approverHints = string.Create(
+                CultureInfo.InvariantCulture,
+                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] IN ({approverSubjects})");
+            await SqlServerFixture.ExecuteAsync(liveDb, $"""
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId] WHERE R.[Code] = N'{AcmeSampleData.InvoiceApproversRoleCode}';
+                DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] WHERE U.[Email] IN ({approverEmails});
+                DELETE P FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId] WHERE R.[Code] = N'{AcmeSampleData.InvoiceApproversRoleCode}';
+                DELETE FROM [core].[Roles] WHERE [Code] = N'{AcmeSampleData.InvoiceApproversRoleCode}';
+                DELETE FROM [core].[Users] WHERE [Email] IN ({approverEmails});
+                """);
+            await SqlServerFixture.ExecuteAsync(acme.CatalogConnectionString, $"DELETE {approverHints};");
+            Assert.Equal(before - 1 - approvers.Length, await ScalarAsync<int>(liveDb, Census));
+
+            // --- The step at its current version adds them back, and nothing else ---
+            await using (TenantScope scope = await SystemScopeAsync(development.Host, Live))
+            {
+                TenantDescriptor tenant = scope.Services.GetRequiredService<IRequestContextAccessor>().Current.RequireTenant();
+                TenantProvisioningContext context = new(tenant, scope.Services, IsNew: false, AdminSubject: null, AdminEmail: null);
+                await new AcmeSampleDataStep(new DeploymentIdentity(AcmeComposition.Slug, "Development"), TimeProvider.System, NullLogger<AcmeSampleDataStep>.Instance).RunAsync(context);
+            }
+
+            Assert.Equal(before, await ScalarAsync<int>(liveDb, Census));
+            Assert.Equal(
+                ["acme.Currency|Read", "acme.Customer|Read", "acme.SalesInvoice|Assign", "acme.SalesInvoice|Post", "acme.SalesInvoice|Read", "acme.SalesInvoiceLine|Read", "gl.Center|Read"],
+                await ColumnAsync(liveDb, $"""
+                    SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
+                    WHERE R.[Code] = N'{AcmeSampleData.InvoiceApproversRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
+                    """));
+            foreach (AcmeDevelopmentPrincipal approver in approvers)
+            {
+                Assert.Equal(approver.Subject, await ScalarAsync<string>(liveDb, $"SELECT [Subject] FROM [core].[Users] WHERE [Email] = N'{approver.Email}' AND [Kind] = 'Individual';"));
+                Assert.Equal(1, await ScalarAsync<int>(liveDb, $"""
+                    SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
+                    WHERE U.[Email] = N'{approver.Email}' AND R.[Code] = N'{RoleOf(approver)}';
+                    """));
+            }
+
+            Assert.Equal(approvers.Length, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {approverHints} AND [IsActive] = 1;"));
         }
 
         /// <summary>

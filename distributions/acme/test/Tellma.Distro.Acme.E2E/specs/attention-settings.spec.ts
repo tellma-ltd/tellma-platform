@@ -53,7 +53,17 @@ async function flip(dialog: Locator, lang: AcmeLanguage): Promise<boolean> {
 
 test.describe('the Notifications section', () => {
   // --- Pending: the My settings hub, which renders the user's own section (spec 0032 §8) ---
-  test.fixme("My settings' Notifications section saves each change itself, and a test email reaches the mail drop", async () => {});
+  test.fixme(
+    "My settings' Notifications section saves each change itself, and a test email reaches the mail drop",
+    {
+      annotation: {
+        type: 'fixme',
+        description:
+          "Waits for the My settings hub's Notifications page, the only one with test delivery.",
+      },
+    },
+    async () => {},
+  );
 
   test("another user's section saves each change itself, and the next opening reads it from the server", async ({
     page,

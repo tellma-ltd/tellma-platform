@@ -8,6 +8,7 @@ import { goOffline, signInAs, warmUp } from '@tellma/core-testing/e2e';
 import { expect, test } from '../support/acme';
 import {
   ATTENTION_TEXT,
+  GATE_TOLERANCE_MS,
   IDLE_MS,
   OFFLINE_BANNER_MS,
   assignmentsSummary,
@@ -18,6 +19,8 @@ import {
   editContact,
   hubEvents,
   inboxSummary,
+  lastKeyAt,
+  recordKeys,
   serveSummaries,
   servedAssignment,
 } from '../support/attention';
@@ -113,6 +116,7 @@ test.describe('the attention layout', () => {
     await signInAs(page, cast.editor);
     await warmUp(page, '/1');
     await recordShifts(page);
+    await recordKeys(page);
     await editContact(page);
     const editor = page.locator(EDITOR).first();
     const before = { editor: await editor.boundingBox(), bar: await boxes(page, APP_BAR_PARTS) };
@@ -120,14 +124,23 @@ test.describe('the attention layout', () => {
     // --- Offline, typing on past the 5 s that queue the banner ---
     const online = await goOffline(page);
     const started = Date.now();
+    let queuedWhileTyping = false;
     while (Date.now() - started < TYPING_MS) {
       await page.keyboard.type('b');
       await page.waitForTimeout(KEY_GAP_MS);
+      // A second past the 5 s, still typing: queued and announced, and the row held.
+      if (!queuedWhileTyping && Date.now() - started > OFFLINE_BANNER_MS + 1_000) {
+        await expect(bannerAnnouncer(page)).toHaveText(ATTENTION_TEXT[lang].offline, {
+          timeout: KEY_GAP_MS,
+        });
+        await expect(bannerBar(page)).toHaveCount(0, { timeout: KEY_GAP_MS });
+        queuedWhileTyping = true;
+      }
     }
-    const stoppedAt = await page.evaluate(() => performance.now());
+    expect(queuedWhileTyping, 'the banner was queued while the keys kept coming').toBe(true);
+    const lastKey = await lastKeyAt(page);
 
-    // --- Queued and announced, and nothing moved under the keys ---
-    await expect(bannerAnnouncer(page)).toHaveText(ATTENTION_TEXT[lang].offline);
+    // --- Nothing moved under the keys ---
     await expect(bannerBar(page)).toHaveCount(0);
     expect(await editor.boundingBox()).toEqual(before.editor);
     expect(await boxes(page, APP_BAR_PARTS)).toEqual(before.bar);
@@ -135,9 +148,10 @@ test.describe('the attention layout', () => {
     // --- The row opens once the typing stops: the app bar above it holds ---
     await expect(bannerBar(page)).toBeVisible({ timeout: IDLE_MS + 5_000 });
     expect(await boxes(page, APP_BAR_PARTS)).toEqual(before.bar);
-    // The row's opening is the one move, and it comes only after the idle gate.
+    // The row's opening is the one move, and it comes only after the idle gate, measured from
+    // the last key on the page's own clock.
     const shifts = (await settledShifts(page)).filter(
-      (shift) => shift.startTime < stoppedAt + IDLE_MS - KEY_GAP_MS,
+      (shift) => shift.startTime < lastKey + IDLE_MS - GATE_TOLERANCE_MS,
     );
     expect(shifts, describeShifts(shifts)).toEqual([]);
     await online();

@@ -9,6 +9,7 @@ import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 import { type AcmeText, expect, test } from '../support/acme';
 import {
   ASSIGNMENT_CASTS,
+  ATTENTION_SHORTCUTS,
   ATTENTION_TEXT,
   ATTENTION_WIDTHS,
   attentionButton,
@@ -23,8 +24,10 @@ import { callWeb, installTabControls, myUserId, openTab, setTabFocused } from '.
 // The assignments across people and tabs (spec 0028 §5, §7, §8, §12) on the
 // real server: Sara assigns an invoice to Farah, whose tray turns accent in
 // each of her three tabs while one toast shows, in the tab she is in; Farah
-// returns it, and Sara's toast and tray say "Returned by Farah Nasser";
-// posting completes it, and both home lists drop it. The hand-offs are the
+// returns it, and Sara's toast and tray say "Returned by Farah Nasser", her
+// tray opened by its shortcut on the invoice's row, which has no page to
+// open yet is the list's one tab stop (spec 0028 §6.3); posting completes
+// it, and both home lists drop it. The hand-offs are the
 // invoices' own assign and post actions, called through each party's
 // session as the invoice pages would call them, so the flow pins the
 // attention surfaces rather than a page that hands an invoice on. Every
@@ -196,16 +199,29 @@ test.describe('assignments across people and tabs', () => {
       await expect(returned).toHaveCount(1, { timeout: ARRIVAL_MS });
       await expect(returned).toContainText(COMMENTS.back);
       await expect(attentionCounter(page, 'tray')).toHaveAttribute('data-tone', 'accent');
-      await attentionButton(page, 'tray').click();
+      await page.keyboard.press(ATTENTION_SHORTCUTS.tray);
       const tray = attentionPanel(page, 'tray');
       const row = tray
         .locator('[data-tm-row]')
         .filter({ has: page.locator('.tm-attention-row__title', { hasText: serial }) });
+      await expect(tray.locator('[data-tm-row]')).toHaveCount(1);
       await expect(row).toHaveCount(1);
       await expect(row.locator('.tm-attention-row__line')).toHaveText(
         `${words.returnedByFarah}${COMMENTS.back}`,
         { useInnerText: true },
       );
+      // The invoice has no page to open, so its row's link has no target; the list is still one
+      // tab stop: opening focuses the row, the list keys keep it, Tab leaves and Shift+Tab returns.
+      const link = row.locator('[data-tm-row-control]').first();
+      await expect(link).toHaveAttribute('aria-disabled', 'true');
+      await expect(link).not.toHaveAttribute('href');
+      await expect(link).toBeFocused();
+      await page.keyboard.press('End');
+      await expect(link).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(link).not.toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(link).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(tray).toHaveCount(0);
       // The home lists swap sides: Sara's assignments hold it, and Farah's handed-on list.

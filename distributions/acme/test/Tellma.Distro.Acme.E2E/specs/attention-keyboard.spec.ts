@@ -9,6 +9,7 @@ import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 import { expect, test } from '../support/acme';
 import {
   ATTENTION_SHORTCUTS,
+  ATTENTION_TEXT,
   type AttentionSlot,
   attentionButton,
   attentionPanel,
@@ -23,42 +24,20 @@ import {
 } from '../support/attention';
 
 // The attention panels by keyboard alone (spec 0028 §6.3, §7.2, §13 WCAG
-// AA): each panel opens from its shortcut, from a field too; each list is
-// one tab stop whose rows rove with Up, Down, Home and End, and whose row
-// controls follow the reading direction with Left and Right; Delete on a
-// bell row clears it and focus moves to the row in its place; and Escape
-// closes the panel with focus back on its button. At a desktop's width the
-// panels are popovers, at a phone's the end drawer. The summaries and the
-// verbs are served, so the user's real inbox never changes.
+// AA): each panel opens from its shortcut, from a field too, with focus on
+// its first row; each list is one tab stop whose rows rove with Up, Down,
+// Home and End, and whose row controls follow the reading direction with
+// Left and Right; Delete on a bell row clears it, the clear is announced,
+// and focus moves to the row in its place; and Escape closes the panel with
+// focus back on its button. At a desktop's width the panels are popovers,
+// at a phone's the end drawer. The summaries and the verbs are served, so
+// the user's real inbox never changes.
 
 /** The widths: a desktop's popover and a phone's drawer. */
 const WIDTHS = [1440, 390] as const;
 
 /** The rows each panel lists. */
 const ROWS = 3;
-
-/** The Tab presses the flow allows on the way from a panel's start to its list. */
-const MAX_TABS = 12;
-
-/**
- * Presses Tab until focus rests on a row control of a panel's list.
- *
- * @param page - The page.
- * @param panel - The open panel.
- * @returns A promise that settles once a row control holds focus.
- */
-async function tabToRows(page: Page, panel: Locator): Promise<void> {
-  for (let presses = 0; presses < MAX_TABS; presses++) {
-    const inRows = await panel.evaluate((element) =>
-      element.contains(document.activeElement?.closest('[data-tm-row]') ?? null),
-    );
-    if (inRows) {
-      return;
-    }
-    await page.keyboard.press('Tab');
-  }
-  throw new Error(`no row of the panel took focus within ${MAX_TABS} presses of Tab`);
-}
 
 /**
  * A row control of a panel's list.
@@ -73,7 +52,8 @@ function control(panel: Locator, row: number, control = 0): Locator {
 }
 
 /**
- * Opens a panel by its shortcut and moves focus into its list.
+ * Opens a panel by its shortcut, which focuses its first row: no Tab moves
+ * focus there.
  *
  * @param page - The page.
  * @param slot - The panel.
@@ -83,7 +63,6 @@ async function openByShortcut(page: Page, slot: AttentionSlot): Promise<Locator>
   await page.keyboard.press(ATTENTION_SHORTCUTS[slot]);
   const panel = attentionPanel(page, slot);
   await expect(panel.locator('[data-tm-row]')).toHaveCount(ROWS);
-  await tabToRows(page, panel);
   await expect(control(panel, 0)).toBeFocused();
   return panel;
 }
@@ -146,12 +125,15 @@ test.describe('the attention panels by keyboard', () => {
       await page.keyboard.press('Shift+Tab');
       await expect(control(bell, 1)).toBeFocused();
 
-      // --- Delete clears the row, and focus moves to the row in its place ---
+      // --- Delete clears the row, says so, and focus moves to the row in its place ---
       await page.keyboard.press('Home');
       await page.keyboard.press('Delete');
       await expect(bell.locator('[data-tm-row]')).toHaveCount(ROWS - 1);
       await expect(bell.locator('[data-tm-row]').first()).toHaveAttribute('data-tm-id', '9502');
       await expect(control(bell, 0)).toBeFocused();
+      await expect(page.locator('.cdk-live-announcer-element')).toHaveText(
+        ATTENTION_TEXT[lang].cleared,
+      );
 
       // --- Escape closes it, with focus back on the bell ---
       await page.keyboard.press('Escape');

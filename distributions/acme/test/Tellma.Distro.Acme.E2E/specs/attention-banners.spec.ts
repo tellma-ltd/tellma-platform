@@ -9,12 +9,17 @@ import { goOffline, signInAs, warmUp } from '@tellma/core-testing/e2e';
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
   ATTENTION_TEXT,
+  GATE_TOLERANCE_MS,
   IDLE_MS,
   OFFLINE_BANNER_MS,
   bannerAnnouncer,
   bannerBar,
+  bannerOpenedAt,
   editContact,
+  lastKeyAt,
+  recordKeys,
   serveNewerVersion,
+  workerVersions,
 } from '../support/attention';
 import { callWeb } from '../support/tabs';
 
@@ -64,27 +69,34 @@ test.describe('the banner row', () => {
     lang,
   }) => {
     const words = ATTENTION_TEXT[lang];
+    await recordKeys(page);
     await editContact(page);
 
     // --- Offline, and typing on past the 5 s that queue the banner ---
     const online = await goOffline(page);
     const started = Date.now();
+    let queuedWhileTyping = false;
     while (Date.now() - started < TYPING_MS) {
       await page.keyboard.type('b');
       await page.waitForTimeout(KEY_GAP_MS);
       // The row never opens while the keys keep coming.
       await expect(bannerBar(page)).toHaveCount(0);
+      // A second past the 5 s, still typing: queued, so announced at once, while the row holds.
+      if (!queuedWhileTyping && Date.now() - started > OFFLINE_BANNER_MS + 1_000) {
+        await expect(bannerAnnouncer(page)).toHaveText(words.offline, { timeout: KEY_GAP_MS });
+        queuedWhileTyping = true;
+      }
     }
-    const stopped = Date.now();
+    expect(queuedWhileTyping, 'the banner was queued while the keys kept coming').toBe(true);
+    const lastKey = await lastKeyAt(page);
 
-    // --- Queued, so announced at once; the row opens only after the idle gate ---
-    await expect(bannerAnnouncer(page)).toHaveText(words.offline);
+    // --- The row opens only after the idle gate, measured from the last key on the page's clock ---
     await expect(bannerBar(page)).toHaveCount(0);
-    const bar = bannerBar(page);
-    await expect(bar).toBeVisible({ timeout: IDLE_MS + 5_000 });
-    expect(Date.now() - stopped, 'the row opened after the idle gate').toBeGreaterThanOrEqual(
-      IDLE_MS - KEY_GAP_MS,
+    const openedAt = await bannerOpenedAt(page, IDLE_MS + 5_000);
+    expect(openedAt - lastKey, 'the row opened after the idle gate').toBeGreaterThanOrEqual(
+      IDLE_MS - GATE_TOLERANCE_MS,
     );
+    const bar = bannerBar(page);
     await expect(bar).toHaveAttribute('data-tone', 'error');
     await expect(bar.locator('.tm-banner-bar__message')).toContainText(words.offline);
     // A level-1 banner is never dismissed by hand.
@@ -130,10 +142,23 @@ test.describe('the banner row', () => {
     const reload = bar.locator('.tm-banner-bar__action');
     await expect(reload).toHaveText(words.reload);
 
+    // The page still runs the older version: the newer one is only held, ready.
+    expect(
+      (await workerVersions(page)).onLatest,
+      'the page ran the older version before Reload',
+    ).toBe(false);
+
     // --- Reload: the new version resumes the edit with the typed value, and says so ---
     const loaded = page.waitForEvent('load');
     await reload.click();
     await loaded;
+    await expect
+      .poll(async () => (await workerVersions(page)).onLatest, {
+        message: 'the page runs the newer version',
+      })
+      .toBe(true);
+    // The newer version finds nothing newer still, so no update banner follows it.
+    await expect(bar).toHaveCount(0);
     await expect(page.getByRole('button', { name: text.save, exact: true })).toBeVisible();
     await expect(input).toHaveValue(typed);
     await expect(page.locator('tm-details-notice')).toContainText(text.draftRestored);

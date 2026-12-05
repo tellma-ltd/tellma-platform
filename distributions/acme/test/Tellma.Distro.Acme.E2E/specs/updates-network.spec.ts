@@ -53,10 +53,29 @@ test.describe('updates and network', () => {
     await hold.release();
   });
 
-  // --- Pending: a page read to answer with 412 (specs 0030, 0031) ---
-  test.fixme('a page read answered 412 with a newer server build offers the update', async () => {});
-  test.fixme('a page read answered 412 with an older server build reloads into the server build', async () => {});
-  test.fixme('a 412 whose update download is blocked shows the download failure, then Reload anyway', async () => {});
+  // --- Pending: the 412 flows of a page's own read (spec 0024 §5.6, spec 0026 §7), whose pages and dialogs exist; no item owns their flows yet ---
+  const outdatedRead = {
+    annotation: {
+      type: 'fixme',
+      description:
+        "Waits for the flows of a page's own read refused as outdated, and the dialogs it opens.",
+    },
+  };
+  test.fixme(
+    'a page read answered 412 with a newer server build offers the update',
+    outdatedRead,
+    async () => {},
+  );
+  test.fixme(
+    'a page read answered 412 with an older server build reloads into the server build',
+    outdatedRead,
+    async () => {},
+  );
+  test.fixme(
+    'a 412 whose update download is blocked shows the download failure, then Reload anyway',
+    outdatedRead,
+    async () => {},
+  );
 
   test('the update banner shows when the worker finds a new version, and its dismiss closes it', async ({
     page,

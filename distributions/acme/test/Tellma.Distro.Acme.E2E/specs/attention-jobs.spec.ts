@@ -15,14 +15,57 @@ import { test } from '../support/acme';
 // principal's inbox without moving another flow's badges. The flows are
 // pending until then.
 
+/**
+ * The reason a pending flow gives: the surface whose arrival turns it on.
+ *
+ * @param owner - The surface, as the product names it.
+ * @returns The flow's details, with its reason.
+ */
+function waitsFor(owner: string): {
+  readonly annotation: { readonly type: string; readonly description: string };
+} {
+  return { annotation: { type: 'fixme', description: `Waits for ${owner}.` } };
+}
+
+/** The search page's background Export, which starts an export job and raises its notice. */
+const BACKGROUND_EXPORT =
+  "the search page's background Export: its job, its progress and its ready notice";
+
+/** The Exports and Imports pages, which follow a job and show its outcome. */
+const JOB_PAGES = 'the Exports and Imports pages that follow a job to its outcome';
+
 test.describe('the bell, its jobs and its notifications', () => {
   // --- Pending: an export started from a search page (spec 0019 §5, spec 0030 §13) ---
-  test.fixme('an export shows live progress in the bell and stops from it', async () => {});
-  test.fixme('Track opens the export job page, which reaches Succeeded with no click and links the export', async () => {});
-  test.fixme('core.export.ready downloads the export from its toast', async () => {});
+  test.fixme(
+    'an export shows live progress in the bell and stops from it',
+    waitsFor(BACKGROUND_EXPORT),
+    async () => {},
+  );
+  test.fixme(
+    'Track opens the export job page, which reaches Succeeded with no click and links the export',
+    waitsFor(JOB_PAGES),
+    async () => {},
+  );
+  test.fixme(
+    'core.export.ready downloads the export from its toast',
+    waitsFor(BACKGROUND_EXPORT),
+    async () => {},
+  );
   // --- Pending: an import started from a search page (spec 0019 §6, spec 0030 §13) ---
-  test.fixme('an import stopped from the bell asks first, and its Import page shows the stopped outcome', async () => {});
-  // --- Pending: notices in the inbox, which the exports and imports raise (spec 0019 §7) ---
-  test.fixme('a bell row opened in a new tab is marked read', async () => {});
-  test.fixme('Mark as read and Clear act on a selection of the Notifications page', async () => {});
+  test.fixme(
+    'an import stopped from the bell asks first, and its Import page shows the stopped outcome',
+    waitsFor(JOB_PAGES),
+    async () => {},
+  );
+  // --- Pending: notices in the user's own inbox, which the user's own exports are the first to raise (spec 0019 §7) ---
+  test.fixme(
+    'a bell row opened in a new tab is marked read',
+    waitsFor(BACKGROUND_EXPORT),
+    async () => {},
+  );
+  test.fixme(
+    'Mark as read and Clear act on a selection of the Notifications page',
+    waitsFor(BACKGROUND_EXPORT),
+    async () => {},
+  );
 });

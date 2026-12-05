@@ -154,9 +154,12 @@ export class TmRovingRows {
     const stop = this.#stop !== null && this.#list.contains(this.#stop) ? this.#stop : (this.#primary(rows[0]) ?? null);
     this.#stop = stop;
     for (const control of this.#list.querySelectorAll<HTMLElement>(CONTROL)) {
-      const tabIndex = control === stop ? 0 : -1;
-      if (control.tabIndex !== tabIndex) {
-        control.tabIndex = tabIndex;
+      // The attribute, not the tabIndex property, decides: a link with no
+      // href (a row whose target has no page) reports 0 there without being
+      // focusable, so comparing the property would never make it the stop.
+      const tabIndex = control === stop ? '0' : '-1';
+      if (control.getAttribute('tabindex') !== tabIndex) {
+        control.setAttribute('tabindex', tabIndex);
       }
     }
   }

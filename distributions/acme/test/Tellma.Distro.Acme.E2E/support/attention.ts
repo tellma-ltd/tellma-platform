@@ -101,6 +101,65 @@ export const OFFLINE_BANNER_MS = 5_000;
 /** How long the banner row waits without input before it opens or closes, in milliseconds. */
 export const IDLE_MS = 2_000;
 
+/**
+ * How much earlier than the idle gate a move may be measured, in
+ * milliseconds: the gate's timer and the frame that paints the row are the
+ * page's, so a bound read in the page still needs a frame or two of slack.
+ */
+export const GATE_TOLERANCE_MS = 200;
+
+/** The page's record of the last key pressed, kept by {@link recordKeys}. */
+interface KeyRecordWindow {
+  /** When the last key went down, on the page's performance clock. */
+  __tmLastKey?: number;
+}
+
+/**
+ * Records, in each document the page loads from now on, when each key goes
+ * down, so a flow can measure the banner row's idle gate on the page's own
+ * clock rather than across the test's round trips.
+ *
+ * @param page - The page, before it loads the document the flow types in.
+ */
+export async function recordKeys(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    // The event's own time stamp: the moment the key went down, whichever listener reads it.
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        (window as KeyRecordWindow).__tmLastKey = event.timeStamp;
+      },
+      { capture: true },
+    );
+  });
+}
+
+/**
+ * When the last key went down, as {@link recordKeys} recorded it.
+ *
+ * @param page - The page.
+ * @returns The time on the page's performance clock, or `NaN` before any key.
+ */
+export function lastKeyAt(page: Page): Promise<number> {
+  return page.evaluate(() => (window as KeyRecordWindow).__tmLastKey ?? Number.NaN);
+}
+
+/**
+ * Waits for the banner row to open, checking every frame.
+ *
+ * @param page - The page.
+ * @param timeout - How long to wait, in milliseconds.
+ * @returns When the row's bar was first found, on the page's performance clock.
+ */
+export async function bannerOpenedAt(page: Page, timeout: number): Promise<number> {
+  const opened = await page.waitForFunction(
+    () => (document.querySelector('tm-banner-host tm-banner-bar') === null ? 0 : performance.now()),
+    undefined,
+    { polling: 'raf', timeout },
+  );
+  return (await opened.jsonValue()) as number;
+}
+
 /** The keys that toggle each panel from anywhere. */
 export const ATTENTION_SHORTCUTS: Readonly<Record<AttentionSlot, string>> = {
   bell: 'Alt+Shift+U',
@@ -152,6 +211,8 @@ export interface AttentionText {
   readonly sent: string;
   /** The user page's action that opens another user's Preferences dialog. */
   readonly preferences: string;
+  /** What the bell's panel announces when a notification is cleared. */
+  readonly cleared: string;
 }
 
 /** The attention texts in each language, as the app's string packs word them. */
@@ -166,6 +227,7 @@ export const ATTENTION_TEXT: Readonly<Record<AcmeLanguage, AttentionText>> = {
     saved: 'All changes saved',
     sent: 'Sent',
     preferences: 'Change notification settings',
+    cleared: 'Notification cleared',
   },
   ar: {
     bell: 'الإشعارات',
@@ -177,6 +239,7 @@ export const ATTENTION_TEXT: Readonly<Record<AcmeLanguage, AttentionText>> = {
     saved: 'تم حفظ كل التغييرات',
     sent: 'تم الإرسال',
     preferences: 'تغيير إعدادات الإشعارات',
+    cleared: 'مُسح الإشعار',
   },
 };
 
@@ -239,6 +302,43 @@ export async function serveNewerVersion(
     publish: () => {
       newer = true;
     },
+  };
+}
+
+/** Which version of the app the service worker serves, from its debug state. */
+export interface WorkerVersions {
+  /** The hash of the newest manifest the worker holds, or `null` before it holds one. */
+  readonly latest: string | null;
+  /** Whether a page of the context runs that newest version. */
+  readonly onLatest: boolean;
+}
+
+/**
+ * Reads which version the service worker serves the context's pages: the
+ * newest manifest it holds, and whether any page runs it, as its
+ * `/ngsw/state` page reports them.
+ *
+ * @param page - A page the worker controls.
+ * @returns The worker's versions.
+ */
+export async function workerVersions(page: Page): Promise<WorkerVersions> {
+  const state = await page.evaluate(async () =>
+    (await fetch('/ngsw/state', { cache: 'no-store' })).text(),
+  );
+  const hash = /^Latest manifest hash: (\S+)$/mu.exec(state)?.[1];
+  const latest = hash === undefined || hash === 'none' ? null : hash;
+  // Each version's block names its hash, then its clients, comma separated.
+  const versions = [...state.matchAll(/^=== Version (\S+) ===\s+Clients: ?(.*)$/gmu)].map(
+    ([, version, clients]) => ({
+      version,
+      clients: (clients ?? '').split(',').filter((client) => client.trim() !== ''),
+    }),
+  );
+  return {
+    latest,
+    onLatest:
+      latest !== null &&
+      versions.some(({ version, clients }) => version === latest && clients.length > 0),
   };
 }
 
