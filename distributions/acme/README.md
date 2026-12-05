@@ -39,8 +39,8 @@ dotnet run --project distributions/acme/src/Tellma.Distro.Acme.Web
    Each also takes Acme's development data: GL's centers as Acme's 40-node tree, currencies,
    customers, the `Sales` role and 20 sales invoices, and the end-to-end principals
    `sales@localhost`, `centers@localhost`, `editor@localhost`, `pins-en@localhost`,
-   `pins-ar@localhost` and the second administrator `admin-ar@localhost` (with `sandbox@localhost`
-   in tenant 2 alone), who sign in with an email code like the administrator.
+   `pins-ar@localhost`, `tabs@localhost` and the second administrator `admin-ar@localhost` (with
+   `sandbox@localhost` in tenant 2 alone), who sign in with an email code like the administrator.
 2. The web host serves `/api/distribution-info`, `/health/live`, `/health/ready` and the BFF
    (`/bff/login`, `/bff/user`, `/bff/logout`), with the identity engine in process under `/id`. Its
    launch profile turns on the SPA proxy, which starts the client's dev server (`pnpm start` in
@@ -51,6 +51,11 @@ dotnet run --project distributions/acme/src/Tellma.Distro.Acme.Web
 
 `dotnet run --no-launch-profile` runs the web host without the proxy; start the dev server yourself
 with `pnpm start` in the client project.
+
+To check a clone end to end in one command, on Windows or Linux, run `pnpm run smoke` at the
+repository root after `pnpm install`: over databases of its own, it migrates, provisions a third
+tenant, starts the web host and signs the administrator in to open search, details and the admin
+pages (see `test/Tellma.Distro.Acme.E2E/README.md`, "The smoke").
 
 A web host started before `migrate` prints that command instead of a stack trace.
 

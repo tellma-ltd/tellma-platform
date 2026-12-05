@@ -312,5 +312,19 @@ namespace Tellma.Core.Jobs
             Level = LogLevel.Error,
             Message = "The schedule {ScheduleId} cannot be evaluated: {Why} It fires nothing, and is looked at again in an hour.")]
         public static partial void SchedulerScheduleUnusable(ILogger logger, int scheduleId, string why);
+
+        /// <summary>
+        ///     The file retention's delete of a page was refused because a row changed after the page
+        ///     was read: its owner deleted it, or an import's job may run again. The page is read again.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="exception">The refusal.</param>
+        /// <param name="target">The table the page was read from.</param>
+        /// <param name="count">The ids the refused delete named.</param>
+        [LoggerMessage(
+            EventName = "FileRetentionPageReread",
+            Level = LogLevel.Information,
+            Message = "The file retention's delete of {Count} row(s) of {Target} was refused after the page was read; the page is read again.")]
+        public static partial void FileRetentionPageReread(ILogger logger, Exception exception, FileRetentionTarget target, int count);
     }
 }

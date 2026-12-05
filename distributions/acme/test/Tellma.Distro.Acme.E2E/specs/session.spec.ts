@@ -304,12 +304,8 @@ test.describe('session', () => {
     release();
   });
 
-  // --- Pending: a step-up save (spec 0031's details saves) ---
-  test.fixme('a step-up save asks for the stronger sign-in and saves on return', async () => {});
-  // --- Pending: the sign-out flows that need a save in another tab (spec 0031's details saves) ---
-  test.fixme('sign-out across three tabs: a running save that succeeds signs out with no question', async () => {});
-  test.fixme('sign-out across three tabs: a save that fails shows the confirm', async () => {});
-  test.fixme('sign-out across three tabs: a dirty idle tab shows the confirm at once', async () => {});
+  // The step-up save and the sign-outs that meet a save or a dirty tab are
+  // session-sign-out.spec.ts's, with the session tester.
   // --- Pending: signed out elsewhere needs the hub's sign-out message (spec 0025) ---
   test.fixme('signed out elsewhere: the sign-out reaches every tab', async () => {});
 });

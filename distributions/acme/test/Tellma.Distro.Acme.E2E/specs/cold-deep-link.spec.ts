@@ -131,11 +131,18 @@ test.describe('cold deep link', () => {
     // it on its own schedule (a response header, the leader, a poll), not for
     // the page. So is a cacheable list's load (`{segment}/all`): the launch
     // cache loads a list at its first read, here the edit-mode currency
-    // field's label, not the record's round trip.
+    // field's label, not the record's round trip. So is a blob read: the
+    // customer's picture, whose box in each mode fetches the image it draws,
+    // not the record's data.
     const calls: string[] = [];
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
-      if (tmIsServerPath(path) && !path.endsWith('/client/sync') && !path.endsWith('/all')) {
+      if (
+        tmIsServerPath(path) &&
+        !path.endsWith('/client/sync') &&
+        !path.endsWith('/all') &&
+        !path.includes('/blobs/')
+      ) {
         calls.push(request.url());
       }
     });

@@ -251,7 +251,7 @@ describe('the tenant home', () => {
     expect(await toMe!.getSkeletonRows()).toBe(5);
     expect(await byMe!.getSkeletonRows()).toBe(5);
     expect(await recents!.getState()).toBe('Pages you visit show up here');
-    expect(await toMe!.getViewAllHref()).toBeNull();
+    expect(await toMe!.getViewAllHref()).toBe('/17/assignments');
     await tmSettleUntil(() => rig.telemetry.recent().some((item) => item.name === 'tm.home.rendered'), 'the visit is timed');
     expect(rig.telemetry.recent().find((item) => item.name === 'tm.home.rendered')?.props).toMatchObject({ warm: false, hatch: false, lists: 'skeleton' });
   });

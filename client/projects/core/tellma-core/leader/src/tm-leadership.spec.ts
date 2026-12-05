@@ -505,23 +505,20 @@ describe('TmLeadership over other registrations', () => {
     expect(routes).not.toContain('acme/jobs/other');
   });
 
-  it("reads the platform's inbox on election, and never reads the assignments, which the store keeps all the same", async () => {
+  it("reads the platform's inbox and assignments on election, once each, and stores each copy", async () => {
     const rig = await tmLeaderRig(() => new TmFakeApiHost(), TM_ATTENTION_DOCUMENTS);
+    const summary = tmFakeAssignmentsSummary({ open: 2 });
     rig.api.respond('inbox/summary', tmFakeInboxSummary());
+    rig.api.respond('assignments/summary', summary);
     fakeTimers();
 
     const tab = rig.tab({ noHub: true });
     await tmUntil(() => tab.leader.isLeader());
-    await tmUntil(() => rig.store.doc(TM_LEADER_T17, 'inbox')() !== undefined);
+    await tmUntil(() => rig.store.doc(TM_LEADER_T17, 'inbox')() !== undefined && rig.store.doc(TM_LEADER_T17, 'assignments')() !== undefined);
     await tmPause();
     const routes = rig.api.calls().map((call) => call.route);
     expect(routes.filter((route) => route === 'inbox/summary')).toHaveLength(1);
-    expect(routes).not.toContain('assignments/summary');
-
-    // The assignments document reads as absent, and stores and reads like any other.
-    expect(rig.store.doc(TM_LEADER_T17, 'assignments')()).toBeUndefined();
-    const summary = tmFakeAssignmentsSummary({ open: 2 });
-    await rig.store.put(TM_LEADER_T17, 'assignments', { tag: null, savedAt: Date.now(), data: summary });
+    expect(routes.filter((route) => route === 'assignments/summary')).toHaveLength(1);
     expect(rig.store.doc(TM_LEADER_T17, 'assignments')()?.data).toEqual(summary);
   });
 });

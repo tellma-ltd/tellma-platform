@@ -381,7 +381,8 @@ jobs:
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run typecheck
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run lint
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run test
-      - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
+      - id: publish
+        run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: The published wwwroot serves the hashed app and its worker
         shell: bash
         run: |
@@ -428,6 +429,19 @@ jobs:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --global-timeout 1020000
+      # The smoke of a clean clone (`pnpm run smoke`) on the same host, over databases of its own: a
+      # fresh SQL Server container, migrate, the provisioning of a third tenant, the web host over
+      # the published app, and one flow that signs the administrator in and opens search, details
+      # and the admin pages. It runs whenever the publish succeeded, even after the browser suite
+      # failed, so each gives its own verdict. Its global timeout (12 minutes, the host's start
+      # included) ends a run below the step's limit with its report written for the upload below.
+      - name: Acme smoke (Linux)
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.publish.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
       - name: Upload the Acme Playwright report on failure
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4

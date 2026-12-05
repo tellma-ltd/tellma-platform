@@ -513,6 +513,7 @@ export { TmBanners, type TmBannerLevel, type TmBannerOptions, type TmBannerRef, 
 export { TmInputIdle } from './src/attention/tm-input-idle';
 export {
   TM_ATTENTION_DOCUMENTS,
+  type TmAssignmentsSeenResult,
   type TmAssignmentsSummary,
   type TmInboxRunningJob,
   type TmInboxSummary,

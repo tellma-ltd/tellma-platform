@@ -12,7 +12,7 @@ import {
   expect,
 } from '@playwright/test';
 
-import type { AcmeLanguage } from './acme';
+import { type AcmeLanguage, type AcmeTestOutcome, reportIfFailed } from './acme';
 
 // The tenant shell's facts the shell flows share: its texts in each
 // project's language, its parts by their classes, the calls a flow sends to
@@ -478,8 +478,9 @@ function preferenceWrites(tenant: number): (url: URL) => boolean {
 }
 
 /**
- * Ends a flow whose preference writes were held: aborts the writes held and
- * any the app sends as it goes, leaves the app's page, deletes the user's two
+ * Ends a flow whose preference writes were held: when the test failed, has
+ * the page watch read the page first; then aborts the writes held and any
+ * the app sends as it goes, leaves the app's page, deletes the user's two
  * pin preferences in the tenant through the server, checking that the
  * delete's answer holds neither, then closes the page and drops the routes
  * still running, such as a sync's answer rewritten in flight. A write that
@@ -489,14 +490,18 @@ function preferenceWrites(tenant: number): (url: URL) => boolean {
  *
  * @param page - The flow's page.
  * @param tenant - The tenant whose pins the flow served, 1 when omitted.
+ * @param outcome - How the test has ended so far, the running test's when omitted.
  */
-export async function closeHeld(page: Page, tenant = 1): Promise<void> {
+export async function closeHeld(page: Page, tenant = 1, outcome?: AcmeTestOutcome): Promise<void> {
   // --- No held write reaches the server ---
   // A write still paused when the page closes is let through, so the writes
   // held so far are aborted, and a later route, which runs first, aborts the
   // ones the app sends as it leaves.
   const context = page.context();
   await context.route(preferenceWrites(tenant), (route) => route.abort().catch(() => undefined));
+  // A failed test's page watch reads the page before it goes; a write the report's pagehide
+  // flushes is held or aborted by the routes, and the held ones are aborted next.
+  await reportIfFailed(page, outcome);
   const held = HELD_WRITES.get(context)?.splice(0) ?? [];
   await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
   await page.goto('about:blank');

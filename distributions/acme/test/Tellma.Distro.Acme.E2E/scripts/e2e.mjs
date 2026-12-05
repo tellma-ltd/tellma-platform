@@ -17,24 +17,18 @@
  * Usage: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run e2e [playwright args...]
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseEnv } from 'node:util';
+
+import { hostPort } from './host-port.mjs';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const repoRoot = resolve(packageDir, '..', '..', '..', '..');
 const require = createRequire(import.meta.url);
 const playwrightCli = require.resolve('@playwright/test/cli', { paths: [packageDir] });
 
 // --- The port: the worktree's, or the OS's ---
-const portsFile = join(repoRoot, '.dev-ports.local');
-const pinned = existsSync(portsFile)
-  ? parseEnv(readFileSync(portsFile, 'utf8'))['ACME_WEB_E2E']
-  : undefined;
-const port = pinned !== undefined && /^\d+$/.test(pinned) ? Number(pinned) : await osAssignedPort();
+const port = await hostPort('ACME_WEB_E2E');
 
 // --- The caller's paths: the host runs in this package's folder, so a relative webroot is made absolute here ---
 const env = { ...process.env, ACME_E2E_PORT: String(port) };
@@ -51,17 +45,3 @@ const child = spawn(process.execPath, [playwrightCli, 'test', ...process.argv.sl
   stdio: 'inherit',
 });
 child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
-
-/** A port the OS reports free on the loopback interface. */
-function osAssignedPort() {
-  return new Promise((settle, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() =>
-        settle(typeof address === 'object' && address !== null ? address.port : 0),
-      );
-    });
-  });
-}

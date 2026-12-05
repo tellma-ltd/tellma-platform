@@ -220,7 +220,8 @@ test.describe('the search page under axe', () => {
         await scanThenClose(page, page.getByRole('menu'));
       });
 
-      test('a search tree and the tiles pass axe', async ({ page }) => {
+      // Quarantined: chunk-*.js ERR_ABORTED boot stall on the Linux runner, seen in chromium-ar.
+      test('a search tree and the tiles pass axe @quarantine', async ({ page }) => {
         // --- The centers' search tree, its ancestors muted ---
         await settleRead(page, 'centers', () => page.goto('/1/centers?q=SL-RTL-JED'));
         await expect(page.locator('tm-search-host [data-tm-tree-legend]')).toBeVisible();

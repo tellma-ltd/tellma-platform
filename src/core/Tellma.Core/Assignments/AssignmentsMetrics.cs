@@ -9,15 +9,19 @@ using Tellma.Core.Abstractions.Assignments;
 namespace Tellma.Core.Assignments
 {
     /// <summary>
-    ///     The assignment writer's instrument on the core meter: the rows a committed write inserted,
-    ///     closed or deleted, by operation and resource. No instrument carries a tenant or a user.
+    ///     The assignments' instruments on the core meter: the rows a committed write inserted, closed
+    ///     or deleted, by operation and resource; and the summaries read. No instrument carries a
+    ///     tenant or a user.
     /// </summary>
     internal sealed class AssignmentsMetrics
     {
         /// <summary>Rows written, by operation and resource.</summary>
         private readonly Counter<long> _written;
 
-        /// <summary>Creates the instrument.</summary>
+        /// <summary>Summaries read.</summary>
+        private readonly Counter<long> _summaries;
+
+        /// <summary>Creates the instruments.</summary>
         /// <param name="meterFactory">The host's meter factory, which owns the meter's lifetime.</param>
         public AssignmentsMetrics(IMeterFactory meterFactory)
         {
@@ -28,6 +32,16 @@ namespace Tellma.Core.Assignments
                 AssignmentsTelemetryNames.Written,
                 "{assignment}",
                 "Assignment rows a committed write inserted, closed or deleted, by operation and resource.");
+            _summaries = meter.CreateCounter<long>(
+                AssignmentsTelemetryNames.Summaries,
+                "{summary}",
+                "Assignment summaries read, each one call of the tray's or the home lists' summary.");
+        }
+
+        /// <summary>Records one summary read.</summary>
+        public void RecordSummary()
+        {
+            _summaries.Add(1);
         }
 
         /// <summary>Records the rows one committed statement wrote; nothing when it wrote none.</summary>

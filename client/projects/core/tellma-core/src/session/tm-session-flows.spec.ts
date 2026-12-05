@@ -24,7 +24,7 @@ import { TmRecordingTabBus } from '../state/bus/tm-tab-bus.testing.util';
 import { TM_DRAFT_KEY_PREFIX, TM_DRAFTS_STORAGE, tmDraftPrefix, tmStorageKeys } from '../state/memory/tm-draft-keys';
 import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { TM_PROFILE_COOKIE_DELETE, TmSessionPaths } from './tm-session-paths';
-import { TM_SIGN_OUT_WAIT_MS, TM_SIGNING_OUT_LIFT_MS, TmSessionFlows } from './tm-session-flows';
+import { TM_SIGN_IN_ERROR_COOKIE, TM_SIGN_OUT_WAIT_MS, TM_SIGNING_OUT_LIFT_MS, TmSessionFlows } from './tm-session-flows';
 import { tmProfileCookies } from './tm-profile.testing.util';
 import { TM_SESSION_END_KEY } from './tm-session-end';
 import { TM_SESSION_HOST, type TmSessionStorage } from './tm-session-host';
@@ -334,6 +334,47 @@ describe('TmSessionFlows', () => {
     });
   });
 
+  describe('a sign-in that came back without completing', () => {
+    /** Starts the app as a tab that left to sign in again as the test user, or as no one. */
+    async function returned(sub: string | null, error: string): Promise<TmFlowsRig> {
+      const mark = { at: Date.now() - 5_000, expired: false, returnUrl: '/17/centers', auto: false, sub, hash: '' };
+      const rig = await setUp({ boot: { mark, profile: null, cold: false, auto: null } });
+      rig.host.cookieJar = `${tmProfileCookies(TM_TEST_SUB, 'en')}; ${TM_SIGN_IN_ERROR_COOKIE}=${error}`;
+      return rig;
+    }
+
+    it('says that a step-up needs a stronger sign-in method the account does not have, once', async () => {
+      const rig = await returned(TM_TEST_SUB, 'unmet_authentication_requirements');
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      rig.flows.started(TM_TEST_SUB);
+      expect(toast).toHaveBeenCalledWith({
+        tone: 'error',
+        title: "Couldn't confirm it's you",
+        detail: "This needs a stronger way to sign in, such as a passkey, which your account doesn't have yet. Add one on your account page, then try again.",
+        duration: 'sticky',
+      });
+      // The note is read once: the cookie goes with it.
+      expect(rig.host.cookieWrites).toEqual([`${TM_SIGN_IN_ERROR_COOKIE}=; Max-Age=0; Path=/; Secure`]);
+    });
+
+    it('asks to try again after any other error of a step-up', async () => {
+      const rig = await returned(TM_TEST_SUB, 'access_denied');
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      rig.flows.started(TM_TEST_SUB);
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Couldn't confirm it's you", detail: 'Try again. If it keeps happening, contact your administrator.' }),
+      );
+    });
+
+    it('drops the note of an earlier attempt after a first sign-in, saying nothing', async () => {
+      const rig = await returned(null, 'login_required');
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      rig.flows.started(TM_TEST_SUB);
+      expect(toast).not.toHaveBeenCalled();
+      expect(rig.host.cookieWrites).toEqual([`${TM_SIGN_IN_ERROR_COOKIE}=; Max-Age=0; Path=/; Secure`]);
+    });
+  });
+
   describe('the changed-user path', () => {
     it("drops the previous user's drafts, tells the other tabs of the new user, and restarts at the root, once", async () => {
       const rig = await setUp();
@@ -517,6 +558,27 @@ describe('TmSessionFlows', () => {
         duration: 'sticky',
       });
       expect(rig.host.replaced).toEqual([]);
+    });
+
+    it.each([
+      ['the server answers 401', new TmApiError({ kind: 'unauthenticated', status: 401, code: 'unauthenticated' })],
+      ['the cookie was gone before the call left', new TmApiError({ kind: 'unauthenticated' })],
+    ])('signs out to the signed-out page when the session had already ended: %s', async (_case, failure) => {
+      const rig = await setUp();
+      rig.store.boot.patch({ sub: TM_TEST_SUB, lastTenantId: 17 });
+      rig.api.respond('/bff/logout', () => Promise.reject(failure));
+      const toast = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      let settled = false;
+      void rig.paths.ɵsignOut().finally(() => (settled = true));
+      await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
+      // The sign-out the user asked for, not a toast blaming the connection.
+      expect(rig.host.replaced).toEqual(['/signed-out']);
+      expect(settled).toBe(false);
+      expect(toast).not.toHaveBeenCalled();
+      expect(rig.paths.state()).toBe('signing-out');
+      expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+      expect(rig.bus.types()).toEqual(['drafts.query', 'session.signing-out', 'session.signed-out']);
+      expect(rig.store.boot.read()).toMatchObject({ sub: null, lastTenantId: null });
     });
 
     it("shows another tab's sign-out, and lifts it after 15 s without the signed-out message", async () => {

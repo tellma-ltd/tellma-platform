@@ -505,6 +505,30 @@ export class TmFakeDiscover {
 export type TmFakeDiscoverAnswer = TmQueryexDiscoverResult | ((request: TmQueryexDiscoverRequest) => Promise<TmQueryexDiscoverResult> | TmQueryexDiscoverResult);
 
 // @public
+export interface TmFakeDisplayMedia {
+    (options: DisplayMediaStreamOptions): Promise<MediaStream>;
+    readonly calls: readonly DisplayMediaStreamOptions[];
+    readonly streams: readonly MediaStream[];
+}
+
+// @public
+export function tmFakeDisplayMedia(options?: TmFakeDisplayMediaOptions): TmFakeDisplayMedia;
+
+// @public
+export interface TmFakeDisplayMediaOptions {
+    readonly firstFrame?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
+    readonly height?: number;
+    readonly outcome?: TmFakeDisplayMediaOutcome;
+    readonly paint?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
+    readonly still?: boolean;
+    readonly surface?: 'browser' | 'monitor' | 'window' | null;
+    readonly width?: number;
+}
+
+// @public
+export type TmFakeDisplayMediaOutcome = 'declined' | 'failed' | 'granted' | 'stalled';
+
+// @public
 export class TmFakeHub {
     get connections(): readonly TmFakeHubConnection[];
     readonly factory: TmHubFactory;
@@ -1070,6 +1094,41 @@ export class TmSettingsPageHarness extends ComponentHarness {
     isForbidden(): Promise<boolean>;
     selectTab(label: string): Promise<void>;
 }
+
+// @public
+export interface TmSupportDialogAlert {
+    readonly heading: string | null;
+    readonly reference: string | null;
+    readonly text: string;
+}
+
+// @public
+export class TmSupportDialogHarness extends ComponentHarness {
+    getAnnouncement(): Promise<string>;
+    getButton(label: string): Promise<TmButtonHarness>;
+    getCounter(): Promise<string | null>;
+    getDownloadOnly(): Promise<TmSupportDialogAlert | null>;
+    getFailure(): Promise<TmSupportDialogAlert | null>;
+    getFooterButtons(): Promise<string[]>;
+    getMessage(): Promise<TmInputHarness | null>;
+    getNotice(): Promise<string | null>;
+    getPageDataBox(): Promise<TmCheckboxHarness | null>;
+    getScreenshotButton(label: string): Promise<TmButtonHarness>;
+    getScreenshotButtons(): Promise<string[]>;
+    getScreenshotNote(): Promise<string>;
+    getSent(): Promise<TmSupportDialogAlert | null>;
+    getState(): Promise<TmSupportDialogState>;
+    getUploadProgress(): Promise<TmProgressBarHarness | null>;
+    getWarning(): Promise<string | null>;
+    hasScreenshot(): Promise<boolean>;
+    static hostSelector: string;
+    pressSendShortcut(): Promise<void>;
+    setMessage(text: string): Promise<void>;
+    viewDump(): Promise<unknown>;
+}
+
+// @public
+export type TmSupportDialogState = 'compose' | 'download-only' | 'failed' | 'loading' | 'sending' | 'sent';
 
 // @public
 export class TmSupportOfflineHarness extends ComponentHarness {

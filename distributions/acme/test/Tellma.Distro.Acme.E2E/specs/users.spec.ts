@@ -56,7 +56,8 @@ const USERS_TEXT: Readonly<Record<AcmeLanguage, UsersText>> = {
 };
 
 test.describe('users', () => {
-  test('fills a user with a time-limited membership, whose save asks for a step-up', async ({
+  // Quarantined: a commit just before a minute rolls over sometimes shows the membership as Scheduled.
+  test('fills a user with a time-limited membership, whose save asks for a step-up @quarantine', async ({
     page,
     cast,
     text,

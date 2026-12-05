@@ -30,7 +30,7 @@ own.
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
 | `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version and the update banner; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
-| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`) and the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use | lazy, through `import()` by `TmSupport` |
+| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) and the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use | lazy, through `import()` by `TmSupport` |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
 | `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by | with the code that imports it |
 | `@tellma/core/search-normalize` | `tmSearchNormalize`, the one text folding the launcher, the shortcuts filter, the field tree and the reports list match with | with the code that imports it |
@@ -410,16 +410,15 @@ A feature declares a leader document with a `TM_LEADER_DOCUMENTS` multi provider
 the route the leader reads it from, the events that re-read it, its client format version, and an
 optional `pollWhile`. Every tab reads it from the store; none but the leader fetches it.
 
-`provideTellma` registers the platform's own, `TM_ATTENTION_DOCUMENTS`: for now only `inbox`
-(`inbox/summary`, re-read on `inbox.changed` and `job.changed`, and polled while a job is `Pending`
-or `Running`, so a lost job event never strands the bell's progress ring). Its client mirror is
-`TmInboxSummary`, and `TmLaunchCache.docs.inbox` reads it for the routed tenant, so the bell and
-the home lists render warm with no request. `assignments` (`assignments/summary`, mirrored by
-`TmAssignmentsSummary`) joins it once the server maps its route; until then a registered read
-would fail on every leader refresh. Meanwhile it is a plain store format in `TM_DOC_FORMATS`, so
-`TmLaunchCache.docs.assignments` reads `undefined` and the tray and the home widgets show their
-no-data state; do not register it in `TM_LEADER_DOCUMENTS` elsewhere. Each name is registered once:
-a second registration of a name throws in development, and production keeps the first.
+`provideTellma` registers the platform's own, `TM_ATTENTION_DOCUMENTS`: `inbox` (`inbox/summary`,
+re-read on `inbox.changed` and `job.changed`, and polled while a job is `Pending` or `Running`, so a
+lost job event never strands the bell's progress ring) and `assignments` (`assignments/summary`,
+re-read on `assignments.changed`). Their client mirrors are `TmInboxSummary` and
+`TmAssignmentsSummary`, and `TmLaunchCache.docs.inbox` and `TmLaunchCache.docs.assignments` read
+them for the routed tenant, so the bell, the tray and the home lists render warm with no request.
+Their formats come from these registrations, not from `TM_DOC_FORMATS`; do not register either name
+in `TM_LEADER_DOCUMENTS` elsewhere. Each name is registered once: a second registration of a name
+throws in development, and production keeps the first.
 
 ## The HTTP layer
 
@@ -860,9 +859,11 @@ loads from `@tellma/core/attention-pages` with `import()`.
   (every 5 s when the event cannot reach this viewer, else every 30 s) run quiet refreshes, at most
   one in flight and one queued, and a status change is announced politely.
 
-The Assignments page is declared (`tmAssignments`) in a module of its own, which nothing in the
-primary imports yet, so the bundle drops it: it joins the core feature only once the server
-composes the assignments' entity, which the merge would otherwise refuse as unknown. The list cells
+The Assignments page (`tmAssignments`) is a member of the core feature, declared in a module of
+its own: its three tabs (Assigned to me, Assigned by me, All), its target cell, whose body is a
+chunk of `/attention-pages`, and a row link that opens the row's target. The stack's `summary` and
+`seen` actions serve the tray and the home lists, so the declaration lists them to leave them out
+of every page. The list cells
 ship in the entry point itself; the open route's and the job details page's bodies are chunks of
 their own, each behind a thin shell that draws a skeleton and, if the chunk does not load, the
 inline client-outdated or offline view.
