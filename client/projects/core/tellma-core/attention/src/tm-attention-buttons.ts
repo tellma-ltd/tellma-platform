@@ -113,14 +113,13 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
     button {
       position: relative;
       isolation: isolate;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+      display: grid;
+      place-items: center;
       inline-size: 30px;
       block-size: 30px;
       padding: 0;
       border: 0;
-      border-radius: var(--radius-md);
+      border-radius: var(--tm-app-bar-attention-hover-radius, var(--radius-md));
       background: transparent;
       color: inherit;
       cursor: pointer;
@@ -131,14 +130,12 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
     button::before {
       position: absolute;
       z-index: -1;
-      inset-block: calc((30px - var(--tm-app-bar-hit-height, 30px)) / 2);
-      inset-inline: 0;
-      border-radius: var(--tm-app-bar-attention-hover-radius, var(--radius-md));
+      inset: var(--tm-app-bar-hit-inset, 0) 0;
+      border-radius: inherit;
       content: '';
     }
 
-    button:hover::before,
-    button[aria-expanded='true']::before {
+    button:is(:hover, [aria-expanded='true'])::before {
       background: color-mix(in srgb, currentColor 10%, transparent);
     }
 

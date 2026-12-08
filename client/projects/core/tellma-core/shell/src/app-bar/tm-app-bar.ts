@@ -287,10 +287,10 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       --tm-app-bar-attention-hover-radius: 0;
       --tm-app-bar-start-inset: max(var(--tm-app-bar-start-space), env(safe-area-inset-left));
       --tm-app-bar-end-inset: max(var(--space-3), env(safe-area-inset-right));
-      --tm-app-bar-hit-height: var(--tm-app-bar-height, 40px);
+      --tm-app-bar-hit-inset: calc(50% - var(--tm-app-bar-height, 40px) / 2);
       background: var(--ink-900);
       color: var(--text-on-dark);
-      font: var(--weight-regular) var(--text-sm) / var(--leading-ui) var(--font-ui);
+      font: var(--weight-regular) var(--text-xs) / var(--leading-ui) var(--font-ui);
       --icon-size: 16px;
       --counter-halo: var(--ink-900);
       /* Ink-surface treatments derive from the palette in either page theme. */
@@ -320,17 +320,11 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     /* Transparent extensions participate in hit testing and hover without growing the visual boxes. */
     button::before {
       position: absolute;
-      inset-block: calc((var(--tm-app-bar-control-height, 30px) - var(--tm-app-bar-hit-height)) / 2);
-      inset-inline: 0;
+      inset: var(--tm-app-bar-hit-inset) 0;
       content: '';
     }
 
-    button:disabled {
-      cursor: default;
-      opacity: 0.4;
-    }
-
-    button:not(:disabled):hover,
+    button:hover,
     button[aria-expanded='true'] {
       background: var(--tm-app-bar-hover);
     }
@@ -373,9 +367,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     /* The 30 px icon buttons. */
     .tm-app-bar__icon-button,
     .tm-app-bar__group-search {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+      display: grid;
+      place-items: center;
       inline-size: 30px;
       block-size: 30px;
       border-radius: var(--radius-md);
@@ -441,10 +434,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       border-end-end-radius: 0;
       background: var(--tm-app-bar-hover);
       color: var(--text-on-dark);
-      font-size: var(--text-xs);
       font-weight: var(--weight-medium);
       --icon-size: 14px;
-      --tm-app-bar-control-height: calc(30px - 2 * var(--border-width));
     }
 
     .tm-app-bar__group-search {
@@ -452,7 +443,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       border-radius: calc(var(--field-radius) - var(--border-width));
       border-start-start-radius: 0;
       border-end-start-radius: 0;
-      --tm-app-bar-control-height: calc(30px - 2 * var(--border-width));
     }
 
     /* The field: the launcher's input from md, capped by width. */
@@ -465,7 +455,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       block-size: 100%;
       padding-inline: calc(var(--field-padding-xsm) - var(--border-width));
       border-inline-start: var(--border-width) solid var(--tm-app-bar-seam);
-      font-size: var(--text-xs);
       cursor: text;
       --icon-size: 14px;
     }
@@ -517,11 +506,10 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       border-radius: var(--radius-full);
       background: var(--warning-bg);
       color: var(--text-body);
-      font-size: var(--text-xs);
       font-weight: var(--weight-semibold);
       white-space: nowrap;
       --icon-size: 12px;
-      --tm-app-bar-control-height: calc(20px - 2 * var(--border-width));
+      --tm-app-bar-hover: var(--warning-bg);
     }
 
     .tm-app-bar__marker tm-icon {
@@ -532,21 +520,16 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       border-color: var(--badge-accent-bg);
       background: var(--badge-accent-bg);
       color: var(--badge-accent-text);
+      --tm-app-bar-hover: var(--badge-accent-bg);
     }
 
     .tm-app-bar__marker--accent tm-icon {
       color: inherit;
     }
 
-    .tm-app-bar__marker:not(:disabled):hover,
+    .tm-app-bar__marker:hover,
     .tm-app-bar__marker[aria-expanded='true'] {
       filter: brightness(1.1);
-      background: var(--warning-bg);
-    }
-
-    .tm-app-bar__marker--accent:not(:disabled):hover,
-    .tm-app-bar__marker--accent[aria-expanded='true'] {
-      background: var(--badge-accent-bg);
     }
 
     /*
@@ -565,8 +548,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       box-sizing: border-box;
       padding-inline: var(--tm-app-bar-end-inset);
       border-radius: 0;
-      font-size: var(--text-xs);
-      --tm-app-bar-control-height: var(--tm-app-bar-hit-height);
     }
 
     /* The first frame's face: tm-avatar's initials on the same tone. */
@@ -697,7 +678,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
         padding: 0;
         border-radius: var(--radius-md);
         background: transparent;
-        --tm-app-bar-control-height: 30px;
       }
 
       .tm-app-bar__group-search,
@@ -712,7 +692,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
         inline-size: 24px;
         block-size: 24px;
         padding: 0;
-        --tm-app-bar-control-height: calc(24px - 2 * var(--border-width));
       }
 
       .tm-app-bar__marker-label {

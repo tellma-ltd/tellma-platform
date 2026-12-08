@@ -162,10 +162,9 @@ class TmInstalledHistory {
 
     .tm-shell-history__button {
       position: relative;
-      display: inline-flex;
+      display: grid;
       flex: none;
-      align-items: center;
-      justify-content: center;
+      place-items: center;
       inline-size: 30px;
       block-size: 30px;
       padding: 0;
@@ -179,8 +178,7 @@ class TmInstalledHistory {
     /* Extend only the hit area: the row's top and bottom are still easy targets. */
     .tm-shell-history__button::before {
       position: absolute;
-      inset-block: calc((30px - var(--tm-app-bar-hit-height, 30px)) / 2);
-      inset-inline: 0;
+      inset: var(--tm-app-bar-hit-inset, 0) 0;
       content: '';
     }
 
