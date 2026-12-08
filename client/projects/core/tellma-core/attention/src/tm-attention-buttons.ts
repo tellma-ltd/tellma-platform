@@ -112,6 +112,7 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
 
     button {
       position: relative;
+      isolation: isolate;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -125,8 +126,19 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
       cursor: pointer;
     }
 
-    button:hover,
-    [aria-expanded='true'] {
+    /* Paint hover on the same full-height surface that receives pointer events.
+       Isolation keeps this layer behind the icon and counter without escaping the button. */
+    button::before {
+      position: absolute;
+      z-index: -1;
+      inset-block: calc((30px - var(--tm-app-bar-hit-height, 30px)) / 2);
+      inset-inline: 0;
+      border-radius: var(--tm-app-bar-attention-hover-radius, var(--radius-md));
+      content: '';
+    }
+
+    button:hover::before,
+    button[aria-expanded='true']::before {
       background: color-mix(in srgb, currentColor 10%, transparent);
     }
 

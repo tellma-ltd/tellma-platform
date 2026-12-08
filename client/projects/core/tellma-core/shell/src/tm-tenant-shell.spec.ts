@@ -33,8 +33,8 @@ import { TmLauncher } from './launcher/tm-launcher';
 import { TM_SHELL_ERROR_VIEWS } from './tm-shell-errors';
 
 // The tenant shell in a whole test app, through its harness: each of its
-// states (warm, a cold sync pending with the session button's box kept
-// through the synced names, failed, client-outdated, a tenant that is gone
+// states (warm, a cold sync pending with the session button anchored at the
+// inline end through the synced names, failed, client-outdated, a tenant that is gone
 // or unavailable, a replaced main), the app bar's names, avatar tone,
 // markers with their popovers, slots, reserved boxes, session button keys
 // and installed-mode history (through the Navigation API or the router, a
@@ -199,10 +199,10 @@ describe('the tenant shell', () => {
     });
 
     // The widths at which the session button shows names: the tenant's
-    // alone (md to lg) and the user's with the tenant's (from xl).
-    for (const width of [1000, 1440]) {
+    // alone (sm to md) and the user's with the tenant's (from lg).
+    for (const width of [800, 1100]) {
       for (const dir of ['ltr', 'rtl'] as const) {
-        it(`keeps the session button's box from the cold names to the synced ones (${width} px, ${dir})`, async () => {
+        it(`fits the session names while keeping the button at the inline end (${width} px, ${dir})`, async () => {
           const viewport = [window.innerWidth, window.innerHeight] as const;
           await page.viewport(width, 900);
           // The tokens the button's geometry reads, at the default theme's
@@ -222,30 +222,25 @@ describe('the tenant shell', () => {
             document.querySelector('tm-app-bar')!.setAttribute('dir', dir);
             await tmSettle();
             const button = document.querySelector<HTMLElement>('.tm-app-bar__session')!;
-            const box = (): number[] => {
-              const { x, y, width, height } = button.getBoundingClientRect();
-              return [x, y, width, height];
-            };
-            // Where each element inside the button starts: its inline-start
-            // edge and its top, which a layout shift is measured by.
-            const edge = (element: Element): number[] => {
-              const { left, right, top } = element.getBoundingClientRect();
-              return [dir === 'rtl' ? right : left, top];
+            const end = (): number => {
+              const { left, right } = button.getBoundingClientRect();
+              return dir === 'rtl' ? left : right;
             };
             // The cold names: the profile's user name and the tenant's skeleton.
             expect(button.querySelector('.tm-app-bar__tenant-skeleton')).not.toBeNull();
-            const cold = box();
-            const inside = [...button.querySelectorAll('*')].map((element) => ({ element, edge: edge(element) }));
+            const coldEnd = end();
+            const coldWidth = button.getBoundingClientRect().width;
             answer(TM_COLD_SYNC);
-            await tmSettleUntil(() => button.querySelector('.tm-app-bar__tenant') !== null, 'the tenant name renders');
+            await tmSettleUntil(
+              () => button.querySelector('.tm-app-bar__tenant') !== null,
+              'the tenant name renders',
+            );
             await tmSettle();
-            expect(box()).toEqual(cold);
-            // What the sync kept, the face and the user's name among them, starts where it did.
-            const kept = inside.filter(({ element }) => element.isConnected);
-            expect(kept.map(({ element }) => element.className)).toContain('tm-app-bar__user');
-            for (const { element, edge: before } of kept) {
-              expect(edge(element), element.className).toEqual(before);
-            }
+            expect(end()).toEqual(coldEnd);
+            // Short synced names release the placeholder's space instead of
+            // leaving an empty fixed-width tail at the end of the app bar.
+            expect(button.getBoundingClientRect().width).toBeLessThan(coldWidth);
+            expect(button.getBoundingClientRect().width).toBeLessThanOrEqual(260);
           } finally {
             for (const name of Object.keys(tokens)) {
               root.removeProperty(name);
@@ -503,7 +498,8 @@ describe('the tenant shell', () => {
     // The unit runner serves no brand file, so the image may be loading or failed: each box comes from its file's ratio alone.
     for (const [width, box] of [
       [1000, [(14 * 736) / 208, 14]],
-      [600, [18 * 1.5, 18]],
+      [576, [(14 * 736) / 208, 14]],
+      [575, [18 * 1.5, 18]],
     ] as const) {
       it(`has its file's box whether or not the file has loaded (${width} px)`, async () => {
         const viewport = [window.innerWidth, window.innerHeight] as const;
@@ -515,12 +511,65 @@ describe('the tenant shell', () => {
           const { width: inline, height: block } = image.getBoundingClientRect();
           expect(inline).toBeCloseTo(box[0], 1);
           expect(block).toBe(box[1]);
-          // The link's box is the image's, so the bar's next item starts where the final wordmark ends.
-          expect(document.querySelector('.tm-app-bar__wordmark')!.getBoundingClientRect().width).toBeCloseTo(box[0], 1);
+          // Both insets belong to the wordmark link's symmetric clickable area.
+          const link = document.querySelector<HTMLElement>('.tm-app-bar__wordmark')!;
+          const style = getComputedStyle(link);
+          const insets = (Number.parseFloat(style.paddingInlineStart) || 0) + (Number.parseFloat(style.paddingInlineEnd) || 0);
+          expect(link.getBoundingClientRect().width).toBeCloseTo(box[0] + insets, 1);
         } finally {
           await page.viewport(...viewport);
         }
       });
+    }
+  });
+
+  describe('the app bar hit areas', () => {
+    for (const width of [375, 700, 1200]) {
+      for (const dir of ['ltr', 'rtl'] as const) {
+        it(`targets the full row height and both page edges (${width} px, ${dir})`, async () => {
+          const viewport = [window.innerWidth, window.innerHeight] as const;
+          await page.viewport(width, 900);
+          try {
+            await start({ docs: docsWith({ category: 'Sandbox' }), providers: [{ provide: TM_HISTORY_HOST, useValue: { installed: null, standalone: true, navigation: null } }] });
+            await open();
+            await tmSettleUntil(() => document.querySelector('tm-shell-history button') !== null, 'the history controls render');
+            const bar = document.querySelector<HTMLElement>('tm-app-bar')!;
+            bar.setAttribute('dir', dir);
+            // The test app has no global theme: supply the geometry used by the hit areas.
+            const tokens = {
+              '--space-1': '4px', '--space-2': '8px', '--space-3': '12px', '--space-4': '16px',
+              '--border-width': '1px', '--field-padding-xsm': '10px', '--field-radius': '6px',
+              '--avatar-size-sm': '24px', '--tm-app-bar-height': '40px', 'block-size': '40px',
+              '--warning-border': 'gray',
+            };
+            for (const [name, value] of Object.entries(tokens)) {
+              bar.style.setProperty(name, value);
+            }
+            await tmSettle();
+            const row = bar.getBoundingClientRect();
+            // Hit-test the real browser target above and below each visible button's visual box.
+            for (const button of bar.querySelectorAll<HTMLButtonElement>('button')) {
+              if (button.getClientRects().length === 0) continue;
+              const box = button.getBoundingClientRect();
+              for (const y of [row.top + 1, row.bottom - 1]) {
+                expect(document.elementFromPoint(box.left + box.width / 2, y)?.closest('button'), button.className).toBe(button);
+              }
+            }
+            const wordmark = bar.querySelector('.tm-app-bar__wordmark')!;
+            const session = bar.querySelector('.tm-app-bar__session')!;
+            for (const control of [wordmark, session]) {
+              const style = getComputedStyle(control);
+              expect(style.paddingInlineStart).toBe(style.paddingInlineEnd);
+            }
+            const inlineStart = dir === 'rtl' ? row.right - 1 : row.left + 1;
+            const inlineEnd = dir === 'rtl' ? row.left + 1 : row.right - 1;
+            expect(document.elementFromPoint(inlineStart, row.top + 1)?.closest('a')).toBe(wordmark);
+            expect(document.elementFromPoint(inlineEnd, row.bottom - 1)?.closest('button')).toBe(session);
+          } finally {
+            await page.viewport(...viewport);
+          }
+        });
+      }
     }
   });
 

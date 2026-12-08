@@ -44,8 +44,8 @@ import { TmShellSlots, type TmShellSlotView } from './tm-shell-slots';
 
 // The tenant app bar (spec 0027 §7.1): one 40 px ink row whose items run
 // from the wordmark to the session button and collapse by breakpoint in a
-// fixed order. Every item has a fixed box, so nothing moves when counts,
-// names or states change. The breakpoints are CSS media queries over spec
+// fixed order. Icon controls keep fixed boxes; the session button fits its
+// names up to a cap. The breakpoints are CSS media queries over spec
 // 0010 §B.1's widths, so the bar's first frame is right at every width and
 // the hidden items leave the accessibility tree with their boxes.
 //
@@ -55,8 +55,8 @@ import { TmShellSlots, type TmShellSlotView } from './tm-shell-slots';
 // tm-avatar's, and the chunk's avatar, which can show the user's photo,
 // replaces them once it loads. The Menu button, the search field and the
 // search buttons open the launcher, whose panel is a deferred chunk of its
-// own; from lg up the field is the launcher's combobox input, and an open
-// that beats the chunk shows a skeleton in the panel's place, which below lg
+// own; from md up the field is the launcher's combobox input, and an open
+// that beats the chunk shows a skeleton in the panel's place, which below md
 // holds focus, so the keys typed meanwhile are the launcher's. Each button
 // hands itself to the launcher as it opens it, so focus can go back to it
 // where a press does not focus a button (Safari, iOS). In installed
@@ -92,15 +92,15 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
   imports: [NgComponentOutlet, RouterLink, TmAttentionButton, TmCounter, TmIcon, TmSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- The wordmark, a link to the tenant's home: the mark below md. -->
+    <!-- The wordmark, a link to the tenant's home: the mark below sm. -->
     <a class="tm-app-bar__wordmark" [routerLink]="home()" (click)="navigated()">
       <picture>
-        <source media="(width < 768px)" srcset="brand/mark-on-dark.svg" />
+        <source media="(width < 576px)" srcset="brand/mark-on-dark.svg" />
         <img src="brand/wordmark-on-dark.svg" [alt]="homeLabel()" />
       </picture>
     </a>
     <!--
-      Menu and search, grouped from md; the field from lg, its keycap from xl.
+      Menu and search, grouped from sm; the field from md, its keycap from lg.
       A press inside the group is the launcher's own, never an outside press.
     -->
     <div class="tm-app-bar__group" data-tm-launcher-trigger (pointerenter)="prefetchLauncher()" (focusin)="prefetchLauncher()">
@@ -129,7 +129,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       </button>
       <label class="tm-app-bar__field">
         <tm-icon [svg]="searchIcon" />
-        <!-- The launcher's combobox input from lg up: its listbox and active option are the panel's. -->
+        <!-- The launcher's combobox input from md up: its listbox and active option are the panel's. -->
         <input
           #field
           type="text"
@@ -152,7 +152,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
         <kbd class="tm-app-bar__keycap" aria-hidden="true">{{ keycap }}</kbd>
       </label>
     </div>
-    <!-- Back and forward, in installed mode only, from md: their box, which their chunk fills. -->
+    <!-- Back and forward, in installed mode only, from sm: their box, which their chunk fills. -->
     @if (installed()) {
       <span class="tm-app-bar__history">
         @if (historyButtons(); as buttons) {
@@ -161,7 +161,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       </span>
     }
     <span class="tm-app-bar__spacer"></span>
-    <!-- Search, after the spacer below md. -->
+    <!-- Search, after the spacer below sm. -->
     <button
       #narrowSearch
       type="button"
@@ -176,7 +176,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     >
       <tm-icon [svg]="searchIcon" />
     </button>
-    <!-- The distribution's slots, from md; below it, the session menu lists them. -->
+    <!-- The distribution's slots, from sm; below it, the session menu lists them. -->
     @for (item of slots; track item.slot.id) {
       <button
         #slotButton
@@ -202,7 +202,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     <!-- The help and assistant slots: reserved, with no width. -->
     <span data-tm-slot="help" hidden></span>
     <span data-tm-slot="assistant" hidden></span>
-    <!-- The markers: chips from md, icon circles below. -->
+    <!-- The markers: chips from sm, icon circles below. -->
     @for (marker of markers(); track marker) {
       <button
         #markerButton
@@ -266,7 +266,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     <ng-container #overlayHost />
     <!--
       The launcher's skeleton, in its panel's place, while an open waits for
-      its chunk; below lg it holds focus, the input not being there yet.
+      its chunk; below md it holds focus, the input not being there yet.
     -->
     @if (launcherPending()) {
       <div #launcherSkeleton popover="manual" class="tm-app-bar__launcher-skeleton" role="dialog" tabindex="-1" aria-busy="true" [attr.aria-label]="menuLabel()">
@@ -275,24 +275,39 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     }
   `,
   styles: `
-    /* The ink bar, the same in both themes, padded clear of the window's safe areas. */
+    /* The ink bar: edge controls own its insets, so their hit areas reach the window edges. */
     :host {
       display: flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: var(--tm-app-bar-gap);
       block-size: 100%;
       box-sizing: border-box;
-      /* The insets are physical sides, whatever the direction. */
-      padding-right: max(var(--space-4), env(safe-area-inset-right));
-      padding-left: max(var(--space-4), env(safe-area-inset-left));
+      --tm-app-bar-start-space: var(--space-4);
+      --tm-app-bar-gap: var(--space-2);
+      --tm-app-bar-attention-hover-radius: 0;
+      --tm-app-bar-start-inset: max(var(--tm-app-bar-start-space), env(safe-area-inset-left));
+      --tm-app-bar-end-inset: max(var(--space-3), env(safe-area-inset-right));
+      --tm-app-bar-hit-height: var(--tm-app-bar-height, 40px);
       background: var(--ink-900);
       color: var(--text-on-dark);
       font: var(--weight-regular) var(--text-sm) / var(--leading-ui) var(--font-ui);
       --icon-size: 16px;
       --counter-halo: var(--ink-900);
+      /* Ink-surface treatments derive from the palette in either page theme. */
+      --tm-app-bar-fill: color-mix(in srgb, var(--white) 7%, transparent);
+      --tm-app-bar-hover: color-mix(in srgb, var(--white) 10%, transparent);
+      --tm-app-bar-border: color-mix(in srgb, var(--white) 12%, transparent);
+      --tm-app-bar-seam: color-mix(in srgb, var(--white) 14%, transparent);
+    }
+
+    /* Safe-area insets name physical edges; swap them for the logical edge controls in RTL. */
+    :host:dir(rtl) {
+      --tm-app-bar-start-inset: max(var(--tm-app-bar-start-space), env(safe-area-inset-right));
+      --tm-app-bar-end-inset: max(var(--space-3), env(safe-area-inset-left));
     }
 
     button {
+      position: relative;
       flex: none;
       padding: 0;
       border: 0;
@@ -302,6 +317,14 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       cursor: pointer;
     }
 
+    /* Transparent extensions participate in hit testing and hover without growing the visual boxes. */
+    button::before {
+      position: absolute;
+      inset-block: calc((var(--tm-app-bar-control-height, 30px) - var(--tm-app-bar-hit-height)) / 2);
+      inset-inline: 0;
+      content: '';
+    }
+
     button:disabled {
       cursor: default;
       opacity: 0.4;
@@ -309,13 +332,13 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     button:not(:disabled):hover,
     button[aria-expanded='true'] {
-      background: rgb(255 255 255 / 0.1);
+      background: var(--tm-app-bar-hover);
     }
 
     a:focus-visible,
     button:focus-visible {
-      outline: var(--focus-ring-width) solid var(--text-on-dark);
-      outline-offset: 1px;
+      outline: var(--focus-ring-width) solid var(--focus-ring-color);
+      outline-offset: var(--focus-ring-offset);
     }
 
     /* The wordmark never mirrors. */
@@ -323,7 +346,17 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       display: flex;
       flex: none;
       align-items: center;
-      border-radius: var(--radius-sm);
+      align-self: stretch;
+      padding-inline: var(--tm-app-bar-start-inset);
+      /* The symmetric inner padding also supplies the space before Menu. */
+      margin-inline-end: calc(-1 * var(--tm-app-bar-gap));
+      border-radius: 0;
+    }
+
+    /* Keep the edge controls' keyboard rings inside the viewport. */
+    .tm-app-bar__wordmark:focus-visible,
+    .tm-app-bar__session:focus-visible {
+      outline-offset: calc(-1 * var(--focus-ring-width));
     }
 
     /*
@@ -352,6 +385,15 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       position: relative;
     }
 
+    /* Standalone navigation icons share the attention controls' softer foreground. */
+    .tm-app-bar__narrow-search,
+    .tm-app-bar__group-search,
+    .tm-app-bar__history,
+    [data-tm-slot='bell'],
+    [data-tm-slot='tray'] {
+      color: var(--grey-200);
+    }
+
     /* The two history buttons' box, reserved before their chunk lands. */
     .tm-app-bar__history {
       display: flex;
@@ -369,18 +411,19 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       min-inline-size: 0;
       block-size: 30px;
       box-sizing: border-box;
-      border: var(--border-width) solid rgb(255 255 255 / 0.12);
-      border-radius: 6px;
-      background: rgb(255 255 255 / 0.07);
+      border: var(--border-width) solid var(--tm-app-bar-border);
+      border-radius: var(--field-radius);
+      background: var(--tm-app-bar-fill);
     }
 
     .tm-app-bar__group:focus-within {
-      background: rgb(255 255 255 / 0.1);
-    }
-
-    .tm-app-bar__group:has(:focus-visible) {
-      outline: var(--focus-ring-width) solid var(--text-on-dark);
-      outline-offset: 1px;
+      border-color: var(--accent);
+      background: var(--tm-app-bar-hover);
+      /* A hairline teal edge and translucent halo stay legible on the ink bar.
+         The real outline survives forced colors, where shadows are removed. */
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: 0 0 0 var(--focus-ring-halo-width) color-mix(in srgb, var(--accent) 22%, transparent);
     }
 
     .tm-app-bar__group :focus-visible {
@@ -390,18 +433,29 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     .tm-app-bar__menu {
       display: inline-flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: calc(var(--space-1) * 1.5);
       block-size: 100%;
-      padding-inline: var(--space-2);
-      border-radius: 5px;
+      padding-inline: calc(var(--field-padding-xsm) - var(--border-width));
+      border-radius: calc(var(--field-radius) - var(--border-width));
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+      background: var(--tm-app-bar-hover);
+      color: var(--text-on-dark);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
+      --icon-size: 14px;
+      --tm-app-bar-control-height: calc(30px - 2 * var(--border-width));
     }
 
     .tm-app-bar__group-search {
       block-size: 100%;
-      border-radius: 5px;
+      border-radius: calc(var(--field-radius) - var(--border-width));
+      border-start-start-radius: 0;
+      border-end-start-radius: 0;
+      --tm-app-bar-control-height: calc(30px - 2 * var(--border-width));
     }
 
-    /* The field: the launcher's input from lg, capped by width. */
+    /* The field: the launcher's input from md, capped by width. */
     .tm-app-bar__field {
       display: none;
       flex: 1 1 auto;
@@ -409,9 +463,16 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       gap: var(--space-2);
       min-inline-size: 0;
       block-size: 100%;
-      padding-inline: var(--space-2);
-      border-inline-start: var(--border-width) solid rgb(255 255 255 / 0.12);
+      padding-inline: calc(var(--field-padding-xsm) - var(--border-width));
+      border-inline-start: var(--border-width) solid var(--tm-app-bar-seam);
+      font-size: var(--text-xs);
       cursor: text;
+      --icon-size: 14px;
+    }
+
+    /* Primitive greys keep the ink bar's contrast independent of the page theme. */
+    .tm-app-bar__field tm-icon {
+      color: var(--grey-400);
     }
 
     .tm-app-bar__field input {
@@ -425,18 +486,19 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     }
 
     .tm-app-bar__field input::placeholder {
-      color: inherit;
-      opacity: 0.7;
+      color: var(--grey-400);
+      opacity: 1;
     }
 
     .tm-app-bar__keycap {
       display: none;
       flex: none;
-      padding: 0 var(--space-1);
-      border: var(--border-width) solid rgb(255 255 255 / 0.24);
-      border-radius: var(--radius-sm);
-      font: var(--weight-regular) var(--text-xs) / 16px var(--font-ui);
-      opacity: 0.8;
+      padding: calc(var(--space-1) / 2) calc(var(--kbd-padding-x) + var(--border-width));
+      border: var(--border-width) solid var(--tm-app-bar-border);
+      border-radius: var(--kbd-radius);
+      background: var(--tm-app-bar-fill);
+      color: var(--grey-300);
+      font: var(--weight-medium) var(--kbd-font-size) / 1 var(--font-ui);
     }
 
     .tm-app-bar__spacer {
@@ -449,6 +511,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       align-items: center;
       gap: var(--space-1);
       block-size: 20px;
+      box-sizing: border-box;
       padding-inline: var(--space-2);
       border: var(--border-width) solid var(--warning-border);
       border-radius: var(--radius-full);
@@ -458,6 +521,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       font-weight: var(--weight-semibold);
       white-space: nowrap;
       --icon-size: 12px;
+      --tm-app-bar-control-height: calc(20px - 2 * var(--border-width));
     }
 
     .tm-app-bar__marker tm-icon {
@@ -486,10 +550,9 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     }
 
     /*
-     * The session button: a fixed box wherever it shows names (below), so a
-     * cold launch's names, the cookie's user name and the tenant's skeleton,
-     * give way to the synced ones with nothing moving; the tenant's name
-     * truncates last.
+     * The session button fits its names, capped for long identities, with
+     * equal clickable insets around the avatar and names. The tenant's
+     * name truncates last.
      */
     .tm-app-bar__session {
       display: inline-flex;
@@ -498,9 +561,12 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       gap: var(--space-2);
       min-inline-size: 30px;
       max-inline-size: 260px;
-      block-size: 30px;
-      padding-inline: 3px var(--space-2);
-      border-radius: var(--radius-md);
+      block-size: 100%;
+      box-sizing: border-box;
+      padding-inline: var(--tm-app-bar-end-inset);
+      border-radius: 0;
+      font-size: var(--text-xs);
+      --tm-app-bar-control-height: var(--tm-app-bar-hit-height);
     }
 
     /* The first frame's face: tm-avatar's initials on the same tone. */
@@ -522,13 +588,13 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     /*
      * The names fill the button's height, so a cold line holding only the
-     * tenant's skeleton bar (below xl) starts where the synced text line does.
+     * tenant's skeleton bar (below lg) starts where the synced text line does.
      */
     .tm-app-bar__names {
       display: flex;
       align-self: stretch;
       align-items: center;
-      gap: var(--space-1);
+      gap: calc(var(--space-1) * 1.5);
       min-inline-size: 0;
       white-space: nowrap;
     }
@@ -542,51 +608,39 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     .tm-app-bar__user {
       flex: 0 999 auto;
+      color: var(--grey-300);
     }
 
     .tm-app-bar__tenant {
       flex: 0 1 auto;
+      color: var(--text-on-dark);
       font-weight: var(--weight-semibold);
+    }
+
+    .tm-app-bar__dot {
+      color: var(--grey-400);
     }
 
     .tm-app-bar__tenant-skeleton {
       flex: none;
     }
 
-    /*
-     * The session button's fixed box: from md, the avatar and the tenant's
-     * name, with room for the cold launch's 96 px skeleton (139 px with the
-     * avatar and the insets); from xl, the user's name, the dot and the
-     * tenant's name, where the skeleton leaves the user's name about 40 px.
-     */
-    @media (width >= 768px) {
-      .tm-app-bar__session {
-        inline-size: 160px;
-      }
-    }
-
-    @media (width >= 1200px) {
-      .tm-app-bar__session {
-        inline-size: 200px;
-      }
-    }
-
-    /* Below xl: the tenant's name alone beside the avatar. */
-    @media (width < 1200px) {
+    /* Below lg: the tenant's name alone beside the avatar. */
+    @media (width < 992px) {
       .tm-app-bar__user,
       .tm-app-bar__dot {
         display: none;
       }
     }
 
-    /* From md: the group's Menu with its word; below lg, the group's search icon. */
-    @media (width >= 768px) {
+    /* From sm: the group's Menu with its word; below md, the group's search icon. */
+    @media (width >= 576px) {
       .tm-app-bar__narrow-search {
         display: none;
       }
     }
 
-    @media (width >= 992px) {
+    @media (width >= 768px) {
       .tm-app-bar__group {
         flex-basis: 280px;
         max-inline-size: 280px;
@@ -601,7 +655,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       }
     }
 
-    @media (width >= 1200px) {
+    @media (width >= 992px) {
       .tm-app-bar__group {
         flex-basis: 440px;
         max-inline-size: 440px;
@@ -619,12 +673,11 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       }
     }
 
-    /* Below md: the mark, icon buttons and circles, and the avatar alone; 6 px gaps and 8 px insets. */
-    @media (width < 768px) {
+    /* Below sm: the mark, icon buttons and circles, and the avatar alone, with room at both edges. */
+    @media (width < 576px) {
       :host {
-        gap: 6px;
-        padding-right: max(var(--space-2), env(safe-area-inset-right));
-        padding-left: max(var(--space-2), env(safe-area-inset-left));
+        --tm-app-bar-gap: calc(var(--space-1) * 1.5);
+        --tm-app-bar-start-space: var(--space-3);
       }
 
       .tm-app-bar__wordmark img {
@@ -642,6 +695,9 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
         justify-content: center;
         inline-size: 30px;
         padding: 0;
+        border-radius: var(--radius-md);
+        background: transparent;
+        --tm-app-bar-control-height: 30px;
       }
 
       .tm-app-bar__group-search,
@@ -651,15 +707,12 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
         display: none;
       }
 
-      .tm-app-bar__session {
-        padding-inline: 3px;
-      }
-
       .tm-app-bar__marker {
         justify-content: center;
         inline-size: 24px;
         block-size: 24px;
         padding: 0;
+        --tm-app-bar-control-height: calc(24px - 2 * var(--border-width));
       }
 
       .tm-app-bar__marker-label {
@@ -672,8 +725,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       }
     }
 
-    /* Text that is read but not drawn: the Menu button's word below md. */
-    @media (width < 768px) {
+    /* Text that is read but not drawn: the Menu button's word below sm. */
+    @media (width < 576px) {
       .tm-app-bar__wide {
         display: none;
       }
@@ -681,7 +734,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     /*
      * The launcher's skeleton: the panel's place under the shell's rows from
-     * md up, the Menu modal's below it, full screen below sm.
+     * sm up, the Menu modal's below it, full screen below sm.
      */
     .tm-app-bar__launcher-skeleton {
       position: fixed;
@@ -702,17 +755,10 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       outline: none;
     }
 
-    @media (width < 768px) {
-      .tm-app-bar__launcher-skeleton {
-        inset: var(--modal-lg-margin);
-        block-size: auto;
-        border-radius: var(--modal-radius);
-      }
-    }
-
     @media (width < 576px) {
       .tm-app-bar__launcher-skeleton {
         inset: 0;
+        block-size: auto;
         border-radius: 0;
       }
     }
@@ -721,6 +767,10 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       .tm-app-bar__group,
       .tm-app-bar__marker {
         border-color: CanvasText;
+      }
+
+      .tm-app-bar__group:focus-within {
+        outline-color: Highlight;
       }
     }
   `,
@@ -731,7 +781,7 @@ export class TmAppBar {
   readonly #telemetry = inject(TmTelemetry);
   /** Where the overlays' chunk renders its host. */
   private readonly overlayHost = viewChild.required('overlayHost', { read: ViewContainerRef });
-  /** The search field, the launcher's input from lg up. */
+  /** The search field, the launcher's input from md up. */
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
   /** The Menu button, where the launcher sends focus when no control had it. */
   private readonly menuButton = viewChild.required<ElementRef<HTMLButtonElement>>('menuButton');

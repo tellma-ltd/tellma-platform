@@ -71,13 +71,13 @@ import { TmNavTermsReader } from './tm-nav-terms';
 // The launcher's surface (spec 0027 §9), the deferred chunk TmLauncher
 // creates once at the end of the body:
 //
-// - from lg up, a `popover="manual"` layer under the shell's rows, whose
+// - from md up, a `popover="manual"` layer under the shell's rows, whose
 //   background is the scrim over the page alone, holding the full-width
 //   panel; the app bar's search field is its input;
-// - at md, the same panel with a field of its own at its top;
-// - below md, a TmModal of size lg labelled "Menu", full screen below sm,
+// - at sm, the same panel with a field of its own at its top;
+// - below sm, a TmModal of size lg labelled "Menu", full screen below sm,
 //   with a 44 px field beside Close: the tm-launcher-sheet chunk, loaded
-//   once the viewport is below md.
+//   once the viewport is below sm.
 //
 // The panel shows the browse state (the pinned band below md or while the
 // pinned bar is hidden, the recently visited band, the sections as columns)
@@ -96,7 +96,7 @@ export const TM_LAUNCHER_RECENTS = new InjectionToken<Pick<TmRecents, 'pages'>>(
 
 /** The surface's own deferred pieces, each a chunk it loads when it needs it. Internal: a test delays a load or makes it fail. */
 export interface TmLauncherPieces {
-  /** Loads the Menu modal's content, the surface below md. */
+  /** Loads the Menu modal's content, the surface below sm. */
   sheet(): Promise<typeof import('./tm-launcher-sheet')>;
   /** Loads the providers' runs. */
   runs(): Promise<typeof import('./tm-launcher-runs')>;
@@ -173,7 +173,7 @@ function lengthBand(query: string): string {
 let nextPanel = 0;
 
 /**
- * The launcher's surface: the overlay panel from md up, the Menu modal below
+ * The launcher's surface: the overlay panel from sm up, the Menu modal below
  * it, their browse and typed states, the combobox keyboard and the provider
  * buckets. TmLauncher has it created once and opens and closes it.
  */
@@ -190,12 +190,12 @@ let nextPanel = 0;
   template: `
     <!-- The instructions that describe the input. -->
     <span class="tm-launcher__hint" hidden [id]="hintId">{{ text('hint') }}</span>
-    <!-- From md up: the scrim over the page, holding the panel. -->
+    <!-- From sm up: the scrim over the page, holding the panel. -->
     <div #layer popover="manual" class="tm-launcher">
       @if (kind() === 'panel' || kind() === 'field') {
         <div #panel class="tm-launcher__panel">
           @if (kind() === 'field') {
-            <!-- At md: the panel's own field. -->
+            <!-- At sm: the panel's own field. -->
             <label class="tm-launcher__field">
               <tm-icon [svg]="searchIcon" />
               <input #ownField type="text" class="tm-launcher__own-input" autocomplete="off" spellcheck="false" dir="auto" [placeholder]="searchLabel()" [attr.aria-label]="searchLabel()" [value]="query()" [attr.aria-activedescendant]="activeId()" [attr.aria-controls]="listboxId" [attr.aria-describedby]="hintId" aria-autocomplete="list" aria-expanded="true" role="combobox" [attr.aria-keyshortcuts]="keyShortcuts" (input)="typed($event)" (keydown)="keydown($event)" (keyup)="keyup()" (compositionstart)="composing.set(true)" (compositionend)="compositionEnd()" />
@@ -209,7 +209,7 @@ let nextPanel = 0;
     </div>
     <!--
       The listbox: a group per band, section and bucket, each labelled by its
-      heading. Below md, the Menu modal's content renders it. The listbox is
+      heading. Below sm, the Menu modal's content renders it. The listbox is
       the surface's scroller, so the scrolled region is the combobox's own
       popup; its groups run in columns inside it.
     -->
@@ -506,7 +506,8 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
   readonly #document = inject(DOCUMENT);
   readonly #cdr = inject(ChangeDetectorRef);
   readonly #md = inject(TmBreakpoints).atLeast('md');
-  readonly #lg = inject(TmBreakpoints).atLeast('lg');
+  /** Whether the launcher can use its anchored panel instead of the Menu modal. */
+  readonly #sm = inject(TmBreakpoints).atLeast('sm');
   readonly #base = `tm-launcher-${nextPanel++}`;
   readonly #ids = new Map<string, string>();
   readonly #kind = signal<'closed' | 'panel' | 'field' | 'sheet'>('closed');
@@ -520,11 +521,11 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
   private readonly layer = viewChild.required<ElementRef<HTMLElement>>('layer');
   /** The panel, while it renders. */
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
-  /** The panel's own field, at md. */
+  /** The panel's own field, at sm. */
   private readonly ownField = viewChild<ElementRef<HTMLInputElement>>('ownField');
   #returnTo: HTMLElement | null = null;
   #sheetRef: TmModalRef<void> | null = null;
-  // The Menu modal's chunk, loading or in; `null` until the viewport is first below md, and after a failed load.
+  // The Menu modal's chunk, loading or in; `null` until the viewport is first below sm, and after a failed load.
   #sheetChunk: Promise<typeof import('./tm-launcher-sheet') | null> | null = null;
   // The providers' runs, once their chunk is in; `null` while no provider is registered.
   #runs: TmLauncherRuns | null = null;
@@ -550,7 +551,7 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
   /** Which surface shows: the panel with the app bar's field, the panel with its own, the modal, or none. */
   protected readonly kind = this.#kind.asReadonly();
 
-  /** Whether the app bar's search field is the input: the panel from lg up. */
+  /** Whether the app bar's search field is the input: the panel from md up. */
   readonly usesField = computed(() => this.#kind() === 'panel');
 
   /** Whether an open waits for the Menu modal's chunk. */
@@ -761,14 +762,14 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
       }
     });
     effect(() => {
-      const kind = this.#surfaceFor(this.#md(), this.#lg());
+      const kind = this.#surfaceFor(this.#sm(), this.#md());
       untracked(() => {
-        // An open surface that the new width would not show closes: the modal from md, the panel's input that hides.
+        // An open surface that the new width would not show closes: the modal from sm, the panel's input that hides.
         const open = this.#kind();
         if (open !== 'closed' && open !== kind) {
           this.launcher.close('route');
         }
-        // The Menu modal's chunk loads once the viewport is below md.
+        // The Menu modal's chunk loads once the viewport is below sm.
         if (kind === 'sheet') {
           void this.#loadSheet();
         }
@@ -835,15 +836,15 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
     this.#loadRuns();
     this.#modalsAtOpen = new Set(ɵtmOpenModals());
     const field = this.launcher.ɵfield;
-    const kind = this.#surfaceFor(untracked(this.#md), untracked(this.#lg));
+    const kind = this.#surfaceFor(untracked(this.#sm), untracked(this.#md));
     if (kind === 'sheet') {
-      // --- Below md: the Menu modal, once its chunk is in; TmLauncher answers the wait ---
+      // --- Below sm: the Menu modal, once its chunk is in; TmLauncher answers the wait ---
       // Text typed while the open waited goes on in the field.
       this.sheetFocus.set(via === 'menu' && !typed ? 'close' : 'field');
       this.#kind.set('sheet');
       void this.#openSheet();
     } else {
-      // --- From md up: the panel under the shell's rows ---
+      // --- From sm up: the panel under the shell's rows ---
       this.#kind.set(kind);
       this.#cdr.detectChanges();
       this.layer().nativeElement.showPopover();
@@ -1289,9 +1290,9 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
 
   // --- The input, the outside press and the model's pieces ---
 
-  /** The surface a width shows: the modal below md, the panel with the app bar's field from lg, else the panel with its own. */
-  #surfaceFor(md: boolean, lg: boolean): 'panel' | 'field' | 'sheet' {
-    return !md ? 'sheet' : lg && this.launcher.ɵfield !== null ? 'panel' : 'field';
+  /** The surface a width shows: the modal below sm, the panel with the app bar's field from md, else the panel with its own. */
+  #surfaceFor(sm: boolean, md: boolean): 'panel' | 'field' | 'sheet' {
+    return !sm ? 'sheet' : md && this.launcher.ɵfield !== null ? 'panel' : 'field';
   }
 
   /** Focuses the input and selects its text: the app bar's field, or the panel's own. */
