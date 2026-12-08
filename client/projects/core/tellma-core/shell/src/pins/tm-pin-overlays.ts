@@ -645,6 +645,17 @@ export class TmPinOverlayHost implements TmPinOverlays {
       return { index };
     };
 
+    // Accept immediately on entry, including transitions between a chip's
+    // children and the gaps, rather than waiting for the next dragover tick.
+    const accept = (event: DragEvent): void => {
+      if (placement(event) !== null) {
+        event.preventDefault();
+        if (event.dataTransfer !== null) {
+          event.dataTransfer.dropEffect = 'move';
+        }
+      }
+    };
+
     const listeners: [EventTarget, string, (event: DragEvent) => void][] = [
       [
         element,
@@ -662,19 +673,8 @@ export class TmPinOverlayHost implements TmPinOverlays {
           event.dataTransfer.setData('text/plain', text);
         },
       ],
-      [
-        element,
-        'dragover',
-        (event) => {
-          if (placement(event) === null) {
-            return;
-          }
-          event.preventDefault();
-          if (event.dataTransfer !== null) {
-            event.dataTransfer.dropEffect = 'move';
-          }
-        },
-      ],
+      [element, 'dragenter', accept],
+      [element, 'dragover', accept],
       [
         element,
         'dragleave',

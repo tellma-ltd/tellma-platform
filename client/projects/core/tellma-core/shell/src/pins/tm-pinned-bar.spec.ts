@@ -860,6 +860,18 @@ describe('the pinned bar', () => {
           dataTransfer: data,
         };
         source.dispatchEvent(new DragEvent('dragstart', point));
+        // A new native target needs a move response on entry, before the
+        // next dragover; otherwise the cursor can briefly say "no drop".
+        // Chromium ignores effect writes outside a real drag, so observe
+        // the requested effect through its setter in this synthetic sequence.
+        const effect = vi.spyOn(data, 'dropEffect', 'set');
+        for (const target of [chipOf('a0000001'), chipOf('a0000001').querySelector('.tm-pinned-bar__label')!, track]) {
+          effect.mockClear();
+          const enter = new DragEvent('dragenter', point);
+          target.dispatchEvent(enter);
+          expect(enter.defaultPrevented).toBe(true);
+          expect(effect).toHaveBeenCalledWith('move');
+        }
         const over = new DragEvent('dragover', point);
         track.dispatchEvent(over);
         expect(over.defaultPrevented).toBe(true);

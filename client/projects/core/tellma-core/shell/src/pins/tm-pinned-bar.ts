@@ -414,7 +414,8 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       --button-ghost-text: var(--tm-pinned-bar-text);
       --button-ghost-hover-bg: rgb(255 255 255 / 0.08);
       --button-ghost-active-bg: rgb(255 255 255 / 0.12);
-      --button-disabled-bg: transparent;
+      /* Ghost buttons use the subtle disabled surface token. */
+      --button-disabled-bg-subtle: transparent;
       --button-disabled-text: rgb(255 255 255 / 0.4);
     }
 
