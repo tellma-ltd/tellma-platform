@@ -104,7 +104,7 @@ interface TmBarDrag {
   readonly id: string;
 }
 
-/** Where a drag over the bar would land: into a folder, or before an item's place. */
+/** Where a drag over the bar would land: into a folder, or at a top-level insertion index. */
 type TmBarDrop = { readonly folder: TmPinFolderView } | { readonly index: number };
 
 /** A pin's or folder's name. */
@@ -166,6 +166,16 @@ function nameOf(item: TmPinView | TmPinFolderView): string {
     </tm-popover>
   `,
   styles: `
+    /* Pin menus are navigation links, without an empty leading icon gutter.
+       Submenu panels stay within the root panel's DOM and share these rules. */
+    .tm-pin-overlays__menu .tm-menu__item:not([aria-disabled='true']) {
+      cursor: pointer;
+    }
+
+    .tm-pin-overlays__menu .tm-menu__icon:empty {
+      display: none;
+    }
+
     .tm-pin-overlays__form {
       display: flex;
       flex-direction: column;
@@ -529,11 +539,11 @@ export class TmPinOverlayHost implements TmPinOverlays {
     const element = bar.element;
     const document = this.#document;
     const line = document.createElement('div');
+    line.className = 'tm-pin-overlays__drop-line';
     line.setAttribute('aria-hidden', 'true');
     line.style.cssText = 'position:fixed;z-index:1;inline-size:2px;block-size:20px;background:var(--accent);pointer-events:none;display:none';
     element.append(line);
     let drag: TmBarDrag | null = null;
-    let target: TmBarDrop | null = null;
     let lit: HTMLElement | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -562,13 +572,77 @@ export class TmPinOverlayHost implements TmPinOverlays {
     const clear = (): void => {
       line.style.display = 'none';
       light(null);
-      target = null;
+    };
+    // A successful move may remove its source chip, so finish on document
+    // drop too: that detached source may never bubble a dragend here.
+    const finish = (): void => {
+      if (drag !== null) {
+        this.#dragDrop.ɵend(drag.id);
+        drag = null;
+      }
+      clear();
     };
     // Whether a drag over the open folder menu drops into its folder.
     const menuFolder = (node: EventTarget | null): TmPinFolderView | null => {
       const menu = untracked(this.opened)?.menu;
       const inMenu = node instanceof Element && node.closest('.tm-pin-overlays__menu') !== null;
       return inMenu && menu?.kind === 'folder' && drag !== null && !('folder' in drag.item) ? this.#folder(menu.id) : null;
+    };
+
+    // Resolve from coordinates across the whole track, including gaps and
+    // trailing space. The controls are outside this drop zone. Re-resolve on
+    // drop as well, so a stale dragover can never move a pin to an old target.
+    const placement = (event: DragEvent): TmBarDrop | null => {
+      const track = event.target instanceof Element ? event.target.closest('.tm-pinned-bar__track') : null;
+      if (drag === null || track === null || (event.target as Element).closest('.cdk-overlay-pane') !== null) {
+        clear();
+        return null;
+      }
+      const items = top();
+      const chip = chipOf(event.target);
+      const over = items.find((item) => item.id === chip?.dataset['tmPin']);
+      const rect = chip?.getBoundingClientRect();
+      // The middle of a folder files a pin; its edges still reorder it.
+      if (
+        chip !== null &&
+        rect !== undefined &&
+        over !== undefined &&
+        'folder' in over &&
+        !('folder' in drag.item) &&
+        Math.abs(event.clientX - (rect.left + rect.width / 2)) < rect.width / 4
+      ) {
+        line.style.display = 'none';
+        light(chip);
+        return { folder: over };
+      }
+      light(null);
+      const rtl = this.#l10n.dir() === 'rtl';
+      const chips = [...track.querySelectorAll<HTMLElement>('[data-tm-pin]')].filter((entry) => entry.dataset['tmPin'] !== drag!.item.id);
+      const next = chips.find((entry) => {
+        const box = entry.getBoundingClientRect();
+        const middle = box.left + box.width / 2;
+        return rtl ? event.clientX > middle : event.clientX < middle;
+      });
+      // Below md the current pill leads visually. Insert at the stored place
+      // of the following item; More's leading half means before its first
+      // hidden item, while space beyond it means the end of the entire list.
+      const order = bar.order().filter((id) => id !== drag!.item.id);
+      // The visible chips are an ordered prefix, excluding the drag source.
+      // Subtract More itself to get the first hidden item's place.
+      const before = next?.dataset['tmPin'] === 'more' ? order[chips.length - 1] : next?.dataset['tmPin'];
+      const rest = items.filter((item) => item.id !== drag!.item.id);
+      const index = before === undefined ? rest.length : rest.findIndex((item) => item.id === before);
+      const edge = next ?? chips.at(-1);
+      if (index < 0 || edge === undefined) {
+        clear();
+        return null;
+      }
+      const box = edge.getBoundingClientRect();
+      const x = next === undefined ? (rtl ? box.left : box.right) : rtl ? box.right : box.left;
+      line.style.display = 'block';
+      line.style.left = `${x - 1}px`;
+      line.style.top = `${box.top + (box.height - 20) / 2}px`;
+      return { index };
     };
 
     const listeners: [EventTarget, string, (event: DragEvent) => void][] = [
@@ -578,7 +652,7 @@ export class TmPinOverlayHost implements TmPinOverlays {
         (event) => {
           const chip = chipOf(event.target);
           const item = top().find((entry) => entry.id === chip?.dataset['tmPin']);
-          if (chip === null || item === undefined || event.dataTransfer === null) {
+          if (chip === null || !chip.draggable || item === undefined || event.dataTransfer === null) {
             return;
           }
           const text = 'folder' in item ? item.folder : new URL(item.href, document.baseURI).href;
@@ -592,37 +666,13 @@ export class TmPinOverlayHost implements TmPinOverlays {
         element,
         'dragover',
         (event) => {
-          const chip = chipOf(event.target);
-          if (drag === null || chip === null) {
+          if (placement(event) === null) {
             return;
           }
           event.preventDefault();
-          event.dataTransfer!.dropEffect = 'move';
-          const rect = chip.getBoundingClientRect();
-          const id = chip.dataset['tmPin']!;
-          const items = top();
-          const over = items.find((item) => item.id === id);
-          // A pin over the middle of a folder chip drops inside it.
-          if (over !== undefined && 'folder' in over && !('folder' in drag.item) && Math.abs(event.clientX - (rect.left + rect.width / 2)) < rect.width / 4) {
-            line.style.display = 'none';
-            light(chip);
-            target = { folder: over };
-            return;
+          if (event.dataTransfer !== null) {
+            event.dataTransfer.dropEffect = 'move';
           }
-          light(null);
-          const rtl = this.#l10n.dir() === 'rtl';
-          const after = event.clientX > rect.left + rect.width / 2 !== rtl;
-          // The line sits in the bar's order, which below md leads with the
-          // current item: the drop lands before the item that follows the
-          // line there, at that item's stored place, else at the end.
-          const order = bar.order().filter((entry) => entry !== drag!.item.id);
-          const at = order.indexOf(id);
-          const before = order[at + (after ? 1 : 0)];
-          const rest = items.filter((item) => item !== drag!.item);
-          target = at === -1 ? null : { index: before === undefined ? rest.length : rest.findIndex((item) => item.id === before) };
-          line.style.display = target === null ? 'none' : 'block';
-          line.style.left = `${(after !== rtl ? rect.right : rect.left) - 1}px`;
-          line.style.top = `${rect.top + (rect.height - 20) / 2}px`;
         },
       ],
       [
@@ -638,6 +688,7 @@ export class TmPinOverlayHost implements TmPinOverlays {
         element,
         'drop',
         (event) => {
+          const target = placement(event);
           if (drag !== null && target !== null) {
             event.preventDefault();
             this.#drop(drag, target);
@@ -645,22 +696,15 @@ export class TmPinOverlayHost implements TmPinOverlays {
           clear();
         },
       ],
-      [
-        element,
-        'dragend',
-        () => {
-          if (drag !== null) {
-            this.#dragDrop.ɵend(drag.id);
-            drag = null;
-          }
-          clear();
-        },
-      ],
+      [document, 'dragend', finish],
       // The folder menu a held pin opened takes the drop too.
       [
         document,
         'dragover',
         (event) => {
+          if (!(event.target instanceof Node) || !element.contains(event.target)) {
+            clear();
+          }
           if (menuFolder(event.target) !== null) {
             event.preventDefault();
           }
@@ -676,6 +720,7 @@ export class TmPinOverlayHost implements TmPinOverlays {
             this.#drop(drag, { folder });
             this.menu().close();
           }
+          finish();
         },
       ],
     ];
@@ -683,7 +728,7 @@ export class TmPinOverlayHost implements TmPinOverlays {
       on.addEventListener(type, listener as EventListener);
     }
     return () => {
-      clearTimeout(timer);
+      finish();
       line.remove();
       for (const [on, type, listener] of listeners) {
         on.removeEventListener(type, listener as EventListener);

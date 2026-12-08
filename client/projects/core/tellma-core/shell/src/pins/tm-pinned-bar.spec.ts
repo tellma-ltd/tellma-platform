@@ -288,8 +288,8 @@ describe('the pinned bar', () => {
       expect(await (await bar.getChip('Cash')).isCurrent()).toBe(false);
       expect(await bar.getControl()).toEqual({ name: 'Edit pin', pinned: true, disabled: false, reason: null, keys: 'Alt+Shift+P' });
       expect(await bar.getManageName()).toBe('Manage pins');
-      // The current chip fills the row; the others are 24 px.
-      expect([(await payables.getSize()).height, (await (await bar.getChip('Cash')).getSize()).height]).toEqual([32, 24]);
+      // Every desktop chip fills the row, so the full height is clickable.
+      expect([(await payables.getSize()).height, (await (await bar.getChip('Cash')).getSize()).height]).toEqual([32, 32]);
     });
 
     it('shows the empty line, short below sm, with the controls', async () => {
@@ -377,7 +377,7 @@ describe('the pinned bar', () => {
     it("refits when a pin's state changes, its chip taking the lock", async () => {
       const pins = doc(pin(1), { id: 'b0000001', url: 'approvals', title: 'Approvals' }, pin(2), pin(3));
       await start({ pins });
-      expect((await (await bar.getChip('Approvals')).getKind())).toBe('revoked');
+      expect(await (await bar.getChip('Approvals')).getKind()).toBe('revoked');
       // The permission arrives: the next sync brings an access document that grants it.
       const { me } = docs(pins);
       const access = { ...me.access, securables: [{ resource: 'acme.Approval', action: 'Read', hasFilter: false }] };
@@ -494,13 +494,11 @@ describe('the pinned bar', () => {
   describe('folders', () => {
     const FILED = doc(pin(1, 'Receivables'), { id: 'f0000001', folder: 'Daily', items: [pin(2, 'Payables'), pin(3, 'Cash')] }, { id: 'f0000002', folder: 'Empty', items: [] });
 
-    it("shows a folder as a menu chip after a rule, its menu listing its pins, the current pin's folder current", async () => {
+    it("shows a folder as a menu chip, its menu listing its pins, the current pin's folder current", async () => {
       await start({ pins: FILED, url: '/17/credit-review?q=3' });
       expect(await bar.getChipLabels()).toEqual(['Receivables', 'Daily', 'Empty']);
       const daily = await bar.getChip('Daily');
       expect([await daily.getKind(), await daily.isCurrent(), await daily.isAriaCurrent()]).toEqual(['folder', true, false]);
-      expect(document.querySelector('[data-tm-pin="f0000001"]')!.closest('li')!.classList.contains('tm-pinned-bar__item--separated')).toBe(true);
-      expect(document.querySelector('[data-tm-pin="f0000002"]')!.closest('li')!.classList.contains('tm-pinned-bar__item--separated')).toBe(false);
       const menu = await bar.openMenu('Daily');
       expect(await daily.isExpanded()).toBe(true);
       expect(await menu.getItemLabels()).toEqual(['Payables', 'Cash']);
@@ -518,6 +516,25 @@ describe('the pinned bar', () => {
       await daily.pressKey(TestKey.DOWN_ARROW);
       await tmSettleUntil(() => document.querySelector('.tm-pin-overlays__menu') !== null, 'the menu opens');
       expect(await daily.isExpanded()).toBe(true);
+    });
+
+    it('keeps More and its folder submenu links compact and pointer-targetable', async () => {
+      await start({ pins: doc(...MANY.items, { id: 'f0000001', folder: 'Daily', items: [pin(20, 'Payables')] }) });
+      const menu = await bar.openMenu('More');
+      const submenu = await menu.openSubmenu('Daily');
+      expect(await submenu.getItemLabels()).toEqual(['Payables']);
+      const links = [...document.querySelectorAll<HTMLElement>('.tm-pin-overlays__menu a.tm-menu__item')];
+      expect(links.length).toBeGreaterThan(1);
+      // Include the submenu's real rendered row, whose overlay inherits the
+      // pin menu's styling even though it lives on its own top-layer surface.
+      expect(links.some((link) => link.closest('.tm-menu__panel--sub') !== null)).toBe(true);
+      for (const link of links) {
+        expect(getComputedStyle(link).cursor).toBe('pointer');
+        expect(getComputedStyle(link.querySelector('.tm-menu__icon')!).display).toBe('none');
+        const row = link.getBoundingClientRect();
+        const text = link.querySelector('.tm-menu__text')!.getBoundingClientRect();
+        expect(Math.abs((text.left - row.left) - (row.right - text.right))).toBeLessThan(0.5);
+      }
     });
   });
 
@@ -711,7 +728,7 @@ describe('the pinned bar', () => {
       expect(events('tm.shell.pins-changed')).toEqual([]);
     });
 
-    it('says with a toast once that a pin went into More, moving no chip', async () => {
+    it('opens the Pinned popover when the new pin goes into More, moving no chip', async () => {
       await start();
       const before = geometry();
       const labels = await bar.getChipLabels();
@@ -719,9 +736,8 @@ describe('the pinned bar', () => {
       await tmSettle();
       expect(geometry()).toEqual(before);
       expect(await bar.getChipLabels()).toEqual(labels);
-      const toasts = await loader.getHarness(TmToastStackHarness);
-      expect(await Promise.all((await toasts.getToasts()).map(async (toast) => toast.getTitle()))).toEqual(['Pinned Credit review.']);
-      expect(document.querySelector('.tm-pin-overlays__popover')).toBeNull();
+      expect(document.querySelector('.tm-toast-host')).toBeNull();
+      expect(await (await bar.openPopover()).getAriaLabel()).toBe('Pinned');
     });
 
     it('opens Edit pin on a pinned page, whose Remove unpins it', async () => {
@@ -825,6 +841,107 @@ describe('the pinned bar', () => {
   });
 
   describe('drag and drop', () => {
+    for (const arabic of [false, true]) {
+      it(`accepts drops in gaps and trailing space ${arabic ? 'right to left' : 'left to right'}`, async () => {
+        await start({ pins: FEW, arabic });
+        await tmSettleUntil(() => document.querySelector('tm-pin-overlays') !== null, 'the overlays land');
+        const track = document.querySelector<HTMLElement>('.tm-pinned-bar__track')!;
+        const first = chipOf('a0000001').getBoundingClientRect();
+        const second = chipOf('a0000002').getBoundingClientRect();
+        const zone = track.getBoundingClientRect();
+        const gap = arabic ? (first.left + second.right) / 2 : (first.right + second.left) / 2;
+        const source = chipOf('a0000003');
+        const data = new DataTransfer();
+        const point = {
+          clientX: gap,
+          clientY: zone.top + zone.height / 2,
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: data,
+        };
+        source.dispatchEvent(new DragEvent('dragstart', point));
+        const over = new DragEvent('dragover', point);
+        track.dispatchEvent(over);
+        expect(over.defaultPrevented).toBe(true);
+        expect(document.querySelector<HTMLElement>('.tm-pin-overlays__drop-line')!.style.display).toBe('block');
+        track.dispatchEvent(new DragEvent('drop', point));
+        source.dispatchEvent(new DragEvent('dragend', point));
+        await tmSettle();
+        expect(storedIds()).toEqual(['a0000001', 'a0000003', 'a0000002']);
+
+        // The blank region after all chips appends, without aiming at a chip.
+        const end = { ...point, clientX: arabic ? zone.left + 2 : zone.right - 2 };
+        source.dispatchEvent(new DragEvent('dragstart', end));
+        track.dispatchEvent(new DragEvent('dragover', end));
+        track.dispatchEvent(new DragEvent('drop', end));
+        source.dispatchEvent(new DragEvent('dragend', end));
+        await tmSettle();
+        expect(storedIds()).toEqual(['a0000001', 'a0000002', 'a0000003']);
+        expect(document.querySelector<HTMLElement>('.tm-pin-overlays__drop-line')!.style.display).toBe('none');
+      });
+    }
+
+    it('appends after all stored pins when dropped beyond More', async () => {
+      await start();
+      await tmSettleUntil(() => document.querySelector('tm-pin-overlays') !== null, 'the overlays land');
+      const source = chipOf('a0000001');
+      const track = document.querySelector<HTMLElement>('.tm-pinned-bar__track')!;
+      const rect = track.getBoundingClientRect();
+      const point = {
+        clientX: rect.right - 1,
+        clientY: rect.top + rect.height / 2,
+        bubbles: true,
+        cancelable: true,
+        dataTransfer: new DataTransfer(),
+      };
+      source.dispatchEvent(new DragEvent('dragstart', point));
+      track.dispatchEvent(new DragEvent('dragover', point));
+      track.dispatchEvent(new DragEvent('drop', point));
+      source.dispatchEvent(new DragEvent('dragend', point));
+      await tmSettle();
+      expect(storedIds()).toEqual([...MANY.items.slice(1).map((item) => item.id), 'a0000001']);
+    });
+
+    it('clears its marker outside the track and never uses a stale target on drop', async () => {
+      await start({ pins: FEW });
+      await tmSettleUntil(() => document.querySelector('tm-pin-overlays') !== null, 'the overlays land');
+      const source = chipOf('a0000003');
+      const target = chipOf('a0000001');
+      const rect = target.getBoundingClientRect();
+      const point = {
+        clientX: rect.left + 1,
+        clientY: rect.top + rect.height / 2,
+        bubbles: true,
+        cancelable: true,
+        dataTransfer: new DataTransfer(),
+      };
+      const line = document.querySelector<HTMLElement>('.tm-pin-overlays__drop-line')!;
+      source.dispatchEvent(new DragEvent('dragstart', point));
+      target.dispatchEvent(new DragEvent('dragover', point));
+      expect(line.style.display).toBe('block');
+      const control = pinControl();
+      const box = control.getBoundingClientRect();
+      const outside = { ...point, clientX: box.left + box.width / 2 };
+      control.dispatchEvent(new DragEvent('dragover', outside));
+      expect(line.style.display).toBe('none');
+      target.dispatchEvent(new DragEvent('dragover', point));
+      // A drop without a final dragover must re-check the actual coordinates.
+      const drop = new DragEvent('drop', outside);
+      control.dispatchEvent(drop);
+      expect(drop.defaultPrevented).toBe(false);
+      expect(line.style.display).toBe('none');
+      expect(storedIds()).toEqual(FEW.items.map((item) => item.id));
+      source.dispatchEvent(new DragEvent('dragstart', point));
+      target.dispatchEvent(new DragEvent('dragover', point));
+      expect(line.style.display).toBe('block');
+      document.body.dispatchEvent(new DragEvent('dragover', { ...point, clientY: rect.bottom + 100 }));
+      expect(line.style.display).toBe('none');
+      target.dispatchEvent(new DragEvent('dragover', point));
+      source.dispatchEvent(new DragEvent('dragend', point));
+      expect(line.style.display).toBe('none');
+      expect(events('tm.shell.pins-changed')).toEqual([]);
+    });
+
     it('reorders a chip along the bar and files a pin in a folder, announcing each', async () => {
       await start({ pins: doc(pin(1, 'Receivables'), pin(2, 'Payables'), { id: 'f0000001', folder: 'Daily', items: [] }) });
       await tmSettleUntil(() => document.querySelector('tm-pin-overlays') !== null, 'the overlays land');
@@ -867,7 +984,8 @@ describe('the pinned bar', () => {
       source.dispatchEvent(new DragEvent('dragend', point));
       await tmSettle();
       expect(storedIds()).toEqual(['f0000001[a0000002 a0000003 a0000001]']);
-      expect(announced).toContain('Moved Receivables to Daily');
+      expect(announced).toEqual(['Moved Receivables to Daily']);
+      expect(events('tm.shell.pins-changed')).toEqual([{ op: 'move', via: 'drag', count: '1-5' }]);
     });
 
     it('opens no menu when the pin leaves the folder chip before 500 ms', async () => {
