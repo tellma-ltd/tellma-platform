@@ -50,6 +50,7 @@ export class TmReportHost {
     constructor();
     readonly args: Signal<TmReportArgs>;
     readonly asTable: ModelSignal<boolean>;
+    readonly background: Signal<boolean>;
     protected readonly busy: Signal<'true' | null>;
     cancel(): void;
     protected readonly cancelText: Signal<string>;

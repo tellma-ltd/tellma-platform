@@ -12,6 +12,8 @@ import {
   tmCodedReport,
   tmFeature,
   tmInlineReport,
+  type TmCodedReportRun,
+  type TmInlineReport,
   type TmJson,
   type TmJsonObject,
   type TmReadOptions,
@@ -33,7 +35,9 @@ import { TmReportHost } from './tm-report-host';
 // The report host over a fake server: its transport for stored, inline and
 // coded reports with their page sizes, priorities and background runs; one
 // run per commit, superseded runs aborted; a report named anew starting
-// clean; a coded report's own component; the output's states, the refresh
+// clean, and an inline report's new document running again over what it
+// had; argument keys ignoring case; an export of the shown arguments; a coded
+// report's own run and component, told a background run; the output's states, the refresh
 // modes, the reloading bar's hold, the calculation error's reasons, the
 // footer by mode and its fixed height, and each run's timing. The waits for
 // Cancel and for the bar's hold run on a fake clock.
@@ -208,6 +212,40 @@ function ownComponent(): TmEntityRigOptions {
         ],
       }),
     ],
+  };
+}
+
+/**
+ * An unnamed inline list over customers.
+ *
+ * @param path - The path of its one column.
+ * @returns The reference; a new object, with a new document, each call.
+ */
+function inlineList(path: string): { readonly inline: TmInlineReport } {
+  return { inline: { root: 'acme.Customer', kind: 'List', document: { formatVersion: 1, list: { columns: [{ path }] } } } };
+}
+
+/**
+ * The rig options that give the credit exposure report its own run in
+ * place of its route.
+ *
+ * @param run - The run.
+ * @returns The options.
+ */
+function codedRun(run: TmCodedReportRun): TmEntityRigOptions {
+  return {
+    metadata: { codedReports: [
+      {
+        key: 'acme-credit-exposure',
+        feature: 'acme',
+        securable: ['acme.Customer', 'Read'],
+        kind: 'Summary',
+        titleKey: 'Acme_Report_CreditExposure',
+        export: 'Platform',
+        parameters: [{ key: 'AsOf', type: 'Date', required: true }],
+      },
+    ] },
+    features: [tmFeature({ key: 'gl', reports: [tmCodedReport('acme-credit-exposure', { run })] })],
   };
 }
 
@@ -450,7 +488,7 @@ describe('TmReportHost', () => {
       expect(optionsOf(download).priority).toBeUndefined();
     });
 
-    it("runs a stored report whose kind is unknown with a summary's page and the count, so its totals show, then pages a list by its own size", async () => {
+    it("runs a stored report whose kind is unknown with a summary's page and the count, so its totals show, then pages a list by its own size once an argument changes", async () => {
       const summary = tmReportResultFixture('Summary', {
         columns: [
           { path: 'Region', label: 'Region' },
@@ -471,14 +509,14 @@ describe('TmReportHost', () => {
       expect((await harness.getRows()).at(-1)).toEqual(['Total', '300']);
       expect((await harness.getFooter())?.rows).toBe('1–2 of 2 rows');
 
-      // Another report, a list now known by its result: its next run pages by 200.
+      // Another report, a list now known by its result: its next argument change pages by 200.
       rig.api.respond('reports/run', LIST);
       page.report.set({ id: 43 });
       await settle();
       expect(bodyOf(calls()[1])).toEqual({ id: 43, arguments: {}, take: 1000, includeCount: true });
-      page.host().run();
+      page.host().setArgs({ From: '2026-01-01' });
       await settle();
-      expect(bodyOf(calls()[2])).toEqual({ id: 43, arguments: {}, take: 200, includeCount: true });
+      expect(bodyOf(calls()[2])).toEqual({ id: 43, arguments: { From: '2026-01-01' }, take: 200, includeCount: true });
     });
 
     it("counts a list's first run of an unknown kind, shows its range and pages by the size it showed", async () => {
@@ -503,6 +541,67 @@ describe('TmReportHost', () => {
       page.host().setArgs({ From: '2026-01-01' });
       await settle();
       expect(bodyOf(calls()[2])).toEqual({ id: 42, arguments: { From: '2026-01-01' }, take: 200, includeCount: true });
+    });
+
+    it('refreshes a first run of an unknown kind at the page it shows, its size held until an argument changes', async () => {
+      const first = tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A'], ['B']], count: 1214 });
+      const { calls, page, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', first);
+        page.document.set(undefined);
+      });
+      expect(bodyOf(calls()[0])).toEqual({ id: 42, arguments: {}, take: 1000, includeCount: true });
+      page.host().run();
+      await settle();
+      expect(bodyOf(calls()[1])).toEqual({ id: 42, arguments: {}, take: 1000, includeCount: true });
+
+      // On the second page, a refresh asks for that page again.
+      await (await (await harnessOf()).getPager())!.next();
+      await settle();
+      expect(bodyOf(calls()[2])).toEqual({ id: 42, arguments: {}, skip: 1000, take: 1000, includeCount: true });
+      page.host().run();
+      await settle();
+      expect(bodyOf(calls()[3])).toEqual({ id: 42, arguments: {}, skip: 1000, take: 1000, includeCount: true });
+    });
+
+    it('matches argument keys ignoring case, as the server does: a bound value takes the parameter\'s spelling and wins over a supplied one', async () => {
+      const { calls, page } = await mount((page, rig) => {
+        rig.api.respond('reports/run', LIST);
+        page.mode.set('card');
+        page.declarations.set([{ key: 'CustomerId', type: 'Numeric', label: 'Customer', required: true }]);
+        page.parameters.set({ customerId: 7 });
+      });
+      expect(page.host().status()).toBe('ready');
+      expect(bodyOf(calls()[0])).toEqual({ id: 42, arguments: { CustomerId: 7 }, take: 200, includeCount: true });
+      page.host().setArgs({ CUSTOMERID: 8 });
+      page.host().run();
+      await tmSettle();
+      expect(bodyOf(calls()[1])).toEqual({ id: 42, arguments: { CustomerId: 7 }, take: 200, includeCount: true });
+    });
+
+    it("exports the shown result's arguments, its defaults as that run evaluated them, while another run is pending", async () => {
+      const shown = tmReportResultFixture('List', {
+        id: 42,
+        root: 'acme.Customer',
+        columns: [{ path: 'Name', label: 'Name' }],
+        rows: [['Acme']],
+        arguments: [
+          { key: 'From', value: '2026-01-01', source: 'Supplied' },
+          { key: 'To', value: '2026-12-09', source: 'Default' },
+          { key: 'Region', source: 'Omitted' },
+        ],
+      });
+      const next = pending();
+      const { calls, page, rig } = await mount((_, rig) => {
+        let call = 0;
+        rig.api.respond('reports/run', () => (call++ === 0 ? Promise.resolve(shown) : next.promise));
+      });
+      page.host().setArgs({ From: '2026-02-01' });
+      await tmSettle();
+      expect(calls().length).toBe(2);
+
+      rig.api.respond('reports/export', { fileName: 'r.xlsx', contentType: 'application/octet-stream', blob: new Blob(['x']) });
+      await page.host().export();
+      expect(bodyOf(calls('reports/export')[0])).toEqual({ id: 42, arguments: { From: '2026-01-01', To: '2026-12-09' } });
     });
 
     it('reads the stored report once beside the run when it shows the bar without declarations, and never in a widget', async () => {
@@ -787,6 +886,28 @@ describe('TmReportHost', () => {
       expect(await harness.getStateMessage()).toBe('Needed: From date');
     });
 
+    it("drops a 422's waiting state as soon as a change of the bound arguments starts the run that may resolve it", async () => {
+      const answer = pending();
+      const { page, peek, harness: harnessOf } = await mount((page, rig) => {
+        let call = 0;
+        rig.api.respond('reports/run', () =>
+          call++ === 0 ? Promise.reject(invalid({ code: 'Report.ArgumentInvalid', path: 'arguments.From' })) : answer.promise,
+        );
+        page.mode.set('widget');
+        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+        page.parameters.set({ From: 'soon' });
+      });
+      expect(await (await harnessOf()).getState()).toBe('waiting');
+
+      page.parameters.set({ From: '2026-02-01' });
+      await tmSettle();
+      expect(page.host().status()).toBe('loading');
+      expect(peek().skeleton).toBe(true);
+      answer.resolve(LIST);
+      await tmSettle();
+      expect(page.host().status()).toBe('ready');
+    });
+
     it("names a coded report's parameter its route's 422 names by its camelCase member alone", async () => {
       const { harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('acme-reports/credit-exposure', () => Promise.reject(invalid({ code: 'Report.ArgumentInvalid', path: 'asOf' })));
@@ -1049,6 +1170,61 @@ describe('TmReportHost', () => {
       expect(page.expansion()).toBeUndefined();
     });
 
+    it("runs an unnamed inline report's new document over what it had: its arguments, held result, notice and expansion", async () => {
+      const answer = pending();
+      const { fixture, calls, page, peek, harness: harnessOf } = await mount((page, rig) => {
+        let call = 0;
+        rig.api.respond('reports/run', () => (call++ < 2 ? Promise.resolve(LIST) : answer.promise));
+        page.report.set(inlineList('Name'));
+      });
+      page.host().setArgs({ From: '2026-01-01' });
+      await tmSettle();
+      page.host().ɵnotify('Preview is out of date');
+      page.expansion.set({ rows: [1], columns: [] });
+      await tmSettle();
+
+      page.report.set(inlineList('Code'));
+      await tmSettle();
+      expect(calls().length).toBe(3);
+      expect(bodyOf(calls()[2])).toEqual(
+        expect.objectContaining({
+          inline: expect.objectContaining({ document: { formatVersion: 1, list: { columns: [{ path: 'Code' }] } } }),
+          arguments: { From: '2026-01-01' },
+        }),
+      );
+      expect(page.host().args()).toEqual({ From: '2026-01-01' });
+      expect(peek()).toEqual(expect.objectContaining({ skeleton: false, reloading: true }));
+      expect((fixture.nativeElement as HTMLElement).querySelector('.tm-report-host__notice')).not.toBeNull();
+      expect(page.expansion()).toEqual({ rows: [1], columns: [] });
+
+      answer.resolve(LIST_2);
+      await tmSettle();
+      expect(await (await harnessOf()).getRows()).toEqual([['Beta']]);
+    });
+
+    it("runs an unnamed inline report's new document over a bound held result, which reloads", async () => {
+      const answer = pending();
+      const { calls, page, peek, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', () => answer.promise);
+        page.report.set(inlineList('Name'));
+        page.held.set(LIST);
+      });
+      expect(calls()).toEqual([]);
+
+      page.report.set(inlineList('Code'));
+      await tmSettle();
+      expect(calls().length).toBe(1);
+      expect(bodyOf(calls()[0])).toEqual(
+        expect.objectContaining({ inline: expect.objectContaining({ document: { formatVersion: 1, list: { columns: [{ path: 'Code' }] } } }) }),
+      );
+      expect(peek()).toEqual(expect.objectContaining({ skeleton: false, reloading: true }));
+      expect(page.host().result()).toBe(LIST);
+
+      answer.resolve(LIST_2);
+      await tmSettle();
+      expect(await (await harnessOf()).getRows()).toEqual([['Beta']]);
+    });
+
     it('keeps the arguments when the same report is named anew', async () => {
       const { calls, page } = await mount((_, rig) => rig.api.respond('reports/run', LIST));
       page.host().setArgs({ From: '2026-01-01' });
@@ -1089,6 +1265,38 @@ describe('TmReportHost', () => {
 
       fixture.destroy();
       expect(seenSignals[2]!.aborted).toBe(true);
+    });
+
+    it("tells a coded report's own run, and a component through its host, whether a run is a background one", async () => {
+      const told: (boolean | undefined)[] = [];
+      const { page } = await mount(
+        (page) => {
+          page.report.set({ key: 'acme-credit-exposure' });
+          page.document.set(undefined);
+          page.declarations.set(undefined);
+          page.parameters.set({ AsOf: '2026-12-01' });
+          page.refresh.set('silent');
+        },
+        [],
+        {
+          rig: codedRun((_api, _args, options) => {
+            told.push(options.background);
+            return Promise.resolve(LIST);
+          }),
+        },
+      );
+      expect(told).toEqual([undefined]);
+      expect(page.host().background()).toBe(false);
+
+      page.host().run();
+      await tmSettle();
+      expect(told).toEqual([undefined, true]);
+      expect(page.host().background()).toBe(true);
+
+      page.host().run({ background: false });
+      await tmSettle();
+      expect(told).toEqual([undefined, true, undefined]);
+      expect(page.host().background()).toBe(false);
     });
 
     it("shows a route-backed report's component in place of its renderer, and the host's own skeleton and states around it", async () => {

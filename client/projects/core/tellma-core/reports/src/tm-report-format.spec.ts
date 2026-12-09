@@ -85,6 +85,20 @@ describe('ɵTmReportFormat', () => {
       expect(service.value(status, 'X')).toBe('X');
     });
 
+    it('matches a text choice ignoring case but not accents, as SQL groups it, and a number by its value', async () => {
+      const service = await format();
+      const status = column({
+        display: 'enum',
+        format: { choices: [{ value: 'Open', label: 'Open orders' }, { value: 'resume', label: 'Resumed' }] },
+      });
+      expect(service.value(status, 'OPEN')).toBe('Open orders');
+      expect(service.value(status, 'open')).toBe('Open orders');
+      expect(service.value(status, 'RESUME')).toBe('Resumed');
+      expect(service.value(status, 'résumé')).toBe('résumé');
+      const level = column({ type: 'Numeric', display: 'enum', format: { choices: [{ value: 3, label: 'High' }] } });
+      expect(service.value(level, '3.00')).toBe('High');
+    });
+
     it("reads a named enum's labels, else the choices", async () => {
       const service = await format({ labels: { en: { Gl_CustomerType_Retail: 'Retail customer' } } });
       const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Other', label: 'Something else' }] } });
@@ -102,6 +116,16 @@ describe('ɵTmReportFormat', () => {
       expect(before).not.toBe('Acme');
       await TestBed.inject(TmEntities).load();
       expect(text()).toBe('Acme');
+    });
+
+    it("writes a named enum's value by the choices before the metadata loads, and by the enum's label once it does", async () => {
+      await tmEntityRig({ ...SYSTEM, load: false, labels: { en: { Gl_CustomerType_Retail: 'Retail customer' } } });
+      const service = TestBed.inject(ɵTmReportFormat);
+      const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Retail', label: 'Retail (choice)' }] } });
+      const text = computed(() => service.value(type, 'Retail'));
+      expect(text()).toBe('Retail (choice)');
+      await TestBed.inject(TmEntities).load();
+      expect(text()).toBe('Retail customer');
     });
 
     it("heads a column by its label, its path's labels from the root, and else its expression, as code", async () => {

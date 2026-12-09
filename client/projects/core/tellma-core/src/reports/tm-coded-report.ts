@@ -131,13 +131,14 @@ export interface TmCodedReportMetadata {
 /**
  * The client code that fetches a coded report the server has no route for.
  * It reads through the app's HTTP layer and passes `options` on to
- * `TmApi.read`, so a run aborts with its host and a dashboard's runs take
- * the low priority.
+ * `TmApi.read`, so a run aborts with its host, a dashboard's runs take the
+ * low priority, and a background refresh, such as a dashboard tile's
+ * scheduled one, renews no session.
  */
 export type TmCodedReportRun = (
   api: TmApi,
   args: TmReportArgs,
-  options: { readonly signal: AbortSignal; readonly priority?: 'low' },
+  options: { readonly signal: AbortSignal; readonly priority?: 'low'; readonly background?: boolean },
 ) => Promise<TmReportResult>;
 
 /**

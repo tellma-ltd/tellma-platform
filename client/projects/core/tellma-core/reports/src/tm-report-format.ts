@@ -100,7 +100,8 @@ function empty(value: TmJson | undefined): value is null | undefined | '' {
 
 /**
  * Whether two values are the same choice: numbers by value, whatever their
- * wire form (`3`, `"3.00"`), anything else by its text.
+ * wire form (`3`, `"3.00"`), anything else by its text ignoring case, as SQL
+ * groups it.
  *
  * @param choice - The choice's value.
  * @param value - The cell's value.
@@ -111,7 +112,8 @@ function sameChoice(choice: string | number | boolean, value: TmJson): boolean {
   if (numeric(choice) && numeric(value)) {
     return Number(choice) === Number(value);
   }
-  return String(choice) === String(value);
+  // Case-insensitive but accent-sensitive, like the usual _CI_AS collation (spec 0033 §3.2).
+  return String(choice).localeCompare(String(value), undefined, { sensitivity: 'accent' }) === 0;
 }
 
 /**
@@ -303,8 +305,10 @@ export class ɵTmReportFormat {
     const display = ɵtmReportDisplayOf(column);
 
     // --- An enum display: the named enum's labels, else the choices; else as without it ---
+    // The named enum is read only once the metadata has loaded; reading `loaded()` makes a
+    // reactive caller run again once it does.
     if (display === 'enum') {
-      const named = format.enum !== undefined ? this.#entities.enum(format.enum)?.label(String(value))() : undefined;
+      const named = format.enum !== undefined && this.#entities.loaded() ? this.#entities.enum(format.enum)?.label(String(value))() : undefined;
       if (named !== undefined && named !== String(value)) {
         return named;
       }

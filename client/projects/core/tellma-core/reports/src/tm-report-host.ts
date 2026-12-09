@@ -652,18 +652,44 @@ export class TmReportHost {
   /** The grid id of an unnamed inline report: one per instance, so its widths are not remembered. */
   readonly #instance = `inline-${++unnamed}`;
 
+  /**
+   * Which report the host shows, which the state another report drops is
+   * keyed by: a stored report by its id, a coded one by its key, a named
+   * inline one by its name, and an unnamed inline one by this host. A new
+   * document of the same report therefore runs again, keeping the bar's
+   * values, the held result and the expansion.
+   */
+  readonly #identity: Signal<string> = computed(() => {
+    const report = this.report();
+    if ('id' in report) {
+      return `id:${report.id}`;
+    }
+    if ('key' in report) {
+      return `key:${report.key}`;
+    }
+    return report.name !== undefined ? `inline:${report.name}` : this.#instance;
+  });
+
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
 
-  /** The report, changing only when another report is named, not when the same one is named anew. */
+  /**
+   * The report as a run sends it: it changes when another report is named or
+   * an inline report's document changes, not when the same stored or coded
+   * report is named anew.
+   */
   readonly #report = computed(() => this.report(), { equal: sameReport });
 
-  /** What a run depends on besides the generation: the report and the bound arguments. A change resets the page and the trigger. */
+  /**
+   * What a run depends on besides the generation: the report with its
+   * document, and the bound arguments. A change resets the page, the trigger
+   * and the shown failure.
+   */
   readonly #scope = computed(() => ({ report: this.#report(), bound: this.parameters() }));
 
   /** The supplied arguments: the bar's commits, dropped when another report is named. */
-  readonly #args = linkedSignal<TmReportRef, TmReportArgs>({ source: this.#report, computation: () => ({}) });
+  readonly #args = linkedSignal<string, TmReportArgs>({ source: this.#identity, computation: () => ({}) });
 
   /** The generation, bumped by each `run()`. */
   readonly #generation = signal(0);
@@ -671,12 +697,13 @@ export class TmReportHost {
   /**
    * Whether runs may start: from the first, unless a held result shows
    * first, which holds for another report too. A change of the bound
-   * arguments over the same report runs.
+   * arguments or of an inline report's document over the same report runs,
+   * held result or not.
    */
-  readonly #armed = linkedSignal<{ readonly report: TmReportRef }, boolean>({
-    source: this.#scope,
+  readonly #armed = linkedSignal<{ readonly identity: string; readonly scope: unknown }, boolean>({
+    source: () => ({ identity: this.#identity(), scope: this.#scope() }),
     computation: (source, previous) =>
-      previous === undefined || previous.source.report !== source.report ? untracked(this.held) === undefined : true,
+      previous === undefined || previous.source.identity !== source.identity ? untracked(this.held) === undefined : true,
   });
 
   /** The page asked for: from the first row, at the kind's page size until the pager sets one. */
@@ -695,22 +722,26 @@ export class TmReportHost {
   readonly #cancelled = linkedSignal<unknown, boolean>({ source: this.#scope, computation: () => false });
 
   /** The held result: the `held` input until the first run lands, and again when another report is named. */
-  readonly #held = linkedSignal<{ readonly report: TmReportRef; readonly held: TmReportResult | undefined }, TmReportResult | undefined>({
-    source: () => ({ report: this.#report(), held: this.held() }),
+  readonly #held = linkedSignal<{ readonly identity: string; readonly held: TmReportResult | undefined }, TmReportResult | undefined>({
+    source: () => ({ identity: this.#identity(), held: this.held() }),
     computation: (source) => source.held,
   });
 
   /** The page the held result shows, beside the result it belongs to; `null` before a run lands. */
   readonly #shown = signal<{ readonly result: TmReportResult; readonly page: TmPage | undefined } | null>(null);
 
-  /** What the last failed run means, while it shows; dropped when another report is named. */
-  readonly #problem = linkedSignal<TmReportRef, ɵTmReportProblem | null>({ source: this.#report, computation: () => null });
+  /**
+   * What the last failed run means, while it shows; dropped when another
+   * report is named and when the bound arguments or the document change, as
+   * the run that may resolve it starts.
+   */
+  readonly #problem = linkedSignal<unknown, ɵTmReportProblem | null>({ source: this.#scope, computation: () => null });
 
   /** The last failure; dropped when another report is named. */
-  readonly #error = linkedSignal<TmReportRef, TmApiError | null>({ source: this.#report, computation: () => null });
+  readonly #error = linkedSignal<string, TmApiError | null>({ source: this.#identity, computation: () => null });
 
   /** Whether a silent refresh failed and the held result stays; dropped when another report is named. */
-  readonly #stale = linkedSignal<TmReportRef, boolean>({ source: this.#report, computation: () => false });
+  readonly #stale = linkedSignal<string, boolean>({ source: this.#identity, computation: () => false });
 
   /** The current run's abort signal. */
   readonly #abort = signal<AbortSignal>(new AbortController().signal);
@@ -719,7 +750,7 @@ export class TmReportHost {
   #started: TmRunStart | null = null;
 
   /** The notice strip's text; `null` hides the strip, as does naming another report. */
-  protected readonly notice = linkedSignal<TmReportRef, string | null>({ source: this.#report, computation: () => null });
+  protected readonly notice = linkedSignal<string, string | null>({ source: this.#identity, computation: () => null });
 
   /** Whether a foreground run has gone on for two seconds. */
   protected readonly slow = signal(false);
@@ -775,10 +806,33 @@ export class TmReportHost {
     () => this.declarations() ?? this.#coded()?.parameters ?? this.#documentKnown()?.parameters ?? [],
   );
 
-  /** The arguments a run sends: the supplied ones, under the bound ones. */
-  readonly #sent: Signal<TmReportArgs> = computed(() => ({ ...this.#args(), ...this.parameters() }));
+  /**
+   * The arguments a run sends: the supplied ones, under the bound ones. Keys
+   * match ignoring case, as the server matches them, and take a known
+   * parameter's spelling, so a bound value replaces a supplied one however
+   * either is spelled.
+   */
+  readonly #sent: Signal<TmReportArgs> = computed(() => {
+    const spelling = new Map(this.#parameterList().map((parameter) => [parameter.key.toLowerCase(), parameter.key]));
+    const sent: Record<string, TmJson> = {};
+    // The key each lower-cased key was last sent under, so a later source replaces it.
+    const sentAs = new Map<string, string>();
+    for (const source of [this.#args(), this.parameters() ?? {}]) {
+      for (const [key, value] of Object.entries(source)) {
+        const lower = key.toLowerCase();
+        const previous = sentAs.get(lower);
+        if (previous !== undefined) {
+          delete sent[previous];
+        }
+        const name = spelling.get(lower) ?? key;
+        sent[name] = value;
+        sentAs.set(lower, name);
+      }
+    }
+    return sent;
+  });
 
-  /** The required parameters with neither a value nor a default. */
+  /** The required parameters with neither a value nor a default; the sent keys carry the parameters' spelling. */
   readonly #missing: Signal<readonly TmReportParameter[]> = computed(() =>
     this.#parameterList().filter((parameter) => parameter.required === true && !defaulted(parameter) && blank(this.#sent()[parameter.key])),
   );
@@ -912,6 +966,14 @@ export class TmReportHost {
    * own data: it aborts on `run()`, on an argument change and on leaving.
    */
   readonly signal: Signal<AbortSignal> = computed(() => this.#selfAbort()?.signal ?? this.#abort());
+
+  /**
+   * Whether the current run is a background one: a silent host's refresh,
+   * such as a dashboard tile's scheduled one, unless `run()` says otherwise,
+   * or a `run({ background: true })`. A coded component that fetches its own
+   * data passes it to `TmApi.read`, so the refresh renews no session.
+   */
+  readonly background: Signal<boolean> = computed(() => this.#trigger().background);
 
   // ---------------------------------------------------------------------------
   // The view
@@ -1066,13 +1128,13 @@ export class TmReportHost {
     });
 
     // --- Another report: the previous one's expanded members mean nothing ---
-    let named: TmReportRef | undefined;
+    let named: string | undefined;
     effect(() => {
-      const report = this.#report();
-      if (named !== undefined && named !== report) {
+      const identity = this.#identity();
+      if (named !== undefined && named !== identity) {
         untracked(() => this.expansion.set(undefined));
       }
-      named = report;
+      named = identity;
     });
 
     // --- Cancel after 2 s of a run the user sees ---
@@ -1113,6 +1175,12 @@ export class TmReportHost {
    */
   run(options: { readonly clear?: boolean; readonly background?: boolean } = {}): void {
     const silent = this.refresh() === 'silent';
+    // A refresh asks for the page on screen, so a first run's page size holds
+    // until an argument changes.
+    const page = this.#shownPage();
+    if (page !== undefined) {
+      this.#paging.set(page);
+    }
     if (options.clear === true) {
       this.#held.set(undefined);
       this.#stale.set(false);
@@ -1164,7 +1232,7 @@ export class TmReportHost {
     }
     const body = {
       ...('id' in report ? { id: report.id } : 'key' in report ? { key: report.key } : { inline: this.#inlineBody(report) }),
-      arguments: this.#sent(),
+      arguments: this.#shownArgs(),
       ...(this.dashboardId() !== undefined && { dashboardId: this.dashboardId() }),
     };
     // Leaving aborts the download.
@@ -1269,7 +1337,7 @@ export class TmReportHost {
     if ('key' in report) {
       const coded = this.#coded();
       if (coded?.run !== undefined) {
-        return coded.run(this.#api, request.args, { signal, ...(low && { priority: 'low' as const }) });
+        return coded.run(this.#api, request.args, options);
       }
       if (coded?.route === undefined) {
         return Promise.reject(new TmApiError({ kind: 'not-found', status: 404, message: `No coded report has the key '${report.key}'.` }));
@@ -1322,6 +1390,26 @@ export class TmReportHost {
     }
     const take = pageSize(result.kind);
     return take === undefined ? undefined : { skip: 0, take };
+  }
+
+  /**
+   * The shown result's effective arguments, as a run takes them: the
+   * supplied values and the defaults as the run evaluated them, so an export
+   * holds what the screen shows even while another run is pending or a
+   * default such as today's date has moved on.
+   *
+   * @returns The arguments; the next run's while nothing is held.
+   */
+  #shownArgs(): TmReportArgs {
+    const result = this.#held();
+    if (result === undefined) {
+      return this.#sent();
+    }
+    return Object.fromEntries(
+      result.arguments
+        .filter((argument) => argument.source !== 'Omitted' && argument.value !== undefined)
+        .map((argument) => [argument.key, argument.value as TmJson]),
+    );
   }
 
   /**

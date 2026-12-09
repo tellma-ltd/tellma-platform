@@ -8,7 +8,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, TmUrls, type TmReportRef, type TmReportResult, type TmReportRowIdentity } from '@tellma/core';
+import { TmApiError, TmUrls, type TmReportColumnRole, type TmReportRef, type TmReportResult, type TmReportRowIdentity } from '@tellma/core';
 import { TmReportHostHarness, tmReportResultFixture } from '@tellma/core-testing';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 
@@ -261,12 +261,13 @@ describe('the report table', () => {
      * A result with a customer navigation.
      *
      * @param kind - A list's own column, or a summary's key.
+     * @param role - The column's role, whatever the kind; the fixture's default when absent.
      * @returns The result.
      */
-    function customers(kind: 'List' | 'Summary'): TmReportResult {
+    function customers(kind: 'List' | 'Summary', role?: TmReportColumnRole): TmReportResult {
       return tmReportResultFixture(kind, {
         root: 'acme.Customer',
-        columns: [{ kind: 'Navigation', entity: 'acme.Customer', path: 'Customer', label: 'Customer' }],
+        columns: [{ kind: 'Navigation', entity: 'acme.Customer', path: 'Customer', label: 'Customer', ...(role !== undefined && { role }) }],
         rows: [[1, 'Acme']],
       });
     }
@@ -278,15 +279,24 @@ describe('the report table', () => {
       expect(root.querySelector('tm-report-cell')?.textContent).toContain('Acme');
     });
 
-    it('never link without the permission, nor as a summary\'s key', async () => {
+    it('never link without the permission, nor as a summary\'s key, whichever role the key comes with', async () => {
       const denied = await render(customers('List'), undefined, {});
       expect(denied.root.querySelector('tm-report-cell a')).toBeNull();
       expect(denied.root.querySelector('tm-report-cell')?.textContent).toContain('Acme');
       TestBed.resetTestingModule();
 
-      const key = await render(customers('Summary'));
-      expect(key.root.querySelector('tm-report-cell')?.textContent).toContain('Acme');
-      expect(key.root.querySelector('tm-report-cell a')).toBeNull();
+      for (const role of ['Column', 'Dimension'] as const) {
+        const key = await render(customers('Summary', role));
+        expect(key.root.querySelector('tm-report-cell')?.textContent).toContain('Acme');
+        expect(key.root.querySelector('tm-report-cell a')).toBeNull();
+        TestBed.resetTestingModule();
+      }
+    });
+
+    it("link a list's column whichever role it comes with, as a coded report's spec may set", async () => {
+      const { root } = await render(customers('List', 'Dimension'));
+      await tmSettleUntil(() => root.querySelector('tm-report-cell a.tm-report-cell__link') !== null, 'the cell links');
+      expect(root.querySelector('tm-report-cell a')?.getAttribute('href')).toBe(TestBed.inject(TmUrls).details('acme.Customer', 1));
     });
   });
 

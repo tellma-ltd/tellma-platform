@@ -117,8 +117,11 @@ export class TmReportCell {
         if (parts === null) {
           return null;
         }
-        // A list's own columns link to their targets; a summary's keys never do (spec 0034 §5.2, §5.3).
-        const linked = column.role === 'Column' && column.entity !== undefined && this.#permissions.allows(column.entity, 'details')();
+        // A list's columns link to their targets; a summary's keys never do (spec 0034 §5.2, §5.3).
+        // The result's kind decides, not the column's role, which spec 0033 leaves open for a
+        // summary's keys and a coded report's spec sets.
+        const linked =
+          this.#host?.result()?.kind === 'List' && column.entity !== undefined && this.#permissions.allows(column.entity, 'details')();
         const id = row[0];
         return { kind: 'name', parts, url: linked && (typeof id === 'number' || typeof id === 'string') ? this.#urls.details(column.entity!, id as number) : null };
       }

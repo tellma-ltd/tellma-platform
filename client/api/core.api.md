@@ -544,6 +544,7 @@ export interface TmCodedReportPatch {
 export type TmCodedReportRun = (api: TmApi, args: TmReportArgs, options: {
     readonly signal: AbortSignal;
     readonly priority?: 'low';
+    readonly background?: boolean;
 }) => Promise<TmReportResult>;
 
 // @public

@@ -158,15 +158,22 @@ A report runs in `tm-report-host` from `@tellma/core/reports`, under one of four
 `card` on a details page, `widget` on a dashboard, and `assistant`. The `report` input is a
 stored report (`{ id }`), a coded report (`{ key }`) or an inline one (`tmInlineReport(name,
 report)`). The host sends one run per change of its arguments, page or refresh, and aborts the
-run a newer one supersedes. A widget's runs go at the low priority; Export never does. A list
-pages by 200 rows and a summary by 1,000, each with its count; a stored report whose kind the
-host does not know yet asks for a summary's page, so its first run shows a summary's totals and a
-list's count, and the pager then pages by the size of the page it shows. A coded report calls its
-route with the arguments in camelCase, or its patch's `run`, and shows its one page whole. A
-coded report's own `component` takes the renderer's place inside the host's skeleton and states;
-one with neither a route nor a `run` fetches its own data with the host's `signal()`, which aborts
-on `run()`, on an argument change and on leaving. Naming another report drops the supplied
-arguments, the held result, the failure, the notice and a pivot's expansion.
+run a newer one supersedes. Argument keys match ignoring case, as the server matches them, and a
+bound value wins over a supplied one however either is spelled. A widget's runs go at the low
+priority; Export never does, and it sends the shown result's arguments. A list pages by 200 rows
+and a summary by 1,000, each with its count; a stored report whose kind the host does not know
+yet asks for a summary's page, so its first run shows a summary's totals and a list's count, and
+the pager and Refresh then keep the size of the page it shows until an argument changes. A
+coded report calls its route with the arguments in camelCase, or its patch's `run`, and shows its
+one page whole. A coded report's own `component` takes the renderer's place inside the host's
+skeleton and states; one with neither a route nor a `run` fetches its own data with the host's
+`signal()`, which aborts on `run()`, on an argument change and on leaving. A coded `run` and such
+a component (through the host's `background()`) learn whether a run is a background one, so a
+dashboard's scheduled refresh renews no session. Naming another report drops the supplied
+arguments, the held result, the failure, the notice and a pivot's expansion. A new document for
+the same inline report (an unnamed one is the same report for the host's life) runs again over
+them, reloading its held result. A list's navigation cells link to their targets; a summary's
+keys never do.
 
 `refresh` chooses how a run over a held result looks: `spinner` dims the output under a thin bar
 that stays at least 250 ms and holds across a superseded run; `silent` refreshes in the
