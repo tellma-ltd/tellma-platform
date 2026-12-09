@@ -379,6 +379,9 @@ importers:
       '@jsverse/transloco':
         specifier: 'catalog:'
         version: 8.4.0(@angular/core@22.0.5(@angular/compiler@22.0.5)(rxjs@7.8.2))(rxjs@7.8.2)(typescript@6.0.3)
+      '@microsoft/signalr':
+        specifier: 'catalog:'
+        version: 10.0.11
       lucide:
         specifier: 'catalog:'
         version: 1.66.0

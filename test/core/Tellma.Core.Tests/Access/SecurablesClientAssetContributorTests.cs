@@ -43,6 +43,7 @@ namespace Tellma.Core.Tests.Access
             string expected = /*lang=json,strict*/ """
                 [
                 {"resource":"acme.CreditExposureReport","action":"Read","isSensitive":false,"feature":"fixture","resourceLabelKey":"Securable_acme_CreditExposureReport","resourceLabelFallback":"Credit exposure report","actionLabelKey":"Action_Read","featureLabelKey":"Feature_fixture","featureLabelFallback":"Fixture"},
+                {"resource":"core.Assignment","action":"Read","filterRoot":"core.Assignment","isSensitive":false,"feature":"core","resourceLabelKey":"Core_Assignment_Plural","actionLabelKey":"Action_Read","featureLabelKey":"Feature_core"},
                 {"resource":"core.Export","action":"Read","filterRoot":"core.Export","isSensitive":false,"feature":"core","resourceLabelKey":"Core_Export_Plural","actionLabelKey":"Action_Read","featureLabelKey":"Feature_core"},
                 {"resource":"core.Export","action":"Delete","filterRoot":"core.Export","isSensitive":false,"feature":"core","resourceLabelKey":"Core_Export_Plural","actionLabelKey":"Action_Delete","featureLabelKey":"Feature_core"},
                 {"resource":"core.Import","action":"Read","filterRoot":"core.Import","isSensitive":false,"feature":"core","resourceLabelKey":"Core_Import_Plural","actionLabelKey":"Action_Read","featureLabelKey":"Feature_core"},
@@ -78,6 +79,8 @@ namespace Tellma.Core.Tests.Access
                 {"resource":"core.Settings.General","action":"Read","isSensitive":false,"feature":"core","resourceLabelKey":"SettingCategory_general","actionLabelKey":"Action_Read","featureLabelKey":"Feature_core"},
                 {"resource":"core.Settings.General","action":"Save","isSensitive":true,"feature":"core","resourceLabelKey":"SettingCategory_general","actionLabelKey":"Action_Save","featureLabelKey":"Feature_core"},
                 {"resource":"core.Settings.gl","action":"Read","isSensitive":false,"feature":"fixture","resourceLabelKey":"SettingCategory_gl","resourceLabelFallback":"Gl","actionLabelKey":"Action_Read","featureLabelKey":"Feature_fixture","featureLabelFallback":"Fixture"},
+                {"resource":"core.SupportRequest","action":"Read","filterRoot":"core.SupportRequest","isSensitive":false,"feature":"core","resourceLabelKey":"Core_SupportRequest_Plural","actionLabelKey":"Action_Read","featureLabelKey":"Feature_core"},
+                {"resource":"core.SupportRequest","action":"Delete","filterRoot":"core.SupportRequest","isSensitive":false,"feature":"core","resourceLabelKey":"Core_SupportRequest_Plural","actionLabelKey":"Action_Delete","featureLabelKey":"Feature_core"},
                 {"resource":"core.User","action":"Read","filterRoot":"core.User","isSensitive":false,"feature":"core","resourceLabelKey":"Core_User_Plural","actionLabelKey":"Action_Read","featureLabelKey":"Feature_core"},
                 {"resource":"core.User","action":"Save","filterRoot":"core.User","isSensitive":true,"feature":"core","resourceLabelKey":"Core_User_Plural","actionLabelKey":"Action_Save","featureLabelKey":"Feature_core"},
                 {"resource":"core.User","action":"Delete","filterRoot":"core.User","isSensitive":true,"feature":"core","resourceLabelKey":"Core_User_Plural","actionLabelKey":"Action_Delete","featureLabelKey":"Feature_core"},

@@ -121,6 +121,8 @@ describe('the pager width reservation', () => {
         [(pageSize)]="pageSize"
         [pageSizes]="pageSizes()"
         [index]="index()"
+        [hasPrevious]="hasPrevious()"
+        [hasNext]="hasNext()"
         [total]="total()"
         [totalIsLowerBound]="lowerBound()"
         [maxPage]="maxPage()"
@@ -140,6 +142,8 @@ class Host {
   readonly pageSize = signal(20);
   readonly pageSizes = signal<readonly number[]>([]);
   readonly index = signal(1);
+  readonly hasPrevious = signal(true);
+  readonly hasNext = signal(true);
   readonly total = signal<number | null>(55);
   readonly lowerBound = signal(false);
   readonly maxPage = signal<number | null>(null);
@@ -259,6 +263,28 @@ describe('tm-pager', () => {
     host.index.set(293);
     expect(await pager.isNextDisabled()).toBe(true);
     expect(await pager.getSizeSelect()).toBeNull();
+  });
+
+  it('disables each item-mode arrow its host has no item for, whatever the position and total', async () => {
+    const { host, pager } = await setup((h) => {
+      h.mode.set('item');
+      h.index.set(52);
+      h.total.set(10000);
+      h.lowerBound.set(true);
+    });
+    expect(await pager.isPreviousDisabled()).toBe(false);
+    expect(await pager.isNextDisabled()).toBe(false);
+    host.hasNext.set(false);
+    expect(await pager.isNextDisabled()).toBe(true);
+    expect(await pager.isPreviousDisabled()).toBe(false);
+    host.hasNext.set(true);
+    host.hasPrevious.set(false);
+    expect(await pager.isPreviousDisabled()).toBe(true);
+    expect(await pager.isNextDisabled()).toBe(false);
+    // Range mode reads neither.
+    host.mode.set('range');
+    host.page.set(2);
+    expect(await pager.isPreviousDisabled()).toBe(false);
   });
 
   it('reserves the widest status, so paging never moves the buttons', async () => {
@@ -426,6 +452,105 @@ describe('the size select before it loads', () => {
       expect(document.activeElement).toBe(document.body);
     });
   }
+
+  for (const size of ['sm', 'md', 'lg'] as const) {
+    it(`keeps the pager's box from the moment the select enters the page, before its size applies (${size})`, async () => {
+      const { element, proxy, land } = await held((h) => h.size.set(size));
+      const before = { standIn: box(proxy()!), pager: box(element) };
+      // The select's height and the pager's box just after each insertion of the select: the block's
+      // first render inserts its nodes before their bindings, the size among them, are applied, and in
+      // a browser a frame may paint before a later task applies them.
+      const inserted: { height: number; pager: ReturnType<typeof box> }[] = [];
+      const record = (node: Node): void => {
+        const select =
+          node instanceof HTMLElement
+            ? node.localName === 'tm-select'
+              ? node
+              : node.querySelector('tm-select')
+            : null;
+        if (select?.isConnected) {
+          inserted.push({ height: box(select).height, pager: box(element) });
+        }
+      };
+      const insertBefore = Node.prototype.insertBefore;
+      const appendChild = Node.prototype.appendChild;
+      const inserts = vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <T extends Node>(
+        this: Node,
+        node: T,
+        child: Node | null,
+      ): T {
+        const result = insertBefore.call(this, node, child) as T;
+        record(node);
+        return result;
+      });
+      const appends = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(
+        this: Node,
+        node: T,
+      ): T {
+        const result = appendChild.call(this, node) as T;
+        record(node);
+        return result;
+      });
+      try {
+        await land();
+      } finally {
+        inserts.mockRestore();
+        appends.mockRestore();
+      }
+
+      // Inserted at the stand-in's height, so the pager, and the row it sits in, keep their boxes.
+      expect(inserted).toEqual([{ height: before.standIn.height, pager: before.pager }]);
+    });
+  }
+
+  it('keeps the select inert from the moment it enters the page until it takes over', async () => {
+    const { element, land } = await held();
+    // Each select the block inserts, as it is at the insertion: the block's first render inserts
+    // its nodes before their bindings are applied, and in a browser a later task applies them, so
+    // an assistive technology or an accessibility check may read the select in between.
+    const inserted: { inert: boolean; label: string | null }[] = [];
+    const record = (node: Node): void => {
+      const select =
+        node instanceof HTMLElement
+          ? node.localName === 'tm-select'
+            ? node
+            : node.querySelector('tm-select')
+          : null;
+      if (select !== null) {
+        inserted.push({
+          inert: select.hasAttribute('inert'),
+          label: select.querySelector('.tm-select__trigger')?.getAttribute('aria-label') ?? null,
+        });
+      }
+    };
+    const insertBefore = Node.prototype.insertBefore;
+    const appendChild = Node.prototype.appendChild;
+    const inserts = vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <T extends Node>(
+      this: Node,
+      node: T,
+      child: Node | null,
+    ): T {
+      record(node);
+      return insertBefore.call(this, node, child) as T;
+    });
+    const appends = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(
+      this: Node,
+      node: T,
+    ): T {
+      record(node);
+      return appendChild.call(this, node) as T;
+    });
+    try {
+      await land();
+    } finally {
+      inserts.mockRestore();
+      appends.mockRestore();
+    }
+
+    // Inserted unnamed, and inert; inert no longer once it took over.
+    expect(inserted).toEqual([{ inert: true, label: null }]);
+    expect(element.querySelector('tm-select')!.hasAttribute('inert')).toBe(false);
+  });
 
   it('keeps the stand-in under a press, then opens the select on its click', async () => {
     const { host, proxy, land, select, trigger } = await held();

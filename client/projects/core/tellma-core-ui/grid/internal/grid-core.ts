@@ -29,6 +29,7 @@ import {
   TM_CHECKBOX_CELL_DISPLAY,
   TM_PARSE_ERROR,
   type SignalLike,
+  type TmCellEdit,
   type TmGridContentState,
   type TmGridScrollPosition,
   type TmLabelResolution,
@@ -57,6 +58,7 @@ import {
   type TmGridEditSession,
   type TmGridEngineColumn,
   type TmGridHistorySnapshot,
+  type TmGridModelWriter,
   type TmGridResolutionRequest,
   type TmGridTreeOptions,
   type TmRowCol,
@@ -224,6 +226,8 @@ export interface ɵTmGridMenuState {
   readonly canAddRows: boolean;
   /** How many rows the selection spans, at least 1. */
   readonly rowCount: number;
+  /** How many of the selected rows a delete removes; the rest may not be deleted. */
+  readonly deletableCount: number;
   /** Whether Paste can read the clipboard; else it shows the keyboard shortcut's hint. */
   readonly canReadClipboard: boolean;
   /** Whether the row-end cell is active, where the clipboard entries do nothing. */
@@ -778,6 +782,10 @@ export interface ɵTmGridCoreDeps<T> {
   readonly readonlyInput: Signal<boolean>;
   /** The new-row factory (placeholder + paste overflow rows). */
   readonly newRow: Signal<((parent?: T) => T) | undefined>;
+  /** The `rowDeletable` input: which rows the delete commands may remove. */
+  readonly rowDeletable?: Signal<((row: T) => boolean) | undefined>;
+  /** The `dependentEdits` input: the edits that follow from a cell write. */
+  readonly dependentEdits?: Signal<((edit: TmCellEdit, row: T) => readonly TmCellEdit[]) | undefined>;
   /** The loading flag. */
   readonly loading: Signal<boolean>;
   /** Whether the find bar is enabled. */
@@ -1143,6 +1151,13 @@ export class ɵTmGridCore<T>
   private readonly menuWantedSignal = signal(false);
   /** Whether the context menu was asked for: the view loads it then. */
   readonly menuWanted = this.menuWantedSignal.asReadonly();
+  /** The data row the context menu was last opened on. */
+  private readonly menuRowIdSignal = signal<TmRowId | null>(null);
+  /**
+   * The data row the context menu was last opened on: a data cell's or a
+   * row header's row; `null` for a column header or the row-end cell.
+   */
+  readonly menuRowId = this.menuRowIdSignal.asReadonly();
   /** Generation guard for the chunked error-tally warm-up chains. */
   private warmupGeneration = 0;
   /** Each rendered row's slot from the last render, by row key, in render order. */
@@ -2228,6 +2243,19 @@ export class ɵTmGridCore<T>
     (element ?? scroller).focus();
   }
 
+  /**
+   * F2 on the active cell, from code: an editor open on another cell
+   * commits first, then the active cell's editor opens in edit mode, or a
+   * popup column's pane opens read-only on a cell the user cannot edit.
+   * Returns whether an editor or a pane opened.
+   */
+  editActiveCell(): boolean {
+    if (untracked(() => this.engine.edit.session()) !== null) {
+      this.commitEditor({ refocus: false });
+    }
+    return this.executeIntent({ kind: 'edit', mode: 'edit' });
+  }
+
   // ---- the active row and row activation (spec 0010 §C.1, §C.2) ----
 
   /**
@@ -2472,10 +2500,17 @@ export class ɵTmGridCore<T>
    * date editor's calendar) is a child of that cell and its events bubble
    * through the scroller. They belong to the overlay: a press on a
    * calendar day is not a click-away, and a key inside the calendar is not
-   * a grid key. The overlay's own dismiss logic owns the gesture.
+   * a grid key. The overlay's own dismiss logic owns the gesture. The pane
+   * a grid itself sits in, such as a modal's, is not such a surface: its
+   * cells are the grid's own.
    */
-  private inOverlay(node: Element | null): boolean {
-    return node !== null && node.closest('.cdk-overlay-pane') !== null;
+  private inOverlay(node: EventTarget | null): boolean {
+    // A node outside any pane is `undefined`: not an overlay. Non-element
+    // targets (the document, a window) never are.
+    return (
+      node instanceof Element &&
+      node.closest('.cdk-overlay-pane')?.contains(this.deps.host) === false
+    );
   }
 
   /**
@@ -3552,7 +3587,7 @@ export class ɵTmGridCore<T>
    * sourced events, which carry no real coordinates).
    */
   onContextMenu(event: MouseEvent): void {
-    if (event.target instanceof Element && this.inOverlay(event.target)) {
+    if (this.inOverlay(event.target)) {
       return; // a cell-anchored overlay surface keeps its native menu
     }
     const keyboardSourced = event.clientX === 0 && event.clientY === 0;
@@ -3587,10 +3622,12 @@ export class ɵTmGridCore<T>
     if (untracked(() => this.engine.edit.session()) !== null) {
       this.commitEditor({ refocus: true });
     }
-    if (event.target instanceof Element) {
-      this.selectMenuTarget(event.target);
-    }
+    const target = event.target instanceof Element ? event.target : null;
+    this.selectMenuTarget(target);
     const element = this.activeCellElement();
+    // The keyboard's menu names the active cell's row, except on a column
+    // header, whose selection made a data cell active: that menu names none.
+    this.noteMenuRow(keyboardSourced && (target?.closest('[data-tm-colhdr]') ?? null) === null ? element : target);
     const anchor =
       keyboardSourced && element !== null
         ? element.getBoundingClientRect()
@@ -3611,6 +3648,7 @@ export class ɵTmGridCore<T>
     }
     const hit = document.elementFromPoint(point.x, point.y);
     this.selectMenuTarget(hit);
+    this.noteMenuRow(hit);
     const element = this.activeCellElement();
     this.openMenu(point, element !== null ? { restoreFocus: element } : undefined);
   }
@@ -3673,6 +3711,19 @@ export class ɵTmGridCore<T>
   }
 
   /**
+   * Notes the data row a context menu opens on, for the items a consumer
+   * appends: a data cell's or a row header's row. A column header, the
+   * row-end cell and anything else name none; neither sits inside a data
+   * cell or a row header.
+   *
+   * @param target - The pressed element, or the active cell's (the row-end cell's while it holds the ring) for the keyboard.
+   */
+  private noteMenuRow(target: Element | null): void {
+    const row = Number(target?.closest('[data-tm-rowhdr], [data-tm-cell]')?.getAttribute('data-row') ?? NaN);
+    this.menuRowIdSignal.set(Number.isInteger(row) ? (untracked(() => this.engine.model.rowAt(row))?.id ?? null) : null);
+  }
+
+  /**
    * Whether a focus drop to NOWHERE is a re-render artifact rather than the
    * user leaving. Swapping views inside an open overlay — picking a month
    * in the calendar — destroys the very element that had focus, and the
@@ -3727,10 +3778,7 @@ export class ɵTmGridCore<T>
    * takes part in copy, cut or paste.
    */
   private ignoresClipboard(event: ClipboardEvent): boolean {
-    return (
-      (event.target instanceof Element && this.inOverlay(event.target)) ||
-      untracked(this.rowEndActive)
-    );
+    return this.inOverlay(event.target) || untracked(this.rowEndActive);
   }
 
   /** The scroller's copy handler. */
@@ -3761,10 +3809,17 @@ export class ɵTmGridCore<T>
    * The scroller's paste handler: reduces the richest available clipboard
    * flavor through the resolution ladder (§9.3) and hands it to the engine.
    * While an editor or a draft is open the event stays with its input
-   * untouched (plain text editing inside the cell).
+   * untouched (plain text editing inside the cell), and a grid that cannot
+   * be edited leaves every paste unhandled, to the page.
    */
   onPaste(event: ClipboardEvent): void {
     if (this.ignoresClipboard(event)) {
+      return;
+    }
+    // A grid that cannot be edited has nothing to paste into: the event
+    // stays the page's, unhandled, so a page that gives pasted text a home
+    // (a search page's field, spec 0030 §6.2) receives it.
+    if (!untracked(this.editable)) {
       return;
     }
     const engine = this.engineInstance;
@@ -3913,12 +3968,16 @@ export class ɵTmGridCore<T>
   }
 
   private createEngine(): TmGridEngine<T> {
+    const field = this.deps.field;
+    const fieldWriter = this.fieldWriter;
     return new TmGridEngine<T>({
       rows: () => this.rows(),
       rowId: (row) => this.deps.rowId()(row),
       columns: () => this.engineColumns(),
       editable: () => this.editable(),
       canAddRows: () => this.deps.newRow() !== undefined,
+      rowDeletable: (row) => untracked(() => this.deps.rowDeletable?.())?.(row) ?? true,
+      dependentEdits: (edit, row) => untracked(() => this.deps.dependentEdits?.())?.(edit, row) ?? [],
       locale: () => this.deps.locale(),
       calendar: () => this.deps.calendar().id,
       tenantId: () => this.deps.tenantId(),
@@ -3929,8 +3988,12 @@ export class ɵTmGridCore<T>
       host: {
         // The field binding gets the field-tree writer; the data binding
         // stays writer-less, so every engine mutation is a structural
-        // no-op — the readonly contract.
-        writer: untracked(this.deps.field) !== undefined ? this.fieldWriter : undefined,
+        // no-op — the readonly contract. Read at each operation, not once:
+        // the engine is made at first use, and a field binding that replaces
+        // a data binding later (a record landing) must still get the writer.
+        get writer(): TmGridModelWriter<T> | undefined {
+          return untracked(field) !== undefined ? fieldWriter : undefined;
+        },
         onNotice: (notice) => {
           this.announcements.notice(notice);
           // A refused multi-range copy is otherwise silent for a sighted user
@@ -3945,7 +4008,7 @@ export class ɵTmGridCore<T>
           if (
             notice.kind === 'rowsMoved' ||
             notice.kind === 'rowsInserted' ||
-            notice.kind === 'rowsDeleted'
+            (notice.kind === 'rowsDeleted' && notice.count > 0)
           ) {
             this.suppressSelectionAnnounce = true;
           }
@@ -4672,6 +4735,7 @@ export class ɵTmGridCore<T>
         if (element === null) {
           return false;
         }
+        this.noteMenuRow(element);
         this.openMenu(element.getBoundingClientRect(), { restoreFocus: element });
         return true;
       }
@@ -5488,6 +5552,7 @@ export class ɵTmGridCore<T>
   private readMenuState(): ɵTmGridMenuState {
     const engine = this.engine;
     engine.selection.ranges(); // recompute the row tally as selection changes
+    this.rows(); // …and the rows, which decide what may be deleted
     const spans = engine.selection.rowsUnion();
     const active = engine.model.isTree ? engine.nav.activeCell() : null;
     return {
@@ -5498,6 +5563,7 @@ export class ɵTmGridCore<T>
         1,
         spans.reduce((sum, span) => sum + (span.end - span.start + 1), 0),
       ),
+      deletableCount: untracked(() => engine.selectionDeletion().rows),
       // Menu Paste rides the async read API. Where the read is unavailable —
       // or once a read was denied — the item degrades to the keyboard-
       // shortcut hint instead (§8.5, the Sheets-established fallback).
@@ -6373,7 +6439,7 @@ export class ɵTmGridCore<T>
               ɵTM_GRID_FLUSH_KEY.test(event.key) &&
               (event.key !== 'Enter' || this.rowMode()) &&
               !this.engine.edit.session() &&
-              !this.inOverlay(event.target as Element)
+              !this.inOverlay(event.target)
             ) {
               this.appRef.tick();
             }
@@ -6428,7 +6494,7 @@ export class ɵTmGridCore<T>
           const focused = document.activeElement;
           // An overlay rendered in place (a header's filter popover) owns
           // the focus it holds; only a gesture moves it out.
-          if (!pending && focused instanceof Element && this.inOverlay(focused)) {
+          if (!pending && this.inOverlay(focused)) {
             return;
           }
           const droppedByDomMove = this.focusDroppedByRerender() && focused === document.body;

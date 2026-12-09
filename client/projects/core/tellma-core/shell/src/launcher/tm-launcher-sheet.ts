@@ -22,10 +22,10 @@ import X from 'lucide/dist/esm/icons/x.mjs';
 
 import type { TmLauncher } from './tm-launcher';
 
-// The launcher below md (spec 0027 §9.1): a TmModal of size lg labelled
-// "Menu", full screen below sm, with a 44 px field beside Close above the
-// panel's listbox. A deferred chunk of its own, which the panel loads once
-// the viewport is below md, so a wide screen never loads it. The field is
+// The launcher below sm (spec 0027 §9.1): a full-screen TmModal of size lg
+// labelled "Menu", with a 44 px field beside Close above the panel's
+// listbox. A deferred chunk of its own, which the panel loads once the
+// viewport is below sm, so a wide screen never loads it. The field is
 // the panel's combobox input; its keys and text are the panel's. The panel
 // opens the modal and matches its keys, so this chunk imports neither the
 // modal service nor the shortcut grammar: an app's bundler then keeps those
@@ -103,10 +103,8 @@ export interface TmLauncherSheetHost {
           <tm-icon [svg]="closeIcon" />
         </button>
       </div>
-      <!-- The panel's listbox. -->
-      <div class="tm-launcher__scroll">
-        <ng-container [ngTemplateOutlet]="host.body()" />
-      </div>
+      <!-- The panel's listbox, which scrolls. -->
+      <ng-container [ngTemplateOutlet]="host.body()" />
     </div>
   `,
   styles: `
@@ -124,6 +122,14 @@ export interface TmLauncherSheetHost {
       flex-direction: column;
       padding: 0;
       overflow: hidden;
+    }
+
+    /* The content's host fills the body, so the listbox scrolls inside the sheet. */
+    .tm-launcher-sheet tm-launcher-sheet {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      min-block-size: 0;
     }
 
     .tm-launcher__sheet {

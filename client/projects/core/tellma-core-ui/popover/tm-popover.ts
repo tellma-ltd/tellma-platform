@@ -506,6 +506,10 @@ export class TmPopover {
    * checkpoints run BETWEEN the focusout and focusin dispatches, when
    * focus transiently sits on `body`. Only a destination-less focusout
    * (focus genuinely dropped to body) defers to let focus settle.
+   *
+   * Focus that drops because the element holding it left the DOM, as a
+   * select's option does when a pointer picks it and the select's listbox
+   * closes, is not the user leaving the panel, so the popover stays open.
    */
   protected onPanelFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget;
@@ -513,8 +517,12 @@ export class TmPopover {
       this.closeIfFocusLeft(next);
       return;
     }
+    const left = event.target;
     queueMicrotask(() => {
       if (this.destroyed || !untracked(this.expanded)) {
+        return;
+      }
+      if (left instanceof Node && !left.isConnected) {
         return;
       }
       this.closeIfFocusLeft(document.activeElement);

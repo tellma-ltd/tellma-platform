@@ -103,6 +103,41 @@ class EditHost {
   });
 }
 
+/**
+ * A grid whose field binding arrives after its first render, as a details
+ * page's collection does once its record lands: the empty data binding
+ * stands in until then.
+ */
+@Component({
+  imports: [TmGrid, TmGridColumn],
+  template: `
+    <tm-grid
+      gridId="late-field-grid"
+      [field]="bound() ? f : undefined"
+      [data]="bound() ? undefined : none"
+      [rowId]="rowId"
+      [newRow]="makeRow"
+      style="block-size: 300px"
+    >
+      <tm-grid-column key="name" header="Name" [width]="140" />
+    </tm-grid>
+  `,
+})
+class LateFieldHost {
+  /** The rows. */
+  readonly model = signal<Line[]>(makeLines());
+  /** The rows' form. */
+  readonly f = form(this.model);
+  /** Whether the field binding has arrived. */
+  readonly bound = signal(false);
+  /** The rows of the data binding before it. */
+  readonly none: readonly Line[] = [];
+  /** A row's identity. */
+  readonly rowId = (row: Line): number => row.id;
+  /** A new row. */
+  readonly makeRow = (): Line => ({ id: 200, name: null, qty: null, active: false, unit: null });
+}
+
 /** A bare consumer control implementing TmCellEditor (DoD 14). */
 @Component({
   selector: 'tm-test-cell-editor',
@@ -773,6 +808,21 @@ describe('tm-grid (editing)', () => {
     expect((document.activeElement as HTMLElement).matches('[data-tm-cell]')).toBe(true);
   });
 
+  it('deletes rows through a field binding that arrives after the first render', async () => {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(LateFieldHost);
+    await stable(fixture);
+    // The record lands: the field binding replaces the empty data binding.
+    fixture.componentInstance.bound.set(true);
+    await stable(fixture);
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('.tm-grid__scroller') as HTMLElement;
+    await activateOrigin(fixture, scroller);
+
+    keydown(scroller, '-', { ctrlKey: true, altKey: true });
+    await stable(fixture);
+    expect(fixture.componentInstance.model().map((line) => line.id)).toEqual([2, 3]);
+  });
+
   it('enum cells edit through tm-select; activating an option commits and closes', async () => {
     const { fixture, host, scroller } = await setup();
     await activateOrigin(fixture, scroller);
@@ -791,6 +841,26 @@ describe('tm-grid (editing)', () => {
     expect(host.model()[0].unit).toBe('pcs');
     expect(scroller.querySelector('[data-tm-editor]')).toBeNull(); // closed, no move
     expect(document.activeElement).toBe(cellAt(scroller, 0, 3));
+  });
+
+  it('an enum opened on the NEW-ROW placeholder and left untouched materializes nothing', async () => {
+    // Any commit on a placeholder session inserts the row, and an enum
+    // commits its value channel — so an untouched session must cancel.
+    const { fixture, host, scroller } = await setup();
+    await activateOrigin(fixture, scroller);
+    keydown(scroller, 'ArrowDown');
+    keydown(scroller, 'ArrowDown');
+    keydown(scroller, 'ArrowDown'); // (3,0) = the placeholder row
+    keydown(scroller, 'End'); // its unit cell
+    await stable(fixture);
+    keydown(scroller, 'Enter');
+    await stable(fixture);
+    expect(document.querySelectorAll('.tm-option__row').length).toBe(3); // the panel shows
+
+    (document.getElementById('outside-input') as HTMLInputElement).focus();
+    await stable(fixture);
+    expect(scroller.querySelector('[data-tm-editor]')).toBeNull();
+    expect(host.model()).toHaveLength(3); // no phantom row
   });
 
   it('commit-on-blur: focusing outside the grid commits the open editor', async () => {

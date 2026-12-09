@@ -153,13 +153,17 @@ export interface TmSearchPageActionDeclaration {
   readonly selection?: boolean;
   /**
    * Runs the action in the search host's injection context; it refreshes
-   * what it changes.
+   * what it changes. An action over the selection runs through the
+   * server's warnings: its write sends `confirmations` as its own, and when
+   * the server warns, the user confirms and the action runs again with the
+   * keys confirmed, over the rows the user kept.
    *
    * @param search - The search page's context.
-   * @param ids - The selected rows' ids when `selection` is set, else none.
+   * @param ids - The selected rows' ids when `selection` is set, less any the user left out of a warning; else none.
+   * @param confirmations - The warning keys the user confirmed, for the write's `confirmations` option; none on the first run.
    * @returns A promise that settles once the action is done.
    */
-  run(search: TmSearchContext, ids: readonly TmId[]): Promise<void>;
+  run(search: TmSearchContext, ids: readonly TmId[], confirmations: readonly string[]): Promise<void>;
 }
 
 // -----------------------------------------------------------------------------
@@ -406,6 +410,13 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   readonly actions?: readonly TmEntityActionDeclaration<N>[];
   /** How the entity's pickers search and show rows. */
   readonly picker?: TmPickerDeclaration<N>;
+  /**
+   * The other entities whose rows the details page shows beyond its
+   * related rows, such as the users of a role's members list: a write to
+   * one of them makes a remembered details page of this entity read again
+   * on return.
+   */
+  readonly embeds?: readonly string[];
   /** Reserved: the string key of the entity's help. */
   readonly helpKey?: string;
 }

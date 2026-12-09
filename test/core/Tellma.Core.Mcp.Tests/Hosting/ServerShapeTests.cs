@@ -19,14 +19,14 @@ using Tellma.Core.Mcp.Tools;
 namespace Tellma.Core.Mcp.Tests.Hosting
 {
     /// <summary>
-    ///     The server's static shape: the five read tools with closed schemas and their annotations,
+    ///     The server's static shape: the eight tools with closed schemas and their annotations,
     ///     the list's fixed order, the reserved prefix, the options' validation, the origin rule, the
     ///     catalogue's search, and the instructions naming the tenant's category.
     /// </summary>
     public sealed class ServerShapeTests
     {
         /// <summary>The platform's read tools, built under the default options.</summary>
-        private static readonly McpTool[] Tools =
+        private static readonly McpTool[] ReadTools =
         [
             new WhoamiTool(),
             new DescribeTool(),
@@ -35,10 +35,21 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             new GetTool(Options.Create(new McpOptions())),
         ];
 
+        /// <summary>The platform's write tools, built under the default options.</summary>
+        private static readonly McpTool[] WriteTools =
+        [
+            new SaveTool(Options.Create(new McpOptions())),
+            new DeleteTool(Options.Create(new McpOptions())),
+            new ActionTool(Options.Create(new McpOptions())),
+        ];
+
+        /// <summary>The platform's eight tools.</summary>
+        private static readonly McpTool[] Tools = [.. ReadTools, .. WriteTools];
+
         [Fact]
-        public void Every_tool_is_read_only_closed_world_and_takes_a_closed_2020_12_schema()
+        public void Every_read_tool_is_read_only_closed_world_and_takes_a_closed_2020_12_schema()
         {
-            foreach (Tool tool in Tools.Select(static tool => tool.ProtocolTool))
+            foreach (Tool tool in ReadTools.Select(static tool => tool.ProtocolTool))
             {
                 Assert.True(tool.Annotations is { ReadOnlyHint: true, OpenWorldHint: false }, tool.Name);
                 Assert.Equal("https://json-schema.org/draft/2020-12/schema", tool.InputSchema.GetProperty("$schema").GetString());
@@ -50,6 +61,25 @@ namespace Tellma.Core.Mcp.Tests.Hosting
             Assert.Equal(
                 ["tellma_whoami", "tellma_describe", "tellma_aggregate"],
                 Tools.Where(static tool => tool.ProtocolTool.Annotations!.IdempotentHint == true).Select(static tool => tool.ProtocolTool.Name));
+        }
+
+        [Fact]
+        public void Every_write_tool_writes_is_never_idempotent_and_offers_no_override_or_key_list()
+        {
+            foreach (Tool tool in WriteTools.Select(static tool => tool.ProtocolTool))
+            {
+                Assert.True(tool.Annotations is { ReadOnlyHint: false, IdempotentHint: false, OpenWorldHint: false }, tool.Name);
+                Assert.False(tool.InputSchema.GetProperty("additionalProperties").GetBoolean(), tool.Name);
+                Assert.True(tool.InputSchema.GetProperty("properties").TryGetProperty("confirmation", out _), tool.Name);
+                foreach (string forbidden in (string[])["concurrency", "overrideConcurrency", "keys", "confirm"])
+                {
+                    Assert.False(tool.InputSchema.GetProperty("properties").TryGetProperty(forbidden, out _), tool.Name + " offers " + forbidden);
+                }
+            }
+
+            // A save leaves the destructive hint at the protocol's default, which is destructive; delete and action declare it.
+            (string Name, bool? Destructive)[] expected = [(McpToolNames.Save, null), (McpToolNames.Delete, true), (McpToolNames.Action, true)];
+            Assert.Equal(expected, WriteTools.Select(static tool => (tool.ProtocolTool.Name, tool.ProtocolTool.Annotations!.DestructiveHint)));
         }
 
         [Fact]

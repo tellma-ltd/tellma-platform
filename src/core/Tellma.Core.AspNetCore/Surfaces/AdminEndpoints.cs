@@ -8,12 +8,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Authentication;
+using Tellma.Core.AspNetCore.Blobs;
 using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.AspNetCore.Routing;
 using Tellma.Core.Tenancy;
@@ -22,8 +26,8 @@ namespace Tellma.Core.AspNetCore.Surfaces
 {
     /// <summary>
     ///     The admin surface's first version, for the control plane: tenant listings, state changes,
-    ///     registration and the membership hints. Every route sits under <c>/api/admin/v1</c> on the
-    ///     control-plane policy.
+    ///     registration, the membership hints, and the tenants' support requests for the provider's
+    ///     support team. Every route sits under <c>/api/admin/v1</c> on the control-plane policy.
     /// </summary>
     internal static class AdminEndpoints
     {
@@ -47,6 +51,9 @@ namespace Tellma.Core.AspNetCore.Surfaces
             _ = v1.MapPost("/tenants", RegisterAsync);
             _ = v1.MapPost("/tenants/{id:int:min(1)}/state", SetStateAsync);
             _ = v1.MapGet("/tenants/{id:int:min(1)}/members", MembersAsync);
+            _ = v1.MapGet("/tenants/{id:int:min(1)}/support-requests", SupportRequestsAsync);
+            _ = v1.MapGet("/tenants/{id:int:min(1)}/support-requests/{requestId:int:min(1)}/dump", SupportRequestDumpAsync);
+            _ = v1.MapGet("/tenants/{id:int:min(1)}/support-requests/{requestId:int:min(1)}/screenshot", SupportRequestScreenshotAsync);
         }
 
         /// <summary><c>GET info</c>: the information document plus the tenant counts by state.</summary>
@@ -161,16 +168,123 @@ namespace Tellma.Core.AspNetCore.Surfaces
             await WriteJsonAsync(context, StatusCodes.Status200OK, JsonSerializer.SerializeToNode(members, TellmaJson.Options)).ConfigureAwait(false);
         }
 
+        /// <summary>
+        ///     <c>GET tenants/{id}/support-requests?before=&amp;take=</c>: a page of the tenant's support
+        ///     requests, newest first, below <c>before</c> when it is given; <c>take</c> from 1 to 100,
+        ///     50 by default.
+        /// </summary>
+        /// <param name="context">The request.</param>
+        /// <param name="id">The tenant id.</param>
+        /// <param name="before">The number the page starts below; null for the newest.</param>
+        /// <param name="take">The page's size; null for the default.</param>
+        /// <returns>A task that completes when the answer is written.</returns>
+        internal static async Task SupportRequestsAsync(HttpContext context, int id, int? before, int? take)
+        {
+            int size = take ?? AdminSupportRequests.DefaultTake;
+            if (size is < 1 or > AdminSupportRequests.MaxTake || before is < 1)
+            {
+                await ProblemWriter.WriteAsync(
+                    context,
+                    StatusCodes.Status400BadRequest,
+                    "bad-request",
+                    "take is from 1 to 100, and before is a request number.").ConfigureAwait(false);
+                return;
+            }
+
+            IReadOnlyList<AdminSupportRequest> page = await AdminSupportRequests
+                .ListAsync(context.RequestServices, id, before, size, Client(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            NoStore(context);
+            await WriteJsonAsync(context, StatusCodes.Status200OK, JsonSerializer.SerializeToNode(page, TellmaJson.Options)).ConfigureAwait(false);
+        }
+
+        /// <summary><c>GET tenants/{id}/support-requests/{requestId}/dump</c>: the request's diagnostic document, as a JSON attachment.</summary>
+        /// <param name="context">The request.</param>
+        /// <param name="id">The tenant id.</param>
+        /// <param name="requestId">The support request.</param>
+        /// <returns>A task that completes when the answer is written.</returns>
+        internal static async Task SupportRequestDumpAsync(HttpContext context, int id, int requestId)
+        {
+            string dump = await AdminSupportRequests
+                .DumpAsync(context.RequestServices, id, requestId, Client(context), context.RequestAborted)
+                .ConfigureAwait(false);
+
+            // The document as the sender's client sent it, never re-serialised, under a name that
+            // says whose it is.
+            NoStore(context);
+            BlobResponseHeaders.ApplyGuards(context.Response.Headers);
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentType = "application/json; charset=utf-8";
+            context.Response.Headers[HeaderNames.ContentDisposition] = BlobResponseHeaders.ContentDisposition(
+                BlobContentTypes.Json, SupportFileName(id, requestId, "json"), download: true);
+            await context.Response.WriteAsync(dump, Encoding.UTF8, context.RequestAborted).ConfigureAwait(false);
+        }
+
+        /// <summary><c>GET tenants/{id}/support-requests/{requestId}/screenshot</c>: the request's screenshot, as an attachment.</summary>
+        /// <param name="context">The request.</param>
+        /// <param name="id">The tenant id.</param>
+        /// <param name="requestId">The support request.</param>
+        /// <returns>A task that completes when the answer is written.</returns>
+        internal static async Task SupportRequestScreenshotAsync(HttpContext context, int id, int requestId)
+        {
+            (BlobDownload blob, BlobContent content) = await AdminSupportRequests
+                .ScreenshotAsync(context.RequestServices, id, requestId, Client(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            await using (content.ConfigureAwait(false))
+            {
+                // The image's own type, under a name that says whose it is, never shown in place.
+                NoStore(context);
+                BlobResponseHeaders.ApplyGuards(context.Response.Headers);
+                string extension = blob.ContentType switch
+                {
+                    BlobContentTypes.Png => "png",
+                    BlobContentTypes.Jpeg => "jpg",
+                    BlobContentTypes.WebP => "webp",
+                    _ => "bin",
+                };
+                context.Response.StatusCode = StatusCodes.Status200OK;
+                context.Response.ContentType = blob.ContentType;
+                context.Response.ContentLength = content.Length;
+                context.Response.Headers[HeaderNames.ContentDisposition] = BlobResponseHeaders.ContentDisposition(
+                    blob.ContentType, SupportFileName(id, requestId, extension), download: true);
+                await content.Content.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(false);
+            }
+        }
+
         /// <summary>The actor a catalog write records: the control plane's client.</summary>
         /// <param name="context">The request.</param>
         /// <returns>The actor, within the catalog's length.</returns>
         internal static string Actor(HttpContext context)
         {
-            string client = context.User.FindFirst(TellmaClaimTypes.AuthorizedParty)?.Value
+            string actor = ActorPrefix + Client(context);
+            return actor.Length <= TenantCatalog.MaxActorLength ? actor : actor[..TenantCatalog.MaxActorLength];
+        }
+
+        /// <summary>The control plane's client the caller's token was issued to.</summary>
+        /// <param name="context">The request.</param>
+        /// <returns>The client id; <c>unknown</c> when the token names none.</returns>
+        internal static string Client(HttpContext context)
+        {
+            return context.User.FindFirst(TellmaClaimTypes.AuthorizedParty)?.Value
                 ?? context.User.FindFirst(TellmaClaimTypes.ClientId)?.Value
                 ?? "unknown";
-            string actor = ActorPrefix + client;
-            return actor.Length <= TenantCatalog.MaxActorLength ? actor : actor[..TenantCatalog.MaxActorLength];
+        }
+
+        /// <summary>The file name a support request's download is saved under: <c>support-request-&lt;tenant&gt;-&lt;number&gt;.&lt;extension&gt;</c>.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="requestId">The request.</param>
+        /// <param name="extension">The extension, without its dot.</param>
+        /// <returns>The file name.</returns>
+        internal static string SupportFileName(int tenantId, int requestId, string extension)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"support-request-{tenantId}-{requestId}.{extension}");
+        }
+
+        /// <summary>Forbids storing an answer that carries a tenant's support data.</summary>
+        /// <param name="context">The request.</param>
+        private static void NoStore(HttpContext context)
+        {
+            context.Response.Headers[HeaderNames.CacheControl] = "no-store";
         }
 
         /// <summary>The tenant catalog's write side.</summary>

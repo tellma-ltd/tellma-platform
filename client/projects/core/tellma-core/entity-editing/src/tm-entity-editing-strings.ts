@@ -19,6 +19,5 @@ import type { TmStringTree } from '@tellma/core';
  */
 export const ɵTM_PICKER_STRINGS_EN = {
   newLabel: '{label}…',
-  unavailable: "This page isn't available yet.",
   loadFailed: "This page couldn't be loaded.",
 } as const satisfies TmStringTree;

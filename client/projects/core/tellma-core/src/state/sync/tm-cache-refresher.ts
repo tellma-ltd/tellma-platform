@@ -193,6 +193,8 @@ export class TmCacheRefresher {
 
   /** Each tenant's run that has not sent its call yet, which a new call joins. */
   readonly #pending = new Map<number, TmRun>();
+  /** Each tenant's own writes in flight, each settling once its result is adopted or it failed. */
+  readonly #writes = new Map<number, Set<Promise<void>>>();
   /** Each tenant's signal, aborted when the tab leaves the tenant or the page. */
   readonly #aborts = new Map<number, AbortController>();
   /** The jitter timers of hub events. */
@@ -425,6 +427,34 @@ export class TmCacheRefresher {
   }
 
   /**
+   * Notes one of this tab's own writes to a tenant whose result the writer
+   * adopts. The write's hub event, or another response's header reporting
+   * the tag the write moved, can arrive before its result, so a sync either
+   * starts waits for the write, up to 2 s and as well as for the throttle,
+   * before it goes: the adopted result usually makes it needless. Only this
+   * tab's writes are known, so another tab's write still syncs here.
+   * Internal: the writers that adopt their results call it as they send.
+   *
+   * @param tenantId - The tenant.
+   * @returns Ends the write; the writer calls it once, after adopting the
+   * result or on the write's failure.
+   */
+  ɵwriting(tenantId: number): () => void {
+    let end!: () => void;
+    const settled = new Promise<void>((resolve) => (end = resolve));
+    const writes = this.#writes.get(tenantId) ?? new Set<Promise<void>>();
+    this.#writes.set(tenantId, writes);
+    writes.add(settled);
+    return () => {
+      writes.delete(settled);
+      if (writes.size === 0 && this.#writes.get(tenantId) === writes) {
+        this.#writes.delete(tenantId);
+      }
+      end();
+    };
+  }
+
+  /**
    * Handles a tenant's `cache.changed` hub event: a tenant-wide tag after a
    * jitter, so the tenant's browsers do not sync at once, and the caller's
    * own tags, and a list's, at once. An unknown tag is ignored. Internal:
@@ -612,20 +642,60 @@ export class TmCacheRefresher {
         }
         // --- Step 4: at most one sync every 2 s; calls arriving meanwhile join this run ---
         // A stamp ahead of the clock waits 2 s at most, so a clock set back
-        // never holds the lock for longer.
-        const wait = Math.min(THROTTLE_MS, this.#syncAt(partition) + THROTTLE_MS - this.#now());
-        if (wait > 0) {
+        // never holds the lock for longer. A run a hub event or a response
+        // header started also waits for this tab's own writes in flight, up
+        // to 2 s from here, since the tag a write moves can be reported
+        // before the write's result: the run goes once both the throttle
+        // has ended and the writes have settled or run out of time.
+        const throttle = Math.min(THROTTLE_MS, this.#syncAt(partition) + THROTTLE_MS - this.#now());
+        const reported = run.trigger === 'event' || run.trigger === 'header';
+        const writes = reported ? this.#writes.get(tenantId) : undefined;
+        if (throttle > 0 || writes !== undefined) {
           await new Promise<void>((resolve, reject) => {
+            const timers: ReturnType<typeof setTimeout>[] = [];
+            let throttled = throttle <= 0;
+            let written = writes === undefined;
+            let over = false;
+            // Resolves once both halves of the wait are over, exactly once.
+            const check = (): void => {
+              if (throttled && written && !over) {
+                over = true;
+                timers.forEach((timer) => clearTimeout(timer));
+                signal.removeEventListener('abort', cancel);
+                resolve();
+              }
+            };
             const cancel = (): void => {
-              clearTimeout(timer);
+              over = true;
+              timers.forEach((timer) => clearTimeout(timer));
               reject(new TmApiError({ kind: 'cancelled' }));
             };
-            const timer = setTimeout(() => {
-              signal.removeEventListener('abort', cancel);
-              resolve();
-            }, wait);
+            // The throttle's remainder.
+            if (!throttled) {
+              timers.push(
+                setTimeout(() => {
+                  throttled = true;
+                  check();
+                }, throttle),
+              );
+            }
+            // The writes in flight now, or 2 s, whichever comes first.
+            if (!written) {
+              const wrote = (): void => {
+                written = true;
+                check();
+              };
+              timers.push(setTimeout(wrote, THROTTLE_MS));
+              void Promise.all(writes ?? []).then(wrote);
+            }
             signal.addEventListener('abort', cancel, { once: true });
           });
+          // A write's result adopted during the wait, such as the one whose
+          // event or header started the run, may have made every call needless.
+          if (run.needless.every((needless) => needless())) {
+            close();
+            return;
+          }
         }
         close();
         await this.#sync(partition, run, signal);

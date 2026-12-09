@@ -38,10 +38,10 @@ export {
 } from './src/tm-grid-column-for';
 
 // The pages an entity picker opens: what they are opened for, and the seam each page family fills.
-export { type TmEntityPickerContext, ɵTM_PICKER_PAGES, type ɵTmPickerPages } from './src/tm-picker-pages';
+export { type TmEntityPickerContext, ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type ɵTmPickerPages } from './src/tm-picker-pages';
 
 // Blob-kind policies.
-export { tmCheckBlobFile, ɵtmCropCoverSquare, type TmBlobFileCheck } from './src/tm-blob-check';
+export { ɵtmByteSize, tmCheckBlobFile, ɵtmCropCoverSquare, type TmBlobFileCheck } from './src/tm-blob-check';
 
 // Entity actions: the runner, its dialogs and the confirmation loop.
 export {
@@ -53,8 +53,9 @@ export {
   type TmEntityActionOptions,
   type TmEntityActionOutcome,
   type TmOfferedActionsOptions,
+  ɵtmLoad,
 } from './src/tm-entity-actions';
-export { TmConfirmations, type TmConfirmationAttempt, type TmConfirmationContext } from './src/tm-confirmations';
+export { TmConfirmations, type TmConfirmationAttempt, type TmConfirmationChoice, type TmConfirmationContext } from './src/tm-confirmations';
 
 // Queryex: the lexer, and the builder and printer of the Queryex the client writes.
 export {

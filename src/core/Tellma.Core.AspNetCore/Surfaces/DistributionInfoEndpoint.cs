@@ -12,6 +12,7 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Hosting;
+using Tellma.Core.Abstractions.Support;
 using Tellma.Core.AspNetCore.Hosting;
 using Tellma.Core.AspNetCore.Routing;
 

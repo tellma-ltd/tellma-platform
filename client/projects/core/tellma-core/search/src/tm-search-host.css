@@ -95,7 +95,55 @@
   padding-inline: var(--space-4);
 }
 
-/* The More button's slot: no box of its own, so the button sits in the toolbar's row. */
-.tm-search-host__more {
+/* The More button's slot, Export and Import's, and the selection bar's: no box of their own, so their controls sit in the toolbar's row. */
+.tm-search-host__more,
+.tm-search-host__transfer,
+.tm-search-host__bulk {
   display: contents;
 }
+
+/* ---- the Filters button ---- */
+
+/* The count keeps room for the counter's own two-digit pill (two of its 11px digits, its padding and its border,
+   about 24px), so the button keeps its width as filters apply: 3.5ch of the button's larger face covers it. */
+.tm-search-host__filters-count {
+  display: inline-flex;
+  justify-content: center;
+  min-inline-size: 3.5ch;
+}
+
+/* The error tone while the filter expression is not valid. */
+.tm-search-host__filters--invalid {
+  color: var(--error);
+  border-color: var(--error-border);
+}
+
+/* ---- the toolbar's end ---- */
+
+/* A thin rule between the pager and the view toggle. */
+.tm-search-host__separator {
+  align-self: stretch;
+  inline-size: var(--border-width);
+  margin-block: var(--space-1);
+  background: var(--border-subtle);
+}
+
+/* ---- the tiles' first frame ---- */
+
+/* Skeleton lines while the tiles' code loads. */
+.tm-search-host__tiles-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+/* ---- the segmented controls, whose code loads right after the first render ---- */
+
+/* The stand-ins and the size step each wrapper hands down are the global
+   styles' (tm-search.css), so the route's code does not carry them. */
+.tm-search-host__deferred {
+  display: inline-flex;
+  align-items: center;
+}
+

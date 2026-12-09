@@ -66,6 +66,12 @@ describe('tmSearchRereads', () => {
     expect(tmSearchRereads(request(), request({}, 'browse'))).toBe(true);
   });
 
+  it('reads nothing for a browse tree whose remembered expansion names other parents', () => {
+    const browse = (parentIds: readonly number[], includeRoots = true): TmSearchRequest => request({ parentIds: [...parentIds], includeRoots }, 'browse');
+    expect(tmSearchRereads(browse([12]), browse([12, 40]))).toBe(false);
+    expect(tmSearchRereads(browse([12]), browse([12], false))).toBe(true);
+  });
+
   it("splits an expression's term on its top-level commas only", () => {
     const held = request({ select: "Id,coalesce(Name2, 'a,b')" });
     expect(tmSearchRereads(held, request({ select: "Id,coalesce(Name2, 'a,b')" }))).toBe(false);

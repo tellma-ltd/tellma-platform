@@ -38,6 +38,7 @@ namespace Tellma.Core.Tests.Composition.Checks
             // The stacks' securables, the typed settings' read and save, then the stamps' Core registers itself; a child surface's read is owned.
             Assert.Equal(
                 [
+                    new SecurableDescriptor("core.Assignment", "Read", "core.Assignment", false, "core", null),
                     new SecurableDescriptor("core.Export", "Read", "core.Export", false, "core", null),
                     new SecurableDescriptor("core.Export", "Delete", "core.Export", false, "core", null),
                     new SecurableDescriptor("core.Import", "Read", "core.Import", false, "core", null),
@@ -72,6 +73,8 @@ namespace Tellma.Core.Tests.Composition.Checks
                     new SecurableDescriptor("core.Schedule", "Activate", "core.Schedule", true, "core", null),
                     new SecurableDescriptor("core.Settings.General", "Read", null, false, "core", null),
                     new SecurableDescriptor("core.Settings.General", "Save", null, true, "core", null),
+                    new SecurableDescriptor("core.SupportRequest", "Read", "core.SupportRequest", false, "core", null),
+                    new SecurableDescriptor("core.SupportRequest", "Delete", "core.SupportRequest", false, "core", null),
                     new SecurableDescriptor("core.User", "Read", "core.User", false, "core", null),
                     new SecurableDescriptor("core.User", "Save", "core.User", true, "core", null),
                     new SecurableDescriptor("core.User", "Delete", "core.User", true, "core", null),

@@ -147,6 +147,7 @@ namespace Tellma.Identity.Options
             }
 
             ValidateClientMetadata(options.ClientMetadata, failures);
+            ValidateEmailCodeCap(options.Development, failures);
 
             // Seed entries shape no registration-time decision, and their rules depend on the
             // environment (Development relaxes the origin scheme and the secrets), so they are
@@ -405,6 +406,34 @@ namespace Tellma.Identity.Options
         {
             return string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
                 || (development && string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        ///     Validates the raised per-address sign-in code cap: never below the default, and only
+        ///     in the Development environment, so a production host keeps the default whatever its
+        ///     configuration says.
+        /// </summary>
+        /// <param name="development">The development affordances.</param>
+        /// <param name="failures">Where each failure is added.</param>
+        private void ValidateEmailCodeCap(TellmaIdentityDevelopmentOptions development, List<string> failures)
+        {
+            if (development.MaxEmailCodesPerAddressPerHour is not int cap)
+            {
+                return;
+            }
+
+            if (cap < Services.EmailCodes.EmailCodeService.MaxCodesPerIpPerHour)
+            {
+                failures.Add(
+                    $"TellmaIdentity:Development:MaxEmailCodesPerAddressPerHour must be at least {Services.EmailCodes.EmailCodeService.MaxCodesPerIpPerHour}, the default it raises.");
+            }
+
+            // The eager registration-time check has no environment; the start-up check enforces
+            // this half once the host's environment is known.
+            if (environment is not null && !environment.IsDevelopment())
+            {
+                failures.Add("TellmaIdentity:Development:MaxEmailCodesPerAddressPerHour is only permitted in the Development environment.");
+            }
         }
 
         /// <summary>Validates one certificate slot's source configuration.</summary>

@@ -95,6 +95,43 @@
   <data name="Acme_Customer_Action_SetCreditLimit_CreditLimit" xml:space="preserve">
     <value>New credit limit</value>
   </data>
+  <!-- The launcher: the sections, the synonyms the launcher matches but never shows, and the credit-review page -->
+  <data name="Acme_Customer_Plural_Synonyms" xml:space="preserve">
+    <value>Clients, Buyers, Debtors</value>
+  </data>
+  <data name="Acme_Customer_Credit" xml:space="preserve">
+    <value>Credit</value>
+  </data>
+  <data name="Acme_Customer_Credit_None" xml:space="preserve">
+    <value>No credit</value>
+  </data>
+  <data name="Acme_Customer_Credit_High" xml:space="preserve">
+    <value>High</value>
+  </data>
+  <data name="Acme_Customer_CreatedByMe" xml:space="preserve">
+    <value>Created by me</value>
+  </data>
+  <data name="Acme_Nav_Sales" xml:space="preserve">
+    <value>Sales</value>
+  </data>
+  <data name="Acme_CreditReview" xml:space="preserve">
+    <value>Credit review</value>
+  </data>
+  <data name="Acme_CreditReview_Synonyms" xml:space="preserve">
+    <value>Credit limits, Exposure</value>
+  </data>
+  <data name="Acme_CreditReview_Threshold" xml:space="preserve">
+    <value>Share of the credit limit</value>
+  </data>
+  <data name="Acme_CreditReview_Run" xml:space="preserve">
+    <value>Run review</value>
+  </data>
+  <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
+    <value>{count, plural, one {# customer has a credit limit.} other {# customers have a credit limit.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Failed" xml:space="preserve">
+    <value>Couldn't run the review.</value>
+  </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
     <value>Sales invoice</value>
@@ -125,6 +162,36 @@
   </data>
   <data name="Acme_SalesInvoice_Action_Close" xml:space="preserve">
     <value>Close</value>
+  </data>
+  <data name="Acme_SalesInvoice_TabAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments" xml:space="preserve">
+    <value>Related documents</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments_None" xml:space="preserve">
+    <value>This customer has no other invoices.</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
+    <value>Assign</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Assignee" xml:space="preserve">
+    <value>Assign to</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Comment" xml:space="preserve">
+    <value>Comment</value>
+  </data>
+  <data name="Acme_SalesInvoice_Assignee" xml:space="preserve">
+    <value>Assignee</value>
+  </data>
+  <data name="Acme_SalesInvoice_Comment" xml:space="preserve">
+    <value>Comment</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Post" xml:space="preserve">
+    <value>Post</value>
   </data>
   <data name="Acme_SalesInvoiceLine" xml:space="preserve">
     <value>Invoice line</value>
@@ -211,7 +278,20 @@
   <data name="Acme_Customers_NegativeCreditLimit" xml:space="preserve">
     <value>A credit limit cannot be negative.</value>
   </data>
+  <data name="Acme_SalesInvoices_TooManyToAssign" xml:space="preserve">
+    <value>Assign at most {max, plural, one {# invoice} other {# invoices}} at a time.</value>
+  </data>
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>An invoice number shows between 1 and 12 digits.</value>
+  </data>
+  <!-- The notice an invoice's assignee receives by email, and its category in the notification settings -->
+  <data name="NotificationCategory_sales" xml:space="preserve">
+    <value>Sales</value>
+  </data>
+  <data name="NotificationType_acme_invoice_assigned" xml:space="preserve">
+    <value>A sales invoice is assigned to you</value>
+  </data>
+  <data name="Notification_acme_invoice_assigned" xml:space="preserve">
+    <value>Sales invoice {number} was assigned to you</value>
   </data>
 </root>

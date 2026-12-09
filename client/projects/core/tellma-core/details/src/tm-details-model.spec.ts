@@ -6,11 +6,21 @@
 import type { TmEntityDescriptor, TmJson, TmJsonObject, TmPropertyDescriptor } from '@tellma/core';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmDetailsCloneStrip, tmDetailsComplete, tmDetailsCreateModel, tmDetailsRefused, tmDetailsRouteId, tmDetailsSaveBody } from './tm-details-model';
+import {
+  tmDetailsChildLink,
+  tmDetailsCloneStrip,
+  tmDetailsComplete,
+  tmDetailsCreateModel,
+  tmDetailsDraftFate,
+  tmDetailsRefused,
+  tmDetailsRouteId,
+  tmDetailsSaveBody,
+} from './tm-details-model';
 
 // The record's model rules over the recorded entity model: a new record's
 // values, the strip that turns a copy into a new record, the route's id, and
-// a record's refusals in the `permissions` extra.
+// a record's refusals in the `permissions` extra, what an open does with a
+// stored draft, and the child row a link names.
 
 /**
  * A descriptor with more declaration members than the feature declares.
@@ -288,6 +298,70 @@ describe('the details model rules', () => {
     it("keeps a long key's id past the safe integers exact as its digits", () => {
       expect(tmDetailsRouteId('9007199254740993', 'long')).toBe('9007199254740993');
       expect(tmDetailsRouteId('9007199254740993', 'int')).toBeNull();
+    });
+  });
+
+  describe('a stored draft at an open', () => {
+    /** A readable draft of a mode. */
+    const draft = (mode: 'edit' | 'create', clonedFrom?: TmJson): TmJsonObject => ({
+      v: 1,
+      mode,
+      contract: 'c1',
+      model: { name: 'Draft' },
+      baseModifiedAt: null,
+      ...(clonedFrom !== undefined && { clonedFrom }),
+    });
+
+    it('resumes nothing when the key holds no draft', () => {
+      expect(tmDetailsDraftFate(undefined, { id: 5, clone: null })).toEqual({ fate: 'none' });
+      expect(tmDetailsDraftFate(null, { id: null, clone: null })).toEqual({ fate: 'none' });
+    });
+
+    it('discards a draft it cannot read: another version, no contract, or no model', () => {
+      for (const stored of ['text', [], { ...draft('edit'), v: 2 }, { ...draft('edit'), contract: 7 }, { ...draft('edit'), model: [] }, { ...draft('edit'), model: null }]) {
+        expect(tmDetailsDraftFate(stored as TmJson, { id: 5, clone: null })).toEqual({ fate: 'discard' });
+      }
+    });
+
+    it("resumes an edit's draft on its record's page, and discards a create's there", () => {
+      expect(tmDetailsDraftFate(draft('edit'), { id: 5, clone: null })).toEqual({ fate: 'apply', draft: draft('edit') });
+      expect(tmDetailsDraftFate(draft('create'), { id: 5, clone: null })).toEqual({ fate: 'discard' });
+    });
+
+    it('resumes a create whose draft copies the same record, or none when neither copies one', () => {
+      const cases: readonly [TmJson | undefined, number | null, string][] = [
+        [undefined, null, 'apply'],
+        [null, null, 'apply'],
+        [5, 5, 'apply'],
+        ['5', 5, 'apply'],
+        [5, null, 'discard'],
+        [undefined, 5, 'discard'],
+        [5, 6, 'discard'],
+      ];
+      for (const [clonedFrom, clone, fate] of cases) {
+        expect(tmDetailsDraftFate(draft('create', clonedFrom), { id: null, clone }).fate).toBe(fate);
+      }
+      expect(tmDetailsDraftFate(draft('edit'), { id: null, clone: null })).toEqual({ fate: 'discard' });
+    });
+  });
+
+  describe("a link's child row", () => {
+    const keyType = (): 'int' => 'int';
+
+    it("names a collection in any case and types its id by the child entity's key", () => {
+      const descriptor = rig.entities.get('acme.Customer');
+
+      expect(tmDetailsChildLink('Contacts:105', descriptor, keyType)).toEqual({ collection: 'Contacts', id: 105 });
+      expect(tmDetailsChildLink('contacts:7', descriptor, keyType)).toEqual({ collection: 'Contacts', id: 7 });
+    });
+
+    it('reads nothing from a malformed value, a collection the entity lacks, or an id the key cannot hold', () => {
+      const descriptor = rig.entities.get('acme.Customer');
+
+      for (const text of [undefined, null, '', 'Contacts', 'Contacts:', ':105', 'Contacts:abc', 'Contacts:-1', 'Lines:105', '1Contacts:5']) {
+        expect(tmDetailsChildLink(text, descriptor, keyType)).toBeNull();
+      }
+      expect(tmDetailsChildLink('Contacts:105', descriptor, () => undefined)).toBeNull();
     });
   });
 

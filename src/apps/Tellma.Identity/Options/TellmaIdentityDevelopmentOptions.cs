@@ -22,5 +22,12 @@ namespace Tellma.Identity.Options
         ///     hosts only).
         /// </summary>
         public bool AllowInsecureHttp { get; set; }
+
+        /// <summary>
+        ///     Raises how many sign-in codes one network address may request per clock hour, for a
+        ///     test host whose every browser signs in from the loopback address. Accepted in the
+        ///     Development environment only, and never below the default; null keeps the default.
+        /// </summary>
+        public int? MaxEmailCodesPerAddressPerHour { get; set; }
     }
 }

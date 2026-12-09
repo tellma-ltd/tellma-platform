@@ -6,6 +6,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 
@@ -154,10 +155,11 @@ namespace Tellma.Testing.Entities
         public string? Note { get; set; }
     }
 
-    /// <summary>An activatable tree with a declared depth.</summary>
+    /// <summary>An activatable tree with a declared depth, whose rows can be assigned to users.</summary>
     [Table("Nodes", Schema = FixtureSchema.Name)]
     [Tree(MaxDepth = 8)]
     [TableType]
+    [Assignable]
     public class Node : ActivatableTreeEntity
     {
         /// <summary>The code, <c>varchar(50)</c>, unique.</summary>

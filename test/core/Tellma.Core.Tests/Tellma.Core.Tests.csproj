@@ -64,6 +64,9 @@
     <!-- The blob alert queries, cross-checked the same way against the blob instruments, tags and
          tag values. -->
     <Content Include="..\..\..\infra\monitoring\blobs\*.kql" Link="BlobAlertQueries/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The support alert query, cross-checked the same way against the support instrument and its
+         tags. -->
+    <Content Include="..\..\..\infra\monitoring\support\*.kql" Link="SupportAlertQueries/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

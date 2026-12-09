@@ -96,7 +96,7 @@ export class TmOutcomeToasts {
       },
       (error: unknown) => {
         this.#body = null;
-        this.#telemetry.error(error, { source: 'tm-outcome-toasts' });
+        this.#telemetry.error(error, { where: 'tm-outcome-toasts' });
         settle('api');
       },
     );

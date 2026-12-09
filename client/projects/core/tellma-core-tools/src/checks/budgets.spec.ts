@@ -22,6 +22,7 @@ import {
   tmFormatBudgetReport,
   tmMeasureBudgets,
   tmReadBudgetLevels,
+  tmSettingsTabModules,
   type TmBudgetFigure,
 } from './budgets.js';
 
@@ -31,7 +32,7 @@ describe('the budget levels', () => {
     expect(problems).toEqual([]);
     expect(levels.get('initialJs')).toEqual({ warn: 230, error: 260 });
     expect(levels.get('workerShell')).toEqual({ warn: 1536, error: null });
-    expect(levels.get('corePrimaryFirstFrame')).toEqual({ warn: null, error: 55 });
+    expect(levels.get('corePrimaryFirstFrame')).toEqual({ warn: null, error: 56 });
     expect(levels.get('bootScript')).toEqual({ warn: null, error: 3.4 });
     expect(tmBootScriptBudget(1)).toBe(3);
     expect(tmBootScriptBudget(3)).toBeCloseTo(3.8);
@@ -205,7 +206,9 @@ describe('the budget figures', () => {
     // A workspace build: the details host, a layout importing the entity
     // entry point for its view, and the entity entry point's action dialog,
     // which reaches the heavy editors only through import(); the editors use
-    // the details context, as a field in a dialog does.
+    // the details context, as a field in a dialog does. A settings tab's
+    // body uses the details kit too, through the admin pages' entry point,
+    // and so does a layout that reuses an admin locale field.
     const files: Record<string, number> = {
       'main-A.js': 1000,
       'details-B.js': 2000,
@@ -213,6 +216,9 @@ describe('the budget figures', () => {
       'entity-D.js': 3000,
       'dialog-E.js': 2500,
       'editors-F.js': 40000,
+      'tab-G.js': 800,
+      'admin-H.js': 30000,
+      'layout-I.js': 700,
       'tm-boot.js': 900,
     };
     for (const [name, size] of Object.entries(files)) {
@@ -222,7 +228,12 @@ describe('the budget figures', () => {
       {
         path: 'main-A.js',
         inputs: ['src/main.ts'],
-        imports: [{ path: 'details-B.js', kind: 'dynamic' }, { path: 'layout-C.js', kind: 'dynamic' }],
+        imports: [
+          { path: 'details-B.js', kind: 'dynamic' },
+          { path: 'layout-C.js', kind: 'dynamic' },
+          { path: 'tab-G.js', kind: 'dynamic' },
+          { path: 'layout-I.js', kind: 'dynamic' },
+        ],
         entryPoint: 'src/main.ts',
       },
       { path: 'details-B.js', inputs: [`${core}/details/src/tm-details-host.ts`], imports: [{ path: 'entity-D.js', kind: 'static' }], entryPoint: `${core}/details/public-api.ts` },
@@ -240,6 +251,19 @@ describe('the budget figures', () => {
         entryPoint: `${core}/entity/src/tm-action-dialog.ts`,
       },
       { path: 'editors-F.js', inputs: [`${core}/entity/src/tm-value-editor.ts`, `${core}/details/src/tm-details-context.ts`], imports: [] },
+      {
+        path: 'tab-G.js',
+        inputs: ['src/app/settings/invoicing-tab.ts'],
+        imports: [{ path: 'admin-H.js', kind: 'static' }, { path: 'details-B.js', kind: 'static' }],
+        entryPoint: 'src/app/settings/invoicing-tab.ts',
+      },
+      { path: 'admin-H.js', inputs: [`${core}/admin/src/settings/tm-setting-field.ts`], imports: [{ path: 'details-B.js', kind: 'static' }], entryPoint: `${core}/admin/public-api.ts` },
+      {
+        path: 'layout-I.js',
+        inputs: ['src/app/centers/center-details.ts'],
+        imports: [{ path: 'admin-H.js', kind: 'static' }, { path: 'details-B.js', kind: 'static' }],
+        entryPoint: 'src/app/centers/center-details.ts',
+      },
     ]);
     const figures = tmMeasureBudgets({
       browserDir: dir,
@@ -249,23 +273,63 @@ describe('the budget figures', () => {
       initialCss: [],
       shell: [],
       codedReports: undefined,
+      settingsTabs: new Set(['src/app/settings/invoicing-tab.ts']),
     });
     const byName = new Map(figures.map((figure) => [figure.name, figure]));
 
-    // The host, the layout and the entity view: about 6.5 KB, never the editors' 40.
+    // The host, both layouts, the entity view and the admin parts the second
+    // layout reuses: about 37.2 KB, never the editors' 40.
     const details = byName.get('detailsRoute')!;
-    expect(details.files).toBe(3);
-    expect(details.gzip).toBeGreaterThanOrEqual(6500);
-    expect(details.gzip).toBeLessThan(6500 + 180);
+    expect(details.files).toBe(5);
+    expect(details.gzip).toBeGreaterThanOrEqual(37200);
+    expect(details.gzip).toBeLessThan(37200 + 300);
     // No search host is in the build, and the details layout is not a search layout.
     expect(byName.get('searchRoute')!.files).toBe(0);
     // The dialog loads on use, with the editors: a line of its own.
     const dialog = byName.get(`${TM_LAZY_BUDGET_PREFIX}${core}/entity/src/tm-action-dialog.ts`)!;
     expect(dialog.files).toBe(2);
     expect(dialog.gzip).toBeGreaterThanOrEqual(42500);
+    // The settings tab loads on the settings page, with the admin pages: a line of its own, never the details route's.
     expect(figures.filter((figure) => figure.name.startsWith(TM_LAZY_BUDGET_PREFIX)).map((figure) => figure.name)).toEqual([
       `${TM_LAZY_BUDGET_PREFIX}${core}/entity/src/tm-action-dialog.ts`,
+      `${TM_LAZY_BUDGET_PREFIX}src/app/settings/invoicing-tab.ts`,
     ]);
+  });
+
+  it("find the settings tabs' bodies among the import() calls of the distribution's declarations", () => {
+    dir = mkdtempSync(join(tmpdir(), 'tm-budgets-'));
+    mkdirSync(join(dir, 'src', 'app'), { recursive: true });
+    // A feature that overrides an entity's layout and adds a settings tab: only the tab's body is one.
+    // The layout's module has no file, as a module the build made up would not.
+    mkdirSync(join(dir, 'src', 'app', 'settings'));
+    writeFileSync(join(dir, 'src', 'app', 'settings', 'invoicing-tab.ts'), 'export default class InvoicingTab {}');
+    writeFileSync(
+      join(dir, 'src', 'app', 'acme.feature.ts'),
+      [
+        "export const acmeFeature = tmFeature({",
+        "  key: 'acme',",
+        "  overrides: [tmEntity('gl.Center', { details: () => import('./centers/my-center-details') })],",
+        "  settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }],",
+        '});',
+      ].join('\n'),
+    );
+    const graph = new TmBuildGraph(
+      [],
+      [
+        {
+          path: 'src/app/acme.feature.ts',
+          imports: [
+            { path: 'src/app/centers/my-center-details.ts', relative: true },
+            { path: 'src/app/settings/invoicing-tab.ts', relative: true },
+          ],
+        },
+        { path: 'src/app/centers/my-center-details.ts', imports: [] },
+        { path: 'src/app/settings/invoicing-tab.ts', imports: [] },
+        { path: 'node_modules/@tellma/core/fesm2022/tellma-core.mjs', imports: [] },
+      ],
+    );
+
+    expect([...tmSettingsTabModules(graph, dir)]).toEqual(['src/app/settings/invoicing-tab.ts']);
   });
 
   describe("the @tellma/core primary's figure", () => {
@@ -423,17 +487,17 @@ describe('the budget figures', () => {
     expect(tmBudgetProblems([figure('initialJs', 261)], levels, 'acme').map((problem) => problem.code)).toEqual(['budget-exceeded']);
   });
 
-  it("fail the @tellma/core primary over 55 KB, and pass it at 55 KB or under", () => {
+  it("fail the @tellma/core primary over 56 KB, and pass it at 56 KB or under", () => {
     const { levels } = tmReadBudgetLevels(undefined, 1, 'acme');
     const primary = (bytes: number): TmBudgetFigure => ({ name: 'corePrimaryFirstFrame', gzip: bytes, brotli: bytes, files: 2 });
-    expect(tmBudgetProblems([primary(55 * 1024 + 1)], levels, 'acme')).toEqual([
-      { code: 'budget-exceeded', severity: 'error', key: 'budget:corePrimaryFirstFrame', feature: 'acme', message: "55.00 KB gzip is over the budget's error level of 55 KB." },
+    expect(tmBudgetProblems([primary(56 * 1024 + 1)], levels, 'acme')).toEqual([
+      { code: 'budget-exceeded', severity: 'error', key: 'budget:corePrimaryFirstFrame', feature: 'acme', message: "56.00 KB gzip is over the budget's error level of 56 KB." },
     ]);
-    expect(tmBudgetProblems([primary(55 * 1024)], levels, 'acme')).toEqual([]);
+    expect(tmBudgetProblems([primary(56 * 1024)], levels, 'acme')).toEqual([]);
     expect(tmBudgetProblems([primary(37 * 1024)], levels, 'acme')).toEqual([]);
     // A distribution's noted raise moves the line.
     const raised = tmReadBudgetLevels({ corePrimaryFirstFrame: { error: 57, note: 'A share grew.' } }, 1, 'acme').levels;
-    expect(tmBudgetProblems([primary(56 * 1024)], raised, 'acme')).toEqual([]);
+    expect(tmBudgetProblems([primary(56.5 * 1024)], raised, 'acme')).toEqual([]);
   });
 
   it('print gzip and Brotli beside the levels', () => {

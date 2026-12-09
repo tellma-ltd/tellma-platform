@@ -664,6 +664,7 @@
     --surface-inverse: var(--ink-900);
     --surface-hover: var(--grey-25);
     --surface-selected: var(--teal-50);
+    --surface-paper: var(--white);
     --border-subtle: var(--grey-100);
     --border-default: var(--grey-200);
     --border-strong: var(--grey-300);
@@ -747,6 +748,7 @@
     --surface-inverse: #1C2C34;
     --surface-hover: #20313A;
     --surface-selected: rgba(76, 160, 182, 0.18);
+    --surface-paper: var(--white);
     --border-subtle: rgba(255, 255, 255, 0.07);
     --border-default: rgba(255, 255, 255, 0.12);
     --border-strong: rgba(255, 255, 255, 0.20);

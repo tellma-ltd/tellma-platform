@@ -98,7 +98,6 @@ namespace Tellma.Core.AspNetCore
             _ = HostOptionsBinding.Bind<DataProtectionHostOptions>(services, DataProtectionHostOptions.SectionPath, OptionsOwner);
             _ = HostOptionsBinding.Bind<ForwardedHeadersHostOptions>(services, ForwardedHeadersHostOptions.SectionPath, OptionsOwner);
             _ = HostOptionsBinding.Bind<AdminSurfaceOptions>(services, AdminSurfaceOptions.SectionPath, OptionsOwner);
-            _ = HostOptionsBinding.Bind<SupportOptions>(services, SupportOptions.SectionPath, OptionsOwner);
             _ = HostOptionsBinding.Bind<ClientTelemetryOptions>(services, ClientTelemetryOptions.SectionPath, OptionsOwner);
             _ = HostOptionsBinding.Bind<DistributionLinksOptions>(services, DistributionLinksOptions.SectionPath, OptionsOwner);
             // Server timing defaults on in Development alone; configured before the binding, so a setting wins.

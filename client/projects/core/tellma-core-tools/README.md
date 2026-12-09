@@ -24,7 +24,7 @@ package, built with `tsc -b` into `dist/`, and nothing in it ships to the browse
 | `tm/lazy-layouts` | In `tmEntity`, `tmPage`, `tmFeature`, `tmWidget`, `tmOverride` and `tmCodedReport`, a layout member (`details`, `page`, `create`, `search`, `component`, `display`, `dialog`, `home`, `settingsEditor`, `panel`) that is not an inline `() => import('…')` with a literal specifier, which may be cast (`(import('@tellma/core/x' as string) as Promise<M>)`, as the platform loads its own entry points); an entity's `details` may be an object whose `page` and `create` are checked instead, and `icons` and `providers` are not entered |
 | `tm/literal-declaration-keys` | A declaration key that is not a string literal |
 | `tm/no-decimal-operators` | `+`, `+=`, `<`, `<=`, `>` and `>=` on a `TmDecimal` (type-aware) |
-| `tm/telemetry-names` | A literal name passed to `TmTelemetry`'s `event` or `timing` that is not `<scope>.<area>.<event>` in at most 64 characters, or a `tm.` name outside the platform's areas; a literal page action id (in an object literal with `id`, `labelKey` and `invoke`, or passed to `TmPageActions.invoke`) that is not two to five lowercase parts. With type information the receivers are known by type, else by name |
+| `tm/telemetry-names` | A literal name passed to `TmTelemetry`'s `event` or `timing` that is not `<scope>.<area>.<event>` in at most 64 characters, or a `tm.` name outside the platform's areas; a literal `source` in the context passed to `TmTelemetry.error` other than `api`, `render` or `global`; a literal page action id (in an object literal with `id`, `labelKey` and `invoke`, or passed to `TmPageActions.invoke`) that is not two to five lowercase parts. With type information the receivers are known by type, else by name |
 
 The preset also enables typescript-eslint's `restrict-plus-operands` at its strictest, so a decimal's
 text is never added to a number, and takes the distribution's slug as the component and directive
@@ -200,16 +200,42 @@ Each problem prints to standard error as one line, `<code> <key> <feature> - <me
 key is the declaration or file concerned and the feature its owner (the distribution's slug for its
 own files). `label-missing` and `budget-warning` are warnings, which print and pass.
 
-**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (110),
-`detailsRoute` (80), `echartsEngine` (170), `workerShell` (warn 1,536), `corePrimaryFirstFrame`
-(55), `codedReports` (16) and `bootScript` (3 KB for the script with English, plus 0.4 KB per
-further string table).
+**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (116.5,
+raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
+for the entity actions service the details page's record actions use, which lands in the entity
+code the route shares with the details route: 112.39 before, 113.00 after; then for the column
+editor's host side in the search entry point's main chunk: 113.62 after; then to 114.5 for paging
+a details record through search results, which moves the pager it shares with the details page's
+paging chunk into a chunk of its own: 112.76 before, 113.65 after on Acme's build, 114.46 with the
+column editor; then to 115 for the selection bar's deferred block and the leading group's swap in the
+search entry point's main chunk: 114.62 on Acme's build and the fixture's; then to 116 for the
+search page's picker mode, drill-through list mode and hatch in the search entry point's main
+chunk, the picker page and the owner resolution being lazy chunks: 114.62 before, 115.67 after on Acme's
+build, 115.86 on the tree merged with the stock users pages; then to 116.5 for the grid's
+dependentEdits and delete plan, which every grid on the route carries: +0.30 KB on the linked
+measures, 116.22 on Acme's build of the merged tree),
+`detailsRoute` (89.5, raised from 82.5 for the details page's drafts, state restoration and
+child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
+entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through
+search results, the picker's Create and Edit page and the page context: 84.36 before on CI, 85.86
+after on a local Release build of Acme, 86.49 with the admin pages; then to 87 with the search
+page's selection bar, whose new lazy chunks split the shared chunks further: 86.55 on Acme's build,
+86.78 with the stock users pages; then for the page hatch, the compact header and the page action
+bar's element: 88.83 on a local Release build of Acme; then for the record that follows its
+entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (170),
+`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56, raised from 55 for the stock admin
+pages' declarations: 55.07 KB measured on Acme's build; then for the Assignments page's
+declaration joining the core feature: 55.58 on a local Release build of Acme), `codedReports` (16) and `bootScript`
+(3 KB for the script with English, plus 0.4 KB per further string table).
 
 A route's figure is what its first visit loads before it renders, beyond the initial set: the
 static imports of the chunk its host loads with `import()` (`@tellma/core/search` or
 `@tellma/core/details`), and of each of the distribution's own lazily loaded chunks that uses that
 entry point, such as a details layout. A chunk the platform loads on use from there, such as an
-entity's action dialog, is not on the route; it prints on a lazy line of its own.
+entity's action dialog, is not on the route; it prints on a lazy line of its own. So does a
+settings tab's body, the target of an `import()` under a feature's `settingsTabs`: it uses the
+details kit, but it is part of the settings page, not a details route. A layout that reuses the
+admin pages' parts (`@tellma/core/admin`), such as a locale field, stays on the details route.
 
 `corePrimaryFirstFrame` is the `@tellma/core` primary entry point's code on this app's first frame:
 what its modules (the module it starts at and every module reached from it through relative

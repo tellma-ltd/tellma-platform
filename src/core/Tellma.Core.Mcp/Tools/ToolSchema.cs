@@ -141,6 +141,53 @@ namespace Tellma.Core.Mcp.Tools
             };
         }
 
+        /// <summary>One record id: a positive integer, or its digits as a string.</summary>
+        /// <param name="description">Which record it names.</param>
+        /// <returns>The schema.</returns>
+        public static JsonObject Id(string description)
+        {
+            return new JsonObject
+            {
+                ["type"] = new JsonArray("integer", "string"),
+                ["minimum"] = 1,
+                ["pattern"] = "^[1-9][0-9]*$",
+                ["description"] = description,
+            };
+        }
+
+        /// <summary>
+        ///     A JSON object whose members are another schema's: an entity's fields or an action's
+        ///     arguments, which <c>tellma_describe</c> lists. The only schema left open, since its
+        ///     members differ per entity and per action.
+        /// </summary>
+        /// <param name="description">What the object holds.</param>
+        /// <returns>The schema.</returns>
+        public static JsonObject Object(string description)
+        {
+            return new JsonObject
+            {
+                ["type"] = "object",
+                ["description"] = description,
+            };
+        }
+
+        /// <summary>A list of JSON objects whose members are another schema's, as <see cref="Object" />.</summary>
+        /// <param name="description">What the objects hold.</param>
+        /// <param name="minimum">The fewest objects.</param>
+        /// <param name="maximum">The most objects.</param>
+        /// <returns>The schema.</returns>
+        public static JsonObject Objects(string description, int minimum, int maximum)
+        {
+            return new JsonObject
+            {
+                ["type"] = "array",
+                ["items"] = new JsonObject { ["type"] = "object" },
+                ["minItems"] = minimum,
+                ["maxItems"] = maximum,
+                ["description"] = description,
+            };
+        }
+
         /// <summary>A list of non-empty strings.</summary>
         /// <param name="description">What they name.</param>
         /// <returns>The schema.</returns>

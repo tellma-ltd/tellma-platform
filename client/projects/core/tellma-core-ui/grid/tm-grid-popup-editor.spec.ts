@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Component, computed, ElementRef, inject, input, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { applyEach, form, required } from '@angular/forms/signals';
@@ -12,6 +12,7 @@ import type { TmCellEditor, TmRowId } from '@tellma/core-ui/contracts';
 import { provideTellmaUi, TM_CELL_EDITOR_HOST } from '@tellma/core-ui';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { tmPushEscapeDismissal } from '@tellma/core-ui/overlay';
+import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmGridHarness } from '@tellma/core-ui-testing';
 
 import { TmGrid } from './tm-grid';
@@ -44,7 +45,14 @@ function makeGrants(): Grant[] {
   ];
 }
 
-/** A two-field sub-form editing one window value; its text channel stands down. */
+/** The window editors the panes created, the open pane's last, for a test to drive. */
+const windowEditors: TestWindowEditor[] = [];
+
+/**
+ * A two-field sub-form editing one window value; its text channel stands
+ * down. A window a test hands it in `held` reaches its value only at its
+ * commit(), as a composite editor's pending choices do.
+ */
 @Component({
   selector: 'tm-test-window-editor',
   template: `
@@ -69,10 +77,21 @@ class TestWindowEditor implements TmCellEditor<GrantWindow> {
   private readonly host = inject(ElementRef).nativeElement as HTMLElement;
   readonly value = signal<GrantWindow>(PERMANENT);
   readonly text = signal<string | null>(null);
+  /** A window that reaches the value only when the grid commits the editor. */
+  held: GrantWindow | null = null;
+  /** How many times the grid committed the editor. */
+  committed = 0;
   constructor() {
     inject(TM_CELL_EDITOR_HOST, { optional: true })?.register(this as TmCellEditor<unknown>);
+    windowEditors.push(this);
   }
-  commit(): void {}
+  commit(): void {
+    this.committed++;
+    if (this.held !== null) {
+      this.value.set(this.held);
+      this.held = null;
+    }
+  }
   cancel(): void {}
   focus(): void {
     this.host.querySelector<HTMLInputElement>('.starts')?.focus();
@@ -429,6 +448,31 @@ describe('tm-grid (popup editors)', () => {
     expect(host.model()[0].window).toEqual(PERMANENT);
   });
 
+  it("runs a template editor's commit() before reading its value, and never on a cancel", async () => {
+    const { fixture, host, scroller } = await setup();
+    await activate(fixture, scroller, 0, 1);
+
+    // Escape cancels: the editor is never committed, and nothing is written.
+    keydown(cellAt(scroller, 0, 1)!, 'F2');
+    const cancelled = windowEditors.at(-1)!;
+    cancelled.held = { startsAt: '2026-05-01', endsAt: null };
+    keydown(pane(scroller)!.querySelector('.starts')!, 'Escape');
+    await stable(fixture);
+    expect(pane(scroller)).toBeNull();
+    expect(cancelled.committed).toBe(0);
+    expect(host.model()[0].window).toEqual(PERMANENT);
+
+    // Mod+Enter commits: the editor flushes what it holds, and the cell takes it.
+    keydown(cellAt(scroller, 0, 1)!, 'F2');
+    const committed = windowEditors.at(-1)!;
+    expect(committed).not.toBe(cancelled);
+    committed.held = { startsAt: '2026-05-01', endsAt: null };
+    keydown(pane(scroller)!.querySelector('.starts')!, 'Enter', { ctrlKey: true });
+    await stable(fixture);
+    expect(committed.committed).toBe(1);
+    expect(host.model()[0].window).toEqual({ startsAt: '2026-05-01', endsAt: null });
+  });
+
   it('a press on another cell commits the open pane', async () => {
     const { fixture, host, scroller } = await setup();
     await activate(fixture, scroller, 0, 2);
@@ -690,6 +734,65 @@ describe('tm-grid (popup editors)', () => {
   });
 });
 
+// Section: a grid that itself sits in an overlay pane, as a grid in a modal
+// does. Its own pane is the page to it, while a popup editor's pane inside
+// it is still an overlay above the grid.
+
+describe('tm-grid (popup editors) in an overlay pane of its own', () => {
+  /**
+   * Moves the fixture into a `.cdk-overlay-pane`, where a modal's content sits.
+   *
+   * @param fixture - The fixture.
+   */
+  function inPane(fixture: ComponentFixture<unknown>): void {
+    const modal = document.body.appendChild(document.createElement('div'));
+    modal.className = 'cdk-overlay-pane';
+    onTestFinished(() => modal.remove());
+    modal.appendChild(fixture.nativeElement as HTMLElement);
+  }
+
+  it('keeps a popup editor an overlay: a press in it is no click-away, and its keys are the editor’s', async () => {
+    const { fixture, host, scroller } = await setup();
+    inPane(fixture);
+    await activate(fixture, scroller, 0, 2);
+    keydown(cellAt(scroller, 0, 2)!, 'F2');
+    await stable(fixture);
+    const body = pane(scroller)!;
+    const textarea = body.querySelector('textarea')!;
+    typeInto(textarea, 'kept');
+
+    // A press inside the editor's pane leaves it open.
+    pointerPress(body.querySelector('.hint')!);
+    await stable(fixture);
+    expect(pane(scroller)).not.toBeNull();
+
+    // Enter inserts a line, and Mod+Enter commits: the keys reach the popup editor, not the grid's navigation.
+    expect(keydown(textarea, 'Enter').defaultPrevented).toBe(false);
+    await stable(fixture);
+    expect(pane(scroller)).not.toBeNull();
+    expect(keydown(textarea, 'Enter', { ctrlKey: true }).defaultPrevented).toBe(true);
+    await stable(fixture);
+    expect(pane(scroller)).toBeNull();
+    expect(host.model()[0].filter).toBe('kept');
+  });
+
+  it('commits an open editor when the focus moves to a control beside the grid in the same pane', async () => {
+    const { fixture, host, scroller } = await setup();
+    inPane(fixture);
+    await activate(fixture, scroller, 0, 2);
+    keydown(cellAt(scroller, 0, 2)!, 'F2');
+    await stable(fixture);
+    typeInto(pane(scroller)!.querySelector('textarea')!, 'left');
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLInputElement>('#outside-input')!
+      .focus();
+    await stable(fixture);
+    expect(pane(scroller)).toBeNull();
+    expect(host.model()[0].filter).toBe('left');
+  });
+});
+
 // Section: a popup column whose pane hosts a built-in editor with a dropdown
 // panel: the select, whose trigger leaves Alt+ArrowDown to the grid.
 
@@ -782,5 +885,187 @@ describe('tm-grid (a popup pane with a dropdown editor)', () => {
     expect(focused.getAttribute('aria-expanded')).toBe('false');
     expect(pane(scroller)).not.toBeNull();
     expect(host.model()[0].unit).toBe('kg');
+  });
+});
+
+// Section: a template editor with a panel of choices — a composite around a
+// tm-select that exposes its panel through the editor contract and commits
+// on a pick through the template context.
+
+/** The host the choice editor gives its select: it keeps none of them. */
+const KEEP_NONE = { register: (): void => undefined };
+
+/** A composite cell editor around a select: the grid sees the panel through the contract. */
+@Component({
+  selector: 'tm-test-choice-editor',
+  imports: [TmSelect, TmOption],
+  providers: [{ provide: TM_CELL_EDITOR_HOST, useValue: KEEP_NONE }],
+  template: `
+    <tm-select
+      aria-label="Unit"
+      [readonly]="readonly()"
+      [value]="value() ?? undefined"
+      (valueChange)="value.set($event ?? null)"
+      (selectionChange)="done()()"
+      (opened)="open.set(true)"
+      (closed)="open.set(false)"
+    >
+      @for (unit of units; track unit) {
+        <tm-option [value]="unit" [label]="unit">{{ unit }}</tm-option>
+      }
+    </tm-select>
+  `,
+})
+class TestChoiceEditor implements TmCellEditor<string | null> {
+  readonly readonly = input(false);
+  readonly done = input<() => void>(() => undefined);
+  readonly units = ['kg', 'pcs', 'ltr'];
+  readonly value = signal<string | null>(null);
+  readonly text = signal<string | null>(null).asReadonly();
+  readonly open = signal(false);
+  private readonly select = viewChild.required<TmSelect<string>>(TmSelect);
+  constructor() {
+    inject(TM_CELL_EDITOR_HOST, { skipSelf: true, optional: true })?.register(this as TmCellEditor<unknown>);
+  }
+  commit(): void {}
+  cancel(): void {}
+  focus(): void {
+    this.select().focus();
+  }
+  isDropdownOpen(): boolean {
+    return this.open();
+  }
+  openDropdown(): void {
+    this.select().open();
+  }
+  seed(text: string): void {
+    this.select().seed(text);
+  }
+}
+
+@Component({
+  imports: [TmGrid, TmGridColumn, TmGridEditorDef, TestChoiceEditor, TestFilterEditor],
+  template: `
+    <tm-grid gridId="template-dropdown-spec" [field]="f" [rowId]="rowId" [newRow]="makeRow" style="block-size: 300px">
+      <tm-grid-column key="unit" header="Unit" [width]="140">
+        <tm-test-choice-editor *tmGridEditor="let readonly = readonly; commit as commit" [readonly]="readonly" [done]="commit" />
+      </tm-grid-column>
+      <tm-grid-column key="note" header="Note" [width]="140" [readonly]="locked" [editorPopup]="{}">
+        <tm-test-filter-editor *tmGridEditor="let readonly = readonly" [readonly]="readonly" />
+      </tm-grid-column>
+    </tm-grid>
+  `,
+})
+class TemplateDropdownHost {
+  readonly model = signal<{ readonly id: number; readonly unit: string | null; readonly note: string | null }[]>([
+    { id: 1, unit: 'kg', note: 'A' },
+    { id: 2, unit: 'pcs', note: 'B' },
+  ]);
+  readonly f = form(this.model, () => {});
+  readonly rowId = (row: { readonly id: number }): number => row.id;
+  readonly locked = (row: { readonly id: number }): boolean => row.id === 2;
+  readonly makeRow = (): { readonly id: number; readonly unit: string | null; readonly note: string | null } => ({ id: 100, unit: null, note: null });
+  readonly grid = viewChild.required(TmGrid);
+}
+
+describe('tm-grid (a template editor with a dropdown)', () => {
+  async function setupTemplate(): Promise<{
+    fixture: ComponentFixture<TemplateDropdownHost>;
+    host: TemplateDropdownHost;
+    scroller: HTMLElement;
+  }> {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(TemplateDropdownHost);
+    await stable(fixture);
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('.tm-grid__scroller') as HTMLElement;
+    return { fixture, host: fixture.componentInstance, scroller };
+  }
+
+  /** The options of the open select panel. */
+  function options(): HTMLElement[] {
+    return [...document.querySelectorAll<HTMLElement>('.tm-select__listbox [role="option"]')];
+  }
+
+  it('opens with its choices showing, and a pick commits and closes the cell', async () => {
+    const { fixture, host, scroller } = await setupTemplate();
+    await activate(fixture, scroller, 0, 0);
+    keydown(cellAt(scroller, 0, 0)!, 'Enter');
+    await stable(fixture);
+    expect(options().map((option) => option.textContent?.trim())).toEqual(['kg', 'pcs', 'ltr']);
+
+    options()[2]!.click();
+    await stable(fixture);
+    expect(host.model()[0].unit).toBe('ltr');
+    expect(cellAt(scroller, 0, 0)!.querySelector('tm-test-choice-editor')).toBeNull();
+    expect(document.activeElement).toBe(cellAt(scroller, 0, 0));
+  });
+
+  it('opened on the NEW-ROW placeholder and left without a pick, materializes nothing', async () => {
+    // The editor's text is null, so its commit takes the value channel — on
+    // the placeholder an untouched session must cancel, not insert a row.
+    const { fixture, host, scroller } = await setupTemplate();
+    await activate(fixture, scroller, 2, 0); // the placeholder row
+    keydown(cellAt(scroller, 2, 0)!, 'Enter');
+    await stable(fixture);
+    expect(options()).toHaveLength(3);
+
+    pointerPress(cellAt(scroller, 0, 1)!);
+    await stable(fixture);
+    expect(cellAt(scroller, 2, 0)!.querySelector('tm-test-choice-editor')).toBeNull();
+    expect(host.model()).toHaveLength(2);
+  });
+
+  it('leaves Escape to the open panel, then cancels; Alt+ArrowDown reopens the panel', async () => {
+    const { fixture, host, scroller } = await setupTemplate();
+    await activate(fixture, scroller, 0, 0);
+    keydown(cellAt(scroller, 0, 0)!, 'F2');
+    await stable(fixture);
+    const trigger = document.activeElement!;
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    keydown(trigger, 'Escape');
+    await stable(fixture);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(cellAt(scroller, 0, 0)!.querySelector('tm-test-choice-editor')).not.toBeNull();
+
+    expect(keydown(trigger, 'ArrowDown', { altKey: true }).defaultPrevented).toBe(true);
+    await stable(fixture);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    keydown(trigger, 'Escape');
+    await stable(fixture);
+    keydown(trigger, 'Escape');
+    await stable(fixture);
+    expect(cellAt(scroller, 0, 0)!.querySelector('tm-test-choice-editor')).toBeNull();
+    expect(host.model()[0].unit).toBe('kg');
+  });
+
+  it("seeds a type-to-edit open with the cell's value first", async () => {
+    const { fixture, scroller } = await setupTemplate();
+    await activate(fixture, scroller, 1, 0);
+    keydown(cellAt(scroller, 1, 0)!, 'l');
+    await stable(fixture);
+    const trigger = document.activeElement!;
+    expect(trigger.textContent?.trim()).toBe('pcs');
+  });
+
+  it("editActiveCell opens the active cell's editor as F2 does, and a locked popup cell's pane read-only", async () => {
+    const { fixture, host, scroller } = await setupTemplate();
+    await activate(fixture, scroller, 0, 1);
+    expect(host.grid().editActiveCell()).toBe(true);
+    await stable(fixture);
+    expect(pane(scroller)!.hasAttribute('data-tm-readonly')).toBe(false);
+    const textarea = pane(scroller)!.querySelector('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    textarea.value = 'A2';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    await stable(fixture);
+
+    // Another cell's open commits the editor still open on the first.
+    host.grid().scrollToRow(2, { column: 'note' });
+    expect(host.grid().editActiveCell()).toBe(true);
+    await stable(fixture);
+    expect(pane(scroller)!.hasAttribute('data-tm-readonly')).toBe(true);
+    expect(host.model()[0].note).toBe('A2');
   });
 });

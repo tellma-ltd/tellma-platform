@@ -41,10 +41,11 @@ namespace Tellma.Core.Mcp.Tools
         }
 
         /// <inheritdoc />
-        protected override Task<CallToolResult> InvokeAsync(ToolArguments arguments, IServiceProvider services, CancellationToken cancellationToken)
+        protected override Task<CallToolResult> InvokeAsync(ToolCall call, CancellationToken cancellationToken)
         {
-            ArgumentNullException.ThrowIfNull(arguments);
-            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(call);
+            ToolArguments arguments = call.Arguments;
+            IServiceProvider services = call.Services;
             EntityDescriber describer = services.GetRequiredService<EntityDescriber>();
             ILabelProvider labels = services.GetRequiredService<ILabelProvider>();
             string? search = arguments.String(SearchArgument);

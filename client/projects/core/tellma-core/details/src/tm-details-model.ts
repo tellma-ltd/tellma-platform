@@ -3,12 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmEntityDescriptor, TmId, TmJson, TmJsonObject } from '@tellma/core';
+import type { TmDetailsDraft, TmEntityDescriptor, TmId, TmJson, TmJsonObject } from '@tellma/core';
 
-// The record's model rules (spec 0031 §3.6, §4.1): a new record's values, the
-// strip that turns a copy of a record into a new one, the route's id, and the
-// record's row of the `permissions` extra. Pure functions over descriptors,
-// so the unit tests read them without a page.
+// The record's model rules (spec 0031 §3.6, §4.1, §11.2, §14.1): a new
+// record's values, the strip that turns a copy of a record into a new one,
+// the route's id, what an open does with its draft, the child row a link
+// names, and the record's row of the `permissions` extra. Pure functions over
+// descriptors, so the unit tests read them without a page.
 
 /** The ownerships a write never sends: the server or the database writes them, or they are derived. */
 const SERVER_WRITTEN: ReadonlySet<string> = new Set(['server-owned', 'database-owned', 'derived']);
@@ -226,6 +227,73 @@ export function tmDetailsRouteId(text: string | null | undefined, keyType: 'int'
     return id;
   }
   return keyType === 'long' ? (text as TmId) : null;
+}
+
+/** What opening a page does with the draft its key holds. */
+export type TmDetailsDraftFate =
+  /** No draft, or nothing to do with it. */
+  | { readonly fate: 'none' }
+  /** A draft of another create, or one this build cannot read: it is deleted, and the page opens fresh. */
+  | { readonly fate: 'discard' }
+  /** The page resumes the draft. */
+  | { readonly fate: 'apply'; readonly draft: TmDetailsDraft };
+
+/**
+ * What opening a page does with its key's draft: an edit resumes an edit
+ * draft; a create resumes a create draft only when both copy the same
+ * record or neither copies one, and otherwise deletes it and opens fresh,
+ * since one create draft per entity is kept and a clone shares its key.
+ *
+ * @param stored - What the draft's key holds.
+ * @param route - The record's id (`null` when creating) and the id of the record a create copies.
+ * @returns The draft's fate.
+ */
+export function tmDetailsDraftFate(stored: TmJson | undefined, route: { readonly id: TmId | null; readonly clone: TmId | null }): TmDetailsDraftFate {
+  if (stored === undefined || stored === null) {
+    return { fate: 'none' };
+  }
+  const draft = stored as Partial<Record<keyof TmDetailsDraft, unknown>>;
+  const readable =
+    typeof stored === 'object' &&
+    !Array.isArray(stored) &&
+    draft.v === 1 &&
+    typeof draft.contract === 'string' &&
+    draft.model !== null &&
+    typeof draft.model === 'object' &&
+    !Array.isArray(draft.model);
+  if (!readable) {
+    return { fate: 'discard' };
+  }
+  const resumed = { fate: 'apply', draft: stored as unknown as TmDetailsDraft } as const;
+  if (route.id !== null) {
+    return draft.mode === 'edit' ? resumed : { fate: 'discard' };
+  }
+  // Spec 0031 §11.2's table: both copy the same record, or neither copies one.
+  const copied = draft.clonedFrom === undefined || draft.clonedFrom === null ? null : String(draft.clonedFrom as TmId);
+  const same = copied === (route.clone === null ? null : String(route.clone));
+  return draft.mode === 'create' && same ? resumed : { fate: 'discard' };
+}
+
+/**
+ * The child row a link's `child` query names, `{Collection}:{id}` such as
+ * `Lines:42`: the collection by the descriptor's spelling, and the id typed
+ * by the child entity's key.
+ *
+ * @param text - The query's value.
+ * @param descriptor - The record's entity descriptor.
+ * @param keyType - The key type of a child collection's entity, by the entity's name.
+ * @returns The row, or `null` for a malformed value or a collection the entity lacks.
+ */
+export function tmDetailsChildLink(
+  text: string | null | undefined,
+  descriptor: TmEntityDescriptor,
+  keyType: (entity: string) => 'int' | 'long' | undefined,
+): { readonly collection: string; readonly id: TmId } | null {
+  const match = text === null || text === undefined ? null : /^([A-Za-z_]\w*):(.+)$/.exec(text);
+  const child = match === null ? undefined : descriptor.child(match[1]!);
+  const type = child === undefined ? undefined : keyType(child.entity);
+  const id = type === undefined ? null : tmDetailsRouteId(match![2], type);
+  return child === undefined || id === null ? null : { collection: child.name, id };
 }
 
 /**

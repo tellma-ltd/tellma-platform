@@ -13,8 +13,8 @@ import { tmSplitErrorPath, tmWalkErrorPath } from './tm-error-paths';
 // The server's error paths onto a form: the splitter over the paths the
 // server writes and the ones it never writes, and the walk through a
 // customer's form, guided by the entity (into a child collection's rows),
-// stopping at an unknown segment, standing at the root, and unguided over an
-// action's arguments.
+// stopping at an unknown segment, standing at the root, leaving the entity at
+// a root member outside it, and unguided over an action's arguments.
 
 /**
  * A form over a model, in an injection context.
@@ -98,6 +98,24 @@ describe('tmWalkErrorPath', () => {
     const root = formOf(customer()) as FieldTree<unknown>;
     expect(tmWalkErrorPath(root, [], { entity: 'acme.Customer', entities })).toEqual({ field: root, resolved: true, path: [], entity: 'acme.Customer' });
     expect(tmWalkErrorPath(root, [])).toEqual({ field: root, resolved: true, path: [] });
+  });
+
+  it('leaves the entity at a root member listed as unguided, and walks the rest as spelled', async () => {
+    const { entities } = await tmEntityRig();
+    const root = formOf({ ...customer(), entries: { 'acme.invoicing.prefix': 'SI-' } }) as FieldTree<unknown>;
+    const fields = root as unknown as Record<string, Record<string, FieldTree<unknown>>>;
+    const options = { entity: 'acme.Customer', entities, unguided: ['entries'] };
+
+    // A dotted key is one segment of the path, so the walk ends on the entry's own field.
+    const entry = tmWalkErrorPath(root, ['entries', 'acme.invoicing.prefix'], options);
+    expect(entry).toEqual({ field: fields['entries']!['acme.invoicing.prefix'], resolved: true, path: ['entries', 'acme.invoicing.prefix'] });
+
+    // A key the model does not hold stops at the member; a member not listed stays outside the walk.
+    expect(tmWalkErrorPath(root, ['entries', 'acme.sales.unknown'], options)).toMatchObject({ resolved: false, path: ['entries'] });
+    expect(tmWalkErrorPath(root, ['draftNote'], options)).toEqual({ field: root, resolved: false, path: [], entity: 'acme.Customer' });
+
+    // Only the root's own members leave the entity.
+    expect(tmWalkErrorPath(root, ['contacts', 0, 'entries'], options)).toMatchObject({ resolved: false, path: ['Contacts', 0] });
   });
 
   it('walks an action’s arguments by their wire names, with no entity', () => {

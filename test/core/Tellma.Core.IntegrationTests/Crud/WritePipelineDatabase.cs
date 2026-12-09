@@ -9,8 +9,10 @@ using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.IntegrationTests.Assignments;
 using Tellma.Core.IntegrationTests.Data;
 using Tellma.Core.Queryex;
 using Tellma.Testing.Entities;
@@ -80,13 +82,16 @@ namespace Tellma.Core.IntegrationTests.Crud
         /// <summary>The widget service's probe, inert until a test arms it.</summary>
         public WidgetServiceProbe Probe { get; } = new();
 
+        /// <summary>The client events the instance published, which a test clears before it writes.</summary>
+        public AssignmentsDatabase.RecordingPublisher Events { get; } = new();
+
         /// <inheritdoc />
         public async ValueTask InitializeAsync()
         {
             await Connect.InitializeAsync();
             await Connect.ExecuteAsync(ConnectDatabase.TenantA, Seed);
             _instance = Connect.CreateInstance(
-                configure: services => services.AddSingleton(Probe),
+                configure: services => services.AddSingleton(Probe).AddScoped<IClientEventPublisher>(_ => Events),
                 compose: static tellma => tellma.AddFeature(new WidgetServiceFeature()));
         }
 

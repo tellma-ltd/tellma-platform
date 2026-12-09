@@ -16,6 +16,7 @@ import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { Observable } from 'rxjs';
+import { OnInit } from '@angular/core';
 import { Provider } from '@angular/core';
 import { RouterStateSnapshot } from '@angular/router';
 import { SchemaPathTree } from '@angular/forms/signals';
@@ -75,6 +76,9 @@ export const TM_TOAST_ARRIVAL_MS = 6000;
 
 // @public
 export const TM_TOAST_FEEDBACK_MS = 4000;
+
+// @public
+export const tmAccessPage: TmPageDeclaration;
 
 // @public
 export interface TmAccessProblem {
@@ -215,9 +219,9 @@ export type TmApiErrorKind = 'bad-request' | 'cancelled' | 'client-outdated' | '
 
 // @public
 export class TmApp {
-    protected readonly failure: i0.Signal<TmRouteErrorKind | null>;
+    protected readonly failure: i0.Signal<ɵTmRouteErrorKind | null>;
     protected retry(): void;
-    protected readonly views: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, TmRouteErrorView>>;
+    protected readonly views: Readonly<Record<"forbidden" | "not-found" | ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmApp, "tm-app", never, {}, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmApp, never>;
 }
@@ -261,6 +265,11 @@ export class TmAppVersion {
     get ui(): string;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmAppVersion, never>;
     static ɵprov: i0.ɵɵInjectableDeclaration<TmAppVersion>;
+}
+
+// @public
+export interface TmAssignmentsSeenResult {
+    readonly seenAt: string;
 }
 
 // @public
@@ -666,6 +675,7 @@ export interface TmDetailsDraft {
     readonly tabs?: Readonly<Record<string, string>>;
     readonly uploads?: readonly TmBlobDescriptor[];
     readonly v: 1;
+    readonly withheld?: true;
 }
 
 // @public
@@ -883,6 +893,7 @@ export interface TmEntityDeclarationInput<N extends string = string> {
     readonly columns?: readonly TmColumnInput<N>[];
     readonly defaults?: () => Partial<TmEntityType<N>>;
     readonly details?: TmDetailsDeclaration<N> | TmLazyComponent;
+    readonly embeds?: readonly string[];
     readonly filters?: readonly TmCustomFilterDeclaration[];
     readonly helpKey?: string;
     readonly icon?: string;
@@ -1034,6 +1045,9 @@ export interface TmErrorRecord {
 export type TmErrorSource = 'api' | 'global' | 'render';
 
 // @public
+export const tmExports: TmEntityDeclaration;
+
+// @public
 export type TmFeature = TmFeatureDefinition & {
     readonly [tmFeatureBrand]: true;
 };
@@ -1147,6 +1161,9 @@ export interface TmHubStatusMessage {
 export type TmId = number | TmDecimal;
 
 // @public
+export const tmImports: TmEntityDeclaration;
+
+// @public
 export interface TmInboxRunningJob {
     readonly cancelRequestedAt?: string;
     readonly createdAt: string;
@@ -1214,6 +1231,9 @@ export type TmJsonObject = {
 
 // @public
 export type TmJsonSchema = TmJsonObject;
+
+// @public
+export function tmJsonTextSchema<T = TmJsonObject>(member: Extract<keyof T, string>): () => Promise<TmEntityRules<T>>;
 
 // @public
 export interface TmLanguageDefinition {
@@ -1535,6 +1555,9 @@ export interface TmNotificationTypeMetadata {
 
 // @public
 export type TmOrderInput<N extends string> = `${TmPath<N>}:desc` | TmPath<N>;
+
+// @public
+export const tmOutgoingEmails: TmEntityDeclaration;
 
 // @public
 export interface TmOverride {
@@ -1963,6 +1986,9 @@ export interface TmReservedShortcut {
 }
 
 // @public
+export const tmRoles: TmEntityDeclaration;
+
+// @public
 export interface TmRouteData {
     readonly kind: TmPageKind;
     readonly load?: TmLazyComponent;
@@ -2000,6 +2026,9 @@ export interface TmRoutingMetadata {
 export function tmRowsToObjects(root: TmEntityDescriptor, set: TmQueryRowSet): readonly TmJsonObject[];
 
 // @public
+export const tmSchedules: TmEntityDeclaration;
+
+// @public
 export interface TmSearchContext {
     readonly ancestors: Signal<readonly TmPlanRow[]>;
     readonly descriptor: TmEntityDescriptor;
@@ -2032,7 +2061,7 @@ export interface TmSearchPageActionDeclaration {
     readonly labelKey: string;
     readonly order?: number;
     readonly requires?: TmSecurableRef;
-    run(search: TmSearchContext, ids: readonly TmId[]): Promise<void>;
+    run(search: TmSearchContext, ids: readonly TmId[], confirmations: readonly string[]): Promise<void>;
     readonly selection?: boolean;
 }
 
@@ -2151,6 +2180,7 @@ export const tmSessionGuard: CanActivateFn;
 
 // @public
 export interface TmSessionMessage {
+    readonly sh?: string;
     readonly sub: string;
     readonly type: 'session.changed' | 'session.expired' | 'session.signed-out' | 'session.signing-out' | 'session.started';
 }
@@ -2323,6 +2353,9 @@ export class TmSupport {
     static ɵfac: i0.ɵɵFactoryDeclaration<TmSupport, never>;
     static ɵprov: i0.ɵɵInjectableDeclaration<TmSupport>;
 }
+
+// @public
+export const tmSupportRequests: TmEntityDeclaration;
 
 // @public
 export type TmSweepRule = 'session-ended' | {
@@ -2517,6 +2550,9 @@ export interface TmUserProfileView {
     readonly signatureId?: number;
     readonly state: 'Invited' | 'Joined' | 'New';
 }
+
+// @public
+export const tmUsers: TmEntityDeclaration;
 
 // @public
 export interface TmValueDescriptor {

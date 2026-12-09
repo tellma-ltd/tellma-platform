@@ -166,7 +166,7 @@ export class TmHubLogger implements ILogger {
       return;
     }
     this.#telemetry.error(new TmHubLogError(message.replace(/(access_token=)[^&\s'"]*/gi, '$1***')), {
-      source: 'tm-hub',
+      where: 'tm-hub',
       level: level === LogLevel.Warning ? 'warning' : 'error',
     });
   }

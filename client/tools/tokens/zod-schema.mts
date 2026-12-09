@@ -41,6 +41,7 @@ const schemeColors = z.object({
     inverse: value,
     hover: value,
     selected: value,
+    paper: value,
   }),
   border: z.object({ subtle: value, default: value, strong: value, divider: value }),
   selection: z.object({ bg: value, text: value }),

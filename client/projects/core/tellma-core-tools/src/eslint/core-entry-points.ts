@@ -62,8 +62,13 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // statically.
   './attention-rows': { load: 'shared', imports: ['.'] },
   './realtime': { load: 'lazy', imports: [] },
-  // The support dump reads the page contexts' snapshots.
-  './support': { load: 'lazy', imports: ['./page-snapshot'] },
+  // The support dump reads the page contexts' snapshots. The Support
+  // requests details layout's body, a chunk the entry point loads with
+  // import(), is built from the details kit; the size gate's
+  // staticGraphExcludes keeps the entry point itself from reaching
+  // `/details`, so neither the support dialog nor the Diagnostics panel
+  // carries it.
+  './support': { load: 'lazy', imports: ['./page-snapshot', './details'] },
   './entity': { load: 'lazy', imports: [] },
   // The edit side of spec 0029's /entity (the value editor, the entity
   // picker binding and fields, uploads, the editable grid columns), split
@@ -95,10 +100,29 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // hosts that edit records load the drafts: the details page, the stock
   // pages and the report studio. The home page, in `/dashboards`, lists the
   // recent pages.
-  './search': { load: 'lazy', imports: ['./entity', './memory', './column-filter', './expression-editor', './path-picker'] },
+  './search': { load: 'lazy', imports: ['./entity', './memory', './column-filter', './expression-editor', './path-picker', './import-result'] },
   './details': { load: 'lazy', imports: ['./entity', './memory', './drafts', './uploads'] },
-  './admin': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },
-  './attention-pages': { load: 'lazy', imports: [] },
+  // Spec 0030 §13.3's import result view, which spec 0030 §1 places in
+  // /search: the search page's import dialog and the Imports page both show
+  // it, so it is an entry point of its own, and neither page carries the
+  // other.
+  './import-result': { load: 'lazy', imports: [] },
+  // Spec 0032 §1's stock pages: their layouts sit on the details page's kit
+  // and the entity's values, and the Imports page shows the import result
+  // view.
+  // The access page's By user tab picks a user with the edit side's entity
+  // field, in a deferred block, so the page loads the edit side only once
+  // that tab shows. The size gate's staticGraphExcludes keeps the entry
+  // point itself from reaching `/entity-editing` or `/attention-pages`.
+  './admin': {
+    load: 'lazy',
+    imports: ['./entity', './entity-editing', './search', './details', './drafts', './expression-editor', './path-picker', './import-result'],
+  },
+  // Spec 0028 §10's attention pages: the job details layout's body, a chunk
+  // the entry point loads with import(), is built from the details kit. The
+  // size gate's staticGraphExcludes keeps the entry point itself from
+  // reaching `/details` or `/search`.
+  './attention-pages': { load: 'lazy', imports: ['./details'] },
   './reports': { load: 'lazy', imports: ['./memory', './expression-editor'] },
   './report-studio': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },
   './dashboards': { load: 'lazy', imports: ['./recents'] },

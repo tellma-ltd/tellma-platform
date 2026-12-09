@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { signal, type Type, type WritableSignal } from '@angular/core';
+import { ApplicationRef, signal, type Type, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationCancel, NavigationCancellationCode, NavigationEnd, NavigationStart, Router, type Event as RouterEvent } from '@angular/router';
 import { TmFakeTelemetry, type TmFakeApiCall } from '@tellma/core-testing';
@@ -19,11 +19,12 @@ import { TmTelemetry } from './tm-telemetry';
 
 // Page visits (spec 0026 §5.1): one `tm.page.visit` per routed page, at the
 // next navigation or at `pagehide`, with how it started, when its chrome
-// painted and when its data arrived, or that it was left first. The page's
-// data is held for a known time, so the stamps are checked against it. The
-// startup's work after the first page runs once, past a redirect.
+// painted and when its data arrived, or that it was left first. A page's
+// data is held until the spec releases it, so the stamps are checked against
+// the release. The startup's work after the first page runs once, past a
+// redirect.
 
-/** How long a held page waits for its data, in milliseconds. */
+/** How long a held page's data stays held once its chrome has painted, in milliseconds. */
 const DATA_MS = 150;
 
 describe('TmPageVisits', () => {
@@ -41,16 +42,26 @@ describe('TmPageVisits', () => {
   const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
   /** Waits until the routed page's context is in the given status and its chrome has painted. */
-  async function shown(status: 'ready' | 'error' = 'ready', url?: string): Promise<void> {
+  async function shown(status: 'loading' | 'ready' | 'error' = 'ready', url?: string): Promise<void> {
     const contexts = TestBed.inject(TmPageContexts);
     await tmSettleUntil(() => (url === undefined || rig.router.url === url) && contexts.current()?.status() === status, `the page is ${status}`);
     // The chrome's stamp lands one animation frame after the render.
     await new Promise((resolve) => requestAnimationFrame(resolve));
   }
 
-  /** Holds the next page's data for {@link DATA_MS}, then shows the test page. */
-  function holdNextPage(): void {
-    tmLoadTestPage.mockImplementationOnce(() => wait(DATA_MS).then((): Type<unknown> => TmTestPage));
+  /**
+   * Holds the next page's data until the returned release is called, then
+   * shows the test page.
+   *
+   * @returns The release.
+   */
+  function holdNextPage(): () => void {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    tmLoadTestPage.mockImplementationOnce(() => held.then((): Type<unknown> => TmTestPage));
+    return () => release();
   }
 
   /** Reports the running visit, as the page hidden for good does. */
@@ -67,6 +78,12 @@ describe('TmPageVisits', () => {
       const columns = terms.map((term) => ({ name: term, type: 'String', nullable: true, groupingKey: false, path: term.split('.') }));
       return { rows: { columns, rows: [] }, count: 0 };
     });
+    // A center's page is the details host, which publishes its own context, ready once the record's read answers.
+    rig.api.respond('centers/get', (call: TmFakeApiCall) => ({
+      entities: [{ id: (call.body as { readonly id: number }).id, name: 'Center' }],
+      related: {},
+      extras: { permissions: [] },
+    }));
   });
 
   afterEach(() => {
@@ -94,8 +111,26 @@ describe('TmPageVisits', () => {
   it("stamps a navigation's chrome before its data, its data when it arrives, and its length at pagehide", async () => {
     const harness = await tmNavigate('/17/centers');
     await shown();
-    holdNextPage();
+    const release = holdNextPage();
+    // The navigation's start, as the visit takes it: its subscriber runs just before this one.
+    let started = Number.NaN;
+    const starts = rig.router.events.subscribe((event) => {
+      if (event instanceof NavigationStart) {
+        started = performance.now();
+      }
+    });
     await harness.navigateByUrl('/17/credit-review');
+    starts.unsubscribe();
+
+    // --- The chrome paints while the data is held: the context registers, the app renders, the stamp's frame runs ---
+    await shown('loading');
+    await TestBed.inject(ApplicationRef).whenStable();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+
+    // --- Then the data, released a known time later ---
+    await wait(DATA_MS);
+    const released = performance.now();
+    release();
     await shown();
     await wait(200);
     hide();
@@ -107,10 +142,15 @@ describe('TmPageVisits', () => {
     const ms = second['ms'] as number;
     const chromeMs = second['chromeMs'] as number;
     const visitS = second['visitS'] as number;
-    // The chrome paints while the data is held; the data lands once it is released.
-    expect(chromeMs).toBeLessThan(DATA_MS);
-    expect(ms).toBeGreaterThanOrEqual(DATA_MS);
-    expect(ms).toBeLessThan(DATA_MS + 1_000);
+    // An ordering check rather than a wall-clock bound: the data is released
+    // only once the chrome has painted, so a runner that stalls delays both
+    // stamps alike and cannot reverse them, while a chrome that waited for its
+    // data would never paint, and the spec would not reach these lines.
+    expect(ms - chromeMs).toBeGreaterThanOrEqual(DATA_MS);
+    // The data lands once it is released, not before (the stamps are rounded
+    // to the millisecond), and within a second of it.
+    expect(started + ms).toBeGreaterThanOrEqual(released - 1);
+    expect(started + ms).toBeLessThan(released + 1_000);
     // The visit ran on 200 ms past its data, rounded to tenths of a second.
     expect(visitS * 1000).toBeGreaterThanOrEqual(ms + 200 - 50);
     const tenths = visitS * 10;
@@ -161,6 +201,8 @@ describe('TmPageVisits', () => {
     const harness = await tmNavigate('/17/centers/5');
     await shown();
     const contexts = TestBed.inject(TmPageContexts);
+    // The details host's own context, which replaces the route host's once its code has loaded.
+    await tmSettleUntil(() => contexts.current()?.entity === 'gl.Center', 'the details host publishes its context');
     const kept = contexts.current();
     await harness.navigateByUrl('/17/centers/6');
     await shown();

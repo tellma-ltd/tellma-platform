@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { Location } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By, Title } from '@angular/platform-browser';
@@ -13,7 +14,10 @@ import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmBootResult } from '../boot/tm-boot-types';
 import { TmPageActions } from '../context/tm-page-actions';
 import { TmPageContexts } from '../context/tm-page-contexts';
+import { TmEntities } from '../entity/tm-entities';
 import type { TmTelemetryItem } from '../observe/tm-telemetry';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
+import { TmFakeSessionHost } from '../session/tm-session.testing.util';
 import { TmClientStore } from '../state/store/tm-client-store';
 import {
   tmAppRig,
@@ -270,6 +274,60 @@ describe('the route host', () => {
     expect((error.componentInstance as TmRouteError).view()).toBe(TM_ROUTE_ERROR_VIEWS[kind]);
   });
 
+  it('loads the document again on Try again after a chunk fails to load, and imports nothing more in place', async () => {
+    // Chromium today keeps a module that failed to load as failed until its document goes.
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
+    tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    const harness = await tmNavigate('/17/credit-review');
+    await tmSettle();
+    const retry = [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again');
+    expect(retry).toBeDefined();
+
+    retry!.click();
+    await tmSettle();
+    expect(page.reloads).toBe(1);
+    expect(tmLoadTestPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the view on Try again after a chunk fails to load while the browser is offline', async () => {
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
+    tmLoadTestPage.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    const harness = await tmNavigate('/17/credit-review');
+    await tmSettle();
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
+      await tmSettle();
+      expect(page.reloads).toBe(0);
+      expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).not.toBeNull();
+    } finally {
+      offline.mockRestore();
+    }
+  });
+
+  it('loads in place on Try again after the Entities chunk failed to load, which no new document needs', async () => {
+    const page = new TmFakeSessionHost();
+    rig = await tmAppRig({ update: 'none', providers: [{ provide: TM_SESSION_HOST, useValue: page }] });
+    // The Entities chunk is a fetch of the metadata, not a module: its failure is no module's.
+    const load = vi.spyOn(TestBed.inject(TmEntities), 'load').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const harness = await tmNavigate('/17/centers');
+    await tmSettle();
+    const error = harness.fixture.debugElement.query(By.directive(TmRouteError));
+    expect((error.componentInstance as TmRouteError).view()).toBe(TM_ROUTE_ERROR_VIEWS.offline);
+
+    [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
+    // The error view leaves as the load starts; the page lands once the search chunk has loaded too.
+    await tmSettleUntil(
+      () => harness.fixture.debugElement.query(By.directive(TmRouteError)) === null && hostElement(harness).getAttribute('aria-busy') === null,
+      'the page lands in place',
+    );
+    expect(page.reloads).toBe(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).toBeNull();
+  });
+
   it('titles the document after the page and moves focus to its title on a path change', async () => {
     rig = await tmAppRig();
     await tmNavigate('/17');
@@ -302,6 +360,67 @@ describe('the route host', () => {
       expect((document.activeElement as HTMLElement | null)?.hasAttribute('tmPageTitle')).toBe(true);
     } finally {
       tab.remove();
+    }
+  });
+
+  it('moves no focus on a navigation whose page places focus itself, and moves it on the next path change', async () => {
+    rig = await tmAppRig();
+    await tmNavigate('/17/me/profile');
+    await tmSettle();
+    // A stand-in for the control the new page focuses.
+    const control = document.body.appendChild(document.createElement('button'));
+    try {
+      control.focus();
+      await rig.router.navigateByUrl('/17/credit-review', { state: { tmPageFocus: false } });
+      await tmSettle();
+      expect(document.activeElement).toBe(control);
+
+      // My settings loads its Profile lazily, so focus moves once that has rendered.
+      await rig.router.navigateByUrl('/17/me/profile');
+      await tmSettleUntil(() => document.activeElement?.hasAttribute('tmPageTitle') === true, 'the title takes focus');
+      expect((document.activeElement as HTMLElement | null)?.closest('tm-me-hub')).not.toBeNull();
+    } finally {
+      control.remove();
+    }
+  });
+
+  it('moves focus to the title on a Back and a Forward to the entry of a navigation that placed focus itself', async () => {
+    rig = await tmAppRig();
+    await tmNavigate('/17/me/profile');
+    await tmSettle();
+    const location = TestBed.inject(Location);
+    // The router hears the history's steps, as a browser's Back and Forward.
+    rig.router.setUpLocationChangeListener();
+    // A stand-in for a control on the page being left.
+    const control = document.body.appendChild(document.createElement('button'));
+    /**
+     * Goes Back or Forward from the control, and says whether focus reached the new page's title.
+     *
+     * @param move - The history step.
+     * @param path - The path it lands on.
+     * @returns Whether the title took focus.
+     */
+    const step = async (move: () => void, path: string): Promise<boolean> => {
+      control.focus();
+      move();
+      await tmSettleUntil(() => location.path() === path, `the history step to ${path}`);
+      await tmSettleUntil(() => document.activeElement?.hasAttribute('tmPageTitle') === true, `the title at ${path} takes focus`).catch(() => undefined);
+      return (document.activeElement as HTMLElement | null)?.hasAttribute('tmPageTitle') === true;
+    };
+    try {
+      // --- The entry: an app's navigation that places focus itself, its state kept in the history ---
+      await rig.router.navigateByUrl('/17/credit-review', { state: { tmPageFocus: false } });
+      await tmSettle();
+      expect(location.getState()).toEqual(expect.objectContaining({ tmPageFocus: false }));
+      await rig.router.navigateByUrl('/17/centers');
+      await tmSettleUntil(() => document.activeElement?.hasAttribute('tmPageTitle') === true, 'the centers page takes focus');
+
+      // --- Back to that entry, and Forward to it again: each moves focus to the title ---
+      expect(await step(() => location.back(), '/17/credit-review')).toBe(true);
+      expect(await step(() => location.back(), '/17/me/profile')).toBe(true);
+      expect(await step(() => location.forward(), '/17/credit-review')).toBe(true);
+    } finally {
+      control.remove();
     }
   });
 
