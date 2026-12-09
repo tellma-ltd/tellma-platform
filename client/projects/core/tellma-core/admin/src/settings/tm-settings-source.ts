@@ -13,6 +13,7 @@ import {
   type TmJsonObject,
   type TmSecurableRef,
   type TmSettingKeyMetadata,
+  TmTelemetry,
   type TmTenantSettingsForClient,
   TmUrls,
 } from '@tellma/core';
@@ -208,6 +209,7 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
   const urls = inject(TmUrls);
   const refresher = inject(TmCacheRefresher);
   const store = inject(TmClientStore);
+  const telemetry = inject(TmTelemetry);
   const access = tmSettingsAccess();
   const record = signal<ɵTmDetailsRecordState<TmSettingsModel> | null>(null);
   const generalSavable = access.savable(TM_SETTINGS_GENERAL);
@@ -250,7 +252,7 @@ export function tmSettingsSource(category: Signal<string | undefined>): TmDetail
     // The patch, the client checks and the adoption load at the first Save.
     write: async (change) =>
       (await loadSave()).ɵtmSettingsWrite(
-        { api, refresher, tenantId: untracked(urls.tenantId), keys: untracked(access.readableKeys), adopted },
+        { api, telemetry, refresher, tenantId: untracked(urls.tenantId), keys: untracked(access.readableKeys), adopted },
         change,
       ),
     writeRoute: 'settings/save',

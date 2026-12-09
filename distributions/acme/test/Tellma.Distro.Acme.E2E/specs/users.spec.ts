@@ -3,111 +3,229 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { type Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
+import { ADMIN_TEXT, saveSteppingUp, withPasskey } from '../support/admin';
 import { type AcmeLanguage, expect, test } from '../support/acme';
+import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 
-// The users page against the real server (spec 0032 §4.1): the
-// administrator creates a person with a time-limited membership of the
-// sample Sales role, chosen in the role's picker and bounded in the Period
-// column's window editor, then saves. A user's save is a sensitive
-// securable's (spec 0014 §4.3), held to the step-up bar, which this suite's
-// email-code sign-in does not reach and cannot yet step up to (session.spec's
-// pending step-up save): so the save is refused with step-up-required and
-// the page asks the user to confirm it's them. Each run fills a user of its
-// own, named and addressed by the clock. Both projects run it, each with an
-// administrator whose account reads its language, so the grid's pane and its
-// window editor run right to left too (spec 0032 §14).
+// The users page against the real server (spec 0032 §4, §14). The steward,
+// which steps up with a passkey of its own when its first Save asks, creates a person with a one-hour
+// membership of the sample Auditors role and saves it, and a service account
+// whose credentials it issues and copies: a user's save and its credentials
+// are a sensitive securable's (spec 0014 §4.3). The administrator reads the
+// sample data's New user, with a scheduled and an ended membership, and
+// checks the delivery of the sample's Invited user's invitation, neither of
+// which needs a step-up. The auditor, who may only read users, meets a user
+// with no Access tab, and Edit disabled. Each run's own users are named by the
+// clock. Both projects run every flow, each with principals whose accounts
+// read its language, so the grid, its window editor and the dialogs run
+// right to left too.
 
-/** The user page's words the flow matches, in a project's language. */
+/** The sample data's New user, never invited. */
+const NEW_USER = 'new-user@example.com';
+
+/** The sample data's Invited user. */
+const INVITED_USER = 'invited-user@example.com';
+
+/** The user page's words the flows match beyond the admin strings, in a project's language. */
 interface UsersText {
   /** The Individual option of the Kind field. */
   readonly individual: string;
-  /** The sample Sales role's name. */
-  readonly sales: string;
-  /** The window editor's Time-limited choice. */
-  readonly timeLimited: string;
-  /** The window editor's one-day duration. */
-  readonly day: string;
-  /** The start of an active window's Period words. */
-  readonly activeUntil: string;
-  /** The title of the dialog that asks for a stronger sign-in before a save. */
-  readonly confirmItsYou: string | RegExp;
+  /** The Service account option of the Kind field. */
+  readonly service: string;
+  /** The Issue credentials action. */
+  readonly issueCredentials: string;
+  /** The start of a scheduled window's Period words. */
+  readonly scheduledFrom: string;
 }
 
 /** The words in each language, as the server's labels and the admin strings word them. */
 const USERS_TEXT: Readonly<Record<AcmeLanguage, UsersText>> = {
   en: {
     individual: 'Individual',
-    sales: 'Sales',
-    timeLimited: 'Time-limited',
-    day: '1 day',
-    activeUntil: 'Active until',
-    confirmItsYou: "Confirm it's you",
+    service: 'Service account',
+    issueCredentials: 'Issue credentials',
+    scheduledFrom: 'Scheduled from',
   },
   ar: {
     individual: 'فرد',
-    sales: 'المبيعات',
-    timeLimited: 'محددة المدة',
-    day: 'يوم',
-    activeUntil: 'سارية حتى',
-    confirmItsYou: /^(?:أكّد|أكّدي) هويتك$/u,
+    service: 'حساب خدمة',
+    issueCredentials: 'إصدار بيانات الاعتماد',
+    scheduledFrom: 'مجدولة من',
   },
 };
 
+/**
+ * Opens a user's page by its email, read through the tenant's API.
+ *
+ * @param page - The page, signed in.
+ * @param user - The principal.
+ * @param email - The user's email.
+ */
+async function openUser(page: Page, user: string, email: string): Promise<void> {
+  const client = await openTenant(page, user);
+  const [id] = await firstRow(page, client, 'users', 'Id', `Email = '${email}'`);
+  await page.goto(`/1/users/${String(id)}`);
+  await landed(page);
+}
+
+/**
+ * Chooses a Kind on a new user's page.
+ *
+ * @param page - The page, creating a user.
+ * @param kind - The option's label.
+ */
+async function chooseKind(page: Page, kind: string): Promise<void> {
+  await page.locator('[data-tm-field="Kind"]').getByRole('combobox').click();
+  await page.getByRole('option', { name: kind, exact: true }).click();
+}
+
 test.describe('users', () => {
-  // Quarantined: a commit just before a minute rolls over sometimes shows the membership as Scheduled.
-  test('fills a user with a time-limited membership, whose save asks for a step-up @quarantine', async ({
+  test('the sample New user shows its badge and its scheduled and ended memberships', async ({
     page,
     cast,
-    text,
     lang,
   }) => {
-    const words = USERS_TEXT[lang];
-    const stamp = Date.now();
-    await signInAs(page, cast.admin);
-    await page.goto('/1/users/new');
+    const words = ADMIN_TEXT[lang];
+    await openUser(page, cast.admin, NEW_USER);
+    await expect(page.getByText(words.notInvited, { exact: true })).toBeVisible();
 
-    // --- The person: a name, the kind and the sign-in email ---
-    await page.locator('[data-tm-field="Name"] input').first().fill(`E2E user ${stamp}`);
-    await page.locator('[data-tm-field="Kind"]').getByRole('combobox').click();
-    await page.getByRole('option', { name: words.individual, exact: true }).click();
-    await page.locator('[data-tm-field="Email"] input').fill(`e2e-${stamp}@example.com`);
+    // --- The memberships: Sales from a month on, and Customer editors, which ended seconds after the seed ---
+    const rows = page.locator('tm-user-memberships [role="row"]');
+    await expect(rows.filter({ hasText: USERS_TEXT[lang].scheduledFrom })).toHaveCount(1);
+    await expect(rows.filter({ hasText: words.expired })).toHaveCount(1);
+  });
 
-    // --- The membership: the Sales role on the placeholder row ---
-    const memberships = page.locator('tm-user-memberships');
-    const placeholder = memberships.locator('.tm-grid__row--placeholder');
-    // Enter opens the cell's picker first: a letter off the US keyboard, such
-    // as Arabic's, is typed as text with no key event, so it cannot open it.
-    await placeholder.locator('[role="gridcell"]').first().click();
-    await page.keyboard.press('Enter');
-    await page.keyboard.type(words.sales);
-    await page
-      .getByRole('option', { name: new RegExp(`^${words.sales}`, 'u') })
-      .first()
-      .click();
-    const row = memberships.locator('[role="row"]').filter({ hasText: words.sales }).first();
-    await expect(row).toBeVisible();
+  test('the sample Invited user’s Sign-in tab checks its invitation’s delivery', async ({
+    page,
+    cast,
+    lang,
+  }) => {
+    const words = ADMIN_TEXT[lang];
+    await openUser(page, cast.admin, INVITED_USER);
+    await expect(page.getByText(words.invited, { exact: true }).first()).toBeVisible();
 
-    // --- Its window: Time-limited, from now for a day, committed from the Period pane ---
-    await row.locator('[role="gridcell"]').nth(1).click();
-    await page.keyboard.press('Enter');
-    const pane = page.locator('[data-tm-popup]');
-    await expect(pane).toBeVisible();
-    // A segmented control's native radio lies over its label, so each choice is checked through the radio itself.
-    await pane.getByRole('radio', { name: words.timeLimited, exact: true }).check();
-    await pane.getByRole('radio', { name: words.day, exact: true }).check();
-    await page.keyboard.press('Control+Enter');
-    await expect(row.locator('[role="gridcell"]').nth(1)).toContainText(words.activeUntil);
+    // --- Check delivery: the answer replaces the button, whatever the provider tracks ---
+    await page.getByRole('tab', { name: words.signInTab, exact: true }).click();
+    const line = page.locator('.tm-user-sign-in__line');
+    await line.getByRole('button', { name: words.checkDelivery, exact: true }).click();
+    await expect(line.getByRole('button')).toHaveCount(0);
+    await expect(line).not.toHaveText('');
+    await expect(page.locator('.tm-user-sign-in__error')).toHaveCount(0);
+  });
 
-    // --- Save: refused until the session steps up, and the page asks for it ---
-    const saved = page.waitForResponse((response) =>
-      new URL(response.url()).pathname.endsWith('/users/save'),
-    );
-    await page.getByRole('button', { name: text.save, exact: true }).click();
-    const refusal = await saved;
-    expect(refusal.status()).toBe(401);
-    expect(((await refusal.json()) as { readonly code?: unknown }).code).toBe('step-up-required');
-    await expect(page.getByRole('alertdialog', { name: words.confirmItsYou })).toBeVisible();
+  test('a reader of users meets a user with no Access tab and Edit disabled', async ({
+    page,
+    cast,
+    lang,
+  }) => {
+    const words = ADMIN_TEXT[lang];
+    await openUser(page, cast.auditor, NEW_USER);
+    await expect(page.getByRole('tab', { name: words.signInTab, exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: words.accessTab, exact: true })).toHaveCount(0);
+    await expect(page.locator(DETAILS.edit)).toBeDisabled();
+  });
+
+  test.describe('the steward', () => {
+    // One steward per project, stepping up once per flow.
+    test.describe.configure({ mode: 'serial' });
+
+    test('creates a person with a one-hour Auditors membership, and saves it after stepping up', async ({
+      page,
+      cast,
+      lang,
+    }) => {
+      const words = ADMIN_TEXT[lang];
+      const stamp = Date.now();
+      // The warm-up, the passkey and the second sign-in come before the flow itself.
+      test.slow();
+      await withPasskey(page, cast.steward, '/1/users/new');
+
+      // --- The person: a name, the kind and the sign-in email ---
+      await page.locator('[data-tm-field="Name"] input').first().fill(`E2E user ${stamp}`);
+      await chooseKind(page, USERS_TEXT[lang].individual);
+      await page.locator('[data-tm-field="Email"] input').fill(`e2e-${stamp}@example.com`);
+
+      // --- The membership: the Auditors role on the placeholder row ---
+      const memberships = page.locator('tm-user-memberships');
+      const placeholder = memberships.locator('.tm-grid__row--placeholder');
+      // Enter opens the cell's picker first: a letter off the US keyboard, such
+      // as Arabic's, is typed as text with no key event, so it cannot open it.
+      await placeholder.locator('[role="gridcell"]').first().click();
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(words.auditors);
+      await page
+        .getByRole('option', { name: new RegExp(`^${words.auditors}`, 'u') })
+        .first()
+        .click();
+      const row = memberships.locator('[role="row"]').filter({ hasText: words.auditors }).first();
+      await expect(row).toBeVisible();
+
+      // --- Its window: Time-limited, from now for an hour, committed from the Period pane ---
+      await row.locator('[role="gridcell"]').nth(1).click();
+      await page.keyboard.press('Enter');
+      const pane = page.locator('[data-tm-popup]');
+      await expect(pane).toBeVisible();
+      // A segmented control's native radio lies over its label, so each choice is checked through the radio itself.
+      await pane.getByRole('radio', { name: words.timeLimited, exact: true }).check();
+      await pane.getByRole('radio', { name: words.hour, exact: true }).check();
+      await page.keyboard.press('Control+Enter');
+      await expect(pane).toBeHidden();
+
+      // --- Save: refused until the session steps up, then saved, and the page lands in view mode ---
+      expect(await saveSteppingUp(page, 'users', lang)).toBe(200);
+      await expect(page.locator(DETAILS.edit)).toBeFocused();
+      await expect(page).not.toHaveURL(/\/users\/new/);
+      await expect(page.getByText(words.notInvited, { exact: true })).toBeVisible();
+      await expect(
+        memberships.locator('[role="row"]').filter({ hasText: words.auditors }),
+      ).toHaveCount(1);
+    });
+
+    test('creates a service account, issues its credentials and copies both', async ({
+      page,
+      cast,
+      lang,
+    }) => {
+      const words = ADMIN_TEXT[lang];
+      const name = `E2E service ${Date.now()}`;
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      // The warm-up, the passkey and the second sign-in come before the flow itself.
+      test.slow();
+      await withPasskey(page, cast.steward, '/1/users/new');
+      await page.locator('[data-tm-field="Name"] input').first().fill(name);
+      await chooseKind(page, USERS_TEXT[lang].service);
+      expect(await saveSteppingUp(page, 'users', lang)).toBe(200);
+      await expect(page.locator(DETAILS.edit)).toBeFocused();
+
+      // --- Issue credentials: confirmed, then shown once ---
+      await page
+        .getByRole('button', { name: USERS_TEXT[lang].issueCredentials, exact: true })
+        .click();
+      const confirm = page.getByRole('dialog');
+      await confirm
+        .getByRole('button', { name: USERS_TEXT[lang].issueCredentials, exact: true })
+        .click();
+      const shown = page
+        .getByRole('dialog')
+        .filter({ has: page.getByRole('button', { name: words.copyBoth }) });
+      await expect(shown).toBeVisible();
+      await shown.getByRole('button', { name: words.copyBoth }).click();
+
+      // --- Copy both: the clipboard holds the client id and the secret, and Done closes without asking ---
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      expect(copied.split('\n')).toHaveLength(2);
+      await shown.getByRole('button', { name: words.done, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      // --- The Sign-in tab shows the client id, never the secret ---
+      await page.getByRole('tab', { name: words.signInTab, exact: true }).click();
+      const clientId = copied.split('\n')[0]!.split(/:\s*/u).pop()!;
+      await expect(page.locator('.tm-user-sign-in__client')).toHaveText(clientId);
+      const secret = copied.split('\n')[1]!.split(/:\s*/u).pop()!;
+      await expect(page.locator('body')).not.toContainText(secret);
+    });
   });
 });

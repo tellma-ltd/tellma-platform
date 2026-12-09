@@ -74,7 +74,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
         /// <summary>
         ///     <c>migrate</c> writes the sample data into both seed tenants: the forty centers with
         ///     four inactive, two currencies, sixty customers with pictures and contacts, the roles,
-        ///     the principals bound to their seeded subjects with their catalog hints, and twenty
+        ///     the principals bound to their seeded subjects with their catalog hints, a new user with
+        ///     a scheduled and an ended membership, an invited user, and twenty
         ///     invoices, six of them closed and the three newest assigned to the administrator;
         ///     running the step again inserts nothing and records a hint the catalog lost; a tenant
         ///     provisioned at the step's first version, which has no customer editors, gains their
@@ -126,6 +127,34 @@ namespace Tellma.Distro.Acme.IntegrationTests
                         WHERE R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
                         """));
 
+                // --- The administration pages' roles: the users' read alone, and the auditors' customers ---
+                Assert.Equal(
+                    ["core.User|Read"],
+                    await ColumnAsync(db, $"""
+                        SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
+                        WHERE R.[Code] = N'{AcmeSampleData.UserReadersRoleCode}' ORDER BY P.[Resource], P.[Action];
+                        """));
+                Assert.Equal(
+                    ["acme.Currency|Read", "acme.Customer|Read", "acme.Customer|Save"],
+                    await ColumnAsync(db, $"""
+                        SELECT CONCAT(P.[Resource], '|', P.[Action]) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
+                        WHERE R.[Code] = N'{AcmeSampleData.AuditorsRoleCode}' AND P.[Filter] IS NULL ORDER BY P.[Resource], P.[Action];
+                        """));
+
+                // --- The new user, neither invited nor joined, with a scheduled and an ended membership; the invited user, invited ---
+                string newcomer = $"[core].[Users] WHERE [Email] = N'{AcmeSampleData.NewUserEmail}'";
+                Assert.Equal("New", await ScalarAsync<string>(db, $"SELECT [State] FROM {newcomer};"));
+                Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM {newcomer} AND [Subject] IS NOT NULL;"));
+                Assert.Equal(
+                    [$"{AcmeSampleData.CustomerEditorsRoleCode}|1", $"{AcmeSampleData.SalesRoleCode}|0"],
+                    await ColumnAsync(db, $"""
+                        SELECT CONCAT(R.[Code], '|', CASE WHEN M.[EndsAt] IS NOT NULL AND M.[StartsAt] < M.[EndsAt] THEN 1 ELSE 0 END)
+                        FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
+                        WHERE U.[Email] = N'{AcmeSampleData.NewUserEmail}' AND (M.[EndsAt] IS NOT NULL OR M.[StartsAt] > SYSDATETIMEOFFSET()) ORDER BY R.[Code];
+                        """));
+                string invited = $"[core].[Users] WHERE [Email] = N'{AcmeSampleData.InvitedUserEmail}'";
+                Assert.Equal(("Invited", AcmeSampleData.InvitedUserSubject), (await ScalarAsync<string>(db, $"SELECT [State] FROM {invited};"), await ScalarAsync<string>(db, $"SELECT [Subject] FROM {invited};")));
+
                 // --- The individuals: bound to their seeded subjects, invited, each in its role; the sandbox's own in tenant 2 alone ---
                 List<AcmeDevelopmentPrincipal> individuals =
                 [
@@ -138,6 +167,10 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.TabsTester,
                     AcmeDevelopmentPrincipals.SessionEnglish,
                     AcmeDevelopmentPrincipals.SessionArabic,
+                    AcmeDevelopmentPrincipals.StewardEnglish,
+                    AcmeDevelopmentPrincipals.StewardArabic,
+                    AcmeDevelopmentPrincipals.AuditorEnglish,
+                    AcmeDevelopmentPrincipals.AuditorArabic,
                 ];
                 if (tenant == Sandbox)
                 {
@@ -634,9 +667,13 @@ namespace Tellma.Distro.Acme.IntegrationTests
         {
             return principal == AcmeDevelopmentPrincipals.CenterReader ? AcmeSampleData.CenterReadersRoleCode
                 : principal == AcmeDevelopmentPrincipals.CustomerEditor ? AcmeSampleData.CustomerEditorsRoleCode
+                : principal == AcmeDevelopmentPrincipals.AuditorEnglish
+                    || principal == AcmeDevelopmentPrincipals.AuditorArabic ? AcmeSampleData.UserReadersRoleCode
                 : principal == AcmeDevelopmentPrincipals.AdministratorArabic
                     || principal == AcmeDevelopmentPrincipals.SessionEnglish
-                    || principal == AcmeDevelopmentPrincipals.SessionArabic ? AdministratorRoleCode
+                    || principal == AcmeDevelopmentPrincipals.SessionArabic
+                    || principal == AcmeDevelopmentPrincipals.StewardEnglish
+                    || principal == AcmeDevelopmentPrincipals.StewardArabic ? AdministratorRoleCode
                 : AcmeSampleData.SalesRoleCode;
         }
 

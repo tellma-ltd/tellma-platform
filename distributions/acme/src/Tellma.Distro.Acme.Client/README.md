@@ -7,7 +7,11 @@ and one theme delta. Everything else, from the routes to the service worker, the
 | Path | Holds |
 |---|---|
 | `src/app.config.ts` | `appConfig`: one `provideTellma` call with the emitted metadata, the languages (`tmEnglish()`, the default, then `tmArabic()`) and the features, Acme's last |
-| `src/app/acme.feature.ts` | `acmeFeature`, the client side of the server's `acme` feature (`AcmeFeature`): the launcher's Sales section (customers, whose synonyms are `Acme_Customer_Plural_Synonyms`, and sales invoices) and a Financials section standing in for the GL module's; `acme.Customer`'s search page (its columns, the credit limit drawn by its own cell, its tiles, its `credit` filter and its created-by-me switch) and its details page, with its layout and its form's own rules, each loaded on demand; `acme.SalesInvoice`'s search page with its All and Open tabs, and its details page, with its layout and its `close` action as a toolbar button; the credit-review page under Financials; `gl.Center` under Administration, standing in for the GL module's own client feature; the sections' icons; and the sales-invoice launcher provider |
+| `src/app/acme.feature.ts` | `acmeFeature`, the client side of the server's `acme` feature (`AcmeFeature`): the launcher's Sales section (customers, whose synonyms are `Acme_Customer_Plural_Synonyms`, and sales invoices) and a Financials section standing in for the GL module's; `acme.Customer`'s search page (its columns, the credit limit drawn by its own cell, its tiles, its `credit` filter and its created-by-me switch) and its details page, with its layout and its form's own rules, each loaded on demand; `acme.SalesInvoice`'s search page with its All and Open tabs, and its details page, with its layout and its `close` action as a toolbar button; the credit-review page under Financials; the GL module's centers patched through `overrides`, with the manager among their columns and Acme's own details layout; the Invoicing settings tab's own body through `settingsTabs`; the sections' icons; and the sales-invoice launcher provider |
+| `src/app/centers/my-center-details.ts` | `MyCenterDetails`, the centers' details layout under Acme's override, the body of `/{t}/centers/{id}`: one card of the GL module's center fields and Acme's manager, then the collapsed audit card |
+| `src/app/centers/my-center-details.spec.ts` | The override's unit test: the merged declaration's columns, order and layout, and the layout's fields with the manager's value over a fake details context |
+| `src/app/settings/invoicing-tab.ts` | `InvoicingTab`, the Invoicing settings tab's body: the numbering card of the prefix and padding fields, and the next invoice number they give, which follows the working copy as the user types; `acmeNextInvoiceNumber` builds that number |
+| `src/app/settings/invoicing-tab.spec.ts` | The tab's unit test over a fake settings context: the number's rules, the declaration that loads the tab, its card and fields, and the preview in view mode and as an edit changes it |
 | `src/app/invoices/acme-invoice-search.ts` | `AcmeInvoiceSearch`, the launcher's Sales invoices bucket: all the first load carries, since the read loads with the first query |
 | `src/app/invoices/invoice-search.ts` | The bucket's read: an invoice by its serial number when the query is digits, else the invoices of the customers whose name, in the content language, holds the query; each row opens the invoices' search filtered to it |
 | `src/app/invoices/invoice-search.spec.ts` | Unit tests for the bucket: its declaration, the serial-number and customer-name reads in both languages, and the row mapping |
@@ -67,8 +71,9 @@ assembly, makes MSBuild build the Migrator first, which the emit then runs witho
 `package.json`'s `tellma.budgets` moves the platform's size lines for this app, each with a note of
 what moved it and the measures before and after. The initial JavaScript's warn line follows the
 app's measure; the search route's line counts the credit-limit cell's chunk and the details
-route's line counts the sales invoice layout's chunk, since a route's measure includes every
-distribution layout that its page loads.
+route's line counts the sales invoice and center layouts' chunks, since a route's measure includes
+every distribution layout that its page loads. The Invoicing settings tab's body is not a details
+layout: it loads with the settings page, so its chunk is measured on a lazy line of its own.
 
 ## Icons
 

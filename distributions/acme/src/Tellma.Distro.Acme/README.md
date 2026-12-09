@@ -34,8 +34,10 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
 - Acme's center tree, four of whose centers end inactive;
 - two currencies, and 60 customers of all three types in both currencies, 10 of them with a drawn
   picture (`SamplePortraits`), some with contacts and four inactive;
-- the roles `Sales`, `CenterReaders` (a read of the sales centers alone) and `CustomerEditors`
-  (the customers' read and save, with the currencies' read);
+- the roles `Sales`, `CenterReaders` (a read of the sales centers alone), `CustomerEditors`
+  (the customers' read and save, with the currencies' read), `UserReaders` (the users' read and no
+  role's, so a user's page shows its members no Access tab) and `Auditors` (the customers' read and
+  save, which the browser suite grants for a time);
 - the end-to-end principals: `sales@localhost` (`Sales`), `centers@localhost` (`CenterReaders`),
   `editor@localhost` (`CustomerEditors`), the two pin keepers `pins-en@localhost` and
   `pins-ar@localhost` (`Sales`), whose stored pins the browser suite's pin flows alone write,
@@ -43,9 +45,17 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   `tabs@localhost` (`Sales`), whom the browser suite's flows over several tabs alone sign in as,
   the two session testers `session-en@localhost` and `session-ar@localhost` (`Administrator`),
   whom the browser suite's step-up and sign-out flows alone sign in, so a sign-out that ends
-  their sessions everywhere ends no other flow's, in
+  their sessions everywhere ends no other flow's, the two stewards `steward-en@localhost` and
+  `steward-ar@localhost` (`Administrator`), whom the administration pages' flows alone sign in and
+  step up with a passkey, the two auditors `auditor-en@localhost` and `auditor-ar@localhost`
+  (`UserReaders`), in
   tenant 2 only `sandbox@localhost` (`Sales`), and the service account "Acme Integration"
   (`Sales`, no credentials until a test issues them);
+- two users for the administration pages: `new-user@example.com`, neither invited nor joined, a
+  member of `Sales` from a month after the run and of `CustomerEditors` for the month before it,
+  whose window ends seconds after the run (a save refuses one that has ended); and
+  `invited-user@example.com`, bound to a subject the identity server does not seed, so it stays
+  invited;
 - 20 sales invoices over the invoiced sales centers, the six oldest closed, and the three newest
   assigned to the administrator the tenant was provisioned with.
 

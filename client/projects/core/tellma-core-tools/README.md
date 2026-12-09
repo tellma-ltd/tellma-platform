@@ -232,7 +232,10 @@ A route's figure is what its first visit loads before it renders, beyond the ini
 static imports of the chunk its host loads with `import()` (`@tellma/core/search` or
 `@tellma/core/details`), and of each of the distribution's own lazily loaded chunks that uses that
 entry point, such as a details layout. A chunk the platform loads on use from there, such as an
-entity's action dialog, is not on the route; it prints on a lazy line of its own.
+entity's action dialog, is not on the route; it prints on a lazy line of its own. So does a
+distribution's chunk that reaches the admin pages' entry point (`@tellma/core/admin`), such as a
+settings tab's body: it uses the details kit, but it loads with the settings page, not a details
+route.
 
 `corePrimaryFirstFrame` is the `@tellma/core` primary entry point's code on this app's first frame:
 what its modules (the module it starts at and every module reached from it through relative

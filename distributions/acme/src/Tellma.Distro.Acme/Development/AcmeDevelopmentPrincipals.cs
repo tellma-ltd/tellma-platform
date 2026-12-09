@@ -91,9 +91,45 @@ namespace Tellma.Distro.Acme.Development
         public static readonly AcmeDevelopmentPrincipal SessionArabic = new(
             "session-ar@localhost", "00000000-0000-0000-0000-000000000011", "Arabic Session Tester", "مختبرة الجلسات");
 
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whom only the English
+        ///     end-to-end flows of the administration pages sign in as: a user's, a role's and the
+        ///     general settings' saves ask it for a passkey, which each flow's own browser registers, so
+        ///     its saves never share a session with the flows that sign out.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal StewardEnglish = new(
+            "steward-en@localhost", "00000000-0000-0000-0000-000000000012", "Steward", "المشرف");
+
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whom only the Arabic
+        ///     end-to-end flows of the administration pages sign in as; the end-to-end setup sets its
+        ///     account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal StewardArabic = new(
+            "steward-ar@localhost", "00000000-0000-0000-0000-000000000013", "Arabic Steward", "المشرفة");
+
+        /// <summary>
+        ///     A member of the user readers' role in every development tenant, which reads the users and
+        ///     no role, so a user's page shows it no Access tab; the English end-to-end flows of the
+        ///     administration pages grant it the auditors' role for a time.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AuditorEnglish = new(
+            "auditor-en@localhost", "00000000-0000-0000-0000-000000000014", "Auditor", "المدقق");
+
+        /// <summary>
+        ///     A member of the user readers' role in every development tenant whom the Arabic end-to-end
+        ///     flows of the administration pages sign in as; the end-to-end setup sets its account to
+        ///     read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AuditorArabic = new(
+            "auditor-ar@localhost", "00000000-0000-0000-0000-000000000015", "Arabic Auditor", "المدققة");
+
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
         public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } =
-            [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic];
+        [
+            SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
+            StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic,
+        ];
     }
 
     /// <summary>An individual of Acme's development tenants, bound to the subject the development identity server seeds for its address.</summary>

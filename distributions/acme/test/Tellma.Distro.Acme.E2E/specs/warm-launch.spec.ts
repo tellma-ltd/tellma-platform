@@ -17,7 +17,7 @@ import {
   recordRequests,
   test,
 } from '../support/acme';
-import { DETAILS, customerId, invoiceId, landed } from '../support/details';
+import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { gridRows, settled } from '../support/search';
 
@@ -30,7 +30,8 @@ import { gridRows, settled } from '../support/search';
 // (spec 0030 §5.3, §19). A details page, a customer's and an invoice's,
 // shows its title row, its toolbar, its layout's labels and its fields
 // within that second too, from the record the device remembered (spec 0031
-// §3.3, §13, §18).
+// §3.3, §13, §18), and so do the stock admin pages built on it, a role's
+// page and a settings tab (spec 0032 §14).
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -83,24 +84,26 @@ async function launchWarm(
   );
 }
 
+/** A details layout's first field label. */
+const FIELD_LABEL = '[data-tm-field] .tm-field__label';
+
 /**
  * When the details page's title, its Edit and its first field's label first
  * showed, measured in the page from the document's start.
  *
  * @param page - The page, navigating to a details page.
+ * @param label - The first label's selector: a layout field's, or a settings tab's key.
  * @returns The time, in milliseconds.
  */
-function detailsShownAt(page: Page): Promise<number> {
+function detailsShownAt(page: Page, label = FIELD_LABEL): Promise<number> {
   return page
     .waitForFunction(
-      ({ title, edit }) => {
+      ({ title, edit, label }) => {
         const visible = (selector: string): boolean =>
           document.querySelector(selector)?.checkVisibility() ?? false;
-        return visible(title) && visible(edit) && visible('[data-tm-field] .tm-field__label')
-          ? performance.now()
-          : null;
+        return visible(title) && visible(edit) && visible(label) ? performance.now() : null;
       },
-      { title: DETAILS.title, edit: DETAILS.edit },
+      { title: DETAILS.title, edit: DETAILS.edit, label },
       { polling: 'raf' },
     )
     .then((handle) => handle.jsonValue() as Promise<number>);
@@ -209,6 +212,41 @@ test.describe('warm launch', () => {
       for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
         await page.goto(path, { waitUntil: 'commit' });
         shown.push(await detailsShownAt(page));
+      }
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+    }
+    await hold.release();
+  });
+
+  test("a role's page and the Invoicing settings tab show their title row, toolbar and labels within a second with every server request held", async ({
+    page,
+    cast,
+  }) => {
+    // --- An administrator, who reads both; then each page once, so the device remembers it ---
+    await signInAs(page, cast.admin);
+    const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+    await page.goto('/1');
+    const client = (await call).headers()['tellma-client']!;
+    const [role] = await firstRow(page, client, 'roles', 'Id', "Code = 'Sales'");
+    // A settings tab labels its keys in its own fields, which the page marks by key.
+    const pages = [
+      { path: `/1/roles/${String(role)}`, label: FIELD_LABEL },
+      { path: '/1/settings/invoicing', label: '[data-tm-setting] .tm-setting-field__label' },
+    ];
+    for (const { path } of pages) {
+      await page.goto(path);
+      await expect(page.locator(DETAILS.edit)).toBeVisible();
+    }
+
+    // --- Each page, warm, with every server request held ---
+    const hold = await holdNetwork(page);
+    for (const { path, label } of pages) {
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await detailsShownAt(page, label));
       }
       expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
         WARM_CHROME_MS * ACME_PERF_MULTIPLIER,

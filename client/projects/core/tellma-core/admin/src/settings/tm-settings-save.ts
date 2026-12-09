@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmApi, TmCacheRefresher, TmJson, TmSettingKeyMetadata, TmTenantSettingsForClient } from '@tellma/core';
+import { TmApiError, type TmApi, type TmCacheRefresher, type TmJson, type TmSettingKeyMetadata, type TmTelemetry, type TmTenantSettingsForClient } from '@tellma/core';
 import type { TmDetailsChange, TmDetailsRecord, TmValidationProblem } from '@tellma/core/details';
 
 import {
@@ -13,6 +13,7 @@ import {
   type TmSettingsPatch,
   tmSettingsTypedValue,
 } from './tm-settings-diff';
+import { TM_SETTINGS_GENERAL } from './tm-settings-access';
 import { tmSettingEquals, tmSettingInvalid } from './tm-settings-keys';
 import { type TmSettingsDetailsWire, ɵtmSettingsRecord } from './tm-settings-source';
 
@@ -25,7 +26,10 @@ import { type TmSettingsDetailsWire, ɵtmSettingsRecord } from './tm-settings-so
 // default reaches the tenant. The client checks refuse an empty value of a
 // key that takes one and a text editor's invalid marker. The write adopts
 // the save's client view under its tag, so this tab shows it at once and
-// its response header syncs nothing.
+// its response header syncs nothing, and reports the save to telemetry
+// (spec 0032 §14) with closed properties alone: how many categories it
+// touched, whether it changed the typed row or a content language, and how
+// it ended.
 
 /** What a save compares: the working copy, its base, the keys, and the concurrency choice. */
 export interface TmSettingsDiffInput {
@@ -132,6 +136,8 @@ interface TmSettingsSaveWire {
 export interface TmSettingsWriteContext {
   /** The HTTP layer. */
   readonly api: TmApi;
+  /** The telemetry the save reports its outcome to. */
+  readonly telemetry: TmTelemetry;
   /** The tenant's cache refresher, which adopts the save's client view. */
   readonly refresher: TmCacheRefresher;
   /** The routed tenant; `null` outside one. */
@@ -140,6 +146,35 @@ export interface TmSettingsWriteContext {
   readonly keys: ReadonlyMap<string, TmSettingKeyMetadata>;
   /** The tags this page's saves adopted, which the source's `changes` passes over. */
   readonly adopted: Set<string>;
+}
+
+/**
+ * The closed properties a settings save reports: the categories the patch
+ * touches as a band (the typed row counting as General's), whether it
+ * changes a typed member, and whether it changes a content language.
+ *
+ * @param patch - The patch the save sends.
+ * @param keys - The keys, by name.
+ * @returns The properties, without the outcome.
+ */
+export function tmSettingsSaveFacts(
+  patch: TmSettingsPatch,
+  keys: ReadonlyMap<string, TmSettingKeyMetadata>,
+): { readonly categories: '1' | '2-3' | '4+'; readonly typed: boolean; readonly languages: boolean } {
+  const categories = new Set<string>();
+  let typed = false;
+  let languages = false;
+  for (const field of patch.fields) {
+    if (field.startsWith(TM_SETTINGS_ENTRY_PREFIX)) {
+      categories.add(keys.get(field.slice(TM_SETTINGS_ENTRY_PREFIX.length))?.category ?? '');
+    } else {
+      typed = true;
+      // The typed row's content languages are its only members named so: Primary, Secondary and TertiaryLanguage.
+      languages ||= field.endsWith('Language');
+      categories.add(TM_SETTINGS_GENERAL);
+    }
+  }
+  return { categories: categories.size >= 4 ? '4+' : categories.size >= 2 ? '2-3' : '1', typed, languages };
 }
 
 /**
@@ -152,12 +187,24 @@ export interface TmSettingsWriteContext {
  * @returns The record the save answers with.
  */
 export async function ɵtmSettingsWrite(context: TmSettingsWriteContext, change: TmDetailsChange<TmSettingsModel>): Promise<TmDetailsRecord<TmSettingsModel>> {
-  const { api, refresher, tenantId, keys, adopted } = context;
+  const { api, telemetry, refresher, tenantId, keys, adopted } = context;
   const body = tmSettingsPatch({ model: change.model, base: change.base ?? change.model, keys, concurrency: change.concurrency });
+  const facts = tmSettingsSaveFacts(body, keys);
   // A sync the save's own hub event starts waits for its result.
   const end = tenantId === null ? () => undefined : refresher.ɵwriting(tenantId);
   try {
-    const result = await api.write<TmSettingsSaveWire>('settings/save', body);
+    let result: TmSettingsSaveWire;
+    // How the write ended, which telemetry reports once it has.
+    let outcome = 'ok';
+    try {
+      result = await api.write<TmSettingsSaveWire>('settings/save', body);
+    } catch (error) {
+      const kind = error instanceof TmApiError ? error.kind : null;
+      outcome = kind === 'validation' ? 'invalid' : kind === 'conflict' ? kind : 'error';
+      throw error;
+    } finally {
+      telemetry.event('tm.admin.settings.saved', { ...facts, outcome });
+    }
     if (tenantId !== null) {
       // Spec 0032 §7.7: this tab shows the save's client view at once, under the tag the response header carries.
       adopted.add(result.settingsTag);

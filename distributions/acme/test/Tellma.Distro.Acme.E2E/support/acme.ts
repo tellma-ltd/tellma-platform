@@ -52,6 +52,17 @@ export const ACME_PRINCIPALS = {
   sessionEn: 'session-en@localhost',
   /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
   sessionAr: 'session-ar@localhost',
+  /**
+   * An administrator of every development tenant whom only the English admin flows that step up
+   * and save users, roles and settings sign in as, so no other flow's session or pages see them.
+   */
+  stewardEn: 'steward-en@localhost',
+  /** The Arabic admin flows' steward, an administrator of every development tenant; its account reads Arabic. */
+  stewardAr: 'steward-ar@localhost',
+  /** A reader of users in every development tenant, with no other permission, whom the English restricted-user flows sign in as. */
+  auditorEn: 'auditor-en@localhost',
+  /** The Arabic restricted-user flows' reader of users; its account reads Arabic. */
+  auditorAr: 'auditor-ar@localhost',
 } as const;
 
 /** The seeded tenants. */
@@ -59,7 +70,7 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
- * other user, editor, administrator, session tester and pin keeper: the run's global setup sets their
+ * other user, editor, administrator, session tester, steward, auditor and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -72,6 +83,8 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.editor,
   ACME_PRINCIPALS.adminAr,
   ACME_PRINCIPALS.sessionAr,
+  ACME_PRINCIPALS.stewardAr,
+  ACME_PRINCIPALS.auditorAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
@@ -105,11 +118,22 @@ export interface AcmeCast {
    * signs it in.
    */
   readonly session: string;
+  /**
+   * The steward, an administrator of tenants 1 and 2 whose account reads the project's language:
+   * the one principal the admin flows step up as, with a passkey of its own, to save users, roles
+   * and the General settings, so their step-ups and saves leave every other flow's session alone.
+   */
+  readonly steward: string;
+  /**
+   * The auditor, a member of tenants 1 and 2 who may only read users, whose account reads the
+   * project's language: the restricted user the admin pages hide what it may not see from.
+   */
+  readonly auditor: string;
 }
 
 /**
  * Each project's cast. The Arabic project's user, other user, editor,
- * administrator, session tester and pin keeper are the accounts that read
+ * administrator, session tester, steward, auditor and pin keeper are the accounts that read
  * Arabic. The English
  * project's other user is the sandbox tester, the one other account that
  * keeps English, and its editor is the administrator; the sandbox tester
@@ -124,6 +148,8 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     admin: ACME_PRINCIPALS.admin,
     pins: ACME_PRINCIPALS.pinsEn,
     session: ACME_PRINCIPALS.sessionEn,
+    steward: ACME_PRINCIPALS.stewardEn,
+    auditor: ACME_PRINCIPALS.auditorEn,
   },
   ar: {
     user: ACME_ARABIC_READERS[0],
@@ -133,6 +159,8 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     admin: ACME_ARABIC_READERS[3],
     pins: ACME_PRINCIPALS.pinsAr,
     session: ACME_ARABIC_READERS[4],
+    steward: ACME_ARABIC_READERS[5],
+    auditor: ACME_ARABIC_READERS[6],
   },
 };
 

@@ -254,6 +254,14 @@ describe('the settings page', () => {
     return rig.api.calls().filter((call) => call.route === 'settings/save');
   }
 
+  /** The properties of the settings saves reported to telemetry so far. */
+  function savedEvents(): Readonly<Record<string, unknown>>[] {
+    return rig.telemetry
+      .recent()
+      .filter((item) => item.name === 'tm.admin.settings.saved')
+      .map((item) => item.props as Readonly<Record<string, unknown>>);
+  }
+
   /**
    * The answer of `settings/save`: the editor's view, the client view and the tag.
    *
@@ -370,6 +378,8 @@ describe('the settings page', () => {
     expect(await (await field(harness, 'acme.invoicing.prefix')).getValueText()).toBe('SI-');
     expect(await (await field(harness, 'acme.invoicing.prefix')).isDefault()).toBe(false);
     expect(await (await field(harness, 'acme.invoicing.padding')).isDefault()).toBe(true);
+    // One category, no typed member: the save's closed facts and its outcome.
+    expect(savedEvents()).toEqual([{ categories: '1', typed: false, languages: false, outcome: 'ok' }]);
   });
 
   it('offers Overwrite on a conflict that names no author, and resends the same patch under Override', async () => {
@@ -393,6 +403,7 @@ describe('the settings page', () => {
     const [first, second] = writes().map((call) => call.body as TmJsonObject);
     expect([first!['concurrency'], second!['concurrency']]).toEqual(['Check', 'Override']);
     expect({ ...second, concurrency: 'Check' }).toEqual(first);
+    expect(savedEvents().map((event) => event['outcome'])).toEqual(['conflict', 'ok']);
   });
 
   it('shows the step-up notice for a change to a General key or the typed row, and not for another category', async () => {
@@ -488,6 +499,8 @@ describe('the settings page', () => {
     }));
     await save(harness);
     await tmSettleUntil(() => form()['name3'] !== undefined, 'the record follows the new languages');
+    // The typed row's language: General alone, a typed member and a content language.
+    expect(savedEvents()).toEqual([{ categories: '1', typed: true, languages: true, outcome: 'ok' }]);
 
     // --- Edit: the new language's name is a field the user can fill ---
     await edit(harness);

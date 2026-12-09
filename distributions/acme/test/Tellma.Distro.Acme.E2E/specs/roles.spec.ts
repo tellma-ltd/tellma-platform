@@ -3,20 +3,20 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { signInAs } from '@tellma/core-testing/e2e';
-
+import { saveSteppingUp, withPasskey } from '../support/admin';
 import { type AcmeLanguage, expect, test } from '../support/acme';
+import { DETAILS } from '../support/details';
 
-// The roles page against the real server (spec 0032 §5.3): the
-// administrator adds a permission to read customers to a new role, types a
-// filter in the Filter cell's pane, which the server checks live as a role
-// save would, first finding a problem and then none, commits it to the
-// cell, then saves. A role's save is a sensitive securable's (spec 0014
-// §4.3), held to the step-up bar, which this suite's email-code sign-in does
-// not reach: so the save is refused with step-up-required and the page asks
-// the user to confirm it's them, and nothing is stored. Each run fills a
-// role of its own, named by the clock. Both projects run it, each with an
-// administrator whose account reads its language.
+// The roles page against the real server (spec 0032 §5.3, §14): the
+// steward adds a permission to read customers to a new role, types a filter
+// in the Filter cell's pane, which the server checks live as a role save
+// would, first finding a problem and then none, commits it to the cell, then
+// saves. A role's save is a sensitive securable's (spec 0014 §4.3), held to
+// the step-up bar, which this suite's email-code sign-in does not reach: so
+// the first Save asks for the stronger sign-in, which the steward's passkey
+// answers, and the edit comes back and saves.
+// Each run saves a role of its own, named by the clock. Both projects run
+// it, each with a steward whose account reads its language.
 
 /** The role page's words the flow matches, in a project's language. */
 interface RolesText {
@@ -26,8 +26,6 @@ interface RolesText {
   readonly read: string;
   /** The expression editor's status when the check finds nothing wrong. */
   readonly noProblems: string;
-  /** The title of the dialog that asks for a stronger sign-in before a save. */
-  readonly confirmItsYou: string | RegExp;
 }
 
 /** The words in each language, as the server's labels and the platform's strings word them. */
@@ -36,13 +34,11 @@ const ROLES_TEXT: Readonly<Record<AcmeLanguage, RolesText>> = {
     customers: 'Customers',
     read: 'Read',
     noProblems: 'No problems',
-    confirmItsYou: "Confirm it's you",
   },
   ar: {
     customers: 'العملاء',
     read: 'قراءة',
     noProblems: 'لا توجد مشكلات',
-    confirmItsYou: /^(?:أكّد|أكّدي) هويتك$/u,
   },
 };
 
@@ -53,15 +49,15 @@ const BAD_FILTER = 'Nmae = 1';
 const GOOD_FILTER = 'CreditLimit > 0';
 
 test.describe('roles', () => {
-  test('fills a role with a filtered permission checked live, whose save asks for a step-up', async ({
+  test('saves a role with a filtered permission checked live, after stepping up', async ({
     page,
     cast,
-    text,
     lang,
   }) => {
     const words = ROLES_TEXT[lang];
-    await signInAs(page, cast.admin);
-    await page.goto('/1/roles/new');
+    // The warm-up, the passkey and the second sign-in come before the flow itself.
+    test.slow();
+    await withPasskey(page, cast.steward, '/1/roles/new');
     await page.locator('[data-tm-field="Name"] input').first().fill(`E2E role ${Date.now()}`);
 
     // --- The pair: customers, on the placeholder row's Resource cell, then Read ---
@@ -107,14 +103,12 @@ test.describe('roles', () => {
     await expect(pane).toBeHidden();
     await expect(row.locator('[role="gridcell"]').nth(3)).toContainText(GOOD_FILTER);
 
-    // --- Save: refused until the session steps up, and the page asks for it ---
-    const saved = page.waitForResponse((response) =>
-      new URL(response.url()).pathname.endsWith('/roles/save'),
+    // --- Save: refused until the session steps up, then saved, and the filter stays on its row ---
+    expect(await saveSteppingUp(page, 'roles', lang)).toBe(200);
+    await expect(page.locator(DETAILS.edit)).toBeFocused();
+    await expect(page).not.toHaveURL(/\/roles\/new/);
+    await expect(permissions.locator('[role="row"]').filter({ hasText: GOOD_FILTER })).toHaveCount(
+      1,
     );
-    await page.getByRole('button', { name: text.save, exact: true }).click();
-    const refusal = await saved;
-    expect(refusal.status()).toBe(401);
-    expect(((await refusal.json()) as { readonly code?: unknown }).code).toBe('step-up-required');
-    await expect(page.getByRole('alertdialog', { name: words.confirmItsYou })).toBeVisible();
   });
 });

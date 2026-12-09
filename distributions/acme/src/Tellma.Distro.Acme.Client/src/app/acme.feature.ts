@@ -18,9 +18,11 @@ import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
  * their details page, which also asks a corporate customer for a credit
  * limit; the sales invoices' search page, with its All and Open tabs, and
  * their details page, with Close on its toolbar; the credit-review page
- * under the GL module's Financials section; and the launcher's bucket of
- * matching sales invoices. Acme's coded reports join it as the server side
- * declares them.
+ * under the GL module's Financials section; the GL module's centers with
+ * Acme's manager among their columns and in their layout; the Invoicing
+ * settings tab's own body, with the next invoice number; and the launcher's
+ * bucket of matching sales invoices. Acme's coded reports join it as the
+ * server side declares them.
  */
 export const acmeFeature = tmFeature({
   key: 'acme',
@@ -81,6 +83,15 @@ export const acmeFeature = tmFeature({
       section: 'financials',
     }),
   ],
+  // --- The GL module's centers, patched: Acme's manager among the columns, and its own layout, which loads with the page ---
+  overrides: [
+    tmEntity('gl.Center', {
+      columns: ['Code', 'Name', 'CenterType', 'Manager', 'IsActive'],
+      details: () => import('./centers/my-center-details'),
+    }),
+  ],
+  // --- The Invoicing settings tab's own body, with the next invoice number; it loads with the tab ---
+  settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }],
   // --- The Sales section's icon, which no platform surface registers ---
   icons: { users: Users },
   // --- The launcher's sales-invoice bucket: its search loads on the first query that reaches it ---

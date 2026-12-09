@@ -33,11 +33,11 @@ namespace Tellma.Distro.Acme.Development
     /// <summary>
     ///     <c>acme.sample-data</c>: writes Acme's sample rows into a development tenant (the
     ///     currencies, the customers with some pictures and contacts, the <c>Sales</c>, center
-    ///     readers' and customer editors' roles, the end-to-end principals and the sales
-    ///     invoices), then closes the oldest invoices, deactivates some customers and centers, and
-    ///     assigns the newest invoices to the first administrator, so the assignments tray and the
-    ///     home lists have rows on the first sign-in. Outside Development it records its completion
-    ///     and writes nothing.
+    ///     readers', customer editors', user readers' and auditors' roles, the
+    ///     end-to-end principals, a new and an invited user, and the sales invoices), then closes
+    ///     the oldest invoices, deactivates some customers and centers, and assigns the newest
+    ///     invoices to the first administrator, so the assignments tray and the home lists have rows
+    ///     on the first sign-in. Outside Development it records its completion and writes nothing.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -51,7 +51,8 @@ namespace Tellma.Distro.Acme.Development
     ///     <para>
     ///         A row's <c>Name</c> is its name in the tenant's primary language, else its English
     ///         name; <c>Name2</c> and <c>Name3</c> are its names in the second and third languages,
-    ///         else null. The invoices' posting dates count back from today, in UTC.
+    ///         else null. The invoices' posting dates count back from today, in UTC, and the
+    ///         memberships' windows count from the step's run.
     ///     </para>
     /// </remarks>
     /// <param name="deployment">The deployment, whose environment decides whether the step writes.</param>
@@ -68,10 +69,12 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>
         ///     The step's version: 2 added the customer editors' role and its editor, 3 the pinned
         ///     bar's end-to-end principals, 4 the Arabic-reading administrator, 5 the first
-        ///     administrator's assigned invoices, and 6 the tabs tester; a re-run at this version
-        ///     inserts what a tenant provisioned at an earlier version lacks.
+        ///     administrator's assigned invoices, 6 the tabs tester, and 7 the administration pages'
+        ///     stewards and auditors, the user readers' and auditors' roles, and the new and the
+        ///     invited user; a re-run at this version inserts what a tenant provisioned at an earlier
+        ///     version lacks.
         /// </summary>
-        public const int StepVersion = 6;
+        public const int StepVersion = 7;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -132,6 +135,7 @@ namespace Tellma.Distro.Acme.Development
             (IReadOnlyDictionary<string, int> customers, int newCustomers) = await CustomersAsync(services, languages, currencies).ConfigureAwait(false);
             (IReadOnlyDictionary<string, int> roles, int newRoles) = await RolesAsync(services, languages).ConfigureAwait(false);
             int newUsers = await UsersAsync(services, context.Tenant.Id, languages, roles).ConfigureAwait(false);
+            newUsers += await FixtureUsersAsync(services, languages, roles, time.GetUtcNow()).ConfigureAwait(false);
             int newInvoices = await InvoicesAsync(services, customers).ConfigureAwait(false);
             await DeactivateCentersAsync(services).ConfigureAwait(false);
             await AssignInvoicesAsync(services, context.AdminEmail).ConfigureAwait(false);
@@ -345,7 +349,10 @@ namespace Tellma.Distro.Acme.Development
             return (ids, rows.Count);
         }
 
-        /// <summary>Inserts the roles the tenant lacks: <c>Sales</c>, the center readers' and the customer editors'.</summary>
+        /// <summary>
+        ///     Inserts the roles the tenant lacks: <c>Sales</c>, the center readers', the customer
+        ///     editors', the user readers' and the auditors'.
+        /// </summary>
         /// <param name="services">The scope's services.</param>
         /// <param name="languages">The tenant's content languages.</param>
         /// <returns>The id of each role by code, and how many were inserted.</returns>
@@ -353,7 +360,12 @@ namespace Tellma.Distro.Acme.Development
         {
             EntityService<Role, int> service = services.GetRequiredService<EntityService<Role, int>>();
             Dictionary<string, int> ids = await FindAsync(
-                service, nameof(Role.Code), [AcmeSampleData.SalesRoleCode, AcmeSampleData.CenterReadersRoleCode, AcmeSampleData.CustomerEditorsRoleCode]).ConfigureAwait(false);
+                service,
+                nameof(Role.Code),
+                [
+                    AcmeSampleData.SalesRoleCode, AcmeSampleData.CenterReadersRoleCode, AcmeSampleData.CustomerEditorsRoleCode,
+                    AcmeSampleData.UserReadersRoleCode, AcmeSampleData.AuditorsRoleCode,
+                ]).ConfigureAwait(false);
 
             // --- The grants: the sales pages for Sales, a filtered read of the centers for the readers, and the customers for their editors ---
             static Permission Grant(string resource, string action, string? filter = null)
@@ -415,6 +427,38 @@ namespace Tellma.Distro.Acme.Development
                 });
             }
 
+            // --- The administration pages' roles: a read of the users alone, and a grant held for a time ---
+            if (!ids.ContainsKey(AcmeSampleData.UserReadersRoleCode))
+            {
+                (string name, string? name2, string? name3) = Names("User Readers", "قراء المستخدمين", languages);
+                rows.Add(new Role
+                {
+                    Code = AcmeSampleData.UserReadersRoleCode,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    Permissions = [Grant(CoreResources.User, AccessActions.Read)],
+                });
+            }
+
+            if (!ids.ContainsKey(AcmeSampleData.AuditorsRoleCode))
+            {
+                (string name, string? name2, string? name3) = Names("Auditors", "المدققون", languages);
+                rows.Add(new Role
+                {
+                    Code = AcmeSampleData.AuditorsRoleCode,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    Permissions =
+                    [
+                        Grant(CurrencyResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Save),
+                    ],
+                });
+            }
+
             if (rows.Count > 0)
             {
                 int[] saved = Saved(await service.SaveAsync(rows, Inserts).ConfigureAwait(false));
@@ -456,6 +500,10 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.TabsTester, sales),
                 (AcmeDevelopmentPrincipals.SessionEnglish, WellKnownIds.AdministratorRoleId),
                 (AcmeDevelopmentPrincipals.SessionArabic, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.StewardEnglish, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.StewardArabic, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.AuditorEnglish, roles[AcmeSampleData.UserReadersRoleCode]),
+                (AcmeDevelopmentPrincipals.AuditorArabic, roles[AcmeSampleData.UserReadersRoleCode]),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {
@@ -521,6 +569,79 @@ namespace Tellma.Distro.Acme.Development
             if (hints.Length > 0)
             {
                 await services.GetRequiredService<ITenantMembershipDirectory>().RecordAsync(hints).ConfigureAwait(false);
+            }
+
+            return rows.Count;
+        }
+
+        /// <summary>
+        ///     Inserts the administration pages' users the tenant lacks: the new user, neither invited
+        ///     nor joined, with a scheduled membership of <c>Sales</c> and an ended one of the customer
+        ///     editors' role; and the invited user, bound to a subject nobody signs in as, so it stays
+        ///     invited. A save refuses a window that has ended, so the editors' window is saved ending
+        ///     moments after the step runs, and has ended by the time any page shows it.
+        /// </summary>
+        /// <param name="services">The scope's services.</param>
+        /// <param name="languages">The tenant's content languages.</param>
+        /// <param name="roles">The roles' ids by code.</param>
+        /// <param name="now">The step's instant, which the memberships' windows count from.</param>
+        /// <returns>How many users were inserted.</returns>
+        private static async Task<int> FixtureUsersAsync(
+            IServiceProvider services, IReadOnlyList<LanguageInfo> languages, IReadOnlyDictionary<string, int> roles, DateTimeOffset now)
+        {
+            EntityService<User, int> service = services.GetRequiredService<EntityService<User, int>>();
+            Dictionary<string, int> stored = await FindAsync(service, nameof(User.Email), [AcmeSampleData.NewUserEmail, AcmeSampleData.InvitedUserEmail]).ConfigureAwait(false);
+
+            // --- The new user: a membership that starts in a month, and one that ends moments from now ---
+            List<User> rows = [];
+            if (!stored.ContainsKey(AcmeSampleData.NewUserEmail))
+            {
+                (string name, string? name2, string? name3) = Names("Nadia Newcomer", "نادية القادمة", languages);
+                rows.Add(new User
+                {
+                    Kind = UserKind.Individual,
+                    Email = AcmeSampleData.NewUserEmail,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    RoleMemberships =
+                    [
+                        new RoleMembership { RoleId = roles[AcmeSampleData.SalesRoleCode], StartsAt = now.AddDays(AcmeSampleData.ScheduledMembershipDays) },
+                        new RoleMembership
+                        {
+                            RoleId = roles[AcmeSampleData.CustomerEditorsRoleCode],
+                            StartsAt = now.AddDays(-AcmeSampleData.ScheduledMembershipDays),
+                            EndsAt = now.AddSeconds(AcmeSampleData.EndingMembershipSeconds),
+                        },
+                    ],
+                });
+            }
+
+            // --- The invited user, a member of Sales, bound as an invitation binds it ---
+            if (!stored.ContainsKey(AcmeSampleData.InvitedUserEmail))
+            {
+                (string name, string? name2, string? name3) = Names("Ibrahim Invitee", "إبراهيم المدعو", languages);
+                rows.Add(new User
+                {
+                    Kind = UserKind.Individual,
+                    Email = AcmeSampleData.InvitedUserEmail,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    RoleMemberships = [new RoleMembership { RoleId = roles[AcmeSampleData.SalesRoleCode] }],
+                });
+            }
+
+            if (rows.Count == 0)
+            {
+                return 0;
+            }
+
+            IDevelopmentSubjects subjects = services.GetRequiredService<IDevelopmentSubjects>();
+            Dictionary<string, string> held = new(StringComparer.Ordinal) { [AcmeSampleData.InvitedUserEmail] = AcmeSampleData.InvitedUserSubject };
+            using (subjects.Hold(held))
+            {
+                _ = await service.SaveAsync(rows, Inserts).ConfigureAwait(false);
             }
 
             return rows.Count;

@@ -32,6 +32,30 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The center readers' filter on <c>gl.Center</c>: the sales centers alone.</summary>
         public const string CenterReadersFilter = "CenterType = 'Sale'";
 
+        /// <summary>The code of the role whose one grant reads the users, and no role, so its members see no Access tab on a user.</summary>
+        public const string UserReadersRoleCode = "UserReaders";
+
+        /// <summary>The code of the role an administrator grants for a time: the customers' read and save, with the currencies' read.</summary>
+        public const string AuditorsRoleCode = "Auditors";
+
+        /// <summary>The email address of the user that is neither invited nor joined, with a scheduled and an ended membership.</summary>
+        public const string NewUserEmail = "new-user@example.com";
+
+        /// <summary>The email address of the user that is invited and has not joined.</summary>
+        public const string InvitedUserEmail = "invited-user@example.com";
+
+        /// <summary>The invited user's subject, which the development identity server does not seed, so nobody signs in as it.</summary>
+        public const string InvitedUserSubject = "00000000-0000-0000-0000-000000000100";
+
+        /// <summary>The days from the step's run to the new user's scheduled membership's start, and back to its ended one's.</summary>
+        public const int ScheduledMembershipDays = 30;
+
+        /// <summary>
+        ///     The seconds from the step's run to the end of the new user's ended membership: a save
+        ///     refuses a window that has ended already, so it is saved ending this soon after.
+        /// </summary>
+        public const int EndingMembershipSeconds = 5;
+
         /// <summary>The number of sample customers.</summary>
         public const int CustomerCount = 60;
 

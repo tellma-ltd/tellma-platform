@@ -415,6 +415,7 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
   const echartsEngine = beyondInitial(graph.staticClosure(graph.outputsHolding(tmEchartsModule)));
   // --- A route's figure: its host's chunk and the distribution's layouts on it ---
   const dynamic = graph.dynamicTargets();
+  const admin = tmEntryPointModule('tellma-core', 'admin');
   const route = (entryPoint: 'search' | 'details'): string[] => {
     const root = tmEntryPointRoot('tellma-core', entryPoint);
     const used = tmEntryPointModule('tellma-core', entryPoint);
@@ -425,13 +426,16 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     });
     // A layout is a chunk of the distribution's own that the app loads with
     // import() and that uses the entry point, such as one injecting the
-    // details context; the platform's own on-use chunks are not layouts.
+    // details context; the platform's own on-use chunks are not layouts, and
+    // neither is a settings tab's body, which reaches the admin pages' entry
+    // point and loads on the settings page, so it gets a line of its own.
     const layouts = dynamic.filter((file) => {
       const output = graph.outputs.get(file);
       if (output === undefined || hosts.includes(file) || isPlatformModule(output.entryPoint ?? output.inputs[0] ?? '')) {
         return false;
       }
-      return [...graph.staticClosure([file])].some((reached) => graph.outputs.get(reached)?.inputs.some(used) ?? false);
+      const reached = [...graph.staticClosure([file])].map((chunk) => graph.outputs.get(chunk)?.inputs ?? []);
+      return !reached.some((inputs) => inputs.some(admin)) && reached.some((inputs) => inputs.some(used));
     });
     return beyondInitial(graph.staticClosure([...hosts, ...layouts]));
   };

@@ -191,9 +191,9 @@ function startOf(row: unknown): string | null {
       block-size: 100%;
     }
 
-    /* An ended membership's Period, muted. */
+    /* An ended membership's Period, muted with the secondary ink, which still meets AA contrast. */
     .tm-user-memberships__expired {
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .tm-user-memberships__hint {

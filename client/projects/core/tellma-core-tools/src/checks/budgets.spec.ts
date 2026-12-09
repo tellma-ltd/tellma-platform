@@ -205,7 +205,8 @@ describe('the budget figures', () => {
     // A workspace build: the details host, a layout importing the entity
     // entry point for its view, and the entity entry point's action dialog,
     // which reaches the heavy editors only through import(); the editors use
-    // the details context, as a field in a dialog does.
+    // the details context, as a field in a dialog does. A settings tab's
+    // body uses the details kit too, through the admin pages' entry point.
     const files: Record<string, number> = {
       'main-A.js': 1000,
       'details-B.js': 2000,
@@ -213,6 +214,8 @@ describe('the budget figures', () => {
       'entity-D.js': 3000,
       'dialog-E.js': 2500,
       'editors-F.js': 40000,
+      'tab-G.js': 800,
+      'admin-H.js': 30000,
       'tm-boot.js': 900,
     };
     for (const [name, size] of Object.entries(files)) {
@@ -222,7 +225,11 @@ describe('the budget figures', () => {
       {
         path: 'main-A.js',
         inputs: ['src/main.ts'],
-        imports: [{ path: 'details-B.js', kind: 'dynamic' }, { path: 'layout-C.js', kind: 'dynamic' }],
+        imports: [
+          { path: 'details-B.js', kind: 'dynamic' },
+          { path: 'layout-C.js', kind: 'dynamic' },
+          { path: 'tab-G.js', kind: 'dynamic' },
+        ],
         entryPoint: 'src/main.ts',
       },
       { path: 'details-B.js', inputs: [`${core}/details/src/tm-details-host.ts`], imports: [{ path: 'entity-D.js', kind: 'static' }], entryPoint: `${core}/details/public-api.ts` },
@@ -240,6 +247,13 @@ describe('the budget figures', () => {
         entryPoint: `${core}/entity/src/tm-action-dialog.ts`,
       },
       { path: 'editors-F.js', inputs: [`${core}/entity/src/tm-value-editor.ts`, `${core}/details/src/tm-details-context.ts`], imports: [] },
+      {
+        path: 'tab-G.js',
+        inputs: ['src/app/settings/invoicing-tab.ts'],
+        imports: [{ path: 'admin-H.js', kind: 'static' }, { path: 'details-B.js', kind: 'static' }],
+        entryPoint: 'src/app/settings/invoicing-tab.ts',
+      },
+      { path: 'admin-H.js', inputs: [`${core}/admin/src/settings/tm-setting-field.ts`], imports: [{ path: 'details-B.js', kind: 'static' }], entryPoint: `${core}/admin/public-api.ts` },
     ]);
     const figures = tmMeasureBudgets({
       browserDir: dir,
@@ -263,8 +277,10 @@ describe('the budget figures', () => {
     const dialog = byName.get(`${TM_LAZY_BUDGET_PREFIX}${core}/entity/src/tm-action-dialog.ts`)!;
     expect(dialog.files).toBe(2);
     expect(dialog.gzip).toBeGreaterThanOrEqual(42500);
+    // The settings tab loads on the settings page, with the admin pages: a line of its own, never the details route's.
     expect(figures.filter((figure) => figure.name.startsWith(TM_LAZY_BUDGET_PREFIX)).map((figure) => figure.name)).toEqual([
       `${TM_LAZY_BUDGET_PREFIX}${core}/entity/src/tm-action-dialog.ts`,
+      `${TM_LAZY_BUDGET_PREFIX}src/app/settings/invoicing-tab.ts`,
     ]);
   });
 
