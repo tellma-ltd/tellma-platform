@@ -433,6 +433,12 @@ Orchestrator ruling on R1-7: the tenantless app bar moves to the same breakpoint
 
 ARCHITECTURE.md and the stale TSDoc and comments that name the old breakpoints are updated to match (R1-8).
 
+Addendum (2026-12-08, PC-HT01 fix 1 at b6cdaecb): nine findings fixed, and one part of R1-6 pushed back. The narrow-screen search icon stays 16 px, matching the bell and tray beside it; the summaries name only Menu as 14 px there.
+
+R1-3 changes one row of Ahmad's token table: the search placeholder moves from grey-400 to grey-300, which gives 6.8:1 on the focused fill, where grey-400 gave 4.13:1. The magnifier keeps grey-400.
+
+The Acme initialJs measured 244.03–244.04 on c977f4cf in CI, already over the 244 warn line. D-488 re-baselined only the core-tools fixture's warn line, not Acme's. Under D-451 the Acme line stays at 244, so the integration recovers the bytes inside the branch's own diff, keeping behaviour. If that is not possible, the item stops for Ahmad's ruling.
+
 ### D-487 (Ahmad, 2026-12-04): drain the queue; no new slots until the weekly reset
 
 The weekly usage limit is depleted. Ahmad's ruling, quoted: "let the queue drain, and don't schedule new slots until Tuesday noon's reset". The reset is 2026-12-08 at 12:00 PST.
