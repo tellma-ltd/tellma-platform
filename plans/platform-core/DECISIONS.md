@@ -386,6 +386,22 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+### D-491 (orchestrator, 2026-12-08; Ahmad ruled (a)): Acme initialJs reaches its 244 warn line, and entity declarations keep adding to it
+
+PC-179 landed at 244.00. That is exactly the 244 warn line D-471 set, with at most 5 B of headroom. PC-211's integration merge (local 94646778, not pushed) measures 244.10.
+
+Its only code in the initial bundle is the Support requests entity declaration in main.js, about 102 B gzipped. That is the whole overage. A feature's entity declaration has no lazy form, so the bytes cannot move into a lazy chunk. The only trims available change behaviour and still fall short: about 7 B from dropping the submit action entry, about 27 B from dropping visibleWhen. PC-172 (+0.05 KB, two spec-required declarations) will meet the same wall, though its review fix drops an eager icon that may offset it.
+
+Under D-451 the line does not rise without Ahmad. So PC-211 holds with its merge kept local, PC-208 moves ahead of it in the queue, and the question goes to Ahmad. The options:
+- (a) Raise the warn line, for example to 245. The error line stays at 260.
+- (b) Accept 244.10 as a one-off.
+- (c) Hold until a framework change gives entity declarations a lazy or deferred form, which would also move earlier stock declarations out of the primary bundle.
+- (d) Find about 100 B elsewhere in the primary bundle. Nothing found so far.
+
+Orchestrator recommendation: (a), raising the warn line to 245, with PC-F168 opened for the deferred-declaration form. Every new stock entity adds about 0.1 KB that no checkpoint can recover inside its own diff.
+
+Addendum (Ahmad, 2026-12-08): option (a). The Acme initialJs warn line rises from 244 to 245 KB, and the error line stays at 260. PC-211 makes the change in its integration, in the Acme client's package.json budgets, together with its own note. PC-F168 (a deferred form for entity declarations) stays open as a non-blocking fix row. Items integrating after PC-211 measure against 245.
+
 ### D-490 (orchestrator, 2026-12-08): Windows reserves Vitest's default browser port
 
 Windows now reserves TCP 63262–63361 on this machine. That range includes Vitest's default browser port, 63315, so `ng test core` fails with "listen EACCES ::1:63315" before any test runs. PC-166 worked around it with a wrapper config in the scratchpad (outside the repo). The wrapper imports the repo's vitest-base.config.mjs and moves the browser port to 64431 through `--runner-config`. Agents that hit the error may use the same wrapper: C:/Users/ahmad/AppData/Local/Temp/claude/e8cd5d88a1e5fac2/55d8a508-95e7-4eec-9239-0e94c12f0353/scratchpad/PC-166-vitest-port.config.mjs. No repo change is made for a local reservation, and CI is unaffected.
