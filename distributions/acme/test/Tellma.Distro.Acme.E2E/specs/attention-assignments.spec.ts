@@ -25,8 +25,8 @@ import { callWeb, installTabControls, myUserId, openTab, setTabFocused } from '.
 // real server: Sara assigns an invoice to Farah, whose tray turns accent in
 // each of her three tabs while one toast shows, in the tab she is in; Farah
 // returns it, and Sara's toast and tray say "Returned by Farah Nasser", her
-// tray opened by its shortcut on the invoice's row, which has no page to
-// open yet is the list's one tab stop (spec 0028 §6.3); posting completes
+// tray opened by its shortcut on the invoice's row, a link to the invoice's
+// details page and the list's one tab stop (spec 0028 §6.3); posting completes
 // it, and both home lists drop it. The hand-offs are the
 // invoices' own assign and post actions, called through each party's
 // session as the invoice pages would call them, so the flow pins the
@@ -210,11 +210,11 @@ test.describe('assignments across people and tabs', () => {
         `${words.returnedByFarah}${COMMENTS.back}`,
         { useInnerText: true },
       );
-      // The invoice has no page to open, so its row's link has no target; the list is still one
-      // tab stop: opening focuses the row, the list keys keep it, Tab leaves and Shift+Tab returns.
+      // The row links to the invoice's details page, and the list is one tab stop: opening
+      // focuses the row, the list keys keep it, Tab leaves and Shift+Tab returns.
       const link = row.locator('[data-tm-row-control]').first();
-      await expect(link).toHaveAttribute('aria-disabled', 'true');
-      await expect(link).not.toHaveAttribute('href');
+      await expect(link).toHaveAttribute('href', new RegExp(`/sales-invoices/${id}$`));
+      await expect(link).not.toHaveAttribute('aria-disabled');
       await expect(link).toBeFocused();
       await page.keyboard.press('End');
       await expect(link).toBeFocused();
