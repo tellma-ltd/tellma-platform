@@ -1637,6 +1637,9 @@
   <data name="Report_AttributeNotOfDimension" xml:space="preserve">
     <value>An attribute shows details of its dimension, so its path must start with the dimension’s, at {pointer}.</value>
   </data>
+  <data name="Report_AttributeNotOrderable" xml:space="preserve">
+    <value>An attribute of a row that is not a tree shows the greatest of its values, so it must be of a type whose values can be ordered, and {type} values cannot be, at {pointer}.</value>
+  </data>
   <data name="Report_AttributesNeedOneRow" xml:space="preserve">
     <value>Attributes can be added only when a pivot has exactly one row dimension, at {pointer}.</value>
   </data>

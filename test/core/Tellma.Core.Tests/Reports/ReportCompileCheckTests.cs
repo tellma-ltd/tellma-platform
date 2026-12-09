@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.Text.Json;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Queryex;
@@ -77,6 +78,42 @@ namespace Tellma.Core.Tests.Reports
             Assert.Empty(validation.Problems);
         }
 
+        // --- The report's ceilings, wherever a text is written ---
+
+        [Theory]
+        [InlineData("column")]
+        [InlineData("orderBy")]
+        [InlineData("filter")]
+        public void A_term_past_the_engines_default_length_is_read_under_the_report_ceilings(string member)
+        {
+            // One item longer than the engine's default ceiling, which the report's ceilings admit wherever it is written.
+            string text = JsonSerializer.Serialize("Code = '" + new string('x', QueryexLimits.Default.MaxInputLength) + "'");
+            string json = member switch
+            {
+                "column" => $$"""{ "formatVersion": 1, "list": { "columns": [ { "expr": {{text}} } ] } }""",
+                "orderBy" => $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "expr": {{text}} } ] } }""",
+                _ => $$"""{ "formatVersion": 1, "filter": {{text}}, "list": { "columns": [ { "path": "Code" } ] } }""",
+            };
+
+            Assert.Empty(fixture.Problems("fixture.Widget", ReportKind.List, json));
+        }
+
+        [Fact]
+        public void A_select_past_the_report_ceiling_on_its_length_is_refused_at_the_column_that_crosses_it()
+        {
+            // Each column within the ceiling alone; the two together, behind the root's key, past it.
+            int half = QueryexProfiles.ReportLimits.MaxInputLength / 2;
+            string first = "Code = '" + new string('x', half) + "'";
+            string second = "Code = '" + new string('y', half) + "'";
+            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ { "expr": {{JsonSerializer.Serialize(first)}} }, { "expr": {{JsonSerializer.Serialize(second)}} } ] } }""";
+
+            ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, json).Problems);
+
+            Assert.Equal(
+                ("/list/columns/1/expr", ReportValidationCodes.InvalidExpression, "QX5001", 0, second.Length),
+                (problem.Pointer, problem.Code, problem.Arguments["code"], problem.Arguments["start"], problem.Arguments["length"]));
+        }
+
         // --- Parameters added, removed and typed ---
 
         [Fact]
@@ -109,6 +146,25 @@ namespace Tellma.Core.Tests.Reports
 
             Assert.Empty(validation.Problems);
             Assert.Equal(["Min", "Weight"], Stored(validation).Parameters!.Select(static parameter => parameter.Key));
+        }
+
+        [Fact]
+        public void A_parameter_referenced_only_in_a_trees_attribute_is_kept_and_one_the_list_lacks_is_added()
+        {
+            string json = /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "parameters": [ { "key": "X", "type": "Numeric" } ],
+                  "pivot": { "rows": [ { "path": "Parent", "attributes": [ { "expr": "Parent.Id = @X or Parent.Id = @Y" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] }
+                }
+                """;
+
+            ReportValidation validation = fixture.Check("fixture.Node", ReportKind.Pivot, json);
+
+            // The tree's members carry the attribute, so the statement never selects it; what it references is still the document's.
+            Assert.DoesNotContain("@", fixture.Plan("fixture.Node", ReportKind.Pivot, json).Select, StringComparison.Ordinal);
+            Assert.Empty(validation.Problems);
+            Assert.Equal([("X", "Numeric"), ("Y", "Numeric")], Stored(validation).Parameters!.Select(static parameter => (parameter.Key, parameter.Type)));
         }
 
         [Fact]

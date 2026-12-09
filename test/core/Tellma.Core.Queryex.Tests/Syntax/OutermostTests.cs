@@ -71,5 +71,16 @@ namespace Tellma.Core.Queryex.Tests.Syntax
         {
             Assert.Null(_engine.Outermost(text));
         }
+
+        [Fact]
+        public void A_text_past_the_default_ceilings_has_a_form_under_a_call_sites_wider_ones()
+        {
+            // One item, a call whose literal argument alone is longer than the default input length.
+            string text = "f('" + new string('x', QueryexLimits.Default.MaxInputLength) + "')";
+            QueryexLimits wider = QueryexLimits.Default with { MaxInputLength = 2 * QueryexLimits.Default.MaxInputLength };
+
+            Assert.Null(_engine.Outermost(text));
+            Assert.Equal("f", _engine.Outermost(text, wider)?.Function);
+        }
     }
 }

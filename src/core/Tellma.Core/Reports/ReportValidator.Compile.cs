@@ -43,6 +43,9 @@ namespace Tellma.Core.Reports
             /// <summary>The referenced parameters the list lacks, in order of first use, as the stored form adds them.</summary>
             private readonly List<ReportParameter> _added = [];
 
+            /// <summary>The pointers of the attributes refused for a type with no order, whose aggregate the engine refuses as well.</summary>
+            private readonly HashSet<string> _unorderable = new(StringComparer.Ordinal);
+
             /// <summary>The Queryex version the document is checked and stored under.</summary>
             public int QueryexVersion { get; private set; } = QueryexLanguage.Version;
 
@@ -336,9 +339,11 @@ namespace Tellma.Core.Reports
                     _expressions.AddRange(validator._compiler.Check(_plan, map.Schema, declared, untyped));
                 }
 
+                // An attribute refused for its type reports nothing more: the engine refuses the aggregate it is read as.
                 foreach (ReportProblem problem in ReportCompiler.Distinct(_expressions))
                 {
-                    if (!_problems.Any(seen => ReportCompiler.Same(seen, problem)))
+                    if (!_problems.Any(seen => ReportCompiler.Same(seen, problem))
+                        && !_unorderable.Any(pointer => problem.Pointer.StartsWith(pointer + "/", StringComparison.Ordinal)))
                     {
                         _problems.Add(problem);
                     }

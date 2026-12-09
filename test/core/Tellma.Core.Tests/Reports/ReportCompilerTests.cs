@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Queryex;
@@ -346,6 +347,69 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Fact]
+        public void A_problem_in_the_having_is_at_the_having_with_its_span()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ], "having": "sum(Price) > nope" } }""");
+
+            Assert.Equal([("/summary/having", "QX3001", 13, 4)], Located(plan.Statement()!));
+        }
+
+        [Fact]
+        public void A_problem_in_the_documents_filter_beside_a_viewers_is_at_the_filter_with_its_span()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > nope", "list": { "columns": [ { "path": "Code" } ] } }""");
+            var viewer = FilterTree.And([FilterTree.Leaf("IsActive"), FilterTree.Leaf("Price > 0")]);
+
+            // The document's filter is the first conjunct of the run's.
+            Assert.Equal([("/filter", "QX3001", 8, 4)], Located(plan.Statement(viewer)!));
+        }
+
+        [Fact]
+        public void A_problem_in_the_viewers_filter_is_at_the_document_with_no_span()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" } ] } }""");
+            var viewer = FilterTree.And([FilterTree.Leaf("IsActive"), FilterTree.Leaf("Price > nope")]);
+
+            // No member of the document holds the viewer's filter, so no span of it is one an author could edit.
+            Assert.Equal([(string.Empty, "QX3001", 0, 0)], Located(plan.Statement(viewer)!));
+        }
+
+        [Theory]
+        [InlineData("QX5001", "9", 0, 20, "/list/columns/0/path")]
+        [InlineData("QX5001", "12", 0, 20, "/list/columns/1/path")]
+        [InlineData("QX5002", "4", 12, 1, "/list/columns/1/path")]
+        [InlineData("QX5002", "3", 6, 6, "/list/columns/0/path")]
+        [InlineData("QX5002", "1", 0, 4, "/list/columns/0/path")]
+        public void A_composed_clause_past_a_ceiling_is_at_the_item_that_crosses_it(string code, string limit, int start, int length, string pointer)
+        {
+            // [Id], [Code], [Name]: the platform's key, then the columns' items at 6 and 14, each derived from a path of 4 characters.
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, List("""{ "path": "Code" }, { "path": "Name" }"""), MultilingualShape.Primary);
+            QueryexDiagnostic diagnostic = new(code, new QueryexSpan(start, length), "Select", [new("limit", limit)]);
+
+            ReportProblem problem = plan.Problem(diagnostic);
+
+            // Past the length, the first item to end past the ceiling; past the tokens, the token's item, else the first to end past the token.
+            Assert.Equal((pointer, code, 0, 4), (problem.Pointer, (string)problem.Arguments["code"]!, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!));
+        }
+
+        [Fact]
+        public void A_problem_over_the_aggregate_a_flat_rows_attribute_is_read_as_is_at_the_attribute_spanning_the_whole_member()
+        {
+            const string Aggregate = "max(Parent.Code)";
+            ReportPlan plan = fixture.Plan(
+                "fixture.Node",
+                ReportKind.Pivot,
+                /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "tree": false, "attributes": [ { "expr": "Parent.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""");
+            int start = plan.Select.IndexOf(Aggregate, StringComparison.Ordinal);
+
+            ReportProblem problem = plan.Problem(new QueryexDiagnostic("QX4001", new QueryexSpan(start, Aggregate.Length), "Select", []));
+
+            Assert.Equal(
+                ("/pivot/rows/0/attributes/0/expr", 0, "Parent.Code".Length),
+                (problem.Pointer, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!));
+        }
+
+        [Fact]
         public void An_expression_that_is_not_one_item_is_refused_while_planning_and_leaves_its_neighbours_planned()
         {
             Assert.True(ReportDocuments.TryParse(List("""{ "expr": "Code, Price" }, { "path": "Name" }, { "expr": "Price +" }"""), out ReportDocument? document, out _));
@@ -357,6 +421,25 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal(
                 [("/list/columns/0/expr", ReportCompiler.ListNotPermitted), ("/list/columns/2/expr", "QX2001")],
                 planning.Problems.Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!)));
+        }
+
+        /// <summary>Compiles a run's statement and locates each of the engine's diagnostics in the document.</summary>
+        /// <param name="statement">The statement.</param>
+        /// <returns>Each problem's pointer, engine code and span.</returns>
+        private IReadOnlyList<(string Pointer, string Code, int Start, int Length)> Located(ReportStatement statement)
+        {
+            QueryexResult<CompiledQuery> compiled = fixture.Engine.CompileQuery(
+                statement.Spec,
+                new QueryCompilationOptions
+                {
+                    Schema = fixture.Schemas.Map(MultilingualShape.All).Schema,
+                    QueryexVersion = statement.Plan.QueryexVersion,
+                    Limits = QueryexProfiles.ReportLimits,
+                });
+
+            return [.. compiled.Diagnostics
+                .Select(statement.Problem)
+                .Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!))];
         }
 
         /// <summary>A list document over some columns.</summary>

@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.Globalization;
+using System.Text;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Queryex;
 
@@ -22,6 +23,9 @@ namespace Tellma.Core.Reports
 
         /// <summary>The select list.</summary>
         private readonly ReportClause _select;
+
+        /// <summary>The select list with the items of the attributes a tree's members carry, which locates what discovery finds in either.</summary>
+        private readonly ReportClause _discovered;
 
         /// <summary>The ordering; null when the statement has none.</summary>
         private readonly ReportClause? _orderBy;
@@ -50,6 +54,7 @@ namespace Tellma.Core.Reports
             Root = parts.Root;
             QueryexVersion = parts.QueryexVersion;
             _select = parts.Select;
+            _discovered = parts.Discovered;
             Aggregate = parts.Aggregate;
             Filter = parts.Filter;
             Having = parts.Having;
@@ -116,7 +121,10 @@ namespace Tellma.Core.Reports
         /// <summary>How a list's row opens its record; null for the other kinds.</summary>
         public ReportPlanIdentity? Identity { get; }
 
-        /// <summary>What the statement's clauses refer to: their paths, which every run checks, and their parameters.</summary>
+        /// <summary>
+        ///     What the document's expressions refer to: the statement's clauses and the attributes a
+        ///     tree's members carry, their paths, which every run checks, and their parameters.
+        /// </summary>
         public DiscoveryResult Discovery { get; }
 
         /// <summary>Whether every term of the document is planned: none was left out for a problem of its own.</summary>
@@ -202,7 +210,7 @@ namespace Tellma.Core.Reports
         public ReportProblem Problem(QueryexDiagnostic diagnostic, bool restricted = false)
         {
             ArgumentNullException.ThrowIfNull(diagnostic);
-            (string pointer, QueryexSpan span) = Locate(diagnostic.Location, diagnostic.Span, restricted);
+            (string pointer, QueryexSpan span) = Overlong(diagnostic) ?? Locate(diagnostic.Location, diagnostic.Span, restricted);
             return Invalid(diagnostic, pointer, span);
         }
 
@@ -277,13 +285,44 @@ namespace Tellma.Core.Reports
             return (string.Empty, default);
         }
 
+        /// <summary>
+        ///     Locates a composed clause past its length or token ceiling at the item that crosses the
+        ///     ceiling: the item the author can shorten or move, since a shorter clause compiles.
+        /// </summary>
+        /// <param name="diagnostic">The engine's diagnostic.</param>
+        /// <returns>
+        ///     The pointer and span of the member whose item crosses; null when the diagnostic is not
+        ///     a composed clause's ceiling, or the token that crosses is in an item the usual way locates.
+        /// </returns>
+        private (string Pointer, QueryexSpan Span)? Overlong(QueryexDiagnostic diagnostic)
+        {
+            if (Clause(diagnostic.Location) is not ReportClause clause)
+            {
+                return null;
+            }
+
+            // --- Past the length: the engine spans the whole clause, so the item is the one the ceiling falls in ---
+            if (diagnostic.Code == ReportCompiler.MaxInputLength)
+            {
+                return diagnostic.Arguments.FirstOrDefault(static argument => argument.Key == "limit").Value is string text
+                    && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int limit)
+                    ? clause.Crossing(limit)
+                    : null;
+            }
+
+            // --- Past the tokens: a separator or the platform's text that crosses blames the next item of the document's ---
+            return diagnostic.Code == ReportCompiler.MaxTokens && clause.Locate(diagnostic.Span) == (clause.Owner, default)
+                ? clause.Crossing(diagnostic.Span.Start)
+                : null;
+        }
+
         /// <summary>The composed clause an engine location names.</summary>
         /// <param name="location">The location.</param>
         /// <returns>The clause; null for the filter, the group-level predicate and anything else.</returns>
         private ReportClause? Clause(string? location)
         {
             return location is null ? null
-                : Under(location, "Select") ? _select
+                : Under(location, "Select") ? _discovered
                 : Under(location, "OrderBy") ? _orderBy
                 : Under(location, "Measures") ? _measures
                 : null;
@@ -305,6 +344,10 @@ namespace Tellma.Core.Reports
     /// <param name="Root">The report's root.</param>
     /// <param name="QueryexVersion">The Queryex version of the document's expressions.</param>
     /// <param name="Select">The select list.</param>
+    /// <param name="Discovered">
+    ///     The select list with the items of the attributes a tree's members carry after it, as
+    ///     discovery reads it: its text starts with the select's, so it locates both.
+    /// </param>
     /// <param name="Aggregate">Whether the statement groups.</param>
     /// <param name="Filter">The document's row filter; null for none.</param>
     /// <param name="Having">The document's group-level predicate; null for none.</param>
@@ -325,6 +368,7 @@ namespace Tellma.Core.Reports
         EntityDescriptor Root,
         int QueryexVersion,
         ReportClause Select,
+        ReportClause Discovered,
         bool Aggregate,
         string? Filter,
         string? Having,
@@ -429,14 +473,21 @@ namespace Tellma.Core.Reports
         /// <param name="span">The span.</param>
         /// <returns>
         ///     The pointer and span of the member the span falls within: the span itself within a
-        ///     written expression, the whole member for an item derived from a path; the clause's owner
-        ///     with no span for platform text, a span across items, or an empty span.
+        ///     written expression, the whole member for an item derived from a path or for a span over
+        ///     an item and the platform's text around it; the clause's owner with no span for platform
+        ///     text, a span across items, or an empty span.
         /// </returns>
         public (string Pointer, QueryexSpan Span) Locate(QueryexSpan span)
         {
             foreach (ReportSegment segment in Segments)
             {
-                if (span.Length > 0 && span.Start >= segment.Start && span.End <= segment.Start + segment.Length)
+                if (span.Length == 0)
+                {
+                    break;
+                }
+
+                // --- Within the item: where in its member's text ---
+                if (span.Start >= segment.Start && span.End <= segment.Start + segment.Length)
                 {
                     return segment.Source switch
                     {
@@ -445,9 +496,73 @@ namespace Tellma.Core.Reports
                         ReportSegmentSource.Platform or _ => (Owner, default),
                     };
                 }
+
+                // --- Over the item and what the platform wrote around it, such as the aggregate an attribute is read as: the whole member ---
+                if (segment.Source != ReportSegmentSource.Platform
+                    && span.Start >= segment.Start - segment.Before
+                    && span.End <= segment.Start + segment.Length + segment.After)
+                {
+                    return (segment.Pointer, new QueryexSpan(0, segment.Extent));
+                }
             }
 
             return (Owner, default);
+        }
+
+        /// <summary>The clause with more items after its own.</summary>
+        /// <param name="items">The items: each one's text, whose text it is, its member and the member's text's length.</param>
+        /// <returns>The longer clause; this one when there are no items.</returns>
+        public ReportClause With(IReadOnlyList<(string Text, ReportSegmentSource Source, string Pointer, int Extent)> items)
+        {
+            ArgumentNullException.ThrowIfNull(items);
+            if (items.Count == 0)
+            {
+                return this;
+            }
+
+            // --- Each item after a separator, its segment where its text starts ---
+            StringBuilder text = new(Text);
+            List<ReportSegment> segments = [.. Segments];
+            foreach ((string item, ReportSegmentSource source, string pointer, int extent) in items)
+            {
+                if (text.Length > 0)
+                {
+                    _ = text.Append(", ");
+                }
+
+                segments.Add(new ReportSegment(text.Length, item.Length, pointer, source, extent, Before: 0, After: 0));
+                _ = text.Append(item);
+            }
+
+            return this with { Text = text.ToString(), Segments = segments };
+        }
+
+        /// <summary>Locates the document's item that an offset of the clause's text falls in or before.</summary>
+        /// <param name="offset">The offset, such as the clause's ceiling on its length.</param>
+        /// <returns>
+        ///     The pointer and the whole text of the member whose item is the first of the document's
+        ///     to end past the offset, else of the document's last item; the clause's owner with no
+        ///     span when it holds only the platform's items.
+        /// </returns>
+        public (string Pointer, QueryexSpan Span) Crossing(int offset)
+        {
+            // The platform's items, such as the identity columns, are no member an author could shorten.
+            ReportSegment? found = null;
+            foreach (ReportSegment segment in Segments)
+            {
+                if (segment.Source == ReportSegmentSource.Platform)
+                {
+                    continue;
+                }
+
+                found = segment;
+                if (segment.Start + segment.Length > offset)
+                {
+                    break;
+                }
+            }
+
+            return found is ReportSegment item ? (item.Pointer, new QueryexSpan(0, item.Extent)) : (Owner, default);
         }
 
         /// <summary>A clause's text with its items, for a test or a log.</summary>
@@ -464,7 +579,9 @@ namespace Tellma.Core.Reports
     /// <param name="Pointer">The member the item came from.</param>
     /// <param name="Source">Whether the item is the member's text, derived from it, or the platform's.</param>
     /// <param name="Extent">The member's text's length, which a derived item's problems span.</param>
-    internal readonly record struct ReportSegment(int Start, int Length, string Pointer, ReportSegmentSource Source, int Extent);
+    /// <param name="Before">The length of the platform's text written just before the item, such as an aggregate's name and parenthesis.</param>
+    /// <param name="After">The length of the platform's text written just after the item, such as a closing parenthesis or a direction.</param>
+    internal readonly record struct ReportSegment(int Start, int Length, string Pointer, ReportSegmentSource Source, int Extent, int Before, int After);
 
     /// <summary>Whose text an item of a composed clause is.</summary>
     internal enum ReportSegmentSource

@@ -376,6 +376,21 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal(refused ? [("/pivot/rows/0/attributes/0", ReportValidationCodes.AttributeNotOfDimension)] : [], fixture.Problems("fixture.Node", ReportKind.Pivot, json));
         }
 
+        [Theory]
+        [InlineData("false", true)]
+        [InlineData("true", false)]
+        public void An_attribute_whose_values_have_no_order_is_refused_on_a_row_that_is_not_a_tree(string tree, bool refused)
+        {
+            string json = $$"""{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "tree": {{tree}}, "attributes": [ { "expr": "cast(Parent.Code, 'guid')" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
+
+            ReportValidation validation = fixture.Check("fixture.Node", ReportKind.Pivot, json);
+
+            // A flat row shows the greatest of an attribute's values, which an identifier has none of; a tree's members show each one.
+            Assert.Equal(
+                refused ? [("/pivot/rows/0/attributes/0", ReportValidationCodes.AttributeNotOrderable, "Guid")] : [],
+                validation.Problems.Select(static problem => (problem.Pointer, problem.Code, problem.Arguments.GetValueOrDefault("type"))));
+        }
+
         [Fact]
         public void Drill_columns_are_column_keys_of_the_root()
         {

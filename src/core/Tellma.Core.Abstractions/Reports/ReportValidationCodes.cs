@@ -134,6 +134,13 @@ namespace Tellma.Core.Abstractions.Reports
         public const string AttributeNotOfDimension = "Report.AttributeNotOfDimension";
 
         /// <summary>
+        ///     An attribute of a pivot's row dimension that is not a tree has a type whose values have
+        ///     no order, such as an identifier: such a row shows the greatest of an attribute's values
+        ///     beside its dimension's key. Arguments: <c>pointer</c>; <c>type</c>, the attribute's type.
+        /// </summary>
+        public const string AttributeNotOrderable = "Report.AttributeNotOrderable";
+
+        /// <summary>
         ///     A dimension has attributes, but it is not the only row dimension of a pivot. Argument:
         ///     <c>pointer</c>.
         /// </summary>

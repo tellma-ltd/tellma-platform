@@ -31,6 +31,12 @@ namespace Tellma.Core.Reports
             /// <summary>The planned terms, in result order.</summary>
             private readonly List<ReportPlannedTerm> _terms = [];
 
+            /// <summary>
+            ///     The items of the attributes a tree's members carry: no clause of the statement selects
+            ///     them, but what they reference is the document's, so discovery reads them beside the select.
+            /// </summary>
+            private readonly List<(string Text, ReportSegmentSource Source, string Pointer, int Extent)> _unselected = [];
+
             /// <summary>The root's descriptor, once found.</summary>
             private EntityDescriptor _root = null!;
 
@@ -105,15 +111,16 @@ namespace Tellma.Core.Reports
                     return new ReportPlanning(null, _problems);
                 }
 
-                // --- What every clause refers to, read once across them all (spec 0010 §F.13) ---
+                // --- What every clause refers to, read once across them all (spec 0010 §F.13), a tree's attributes beside the select ---
                 string? filter = Text(document.Filter);
                 ReportClause select = _select.Build()!;
+                ReportClause discovered = select.With(_unselected);
                 ReportClause? orderBy = _orderBy.Build();
                 ReportClause? measures = _measures.Build();
                 DiscoveryResult discovery = compiler._engine.DiscoverQuery(
                     new QueryDiscoverySpec
                     {
-                        Select = select.Text,
+                        Select = discovered.Text,
                         Aggregate = Aggregate,
                         Filter = filter is null ? null : FilterTree.Leaf(filter, request.QueryexVersion),
                         Having = _having is null ? null : FilterTree.Leaf(_having, request.QueryexVersion),
@@ -128,6 +135,7 @@ namespace Tellma.Core.Reports
                     _root,
                     request.QueryexVersion,
                     select,
+                    discovered,
                     Aggregate,
                     filter,
                     _having,
@@ -314,12 +322,17 @@ namespace Tellma.Core.Reports
                 }
                 else if (role == ReportTermRole.Attribute)
                 {
-                    // An attribute depends on its dimension's key, so it reads as an aggregate and keeps one key per dimension.
-                    if (labels)
+                    // An attribute depends on its dimension's key, so it reads as an aggregate and keeps one key per dimension;
+                    // a tree's members carry it instead, so only discovery reads it.
+                    foreach ((string text, ReportSegmentSource source) in Items(resolved, labels: false, list: true))
                     {
-                        foreach ((string text, ReportSegmentSource source) in Items(resolved, labels: false, list: true))
+                        if (labels)
                         {
                             ordinals.Add(_select.Add(text, source, resolved.Member, resolved.Text.Length, "max(", ")"));
+                        }
+                        else
+                        {
+                            _unselected.Add((text, source, resolved.Member, resolved.Text.Length));
                         }
                     }
                 }
@@ -400,7 +413,7 @@ namespace Tellma.Core.Reports
                     QueryexVersion = request.QueryexVersion,
                     Limits = QueryexProfiles.ReportLimits,
                 });
-                if (compiler._engine.Outermost(text) is not null)
+                if (compiler._engine.Outermost(text, QueryexProfiles.ReportLimits) is not null)
                 {
                     return discovered;
                 }
@@ -766,7 +779,7 @@ namespace Tellma.Core.Reports
                 _ = _text.Append(prefix);
                 int start = _text.Length;
                 _ = _text.Append(item).Append(suffix);
-                _segments.Add(new ReportSegment(start, item.Length, pointer, source, extent));
+                _segments.Add(new ReportSegment(start, item.Length, pointer, source, extent, prefix?.Length ?? 0, suffix?.Length ?? 0));
                 return _segments.Count - 1;
             }
 

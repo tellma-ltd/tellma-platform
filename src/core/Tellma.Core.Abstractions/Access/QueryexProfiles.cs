@@ -41,13 +41,27 @@ namespace Tellma.Core.Abstractions.Access
         };
 
         /// <summary>
-        ///     The profile of a report's statements, at save and at every run: 512 list items, since a
-        ///     report's terms expand into several items each, 64 joins and 1024 parameters, as the
-        ///     pipeline admits, and 8192 typed nodes for the larger statements a report composes; and
-        ///     65,536 characters and 16,384 tokens per clause, so the select a report of the most
-        ///     columns expands into is not refused for its length before those limits judge it. Every
-        ///     other limit is at the engine's default.
+        ///     The profile of a report's statements and of each expression its document holds, at
+        ///     save and at every run, so one text meets one set of ceilings wherever it is read.
         /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         512 list items, since a report's terms expand into several items each; 64 joins and
+        ///         1024 parameters, as the pipeline admits; and 8192 typed nodes for the larger
+        ///         statements a report composes. Every limit not named here is at the engine's default.
+        ///     </para>
+        ///     <para>
+        ///         65,536 characters and 16,384 tokens per clause budget 128 characters and 32 tokens
+        ///         for each of the 512 items, its separator included. They admit every clause whose
+        ///         items stay within that budget on average, such as the select of a list of the most
+        ///         columns, each a navigation expanding into a key and three name twins behind the
+        ///         identity columns. They do not admit every document the report's other caps allow:
+        ///         nothing caps a path's depth, a name's length or an expression's length, so a clause
+        ///         of long expressions, or of deep paths through long names, can still exceed them.
+        ///         Such a document is refused when it is saved: past the length, at the item whose text
+        ///         crosses it; past the tokens, at the token that crosses them.
+        ///     </para>
+        /// </remarks>
         public static QueryexLimits ReportLimits { get; } = QueryexLimits.Default with
         {
             MaxListItems = 512,
@@ -55,9 +69,11 @@ namespace Tellma.Core.Abstractions.Access
             MaxParameters = 1024,
             MaxTypedNodes = 8192,
 
-            // Spec 0033 §8.8 names only the four limits above, but at the default 8192 characters a
-            // list of 100 navigation columns, each expanding into a key and three name twins, is refused
-            // for its select's length alone.
+            // Spec 0033 §8.8 names only the four limits above, and the spec caps no path's depth, name's
+            // length or expression's length, so these two cannot be derived from its caps. They budget 128
+            // characters and 32 tokens for each of the 512 items: at the default 8192 characters a list of
+            // 100 navigation columns, each expanding into a key and three name twins, is refused for its
+            // select's length alone.
             MaxInputLength = 65_536,
             MaxTokens = 16_384,
         };

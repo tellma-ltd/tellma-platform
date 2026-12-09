@@ -50,6 +50,12 @@ namespace Tellma.Core.Reports
         /// <summary>The engine's code of a measure that does not aggregate.</summary>
         internal const string MeasureMustAggregate = "QX4011";
 
+        /// <summary>The engine's code of a text longer than its call site's ceiling.</summary>
+        internal const string MaxInputLength = "QX5001";
+
+        /// <summary>The engine's code of a text of more tokens than its call site's ceiling.</summary>
+        internal const string MaxTokens = "QX5002";
+
         /// <summary>The query language engine.</summary>
         private readonly QueryexEngine _engine = engine ?? throw new ArgumentNullException(nameof(engine));
 

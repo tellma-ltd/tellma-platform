@@ -39,7 +39,7 @@ stale schema; composition is expressed through `FilterTree` instead.
 | `ParameterBindingOptions`, `MeasureRows` | Arguments printed into a text as literals (`QueryexEngine.BindParameters`), and the rows a measure aggregates as one predicate (`QueryexEngine.MeasureCondition`). |
 | `FilterConjunct`, `FilterConjunctOperator` | A filter's top-level restrictions as discovery reads them, when `QueryDiscoverySpec.Conjuncts` asks. |
 | `QueryexTimeZones` | The time-zone ids `local` compiles, and the older ids browsers report for them, for a host's list of zones; `TryGetWindowsName` gives an id's Windows name from the same pinned table, for a host that converts in SQL Server. |
-| `QueryexOutermost` | A one-item expression's outermost form, read from its syntax alone (`QueryexEngine.Outermost`): a bare path's segments, or a call's name and its string-literal arguments, parentheses looked through. Nothing binds; the report engine chooses a term's default display by it and stores a bare-path expression as a path. |
+| `QueryexOutermost` | A one-item expression's outermost form, read from its syntax alone (`QueryexEngine.Outermost`): a bare path's segments, or a call's name and its string-literal arguments, parentheses looked through, under the default ceilings or a call site's own. Nothing binds; the report engine chooses a term's default display by it and stores a bare-path expression as a path. |
 | `QueryexDiagnostic` | A machine-readable compilation problem. Hosts localize; the engine composes no prose. |
 
 ## Rules this project lives by

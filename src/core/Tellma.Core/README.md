@@ -2092,7 +2092,10 @@ shape, content slot, Queryex version).
   navigation its key and its display-name columns (`max()` of them in a grouping kind, so the key
   alone groups); an image its key and `Variants`; a file its key and `FileName`; an expression as
   written. A list opens with the root's key, then a child's top-level owner's key, and for a
-  grandchild its parent's key too, so each row can link to the record that owns it.
+  grandchild its parent's key too, so each row can link to the record that owns it. A pivot's flat
+  row reads each attribute as `max()` beside its key, so an attribute whose values have no order (an
+  identifier) is refused there as `Report.AttributeNotOrderable`; a tree row's members carry its
+  attributes, which the statement never selects but discovery still reads.
 - **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name)`), a navigation
   by its prefix and then its name. With no ordering a list takes its root's default and a summary its
   first grouping key. A page never reads past the report's `top`; a summary with totals carries its
@@ -2101,7 +2104,12 @@ shape, content slot, Queryex version).
   one past `MaxPivotRows`, with its measures apart in `QuerySpec.Measures`.
 - **Locating a problem.** Every select, order and measure item remembers the member it came from,
   so an engine diagnostic is reported as `Report.InvalidExpression` at that member, with its span
-  rebased into the author's text, or the whole member when the platform derived the text.
+  rebased into the author's text, or the whole member when the platform derived the text or wrapped
+  it, as in an attribute's `max()`. A clause past its length ceiling is reported at the item that
+  crosses the ceiling; past its token ceiling, at the crossing token's item.
+- **Ceilings.** Every text of a document is read under `QueryexProfiles.ReportLimits`: a term's
+  expression, its one-item check and its type, the filter, the group-level predicate and the composed
+  statement alike, so a term the statement admits is never refused alone.
 - **Save.** `ReportValidator` plans the document under the current Queryex version, keeps the stored
   version when no expression changed, discovers every parameter use, adds a referenced parameter the
   list lacks, removes an unreferenced one, fills an absent type from inference and an absent entity

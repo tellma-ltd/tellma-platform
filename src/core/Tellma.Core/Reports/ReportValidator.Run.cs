@@ -6,6 +6,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Reports;
@@ -176,11 +177,11 @@ namespace Tellma.Core.Reports
                 ReportTerm normalized = term;
                 if (term is { Path: null, Expr: string expression }
                     && _root is not null
-                    && validator._engine.Outermost(expression) is { Path: [_, ..] segments }
+                    && validator._engine.Outermost(expression, QueryexProfiles.ReportLimits) is { Path: [_, ..] segments }
                     && segments.All(static segment => Identifier().IsMatch(segment))
                     && string.Join('.', segments) is string path
                     && ReportPath.Resolve(map, _root, path, validator._enums) is { Kind: ReportTermKind.Value } value
-                    && RendersAlike(term, value, validator._engine.Outermost(expression)))
+                    && RendersAlike(term, value, validator._engine.Outermost(expression, QueryexProfiles.ReportLimits)))
                 {
                     normalized = normalized with { Path = path, Expr = null };
                 }
@@ -498,7 +499,7 @@ namespace Tellma.Core.Reports
                 {
                     string expression = term.Expr!;
                     (QueryexType? type, bool? aggregates) = TypeOf(expression);
-                    info = new TermInfo(ReportTermKind.Expression, type, NamedEnum: null, validator._engine.Outermost(expression), aggregates, Path: null);
+                    info = new TermInfo(ReportTermKind.Expression, type, NamedEnum: null, validator._engine.Outermost(expression, QueryexProfiles.ReportLimits), aggregates, Path: null);
                 }
 
                 CheckTermDisplay(term, pointer, info);
@@ -532,6 +533,7 @@ namespace Tellma.Core.Reports
                         QueryexVersion = QueryexLanguage.Version,
                         Parameters = _declarations,
                         HasGroupingKeys = mode == QueryexMode.Aggregate,
+                        Limits = QueryexProfiles.ReportLimits,
                     });
                     if (result.Value is { Items: [ValidatedItem item] })
                     {
@@ -750,7 +752,10 @@ namespace Tellma.Core.Reports
                 }
             }
 
-            /// <summary>A pivot's row dimension's attributes: each a term whose paths start with the dimension's own.</summary>
+            /// <summary>
+            ///     A pivot's row dimension's attributes: each a term whose paths start with the
+            ///     dimension's own, and, unless the row is a tree, of a type whose values have an order.
+            /// </summary>
             /// <param name="dimension">The dimension.</param>
             /// <param name="info">What the dimension reads; null when it is not valid, which skips the paths.</param>
             /// <param name="pointer">The dimension's pointer.</param>
@@ -761,14 +766,25 @@ namespace Tellma.Core.Reports
                     return;
                 }
 
+                // A tree's members carry its attributes; any other row shows the greatest of an attribute's values beside its key.
+                bool tree = dimension.Tree != false && info?.Path is { IsTree: true };
                 for (int index = 0; index < attributes.Count; index++)
                 {
                     string at = Child(pointer + "/attributes", index);
-                    if (CheckTerm(attributes[index], at, inList: false) is TermInfo attribute
-                        && info is not null
-                        && !OfDimension(info, attribute, attributes[index]))
+                    if (CheckTerm(attributes[index], at, inList: false) is not TermInfo attribute)
+                    {
+                        continue;
+                    }
+
+                    if (info is not null && !OfDimension(info, attribute, attributes[index]))
                     {
                         Add(ReportValidationCodes.AttributeNotOfDimension, at);
+                    }
+                    else if (!tree && attribute.Type is QueryexType.QxGuid or QueryexType.QxGeography)
+                    {
+                        // The engine orders neither identifiers nor spatial values, so it would refuse the attribute's max() as the statement's.
+                        _ = _unorderable.Add(at);
+                        Add(ReportValidationCodes.AttributeNotOrderable, at, ("type", Spelling(attribute.Type)));
                     }
                 }
             }
@@ -796,6 +812,7 @@ namespace Tellma.Core.Reports
                     Schema = map.Schema,
                     Root = _root,
                     Mode = QueryexMode.Value,
+                    Limits = QueryexProfiles.ReportLimits,
                 });
                 return discovered.Paths.All(use => StartsWith(use.Segments, owner.Segments));
             }

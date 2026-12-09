@@ -1637,6 +1637,9 @@
   <data name="Report_AttributeNotOfDimension" xml:space="preserve">
     <value>تعرض السمة تفاصيل بُعدها، لذا يجب أن يبدأ مسارها بمسار البُعد، في {pointer}.</value>
   </data>
+  <data name="Report_AttributeNotOrderable" xml:space="preserve">
+    <value>تعرض سمة الصف الذي ليس شجرة أكبر قيمها، لذا يجب أن تكون من نوع يمكن ترتيب قيمه، وقيم النوع {type} لا يمكن ترتيبها، في {pointer}.</value>
+  </data>
   <data name="Report_AttributesNeedOneRow" xml:space="preserve">
     <value>لا تُضاف السمات إلا إذا كان للجدول المحوري بُعد صفوف واحد بالضبط، في {pointer}.</value>
   </data>
