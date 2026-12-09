@@ -56,6 +56,9 @@ namespace Tellma.Core.Reports
         /// <summary>The engine's code of a text of more tokens than its call site's ceiling.</summary>
         internal const string MaxTokens = "QX5002";
 
+        /// <summary>The engine's codes of a call site's ceilings: length, tokens, depth, typed nodes, list items, joins and parameters.</summary>
+        private static readonly string[] Ceilings = [MaxInputLength, MaxTokens, "QX5003", "QX5004", "QX5005", "QX5006", "QX5007"];
+
         /// <summary>The query language engine.</summary>
         private readonly QueryexEngine _engine = engine ?? throw new ArgumentNullException(nameof(engine));
 
@@ -114,9 +117,10 @@ namespace Tellma.Core.Reports
             List<ReportProblem> problems = [];
             bool Reported(QueryexDiagnostic diagnostic)
             {
-                // A use of a parameter whose type is not known is that parameter's problem, reported with it.
+                // A use of a parameter whose type is not known is that parameter's problem, reported with it;
+                // when a ceiling stopped discovery, which parameters are referenced is not known, and the ceiling is the problem.
                 return diagnostic.Code != UndeclaredParameter
-                    || !diagnostic.Arguments.Any(argument => argument.Key == "name" && untyped.Contains(argument.Value.TrimStart('@'), StringComparer.OrdinalIgnoreCase));
+                    || (plan.ReadInFull && !diagnostic.Arguments.Any(argument => argument.Key == "name" && untyped.Contains(argument.Value.TrimStart('@'), StringComparer.OrdinalIgnoreCase)));
             }
 
             // --- Rule 6: a dimension and an attribute group, so each is a row-level value (QX4002) ---
@@ -177,6 +181,14 @@ namespace Tellma.Core.Reports
             }
 
             return Distinct(problems);
+        }
+
+        /// <summary>Whether an engine code is one of a call site's ceilings, which stop the text at fault and the ones after it.</summary>
+        /// <param name="code">The code.</param>
+        /// <returns>True for a ceiling's code.</returns>
+        internal static bool IsCeiling(string code)
+        {
+            return Ceilings.Contains(code, StringComparer.Ordinal);
         }
 
         /// <summary>The problems, each once: the same code at the same member, with the same arguments, counts once.</summary>

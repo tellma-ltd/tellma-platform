@@ -51,12 +51,21 @@ namespace Tellma.Core.Reports
 
             /// <summary>
             ///     Plans the statement and reads what it references. The version is the stored one
-            ///     when the stored form's expressions are the ones before the save, else the current one.
+            ///     when the stored form's expressions are the ones before the save, else the current one;
+            ///     a stored one this engine does not compile refuses the save and plans nothing.
             /// </summary>
             private void Plan()
             {
                 ReportPlanning? planning = _root is null ? null : Planned(QueryexLanguage.Version);
-                QueryexVersion = StoredVersion(planning?.Plan);
+                if (StoredVersion(planning?.Plan) is not int version)
+                {
+                    // Spec 0033 §2.1 keeps the stored version; compiling its text under another would change what it means.
+                    QueryexVersion = before!.Value.QueryexVersion;
+                    Add(ReportValidationCodes.QueryexVersionUnsupported, string.Empty, ("version", QueryexVersion));
+                    return;
+                }
+
+                QueryexVersion = version;
                 if (planning is not null && QueryexVersion != QueryexLanguage.Version)
                 {
                     planning = Planned(QueryexVersion);
@@ -82,13 +91,13 @@ namespace Tellma.Core.Reports
 
             /// <summary>
             ///     The version the document is stored under: the stored one when no expression of its
-            ///     stored form changed and this engine still compiles it, else the current one.
+            ///     stored form changed, else the current one.
             /// </summary>
             /// <param name="plan">The plan under the current version, whose discovery says which parameters stay; null when there is none.</param>
-            /// <returns>The version.</returns>
-            private int StoredVersion(ReportPlan? plan)
+            /// <returns>The version; null when no expression changed and this engine does not compile the stored one.</returns>
+            private int? StoredVersion(ReportPlan? plan)
             {
-                if (before is not (ReportDocument stored, int version) || !QueryexLanguage.IsSupported(version))
+                if (before is not (ReportDocument stored, int version))
                 {
                     return QueryexLanguage.Version;
                 }
@@ -104,7 +113,7 @@ namespace Tellma.Core.Reports
                     };
                 }
 
-                return SameExpressions(stored, written) ? version : QueryexLanguage.Version;
+                return KeptVersion(version, SameExpressions(stored, written), QueryexLanguage.Version, QueryexLanguage.IsSupported);
             }
 
             /// <summary>A parameter's uses, by its key ignoring case.</summary>

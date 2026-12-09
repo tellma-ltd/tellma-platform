@@ -67,6 +67,7 @@ namespace Tellma.Core.Reports
             Identity = parts.Identity;
             Discovery = parts.Discovery;
             Complete = parts.Complete;
+            ReadInFull = parts.ReadInFull;
             _defaultTake = parts.DefaultTake;
             _chartProbe = parts.ChartProbe;
             _pivotProbe = parts.PivotProbe;
@@ -127,8 +128,17 @@ namespace Tellma.Core.Reports
         /// </summary>
         public DiscoveryResult Discovery { get; }
 
-        /// <summary>Whether every term of the document is planned: none was left out for a problem of its own.</summary>
+        /// <summary>
+        ///     Whether every term of the document is planned, none left out for a problem of its own,
+        ///     and discovery read every text.
+        /// </summary>
         public bool Complete { get; }
+
+        /// <summary>
+        ///     Whether discovery read every text: false when one of its ceilings stopped it, which
+        ///     leaves the paths and parameters of the texts after the one at fault unknown.
+        /// </summary>
+        public bool ReadInFull { get; }
 
         /// <summary>
         ///     The statement of one run: the plan's clauses under the viewer's filter, paged for a list
@@ -362,7 +372,8 @@ namespace Tellma.Core.Reports
     /// <param name="DefaultTake">The take of a page that names none.</param>
     /// <param name="ChartProbe">A chart's take without a top.</param>
     /// <param name="PivotProbe">A pivot leaf statement's take.</param>
-    /// <param name="Complete">Whether every term of the document is planned.</param>
+    /// <param name="Complete">Whether every term of the document is planned and discovery read every text.</param>
+    /// <param name="ReadInFull">Whether discovery read every text, no ceiling stopping it.</param>
     internal sealed record ReportPlanParts(
         ReportKind Kind,
         EntityDescriptor Root,
@@ -383,7 +394,8 @@ namespace Tellma.Core.Reports
         int DefaultTake,
         int ChartProbe,
         int PivotProbe,
-        bool Complete);
+        bool Complete,
+        bool ReadInFull);
 
     /// <summary>One run's statement of a plan.</summary>
     /// <param name="Plan">The plan.</param>

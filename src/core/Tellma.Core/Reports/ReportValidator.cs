@@ -167,6 +167,24 @@ namespace Tellma.Core.Reports
         }
 
         /// <summary>
+        ///     The Queryex version a save stores a document under: the stored one when no expression
+        ///     changed, else the current one. The stored one is never stamped anew, so a version this
+        ///     engine does not compile, older or newer, keeps its meaning for an engine that does.
+        /// </summary>
+        /// <param name="stored">The version of the stored form the save replaces; null for a new report.</param>
+        /// <param name="same">Whether the save changes no expression.</param>
+        /// <param name="current">The version this engine writes.</param>
+        /// <param name="supported">Whether this engine compiles a version.</param>
+        /// <returns>The version; null when no expression changed and this engine does not compile the stored version, which refuses the save.</returns>
+        internal static int? KeptVersion(int? stored, bool same, int current, Func<int, bool> supported)
+        {
+            ArgumentNullException.ThrowIfNull(supported);
+            return stored is not int version || !same ? current
+                : supported(version) ? version
+                : null;
+        }
+
+        /// <summary>
         ///     Whether a document's stored form holds the expressions of the one it replaces, in order
         ///     and spelled alike: its filter, having, term and ordering expressions and its defaults.
         /// </summary>

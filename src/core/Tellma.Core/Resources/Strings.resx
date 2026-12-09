@@ -1664,6 +1664,9 @@
   <data name="Report_ParameterEntityIncompatible" xml:space="preserve">
     <value>The parameter “{key}” is compared with records of “{inferred}”, but it picks records of “{entity}”, at {pointer}.</value>
   </data>
+  <data name="Report_QueryexVersionUnsupported" xml:space="preserve">
+    <value>This report’s expressions are stored under version {version} of the query language, which this server doesn’t support, so the report can’t be saved unchanged.</value>
+  </data>
   <data name="Report_InvalidExpression" xml:space="preserve">
     <value>This expression isn’t valid ({code}), at {pointer}.</value>
   </data>

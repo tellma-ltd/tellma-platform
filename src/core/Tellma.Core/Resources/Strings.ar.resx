@@ -1664,6 +1664,9 @@
   <data name="Report_ParameterEntityIncompatible" xml:space="preserve">
     <value>يُقارَن المعامل «{key}» بسجلات «{inferred}»، لكنه يختار سجلات «{entity}»، في {pointer}.</value>
   </data>
+  <data name="Report_QueryexVersionUnsupported" xml:space="preserve">
+    <value>تعابير هذا التقرير محفوظة وفق الإصدار {version} من لغة الاستعلام، وهو إصدار لا يدعمه هذا الخادم، لذا لا يمكن حفظ التقرير دون تغيير.</value>
+  </data>
   <data name="Report_InvalidExpression" xml:space="preserve">
     <value>هذا التعبير غير صالح ({code})، في {pointer}.</value>
   </data>

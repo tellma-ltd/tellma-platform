@@ -7,6 +7,7 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Queryex;
 using Tellma.Core.Reports;
 
@@ -112,6 +113,49 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal(
                 ("/list/columns/1/expr", ReportValidationCodes.InvalidExpression, "QX5001", 0, second.Length),
                 (problem.Pointer, problem.Code, problem.Arguments["code"], problem.Arguments["start"], problem.Arguments["length"]));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_tree_rows_attributes_past_the_list_ceiling_are_refused_where_discovery_stops(bool parameter)
+        {
+            // Each attribute is valid alone and the statement selects none of them, but discovery reads them all beside the tree's key.
+            int count = QueryexProfiles.ReportLimits.MaxListItems + 1;
+            string attributes = string.Join(", ", Enumerable.Range(0, count).Select(index => $$"""{ "expr": "Parent.Id + {{index}}" }"""));
+            if (parameter)
+            {
+                attributes += """, { "expr": "Parent.Id + @X" }""";
+            }
+
+            string json = $$"""{ "formatVersion": 1, "parameters": [ { "key": "X", "type": "Numeric" } ], "pivot": { "rows": [ { "path": "Parent", "attributes": [ {{attributes}} ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
+
+            ReportValidation validation = fixture.Check("fixture.Node", ReportKind.Pivot, json);
+            Assert.True(ReportDocuments.TryParse(json, out ReportDocument? document, out _));
+            ReportPlanning planning = fixture.Compiler.Plan(new ReportPlanRequest("fixture.Node", ReportKind.Pivot, document!, MultilingualShape.All, 1, QueryexLanguage.Version));
+
+            // The key, then the first 511 attributes: the next one crosses the ceiling. A parameter after it is not reported unknown.
+            ReportProblem problem = Assert.Single(validation.Problems);
+            Assert.Equal(
+                ("/pivot/rows/0/attributes/511/expr", ReportValidationCodes.InvalidExpression, "QX5005"),
+                (problem.Pointer, problem.Code, problem.Arguments["code"]));
+            Assert.False(planning.Plan!.ReadInFull);
+            Assert.False(planning.Plan.Complete);
+        }
+
+        [Theory]
+        [InlineData(/*lang=json,strict*/ """[ { "expr": "Code" }, { "term": 0 } ]""")]
+        [InlineData(/*lang=json,strict*/ """[ { "term": 0 }, { "term": 0, "desc": true } ]""")]
+        public void A_problem_in_an_ordering_that_names_a_column_is_at_the_ordering(string orderBy)
+        {
+            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": {{orderBy}} } }""";
+
+            ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, json).Problems);
+
+            // The column is fine; the second ordering repeats the first, and the entry holds no text to span.
+            Assert.Equal(
+                ("/list/orderBy/1", "QX4008", 0, 0),
+                (problem.Pointer, problem.Arguments["code"], problem.Arguments["start"], problem.Arguments["length"]));
         }
 
         // --- Parameters added, removed and typed ---

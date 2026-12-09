@@ -11,7 +11,7 @@ FROM [fixture].[Widgets] AS [T]
 INNER JOIN [core].[Users] AS [P1] ON [P1].[Id] = [T].[CreatedById]
 GROUP BY [P1].[Id], [T].[Kind]
 HAVING (COUNT_BIG(*) > @qx0_p0)
-ORDER BY [c0] ASC, [c2] ASC
+ORDER BY [c1] ASC, [c0] ASC, [c2] ASC
 OFFSET @qx0_skip ROWS FETCH NEXT @qx0_take ROWS ONLY
 ;
 

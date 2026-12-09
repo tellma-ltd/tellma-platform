@@ -161,7 +161,7 @@ namespace Tellma.Core.Tests.Sharing
             };
         }
 
-        /// <summary>A report row.</summary>
+        /// <summary>A report row, stamped with the current query language version as a stored row is.</summary>
         /// <param name="id">The id; 0 for a new row.</param>
         /// <param name="owner">The owner; null for a standard row.</param>
         /// <param name="title">The first slot's title.</param>
@@ -175,6 +175,7 @@ namespace Tellma.Core.Tests.Sharing
                 Root = "core.User",
                 Kind = ReportKind.List,
                 DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",
+                QueryexVersion = QueryexLanguage.Version,
                 OwnerId = owner,
             };
         }

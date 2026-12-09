@@ -151,15 +151,20 @@ namespace Tellma.Core.Tests.Reports
             Assert.EndsWith("[Account].[Name3], [Account].[Code]", planning.Plan.Select.Replace("max(", string.Empty, StringComparison.Ordinal).Replace(")", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         }
 
-        [Fact]
-        public void Without_an_ordering_a_list_takes_its_roots_default_and_a_summary_its_first_grouping_key()
+        [Theory]
+        [InlineData(1, "max([CreatedBy].[Name])", "[Name]")]
+        [InlineData(2, "coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name]))", "coalesce(max([Name2]), max([Name]))")]
+        public void Without_an_ordering_a_list_takes_its_roots_default_and_a_summary_its_first_grouping_key_as_the_term_orders(int slot, string navigation, string text)
         {
-            ReportPlan list = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Code" }"""));
-            ReportPlan summary = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "expr": "count()" }, { "path": "CreatedBy" }, { "path": "Kind" }"""));
-            ReportPlan measures = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "expr": "count()" }, { "expr": "sum(Price)" }"""));
+            ReportPlan list = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Code" }"""), MultilingualShape.All, slot);
+            ReportPlan summary = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "expr": "count()" }, { "path": "CreatedBy" }, { "path": "Kind" }"""), MultilingualShape.All, slot);
+            ReportPlan texts = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "path": "Name" }, { "expr": "count()" }"""), MultilingualShape.All, slot);
+            ReportPlan measures = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "expr": "count()" }, { "expr": "sum(Price)" }"""), MultilingualShape.All, slot);
 
+            // A navigation by its name and a text by its twin in the reader's slot, as { "term": 0 } and a chart order them.
             Assert.Equal("Id desc", list.OrderBy);
-            Assert.Equal("[CreatedBy].[Id]", summary.OrderBy);
+            Assert.Equal(navigation, summary.OrderBy);
+            Assert.Equal(text, texts.OrderBy);
             Assert.Equal("count()", measures.OrderBy);
         }
 

@@ -130,7 +130,7 @@ namespace Tellma.Core.Reports
                     new DiscoveryOptions { Schema = map.Schema, Root = _root, QueryexVersion = request.QueryexVersion, Limits = QueryexProfiles.ReportLimits });
 
                 ReportsOptions options = compiler._options.Value;
-                ReportPlan plan = new(new ReportPlanParts(
+                ReportPlanParts parts = new(
                     request.Kind,
                     _root,
                     request.QueryexVersion,
@@ -150,7 +150,18 @@ namespace Tellma.Core.Reports
                     options.DefaultTake,
                     options.MaxChartPoints + 1,
                     options.MaxPivotRows + 1,
-                    Complete: _problems.Count == 0));
+                    Complete: _problems.Count == 0,
+                    ReadInFull: true);
+                ReportPlan plan = new(parts);
+
+                // --- A ceiling that stopped discovery leaves references no check or run would see: the document's problem, where the text crosses it ---
+                ReportProblem[] unread = [.. discovery.Diagnostics.Where(static diagnostic => IsCeiling(diagnostic.Code)).Select(diagnostic => plan.Problem(diagnostic))];
+                if (unread.Length > 0)
+                {
+                    _problems.AddRange(unread);
+                    plan = new ReportPlan(parts with { Complete = false, ReadInFull = false });
+                }
+
                 return new ReportPlanning(plan, _problems);
             }
 
@@ -201,19 +212,16 @@ namespace Tellma.Core.Reports
                     }
                 }
 
-                // --- The ordering as written; else the first grouping key, else the first measure, else the first term ---
+                // --- The ordering as written; else the first grouping key as its term orders, else the first measure, else the first term ---
                 Orders(summary.OrderBy, At + "/orderBy", columns);
                 ReportPlannedTerm[] planned = [.. columns.OfType<ReportPlannedTerm>()];
-                if (_orderBy.IsEmpty)
+                if (_orderBy.IsEmpty
+                    && (planned.FirstOrDefault(static term => term is { Aggregates: false, ReadsPath: true })
+                        ?? planned.FirstOrDefault(static term => term.Aggregates)
+                        ?? planned.FirstOrDefault()) is ReportPlannedTerm first)
                 {
-                    if (planned.FirstOrDefault(static term => term is { Aggregates: false, ReadsPath: true }) is ReportPlannedTerm key)
-                    {
-                        OrderByKey(key);
-                    }
-                    else if ((planned.FirstOrDefault(static term => term.Aggregates) ?? planned.FirstOrDefault()) is ReportPlannedTerm first)
-                    {
-                        Order(first, descending: false);
-                    }
+                    // A navigation by its name and a text by its twin in the reader's slot, as { term: 0 } and a chart order them.
+                    Order(first, descending: false);
                 }
 
                 Having(summary.Having, At + "/having");
@@ -571,7 +579,7 @@ namespace Tellma.Core.Reports
                         }
                         else if (columns[term] is ReportPlannedTerm column)
                         {
-                            Order(column, descending);
+                            Order(column, descending, pointer);
                         }
                     }
                     else if (Single(order.Expr!, pointer + "/expr", Aggregate ? QueryexMode.Aggregate : QueryexMode.Value) is not null)
@@ -592,11 +600,19 @@ namespace Tellma.Core.Reports
             /// <summary>Orders by a term's ordering items.</summary>
             /// <param name="term">The term.</param>
             /// <param name="descending">Whether the order is descending.</param>
-            private void Order(ReportPlannedTerm term, bool descending)
+            /// <param name="entry">
+            ///     The pointer of the written ordering that names the term, where its items' problems are
+            ///     reported; null for an ordering the platform chose, whose problems are the term's.
+            /// </param>
+            private void Order(ReportPlannedTerm term, bool descending, string? entry = null)
             {
+                string? suffix = descending ? " desc" : null;
                 foreach ((string text, ReportSegmentSource source) in OrderItems(term))
                 {
-                    _ = _orderBy.Add(text, source, term.Member, term.Text.Length, suffix: descending ? " desc" : null);
+                    // An entry that names a column holds no text of its own, so a problem spans none of it.
+                    _ = entry is null
+                        ? _orderBy.Add(text, source, term.Member, term.Text.Length, suffix: suffix)
+                        : _orderBy.Add(text, ReportSegmentSource.Derived, entry, extent: 0, suffix: suffix);
                 }
             }
 

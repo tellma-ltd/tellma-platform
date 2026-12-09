@@ -268,18 +268,53 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal(QueryexLanguage.Version, row.QueryexVersion);
         }
 
-        [Fact]
-        public async Task A_stored_version_the_engine_no_longer_compiles_gives_way_to_the_current_one()
+        [Theory]
+        [InlineData(QueryexLanguage.Minimum - 1)]
+        [InlineData(QueryexLanguage.Version + 1)]
+        public async Task An_unchanged_save_under_a_stored_version_the_engine_does_not_compile_is_refused_and_keeps_the_version(int version)
         {
             Report before = SharingKit.Row(id: 5);
-            before.QueryexVersion = 0;
+            before.QueryexVersion = version;
             Report row = SharingKit.Row(id: 5);
+            SaveContext<Report> context = _kit.Save(system: false, (row, before));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            // An older engine after a rollback, or a newer one past a dropped version: the text keeps the meaning it was stored with.
+            Assert.Equal([("[0].DefinitionJson", ReportValidationCodes.QueryexVersionUnsupported)], AccessRulesHarness.Errors(context.Errors));
+            Assert.Equal(version, context.Errors.Items.Single().Arguments["version"]);
+            Assert.Equal(version, row.QueryexVersion);
+        }
+
+        [Fact]
+        public async Task A_save_that_changes_an_expression_takes_the_current_version_over_a_stored_one_the_engine_does_not_compile()
+        {
+            Report before = SharingKit.Row(id: 5);
+            before.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
+            before.QueryexVersion = QueryexLanguage.Version + 1;
+            Report row = SharingKit.Row(id: 5);
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, before));
 
             await _kit.Hooks.ValidateAsync(context);
 
             Assert.Empty(AccessRulesHarness.Errors(context.Errors));
             Assert.Equal(QueryexLanguage.Version, row.QueryexVersion);
+        }
+
+        [Theory]
+        [InlineData(null, true, 2)]
+        [InlineData(1, true, 1)]
+        [InlineData(2, true, 2)]
+        [InlineData(1, false, 2)]
+        [InlineData(0, true, null)]
+        [InlineData(3, true, null)]
+        [InlineData(0, false, 2)]
+        [InlineData(3, false, 2)]
+        public void A_save_keeps_the_stored_version_unless_an_expression_changed_and_never_stamps_an_unsupported_one_anew(int? stored, bool same, int? expected)
+        {
+            // An engine that writes version 2 and still compiles version 1: kept, current, or refused.
+            Assert.Equal(expected, ReportValidator.KeptVersion(stored, same, current: 2, static version => version is >= 1 and <= 2));
         }
 
         [Fact]

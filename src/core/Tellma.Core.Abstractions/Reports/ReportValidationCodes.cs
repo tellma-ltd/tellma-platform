@@ -200,6 +200,13 @@ namespace Tellma.Core.Abstractions.Reports
         public const string InvalidExpression = "Report.InvalidExpression";
 
         /// <summary>
+        ///     No expression of the document changed, so it keeps the query language version it is
+        ///     stored under, and this server does not compile that version. Arguments:
+        ///     <c>pointer</c>, empty; <c>version</c>, the stored version.
+        /// </summary>
+        public const string QueryexVersionUnsupported = "Report.QueryexVersionUnsupported";
+
+        /// <summary>
         ///     A code that starts with a composed feature's name and a dot is reserved to that feature's
         ///     standard reports. Argument: <c>prefix</c>, the reserved prefix.
         /// </summary>
