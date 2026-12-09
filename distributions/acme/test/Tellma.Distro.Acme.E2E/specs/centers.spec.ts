@@ -13,12 +13,13 @@ import { field, firstRow, landed, openTenant } from '../support/details';
 // group's root, which expands into its business units. Acme's override
 // (spec 0032 §13) adds the manager to the pack's columns and opens a center
 // in a layout of Acme's own, the pack's center fields with the manager.
+// Firefox and WebKit run both flows too, in English.
 
 /** The manager's label, by language, as Acme's server labels it. */
 const MANAGER: Readonly<Record<AcmeLanguage, string>> = { en: 'Manager', ar: 'المدير' };
 
 test.describe('centers', () => {
-  test('opens as a tree of the sample centers, which expands into the children', async ({
+  test('opens as a tree of the sample centers, which expands into the children @cross-engine', async ({
     page,
     cast,
   }) => {
@@ -41,7 +42,7 @@ test.describe('centers', () => {
     await expect(children.filter({ hasText: 'BU-WHL' })).toHaveCount(1);
   });
 
-  test("Acme's override adds the manager to the columns and opens a center in Acme's own layout", async ({
+  test("Acme's override adds the manager to the columns and opens a center in Acme's own layout @cross-engine", async ({
     page,
     cast,
     lang,

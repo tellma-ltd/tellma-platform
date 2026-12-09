@@ -63,6 +63,10 @@ export const ACME_PRINCIPALS = {
   auditorEn: 'auditor-en@localhost',
   /** The Arabic restricted-user flows' reader of users; its account reads Arabic. */
   auditorAr: 'auditor-ar@localhost',
+  /** A reader of users in every development tenant whose user record only the English nightly expiry flow edits. */
+  expiringEn: 'expiring-en@localhost',
+  /** The Arabic nightly expiry flow's reader of users; its account reads Arabic. */
+  expiringAr: 'expiring-ar@localhost',
 } as const;
 
 /** The seeded tenants. */
@@ -70,7 +74,7 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
- * other user, editor, administrator, session tester, steward, auditor and pin keeper: the run's global setup sets their
+ * other user, editor, administrator, session tester, steward, auditor, expiring auditor and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -85,6 +89,7 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.sessionAr,
   ACME_PRINCIPALS.stewardAr,
   ACME_PRINCIPALS.auditorAr,
+  ACME_PRINCIPALS.expiringAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
@@ -129,11 +134,17 @@ export interface AcmeCast {
    * project's language: the restricted user the admin pages hide what it may not see from.
    */
   readonly auditor: string;
+  /**
+   * The expiring auditor, a member of tenants 1 and 2 who may only read users, whose account reads
+   * the project's language: the one principal whose user record the expiry flow edits, granting it
+   * a role for a minute and a half, so no other flow writes the record meanwhile.
+   */
+  readonly expiring: string;
 }
 
 /**
  * Each project's cast. The Arabic project's user, other user, editor,
- * administrator, session tester, steward, auditor and pin keeper are the accounts that read
+ * administrator, session tester, steward, auditor, expiring auditor and pin keeper are the accounts that read
  * Arabic. The English
  * project's other user is the sandbox tester, the one other account that
  * keeps English, and its editor is the administrator; the sandbox tester
@@ -150,6 +161,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     session: ACME_PRINCIPALS.sessionEn,
     steward: ACME_PRINCIPALS.stewardEn,
     auditor: ACME_PRINCIPALS.auditorEn,
+    expiring: ACME_PRINCIPALS.expiringEn,
   },
   ar: {
     user: ACME_ARABIC_READERS[0],
@@ -161,6 +173,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     session: ACME_ARABIC_READERS[4],
     steward: ACME_ARABIC_READERS[5],
     auditor: ACME_ARABIC_READERS[6],
+    expiring: ACME_ARABIC_READERS[7],
   },
 };
 

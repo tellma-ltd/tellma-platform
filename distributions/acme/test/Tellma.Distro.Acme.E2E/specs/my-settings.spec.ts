@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test';
 
 import { droppedTo } from '../support/admin';
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { ACME_TENANTS, type AcmeLanguage, expect, test } from '../support/acme';
 import { DETAILS, field, firstRow, landed, latinDigits, openTenant } from '../support/details';
 import { openSessionMenu, pinnedBar } from '../support/shell';
 
@@ -15,13 +15,24 @@ import { openSessionMenu, pinnedBar } from '../support/shell';
 // may change; the user's Notifications section sends a test message by
 // email, which reaches the e2e host's mail drop addressed to the user (spec
 // 0028 §10.3); and Account opens the identity server's page in a new tab.
-// The auditor, whom no other flow edits, then runs the flows that change its
-// own preferences, one at a time and each put back: a calendar switched from
-// the session menu while Profile is in edit mode, whose Save then lands with
-// no conflict; a region change re-formatting a date the app already shows;
-// and the theme and the pinned bar from Display. The profile flow edits the
-// steward's contact number, which no other flow reads. Both projects run
-// every flow, each with principals whose accounts read its language.
+// The auditor, whose user record no other flow edits, then runs the flows
+// that change its own preferences, one at a time and each put back: a
+// calendar switched from the session menu while Profile is in edit mode,
+// whose Save then lands with no conflict; a region change re-formatting a
+// date the app already shows; and the theme and the pinned bar from Display.
+// The profile flow edits the steward's contact number, which no other flow
+// reads. Both profile saves run in tenant 2: a profile save whose permission
+// set moves between its check and its write is refused as stale, and the
+// stewards' user and role saves move tenant 1's set, while no flow on PR
+// moves tenant 2's. Both projects run every flow, each with principals whose
+// accounts read its language; Firefox and WebKit run the profile save, the
+// region change and Display, in English.
+
+/** The tenant of the profile saves, where no flow on PR moves the permission set. */
+const PROFILE_TENANT = ACME_TENANTS.sandbox;
+
+/** How long a flow waits for a write it caused to come back. */
+const WRITE_TIMEOUT_MS = 30_000;
 
 /** The Notifications section's test result once the message is handed over, by language. */
 const SENT: Readonly<Record<AcmeLanguage, string>> = { en: 'Sent', ar: 'تم الإرسال' };
@@ -39,41 +50,78 @@ const SCHEDULED_FROM: Readonly<Record<AcmeLanguage, string>> = {
 };
 
 /**
- * Waits for the next write of the user's own language and region.
+ * Waits for the next write of the user's own language and region, failing
+ * with the step's name when none comes back in time.
  *
  * @param page - The page.
+ * @param step - The step that causes the write, named in the failure.
  * @returns The answer's status.
  */
-async function nextLocaleWrite(page: Page): Promise<number> {
-  const response = await page.waitForResponse((answer) =>
-    new URL(answer.url()).pathname.endsWith('/users/me/locale'),
-  );
+async function nextLocaleWrite(page: Page, step: string): Promise<number> {
+  const response = await page
+    .waitForResponse((answer) => new URL(answer.url()).pathname.endsWith('/users/me/locale'), {
+      timeout: WRITE_TIMEOUT_MS,
+    })
+    .catch((error: unknown) => {
+      const message = `No users/me/locale write came back within ${WRITE_TIMEOUT_MS} ms of ${step}.`;
+      throw new Error(message, { cause: error });
+    });
   return response.status();
 }
 
 /**
- * Puts one of the Language & region section's fields back to the tenant's
- * default, its first option.
+ * Waits for the user's own profile save to come back, failing with the
+ * step's name when it does not in time.
+ *
+ * @param page - The page.
+ * @param step - The step that saves, named in the failure.
+ * @returns The answer's status.
+ */
+async function nextProfileSave(page: Page, step: string): Promise<number> {
+  const response = await page
+    .waitForResponse((answer) => new URL(answer.url()).pathname.endsWith('/users/me/save'), {
+      timeout: WRITE_TIMEOUT_MS,
+    })
+    .catch((error: unknown) => {
+      throw new Error(`No users/me/save came back within ${WRITE_TIMEOUT_MS} ms of ${step}.`, {
+        cause: error,
+      });
+    });
+  return response.status();
+}
+
+/**
+ * Puts one of tenant 1's Language & region fields back to the tenant's
+ * default, its first option. The field shows the cached profile until the
+ * fresh one lands, so the pick waits until it shows the value the flow wrote:
+ * a pick equal to the value shown is no change, and sends nothing.
  *
  * @param page - The page.
  * @param index - The field's combobox, in the section's order.
+ * @param current - Text the field shows for the value the flow wrote.
  */
-async function resetLocaleField(page: Page, index: number): Promise<void> {
+async function resetLocaleField(page: Page, index: number, current: string): Promise<void> {
   await page.goto('/1/me/region');
   const combobox = page.getByRole('main').getByRole('combobox').nth(index);
+  await expect(combobox).toContainText(current);
   await combobox.click();
   const option = page.getByRole('option').first();
   const label = (await option.textContent())?.trim() ?? '';
-  const written = nextLocaleWrite(page);
+  // --- A field already at the default has nothing to write ---
+  if ((await combobox.textContent())?.trim() === label) {
+    await page.keyboard.press('Escape');
+    return;
+  }
+  const written = nextLocaleWrite(page, 'the reset to the default');
   await option.click();
   await expect(combobox).toHaveText(label);
   expect(await written).toBe(200);
 }
 
 test.describe('my settings', () => {
-  test('saves a field of the profile', async ({ page, cast, text }) => {
+  test('saves a field of the profile @cross-engine', async ({ page, cast, text }) => {
     await openTenant(page, cast.steward);
-    await page.goto('/1/me/profile');
+    await page.goto(`/${PROFILE_TENANT}/me/profile`);
     await landed(page);
 
     // --- Edit: a contact number no earlier run left ---
@@ -82,11 +130,9 @@ test.describe('my settings', () => {
     await field(page, 'ContactMobile').locator('input').first().fill(mobile);
 
     // --- Save: the member's own save, which needs no step-up ---
-    const saved = page.waitForResponse((response) =>
-      new URL(response.url()).pathname.endsWith('/users/me/save'),
-    );
+    const saved = nextProfileSave(page, "the steward's Save");
     await page.getByRole('button', { name: text.save, exact: true }).click();
-    expect((await saved).status()).toBe(200);
+    expect(await saved).toBe(200);
     await expect(page.locator(DETAILS.edit)).toBeVisible();
     // The number may show in the language's digits.
     await expect
@@ -141,7 +187,7 @@ test.describe('my settings', () => {
       text,
     }) => {
       await openTenant(page, cast.auditor);
-      await page.goto('/1/me/profile');
+      await page.goto(`/${PROFILE_TENANT}/me/profile`);
       await landed(page);
       await page.locator(DETAILS.edit).click();
       const mobile = `+97155${String(Date.now() % 10_000_000).padStart(7, '0')}`;
@@ -154,17 +200,15 @@ test.describe('my settings', () => {
       await menu.getByRole('menuitem', { name: calendarItem }).click();
       const before =
         (await calendars.getByRole('menuitemradio', { checked: true }).textContent()) ?? '';
-      const written = nextLocaleWrite(page);
+      const written = nextLocaleWrite(page, "the session menu's calendar switch");
       await calendars.getByRole('menuitemradio', { checked: false }).first().click();
       expect(await written).toBe(200);
       await expect(page.locator(DETAILS.save)).toBeVisible();
 
       // --- Save: the profile's stamp followed the locale's write, so no conflict comes back ---
-      const saved = page.waitForResponse((response) =>
-        new URL(response.url()).pathname.endsWith('/users/me/save'),
-      );
+      const saved = nextProfileSave(page, "the auditor's Save after the calendar switch");
       await page.getByRole('button', { name: text.save, exact: true }).click();
-      expect((await saved).status()).toBe(200);
+      expect(await saved).toBe(200);
       await expect(page.locator(DETAILS.edit)).toBeVisible();
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
@@ -174,12 +218,12 @@ test.describe('my settings', () => {
       )
         .getByRole('menuitem', { name: calendarItem })
         .click();
-      const restored = nextLocaleWrite(page);
+      const restored = nextLocaleWrite(page, "the session menu's calendar restore");
       await calendars.getByRole('menuitemradio', { name: before.trim(), exact: true }).click();
       expect(await restored).toBe(200);
     });
 
-    test('a region change re-formats a date the app already shows', async ({
+    test('a region change re-formats a date the app already shows @cross-engine', async ({
       page,
       cast,
       lang,
@@ -215,7 +259,7 @@ test.describe('my settings', () => {
         (option, index) => index > 0 && detail(option) !== '' && detail(option) !== detail(mine),
       );
       expect(target).toBeGreaterThan(0);
-      const written = nextLocaleWrite(page);
+      const written = nextLocaleWrite(page, 'the region pick');
       await options.nth(target).click();
       expect(await written).toBe(200);
 
@@ -225,10 +269,13 @@ test.describe('my settings', () => {
       await expect.poll(() => scheduled.innerText()).not.toBe(before);
 
       // --- The region back to the tenant's default ---
-      await resetLocaleField(page, 3);
+      await resetLocaleField(page, 3, lines(texts[target] ?? '')[0] ?? '');
     });
 
-    test('Display switches the theme and the pinned bar at once', async ({ page, cast }) => {
+    test('Display switches the theme and the pinned bar at once @cross-engine', async ({
+      page,
+      cast,
+    }) => {
       await openTenant(page, cast.auditor);
       await page.goto('/1/me/display');
       const themes = page.getByRole('radiogroup').getByRole('radio');

@@ -10,15 +10,16 @@ import { shownFrame, watchFrame } from '../support/shell';
 // The stock admin pages' instant feedback (spec 0032 §14): Edit, a tab
 // switch and a popup editor each show in the first frame painted after the
 // click or the key that asked for them, with nothing awaited from the
-// server. On a role's page, Edit shows Save, the Members tab shows its
-// body, whose skeleton holds the list's place while its chunk loads, and F2 on a Filter cell opens its popup, read-only in view mode;
-// on the settings page, a click on the Invoicing tab shows Acme's body,
-// whose chunk an earlier visit loaded. The grid's editing part loads with
-// the first popup a page opens, so the popup's frame is read on its second.
-// A frame probe per input records the frame, which is a timing gate
-// parallel workers on one machine cannot hold, so the flow runs in the
-// nightly tier's performance gates; the report records each frame. Nothing
-// is saved: Edit is cancelled with no change.
+// server. On a role's page, Edit shows Save, the Members tab shows its body,
+// whose skeleton holds the list's place while its chunk loads, and F2 on a
+// Filter cell opens its popup, read-only in view mode; on the settings page,
+// a click on the Invoicing tab shows Acme's body, whose chunk an earlier
+// visit loaded. The popup's frame is read on the page's first F2, as a
+// user's first is: the grid preloads its editing part when the browser is
+// next idle after the page renders. A frame probe per input records the
+// frame, which is a timing gate parallel workers on one machine cannot hold,
+// so the flow runs in the nightly tier's performance gates; the report
+// records each frame. Nothing is saved: Edit is cancelled with no change.
 
 /** The latest frame an edit, a tab or a popup may first show in: the first painted after the input. */
 const FEEDBACK_FRAME = 1;
@@ -35,17 +36,11 @@ test.describe('admin feedback', () => {
     await landed(page);
 
     // --- F2 on a Filter cell, in view mode: its popup, read-only ---
-    // The grid's editing part loads on the first popup a page opens, as the
-    // Invoicing tab's chunk does on its first visit: one open and close first.
     const permissions = page.locator('tm-role-permissions');
     await permissions.locator('[role="row"]').nth(1).locator('[role="gridcell"]').nth(3).click();
-    await page.keyboard.press('F2');
-    await expect(page.locator('[data-tm-popup]')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('[data-tm-popup]')).toBeHidden();
     await watchFrame(page, 'keydown', '[data-tm-popup]', { key: 'F2' });
     await page.keyboard.press('F2');
-    frames['filter popup'] = await shownFrame(page, "the Filter cell's popup");
+    frames['filter popup'] = await shownFrame(page, "the Filter cell's popup, the page's first");
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-tm-popup]')).toBeHidden();
 

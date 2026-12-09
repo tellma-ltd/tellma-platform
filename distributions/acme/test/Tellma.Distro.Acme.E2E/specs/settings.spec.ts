@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type Locator, type Page, type Response } from '@playwright/test';
-import { ADMIN_TEXT } from '../support/admin';
+import { ADMIN_TEXT, nextSave, SAVE_TIMEOUT_MS } from '../support/admin';
 import { ACME_TENANTS, type AcmeText, expect, test } from '../support/acme';
 import { openTenant } from '../support/details';
 
@@ -23,7 +23,9 @@ import { openTenant } from '../support/details';
 // second is offered Overwrite. The Arabic project replaces and clears the
 // Marmin integration's secret, a key of its own. Both projects watch Acme's
 // own Invoicing tab preview the next invoice number as they type, and leave
-// without saving.
+// without saving. WebKit also runs the one-key save, the conflict's
+// Overwrite and the preview, in English, and Firefox the preview: Firefox's
+// driver cannot read a Brotli-compressed answer, which the saves' checks read.
 
 /**
  * Signs in, warms the app up, and opens the sandbox's settings page of a
@@ -39,6 +41,15 @@ async function openSettings(page: Page, user: string, category: string): Promise
   await expect(page.locator('.tm-details__edit')).toBeVisible();
 }
 
+/**
+ * Why Firefox skips the flows that read a save's answer: its driver cannot
+ * read the body of a Brotli-compressed response, which the server sends.
+ */
+const FIREFOX_BODY = "Firefox's driver cannot read a compressed save answer's body.";
+
+/** The first number in a text. */
+const DIGITS = /\d+/u;
+
 /** The editor's view a save answers with, as far as the flows read it. */
 interface AcmeSettingsSaved {
   /** The editor's view after the save. */
@@ -51,17 +62,25 @@ interface AcmeSettingsSaved {
 }
 
 /**
- * Clicks Save and waits for the settings save's answer.
+ * Clicks Save and waits for the settings save's answer, failing with the
+ * step's name when none comes back in time.
  *
  * @param page - The page.
  * @param text - The project's texts.
+ * @param step - The step that saves, named in a failure.
  * @returns The answer.
  */
-async function save(page: Page, text: AcmeText): Promise<Response> {
-  const saved = page.waitForResponse((response) =>
-    new URL(response.url()).pathname.endsWith('/settings/save'),
-  );
-  await page.getByRole('button', { name: text.save, exact: true }).click();
+async function save(page: Page, text: AcmeText, step: string): Promise<Response> {
+  const saved = nextSave(page, 'settings', step);
+  // A Save that cannot be clicked fails as soon as a save that is not answered would.
+  await page
+    .getByRole('button', { name: text.save, exact: true })
+    .click({ timeout: SAVE_TIMEOUT_MS })
+    .catch((error: unknown) => {
+      throw new Error(`Save could not be clicked within ${SAVE_TIMEOUT_MS} ms for ${step}.`, {
+        cause: error,
+      });
+    });
   return saved;
 }
 
@@ -74,6 +93,18 @@ async function save(page: Page, text: AcmeText): Promise<Response> {
  */
 function setting(page: Page, key: string): Locator {
   return page.locator(`[data-tm-setting="${key}"]`);
+}
+
+/**
+ * A padding other than the one a field shows: the first of 6, 7 and 8 that
+ * is not the number in its text.
+ *
+ * @param shown - The field's text, in view mode.
+ * @returns The padding, as typed.
+ */
+function otherDigits(shown: string): string {
+  const current = DIGITS.exec(shown)?.[0];
+  return ['6', '7', '8'].find((digits) => digits !== current)!;
 }
 
 /**
@@ -105,7 +136,13 @@ test.describe('settings', () => {
       test.skip(lang !== 'en', 'The invoicing keys are the English project’s alone.');
     });
 
-    test('saves one invoicing key, then resets it to its default', async ({ page, cast, text }) => {
+    test('saves one invoicing key, then resets it to its default @cross-engine', async ({
+      page,
+      cast,
+      text,
+      browserName,
+    }) => {
+      test.skip(browserName === 'firefox', FIREFOX_BODY);
       const key = 'acme.invoicing.prefix';
       await openSettings(page, cast.admin, 'invoicing');
       const chip = setting(page, key).locator('.tm-setting-field__default--shown');
@@ -114,7 +151,7 @@ test.describe('settings', () => {
       // --- Save: the entry alone, under its own stamp, needs no step-up ---
       const value = freshPrefix('E2E');
       await editKey(page, text, key, value);
-      const first = await save(page, text);
+      const first = await save(page, text, "the key's save");
       expect(first.status()).toBe(200);
       const written = (await first.json()) as AcmeSettingsSaved;
       expect(written.details.values[key]).toBe(value);
@@ -125,7 +162,7 @@ test.describe('settings', () => {
       // --- Reset to default, and Save: the stored row goes, and the Default chip shows ---
       await page.getByRole('button', { name: text.edit, exact: true }).click();
       await setting(page, key).locator('.tm-setting-field__reset-button--shown').click();
-      const second = await save(page, text);
+      const second = await save(page, text, 'the reset to the default');
       expect(second.status()).toBe(200);
       const reset = (await second.json()) as AcmeSettingsSaved;
       expect(reset.details.values[key]).toBe('INV-');
@@ -146,14 +183,16 @@ test.describe('settings', () => {
       await openSettings(other, cast.steward, 'invoicing');
 
       // --- Both edit at once: the first the prefix, the second the padding ---
+      // The padding differs from the one shown: a value equal to it is no change, which Save does not send.
       const prefix = freshPrefix('TWO');
-      const padding = String(4 + (Date.now() % 4));
+      const shown = setting(other, 'acme.invoicing.padding');
+      await expect(shown).toContainText(DIGITS);
+      const padding = otherDigits(await shown.innerText());
       await editKey(page, text, 'acme.invoicing.prefix', prefix);
       await editKey(other, text, 'acme.invoicing.padding', padding);
 
-      // --- The second saves first, then the first: each save lists its own key alone ---
-      expect((await save(other, text)).status()).toBe(200);
-      const answer = await save(page, text);
+      expect((await save(other, text, "the second administrator's save")).status()).toBe(200);
+      const answer = await save(page, text, "the first administrator's save");
       expect(answer.status()).toBe(200);
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
       const saved = (await answer.json()) as AcmeSettingsSaved;
@@ -161,12 +200,14 @@ test.describe('settings', () => {
       expect(saved.details.values['acme.invoicing.padding']).toBe(Number(padding));
     });
 
-    test('two administrators save the same key, and the second is offered Overwrite', async ({
+    test('two administrators save the same key, and the second is offered Overwrite @cross-engine', async ({
       page,
       cast,
       text,
       newContext,
+      browserName,
     }) => {
+      test.skip(browserName === 'firefox', FIREFOX_BODY);
       const key = 'acme.invoicing.prefix';
       // Two administrators' sign-ins and warm-ups come before the flow itself.
       test.slow();
@@ -179,16 +220,14 @@ test.describe('settings', () => {
       await editKey(page, text, key, mine);
 
       // --- The other administrator's save lands first; this one's meets the stamp it moved ---
-      expect((await save(other, text)).status()).toBe(200);
-      const refused = await save(page, text);
+      expect((await save(other, text, "the other administrator's save")).status()).toBe(200);
+      const refused = await save(page, text, 'the save that meets the moved stamp');
       expect(refused.status()).toBe(409);
       const dialog = page.getByRole('alertdialog');
       await expect(dialog).toBeVisible();
 
       // --- Overwrite: the same entry again, over the other's value ---
-      const overwritten = page.waitForResponse((response) =>
-        new URL(response.url()).pathname.endsWith('/settings/save'),
-      );
+      const overwritten = nextSave(page, 'settings', 'Overwrite');
       await dialog.getByRole('button', { name: text.overwrite, exact: true }).click();
       const answer = await overwritten;
       expect(answer.status()).toBe(200);
@@ -197,7 +236,7 @@ test.describe('settings', () => {
     });
   });
 
-  test('previews the next invoice number as a key changes, and leaves without saving', async ({
+  test('previews the next invoice number as a key changes, and leaves without saving @cross-engine', async ({
     page,
     cast,
     text,
@@ -242,12 +281,14 @@ test.describe('settings', () => {
     // --- Replace: a stored secret offers Replace; an unset one shows its empty input at once ---
     await page.getByRole('button', { name: text.edit, exact: true }).click();
     const replace = field.getByRole('button', { name: words.replace, exact: true });
+    const input = field.locator('input[type="password"]');
+    // The edit's editors load lazily: either control shows once they do, and then the flow branches.
+    await expect(replace.or(input)).toBeVisible();
     if (await replace.isVisible()) {
       await replace.click();
     }
-    const input = field.locator('input[type="password"]');
     await input.fill(secret);
-    const first = await save(page, text);
+    const first = await save(page, text, "the secret's replacement");
     expect(first.status()).toBe(200);
     // The answer and the page say a secret is stored, never what it is.
     expect(await first.text()).not.toContain(secret);
@@ -259,12 +300,12 @@ test.describe('settings', () => {
     // --- Clear: the save deletes it ---
     await page.getByRole('button', { name: text.edit, exact: true }).click();
     await field.getByRole('button', { name: words.clear, exact: true }).click();
-    const second = await save(page, text);
+    const second = await save(page, text, "the secret's clearing");
     expect(second.status()).toBe(200);
     await expect(field).toContainText(words.notSet);
   });
 
   // Adding a language reshapes every name field of the tenant, and the run's
   // two tenants are shared by flows that type into those fields in parallel.
-  test.fixme('adds a content language, whose name field then appears (needs an isolated tenant)', () => {});
+  test.fixme('adds a content language, whose name field then appears (waits for a development tenant of its own, or a nightly project with one worker)', () => {});
 });

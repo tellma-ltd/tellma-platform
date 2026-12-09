@@ -129,5 +129,5 @@ test.describe('roles', () => {
   // third language, which is then removed: adding and removing a language
   // reshapes every name field of a tenant, and the run's two tenants are
   // shared by flows that type into those fields in parallel.
-  test.fixme('marks the drift of a filter saved under a language the tenant has since removed (needs an isolated tenant)', () => {});
+  test.fixme('marks the drift of a filter saved under a language the tenant has since removed (waits for a development tenant of its own, or a nightly project with one worker)', () => {});
 });

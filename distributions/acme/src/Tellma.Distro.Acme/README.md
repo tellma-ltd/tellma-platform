@@ -48,7 +48,9 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   their sessions everywhere ends no other flow's, the two stewards `steward-en@localhost` and
   `steward-ar@localhost` (`Administrator`), whom the administration pages' flows alone sign in and
   step up with a passkey, the two auditors `auditor-en@localhost` and `auditor-ar@localhost`
-  (`UserReaders`), in
+  (`UserReaders`), whose own preferences the browser suite's flows change, the two expiring
+  auditors `expiring-en@localhost` and `expiring-ar@localhost` (`UserReaders`), whose user record
+  only the browser suite's nightly expiry flow edits, in
   tenant 2 only `sandbox@localhost` (`Sales`), and the service account "Acme Integration"
   (`Sales`, no credentials until a test issues them);
 - two users for the administration pages: `new-user@example.com`, neither invited nor joined, a

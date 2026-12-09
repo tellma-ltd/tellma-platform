@@ -199,9 +199,13 @@ the development host on `ACME_WEB` or with another worktree.
   on its account, and `saveSteppingUp` answers the refused first Save's step-up with it, so no
   other principal's identity session is ever stepped up. The auditors, user readers of tenants 1
   and 2, one per project (`cast.auditor`), are the principals whose own preferences the admin
-  flows change (each change is reset in the same flow) and whom a nightly flow grants the
-  auditors' role for a minute and a half. A flow that invites a person reads the mail drop
-  (`droppedTo`) for the invitation.
+  flows change (each change is reset in the same flow); their profile saves run in tenant 2,
+  whose permission set no flow on PR moves, since a profile save whose set moves between its
+  check and its write is refused as stale. The expiring auditors, user readers of tenants 1 and 2,
+  one per project (`cast.expiring`), are the principals whose user record only the nightly expiry
+  flow edits: it grants the project's one the auditors' role for a minute and a half. Every wait
+  for a save's answer (`nextSave`) fails within 30 s, naming the save. A flow that invites a
+  person reads the mail drop (`droppedTo`) for the invitation.
   The pin keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs
   in as the project's keeper, runs serially, and clears both pin preferences before each test. Every other
   flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes

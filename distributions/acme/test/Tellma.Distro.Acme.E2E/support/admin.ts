@@ -158,7 +158,7 @@ export async function saveSteppingUp(
   segment: string,
   lang: AcmeLanguage,
 ): Promise<Response> {
-  const refused = nextSave(page, segment);
+  const refused = nextSave(page, segment, 'the first Save, which the step-up refuses');
   await page.locator(DETAILS.save).click();
   expect((await refused).status()).toBe(401);
   return stepUpAndSave(page, segment, lang);
@@ -179,7 +179,7 @@ export async function saveStepped(
   segment: string,
   lang: AcmeLanguage,
 ): Promise<Response> {
-  const first = nextSave(page, segment);
+  const first = nextSave(page, segment, 'the first Save');
   await page.locator(DETAILS.save).click();
   const answer = await first;
   return answer.status() === 401 ? stepUpAndSave(page, segment, lang) : answer;
@@ -212,22 +212,34 @@ async function stepUpAndSave(page: Page, segment: string, lang: AcmeLanguage): P
   await expect(page.locator(DETAILS.save)).toBeVisible();
 
   // --- The second Save, under the stepped-up session ---
-  const saved = nextSave(page, segment);
+  const saved = nextSave(page, segment, 'the Save after the step-up');
   await page.locator(DETAILS.save).click();
   return saved;
 }
 
+/** How long a flow waits for a save's answer before it fails, naming the save. */
+export const SAVE_TIMEOUT_MS = 30_000;
+
 /**
- * Waits for the next answer to a save of an admin page.
+ * Waits for the next answer to a save of an admin page. A save that never
+ * comes back fails within {@link SAVE_TIMEOUT_MS}, naming the segment and the
+ * step, so a hung Save shows where it stalled.
  *
  * @param page - The page.
  * @param segment - The page's API segment, such as `users` or `settings`.
+ * @param step - The step that saves, named in the failure.
  * @returns The answer.
  */
-export function nextSave(page: Page, segment: string): Promise<Response> {
-  return page.waitForResponse((answer) =>
-    new URL(answer.url()).pathname.endsWith(`/${segment}/save`),
-  );
+export function nextSave(page: Page, segment: string, step: string): Promise<Response> {
+  return page
+    .waitForResponse((answer) => new URL(answer.url()).pathname.endsWith(`/${segment}/save`), {
+      timeout: SAVE_TIMEOUT_MS,
+    })
+    .catch((error: unknown) => {
+      throw new Error(`No ${segment}/save came back within ${SAVE_TIMEOUT_MS} ms of ${step}.`, {
+        cause: error,
+      });
+    });
 }
 
 /**

@@ -111,26 +111,42 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>
         ///     A member of the user readers' role in every development tenant, which reads the users and
         ///     no role, so a user's page shows it no Access tab; the English end-to-end flows of the
-        ///     administration pages sign in as it and change its own preferences, and a nightly one
-        ///     grants it the auditors' role for a minute and a half, then watches its Edit disable at
-        ///     the end.
+        ///     administration pages sign in as it and change its own preferences, and no flow edits its
+        ///     user record.
         /// </summary>
         public static readonly AcmeDevelopmentPrincipal AuditorEnglish = new(
             "auditor-en@localhost", "00000000-0000-0000-0000-000000000014", "Auditor", "المدقق");
 
         /// <summary>
         ///     A member of the user readers' role in every development tenant whom the Arabic end-to-end
-        ///     flows of the administration pages sign in as, and grant the auditors' role nightly as they
-        ///     do the English auditor; the end-to-end setup sets its account to read Arabic.
+        ///     flows of the administration pages sign in as, as the English ones do the English auditor;
+        ///     the end-to-end setup sets its account to read Arabic.
         /// </summary>
         public static readonly AcmeDevelopmentPrincipal AuditorArabic = new(
             "auditor-ar@localhost", "00000000-0000-0000-0000-000000000015", "Arabic Auditor", "المدققة");
+
+        /// <summary>
+        ///     A member of the user readers' role in every development tenant whose user record only the
+        ///     English nightly expiry flow edits: it grants the principal the auditors' role for a minute
+        ///     and a half, then watches its Edit disable at the end, with no other flow writing the record
+        ///     meanwhile.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ExpiringEnglish = new(
+            "expiring-en@localhost", "00000000-0000-0000-0000-000000000024", "Expiring Auditor", "المدقق المؤقت");
+
+        /// <summary>
+        ///     The Arabic nightly expiry flow's principal, a member of the user readers' role in every
+        ///     development tenant whose record no other flow edits; the end-to-end setup sets its account
+        ///     to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal ExpiringArabic = new(
+            "expiring-ar@localhost", "00000000-0000-0000-0000-000000000025", "Arabic Expiring Auditor", "المدققة المؤقتة");
 
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
         public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } =
         [
             SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
-            StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic,
+            StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, ExpiringEnglish, ExpiringArabic,
         ];
     }
 

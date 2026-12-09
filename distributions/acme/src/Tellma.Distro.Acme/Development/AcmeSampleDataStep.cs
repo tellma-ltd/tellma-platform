@@ -71,10 +71,10 @@ namespace Tellma.Distro.Acme.Development
         ///     bar's end-to-end principals, 4 the Arabic-reading administrator, 5 the first
         ///     administrator's assigned invoices, 6 the tabs tester, and 7 the administration pages'
         ///     stewards and auditors, the user readers' and auditors' roles, and the new and the
-        ///     invited user; a re-run at this version inserts what a tenant provisioned at an earlier
-        ///     version lacks.
+        ///     invited user, and 8 the expiring auditors; a re-run at this version inserts what a tenant
+        ///     provisioned at an earlier version lacks.
         /// </summary>
-        public const int StepVersion = 7;
+        public const int StepVersion = 8;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -504,6 +504,8 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.StewardArabic, WellKnownIds.AdministratorRoleId),
                 (AcmeDevelopmentPrincipals.AuditorEnglish, roles[AcmeSampleData.UserReadersRoleCode]),
                 (AcmeDevelopmentPrincipals.AuditorArabic, roles[AcmeSampleData.UserReadersRoleCode]),
+                (AcmeDevelopmentPrincipals.ExpiringEnglish, roles[AcmeSampleData.UserReadersRoleCode]),
+                (AcmeDevelopmentPrincipals.ExpiringArabic, roles[AcmeSampleData.UserReadersRoleCode]),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {

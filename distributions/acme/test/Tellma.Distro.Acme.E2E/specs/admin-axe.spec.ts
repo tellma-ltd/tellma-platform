@@ -20,11 +20,16 @@ import { animationsFinished } from '../support/entity';
 // and the dark theme: that subset, then the users' search page, a role's
 // permissions with a Filter cell's popup open and its members, the General
 // tab with its language confirmation and its step-up notice, a generic
-// category tab, the Invite and Preferences dialogs, the access page's By
-// user tab and its empty state, and My settings' Language & region, Display
-// and Notifications sections. The credentials dialogs are scanned where a
-// service account is made, by the users flow. No flow saves: every edit is
-// cancelled.
+// category tab with a setting's picker popup open in edit mode, the New
+// user's Period pane open in view mode, the Invite and Preferences dialogs,
+// the access page's By user tab and its empty state, and My settings'
+// Language & region, Display and Notifications sections. The credentials
+// dialogs are scanned where a service account is made, by the users flow, in
+// the light theme on PR and in the dark one nightly. No flow saves: every
+// edit is cancelled.
+
+/** The Sales tab's setting whose picker popup the battery scans open. */
+const PICKER_SETTING = 'acme.sales.defaultCurrencyId';
 
 /**
  * Scans the page once its finite animations have run.
@@ -142,15 +147,48 @@ async function scanRest(
   await page.getByRole('alertdialog').getByRole('button', { name: text.discard }).click();
   await expect(page.locator(DETAILS.edit)).toBeVisible();
 
-  // --- A category tab with no body of the distribution's own ---
+  // --- A category tab with no body of the distribution's own, then a setting's picker popup in edit mode ---
   await page.goto(`/${ACME_TENANTS.sandbox}/settings/sales`);
   await expect(page.locator('[data-tm-setting]').first()).toBeVisible();
+  // Edit may still show inactive, with its reason, as the tab loads; an inactive control has no
+  // contrast floor, and axe rates it all the same, so the scan reads Edit once it is enabled.
+  await expect(page.locator(DETAILS.edit)).toBeEnabled();
   await scan(page);
+  await page.locator(DETAILS.edit).click();
+  const picker = page.locator(`[data-tm-setting="${PICKER_SETTING}"]`).getByRole('combobox');
+  await picker.click();
+  await picker.pressSequentially('U');
+  await expect(page.getByRole('option').first()).toBeVisible();
+  await scan(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await page.locator(DETAILS.cancel).click();
+  // A typed search changes no value, so Cancel may leave at once or ask first.
+  const discard = page.getByRole('alertdialog').getByRole('button', { name: text.discard });
+  await expect(page.locator(DETAILS.edit).or(discard)).toBeVisible();
+  if (await discard.isVisible()) {
+    await discard.click();
+  }
+  await expect(page.locator(DETAILS.edit)).toBeVisible();
 
   // --- The Invite dialog on the New user, cancelled ---
   const [user] = await firstRow(page, client, 'users', 'Id', "Email = 'new-user@example.com'");
   await page.goto(`/1/users/${String(user)}`);
   await landed(page);
+
+  // --- The New user's Period pane, read-only in view mode, from F2 on a membership's Period cell ---
+  await page
+    .locator('tm-user-memberships [role="row"]')
+    .nth(1)
+    .locator('[role="gridcell"]')
+    .nth(1)
+    .click();
+  await page.keyboard.press('F2');
+  await expect(page.locator('[data-tm-popup]')).toBeVisible();
+  await scan(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-tm-popup]')).toBeHidden();
+
   await page.getByRole('button', { name: words.invite, exact: true }).click();
   const invite = page.getByRole('dialog');
   await expect(invite).toBeVisible();

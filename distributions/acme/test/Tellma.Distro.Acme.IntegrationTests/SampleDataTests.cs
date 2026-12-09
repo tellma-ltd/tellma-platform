@@ -179,6 +179,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.StewardArabic,
                     AcmeDevelopmentPrincipals.AuditorEnglish,
                     AcmeDevelopmentPrincipals.AuditorArabic,
+                    AcmeDevelopmentPrincipals.ExpiringEnglish,
+                    AcmeDevelopmentPrincipals.ExpiringArabic,
                 ];
                 if (tenant == Sandbox)
                 {
@@ -676,7 +678,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
             return principal == AcmeDevelopmentPrincipals.CenterReader ? AcmeSampleData.CenterReadersRoleCode
                 : principal == AcmeDevelopmentPrincipals.CustomerEditor ? AcmeSampleData.CustomerEditorsRoleCode
                 : principal == AcmeDevelopmentPrincipals.AuditorEnglish
-                    || principal == AcmeDevelopmentPrincipals.AuditorArabic ? AcmeSampleData.UserReadersRoleCode
+                    || principal == AcmeDevelopmentPrincipals.AuditorArabic
+                    || principal == AcmeDevelopmentPrincipals.ExpiringEnglish
+                    || principal == AcmeDevelopmentPrincipals.ExpiringArabic ? AcmeSampleData.UserReadersRoleCode
                 : principal == AcmeDevelopmentPrincipals.AdministratorArabic
                     || principal == AcmeDevelopmentPrincipals.SessionEnglish
                     || principal == AcmeDevelopmentPrincipals.SessionArabic

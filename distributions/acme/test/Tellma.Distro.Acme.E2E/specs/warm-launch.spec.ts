@@ -46,10 +46,14 @@ const FAMILIES = [
 /** The search pages whose headers and skeleton rows the warm launch checks: a list and a tree. */
 const SEARCH_PAGES = ['/1/customers', '/1/centers'] as const;
 
+/** The Language & region section's fields that always show: language, calendar, time zone and region. */
+const REGION_FIELDS = 4;
+
 /**
  * When the Language & region section's heading, its Region field's label and
- * that field's value first showed, measured in the page from the document's
- * start.
+ * every field's value first showed, measured in the page from the document's
+ * start: the language, the calendar, the time zone, the region, and the
+ * digits when the language has native ones.
  *
  * @param page - The page, navigating to the section.
  * @returns The time, in milliseconds.
@@ -57,19 +61,25 @@ const SEARCH_PAGES = ['/1/customers', '/1/centers'] as const;
 function regionShownAt(page: Page): Promise<number> {
   return page
     .waitForFunction(
-      () => {
+      (fields) => {
         const main = document.querySelector('main');
         const heading = main?.querySelector('h1');
-        const region = main?.querySelector('tm-region-field');
-        const label = region?.querySelector('label');
-        const value = region?.querySelector('[role="combobox"]')?.textContent?.trim() ?? '';
+        const label = main?.querySelector('tm-region-field label');
+        // --- Every visible field's value: a box's typed value, or a list's text ---
+        const boxes = [...(main?.querySelectorAll('[role="combobox"]') ?? [])].filter((box) =>
+          box.checkVisibility(),
+        );
+        const values = boxes.map((box) =>
+          (box instanceof HTMLInputElement ? box.value : (box.textContent ?? '')).trim(),
+        );
         return heading?.checkVisibility() === true &&
           label?.checkVisibility() === true &&
-          value !== ''
+          values.length >= fields &&
+          values.every((value) => value !== '')
           ? performance.now()
           : null;
       },
-      undefined,
+      REGION_FIELDS,
       { polling: 'raf' },
     )
     .then((handle) => handle.jsonValue() as Promise<number>);

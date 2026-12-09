@@ -20,7 +20,9 @@ import { DETAILS, openTenant } from '../support/details';
 // permission whose filter the save refuses and fixes it from the error
 // summary, then invites a person and issues and copies a service account's
 // credentials. A flow may click a field to type in it, as a pointer does
-// nothing a key could not; every press of a control is a key. Both projects
+// nothing a key could not; every press of a control is a key. Tab cycles
+// inside the Invite dialog, and each dialog gives the focus back to the
+// button that opened it. Both projects
 // run every flow, the arrows across a grid's cells following the reading
 // direction.
 
@@ -93,6 +95,40 @@ async function pressUntil(
  */
 function focused(locator: Locator): () => Promise<boolean> {
   return () => locator.evaluate((element) => element === document.activeElement).catch(() => false);
+}
+
+/** The most Tab presses a dialog's cycle may take before it comes back to where it started. */
+const DIALOG_TAB_LIMIT = 20;
+
+/**
+ * Checks that a dialog traps Tab: pressed again and again from the control
+ * that has the focus, Tab never leaves the dialog, and passes from its last
+ * control back to its first, so it comes back to where it started.
+ *
+ * @param page - The page, the focus inside the dialog.
+ * @param dialog - The dialog.
+ */
+async function expectTabCycle(page: Page, dialog: Locator): Promise<void> {
+  const inside = (): Promise<boolean> =>
+    dialog.evaluate((element) => element.contains(document.activeElement));
+  expect(await inside(), 'the focus starts inside the dialog').toBe(true);
+  // The control the cycle starts from carries a mark, read after each press.
+  await page.evaluate(() => document.activeElement?.setAttribute('data-e2e-tab-start', ''));
+  let presses = 0;
+  let back = false;
+  while (!back && presses < DIALOG_TAB_LIMIT) {
+    await page.keyboard.press('Tab');
+    presses++;
+    expect(await inside(), `Tab ${presses} keeps the focus inside the dialog`).toBe(true);
+    back = await page.evaluate(
+      () => document.activeElement?.hasAttribute('data-e2e-tab-start') === true,
+    );
+  }
+  await page.evaluate(() =>
+    document.querySelector('[data-e2e-tab-start]')?.removeAttribute('data-e2e-tab-start'),
+  );
+  expect(back, `Tab comes back to where it started within ${DIALOG_TAB_LIMIT} presses`).toBe(true);
+  expect(presses, 'the dialog has more than one control to Tab between').toBeGreaterThan(1);
 }
 
 /**
@@ -288,7 +324,7 @@ test.describe('the admin pages from the keyboard', () => {
       await expect(filter).toContainText(GOOD_FILTER);
 
       // --- Save again, from the keyboard: it lands ---
-      const saved = nextSave(page, 'roles');
+      const saved = nextSave(page, 'roles', 'the Save from the keyboard');
       await pressUntil(page, 'Tab', focused(page.locator(DETAILS.save)));
       await page.keyboard.press('Enter');
       expect((await saved).status()).toBe(200);
@@ -322,6 +358,8 @@ test.describe('the admin pages from the keyboard', () => {
       await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
+      // --- Tab cycles inside the dialog, from its last control back to its first ---
+      await expectTabCycle(page, dialog);
       const send = dialog.getByRole('button', { name: words.invite, exact: true });
       await pressUntil(page, 'Tab', focused(send), 6);
       const invited = page.waitForResponse((response) =>
@@ -330,10 +368,8 @@ test.describe('the admin pages from the keyboard', () => {
       await page.keyboard.press('Enter');
       expect((await invited).status()).toBe(200);
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      // The focus comes back to the page, not to the document's body.
-      await expect
-        .poll(() => page.evaluate(() => document.activeElement !== document.body))
-        .toBe(true);
+      // The focus comes back to the button that opened the dialog.
+      await expect.poll(focused(inviteButton)).toBe(true);
 
       // --- A service account, saved under the stepped-up session ---
       await page.goto('/1/users/new');
@@ -375,9 +411,8 @@ test.describe('the admin pages from the keyboard', () => {
       await pressUntil(page, 'Tab', focused(done), 6);
       await page.keyboard.press('Enter');
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      await expect
-        .poll(() => page.evaluate(() => document.activeElement !== document.body))
-        .toBe(true);
+      // The focus comes back to the button that opened the first of the two dialogs.
+      await expect.poll(focused(issue)).toBe(true);
     });
   });
 });

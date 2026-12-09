@@ -22,10 +22,16 @@ import { animationsFinished } from '../support/entity';
 // the sample's Invited user's delivery, which no email backs, and changes
 // that user's notification settings through Preferences, none of which
 // needs a step-up. The auditor, who may only read users, meets a user with
-// no Access tab, and Edit disabled. Each run's own users are named by the
-// clock. Both projects run every flow, each with principals whose accounts
-// read its language, so the grid, its window editor and the dialogs run
-// right to left too.
+// no Access tab, and Edit disabled. Nightly, the steward grants the expiring
+// auditor, a reader of users whose record no other flow edits, the Auditors
+// role for a minute and a half, and that user's Edit on a customer disables
+// at the end. Each run's own users are named by the clock. Both projects run
+// every flow, each with principals whose accounts read its language, so the
+// grid, its window editor and the dialogs run right to left too. Firefox and
+// WebKit run the New user's read and the Preferences change, in English; the
+// steward's flows step up with Chromium's virtual authenticator, so they run
+// in Chromium alone. The service account's flow runs again nightly in the
+// dark theme, so its dialogs' scans read both themes.
 
 /** How long a flow waits for an email to reach the mail drop. */
 const DROP_TIMEOUT_MS = 30_000;
@@ -158,7 +164,7 @@ async function chooseKind(page: Page, kind: string): Promise<void> {
 }
 
 test.describe('users', () => {
-  test('the sample New user shows its badge and its scheduled and ended memberships', async ({
+  test('the sample New user shows its badge and its scheduled and ended memberships @cross-engine', async ({
     page,
     cast,
     lang,
@@ -201,7 +207,7 @@ test.describe('users', () => {
     await expect(page.locator('.tm-user-sign-in__error')).toHaveCount(0);
   });
 
-  test("changes another user's notification settings through Preferences", async ({
+  test("changes another user's notification settings through Preferences @cross-engine", async ({
     page,
     cast,
     lang,
@@ -342,7 +348,7 @@ test.describe('users', () => {
       await expect(page.locator('.tm-user-sign-in__error')).toHaveCount(0);
     });
 
-    test("gives the auditor an Auditors membership ending in a minute and a half, whose end disables the auditor's Edit @nightly", async ({
+    test('gives the expiring auditor an Auditors membership ending in a minute and a half, whose end disables its Edit @nightly', async ({
       page,
       newContext,
       cast,
@@ -351,8 +357,17 @@ test.describe('users', () => {
       const words = ADMIN_TEXT[lang];
       // A minute and a half of membership, then the client's own timer at its end.
       test.setTimeout(360_000);
+
+      // --- The expiring auditor signs in first, in a context of its own, and opens a customer it may not read yet ---
+      // Its sign-in and its page load come before the save, so the window is spent on the check.
+      const auditorPage = await (await newContext()).newPage();
+      await openTenant(auditorPage, cast.expiring);
       const client = await openTenant(page, cast.steward);
-      const [auditor] = await firstRow(page, client, 'users', 'Id', `Email = '${cast.auditor}'`);
+      const customer = `/1/customers/${await customerId(page, client, 'C-001')}`;
+      await auditorPage.goto(customer, { waitUntil: 'load' });
+
+      // --- The steward opens the expiring auditor's record, which no other flow edits ---
+      const [auditor] = await firstRow(page, client, 'users', 'Id', `Email = '${cast.expiring}'`);
       await withPasskey(page, cast.steward, `/1/users/${String(auditor)}`);
       await page.locator(DETAILS.edit).click();
       await expect(page.locator(DETAILS.save)).toBeVisible();
@@ -385,23 +400,21 @@ test.describe('users', () => {
       await page.keyboard.press('Control+Enter');
       await expect(pane).toBeHidden();
 
-      // --- The save, its window shortened on the way to end a minute and a half from now ---
-      // No editor offers so short a window; the server takes any window that has not ended.
-      const endsAt = Date.now() + 90_000;
+      // --- The save, its window shortened on the way to end a minute and a half after it is sent ---
+      // No editor offers so short a window; the server takes any window that has not ended. The end
+      // counts from the save that lands, after the step-up, so the step-up spends none of it.
+      let endsAt = Number.POSITIVE_INFINITY;
       await page.context().route(isUserSave, async (route) => {
         const body = route.request().postDataJSON() as unknown;
+        endsAt = Date.now() + 90_000;
         shorten(body, endsAt);
         await route.continue({ postData: JSON.stringify(body) });
       });
       expect((await saveSteppingUp(page, 'users', lang)).status()).toBe(200);
       await page.context().unroute(isUserSave);
 
-      // --- The auditor, in a context of its own, may edit a customer until the end ---
-      const auditorPage = await (await newContext()).newPage();
-      const auditorClient = await openTenant(auditorPage, cast.auditor);
-      await auditorPage.goto(
-        `/1/customers/${await customerId(auditorPage, auditorClient, 'C-001')}`,
-      );
+      // --- The expiring auditor's customer, reloaded once the save lands, may be edited until the end ---
+      await auditorPage.reload();
       await landed(auditorPage);
       expect(Date.now()).toBeLessThan(endsAt);
       await expect(auditorPage.locator(DETAILS.edit)).toBeEnabled();
@@ -412,54 +425,62 @@ test.describe('users', () => {
       });
     });
 
-    test('creates a service account, issues its credentials and copies both', async ({
-      page,
-      cast,
-      lang,
-    }) => {
-      const words = ADMIN_TEXT[lang];
-      const name = `E2E service ${Date.now()}`;
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-      // The warm-up, the passkey and the second sign-in come before the flow itself.
-      test.slow();
-      await withPasskey(page, cast.steward, '/1/users/new');
-      await page.locator('[data-tm-field="Name"] input').first().fill(name);
-      await chooseKind(page, USERS_TEXT[lang].service);
-      expect((await saveSteppingUp(page, 'users', lang)).status()).toBe(200);
-      await expect(page.locator(DETAILS.edit)).toBeFocused();
+    // The flow runs in the light theme on PR, and nightly again in the dark one, so its dialogs'
+    // axe scans read both themes.
+    for (const { theme, title } of [
+      { theme: 'light', title: '' },
+      { theme: 'dark', title: ', in the dark theme @nightly' },
+    ] as const) {
+      test(`creates a service account, issues its credentials and copies both${title}`, async ({
+        page,
+        cast,
+        lang,
+      }) => {
+        await page.emulateMedia({ colorScheme: theme });
+        const words = ADMIN_TEXT[lang];
+        const name = `E2E service ${Date.now()}`;
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        // The warm-up, the passkey and the second sign-in come before the flow itself.
+        test.slow();
+        await withPasskey(page, cast.steward, '/1/users/new');
+        await page.locator('[data-tm-field="Name"] input').first().fill(name);
+        await chooseKind(page, USERS_TEXT[lang].service);
+        expect((await saveSteppingUp(page, 'users', lang)).status()).toBe(200);
+        await expect(page.locator(DETAILS.edit)).toBeFocused();
 
-      // --- Issue credentials: confirmed, then shown once ---
-      await page
-        .getByRole('button', { name: USERS_TEXT[lang].issueCredentials, exact: true })
-        .click();
-      const confirm = page.getByRole('dialog');
-      // The confirmation and the dialog that shows the secret once are under axe here, where one is made.
-      await expect(confirm).toBeVisible();
-      await animationsFinished(page);
-      await expectNoAxeViolations(page);
-      await confirm
-        .getByRole('button', { name: USERS_TEXT[lang].issueCredentials, exact: true })
-        .click();
-      const shown = page
-        .getByRole('dialog')
-        .filter({ has: page.getByRole('button', { name: words.copyBoth }) });
-      await expect(shown).toBeVisible();
-      await animationsFinished(page);
-      await expectNoAxeViolations(page);
-      await shown.getByRole('button', { name: words.copyBoth }).click();
+        // --- Issue credentials: confirmed, then shown once ---
+        await page
+          .getByRole('button', { name: USERS_TEXT[lang].issueCredentials, exact: true })
+          .click();
+        const confirm = page.getByRole('dialog');
+        // The confirmation and the dialog that shows the secret once are under axe here, where one is made.
+        await expect(confirm).toBeVisible();
+        await animationsFinished(page);
+        await expectNoAxeViolations(page);
+        await confirm
+          .getByRole('button', { name: USERS_TEXT[lang].issueCredentials, exact: true })
+          .click();
+        const shown = page
+          .getByRole('dialog')
+          .filter({ has: page.getByRole('button', { name: words.copyBoth }) });
+        await expect(shown).toBeVisible();
+        await animationsFinished(page);
+        await expectNoAxeViolations(page);
+        await shown.getByRole('button', { name: words.copyBoth }).click();
 
-      // --- Copy both: the clipboard holds the client id and the secret, and Done closes without asking ---
-      const copied = await page.evaluate(() => navigator.clipboard.readText());
-      expect(copied.split('\n')).toHaveLength(2);
-      await shown.getByRole('button', { name: words.done, exact: true }).click();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
+        // --- Copy both: the clipboard holds the client id and the secret, and Done closes without asking ---
+        const copied = await page.evaluate(() => navigator.clipboard.readText());
+        expect(copied.split('\n')).toHaveLength(2);
+        await shown.getByRole('button', { name: words.done, exact: true }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
 
-      // --- The Sign-in tab shows the client id, never the secret ---
-      await page.getByRole('tab', { name: words.signInTab, exact: true }).click();
-      const clientId = copied.split('\n')[0]!.split(/:\s*/u).pop()!;
-      await expect(page.locator('.tm-user-sign-in__client')).toHaveText(clientId);
-      const secret = copied.split('\n')[1]!.split(/:\s*/u).pop()!;
-      await expect(page.locator('body')).not.toContainText(secret);
-    });
+        // --- The Sign-in tab shows the client id, never the secret ---
+        await page.getByRole('tab', { name: words.signInTab, exact: true }).click();
+        const clientId = copied.split('\n')[0]!.split(/:\s*/u).pop()!;
+        await expect(page.locator('.tm-user-sign-in__client')).toHaveText(clientId);
+        const secret = copied.split('\n')[1]!.split(/:\s*/u).pop()!;
+        await expect(page.locator('body')).not.toContainText(secret);
+      });
+    }
   });
 });

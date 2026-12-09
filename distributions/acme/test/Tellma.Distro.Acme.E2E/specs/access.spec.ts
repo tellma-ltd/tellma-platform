@@ -10,7 +10,7 @@ import { openTenant } from '../support/details';
 // administrator opens By permission on Acme's sales invoices' Save, whose
 // holders the sample roles grant, then follows a holder's name to By user,
 // which the URL carries. Both projects run it, each with an administrator
-// whose account reads its language.
+// whose account reads its language, and Firefox and WebKit run it in English.
 
 /** The access page's tab labels, by language. */
 const TABS: Readonly<Record<AcmeLanguage, { readonly byUser: string }>> = {
@@ -19,7 +19,7 @@ const TABS: Readonly<Record<AcmeLanguage, { readonly byUser: string }>> = {
 };
 
 test.describe('access', () => {
-  test("lists who may save sales invoices, then shows a holder's access by user", async ({
+  test("lists who may save sales invoices, then shows a holder's access by user @cross-engine", async ({
     page,
     cast,
     lang,
