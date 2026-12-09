@@ -354,7 +354,9 @@ describe('the launcher', () => {
     loader = TestbedHarnessEnvironment.documentRootLoader(router.fixture);
     shell = await loader.getHarness(TmTenantShellHarness);
     if (options.load === undefined) {
-      // The bar loads the chunk once the browser is idle.
+      // The bar loads the chunk once the browser is idle, which a busy runner may not grant within
+      // the wait: the wait's own turns keep the browser busy. The spec starts it as a hover would.
+      TestBed.inject(TmLauncher).ɵprefetch();
       await tmSettleUntil(() => TestBed.inject(TmLauncher).ɵsurface() !== null, "the launcher's chunk lands");
     }
   }
@@ -1263,8 +1265,15 @@ describe('the launcher', () => {
     /** Whether the app reported a launcher error. */
     const reported = (): boolean => rig.telemetry.recent().some((item) => item.name === 'tm.error.captured' && item.props['where'] === 'tm-launcher');
 
-    /** Waits for the launcher's chunk, which the bar loads once the browser is idle. */
-    const landed = (): Promise<void> => tmSettleUntil(() => launcher().ɵsurface() !== null, "the launcher's chunk lands");
+    /**
+     * Starts the launcher's chunk, as a hover on the Menu button would, and waits for it. The bar's
+     * own load waits for the browser to be idle, which a busy runner may not grant within the wait,
+     * whose turns keep the browser busy; the chunk loads once, whichever starts it.
+     */
+    const landed = async (): Promise<void> => {
+      launcher().ɵprefetch();
+      await tmSettleUntil(() => launcher().ɵsurface() !== null, "the launcher's chunk lands");
+    };
 
     it('shows a skeleton while an open waits for the chunk, then the panel', async () => {
       const panel = latch();

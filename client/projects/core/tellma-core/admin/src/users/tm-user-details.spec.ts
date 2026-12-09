@@ -325,13 +325,19 @@ describe('the user page', () => {
     });
 
     it('re-renders the words at the next boundary among the rows', async () => {
-      await start({}, () => Date.now());
-      const soon = new Date(Date.now() + 400).toISOString();
+      // The page reads the time through the injected clock alone, and the spec moves that clock:
+      // a slow render cannot pass the boundary, and the boundary's timer, which reads the clock
+      // again, finds it passed only once the spec has moved it. The muted style reads the clock at
+      // each check while the words wait for that timer, so the wait is on the words.
+      let now = NOW;
+      await start({}, () => now);
+      const soon = new Date(NOW + 400).toISOString();
       const rendered = await render(user({ roleMemberships: [{ id: 71, userId: 7, roleId: 3, startsAt: null, endsAt: soon, notes: null }] }));
       const grid = await rendered.loader.getHarness(TmMembershipsHarness);
       expect((await grid.getPeriods())[0]).toMatch(/^Active until /u);
 
-      await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('.tm-user-memberships__expired') !== null, 'the window ends');
+      now = NOW + 401;
+      await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('.tm-user-memberships__expired')?.textContent?.trim() === 'Expired', 'the window ends');
       expect((await grid.getPeriods())[0]).toBe('Expired');
     });
 
