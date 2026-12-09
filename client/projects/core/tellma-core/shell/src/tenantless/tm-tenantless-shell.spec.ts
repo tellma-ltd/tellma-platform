@@ -77,7 +77,7 @@ describe('the tenantless shell', () => {
       expect(wordmark()).toEqual({ href: '/', alt: 'Acme' });
       const [account, ...rest] = await triggers();
       expect(rest).toEqual([]);
-      // The name over the email; the avatar's initials are drawn below md only.
+      // The name over the email; the avatar's initials are drawn below sm only.
       const who = [...document.querySelectorAll('.tm-tenantless-shell__who > span')].map((element) => element.textContent);
       expect(who).toEqual(['Test User', 'test.user@example.com']);
       expect(await account.getText()).toContain('Test User');

@@ -23,13 +23,13 @@ import {
 // its marker shows, the app bar's items are checked cell by cell at 390,
 // 576, 768, 992, 1200 and 1440 px: the mark or the wordmark, Menu alone or
 // grouped with its word, search as an icon after the spacer, in the group,
-// or as a field of at most 280, 440 or 560 px with its keycap from xl, the
+// or as a field of at most 280, 440 or 560 px with its keycap from lg, the
 // 30 px bell and tray, the marker as a circle or a chip, and the session
 // button's avatar, tenant name and user name, with 30 px icon buttons and
-// gaps of 6 px below md and 8 px from md. The pinned bar shows at every
+// gaps of 6 px below sm and 8 px from sm. The pinned bar shows at every
 // width, as pills with the current one first below md; the launcher opens as
-// the sheet, full screen below sm and with the pinned band, below md, and as
-// the panel from md; the session menu opens inside the viewport, and the
+// the full-screen sheet below sm, and as the panel from sm, with the pinned
+// band below md; the session menu opens inside the viewport, and the
 // page never scrolls sideways. The sandbox serves three pins, the routed
 // page's last. A phone width and a desktop width run on each pull request;
 // the rest run nightly.
