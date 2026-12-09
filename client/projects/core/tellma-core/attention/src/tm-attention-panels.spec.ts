@@ -754,8 +754,8 @@ describe("the bell's and the tray's panels", () => {
         { title: 'Center HQ-01', href: '/17/centers/23', fresh: true },
         { title: 'Center HQ-02', href: '/17/centers/24', fresh: false },
       ]);
-      // The server routes no assignments yet, so the footer holds no link.
-      expect(await tray.getSeeAllHref()).toBeNull();
+      // The server routes the assignments' stack, so the footer links to the Assignments page.
+      expect(await tray.getSeeAllHref()).toBe('/17/assignments');
 
       await tray.openRow(0);
       await tmSettleUntil(() => rig.attention.open() === null, 'the panel closes');

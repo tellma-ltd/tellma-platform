@@ -106,6 +106,11 @@ forwarded-headers middleware as its first middleware, restricted to the deployme
 proxies/networks; see the [`Tellma.Identity.Web` README](../Tellma.Identity.Web/README.md) for the
 fail-closed configuration pattern.
 
+One address may ask for at most ten sign-in codes an hour. In Development only,
+`TellmaIdentity:Development:MaxEmailCodesPerAddressPerHour` raises that cap, for a test host whose
+many principals all sign in from one loopback address; start-up refuses it in any other environment,
+and below ten anywhere.
+
 EF Core migrations for the engine's database (SQL schema `idsvr`) live in the separate
 [`Tellma.Identity.Migrations`](../Tellma.Identity.Migrations/README.md) project.
 

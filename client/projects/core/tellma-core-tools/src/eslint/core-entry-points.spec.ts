@@ -47,6 +47,7 @@ describe('the @tellma/core entry-point table', () => {
       './entity',
       './error-paths',
       './expression-editor',
+      './import-result',
       './memory',
       './path-picker',
       './private',
@@ -83,6 +84,16 @@ describe('the @tellma/core entry-point table', () => {
     }
     for (const other of ['.', './attention', './shell', './entity', './search', './details']) {
       expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./admin')).toBe(false);
+    }
+  });
+
+  it('lets the search page and the stock pages import the import result view, and keeps it off the first frame and the details page', () => {
+    expect(TM_CORE_ENTRY_POINTS['./import-result']).toEqual({ load: 'lazy', imports: [] });
+    for (const host of ['./search', './admin']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, host).has('./import-result')).toBe(true);
+    }
+    for (const other of ['.', './attention', './shell', './entity', './details']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./import-result')).toBe(false);
     }
   });
 

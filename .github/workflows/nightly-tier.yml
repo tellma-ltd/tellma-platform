@@ -32,6 +32,8 @@
 #     top, so a @nightly or @perf test reaches them only when it is also tagged @cross-engine.
 #   - The Acme browser suite: its @nightly and @perf gates on Linux, and every flow on Windows
 #     against LocalDB, quarantined tests excluded; the PR tier runs the other flows on Linux.
+#   - The smoke of a clean clone (`pnpm run smoke`) on Windows against LocalDB; the PR tier runs it
+#     on Linux.
 #   - Quarantined Playwright tests (@quarantine) run in jobs of their own, ten times each, and
 #     report per test whether they passed, flaked or failed: the showcase's in
 #     client-e2e-quarantine, on every engine, and the Acme browser suite's in acme-e2e-quarantine,
@@ -311,6 +313,7 @@ jobs:
       # prompt, and every account's chain engine, .NET's included, trusts that store's roots. The
       # private key stays in the user's store, and the trust goes with the runner at the job's end.
       - name: Trust the development certificate
+        id: trust
         shell: pwsh
         run: |
           dotnet dev-certs https
@@ -382,6 +385,19 @@ jobs:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@quarantine"
+      # The smoke of a clean clone (`pnpm run smoke`) against LocalDB, over databases of its own:
+      # migrate, the provisioning of a third tenant, the web host over the published app, and one
+      # flow that signs the administrator in and opens search, details and the admin pages. The PR
+      # tier runs it on Linux. It runs whenever the certificate step succeeded, even after the
+      # browser suite failed, so each gives its own verdict.
+      - name: Acme smoke (Windows)
+        if: ${{ !cancelled() && steps.trust.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          TELLMA_E2E_SQL: localdb
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

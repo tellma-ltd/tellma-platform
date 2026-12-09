@@ -676,6 +676,73 @@ export class TmHomePageHarness extends ComponentHarness {
 export type TmHomePageView = 'hatch' | 'loading' | 'page';
 
 // @public
+export interface TmImportDialogColumn {
+    readonly choice: boolean;
+    readonly column: string;
+    readonly into: string;
+    readonly label: string;
+}
+
+// @public
+export class TmImportDialogHarness extends ComponentHarness {
+    back(): Promise<void>;
+    cancel(): Promise<void>;
+    chooseAnother(): Promise<void>;
+    chooseColumn(column: string, option: string): Promise<void>;
+    chooseFile(file: File): Promise<void>;
+    done(): Promise<void>;
+    downloadTemplate(): Promise<void>;
+    getColumns(): Promise<TmImportDialogColumn[]>;
+    getEnabledModes(): Promise<string[]>;
+    getImportDisabledReason(): Promise<string | null>;
+    getLead(): Promise<string | null>;
+    getMode(): Promise<string | null>;
+    getProblem(): Promise<string | null>;
+    getResult(): Promise<TmImportResultHarness>;
+    getRowKey(): Promise<string | null>;
+    getSheets(): Promise<string[]>;
+    getStep(): Promise<TmImportDialogStep>;
+    getWarnings(): Promise<string[]>;
+    hasAtomic(): Promise<boolean>;
+    hasIgnoreUnmapped(): Promise<boolean>;
+    hasImportAnyway(): Promise<boolean>;
+    static hostSelector: string;
+    import(): Promise<void>;
+    importAnyway(): Promise<void>;
+    isBackground(): Promise<boolean>;
+    isSensitive(): Promise<boolean>;
+    setMode(label: string): Promise<void>;
+    setRowKey(key: string): Promise<void>;
+    toggleAtomic(): Promise<void>;
+    toggleIgnoreUnmapped(): Promise<void>;
+}
+
+// @public
+export type TmImportDialogStep = 'check' | 'file' | 'result';
+
+// @public
+export class TmImportResultHarness extends ComponentHarness {
+    getChildren(): Promise<string | null>;
+    getCommitted(): Promise<string[]>;
+    getCounts(): Promise<string | null>;
+    getErrors(): Promise<string | null>;
+    getLines(): Promise<TmImportResultLine[]>;
+    getMore(): Promise<string | null>;
+    hasCopy(): Promise<boolean>;
+    hasWarnings(): Promise<boolean>;
+    static hostSelector: string;
+    isRunning(): Promise<boolean>;
+}
+
+// @public
+export interface TmImportResultLine {
+    readonly column: string;
+    readonly message: string;
+    readonly row: string;
+    readonly sheet: string;
+}
+
+// @public
 export class TmLauncherGroupHarness extends ComponentHarness {
     getEmptyText(): Promise<string | null>;
     getKind(): Promise<TmLauncherGroupKind>;
@@ -1000,10 +1067,12 @@ export class TmSearchPageHarness extends ComponentHarness {
     getColumnFilterNames(): Promise<string[]>;
     getContextRowIndexes(): Promise<number[]>;
     getCreate(): Promise<TmSearchPageCreate | null>;
+    getExport(): Promise<TmButtonHarness | null>;
     getFilterCount(): Promise<string>;
     getFilters(): Promise<TmSearchFiltersHarness | null>;
     getFiltersName(): Promise<string | null>;
     getGrid(): Promise<TmGridHarness | null>;
+    getImport(): Promise<TmButtonHarness | null>;
     getLegend(): Promise<string | null>;
     getList(): Promise<string | null>;
     getPager(): Promise<TmPagerHarness>;
@@ -1032,7 +1101,9 @@ export class TmSearchPageHarness extends ComponentHarness {
     isSelectionBusy(): Promise<boolean>;
     openColumnFilter(key: string): Promise<TmColumnFilterHarness>;
     openColumns(): Promise<TmColumnEditorHarness>;
+    openExportMenu(): Promise<TmMenuHarness>;
     openFilters(): Promise<TmSearchFiltersHarness>;
+    openMore(): Promise<TmMenuHarness>;
     openSelectionActions(): Promise<TmMenuHarness>;
     refresh(): Promise<void>;
     selectTab(label: string): Promise<void>;

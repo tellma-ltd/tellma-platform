@@ -2389,9 +2389,10 @@ describe('TmSearchHost', () => {
       expect(current.visible?.total).toBe(3);
     });
 
-    it("registers the host's own page actions, and those over the selection once the selection bar loads", async () => {
+    it("registers the host's own page actions, Export's and Import's, and those over the selection once the selection bar loads", async () => {
       const { api } = await open();
       await tmSettleUntil(() => contexts().actions().some((action) => action.id === 'search.select'), 'the selection bar loads');
+      await tmSettleUntil(() => contexts().actions().some((action) => action.id === 'search.export'), 'the Export controls load');
       expect(
         contexts()
           .actions()
@@ -2402,6 +2403,8 @@ describe('TmSearchHost', () => {
         'search.create',
         'search.deactivate',
         'search.delete',
+        'search.export',
+        'search.import',
         'search.open',
         'search.query',
         'search.refresh',

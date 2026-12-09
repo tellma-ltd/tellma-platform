@@ -62,7 +62,6 @@ import {
   type TmActionResult,
   type TmColumnInput,
   type TmColumnPlan,
-  type TmColumnPreference,
   type TmContextError,
   type TmEntityDeclarationInput,
   type TmEntityDescriptor,
@@ -131,7 +130,6 @@ import {
   tmSearchIsExpression,
   tmSearchIsTree,
   tmSearchMaxPage,
-  tmSearchOneValue,
   tmSearchPageSizes,
   tmSearchSameColumns,
   type TmSearchDeclaration,
@@ -163,6 +161,7 @@ import { TmSearchState as TmSearchStateView, tmSearchStateMessage, type TmSearch
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTmSearchTabsMenu } from './tm-search-tabs-menu';
 import { ɵTmSearchTiles } from './tm-search-tiles';
+import { ɵTmSearchTransfer } from './tm-search-transfer';
 import type { ɵTmSearchReturn, ɵTmSearchReturnHost } from './tm-search-return';
 import type { ɵTmSearchTreeGrid } from './tm-search-tree-grid';
 import type { ɵTmSearchTreeHost, ɵTmSearchTreeModel } from './tm-search-tree-model';
@@ -260,6 +259,16 @@ let treeGridType: Type<ɵTmSearchTreeGrid> | null = null;
 
 /** The return's module, once a page of this tab loaded it: a return reaches it at once, since only it writes snapshots. */
 let returnModule: typeof import('./tm-search-return') | null = null;
+
+/**
+ * Loads the reading of `search.query`'s and `search.set-columns`'s
+ * arguments, which only an invocation of either needs.
+ *
+ * @returns The chunk's exports.
+ */
+function argsChunk(): Promise<typeof import('./tm-search-args')> {
+  return import('./tm-search-args');
+}
 
 /**
  * The owner's module and its loader, which a test may replace to fail the
@@ -464,6 +473,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     ɵTmSearchBulk,
     ɵTmSearchTabsMenu,
     ɵTmSearchTiles,
+    ɵTmSearchTransfer,
   ],
   providers: [{ provide: ɵTM_SEARCH_CONTEXT, useFactory: (): TmSearchContext => inject(TmSearchHost).ɵcontext }],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -576,7 +586,28 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         </button>
       }
 
-      <!-- The declaration's primary page actions, after Create. -->
+      <!-- Export and Import, whose code loads apart from the route's right after the first render; below sm their
+           items open More, and while rows are selected the selection bar has their place. A picker has neither. -->
+      <!-- Their stand-in, the same buttons inert, so out of the tab order and the accessibility tree (the global styles
+           draw the chevron's empty box), holds their place from the first frame, so the page actions after them never move. It sits beside the block, not in its placeholder,
+           which the block drops before the controls' first update. Its data-transfer says which controls show: Export and
+           Import ('import'), Export alone ('export'), or none (no attribute); the global styles show it to match, and hide it once
+           the controls render or their chunk fails. -->
+      @if (bulkPage !== null) {
+        <span tmPageToolbar class="tm-search-host__transfer">
+          @defer (on immediate) {
+            <tm-search-transfer [page]="bulkPage" />
+          } @error {
+            <span hidden></span>
+          }
+          <span class="tm-search-transfer-standin" inert [attr.data-transfer]="transfer()">
+            <button tmButton>{{ text.export() }}</button>
+            <button tmButton>{{ text.import() }}</button>
+          </span>
+        </span>
+      }
+
+      <!-- The declaration's primary page actions, after Create, Export and Import. -->
       @for (action of primaryActions(); track action.id) {
         <button tmButton tmPageToolbar type="button" [attr.data-tm-action]="action.id" [pending]="running().has(action.id)" (click)="invoke(action.id)">
           @if (action.icon) {
@@ -584,6 +615,12 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           }
           {{ action.label }}
         </button>
+      }
+
+      <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. Before More,
+           whose menu code arrives after the first render, so More's arrival moves nothing. -->
+      @if (!selecting() && openIn(); as link) {
+        <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
       }
 
       <!-- More: the menu page actions; in the narrowest form, every declared one. The menu's code
@@ -611,11 +648,6 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             <!-- No bar: the page keeps its leading group, and rows can still be checked and cleared in the results. -->
           }
         </span>
-      }
-
-      <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. -->
-      @if (!selecting() && openIn(); as link) {
-        <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
       }
 
       <!-- Refresh re-reads the query; the pager ends the toolbar. Neither renders while the first load's
@@ -1597,7 +1629,11 @@ export class TmSearchHost implements OnInit {
   /** The wire cells of the rows on screen, in their order, which name the tiles. */
   protected readonly heldSet = computed(() => this.shown().set);
 
-  /** Whether the invalid filter's and the calculation's states offer Edit filter: every mode but a drill-through list, which has no filter expression. */
+  /**
+   * Whether the page edits what it lists: every mode but a drill-through
+   * list, which has no filter expression for the invalid filter's and the
+   * calculation's states to offer Edit filter on, and imports nothing.
+   */
   protected readonly editable = this.mode !== 'list';
 
   /** The declared tabs, each with its label in the active language. */
@@ -1783,22 +1819,44 @@ export class TmSearchHost implements OnInit {
           .map((action) => ({ id: action.id, icon: action.icon, label: this.#l10n.ɵtext(action.labelKey)() })),
   );
 
-  /** The More menu's items: the `menu` page actions, and in the narrowest form every declared one; none while rows are selected. */
+  /**
+   * The More menu's items: the `menu` page actions, and in the narrowest
+   * form Export's and Import's, then every declared one; none while rows
+   * are selected.
+   */
   protected readonly menuActions = computed<readonly TmMenuItem[]>(() => {
     const running = this.#actions.running();
     if (this.selecting()) {
       return [];
     }
-    return this.#declaredActions()
-      .filter((action) => this.compact() || action.group === 'menu')
-      .map((action) => ({
-        id: action.id,
-        label: this.#l10n.ɵtext(action.labelKey)(),
-        ...(action.icon !== undefined && { icon: action.icon }),
-        disabled: running.has(action.id),
-        action: () => void this.invoke(action.id),
-      }));
+    return [
+      ...(this.bulkPage?.more()?.() ?? []),
+      ...this.#declaredActions()
+        .filter((action) => this.compact() || action.group === 'menu')
+        .map((action) => ({
+          id: action.id,
+          label: this.#l10n.ɵtext(action.labelKey)(),
+          ...(action.icon !== undefined && { icon: action.icon }),
+          disabled: running.has(action.id),
+          action: () => void this.invoke(action.id),
+        })),
+    ];
   });
+
+  /**
+   * Which of Export and Import show, from `sm` up while no rows are
+   * selected, by the operation they rest on: `import` when the entity
+   * imports (Export, a menu its file for import and its template join, and
+   * Import), `export` for a plain Export alone, as in a drill-through list,
+   * which imports nothing, and `undefined` for neither.
+   */
+  protected transfer(): 'import' | 'export' | undefined {
+    const operations = this.ɵcontext.descriptor.operations;
+    // The first of the two the page offers: import brings Export with it.
+    return this.compact() || this.selecting()
+      ? undefined
+      : (['import', 'export'] as const).find((operation) => operations.has(operation) && (operation === 'export' || this.editable));
+  }
 
   /** The ids of the page actions running, which their buttons show busy. */
   protected readonly running: Signal<ReadonlySet<string>>;
@@ -1814,21 +1872,10 @@ export class TmSearchHost implements OnInit {
     link: Link,
   };
 
-  /** The field's, the toolbar's, the grid's and the row menu's labels. */
-  protected readonly text = {
-    refresh: this.#l10n.ɵtext('tm.search.refresh'),
-    more: this.#l10n.ɵtext('tm.search.more'),
-    moreActions: this.#l10n.ɵtext('tm.search.moreActions'),
-    chooseColumns: this.#l10n.ɵtext('tm.search.chooseColumns'),
-    loading: this.#l10n.ɵtext('tm.search.loading'),
-    openInNewTab: this.#l10n.ɵtext('tm.search.openInNewTab'),
-    copyLink: this.#l10n.ɵtext('tm.search.copyLink'),
-    tabs: this.#l10n.ɵtext('tm.search.tabs'),
-    view: this.#l10n.ɵtext('tm.search.view'),
-    viewGrid: this.#l10n.ɵtext('tm.search.viewGrid'),
-    viewTiles: this.#l10n.ɵtext('tm.search.viewTiles'),
-    filters: this.#l10n.ɵtext('tm.search.filters'),
-  };
+  /** The field's, the toolbar's, the grid's and the row menu's labels, each its key's under `tm.search`. */
+  protected readonly text = Object.fromEntries(
+    ['refresh', 'more', 'moreActions', 'export', 'import', 'chooseColumns', 'loading', 'openInNewTab', 'copyLink', 'tabs', 'view', 'viewGrid', 'viewTiles', 'filters'].map((key) => [key, this.#l10n.ɵtext(`tm.search.${key}`)]),
+  ) as Readonly<Record<'refresh' | 'more' | 'moreActions' | 'export' | 'import' | 'chooseColumns' | 'loading' | 'openInNewTab' | 'copyLink' | 'tabs' | 'view' | 'viewGrid' | 'viewTiles' | 'filters', Signal<string>>>;
 
   /** The page actions, for the host's own controls. */
   readonly #actions = inject(TmPageActions);
@@ -1846,7 +1893,7 @@ export class TmSearchHost implements OnInit {
   /** The page's context, which `injectTmSearch()` returns and the page actions receive. Internal. */
   readonly ɵcontext: TmSearchContext;
 
-  /** What the selection bar reads of the page; `null` in a picker, whose selection has no bar. */
+  /** What the selection bar and the Export and Import controls read of the page; `null` in a picker, which has none of them. */
   protected readonly bulkPage: ɵTmSearchBulkPage | null;
 
   /** Creates the host: its strings and icons, the read's side effects, and the address it follows. */
@@ -1891,6 +1938,9 @@ export class TmSearchHost implements OnInit {
         : {
             context: this.ɵcontext,
             compact: this.compact,
+            selecting: this.selecting,
+            request: this.request,
+            more: signal<Signal<readonly TmMenuItem[]> | null>(null),
             actions: computed(() => (this.#declared().pageActions ?? []).filter((action) => action.selection === true)),
             injector: this.#injector,
             region: this.ids.region,
@@ -3428,9 +3478,9 @@ export class TmSearchHost implements OnInit {
         id: 'search.query',
         labelKey: 'tm.search.query',
         params: QUERY_PARAMS,
-        invoke: (args) => {
-          this.#update(queryPatch(args));
-          return Promise.resolve(done);
+        invoke: async (args) => {
+          this.#update((await argsChunk()).ɵtmSearchQueryPatch(args));
+          return done;
         },
       },
       destroyRef,
@@ -3440,13 +3490,13 @@ export class TmSearchHost implements OnInit {
         id: 'search.set-columns',
         labelKey: 'tm.search.setColumns',
         params: COLUMNS_PARAMS,
-        invoke: (args) => {
+        invoke: async (args) => {
           // Each entry reads as a stored preference's does: a declared expression keeps its label and type.
-          const columns = columnsArgs(args);
+          const columns = (await argsChunk()).ɵtmSearchColumnsArgs(args);
           if (columns.length > 0) {
             this.#setColumns(tmSearchColumnsFromPreference(this.#declaration(), columns));
           }
-          return Promise.resolve(done);
+          return done;
         },
       },
       destroyRef,
@@ -3531,60 +3581,3 @@ function columnIdentity(column: TmColumnInput<string>): string {
   return tmSearchIsExpression(column) ? `=${column.expression}` : tmSearchColumnKey(column).toLowerCase();
 }
 
-/**
- * The columns `search.set-columns`'s arguments name: each column key and
- * each expression that is one value with no parameter, as the column
- * editor's form takes them; the rest left out.
- *
- * @param args - The arguments.
- * @returns The columns, as a preference stores them.
- */
-function columnsArgs(args: TmJson): readonly TmColumnPreference[] {
-  const given = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as TmJsonObject)['columns'] : undefined;
-  return (Array.isArray(given) ? given : []).filter(
-    (entry): entry is TmColumnPreference =>
-      (typeof entry === 'string' && entry !== '') ||
-      (typeof entry === 'object' &&
-        entry !== null &&
-        !Array.isArray(entry) &&
-        typeof entry['expression'] === 'string' &&
-        entry['expression'].trim() !== '' &&
-        tmSearchOneValue(entry['expression'])),
-  );
-}
-
-/**
- * The query patch `search.query`'s arguments name: each known member of
- * its type, the rest left out.
- *
- * @param args - The arguments.
- * @returns The patch.
- */
-function queryPatch(args: TmJson): Partial<TmSearchQuery> {
-  const given = (typeof args === 'object' && args !== null && !Array.isArray(args) ? args : {}) as TmJsonObject;
-  const patch: { -readonly [K in keyof TmSearchQuery]?: TmSearchQuery[K] } = {};
-  const text = (name: 'q' | 'tab' | 'filter' | 'order'): void => {
-    if (typeof given[name] === 'string') {
-      patch[name] = given[name];
-    }
-  };
-  const record = (name: 'columnFilters' | 'custom'): void => {
-    const value = given[name];
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      patch[name] = Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
-    }
-  };
-  text('q');
-  text('tab');
-  text('filter');
-  text('order');
-  record('columnFilters');
-  record('custom');
-  if (typeof given['inactive'] === 'boolean') {
-    patch.inactive = given['inactive'];
-  }
-  if (typeof given['page'] === 'number' && Number.isInteger(given['page']) && given['page'] >= 1) {
-    patch.page = given['page'];
-  }
-  return patch;
-}

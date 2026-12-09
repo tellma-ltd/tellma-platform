@@ -27,6 +27,12 @@ namespace Tellma.Core.Assignments
     /// </remarks>
     internal sealed class AssignmentConfiguration : IEntityTypeConfiguration<Assignment>
     {
+        /// <summary>The index of the open rows by assignee, which the summary's statements name in their hints.</summary>
+        internal const string AssigneeOpenIndex = "IX_Assignments_AssigneeOpen";
+
+        /// <summary>The index of the open rows by assigner, which the summary's statements name in their hints.</summary>
+        internal const string AssignerOpenIndex = "IX_Assignments_AssignerOpen";
+
         /// <summary>The open state as the statements and the filters spell it.</summary>
         private static readonly string Open = $"'{nameof(AssignmentState.Open)}'";
 
@@ -72,15 +78,15 @@ namespace Tellma.Core.Assignments
                 .HasFilter($"[State] = {Open}");
 
             // The summary's open counts and latest rows assigned to the caller.
-            _ = builder.HasIndex(static assignment => new { assignment.AssigneeId, assignment.AssignedAt, assignment.Id }, "IX_Assignments_AssigneeOpen")
-                .HasDatabaseName("IX_Assignments_AssigneeOpen")
+            _ = builder.HasIndex(static assignment => new { assignment.AssigneeId, assignment.AssignedAt, assignment.Id }, AssigneeOpenIndex)
+                .HasDatabaseName(AssigneeOpenIndex)
                 .IsDescending(false, true, true)
                 .IncludeProperties(static assignment => assignment.AssignedById)
                 .HasFilter($"[State] = {Open}");
 
             // The summary's open rows the caller assigned to others.
-            _ = builder.HasIndex(static assignment => new { assignment.AssignedById, assignment.AssignedAt, assignment.Id }, "IX_Assignments_AssignerOpen")
-                .HasDatabaseName("IX_Assignments_AssignerOpen")
+            _ = builder.HasIndex(static assignment => new { assignment.AssignedById, assignment.AssignedAt, assignment.Id }, AssignerOpenIndex)
+                .HasDatabaseName(AssignerOpenIndex)
                 .IsDescending(false, true, true)
                 .IncludeProperties(static assignment => assignment.AssigneeId)
                 .HasFilter($"[State] = {Open} AND [AssignedById] IS NOT NULL");

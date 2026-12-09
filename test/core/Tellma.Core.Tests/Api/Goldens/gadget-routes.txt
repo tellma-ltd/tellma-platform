@@ -37,6 +37,11 @@ POST /{tenantId}/api/web/roles/import | import | core.Role | api | ImportRequest
 POST /{tenantId}/api/web/notifications/query | query | core.Notification | - | QueryRequest | RowPage | core.Notification:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/notifications/get | get | core.Notification | - | GetRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | X-lsgUqE_iPC
 POST /{tenantId}/api/web/notifications/get-by-ids | get-by-ids | core.Notification | - | GetByIdsRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | W3AaofMQvkDC
+POST /{tenantId}/api/web/assignments/query | query | core.Assignment | - | QueryRequest | RowPage | core.Assignment:Read | idempotent | PqV1-faRenCx
+POST /{tenantId}/api/web/assignments/get | get | core.Assignment | - | GetRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | q1TFkem6jzc2
+POST /{tenantId}/api/web/assignments/get-by-ids | get-by-ids | core.Assignment | - | GetByIdsRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | utE_UigoGXOO
+POST /{tenantId}/api/web/assignments/summary | summary | core.Assignment | api | - | AssignmentsSummary | member-only | idempotent | rLBR7znpe3IE
+POST /{tenantId}/api/web/assignments/seen | seen | core.Assignment | api | - | AssignmentsSeenResult | member-only | mutation, read-only, idempotent | uaJdnTsS8OJQ
 POST /{tenantId}/api/web/outgoing-emails/query | query | core.OutgoingEmail | - | QueryRequest | RowPage | core.OutgoingEmail:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/outgoing-emails/get | get | core.OutgoingEmail | - | GetRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | 55wqT2jEWaFQ
 POST /{tenantId}/api/web/outgoing-emails/get-by-ids | get-by-ids | core.OutgoingEmail | - | GetByIdsRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | gKbNur9DjZV-

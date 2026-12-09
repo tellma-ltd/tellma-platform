@@ -14,8 +14,9 @@ namespace Tellma.Core.Mcp.Tests.Tools
     ///     The write tools' refusals, each made before any service call, so no database is reached: a
     ///     sensitive operation stays in the web app; a stack read-only for agents refuses every write,
     ///     its mutating actions included, and describe flags exactly those actions as not served; a
-    ///     hidden action is answered as an unknown one; an action's targets follow its kind; and a
-    ///     read-only tenant refuses a save its reads still serve.
+    ///     hidden action is answered as an unknown one; the assignments are read-only for agents, their
+    ///     summary and seen hidden; an action's targets follow its kind; and a read-only tenant refuses
+    ///     a save its reads still serve.
     /// </summary>
     /// <param name="fixture">The host.</param>
     public sealed class WriteGateTests(McpHost fixture) : IClassFixture<McpHost>
@@ -64,6 +65,30 @@ namespace Tellma.Core.Mcp.Tests.Tools
 
             Assert.Contains("\"code\":\"agent-read-only\"", refused, StringComparison.Ordinal);
             Assert.Contains("core.OutgoingEmail", refused, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.Assignment","entities":[{"id":0}]}""")]
+        [InlineData(McpToolNames.Delete, /*lang=json,strict*/ """{"entity":"core.Assignment","ids":[1]}""")]
+        public async Task The_assignments_refuse_every_write_as_read_only_for_agents(string tool, string arguments)
+        {
+            string refused = await RefusedAsync(1, tool, arguments);
+
+            Assert.Contains("\"code\":\"agent-read-only\"", refused, StringComparison.Ordinal);
+            Assert.Contains("core.Assignment", refused, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("summary")]
+        [InlineData("seen")]
+        public async Task The_assignments_summary_and_seen_are_answered_as_unknown_actions(string action)
+        {
+            string refused = await RefusedAsync(1, McpToolNames.Action, $$"""{"entity":"core.Assignment","action":"{{action}}"}""");
+
+            // The problem's JSON escapes the quotes, so its detail is read back as text.
+            using var problem = JsonDocument.Parse(refused);
+            Assert.Equal("bad-request", problem.RootElement.GetProperty("code").GetString());
+            Assert.Contains("'core.Assignment' has no actions.", problem.RootElement.GetProperty("detail").GetString()!, StringComparison.Ordinal);
         }
 
         [Fact]

@@ -342,6 +342,16 @@ describe('TmEntityActions', () => {
       expect(reported).not.toContain("'merge'");
       expect(reported).toContain("'statement'");
     });
+
+    it("offers no page the assignments' tray actions and never warns of them, since the core feature lists them", async () => {
+      const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await tmEntityRig({ access: { isSystem: true } });
+      const actions = TestBed.inject(TmEntityActions);
+
+      expect(actions.offered('core.Assignment', { bulk: true })).toEqual([]);
+      expect(actions.offered('core.Assignment')).toEqual([]);
+      expect(warnings.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('core.Assignment'))).toEqual([]);
+    });
   });
 
   describe('the request body', () => {

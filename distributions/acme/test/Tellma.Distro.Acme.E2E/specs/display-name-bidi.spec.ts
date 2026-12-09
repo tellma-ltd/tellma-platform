@@ -15,6 +15,7 @@ import {
   queryIds,
   settleSearch,
 } from '../support/entity';
+import { pressUntilFocused, searchField } from '../support/search';
 
 // Display names in both directions (spec 0029 §5, §18 RTL): a customer's
 // display name is its code and its name, each in its own isolate, the code
@@ -100,6 +101,25 @@ async function expectCodeFirst(name: Locator, parts: Parts, lang: AcmeLanguage):
 }
 
 /**
+ * Presses ArrowDown in a grid until the focused cell's row holds a text.
+ *
+ * @param page - The page, with a cell of the grid focused.
+ * @param text - The text the row holds.
+ */
+async function pressUntilInRow(page: Page, text: string): Promise<void> {
+  const reached = (): Promise<boolean> =>
+    page.evaluate(
+      (text) =>
+        document.activeElement?.closest('[role="row"]')?.textContent?.includes(text) === true,
+      text,
+    );
+  for (let press = 0; press < 40 && !(await reached()); press++) {
+    await page.keyboard.press('ArrowDown');
+  }
+  expect(await reached(), `ArrowDown reaches the row of ${text}`).toBe(true);
+}
+
+/**
  * Presses the copy shortcut and reads what it put on the clipboard.
  *
  * @param page - The page, with what to copy focused or selected.
@@ -168,9 +188,17 @@ test.describe('display name bidi', () => {
     await settleSearch(page, 'sales-invoices', () =>
       page.goto('/1/sales-invoices?cols=SerialNumber,Customer'),
     );
-    const row = gridRows(page).filter({ hasText: FIRST_CUSTOMER[lang].code }).first();
-    await row.locator('[role="gridcell"][data-col="0"]').click();
-    await page.keyboard.press(lang === 'ar' ? 'ArrowLeft' : 'ArrowRight');
+    // A click on an invoice's row opens its details page, so the keyboard reaches the cell: Tab
+    // from the search field into the results, down to the customer's first invoice, then to
+    // its Customer cell.
+    await searchField(page).focus();
+    await pressUntilFocused(page, 'Tab', 'tm-search-host .tm-grid');
+    await pressUntilInRow(page, FIRST_CUSTOMER[lang].code);
+    await pressUntilFocused(
+      page,
+      lang === 'ar' ? 'ArrowLeft' : 'ArrowRight',
+      'tm-search-host [role="gridcell"][data-col="1"]',
+    );
     const cell = await copy(page);
     expect(cell).not.toMatch(BIDI_CONTROLS);
     expect(cell.trim()).toBe(expected);

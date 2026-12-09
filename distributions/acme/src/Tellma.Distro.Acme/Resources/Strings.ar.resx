@@ -169,6 +169,12 @@
   <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
     <value>المفتوحة</value>
   </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments" xml:space="preserve">
+    <value>مستندات ذات صلة</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments_None" xml:space="preserve">
+    <value>ليس لهذا العميل فواتير أخرى.</value>
+  </data>
   <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
     <value>إسناد</value>
   </data>

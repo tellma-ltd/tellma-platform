@@ -187,7 +187,7 @@ test.describe('the shell under axe', () => {
         await pinnedBar(page).locator('[data-tm-pin="more"]').click();
         await scanThenClose(page, page.getByRole('menu').filter({ hasText: LOCKED.title }));
 
-        // --- The sandbox's marker, a circle below md, then its popover ---
+        // --- The sandbox's marker, a circle below sm, then its popover ---
         await page.goto('/2');
         const marker = page.locator('tm-app-bar .tm-app-bar__marker[data-tm-marker="sandbox"]');
         await expect(marker).toBeVisible();

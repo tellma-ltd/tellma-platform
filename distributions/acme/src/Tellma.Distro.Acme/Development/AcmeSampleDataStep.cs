@@ -454,6 +454,8 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.PinsArabic, sales),
                 (AcmeDevelopmentPrincipals.AdministratorArabic, WellKnownIds.AdministratorRoleId),
                 (AcmeDevelopmentPrincipals.TabsTester, sales),
+                (AcmeDevelopmentPrincipals.SessionEnglish, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.SessionArabic, WellKnownIds.AdministratorRoleId),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {

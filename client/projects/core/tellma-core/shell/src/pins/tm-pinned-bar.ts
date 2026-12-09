@@ -88,8 +88,6 @@ interface TmPinnedBarRow {
   readonly label: string;
   /** The chip's accessible name and tooltip. */
   readonly name: string;
-  /** Whether a separator precedes it: a folder after a pin. */
-  readonly separated: boolean;
   /** Where a pin's link goes; `null` for a button. */
   readonly link: UrlTree | null;
   /** The pin or folder. */
@@ -157,7 +155,7 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
               (focusout)="left($event)"
             >
               @for (row of shown(); track row.id) {
-                <li class="tm-pinned-bar__item" [class.tm-pinned-bar__item--separated]="row.separated" [style.inline-size.px]="layout()?.widths?.get(row.id)">
+                <li class="tm-pinned-bar__item" [style.inline-size.px]="layout()?.widths?.get(row.id)">
                   @if (row.link !== null) {
                     <a
                       class="tm-pinned-bar__chip"
@@ -220,7 +218,7 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
             <!-- The measuring row: every item as the bar shows it, at the current chip's weight, then More. -->
             <div #measure class="tm-pinned-bar__measure" aria-hidden="true">
               @for (row of rows(); track row.id) {
-                <span class="tm-pinned-bar__item" [class.tm-pinned-bar__item--separated]="row.separated" [attr.data-tm-measure]="row.id">
+                <span class="tm-pinned-bar__item" [attr.data-tm-measure]="row.id">
                   <span class="tm-pinned-bar__chip">
                     @if (row.kind === 'revoked') {
                       <tm-icon [svg]="lock" />
@@ -349,19 +347,10 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       display: flex;
       flex: none;
       align-items: center;
-      gap: var(--space-1);
       block-size: 100%;
     }
 
-    /* A folder after a pin: a 1 x 16 px rule before it. */
-    .tm-pinned-bar__item--separated::before {
-      content: '';
-      flex: none;
-      inline-size: 1px;
-      block-size: 16px;
-      background: rgb(255 255 255 / 0.16);
-    }
-
+    /* Every desktop chip fills the row, including its hover and pointer surface. */
     .tm-pinned-bar__chip {
       display: inline-flex;
       flex: 1 1 auto;
@@ -369,10 +358,10 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       justify-content: center;
       gap: var(--space-1);
       box-sizing: border-box;
-      block-size: 24px;
+      block-size: 100%;
       padding: 0 9px;
       border: 0;
-      border-radius: var(--radius-sm);
+      border-radius: 0;
       background: transparent;
       color: inherit;
       font: inherit;
@@ -409,8 +398,6 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
 
     /* The current page's chip: full height, teal, with a 2 px bar below. */
     .tm-pinned-bar__chip--current {
-      block-size: 100%;
-      border-radius: 0;
       color: var(--teal-300);
       font-weight: var(--weight-medium);
       box-shadow: inset 0 -2px 0 var(--teal-300);
@@ -422,11 +409,12 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       inline-size: 24px;
       --tm-button-block-size: 24px;
       --tm-button-padding-x: 0;
-      --icon-size: 16px;
+      --icon-size: 14px;
       --button-ghost-text: var(--tm-pinned-bar-text);
       --button-ghost-hover-bg: rgb(255 255 255 / 0.08);
       --button-ghost-active-bg: rgb(255 255 255 / 0.12);
-      --button-disabled-bg: transparent;
+      /* Ghost buttons use the subtle disabled surface token. */
+      --button-disabled-bg-subtle: transparent;
       --button-disabled-text: rgb(255 255 255 / 0.4);
     }
 
@@ -437,13 +425,12 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
     /* Below md: pills, the current one teal-tinted. */
     @media (width < 768px) {
       .tm-pinned-bar__chip {
+        block-size: 24px;
         border-radius: var(--radius-full);
         background: rgb(255 255 255 / 0.08);
       }
 
       .tm-pinned-bar__chip--current {
-        block-size: 24px;
-        border-radius: var(--radius-full);
         background: rgb(116 186 202 / 0.2);
         box-shadow: none;
       }
@@ -522,18 +509,17 @@ export class TmPinnedBar {
 
   /** The items in stored order, as chips: labels, states and names, never the current flag. */
   protected readonly rows = computed((): readonly TmPinnedBarRow[] =>
-    this.#pins.items().map((item, index, items): TmPinnedBarRow => {
+    this.#pins.items().map((item): TmPinnedBarRow => {
       if ('folder' in item) {
-        const separated = index > 0 && !('folder' in items[index - 1]);
-        return { id: item.id, kind: 'folder', label: item.folder, name: item.folder, separated, link: null, item };
+        return { id: item.id, kind: 'folder', label: item.folder, name: item.folder, link: null, item };
       }
       const label = item.label();
       const state = item.state();
       if (state !== 'ok') {
         const name = this.text(state === 'no-access' ? 'noAccessChip' : 'unavailableChip', { label });
-        return { id: item.id, kind: 'revoked', label, name, separated: false, link: null, item };
+        return { id: item.id, kind: 'revoked', label, name, link: null, item };
       }
-      return { id: item.id, kind: 'pin', label, name: label, separated: false, link: this.#router.parseUrl(item.href), item };
+      return { id: item.id, kind: 'pin', label, name: label, link: this.#router.parseUrl(item.href), item };
     }),
   );
 
@@ -772,12 +758,12 @@ export class TmPinnedBar {
   }
 
   /**
-   * The fit has settled: a pin just pinned learns whether its chip shows,
-   * and focus moves on from a pin just removed.
+   * The fit has settled: a new pin opens its popover, and focus moves on
+   * from a pin just removed.
    */
   #settled(pending: string | null): void {
     if (pending !== null && untracked(this.rows).some((row) => row.id === pending)) {
-      this.ui.reveal(pending, untracked(this.shown).some((row) => row.id === pending));
+      this.ui.reveal(pending);
     }
     const refocus = this.#refocus;
     if (refocus !== null) {

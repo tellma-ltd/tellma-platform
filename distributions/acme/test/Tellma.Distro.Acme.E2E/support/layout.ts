@@ -19,6 +19,8 @@ export interface AcmeShift {
   readonly sources: readonly {
     /** A short selector path: the node, then up to three of its ancestors. */
     readonly node: string;
+    /** Whether the source is in the session button or the adjacent bell and tray controls. */
+    readonly inSessionCluster: boolean;
     /** Its box before the shift, as `x,y widthxheight`. */
     readonly previousRect: string;
     /** Its box after the shift, as `x,y widthxheight`. */
@@ -83,11 +85,19 @@ export async function recordShifts(page: Page): Promise<void> {
           shifts.push({
             value: entry.value,
             startTime: entry.startTime,
-            sources: (entry.sources ?? []).map((source) => ({
-              node: path(source.node),
-              previousRect: rect(source.previousRect),
-              currentRect: rect(source.currentRect),
-            })),
+            sources: (entry.sources ?? []).map((source) => {
+              // Pseudo-elements report their owning element as their parent, just as in the path.
+              const element =
+                source.node instanceof Element ? source.node : (source.node?.parentElement ?? null);
+              return {
+                node: path(source.node),
+                inSessionCluster:
+                  element?.closest('tm-app-bar') != null &&
+                  element.closest('.tm-app-bar__session, tm-bell-button, tm-tray-button') != null,
+                previousRect: rect(source.previousRect),
+                currentRect: rect(source.currentRect),
+              };
+            }),
           });
         }
       }

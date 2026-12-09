@@ -441,6 +441,8 @@ class TmDetailsSaveRun<T> {
     this.#host.remember(record.source.entity, fresh);
     this.#settle();
     this.#adopt(fresh);
+    // The record changed under the lists that show it: they refetch on return (spec 0030 §15.2).
+    this.#markListsStale(record.source.entity);
   }
 
   /** Discard changes in the deletion dialog: the draft and the snapshot go, and the search page replaces the record's URL. */
@@ -455,6 +457,8 @@ class TmDetailsSaveRun<T> {
     if (id !== null) {
       this.#injector.get(TmPageState).forget(tmPageStateKey(urls.details(entity, id)));
     }
+    // The lists still showing the deleted record refetch on return, as after the app's own delete.
+    this.#markListsStale(entity);
     if (host.gone !== undefined) {
       // Spec 0031 §15: the picker's page closes with no record.
       host.gone();
@@ -482,12 +486,7 @@ class TmDetailsSaveRun<T> {
     host.remember(entity, saved);
     this.#settle();
     // --- Remembered lists refetch on return ---
-    const urls = this.#injector.get(TmUrls);
-    const pageState = this.#injector.get(TmPageState);
-    const tenantId = urls.tenantId();
-    if (tenantId !== null) {
-      pageState.markStale({ tenantId, entity });
-    }
+    this.#markListsStale(entity);
     this.#done('ok');
     // A page left while the write ran shows nothing of it.
     if (host.destroyed()) {
@@ -495,6 +494,7 @@ class TmDetailsSaveRun<T> {
     }
     if (this.#mode === 'create' && host.routed) {
       // --- The new record's page, remembered first so it renders the saved copy with no request; Back skips the create page ---
+      const urls = this.#injector.get(TmUrls);
       const descriptor = this.#descriptor;
       const key = descriptor.property(descriptor.key.property)?.json ?? 'id';
       const id = (saved.entity as TmJsonObject)[key] as TmId;
@@ -509,7 +509,7 @@ class TmDetailsSaveRun<T> {
         cards: untracked(record.view.cards),
         scroll: { body: 0, aside: 0, panels: {} },
       };
-      pageState.remember(tmPageStateKey(target), snapshot);
+      this.#injector.get(TmPageState).remember(tmPageStateKey(target), snapshot);
       // The new page says Saved and focuses Edit itself, so the router's focus move to the title stands aside.
       await host.navigate(target, { replaceUrl: true, state: { tmSaved: true, tmPageFocus: false } });
       return true;
@@ -517,6 +517,19 @@ class TmDetailsSaveRun<T> {
     this.#adopt(saved);
     host.announce(this.#l10n.ɵtext('tm.details.saved')());
     return true;
+  }
+
+  /**
+   * Marks the tenant's remembered lists of an entity stale, so each
+   * refetches when the user returns to it.
+   *
+   * @param entity - The entity whose lists refetch.
+   */
+  #markListsStale(entity: string): void {
+    const tenantId = this.#injector.get(TmUrls).tenantId();
+    if (tenantId !== null) {
+      this.#injector.get(TmPageState).markStale({ tenantId, entity });
+    }
   }
 
   /**
