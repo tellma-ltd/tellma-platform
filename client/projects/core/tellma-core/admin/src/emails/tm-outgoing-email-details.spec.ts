@@ -22,7 +22,8 @@ import { TmOutgoingEmailDetails } from './tm-outgoing-email-details';
 // know; the error's code in the reader's language; and the body in the
 // sandboxed viewer, its inline image resolved from the attachments. Then the whole page routed into tenant 17
 // over the fake API, whose frame shows the title row: the state's and the
-// delivery status's badges.
+// delivery status's badges; and the body's place held while the email is
+// read, its first view reported once it lands.
 
 /** The server's strings the page reads. */
 const LABELS: Readonly<Record<string, string>> = {
@@ -229,5 +230,37 @@ describe('the outgoing email page', () => {
 
   it('badges the state alone before the provider reports a delivery', async () => {
     expect(await badgesOf(email({ state: 'Failed', deliveryStatus: null }))).toEqual([['state', 'Failed', 'error']]);
+  });
+
+  it("holds the body's place while the email is read, then reports its HTML view once", async () => {
+    const rig = await tmEntityRig({ access: { isSystem: true }, labels: { en: LABELS } });
+    rig.names.remember('acme.Customer', [{ id: 5, name: 'Acme Trading' }]);
+    rig.api.respond(TestBed.inject(TmUrls).blob('email-attachment', 51), { status: 200, blob: new Blob([PNG], { type: 'image/png' }), etag: null });
+    // The read holds until the test lets it land.
+    let land: () => void = () => undefined;
+    rig.api.respond(
+      'outgoing-emails/get',
+      () =>
+        new Promise((resolve) => {
+          land = () => resolve({ entities: [email()], related: {}, extras: { permissions: [] } });
+        }),
+    );
+    await rig.router.navigateByUrl('/17/outgoing-emails/12');
+    await tmSettleUntil(() => document.querySelector('tm-outgoing-email-details tm-email-body [data-tm-email-pending]') !== null, 'the layout shows before the read lands');
+    await tmSettle();
+
+    expect(document.querySelector('tm-email-body tm-segmented')).toBeNull();
+    expect(rig.telemetry.recent().filter((item) => item.name === 'tm.admin.email.body')).toEqual([]);
+
+    land();
+    await tmSettleUntil(() => document.querySelector('tm-email-body iframe') !== null, 'the frame shows');
+    await tmSettle();
+
+    expect(
+      rig.telemetry
+        .recent()
+        .filter((item) => item.name === 'tm.admin.email.body')
+        .map((item) => item.props),
+    ).toEqual([{ mode: 'html', inlineImages: '1' }]);
   });
 });

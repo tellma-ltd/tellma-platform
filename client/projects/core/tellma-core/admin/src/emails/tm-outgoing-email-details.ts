@@ -165,9 +165,9 @@ function descriptorOf(property: unknown): TmValueDescriptor | null {
       <tm-field path="ErrorDetail" [span]="2" />
     </tm-details-card>
 
-    <!-- The exact body, in the sandboxed viewer. -->
+    <!-- The exact body, in the sandboxed viewer, which holds its place until the email lands. -->
     <tm-details-card id="body" titleKey="tm.admin.emails.body" flush>
-      <tm-email-body [html]="htmlBody()" [text]="textBody()" [attachments]="attachments()" />
+      <tm-email-body [ready]="landed()" [html]="htmlBody()" [text]="textBody()" [attachments]="attachments()" />
     </tm-details-card>
 
     <!-- The files it carried. -->
@@ -207,6 +207,9 @@ export class TmOutgoingEmailDetails {
     }
     return badges.length > 0 ? badges : null;
   });
+
+  /** Whether the email has landed: the page renders the layout before its read does. */
+  protected readonly landed: Signal<boolean> = computed(() => this.#email() !== undefined);
 
   /** The HTML body; `null` for a plain-text email. */
   protected readonly htmlBody: Signal<string | null> = computed(() => this.#email()?.htmlBody ?? null);

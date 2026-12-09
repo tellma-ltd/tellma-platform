@@ -3,23 +3,94 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+import { type Page, type Response } from '@playwright/test';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
+import { stepUp, withPasskey } from '../support/admin';
 import { toasts } from '../support/attention';
-import { DETAILS, DETAILS_TEXT, landed } from '../support/details';
+import { DETAILS, DETAILS_TEXT, enterEdit, field, landed } from '../support/details';
+import { callWeb } from '../support/tabs';
 import { TRANSFER_TEXT } from '../support/transfer';
 
-// The schedule page against the real server (spec 0032 §9, §13): the
-// platform's built-in notification retention schedule (id 2, in every
-// tenant) shows its "Built-in" badge and its status aside; its Actions menu
-// offers no Take over or Deactivate and disables Delete with the server's
-// reason, from the read's `permissions` extra; and Run now starts its job,
-// whose toast says so, and reads the schedule again. Both projects run it,
-// each as an administrator whose account reads its language.
+// The schedule page against the real server (spec 0032 §9, §13): a
+// platform built-in schedule shows its "Built-in" badge and its status
+// aside; its Actions menu offers no Take over or Deactivate and disables
+// Delete with the server's reason, from the read's `permissions` extra; in
+// edit mode, every field but its names, cron expression and time zone shows
+// the lock, and the cron expression takes input; and Run now starts its job,
+// whose toast says so, and reads the schedule again. A run is sensitive:
+// the first is refused until the session steps up, which the steward's
+// passkey answers, as a save of a user is. Both projects run it, each as the
+// steward whose account reads its language, and each on a built-in of its
+// own: a built-in schedule refuses Run now while a job of its is still
+// going, so two projects running one schedule at once would race. Before
+// Run now, the flow waits until no earlier run of its schedule is still
+// going.
 
-/** The built-in schedule the flow opens: the notification retention, seeded in every tenant. */
-const BUILT_IN = 2;
+/** The built-in schedule each project opens: the notification retention and the tree check, seeded in every tenant. */
+const BUILT_IN: Readonly<Record<AcmeLanguage, number>> = { en: 2, ar: 6 };
+
+/** The fields a built-in schedule locks in edit mode, by the paths the page marks them with, in order. */
+const LOCKED = [
+  'Code',
+  'HandlerKey',
+  'MissedPolicy',
+  'OverlapPolicy',
+  'CatchUpWindowMinutes',
+  'RunAsUserId',
+  'ArgumentsJson',
+];
+
+/** A job's states before it ends, in which its schedule refuses Run now. */
+const LIVE_STATES = ['Pending', 'Running', 'Held', 'PendingConfirmation'];
+
+/**
+ * Counts a schedule's jobs that have not ended, through tenant 1's API.
+ *
+ * @param page - A page of the signed-in context.
+ * @param schedule - The schedule's id.
+ * @returns How many.
+ */
+async function liveJobs(page: Page, schedule: number): Promise<number> {
+  const response = await callWeb(page.context(), 'jobs/query', {
+    select: 'Id',
+    filters: [
+      `ScheduleId = ${String(schedule)}`,
+      `Status in (${LIVE_STATES.map((state) => `'${state}'`).join(', ')})`,
+    ],
+    take: 10,
+  });
+  const answer = (await response.json()) as { rows?: { rows: unknown[][] } };
+  return answer.rows?.rows.length ?? 0;
+}
+
+/**
+ * Waits for the next answer to the schedule's read in tenant 1.
+ *
+ * @param page - The page.
+ * @returns The answer.
+ */
+function nextRead(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/1/api/web/schedules/get',
+  );
+}
+
+/**
+ * Waits for the next answer to Run now in tenant 1.
+ *
+ * @param page - The page.
+ * @returns The answer.
+ */
+function nextRun(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/1/api/web/schedules/run-now',
+  );
+}
 
 /** The schedule page's words the flow matches, in a project's language. */
 interface SchedulesText {
@@ -56,17 +127,16 @@ const SCHEDULES_TEXT: Readonly<Record<AcmeLanguage, SchedulesText>> = {
 };
 
 test.describe('the schedule page', () => {
-  test("shows a built-in schedule's badge and status, refuses its Delete with the server's reason, and runs it now", async ({
+  test("shows a built-in schedule's badge, status and locks, refuses its Delete with the server's reason, and runs it now", async ({
     page,
     cast,
     lang,
   }) => {
     const words = SCHEDULES_TEXT[lang];
+    const schedule = BUILT_IN[lang];
     // From lg, Run now is on the toolbar and the aside is a column of its own.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await signInAs(page, cast.admin);
-    await warmUp(page, '/1');
-    await page.goto(`/1/schedules/${String(BUILT_IN)}`);
+    await withPasskey(page, cast.steward, `/1/schedules/${String(schedule)}`);
     await landed(page);
 
     // --- The title row's badge and the status aside ---
@@ -85,18 +155,42 @@ test.describe('the schedule page', () => {
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
 
-    // --- Run now: the job's toast, and the schedule read again ---
-    const reread = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === '/1/api/web/schedules/get',
-    );
-    const run = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === '/1/api/web/schedules/run-now',
-    );
-    await page.getByRole('button', { name: words.runNow, exact: true }).click();
+    // --- Edit: the built-in's locks, and the cron expression that takes input ---
+    await enterEdit(page);
+    const card = page.locator('tm-details-card').first();
+    await expect
+      .poll(() =>
+        card
+          .locator('[data-tm-field]:has(.tm-field__lock)')
+          .evaluateAll((fields) => fields.map((each) => each.getAttribute('data-tm-field'))),
+      )
+      .toEqual(LOCKED);
+    await expect(field(page, 'CronExpression').locator('input')).toBeEditable();
+    await page.locator(DETAILS.cancel).click();
+    await expect(page.locator(DETAILS.edit)).toBeVisible();
+
+    // --- Run now, once no earlier run of the schedule is still going ---
+    await expect
+      .poll(() => liveJobs(page, schedule), {
+        message: 'no earlier run of the schedule is still going',
+        timeout: 30_000,
+      })
+      .toBe(0);
+
+    const runNow = page.getByRole('button', { name: words.runNow, exact: true });
+    let run = nextRun(page);
+    let reread = nextRead(page);
+    await runNow.click();
+    if ((await run).status() === 401) {
+      // The step-up, then Run now again under the stronger sign-in.
+      await stepUp(page, lang);
+      await landed(page);
+      run = nextRun(page);
+      reread = nextRead(page);
+      await runNow.click();
+    }
+
+    // The job's toast, and the schedule read again.
     expect((await run).status(), 'the run-now answer').toBe(202);
     await expect(toasts(page).filter({ hasText: TRANSFER_TEXT[lang].started })).toBeVisible();
     expect((await reread).ok(), 'the re-read').toBe(true);

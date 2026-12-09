@@ -34,16 +34,28 @@ import { tmRegisterEmailStrings } from './tm-email-strings';
 // - The document. The HTML string is prefixed with a Content-Security-Policy
 //   meta tag, which lets the frame load only `data:` images and fonts and
 //   inline styles, whatever policy a `blob:` document inherits in a given
-//   engine, and with `<base target="_blank">`, so links open a new tab. The
-//   string is never parsed: `DOMParser` is a Trusted Types sink.
-// - The frame. The document becomes a `text/html` Blob whose object URL is
-//   the frame's `src` (`srcdoc` is a Trusted Types sink; `src` is not),
-//   sandboxed with popups alone: no scripts, an opaque origin, and links
-//   that open a new tab outside the sandbox. The URL is revoked when it is
-//   replaced and when the viewer goes.
+//   engine; a meta tag that turns DNS prefetching off; and
+//   `<base target="_blank">`, so links open a new tab. The prefix goes after
+//   the email's own doctype when the HTML starts with one, so a standards-mode
+//   email keeps its mode; anywhere else, the tags would end the doctype's
+//   chance and the email would render in quirks mode. The string is matched,
+//   never parsed: `DOMParser` is a Trusted Types sink.
+// - The frame. The document becomes a UTF-8 `text/html` Blob whose object
+//   URL is the frame's `src` (`srcdoc` is a Trusted Types sink; `src` is
+//   not). The Blob's bytes are UTF-8 whatever the email declares, and an
+//   opaque-origin frame inherits no encoding, so the type names the charset.
+//   The frame is sandboxed with popups alone: no scripts, an opaque origin,
+//   and links that open a new tab outside the sandbox. The URL is revoked
+//   when it is replaced and when the viewer goes.
+// - Navigation. A link the email aims at its own frame (`target="_self"`)
+//   overrides the base; the frame reports each load, and any load after the
+//   document's own means it left the document, so the viewer shows the
+//   document again from a fresh object URL.
 // - Geometry. The frame and the text share one fixed height, 480 px (320 px
 //   below sm), and scroll inside; an HTML / Text control sits above when the
-//   email has HTML, and the line on remote content always sits below.
+//   email has HTML, and the line on remote content always sits below. Until
+//   the email lands, a placeholder holds the control's row and the frame's
+//   height, and nothing is reported.
 
 /** An attachment as the viewer reads it, to resolve an inline image. */
 export interface ɵTmEmailAttachment {
@@ -61,25 +73,39 @@ const ATTACHMENT_KIND = 'email-attachment';
 
 /**
  * The tags that prefix an email's HTML: the policy that lets the frame load
- * only `data:` images and fonts and inline styles, and the base that opens
- * links in a new tab. Internal: exported for the specs.
+ * only `data:` images and fonts and inline styles, the switch that turns DNS
+ * prefetching off, and the base that opens links in a new tab. Internal:
+ * exported for the specs.
  */
 export const ɵTM_EMAIL_DOCUMENT_PREFIX =
   `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">` +
+  `<meta http-equiv="x-dns-prefetch-control" content="off">` +
   `<base target="_blank">`;
+
+/**
+ * The doctype an HTML string starts with, after a byte order mark and white
+ * space: the tokenizer ends a doctype at its first `>`, so this match ends
+ * where the parser's doctype does.
+ */
+const LEADING_DOCTYPE = /^\uFEFF?[\t\n\f\r ]*<!doctype[^>]*>/i;
+
+/** The type of the frame's document: HTML, its bytes UTF-8 whatever the email declares. */
+const DOCUMENT_TYPE = 'text/html;charset=utf-8';
 
 /** A `cid:` reference in an HTML string: the scheme, case-insensitive, and the id up to a quote, a space, a bracket or a parenthesis. */
 const CID_REFERENCE = /\bcid:([^\s"'()<>]+)/gi;
 
 /**
- * An email's frame document: its HTML behind the policy and the base, the
- * string never parsed. Internal: exported for the specs.
+ * An email's frame document: its HTML behind the prefix's tags, which go
+ * after the doctype the HTML starts with, if any, and first otherwise; the
+ * string is matched, never parsed. Internal: exported for the specs.
  *
  * @param html - The email's HTML.
  * @returns The document's text.
  */
 export function ɵtmEmailDocument(html: string): string {
-  return ɵTM_EMAIL_DOCUMENT_PREFIX + html;
+  const doctype = LEADING_DOCTYPE.exec(html)?.[0] ?? '';
+  return doctype + ɵTM_EMAIL_DOCUMENT_PREFIX + html.slice(doctype.length);
 }
 
 /**
@@ -244,6 +270,11 @@ export type ɵTmEmailBodyMode = 'html' | 'text';
       overflow-wrap: anywhere;
     }
 
+    /* The control's row, held while the email lands. */
+    .tm-email-body__control-space {
+      block-size: var(--field-height-sm);
+    }
+
     .tm-email-body__note {
       margin: 0;
       color: var(--text-secondary);
@@ -251,30 +282,37 @@ export type ɵTmEmailBodyMode = 'html' | 'text';
     }
   `,
   template: `
-    @if (hasHtml()) {
-      <!-- HTML or Text, when the email has both. -->
-      <tm-segmented [ariaLabel]="words.format()" [value]="shown()" (valueChange)="choose($event)" size="sm">
-        <tm-segment value="html" [label]="words.html()" />
-        <tm-segment value="text" [label]="words.text()" />
-      </tm-segmented>
-    }
-    @if (shown() === 'html') {
-      @if (frameUrl(); as url) {
-        <!-- The document from its object URL, sandboxed: no scripts, an opaque origin, links in a new tab. -->
-        <iframe
-          class="tm-email-body__view tm-email-body__frame"
-          sandbox="allow-popups allow-popups-to-escape-sandbox"
-          referrerpolicy="no-referrer"
-          [title]="words.frame()"
-          [src]="url"
-        ></iframe>
-      } @else {
-        <!-- The document's place, while its inline images resolve. -->
-        <div class="tm-email-body__view tm-email-body__frame" data-tm-email-pending></div>
-      }
+    @if (!ready()) {
+      <!-- The control's row and the frame's place, until the email lands. -->
+      <div class="tm-email-body__control-space" aria-hidden="true"></div>
+      <div class="tm-email-body__view tm-email-body__frame" data-tm-email-pending></div>
     } @else {
-      <!-- The plain text, wrapping, in its own direction. -->
-      <pre class="tm-email-body__view tm-email-body__text" dir="auto">{{ text() }}</pre>
+      @if (hasHtml()) {
+        <!-- HTML or Text, when the email has both. -->
+        <tm-segmented [ariaLabel]="words.format()" [value]="shown()" (valueChange)="choose($event)" size="sm">
+          <tm-segment value="html" [label]="words.html()" />
+          <tm-segment value="text" [label]="words.text()" />
+        </tm-segmented>
+      }
+      @if (shown() === 'html') {
+        @if (frameUrl(); as url) {
+          <!-- The document from its object URL, sandboxed: no scripts, an opaque origin, links in a new tab. -->
+          <iframe
+            class="tm-email-body__view tm-email-body__frame"
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            referrerpolicy="no-referrer"
+            [title]="words.frame()"
+            [src]="url"
+            (load)="loaded($event)"
+          ></iframe>
+        } @else {
+          <!-- The document's place, while its inline images resolve. -->
+          <div class="tm-email-body__view tm-email-body__frame" data-tm-email-pending></div>
+        }
+      } @else {
+        <!-- The plain text, wrapping, in its own direction. -->
+        <pre class="tm-email-body__view tm-email-body__text" dir="auto">{{ text() }}</pre>
+      }
     }
     <p class="tm-email-body__note">{{ words.remote() }}</p>
   `,
@@ -285,6 +323,9 @@ export class ɵTmEmailBody {
   readonly #fetchBlob = inject(TM_BLOB_FETCHER);
   readonly #sanitizer = inject(DomSanitizer);
   readonly #telemetry = inject(TmTelemetry);
+
+  /** Whether the email has landed; until then a placeholder holds the view's place, and nothing is built or reported. */
+  readonly ready: InputSignal<boolean> = input(true);
 
   /** The email's HTML body; `null` for a plain-text email. */
   readonly html: InputSignal<string | null> = input<string | null>(null);
@@ -324,6 +365,12 @@ export class ɵTmEmailBody {
   /** The object URL the frame shows, revoked when it is replaced and when the viewer goes. */
   #objectUrl: string | null = null;
 
+  /** The document the frame shows, which it shows again when the frame leaves it. */
+  #document: string | null = null;
+
+  /** The loads the frame reported of the current object URL: the document's own, then any navigation away from it. */
+  #loads = 0;
+
   /** The resolved inline images of the shown document, which the telemetry counts. */
   #inlineImages = 0;
 
@@ -334,6 +381,14 @@ export class ɵTmEmailBody {
   constructor() {
     tmRegisterEmailStrings(this.#l10n);
     effect((onCleanup) => {
+      // Before the email lands, nothing is built, and its first view is still to report.
+      if (!this.ready()) {
+        untracked(() => {
+          this.#show(null, 0);
+          this.#reported = false;
+        });
+        return;
+      }
       const html = this.html() ?? '';
       const files = this.#inline();
       if (html === '') {
@@ -370,6 +425,24 @@ export class ɵTmEmailBody {
   }
 
   /**
+   * Counts a load of the frame, and shows the document again from a fresh
+   * object URL when the frame left it: a link aimed at the frame itself, or
+   * any other navigation, would otherwise show a remote page in its place.
+   *
+   * @param event - The frame's load.
+   */
+  protected loaded(event: Event): void {
+    // A load before the frame's URL is set (the initial empty document some engines report) is not the document's.
+    if (this.#objectUrl === null || (event.target as HTMLIFrameElement).getAttribute('src') !== this.#objectUrl) {
+      return;
+    }
+    this.#loads += 1;
+    if (this.#loads > 1 && this.#document !== null) {
+      this.#show(this.#document, this.#inlineImages);
+    }
+  }
+
+  /**
    * Shows a document in the frame, revoking the one it replaces.
    *
    * @param document - The document's text, or `null` for none.
@@ -377,12 +450,14 @@ export class ɵTmEmailBody {
    */
   #show(document: string | null, inlineImages: number): void {
     this.#revoke();
+    this.#document = document;
+    this.#loads = 0;
     this.#inlineImages = inlineImages;
     if (document === null) {
       this.frameUrl.set(null);
       return;
     }
-    this.#objectUrl = URL.createObjectURL(new Blob([document], { type: 'text/html' }));
+    this.#objectUrl = URL.createObjectURL(new Blob([document], { type: DOCUMENT_TYPE }));
     // The URL is an object URL of a document the viewer built, shown in a sandboxed frame.
     this.frameUrl.set(this.#sanitizer.bypassSecurityTrustResourceUrl(this.#objectUrl));
     // The first view of an email with HTML is its document, once built.

@@ -1225,14 +1225,19 @@ English fallback, else the key) and the emails that need attention through a fil
   shows four cards: the message (with the record it is about, labelled and linked to its page
   while the user may read it), its delivery (with the error's code in the reader's language), the
   body and the attachments. The body shows in `tm-email-body`, a sandboxed frame (no scripts, no
-  same origin, no referrer) over an object URL of the HTML as stored, prefixed with a policy that
-  lets it load only `data:` images and fonts and inline styles, and a base that opens every link in
-  a new tab. Its `cid:` images resolve from the attachments that carry their Content-IDs, as `data:`
-  URLs, images of up to 2 MiB only; remote images and their links never load, which the viewer
-  says. An HTML / Text control switches to the plain text, wrapped in its own direction; a
-  plain-text email shows its text alone. The frame is 480 px tall, 320 px below sm. The HTML is never
-  parsed, so a document without a doctype renders in quirks mode, and a link the email targets at
-  its own frame could navigate the frame when clicked.
+  same origin, no referrer) over a UTF-8 object URL of the HTML as stored, with a policy that lets
+  it load only `data:` images and fonts and inline styles, DNS prefetching off, and a base that
+  opens every link in a new tab. The tags go after the doctype the HTML starts with, so a
+  standards-mode email keeps its mode, and first otherwise; the HTML is matched, never parsed. Its
+  `cid:` images resolve from the attachments that carry their Content-IDs, as `data:` URLs, images
+  of up to 2 MiB only; remote images and their links never load, which the viewer says. A link the
+  email aims at its own frame sends its one request when clicked; the frame's next load tells the
+  viewer it left the document, which it then shows again from a fresh object URL. An HTML / Text
+  control switches to the plain text, wrapped in its own direction; a plain-text email shows its
+  text alone. The frame is 480 px tall, 320 px below sm; until the email lands, a placeholder holds
+  the control's row and the frame's height, and the view is reported once it does
+  (`tm.admin.email.body`). An explicit `<link rel="dns-prefetch">` or `preconnect` is outside any
+  policy's reach in some engines.
 
 ### The Exports and Imports pages
 

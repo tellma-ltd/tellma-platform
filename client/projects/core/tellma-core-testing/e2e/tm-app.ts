@@ -257,6 +257,9 @@ export async function openTabs(
 /**
  * Collects every violation of the content security policy that the
  * context's pages report, from the first script of every document on.
+ * A `blob:` frame's are left out: such a frame holds a document the app
+ * built under a policy of its own, such as an email's body, whose
+ * violations are that policy refusing what the document asks for.
  * Install it before the first navigation.
  *
  * @param context - The browser context.
@@ -267,6 +270,12 @@ export async function tmCspWatch(context: BrowserContext): Promise<TmCspWatch> {
   await context.exposeBinding(
     '__tmCspViolation',
     (source, violation: Omit<TmCspViolation, 'page'>) => {
+      // The outgoing email page's body is a `blob:` document whose own policy refuses every
+      // remote load by design (spec 0032 §10.2): a violation there is the policy working, and
+      // the email's content is not the app's, so it never counts against the app.
+      if (source.frame.url().startsWith('blob:')) {
+        return;
+      }
       violations.push({ page: source.page?.url() ?? '', ...violation });
     },
   );

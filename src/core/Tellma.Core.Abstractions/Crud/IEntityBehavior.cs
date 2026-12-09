@@ -61,7 +61,7 @@ namespace Tellma.Core.Abstractions.Crud
         /// <summary>Why a row refuses an ability the caller's grant admits; null when it does not.</summary>
         /// <param name="row">The row.</param>
         /// <param name="ability">The ability: <c>save</c>, <c>delete</c>, <c>activate</c> or <c>action:&lt;name&gt;</c>.</param>
-        /// <returns>The reason's resource key, or null.</returns>
+        /// <returns>The reason's code, such as <c>Schedules.BuiltInImmutable</c>, whose resource is the code with <c>.</c> as <c>_</c>; or null.</returns>
         string? RefuseOnRecord(TEntity row, string ability);
     }
 }
