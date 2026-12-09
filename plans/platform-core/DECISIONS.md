@@ -386,7 +386,7 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
-### D-491 (orchestrator, 2026-12-08; pending Ahmad): Acme initialJs reaches its 244 warn line, and entity declarations keep adding to it
+### D-491 (orchestrator, 2026-12-08; Ahmad ruled (a)): Acme initialJs reaches its 244 warn line, and entity declarations keep adding to it
 
 PC-179 landed at 244.00. That is exactly the 244 warn line D-471 set, with at most 5 B of headroom. PC-211's integration merge (local 94646778, not pushed) measures 244.10.
 
@@ -399,6 +399,8 @@ Under D-451 the line does not rise without Ahmad. So PC-211 holds with its merge
 - (d) Find about 100 B elsewhere in the primary bundle. Nothing found so far.
 
 Orchestrator recommendation: (a), raising the warn line to 245, with PC-F168 opened for the deferred-declaration form. Every new stock entity adds about 0.1 KB that no checkpoint can recover inside its own diff.
+
+Addendum (Ahmad, 2026-12-08): option (a). The Acme initialJs warn line rises from 244 to 245 KB, and the error line stays at 260. PC-211 makes the change in its integration, in the Acme client's package.json budgets, together with its own note. PC-F168 (a deferred form for entity declarations) stays open as a non-blocking fix row. Items integrating after PC-211 measure against 245.
 
 ### D-490 (orchestrator, 2026-12-08): Windows reserves Vitest's default browser port
 
