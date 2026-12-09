@@ -1021,6 +1021,64 @@ export class TmPinnedBarHarness extends ComponentHarness {
 }
 
 // @public
+export type TmReportFixtureColumn = Partial<TmReportColumn> & {
+    readonly cells?: number;
+};
+
+// @public
+export interface TmReportHostFooter {
+    readonly rows: string | null;
+    readonly stale: string | null;
+    readonly totalsOmitted: string | null;
+    readonly updated: string;
+}
+
+// @public
+export class TmReportHostHarness extends ComponentHarness {
+    cancel(): Promise<void>;
+    clickStateAction(): Promise<void>;
+    getFooter(): Promise<TmReportHostFooter | null>;
+    getGrid(): Promise<TmGridHarness | null>;
+    getHeaders(): Promise<string[]>;
+    getNotice(): Promise<string | null>;
+    getPager(): Promise<TmPagerHarness | null>;
+    getRows(): Promise<string[][]>;
+    getState(): Promise<string | null>;
+    getStateHeading(): Promise<string | null>;
+    getStateMessage(): Promise<string | null>;
+    getStatus(): Promise<string | null>;
+    getView(): Promise<TmReportHostView>;
+    static hostSelector: string;
+    isBarShown(): Promise<boolean>;
+    isBusy(): Promise<boolean>;
+    isCancelShown(): Promise<boolean>;
+    isReloading(): Promise<boolean>;
+}
+
+// @public
+export type TmReportHostView = 'component' | 'error' | 'output' | 'skeleton' | 'state';
+
+// @public
+export function tmReportResultFixture(kind: TmReportKind, options: TmReportResultFixtureOptions): TmReportResult;
+
+// @public
+export interface TmReportResultFixtureOptions {
+    readonly arguments?: readonly TmReportArgumentValue[];
+    readonly columns: readonly TmReportFixtureColumn[];
+    readonly count?: number;
+    readonly countCapped?: boolean;
+    readonly drill?: TmReportDrill;
+    readonly executedAt?: string;
+    readonly id?: number;
+    readonly identity?: TmReportRowIdentity;
+    readonly root?: string;
+    readonly rows?: readonly (readonly TmJson[])[];
+    readonly title?: string;
+    readonly totals?: readonly TmJson[];
+    readonly totalsOmitted?: boolean;
+}
+
+// @public
 export class TmRoleMembersHarness extends ComponentHarness {
     getEmptyText(): Promise<string | null>;
     getGrid(): Promise<TmGridHarness | null>;

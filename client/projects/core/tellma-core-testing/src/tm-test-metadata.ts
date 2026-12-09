@@ -358,7 +358,7 @@ export function tmTestMetadata(patch: Partial<TmClientMetadata> = {}): TmClientM
       {
         key: 'acme-credit-exposure',
         feature: 'acme',
-        route: 'GET /{tenantId}/api/acme/reports/credit-exposure',
+        route: 'acme-reports/credit-exposure',
         securable: ['acme.Customer', 'Read'],
         kind: 'Summary',
         titleKey: 'Acme_Report_CreditExposure',

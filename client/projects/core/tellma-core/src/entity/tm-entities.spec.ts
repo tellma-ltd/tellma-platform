@@ -90,7 +90,7 @@ describe('TmEntities', () => {
       expect(customer.declaration['details']).toBeDefined();
       expect(customer.actions.find((action) => action.name === 'set-credit-limit')?.declaration).toEqual({ name: 'set-credit-limit', button: true });
       expect(customer.actions.find((action) => action.name === 'statement')?.declaration).toBeUndefined();
-      expect(entities.get('core.Report').declaration).toEqual({ name: 'core.Report' });
+      expect(entities.get('acme.CustomerExtra').declaration).toEqual({ name: 'acme.CustomerExtra' });
       expect(customer.operations.has('details')).toBe(true);
       expect(customer.capabilities.has('activatable')).toBe(true);
       expect(customer.navigation('currency')?.target).toBe('acme.Currency');

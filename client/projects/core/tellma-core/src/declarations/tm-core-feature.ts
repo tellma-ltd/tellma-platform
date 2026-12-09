@@ -11,6 +11,7 @@ import { tmAssignments } from '../attention/tm-assignments-page-declaration';
 import { tmJobs, tmNotificationOpen, tmNotifications } from '../attention/tm-attention-page-declarations';
 import { TM_CORE_WIDGETS } from '../dashboards/tm-core-widgets';
 import { TM_CORE_ENTRIES, TM_CORE_SECTIONS } from '../nav/tm-core-nav';
+import { tmReports } from '../reports/tm-reports-declaration';
 import { tmSupportRequests } from '../support/tm-support-requests-declaration';
 import { tmFeature, type TmFeature } from './tm-feature';
 
@@ -32,7 +33,7 @@ export const TM_CORE_FEATURE: TmFeature = tmFeature({
   key: 'core',
   sections: TM_CORE_SECTIONS,
   entries: TM_CORE_ENTRIES,
-  entities: [...TM_ADMIN_ENTITIES, tmNotifications, tmJobs, tmAssignments, tmSupportRequests],
+  entities: [...TM_ADMIN_ENTITIES, tmNotifications, tmJobs, tmAssignments, tmSupportRequests, tmReports],
   pages: [tmAccessPage, tmNotificationOpen],
   widgets: TM_CORE_WIDGETS,
   providers: [

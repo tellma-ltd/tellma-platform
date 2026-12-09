@@ -541,10 +541,10 @@ export interface TmCodedReportPatch {
 }
 
 // @public
-export type TmCodedReportRun = (api: never, args: TmReportArgs, options: {
+export type TmCodedReportRun = (api: TmApi, args: TmReportArgs, options: {
     readonly signal: AbortSignal;
     readonly priority?: 'low';
-}) => Promise<unknown>;
+}) => Promise<TmReportResult>;
 
 // @public
 export type TmColumnInput<N extends string> = TmPath<N> | {
@@ -1196,6 +1196,18 @@ export interface TmInboxVerbResult {
     readonly count: number;
     readonly version: TmDecimal;
 }
+
+// @public
+export interface TmInlineReport {
+    readonly document: TmReportDocument;
+    readonly kind: TmReportKind;
+    readonly root: string;
+    readonly title?: string;
+    readonly titleKey?: string;
+}
+
+// @public
+export function tmInlineReport(name: string, report: TmInlineReport): TmReportRef;
 
 // @public
 export class TmInputIdle {
@@ -1891,6 +1903,49 @@ export interface TmReadOptions {
 export type TmReportArgs = Readonly<Record<string, TmJson>>;
 
 // @public
+export type TmReportArgumentSource = 'Default' | 'Omitted' | 'Supplied';
+
+// @public
+export interface TmReportArgumentValue {
+    readonly key: string;
+    readonly source: TmReportArgumentSource;
+    readonly value?: TmJson;
+}
+
+// @public
+export interface TmReportChart {
+    readonly dimensions: readonly TmReportDimension[];
+    readonly having?: string;
+    readonly measure: TmReportTerm;
+    readonly options?: TmReportChartOptions;
+    readonly order?: 'asc' | 'desc';
+    readonly orderBy?: 'dimension' | 'measure';
+    readonly top?: number;
+    readonly type: TmReportChartType;
+}
+
+// @public
+export interface TmReportChartLayout {
+    readonly options?: TmReportChartOptions;
+    readonly type: TmReportChartType;
+}
+
+// @public
+export interface TmReportChartOptions {
+    readonly labels?: boolean;
+    readonly legend?: 'auto' | 'bottom' | 'end' | 'none' | 'start' | 'top';
+    readonly markers?: boolean;
+    readonly max?: number;
+    readonly min?: number;
+    readonly palette?: 'categorical' | 'diverging' | 'sequential';
+    readonly stack?: 'none' | 'normalized' | 'stacked';
+    readonly thresholds?: readonly TmReportThreshold[];
+}
+
+// @public
+export type TmReportChartType = 'area' | 'bar' | 'card' | 'column' | 'doughnut' | 'line' | 'pie';
+
+// @public
 export interface TmReportChoice {
     readonly label?: string;
     readonly label2?: string;
@@ -1900,7 +1955,97 @@ export interface TmReportChoice {
 }
 
 // @public
+export interface TmReportColumn {
+    readonly axis?: number;
+    readonly blobKind?: string;
+    readonly dimension?: number;
+    readonly display?: TmReportDisplay;
+    readonly entity?: string;
+    readonly expand?: boolean;
+    readonly expression?: string;
+    readonly format?: TmReportFormat;
+    readonly kind: TmReportColumnKind;
+    readonly label?: string;
+    readonly label2?: string;
+    readonly label3?: string;
+    readonly labelKey?: string;
+    readonly path?: string;
+    readonly role: TmReportColumnRole;
+    readonly scale?: number;
+    readonly type: TmReportValueType;
+}
+
+// @public
+export type TmReportColumnKind = 'Expression' | 'File' | 'Image' | 'Navigation' | 'Text' | 'Value';
+
+// @public
+export type TmReportColumnRole = 'Attribute' | 'Column' | 'Dimension' | 'Measure';
+
+// @public
+export interface TmReportCube {
+    readonly cells: readonly TmReportCubeCell[];
+    readonly columnLevels: readonly TmReportCubeLevel[];
+    readonly columnMembers: readonly TmReportCubeMember[];
+    readonly rowLevels: readonly TmReportCubeLevel[];
+    readonly rowMembers: readonly TmReportCubeMember[];
+}
+
+// @public
+export type TmReportCubeCell = readonly [row: number, column: number, ...values: TmJson[]];
+
+// @public
+export interface TmReportCubeLevel {
+    readonly dimension: number;
+    readonly level: number;
+}
+
+// @public
+export interface TmReportCubeMember {
+    readonly attributes?: readonly TmJson[];
+    readonly depth: number;
+    readonly dimension: number;
+    readonly display?: TmJson;
+    readonly id: number;
+    readonly key?: TmJson;
+    readonly kind: TmReportCubeMemberKind;
+    readonly level: number;
+    readonly parent?: number;
+}
+
+// @public
+export type TmReportCubeMemberKind = 'Member' | 'None' | 'Phantom' | 'Total';
+
+// @public
+export interface TmReportDimension extends TmReportTerm {
+    readonly attributes?: readonly TmReportTerm[];
+    readonly expand?: boolean;
+    readonly order?: 'asc' | 'desc';
+    readonly tree?: boolean;
+}
+
+// @public
 export type TmReportDisplay = 'bool' | 'date' | 'datetime' | 'enum' | 'instant' | 'integer' | 'month' | 'monthName' | 'number' | 'percent' | 'quarter' | 'text' | 'weekdayName' | 'year';
+
+// @public
+export interface TmReportDocument {
+    readonly chart?: TmReportChart;
+    readonly drillColumns?: readonly string[];
+    readonly filter?: string;
+    readonly formatVersion: 1;
+    readonly list?: TmReportList;
+    readonly parameters?: readonly TmReportParameter[];
+    readonly pivot?: TmReportPivot;
+    readonly summary?: TmReportSummary;
+}
+
+// @public
+export interface TmReportDrill {
+    readonly columns: readonly string[];
+    readonly filter?: string;
+    readonly leavesOnly: boolean;
+    readonly segment: string;
+    readonly terms: readonly (string | null)[];
+}
 
 // @public
 export interface TmReportFormat {
@@ -1916,6 +2061,20 @@ export interface TmReportFormat {
 export type TmReportKind = 'Chart' | 'List' | 'Pivot' | 'Summary';
 
 // @public
+export interface TmReportList {
+    readonly columns: readonly TmReportTerm[];
+    readonly orderBy?: readonly TmReportOrder[];
+    readonly top?: number;
+}
+
+// @public
+export interface TmReportOrder {
+    readonly desc?: boolean;
+    readonly expr?: string;
+    readonly term?: number;
+}
+
+// @public
 export interface TmReportParameter {
     readonly default?: string;
     readonly display?: TmReportDisplay;
@@ -1929,11 +2088,100 @@ export interface TmReportParameter {
     readonly label3?: string;
     readonly labelKey?: string;
     readonly required?: boolean;
-    readonly type: TmReportParameterType;
+    readonly type?: TmReportParameterType;
 }
 
 // @public
 export type TmReportParameterType = 'Bool' | 'Date' | 'DateTime' | 'DateTimeOffset' | 'Guid' | 'Numeric' | 'String';
+
+// @public
+export interface TmReportPivot {
+    readonly columns: readonly TmReportDimension[];
+    readonly columnTotals?: boolean;
+    readonly having?: string;
+    readonly measures: readonly TmReportTerm[];
+    readonly rows: readonly TmReportDimension[];
+    readonly rowTotals?: boolean;
+}
+
+// @public
+export type TmReportRef = {
+    readonly id: number;
+} | {
+    readonly inline: TmInlineReport;
+    readonly name?: string;
+} | {
+    readonly key: string;
+};
+
+// @public
+export interface TmReportResult {
+    readonly arguments: readonly TmReportArgumentValue[];
+    readonly chart?: TmReportChartLayout;
+    readonly columns: readonly TmReportColumn[];
+    readonly cube?: TmReportCube;
+    readonly drill?: TmReportDrill;
+    readonly executedAt: string;
+    readonly id?: number;
+    readonly kind: TmReportKind;
+    readonly root?: string;
+    readonly table?: TmReportTable;
+    readonly title?: string;
+}
+
+// @public
+export interface TmReportRowIdentity {
+    readonly childIdOrdinal?: number;
+    readonly collection?: string;
+    readonly entity: string;
+    readonly idOrdinal: number;
+    readonly ownerEntity?: string;
+    readonly ownerIdOrdinal?: number;
+}
+
+// @public
+export const tmReports: TmEntityDeclaration;
+
+// @public
+export interface TmReportSummary {
+    readonly columns: readonly TmReportTerm[];
+    readonly having?: string;
+    readonly orderBy?: readonly TmReportOrder[];
+    readonly top?: number;
+    readonly totals?: boolean;
+}
+
+// @public
+export interface TmReportTable {
+    readonly columnOrdinals: readonly (readonly number[])[];
+    readonly count?: number;
+    readonly countCapped: boolean;
+    readonly identity?: TmReportRowIdentity;
+    readonly rows: TmQueryRowSet;
+    readonly totals?: TmQueryRowSet;
+    readonly totalsOmitted: boolean;
+}
+
+// @public
+export interface TmReportTerm {
+    readonly display?: TmReportDisplay;
+    readonly expr?: string;
+    readonly format?: TmReportFormat;
+    readonly label?: string;
+    readonly label2?: string;
+    readonly label3?: string;
+    readonly labelKey?: string;
+    readonly path?: string;
+}
+
+// @public
+export interface TmReportThreshold {
+    readonly tone: 'negative' | 'positive' | 'warning';
+    readonly value: number;
+}
+
+// @public
+export type TmReportValueType = 'Bool' | 'Date' | 'DateTime' | 'DateTimeOffset' | 'Geography' | 'Guid' | 'HierarchyId' | 'Numeric' | 'String';
 
 // @public
 export interface TmRequestEnd {
