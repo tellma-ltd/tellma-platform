@@ -64,6 +64,8 @@ async function scanSubset(page: Page, client: string, text: AcmeText): Promise<v
   // --- The Invoicing tab, in view mode and then in edit mode, left unsaved ---
   await page.goto(`/${ACME_TENANTS.sandbox}/settings/invoicing`);
   await expect(page.locator('.acme-invoicing-tab__preview')).toBeVisible();
+  // Edit may still show inactive, with its reason, as the tab loads: the scan reads it once enabled.
+  await expect(page.locator(DETAILS.edit)).toBeEnabled();
   await scan(page);
   await page.getByRole('button', { name: text.edit, exact: true }).click();
   await expect(page.getByRole('button', { name: text.save, exact: true })).toBeVisible();
@@ -78,7 +80,7 @@ async function scanSubset(page: Page, client: string, text: AcmeText): Promise<v
 
   // --- My settings: the profile ---
   await page.goto('/1/me/profile');
-  await expect(page.locator(DETAILS.edit)).toBeVisible();
+  await expect(page.locator(DETAILS.edit)).toBeEnabled();
   await scan(page);
 
   // --- A center, in Acme's own layout ---

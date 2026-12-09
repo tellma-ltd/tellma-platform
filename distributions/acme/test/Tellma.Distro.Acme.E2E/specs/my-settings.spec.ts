@@ -69,6 +69,39 @@ async function nextLocaleWrite(page: Page, step: string): Promise<number> {
   return response.status();
 }
 
+/** The pinned bar's preference key, which its writes name. */
+const PINNED_BAR_KEY = 'nav.pinnedBarVisible';
+
+/**
+ * Waits for the accepted write of the pinned bar's preference that shows or
+ * hides it, failing with the step's name when none comes back in time. A
+ * hide writes false; a show writes true, or drops the key back to its
+ * default, so its body never carries false.
+ *
+ * @param page - The page.
+ * @param visible - Whether the write shows the bar.
+ * @param step - The step that causes the write, named in the failure.
+ */
+async function pinnedBarWritten(page: Page, visible: boolean, step: string): Promise<void> {
+  await page
+    .waitForResponse(
+      (answer) => {
+        const body = answer.request().postData() ?? '';
+        return (
+          answer.url().includes('/users/me/preferences/') &&
+          answer.ok() &&
+          body.includes(PINNED_BAR_KEY) &&
+          body.includes('false') !== visible
+        );
+      },
+      { timeout: WRITE_TIMEOUT_MS },
+    )
+    .catch((error: unknown) => {
+      const message = `No pinned bar preference write came back within ${WRITE_TIMEOUT_MS} ms of ${step}.`;
+      throw new Error(message, { cause: error });
+    });
+}
+
 /**
  * Waits for the user's own profile save to come back, failing with the
  * step's name when it does not in time.
@@ -288,13 +321,23 @@ test.describe('my settings', () => {
       await expect(html).toHaveAttribute('data-theme', 'light');
       await themes.nth(0).check();
 
-      // --- The pinned bar: hidden, then shown again ---
+      // --- The pinned bar: hidden, then shown again, each write awaited so the next run starts shown ---
+      // The tenant keeps the preference between runs: a run stopped between the two writes left it hidden.
       const toggle = page.getByRole('main').getByRole('switch');
+      if (!(await toggle.isChecked())) {
+        const restored = pinnedBarWritten(page, true, 'showing the bar a stopped run left hidden');
+        await toggle.click();
+        await restored;
+      }
       await expect(toggle).toBeChecked();
+      const hidden = pinnedBarWritten(page, false, 'hiding the bar');
       await toggle.click();
       await expect(pinnedBar(page)).toBeHidden();
+      await hidden;
+      const shown = pinnedBarWritten(page, true, 'showing the bar');
       await toggle.click();
       await expect(pinnedBar(page)).toBeVisible();
+      await shown;
     });
   });
 });
