@@ -386,6 +386,10 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+### D-490 (orchestrator, 2026-12-08): Windows reserves Vitest's default browser port
+
+Windows now reserves TCP 63262–63361 on this machine. That range includes Vitest's default browser port, 63315, so `ng test core` fails with "listen EACCES ::1:63315" before any test runs. PC-166 worked around it with a wrapper config in the scratchpad (outside the repo). The wrapper imports the repo's vitest-base.config.mjs and moves the browser port to 64431 through `--runner-config`. Agents that hit the error may use the same wrapper: C:/Users/ahmad/AppData/Local/Temp/claude/e8cd5d88a1e5fac2/55d8a508-95e7-4eec-9239-0e94c12f0353/scratchpad/PC-166-vitest-port.config.mjs. No repo change is made for a local reservation, and CI is unaffected.
+
 ### D-489 (orchestrator, 2026-12-08): the Linux Acme browser suite's global timeout is too tight
 
 CI run 48154785826 on pc/human-testing-01 (c977f4cf) is red only in acme-client (ubuntu-latest), and the code is not at fault. Playwright's 17-minute global timeout (1020 s, ci.yml "Acme browser suite (Linux)") ended the run with 389 passed, 40 skipped and 14 not run. One chromium-ar warm-launch test was interrupted inside warmUp.
@@ -393,6 +397,8 @@ CI run 48154785826 on pc/human-testing-01 (c977f4cf) is red only in acme-client 
 The last green run on platform-core (47458668646, 669ce212) ran the same 444 tests in 14.2 minutes. Every spec in the red run was about 25% slower: 1,901 against 1,583 test-seconds. The slowdown is spread evenly across specs the branch never touches, so the cause is a slower runner, not the branch. The suite has only about 2.8 minutes of headroom, and a slow runner uses it up.
 
 PROCESS §5.3 forbids re-running a CI run to get green. So the human-testing item's CI fix restores the headroom: the global timeout rises from 17 to 22 minutes, and the step and job limits stay above it with the same "ends below the step" reasoning. PC-F167 (non-blocking) follows: shard or trim the Linux Acme browser suite so it again runs well within its limit.
+
+Addendum (2026-12-08): PC-166's integration (CI 48187759939 on 7ce8ee42) hit the same 17-minute timeout: 385 passed, 17 did not run. The timeout now blocks every integration, so PC-166 lands the fix itself, ahead of PC-HT01: a 22-minute global timeout, a 25-minute step limit, and a reworded comment. PC-HT01 drops its own copy of the change, or makes it match exactly.
 
 ### D-488 (Ahmad, 2026-12-08): human-testing fixes 01 and their spec deviations
 
@@ -420,6 +426,12 @@ Budgets, approved by Ahmad on 2026-12-08:
 - The core-tools fixture's initialJs warn line re-baselined to 242.5 KB (CI measured 242.21), with the 260 KB error line unchanged.
 
 Ahmad approved the visual result of the pinned-bar cursor and disabled-pin follow-ups on 2026-12-08.
+
+Addendum (2026-12-08, PC-HT01 review 1: 0 blocking, 1 major, 8 minor): the reviewer found the approved deviations correctly built. One accessibility regression is major (R1-1): below 576 px, Menu's keyboard focus is almost invisible, because the group has no border there and Menu's own ring is off. The fix restores a visible indicator at 3:1 or better, which also holds in forced colors.
+
+Orchestrator ruling on R1-7: the tenantless app bar moves to the same breakpoints as the tenant app bar. Otherwise, between 576 and 767 px the logo would change from mark to wordmark when the user enters a tenant. This follows the intent of the breakpoint move; Ahmad may overrule it.
+
+ARCHITECTURE.md and the stale TSDoc and comments that name the old breakpoints are updated to match (R1-8).
 
 ### D-487 (Ahmad, 2026-12-04): drain the queue; no new slots until the weekly reset
 
