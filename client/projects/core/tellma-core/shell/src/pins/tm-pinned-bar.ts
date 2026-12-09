@@ -347,7 +347,6 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       display: flex;
       flex: none;
       align-items: center;
-      gap: var(--space-1);
       block-size: 100%;
     }
 
@@ -432,7 +431,6 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       }
 
       .tm-pinned-bar__chip--current {
-        border-radius: var(--radius-full);
         background: rgb(116 186 202 / 0.2);
         box-shadow: none;
       }

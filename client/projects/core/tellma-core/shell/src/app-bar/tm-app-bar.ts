@@ -275,13 +275,16 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     }
   `,
   styles: `
-    /* The ink bar: edge controls own its insets, so their hit areas reach the window edges. */
+    /*
+     * The ink bar: edge controls own its insets, so their hit areas reach the
+     * window edges. Its text-on-dark ink is Menu's and the tenant's, which
+     * inherit it through their buttons.
+     */
     :host {
       display: flex;
       align-items: center;
       gap: var(--tm-app-bar-gap);
       block-size: 100%;
-      box-sizing: border-box;
       --tm-app-bar-start-space: var(--space-4);
       --tm-app-bar-gap: var(--space-2);
       --tm-app-bar-attention-hover-radius: 0;
@@ -348,7 +351,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
        */
       padding-inline: var(--tm-app-bar-start-inset) var(--tm-app-bar-start-space);
       margin-inline-end: calc(-1 * var(--tm-app-bar-gap));
-      border-radius: 0;
     }
 
     /* Keep the edge controls' keyboard rings inside the viewport. */
@@ -376,10 +378,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       inline-size: 30px;
       block-size: 30px;
       border-radius: var(--radius-md);
-    }
-
-    .tm-app-bar__slot {
-      position: relative;
     }
 
     /* Standalone navigation icons share the attention controls' softer foreground. */
@@ -425,7 +423,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       border-start-end-radius: 0;
       border-end-end-radius: 0;
       background: var(--tm-app-bar-hover);
-      color: var(--text-on-dark);
       font-weight: var(--weight-medium);
     }
 
@@ -586,7 +583,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     .tm-app-bar__tenant {
       flex: 0 1 auto;
-      color: var(--text-on-dark);
       font-weight: var(--weight-semibold);
     }
 
@@ -664,7 +660,34 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       }
     }
 
-    /* Below sm: the mark, icon buttons and circles, and the avatar alone, with room at both edges. */
+    /*
+     * The launcher's skeleton: the panel's place under the shell's rows from
+     * sm up, and below it the full-screen Menu modal's.
+     */
+    .tm-app-bar__launcher-skeleton {
+      position: fixed;
+      inset: var(--tm-shell-top) 0 auto;
+      inline-size: auto;
+      block-size: 16rem;
+      margin: 0;
+      padding: var(--space-4);
+      border: 0;
+      border-block-end: var(--border-width) solid var(--divider);
+      background: var(--surface-card);
+      box-shadow: var(--shadow-lg);
+      color: var(--text-body);
+    }
+
+    /* It holds focus as the whole surface does, its input not there yet: no ring of its own. */
+    .tm-app-bar__launcher-skeleton:focus {
+      outline: none;
+    }
+
+    /*
+     * Below sm: the mark, icon buttons and circles, and the avatar alone,
+     * with room at both edges; Menu's word is read but not drawn, and the
+     * launcher's skeleton is full screen.
+     */
     @media (width < 576px) {
       :host {
         --tm-app-bar-gap: calc(var(--space-1) * 1.5);
@@ -693,7 +716,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       .tm-app-bar__group-search,
       .tm-app-bar__history,
       .tm-app-bar__slot,
-      .tm-app-bar__names {
+      .tm-app-bar__names,
+      .tm-app-bar__wide {
         display: none;
       }
 
@@ -712,39 +736,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
         overflow: hidden;
         white-space: nowrap;
       }
-    }
 
-    /* Text that is read but not drawn: the Menu button's word below sm. */
-    @media (width < 576px) {
-      .tm-app-bar__wide {
-        display: none;
-      }
-    }
-
-    /*
-     * The launcher's skeleton: the panel's place under the shell's rows from
-     * sm up, and below it the full-screen Menu modal's.
-     */
-    .tm-app-bar__launcher-skeleton {
-      position: fixed;
-      inset: var(--tm-shell-top) 0 auto;
-      inline-size: auto;
-      block-size: 16rem;
-      margin: 0;
-      padding: var(--space-4);
-      border: 0;
-      border-block-end: var(--border-width) solid var(--divider);
-      background: var(--surface-card);
-      box-shadow: var(--shadow-lg);
-      color: var(--text-body);
-    }
-
-    /* It holds focus as the whole surface does, its input not there yet: no ring of its own. */
-    .tm-app-bar__launcher-skeleton:focus {
-      outline: none;
-    }
-
-    @media (width < 576px) {
       .tm-app-bar__launcher-skeleton {
         inset: 0;
         block-size: auto;
