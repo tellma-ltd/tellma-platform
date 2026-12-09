@@ -386,6 +386,17 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-496: the email frame's CSP limits go to Ahmad; PC-215 lands without them (2026-12-09)
+
+PC-215 fix3 found that WebKit and Firefox (and, by a standalone probe, Chromium too) apply the app's own CSP to the `blob:` document of the email body frame. Two consequences: Safari refuses the frame under `frame-ancestors 'none'` and shows no HTML email at all, and the app's `font-src 'self'` blocks the email's `data:` fonts. The agent stopped as told, since every fix widens a security control or redesigns the frame. Remote loads stay blocked in every engine. The Trusted Types violation (Angular's `angular#unsafe-bypass` policy on a bypassed `[src]` binding) is fixed by setting `iframe.src` on the element, with no allowlist change.
+
+Ruling: PC-215 lands with the Trusted Types fix and skips only the frame-document steps of outgoing-emails in Firefox and WebKit. Fix row PC-F172 holds the CSP change. The PDF preview frame has the same `[src]` pattern and likely the same Safari refusal, so it goes to PC-F172 as well.
+
+- For Ahmad: pick one of these.
+  - A. Widen the SpaHosting CSP to `frame-ancestors 'self'` and `font-src 'self' data:`. This is my recommendation. Same-origin framing keeps the clickjacking protection against other origins, and `data:` fonts carry no network reach.
+  - B. Move the frame to `srcdoc`. This needs Trusted HTML through a `createHTML` on the `tellma` policy, still needs the `font-src` change, and redoes the re-show and history design.
+  - C. Serve the email document from the server with its own headers. This is a spec 0032 redesign.
+
 ## D-495: PC-184 integrates ahead of PC-215; PC-215 takes a narrow fix3 (2026-12-09)
 
 PC-215 came back from fix2 held at 6cd747f3, but its own run of the `@cross-engine` outgoing-emails spec fails in Firefox (routed `outgoing-emails/get` never sees the read: Playwright routes service-worker requests only in Chromium) and in WebKit (the CSP watch records a `trusted-types-policy` violation from the email frame's `src` binding). CI runs those engines only nightly, so the checkpoint would land green and fail every night; the WebKit one may also be a real Safari defect. PROCESS has no fix3 step. Ruling: PC-215 takes a narrow fix3 for these two failures only, without widening the app's trusted-types allowlist (if that looks necessary, the agent stops and reports); no extra review round, since R1 and R2 are closed and the change is confined to the frame binding and the spec's routing. PC-184 was held and next in the queue, so it integrates now and PC-215 follows. The fix2 agent also ran one filtered integration class against its brief; the failure it found is a machine-time-zone dependence unrelated to the checkpoint, queued as PC-F171.
