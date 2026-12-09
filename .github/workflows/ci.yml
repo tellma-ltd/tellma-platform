@@ -351,7 +351,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Two Linux legs, one per shard of the browser suite below, each with its own e2e host and
+        # artifacts; the Windows leg runs no shard. Every leg repeats the checks before the suite.
+        include:
+          - os: ubuntu-latest
+            shard: 1
+          - os: ubuntu-latest
+            shard: 2
+          - os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -419,25 +426,28 @@ jobs:
       # built, so no second client build runs. Chromium is the one installed above (one catalog
       # version of Playwright), so the step names the two Chromium projects: the Firefox and WebKit
       # projects run the cross-engine flows nightly. Windows runs it in the nightly tier, against
-      # LocalDB. Playwright's global timeout (22 minutes, the host's start included; the suite
-      # measured 14.2 minutes on a normal runner and passed 17 on a slower one) ends a run below
-      # the step's limit, so a run out of time still stops on its own and writes its report,
-      # traces and errors for the upload below; a step killed at its limit leaves none of them.
+      # LocalDB. One runner can no longer hold the suite within its limit, so it runs as two
+      # Playwright shards on two Linux legs in parallel, each starting its own host. The config is
+      # fullyParallel, so the shards split by test, not by file: each takes about half. Each
+      # shard's global timeout (22 minutes, the host's start included) ends a run below the step's
+      # limit, so a run out of time still stops on its own and writes its report, traces and
+      # errors for the upload below; a step killed at its limit leaves none of them.
       - name: Acme browser suite (Linux)
         if: runner.os == 'Linux'
         timeout-minutes: 25
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
-        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --global-timeout 1320000
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --shard=${{ matrix.shard }}/2 --global-timeout 1320000
       # The smoke of a clean clone (`pnpm run smoke`) on the same host, over databases of its own: a
       # fresh SQL Server container, migrate, the provisioning of a third tenant, the web host over
       # the published app, and one flow that signs the administrator in and opens search, details
       # and the admin pages. It runs whenever the publish succeeded, even after the browser suite
       # failed, so each gives its own verdict. Its global timeout (12 minutes, the host's start
       # included) ends a run below the step's limit with its report written for the upload below.
+      # It runs on the first shard's leg alone: one smoke per run.
       - name: Acme smoke (Linux)
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.publish.outcome == 'success' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == 1 && steps.publish.outcome == 'success' }}
         timeout-minutes: 15
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
@@ -447,7 +457,7 @@ jobs:
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: acme-e2e-report
+          name: acme-e2e-report-shard-${{ matrix.shard }}
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
           if-no-files-found: ignore
           # The report's folder is hidden, which the action skips unless told otherwise.
