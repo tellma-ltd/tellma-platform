@@ -25,6 +25,9 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.HasSequence<int>("sq_Assignments", "core")
+                .StartsAt(1000L);
+
             modelBuilder.HasSequence<int>("sq_Blobs", "core")
                 .StartsAt(1000L);
 
@@ -71,6 +74,9 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .StartsAt(1000L);
 
             modelBuilder.HasSequence<int>("sq_Settings", "core")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_SupportRequests", "core")
                 .StartsAt(1000L);
 
             modelBuilder.HasSequence<int>("sq_Users", "core")
@@ -545,6 +551,107 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             ModifiedById = 1,
                             Name = "System"
                         });
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Assignments.Assignment", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<int?>("AssignedById")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AssigneeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CaptionJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<int?>("ClosedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<bool>("IsReturn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Resource")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(9)");
+
+                    b.Property<long>("TargetId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id")
+                        .HasName("PK_Assignments");
+
+                    b.HasIndex(new[] { "AssigneeId", "AssignedAt", "Id" }, "IX_Assignments_Assignee")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Assignments_Assignee");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "AssigneeId", "AssignedAt", "Id" }, "IX_Assignments_Assignee"), new[] { "State", "AssignedById" });
+
+                    b.HasIndex(new[] { "AssigneeId", "AssignedAt", "Id" }, "IX_Assignments_AssigneeOpen")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Assignments_AssigneeOpen")
+                        .HasFilter("[State] = 'Open'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "AssigneeId", "AssignedAt", "Id" }, "IX_Assignments_AssigneeOpen"), new[] { "AssignedById" });
+
+                    b.HasIndex(new[] { "AssignedById", "AssignedAt", "Id" }, "IX_Assignments_Assigner")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Assignments_Assigner")
+                        .HasFilter("[AssignedById] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "AssignedById", "AssignedAt", "Id" }, "IX_Assignments_Assigner"), new[] { "State", "AssigneeId" });
+
+                    b.HasIndex(new[] { "AssignedById", "AssignedAt", "Id" }, "IX_Assignments_AssignerOpen")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Assignments_AssignerOpen")
+                        .HasFilter("[State] = 'Open' AND [AssignedById] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "AssignedById", "AssignedAt", "Id" }, "IX_Assignments_AssignerOpen"), new[] { "AssigneeId" });
+
+                    b.HasIndex(new[] { "Resource", "TargetId", "AssignedAt", "Id" }, "IX_Assignments_Target")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("IX_Assignments_Target");
+
+                    b.HasIndex(new[] { "Resource", "TargetId" }, "UX_Assignments_OpenTarget")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Assignments_OpenTarget")
+                        .HasFilter("[State] = 'Open'");
+
+                    b.ToTable("Assignments", "core", t =>
+                        {
+                            t.HasCheckConstraint("CK_Assignments_Closed", "([State] = 'Open' AND [ClosedAt] IS NULL) OR ([State] <> 'Open' AND [ClosedAt] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Assignments_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
                 });
 
             modelBuilder.Entity("Tellma.Core.Abstractions.Blobs.Blob", b =>
@@ -1392,6 +1499,23 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         },
                         new
                         {
+                            Id = 3,
+                            CatchUpWindowMinutes = 1440,
+                            Code = "core.file-retention",
+                            CreatedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedById = 1,
+                            CronExpression = "0 4 * * *",
+                            HandlerKey = "core.file-retention",
+                            IsActive = true,
+                            MissedPolicy = "Coalesce",
+                            ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            ModifiedById = 1,
+                            Name = "core.file-retention",
+                            OverlapPolicy = "Skip",
+                            RunAsUserId = 1
+                        },
+                        new
+                        {
                             Id = 6,
                             CatchUpWindowMinutes = 1440,
                             Code = "core.tree-verify",
@@ -1892,6 +2016,94 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             TenantId = 0,
                             TimeZone = "UTC"
                         });
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Support.SupportRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DumpJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<bool>("IncludesPageData")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("ModifiedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PageUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<string>("RouteTemplate")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int?>("ScreenshotId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ServerVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("TraceIds")
+                        .HasMaxLength(700)
+                        .HasColumnType("nvarchar(700)");
+
+                    b.Property<string>("UiVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_SupportRequests");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("IX_SupportRequests_ExpiresAt");
+
+                    b.HasIndex("ScreenshotId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SupportRequests_ScreenshotId")
+                        .HasFilter("[ScreenshotId] IS NOT NULL");
+
+                    b.HasIndex("CreatedById", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_SupportRequests_CreatedBy");
+
+                    b.ToTable("SupportRequests", "core", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupportRequests_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
                 });
 
             modelBuilder.Entity("Tellma.Core.Access.UserPreference", b =>
@@ -19728,6 +19940,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         },
                         new
                         {
+                            ScheduleId = 3
+                        },
+                        new
+                        {
                             ScheduleId = 6
                         });
                 });
@@ -19863,6 +20079,28 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .HasForeignKey("Tellma.Core.Abstractions.Access.User", "SignatureId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_Users_SignatureId");
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Assignments.Assignment", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Assignments_AssignedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Assignments_AssigneeId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Assignments_ClosedById");
                 });
 
             modelBuilder.Entity("Tellma.Core.Abstractions.Blobs.Blob", b =>
@@ -20126,6 +20364,29 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .HasConstraintName("FK_Settings_ModifiedById");
                 });
 
+            modelBuilder.Entity("Tellma.Core.Abstractions.Support.SupportRequest", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SupportRequests_CreatedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SupportRequests_ModifiedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Blobs.Blob", null)
+                        .WithOne()
+                        .HasForeignKey("Tellma.Core.Abstractions.Support.SupportRequest", "ScreenshotId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_SupportRequests_ScreenshotId");
+                });
+
             modelBuilder.Entity("Tellma.Core.Access.UserPreference", b =>
                 {
                     b.HasOne("Tellma.Core.Abstractions.Access.User", null)
@@ -20188,6 +20449,23 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_NotificationPreferences_UserId");
                 });
+
+            modelBuilder.HasTableTypeDefinition("AssignmentsList", "core", type => type
+                .ForTable("Assignments", "core")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "Resource", storeType: "varchar(128)", maxLength: 128)
+                .Column(name: "TargetId", storeType: "bigint")
+                .Column(name: "State", storeType: "varchar(9)", maxLength: 9)
+                .Column(name: "AssigneeId", storeType: "int")
+                .Column(name: "AssignedById", storeType: "int", nullable: true)
+                .Column(name: "AssignedAt", storeType: "datetimeoffset(3)", precision: 3)
+                .Column(name: "IsReturn", storeType: "bit")
+                .Column(name: "Comment", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
+                .Column(name: "CaptionJson", storeType: "nvarchar(4000)", nullable: true, maxLength: 4000)
+                .Column(name: "ClosedAt", storeType: "datetimeoffset(3)", nullable: true, precision: 3)
+                .Column(name: "ClosedById", storeType: "int", nullable: true)
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
 
             modelBuilder.HasTableTypeDefinition("ExportsList", "core", type => type
                 .ForTable("Exports", "core")
@@ -20452,6 +20730,27 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .HasKey("Id")
                 .HasGrants("tellma_app"));
 
+            modelBuilder.HasTableTypeDefinition("SupportRequestsList", "core", type => type
+                .ForTable("SupportRequests", "core")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "Message", storeType: "nvarchar(2000)", nullable: true, maxLength: 2000)
+                .Column(name: "UiVersion", storeType: "nvarchar(128)", maxLength: 128)
+                .Column(name: "ServerVersion", storeType: "nvarchar(128)", maxLength: 128)
+                .Column(name: "RouteTemplate", storeType: "nvarchar(256)", nullable: true, maxLength: 256)
+                .Column(name: "PageUrl", storeType: "nvarchar(2048)", nullable: true, maxLength: 2048)
+                .Column(name: "TraceIds", storeType: "nvarchar(700)", nullable: true, maxLength: 700)
+                .Column(name: "UserAgent", storeType: "nvarchar(512)", nullable: true, maxLength: 512)
+                .Column(name: "IncludesPageData", storeType: "bit")
+                .Column(name: "DumpJson", storeType: "nvarchar(max)")
+                .Column(name: "ScreenshotId", storeType: "int", nullable: true)
+                .Column(name: "ExpiresAt", storeType: "datetimeoffset(3)", precision: 3)
+                .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "CreatedById", storeType: "int")
+                .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "ModifiedById", storeType: "int")
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
             modelBuilder.HasTableTypeDefinition("UsersList", "core", type => type
                 .ForTable("Users", "core")
                 .Column(name: "Id", storeType: "int")
@@ -20481,6 +20780,17 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
                 .Column(name: "ModifiedById", storeType: "int")
                 .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("AssignmentRequestList", "dbo", type => type
+                .Column(name: "Ordinal", storeType: "int")
+                .Column(name: "Resource", storeType: "varchar(128)")
+                .Column(name: "TargetId", storeType: "bigint")
+                .Column(name: "AssigneeId", storeType: "int")
+                .Column(name: "AssignedById", storeType: "int", nullable: true)
+                .Column(name: "Comment", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
+                .Column(name: "CaptionJson", storeType: "nvarchar(4000)", nullable: true, maxLength: 4000)
+                .HasKey("Ordinal")
                 .HasGrants("tellma_app"));
 
             modelBuilder.HasTableTypeDefinition("BigIdList", "dbo", type => type

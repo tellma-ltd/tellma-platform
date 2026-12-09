@@ -129,7 +129,13 @@ export type { TmPageKind } from './src/context/tm-page-kind';
 
 // Localization: the language, the regional formats, the calendar and the zones, server text and English.
 export { TmLocalization, type TmLocaleChange } from './src/l10n/tm-localization';
-export type { TmLocaleSave } from './src/l10n/tm-locale-write';
+export type {
+  TmLocaleFailure as ɵTmLocaleFailure,
+  TmLocaleMember as ɵTmLocaleMember,
+  TmLocaleQueue as ɵTmLocaleQueue,
+  TmLocaleSave,
+  TmLocaleStored as ɵTmLocaleStored,
+} from './src/l10n/tm-locale-write';
 export { TmServerText, type TmProblemText } from './src/l10n/tm-server-text';
 export { tmEnglish } from './src/l10n/tm-english';
 // The device's time zone: the per-device option and the check that offers
@@ -137,6 +143,8 @@ export { tmEnglish } from './src/l10n/tm-english';
 // this entry point, whose loader the state testing providers replace.
 export { TmDeviceZone, type TmZoneDoc, type TmZoneUser } from './src/l10n/tm-device-zone';
 export { TM_ZONE_CHECK_LOAD as ɵTM_ZONE_CHECK_LOAD, type TmZoneCheckModule as ɵTmZoneCheckModule } from './src/l10n/tm-device-zone';
+// The formatting locale a region and digits choice give, which the stock locale fields' samples read; not for app code.
+export { tmFormattingLocale as ɵtmFormattingLocale } from './src/l10n/tm-locale-resolution';
 
 // Routes and URLs: the title strategy, the app's URLs and the search query codec.
 export { TmTitleStrategy } from './src/routes/tm-title-strategy';
@@ -156,6 +164,7 @@ export { TmLaunchTimer as ɵTmLaunchTimer } from './src/routes/tm-route-host';
 // The entity registry: summaries, descriptors and paths, display names, permissions.
 export { TmEntities } from './src/entity/tm-entities';
 export type {
+  TmActionFieldDescriptor,
   TmChildDescriptor,
   TmEntityActionDescriptor,
   TmEntityDescriptor,
@@ -232,6 +241,19 @@ export {
   type TmWidgetTypeDeclaration,
 } from './src/dashboards/tm-widget';
 export type { TmSettingsTabDeclaration } from './src/admin/tm-settings-tab';
+// The core feature's stock entities, the access page and the Support requests
+// pages, which it declares; a distribution patches them through its overrides.
+export {
+  tmAccessPage,
+  tmExports,
+  tmImports,
+  tmJsonTextSchema,
+  tmOutgoingEmails,
+  tmRoles,
+  tmSchedules,
+  tmUsers,
+} from './src/admin/tm-admin-entities';
+export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';
 
@@ -407,6 +429,15 @@ export {
   type TmWorkerUpdates as ɵTmWorkerUpdates,
 } from './src/api/tm-api-seams';
 export { tmRoutedTenant as ɵtmRoutedTenant } from './src/launch/tm-routed-tenant';
+// The inline view a lazy body shows when its chunk does not load
+// (client-outdated or offline, after the worker's update check), which the
+// entry points' shells share with the route host; not for app code.
+export {
+  TM_ROUTE_ERROR_VIEWS as ɵTM_ROUTE_ERROR_VIEWS,
+  TmRouteError as ɵTmRouteError,
+  type TmRouteErrorKind as ɵTmRouteErrorKind,
+  type TmRouteErrorView as ɵTmRouteErrorView,
+} from './src/routes/tm-route-error';
 export type { TmRouteDataInternal as ɵTmRouteDataInternal } from './src/routes/tm-routes';
 export {
   TM_DRAFT_KEY_PREFIX as ɵTM_DRAFT_KEY_PREFIX,
@@ -419,7 +450,11 @@ export {
 // The client state's dump section, as a type: its builder is the support host chunk's alone, so the
 // first frame does not carry it.
 export type { TmStateDumpSection as ɵTmStateDumpSection } from './src/state/tm-state-dump';
-export { TM_STATE_PARTS as ɵTM_STATE_PARTS, type TmStateParts as ɵTmStateParts } from './src/state/tm-state-parts';
+export {
+  TM_STATE_PARTS as ɵTM_STATE_PARTS,
+  type TmLocaleWriteFace as ɵTmLocaleWriteFace,
+  type TmStateParts as ɵTmStateParts,
+} from './src/state/tm-state-parts';
 export type { TmStoredDocInfo as ɵTmStoredDocInfo } from './src/state/store/tm-client-store';
 
 // The launch: the single-membership rule and the automatic-entry mark.
@@ -480,6 +515,7 @@ export { TmBanners, type TmBannerLevel, type TmBannerOptions, type TmBannerRef, 
 export { TmInputIdle } from './src/attention/tm-input-idle';
 export {
   TM_ATTENTION_DOCUMENTS,
+  type TmAssignmentsSeenResult,
   type TmAssignmentsSummary,
   type TmInboxRunningJob,
   type TmInboxSummary,

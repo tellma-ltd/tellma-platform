@@ -191,6 +191,12 @@
   <data name="Action_ExportForImport" xml:space="preserve">
     <value>Export for import</value>
   </data>
+  <data name="Action_ExportStart" xml:space="preserve">
+    <value>Export in the background</value>
+  </data>
+  <data name="Action_ExportForImportStart" xml:space="preserve">
+    <value>Export for import in the background</value>
+  </data>
   <data name="Arguments" xml:space="preserve">
     <value>Arguments</value>
   </data>
@@ -236,6 +242,9 @@
   <data name="Action_Import" xml:space="preserve">
     <value>Import</value>
   </data>
+  <data name="Action_ImportStart" xml:space="preserve">
+    <value>Import in the background</value>
+  </data>
   <data name="Mode" xml:space="preserve">
     <value>Mode</value>
   </data>
@@ -247,6 +256,9 @@
   </data>
   <data name="IgnoreSheetStamps" xml:space="preserve">
     <value>Ignore the file’s modification times</value>
+  </data>
+  <data name="Atomic" xml:space="preserve">
+    <value>All or nothing</value>
   </data>
   <!-- Entities: the create label and the display name of a record without one -->
   <data name="Entity_New" xml:space="preserve">
@@ -373,6 +385,24 @@
   </data>
   <data name="Access_Reason_share" xml:space="preserve">
     <value>Records shared with them</value>
+  </data>
+  <data name="Access_Problem_UnknownResource" xml:space="preserve">
+    <value>This resource no longer exists.</value>
+  </data>
+  <data name="Access_Problem_UnknownAction" xml:space="preserve">
+    <value>This action no longer exists for this resource.</value>
+  </data>
+  <data name="Access_Problem_FilterUnsupported" xml:space="preserve">
+    <value>This permission can’t have a filter.</value>
+  </data>
+  <data name="Access_Problem_VersionUnsupported" xml:space="preserve">
+    <value>Re-enter the filter to confirm it.</value>
+  </data>
+  <data name="Access_Problem_FilterInvalid" xml:space="preserve">
+    <value>The filter isn’t valid: {diagnostic}</value>
+  </data>
+  <data name="Access_Problem_WildcardResourceOnPublicRole" xml:space="preserve">
+    <value>A public role can’t have a permission on everything.</value>
   </data>
   <data name="Core_User" xml:space="preserve">
     <value>User</value>
@@ -511,12 +541,6 @@
   </data>
   <data name="Core_User_Action_MeSave" xml:space="preserve">
     <value>Save my profile</value>
-  </data>
-  <data name="Core_User_Action_MeSave_Name2" xml:space="preserve">
-    <value>Name in the second language</value>
-  </data>
-  <data name="Core_User_Action_MeSave_Name3" xml:space="preserve">
-    <value>Name in the third language</value>
   </data>
   <data name="Core_User_Action_MeSave_Concurrency" xml:space="preserve">
     <value>Changes made meanwhile</value>
@@ -729,7 +753,7 @@
     <value>Running</value>
   </data>
   <data name="Core_JobStatus_PendingConfirmation" xml:space="preserve">
-    <value>Waiting for confirmation</value>
+    <value>Awaiting confirmation</value>
   </data>
   <data name="Core_JobStatus_Held" xml:space="preserve">
     <value>Paused</value>
@@ -741,13 +765,25 @@
     <value>Failed</value>
   </data>
   <data name="Core_JobStatus_Cancelled" xml:space="preserve">
-    <value>Cancelled</value>
+    <value>Stopped</value>
   </data>
   <data name="Core_Job_Action_Confirm" xml:space="preserve">
     <value>Confirm and continue</value>
   </data>
   <data name="Core_Job_Action_Confirm_Keys" xml:space="preserve">
     <value>Warnings confirmed</value>
+  </data>
+  <data name="Core_Job_Tab_All" xml:space="preserve">
+    <value>All jobs</value>
+  </data>
+  <data name="Core_Job_Tab_Mine" xml:space="preserve">
+    <value>My jobs</value>
+  </data>
+  <data name="Core_Job_Stop_Title" xml:space="preserve">
+    <value>Stop {n, plural, one {this job} other {# jobs}}?</value>
+  </data>
+  <data name="Core_Job_Stop_Message" xml:space="preserve">
+    <value>Work already saved stays saved.</value>
   </data>
   <data name="Core_Schedule" xml:space="preserve">
     <value>Schedule</value>
@@ -857,6 +893,102 @@
   <data name="Core_NotificationSeverity_Error" xml:space="preserve">
     <value>Error</value>
   </data>
+  <data name="Core_Notification_Tab_All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Core_Notification_Tab_Unread" xml:space="preserve">
+    <value>Unread</value>
+  </data>
+  <data name="Core_Notification_ReadAll" xml:space="preserve">
+    <value>Mark all as read</value>
+  </data>
+  <data name="Core_Notification_ClearRead" xml:space="preserve">
+    <value>Clear read notifications</value>
+  </data>
+  <data name="Core_Notification_ClearRead_Title" xml:space="preserve">
+    <value>Clear read notifications?</value>
+  </data>
+  <data name="Core_Notification_ClearRead_Message" xml:space="preserve">
+    <value>They are deleted for you.</value>
+  </data>
+  <data name="Core_Notification_MarkRead" xml:space="preserve">
+    <value>Mark as read</value>
+  </data>
+  <data name="Core_Notification_Clear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Core_Notification_Clear_Title" xml:space="preserve">
+    <value>Clear the selected notifications?</value>
+  </data>
+  <data name="Core_Notification_Clear_Message" xml:space="preserve">
+    <value>They are deleted for you.</value>
+  </data>
+  <data name="Core_Assignment" xml:space="preserve">
+    <value>Assignment</value>
+  </data>
+  <data name="Core_Assignment_Plural" xml:space="preserve">
+    <value>Assignments</value>
+  </data>
+  <data name="Core_Assignment_Resource" xml:space="preserve">
+    <value>Record type</value>
+  </data>
+  <data name="Core_Assignment_TargetId" xml:space="preserve">
+    <value>Record ID</value>
+  </data>
+  <data name="Core_Assignment_State" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="Core_Assignment_AssigneeId" xml:space="preserve">
+    <value>Assignee</value>
+  </data>
+  <data name="Core_Assignment_AssignedById" xml:space="preserve">
+    <value>Assigned by</value>
+  </data>
+  <data name="Core_Assignment_AssignedAt" xml:space="preserve">
+    <value>Assigned at</value>
+  </data>
+  <data name="Core_Assignment_IsReturn" xml:space="preserve">
+    <value>Returned</value>
+  </data>
+  <data name="Core_Assignment_Comment" xml:space="preserve">
+    <value>Comment</value>
+  </data>
+  <data name="Core_Assignment_CaptionJson" xml:space="preserve">
+    <value>Caption</value>
+  </data>
+  <data name="Core_Assignment_ClosedAt" xml:space="preserve">
+    <value>Closed at</value>
+  </data>
+  <data name="Core_Assignment_ClosedById" xml:space="preserve">
+    <value>Closed by</value>
+  </data>
+  <data name="Core_AssignmentState_Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="Core_AssignmentState_Handed" xml:space="preserve">
+    <value>Handed on</value>
+  </data>
+  <data name="Core_AssignmentState_Completed" xml:space="preserve">
+    <value>Completed</value>
+  </data>
+  <data name="Core_AssignmentState_Withdrawn" xml:space="preserve">
+    <value>Withdrawn</value>
+  </data>
+  <data name="Core_Assignment_Tab_ToMe" xml:space="preserve">
+    <value>Assigned to me</value>
+  </data>
+  <data name="Core_Assignment_Tab_ByMe" xml:space="preserve">
+    <value>Assigned by me</value>
+  </data>
+  <data name="Core_Assignment_Tab_All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Core_Assignment_Action_Summary" xml:space="preserve">
+    <value>Summary</value>
+  </data>
+  <data name="Core_Assignment_Action_Seen" xml:space="preserve">
+    <value>Mark as seen</value>
+  </data>
   <data name="Securable_core_UserStamp" xml:space="preserve">
     <value>User activity</value>
   </data>
@@ -936,6 +1068,24 @@
   </data>
   <data name="Problem_tenant_frozen_Detail" xml:space="preserve">
     <value>You can view data but not change it until it ends.</value>
+  </data>
+  <data name="Problem_sensitive_operation" xml:space="preserve">
+    <value>This operation is only available in the web app</value>
+  </data>
+  <data name="Problem_sensitive_operation_Detail" xml:space="preserve">
+    <value>It requires the {displayName} web app.</value>
+  </data>
+  <data name="Problem_agent_read_only" xml:space="preserve">
+    <value>This entity is read-only for agents</value>
+  </data>
+  <data name="Problem_agent_read_only_Detail" xml:space="preserve">
+    <value>Read {entity} with the read tools; make changes in the web app.</value>
+  </data>
+  <data name="Problem_confirmation_invalid" xml:space="preserve">
+    <value>The confirmation doesn’t match this call</value>
+  </data>
+  <data name="Problem_confirmation_invalid_Detail" xml:space="preserve">
+    <value>It expired, was used, or was issued for another call. Confirm again with the fresh preview.</value>
   </data>
   <data name="Problem_tenant_schema_behind" xml:space="preserve">
     <value>This tenant is being updated</value>
@@ -1225,7 +1375,7 @@
     <value>Enter at most {maxLength, plural, one {# character} other {# characters}}.</value>
   </data>
   <data name="Permissions_FilterVersionUnsupported" xml:space="preserve">
-    <value>This filter was written for an older version. Enter it again.</value>
+    <value>Re-enter this filter to confirm it under the current rules.</value>
   </data>
   <data name="Permissions_WildcardResourceOnPublicRole" xml:space="preserve">
     <value>A public role can’t have a permission on everything.</value>
@@ -1451,6 +1601,12 @@
   <data name="Sharing_OwnerInvalid" xml:space="preserve">
     <value>The new owner must be an active individual member.</value>
   </data>
+  <data name="Assignments_AssigneeInvalid" xml:space="preserve">
+    <value>Only active individual members can be assigned records.</value>
+  </data>
+  <data name="Assignments_Concurrent" xml:space="preserve">
+    <value>Someone else assigned this record at the same moment. Try again.</value>
+  </data>
   <data name="Core_Dashboard_DefaultTitle" xml:space="preserve">
     <value>Untitled dashboard</value>
   </data>
@@ -1512,6 +1668,12 @@
   <data name="JobHandler_core_tree-verify" xml:space="preserve">
     <value>Check the trees</value>
   </data>
+  <data name="JobHandler_core_file-retention" xml:space="preserve">
+    <value>Delete expired exports, imports and support requests</value>
+  </data>
+  <data name="Jobs_FileRetentionProgress" xml:space="preserve">
+    <value>Deleted {exports, plural, one {# export} other {# exports}}, {imports, plural, one {# import} other {# imports}} and {supportRequests, plural, one {# support request} other {# support requests}}.</value>
+  </data>
   <data name="JobHandler_core_blob-sweep" xml:space="preserve">
     <value>Delete unused files</value>
   </data>
@@ -1557,6 +1719,46 @@
   </data>
   <data name="JobHandler_core_notification-retention" xml:space="preserve">
     <value>Deleting old notifications</value>
+  </data>
+  <!-- Notification settings: the categories' labels, the channels' labels and the types' labels -->
+  <data name="NotificationCategory_jobs" xml:space="preserve">
+    <value>Background jobs</value>
+  </data>
+  <data name="NotificationCategory_users" xml:space="preserve">
+    <value>Users</value>
+  </data>
+  <data name="NotificationCategory_reports" xml:space="preserve">
+    <value>Reports</value>
+  </data>
+  <data name="NotificationCategory_files" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="NotificationChannel_inbox" xml:space="preserve">
+    <value>In the app</value>
+  </data>
+  <data name="NotificationChannel_email" xml:space="preserve">
+    <value>Email</value>
+  </data>
+  <data name="NotificationType_core_user_added" xml:space="preserve">
+    <value>You were added to a tenant</value>
+  </data>
+  <data name="NotificationType_core_job_failed" xml:space="preserve">
+    <value>A job failed</value>
+  </data>
+  <data name="NotificationType_core_job_pending-confirmation" xml:space="preserve">
+    <value>A job waits for you to confirm its warnings</value>
+  </data>
+  <data name="NotificationType_core_job_held" xml:space="preserve">
+    <value>Your jobs were paused after a service interruption</value>
+  </data>
+  <data name="NotificationType_core_scheduler_gap" xml:space="preserve">
+    <value>Background jobs stopped for a while</value>
+  </data>
+  <data name="NotificationType_core_schedule_paused" xml:space="preserve">
+    <value>A schedule was paused</value>
+  </data>
+  <data name="NotificationType_core_report_shared" xml:space="preserve">
+    <value>A report was shared with you</value>
   </data>
   <!-- The email outbox: the outgoing emails' labels, its codes, its sending and retention jobs' labels, the retention's progress and its failure notice -->
   <data name="Core_OutgoingEmail" xml:space="preserve">
@@ -1797,6 +1999,9 @@
   <data name="Core_Export_Plural" xml:space="preserve">
     <value>Exports</value>
   </data>
+  <data name="Core_Export_Empty" xml:space="preserve">
+    <value>Exports you run in the background appear here for 7 days.</value>
+  </data>
   <data name="Core_Export_JobId" xml:space="preserve">
     <value>Job</value>
   </data>
@@ -1832,6 +2037,9 @@
   </data>
   <data name="Core_Import_Plural" xml:space="preserve">
     <value>Imports</value>
+  </data>
+  <data name="Core_Import_Empty" xml:space="preserve">
+    <value>Imports you start from a list appear here.</value>
   </data>
   <data name="Core_Import_JobId" xml:space="preserve">
     <value>Job</value>
@@ -1952,6 +2160,128 @@
   </data>
   <data name="Excel_Import_ConcurrencyConflict" xml:space="preserve">
     <value>{exported, select, true {Someone changed this record ({modifiedBy}, {modifiedAt}) after the file was exported. Export it again and redo your changes.} other {Someone changed this record ({modifiedBy}, {modifiedAt}) while it was being imported. Import the file again.}}</value>
+  </data>
+  <!-- Background exports and imports: their failure codes, their jobs' labels and progress messages, their handlers' labels and their notices -->
+  <data name="Excel_Export_RowLimitExceeded" xml:space="preserve">
+    <value>This export has {actual, number} rows. The most a sheet may hold is {maximum, number}. Narrow the rows and export again.</value>
+  </data>
+  <data name="Excel_Import_TooLargeForAtomic" xml:space="preserve">
+    <value>This file is too large to import all at once: {rows, number} rows, where the most allowed is {maxRows, number}. Import it in parts instead.</value>
+  </data>
+  <data name="Excel_Import_ResumeMismatch" xml:space="preserve">
+    <value>The file or its mapping changed since this import started, so it can’t continue where it stopped. Start a new import.</value>
+  </data>
+  <data name="Excel_Import_Failed" xml:space="preserve">
+    <value>The import found errors. Open it to see them.</value>
+  </data>
+  <data name="Excel_Export_Label" xml:space="preserve">
+    <value>Exporting {entity}</value>
+  </data>
+  <data name="Excel_Import_Label" xml:space="preserve">
+    <value>Importing {entity}</value>
+  </data>
+  <data name="Excel_Export_Progress" xml:space="preserve">
+    <value>{rows, plural, one {# row} other {# rows}} written.</value>
+  </data>
+  <data name="Excel_Import_Parsing" xml:space="preserve">
+    <value>Reading the file.</value>
+  </data>
+  <data name="Excel_Import_Resolving" xml:space="preserve">
+    <value>Looking up the references.</value>
+  </data>
+  <data name="Excel_Import_Validating" xml:space="preserve">
+    <value>Checking the rows.</value>
+  </data>
+  <data name="Excel_Import_Saving" xml:space="preserve">
+    <value>Saving the rows.</value>
+  </data>
+  <data name="JobHandler_core_export" xml:space="preserve">
+    <value>Exporting to Excel</value>
+  </data>
+  <data name="JobHandler_core_import" xml:space="preserve">
+    <value>Importing from Excel</value>
+  </data>
+  <data name="Notification_core_export_ready" xml:space="preserve">
+    <value>Your export {fileName} is ready: {rowCount, plural, one {# row} other {# rows}}.</value>
+  </data>
+  <data name="NotificationType_core_export_ready" xml:space="preserve">
+    <value>Exports ready to download</value>
+  </data>
+  <data name="Notification_core_import_completed" xml:space="preserve">
+    <value>Your import of {fileName} finished: {rowCount, plural, one {# row} other {# rows}}.</value>
+  </data>
+  <data name="NotificationType_core_import_completed" xml:space="preserve">
+    <value>Imports that finished</value>
+  </data>
+  <!-- Support requests: the requests' labels, the submit's codes, and the administrators' notice with its category -->
+  <data name="Core_SupportRequest" xml:space="preserve">
+    <value>Support request</value>
+  </data>
+  <data name="Core_SupportRequest_Plural" xml:space="preserve">
+    <value>Support requests</value>
+  </data>
+  <data name="Core_SupportRequest_Message" xml:space="preserve">
+    <value>Message</value>
+  </data>
+  <data name="Core_SupportRequest_UiVersion" xml:space="preserve">
+    <value>App version</value>
+  </data>
+  <data name="Core_SupportRequest_ServerVersion" xml:space="preserve">
+    <value>Server version</value>
+  </data>
+  <data name="Core_SupportRequest_RouteTemplate" xml:space="preserve">
+    <value>Page</value>
+  </data>
+  <data name="Core_SupportRequest_PageUrl" xml:space="preserve">
+    <value>Address</value>
+  </data>
+  <data name="Core_SupportRequest_TraceIds" xml:space="preserve">
+    <value>Trace ids</value>
+  </data>
+  <data name="Core_SupportRequest_UserAgent" xml:space="preserve">
+    <value>Browser</value>
+  </data>
+  <data name="Core_SupportRequest_IncludesPageData" xml:space="preserve">
+    <value>Includes page data</value>
+  </data>
+  <data name="Core_SupportRequest_DumpJson" xml:space="preserve">
+    <value>Diagnostic file</value>
+  </data>
+  <data name="Core_SupportRequest_ScreenshotId" xml:space="preserve">
+    <value>Screenshot</value>
+  </data>
+  <data name="Core_SupportRequest_ExpiresAt" xml:space="preserve">
+    <value>Expires at</value>
+  </data>
+  <data name="Core_SupportRequest_Action_Submit" xml:space="preserve">
+    <value>Report a problem</value>
+  </data>
+  <data name="Core_SupportRequest_Action_Submit_Dump" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="SupportRequests_Disabled" xml:space="preserve">
+    <value>This app does not accept problem reports.</value>
+  </data>
+  <data name="SupportRequests_DailyLimit" xml:space="preserve">
+    <value>You reached today’s limit of problem reports. Try again tomorrow, or download the diagnostic file instead.</value>
+  </data>
+  <data name="SupportRequests_TraceId" xml:space="preserve">
+    <value>This is not a trace id, or there are more than {max}.</value>
+  </data>
+  <data name="SupportRequests_DumpInvalid" xml:space="preserve">
+    <value>The diagnostic file is damaged or does not match this report.</value>
+  </data>
+  <data name="SupportRequests_DumpTooLarge" xml:space="preserve">
+    <value>The diagnostic file is larger than the {maxBytes} bytes a report may carry. Download it instead.</value>
+  </data>
+  <data name="NotificationCategory_support" xml:space="preserve">
+    <value>Support</value>
+  </data>
+  <data name="NotificationType_core_support_requested" xml:space="preserve">
+    <value>Problem reports</value>
+  </data>
+  <data name="Notification_core_support_requested" xml:space="preserve">
+    <value>{actorName} reported a problem (request {id}).</value>
   </data>
   <!-- Queryex diagnostics, with the arguments the engine gives each -->
   <data name="Queryex_QX1001" xml:space="preserve">

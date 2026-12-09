@@ -46,7 +46,7 @@ import { TmSessionAvatar } from './tm-session-avatar';
 // the tenant card, My settings, the language and calendar switches (each
 // with two or more choices), the theme, Keyboard shortcuts, About, Report a
 // problem, which opens the support dialog through the primary's facade (spec
-// 0026 §12.1), the distribution's slots below md (where the bar has no room
+// 0026 §12.1), the distribution's slots below sm (where the bar has no room
 // for them), and Sign out after a separator.
 
 /** The suffix each marker adds to the tenant card's second line. */
@@ -127,7 +127,7 @@ const THEMES: readonly (readonly [TmThemeSetting, string])[] = [
     }
 
     .tm-session-menu__email {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-xs);
     }
   `,
@@ -141,7 +141,7 @@ export class TmSessionMenu {
   readonly #version = inject(TmAppVersion);
   readonly #metadata = inject(ɵTmClientMetadataStore);
   readonly #slots = inject(TmShellSlots).items;
-  readonly #wide = inject(TmBreakpoints).atLeast('md');
+  readonly #wide = inject(TmBreakpoints).atLeast('sm');
   readonly #support = inject(TM_SHELL_SUPPORT);
   /** The menu. */
   private readonly menu = viewChild.required(TmMenu);
@@ -369,7 +369,7 @@ export class TmSessionMenu {
     ];
   }
 
-  /** The distribution's slots below md, where the app bar has no room for them: each opens its panel as a drawer. */
+  /** The distribution's slots below sm, where the app bar has no room for them: each opens its panel as a drawer. */
   #slotRows(): TmMenuItem[] {
     if (this.#wide()) {
       return [];

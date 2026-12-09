@@ -39,10 +39,11 @@ namespace Tellma.Core.Mcp.Tools
         private const string CollectionArgument = "collection";
 
         /// <inheritdoc />
-        protected override async Task<CallToolResult> InvokeAsync(ToolArguments arguments, IServiceProvider services, CancellationToken cancellationToken)
+        protected override async Task<CallToolResult> InvokeAsync(ToolCall call, CancellationToken cancellationToken)
         {
-            ArgumentNullException.ThrowIfNull(arguments);
-            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(call);
+            ToolArguments arguments = call.Arguments;
+            IServiceProvider services = call.Services;
             McpOptions options = services.GetRequiredService<IOptions<McpOptions>>().Value;
 
             // --- The arguments: the stack, the ids, and the window ---

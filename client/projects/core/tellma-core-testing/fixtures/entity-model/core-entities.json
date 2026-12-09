@@ -92,6 +92,23 @@
     "kind": "stack"
   },
   {
+    "name": "core.Assignment",
+    "segment": "assignments",
+    "labelKey": "Core_Assignment",
+    "pluralLabelKey": "Core_Assignment_Plural",
+    "newLabelKey": "Entity_New",
+    "operations": [
+      "query",
+      "details"
+    ],
+    "capabilities": [],
+    "displayName": {
+      "source": "Id",
+      "multilingual": false
+    },
+    "kind": "stack"
+  },
+  {
     "name": "core.Blob",
     "segment": null,
     "labelKey": "Core_Blob",
@@ -357,6 +374,27 @@
       "multilingual": true
     },
     "kind": "readonly"
+  },
+  {
+    "name": "core.SupportRequest",
+    "segment": "support-requests",
+    "labelKey": "Core_SupportRequest",
+    "pluralLabelKey": "Core_SupportRequest_Plural",
+    "newLabelKey": "Entity_New",
+    "operations": [
+      "query",
+      "details",
+      "delete"
+    ],
+    "capabilities": [
+      "blobs",
+      "searchable"
+    ],
+    "displayName": {
+      "source": "Id",
+      "multilingual": false
+    },
+    "kind": "stack"
   },
   {
     "name": "core.User",

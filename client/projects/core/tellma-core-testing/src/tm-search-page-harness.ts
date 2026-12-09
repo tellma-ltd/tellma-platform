@@ -4,14 +4,36 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ComponentHarness, HarnessPredicate } from '@angular/cdk/testing';
-import { TmButtonHarness, TmEmptyStateHarness, TmGridHarness, TmPagerHarness, TmProgressBarHarness } from '@tellma/core-ui-testing';
+import {
+  TmButtonHarness,
+  TmCounterHarness,
+  TmEmptyStateHarness,
+  TmGridHarness,
+  TmMenuHarness,
+  TmPagerHarness,
+  TmProgressBarHarness,
+  TmSegmentedHarness,
+  TmTilesHarness,
+  TmTreeGridHarness,
+} from '@tellma/core-ui-testing';
+
+import { TmColumnEditorHarness } from './tm-column-editor-harness';
+import { TmColumnFilterHarness } from './tm-column-filter-harness';
+import { TmSearchFiltersHarness } from './tm-search-filters-harness';
 
 // The search page an entity's search route renders: its title, the Create
 // control and Refresh of its toolbar, the search field and its clear
 // button, the pager, the grid of its rows (through the component library's
 // grid harness, which reads the headers and cells and sorts by a header),
 // the first load's skeleton, the progress bar of a re-read, and the state a
-// read shows in the rows' place with the way out it offers.
+// read shows in the rows' place with the way out it offers; the tiles in
+// the grid's place, the view toggle, the tabs in their segmented or menu
+// form, the Filters button and its popup, each column's filter button, the
+// Columns button and its column editor; and a tree entity's tree grid, its
+// Tree or List toggle, the notice of a tree shown as a list, a search
+// tree's context rows and their legend; the selection bar, with its count,
+// its Actions menu and Clear selection; and the Export menu or button, the
+// Import button and the More menu.
 
 /** What the Create control of a search page is: a link to the create page, or a button that says why it is disabled. */
 export interface TmSearchPageCreate {
@@ -47,8 +69,23 @@ export class TmSearchPageHarness extends ComponentHarness {
   /** Refresh. */
   readonly #refresh = this.locatorFor('[data-tm-refresh]');
 
+  /** The selection bar's count, while rows are selected. */
+  readonly #selectionCount = this.locatorForOptional('[data-tm-selection-count]');
+
+  /** The selection bar's Actions button, while rows are selected. */
+  readonly #selectionActions = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-selection-actions]' }));
+
+  /** The selection bar's Clear selection button, while rows are selected. */
+  readonly #selectionClear = this.locatorForOptional('[data-tm-selection-clear]');
+
   /** The More button. */
   readonly #more = this.locatorForOptional('[data-tm-more]');
+
+  /** The Export menu's button, or the plain Export button of an entity with one export. */
+  readonly #export = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-export]' }));
+
+  /** The Import button. */
+  readonly #import = this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-import]' }));
 
   /** The first load's skeleton. */
   readonly #skeleton = this.locatorForOptional('[data-tm-skeleton]');
@@ -68,6 +105,27 @@ export class TmSearchPageHarness extends ComponentHarness {
   /** The search field's clear button. */
   readonly #clearSearch = this.locatorFor('[data-tm-search-clear]');
 
+  /** The Filters button. */
+  readonly #filters = this.locatorFor('[data-tm-filters]');
+
+  /** The view toggle. */
+  readonly #view = this.locatorForOptional(new HarnessPredicate(TmSegmentedHarness, { selector: '[data-tm-view]' }));
+
+  /** The Tree or List toggle of a tree entity. */
+  readonly #list = this.locatorForOptional(new HarnessPredicate(TmSegmentedHarness, { selector: '[data-tm-list]' }));
+
+  /** The notice of a tree too large to load at once, shown as a list. */
+  readonly #treeNotice = this.locatorForOptional('[data-tm-tree-notice]');
+
+  /** A search tree's legend. */
+  readonly #legend = this.locatorForOptional('[data-tm-tree-legend]');
+
+  /** The tabs' segmented control, from `lg`. */
+  readonly #tabsSegmented = this.locatorForOptional(new HarnessPredicate(TmSegmentedHarness, { selector: '[data-tm-tabs]' }));
+
+  /** The tabs menu button, at `sm` and `md`. */
+  readonly #tabsButton = this.locatorForOptional('button[data-tm-tabs]');
+
   /**
    * The page's title, the entity's plural label.
    *
@@ -84,6 +142,236 @@ export class TmSearchPageHarness extends ComponentHarness {
    */
   getGrid(): Promise<TmGridHarness | null> {
     return this.locatorForOptional(TmGridHarness)();
+  }
+
+  /**
+   * The tiles of the rows, in the grid's place while the view is tiles.
+   *
+   * @returns The tiles' harness, or `null` while the grid shows or the tiles' code loads.
+   */
+  getTiles(): Promise<TmTilesHarness | null> {
+    return this.locatorForOptional(TmTilesHarness)();
+  }
+
+  /**
+   * The tree grid of a tree entity's rows, in the grid's place while the
+   * rows show as a tree.
+   *
+   * @returns The tree grid's harness, or `null` while the rows show as a list or the tree grid's code loads.
+   */
+  getTreeGrid(): Promise<TmTreeGridHarness | null> {
+    return this.locatorForOptional(TmTreeGridHarness)();
+  }
+
+  /**
+   * The rows a search tree shows as context: the ancestors of its matches
+   * that did not match themselves, which the tree grid mutes.
+   *
+   * @returns The rows' 0-based indexes in the tree grid's visible rows, in order; empty without a tree grid.
+   */
+  async getContextRowIndexes(): Promise<number[]> {
+    const rows = await this.locatorForAll('tm-tree-grid [role="row"].tm-grid__row--muted')();
+    // The header row is row 1 of the grid's rows, so the first data row is 2.
+    const indexes = await Promise.all(rows.map(async (row) => Number(await row.getAttribute('aria-rowindex')) - 2));
+    return indexes.sort((a, b) => a - b);
+  }
+
+  /**
+   * What the Tree or List toggle of a tree entity shows checked.
+   *
+   * @returns The checked segment's label, or `null` when the page has no such toggle.
+   */
+  async getList(): Promise<string | null> {
+    return (await this.#list())?.getCheckedLabel() ?? null;
+  }
+
+  /**
+   * Shows a tree entity's rows as its tree or its list, from the toggle.
+   *
+   * @param label - The segment's label, such as "Tree" or "List".
+   */
+  async setList(label: string): Promise<void> {
+    const list = await this.#list();
+    if (list === null) {
+      throw new Error('The search page has no Tree or List toggle.');
+    }
+    return list.check(label);
+  }
+
+  /**
+   * The notice over the rows when a tree too large to load at once shows as
+   * a list.
+   *
+   * @returns The notice's text, or `null` when none shows.
+   */
+  async getTreeNotice(): Promise<string | null> {
+    const notice = await this.#treeNotice();
+    return notice === null ? null : (await notice.text()).trim();
+  }
+
+  /**
+   * The legend under a search tree's rows, which says what its muted rows are.
+   *
+   * @returns The legend's text, or `null` when none shows.
+   */
+  async getLegend(): Promise<string | null> {
+    const legend = await this.#legend();
+    return legend === null ? null : (await legend.text()).trim();
+  }
+
+  /**
+   * The view the toggle shows checked.
+   *
+   * @returns The checked segment's label, or `null` when the page has no views.
+   */
+  async getView(): Promise<string | null> {
+    return (await this.#view())?.getCheckedLabel() ?? null;
+  }
+
+  /**
+   * Shows a view from the toggle.
+   *
+   * @param label - The view's label, such as "Grid" or "Tiles".
+   */
+  async setView(label: string): Promise<void> {
+    const view = await this.#view();
+    if (view === null) {
+      throw new Error('The search page has no view toggle.');
+    }
+    return view.check(label);
+  }
+
+  /**
+   * The form the tabs take on the page's row: a segmented control from
+   * `lg`, a menu button at `sm` and `md`; below `sm` they sit in the Filters
+   * popup.
+   *
+   * @returns The form, or `null` when the row shows no tabs.
+   */
+  async getTabsForm(): Promise<'segmented' | 'menu' | null> {
+    if ((await this.#tabsSegmented()) !== null) {
+      return 'segmented';
+    }
+    return (await this.#tabsButton()) !== null ? 'menu' : null;
+  }
+
+  /**
+   * The tabs' labels on the page's row, in order.
+   *
+   * @returns The labels; empty when the row shows no tabs.
+   */
+  async getTabLabels(): Promise<string[]> {
+    const segmented = await this.#tabsSegmented();
+    if (segmented !== null) {
+      return segmented.getLabels();
+    }
+    const button = await this.#tabsButton();
+    if (button === null) {
+      return [];
+    }
+    const labels = await this.locatorForAll('.tm-search-tabs-menu__labels > span')();
+    return Promise.all(labels.map(async (label) => (await label.text()).trim()));
+  }
+
+  /**
+   * The shown tab's label on the page's row.
+   *
+   * @returns The label, or `null` when the row shows no tabs.
+   */
+  async getTab(): Promise<string | null> {
+    const segmented = await this.#tabsSegmented();
+    if (segmented !== null) {
+      return segmented.getCheckedLabel();
+    }
+    const current = await this.locatorForOptional('.tm-search-tabs-menu__label--current')();
+    return current === null ? null : (await current.text()).trim();
+  }
+
+  /**
+   * Shows a tab from the page's row: its segment, or its item in the tabs menu.
+   *
+   * @param label - The tab's label.
+   */
+  async selectTab(label: string): Promise<void> {
+    const segmented = await this.#tabsSegmented();
+    if (segmented !== null) {
+      return segmented.check(label);
+    }
+    const button = await this.#tabsButton();
+    if (button === null) {
+      throw new Error("The search page's row shows no tabs.");
+    }
+    await button.click();
+    return (await this.documentRootLocatorFactory().locatorFor(TmMenuHarness)()).clickItem(label);
+  }
+
+  /**
+   * The Filters button's accessible name: "Filters", the count, and whether
+   * the filter expression is not valid.
+   *
+   * @returns The name.
+   */
+  async getFiltersName(): Promise<string | null> {
+    return (await this.#filters()).getAttribute('aria-label');
+  }
+
+  /**
+   * The Filters button's count of applied filters.
+   *
+   * @returns The count's text; empty when none apply.
+   */
+  async getFilterCount(): Promise<string> {
+    const counter = await this.locatorForOptional(new HarnessPredicate(TmCounterHarness, { ancestor: '[data-tm-filters]' }))();
+    return counter === null || !(await counter.isShown()) ? '' : counter.getText();
+  }
+
+  /**
+   * Whether the Filters button takes the error tone: the filter expression is not valid.
+   *
+   * @returns Whether it does.
+   */
+  async isFiltersInvalid(): Promise<boolean> {
+    return (await this.#filters()).hasClass('tm-search-host__filters--invalid');
+  }
+
+  /**
+   * Clicks the Filters button, which opens the Filters popup.
+   *
+   * @returns The popup's harness.
+   */
+  async openFilters(): Promise<TmSearchFiltersHarness> {
+    await (await this.#filters()).click();
+    return this.documentRootLocatorFactory().locatorFor(TmSearchFiltersHarness)();
+  }
+
+  /**
+   * The Filters popup, while it is open.
+   *
+   * @returns Its harness, or `null` while it is closed.
+   */
+  getFilters(): Promise<TmSearchFiltersHarness | null> {
+    return this.documentRootLocatorFactory().locatorForOptional(TmSearchFiltersHarness)();
+  }
+
+  /**
+   * The names of the columns' filter buttons, in the headers' order.
+   *
+   * @returns The names.
+   */
+  async getColumnFilterNames(): Promise<string[]> {
+    const buttons = await this.locatorForAll('[data-tm-filter]')();
+    return Promise.all(buttons.map(async (button) => (await button.getAttribute('aria-label')) ?? ''));
+  }
+
+  /**
+   * Clicks a column's filter button, which opens its filter panel.
+   *
+   * @param key - The column's key.
+   * @returns The column filter's harness.
+   */
+  async openColumnFilter(key: string): Promise<TmColumnFilterHarness> {
+    await (await this.locatorFor(`[data-tm-filter][data-key="${key}"]`)()).click();
+    return this.documentRootLocatorFactory().locatorFor(TmColumnFilterHarness)();
   }
 
   /**
@@ -150,12 +438,124 @@ export class TmSearchPageHarness extends ComponentHarness {
   }
 
   /**
+   * Checks or unchecks a grid row's checkbox, as a click on it does: the
+   * row joins the selection or leaves it.
+   *
+   * @param rowIndex - The row's index among the grid's rows, from 0.
+   */
+  async toggleRowSelected(rowIndex: number): Promise<void> {
+    await (await this.locatorFor(`[data-tm-checkcell][data-row="${rowIndex}"]`)()).click();
+  }
+
+  /**
+   * The selection bar's count, such as "3 items selected", while rows are
+   * selected and the bar shows in the leading group's place.
+   *
+   * @returns The count's text, or `null` while the bar does not show.
+   */
+  async getSelectionText(): Promise<string | null> {
+    const count = await this.#selectionCount();
+    return count === null ? null : (await count.text()).trim();
+  }
+
+  /**
+   * Whether the selection bar's Actions button shows busy: a bulk action runs.
+   *
+   * @returns Whether it does.
+   */
+  async isSelectionBusy(): Promise<boolean> {
+    return (await this.#selectionBar()).isPending();
+  }
+
+  /**
+   * Opens the selection bar's Actions menu.
+   *
+   * @returns The open menu, whose groups and items read and click as any menu's.
+   */
+  async openSelectionActions(): Promise<TmMenuHarness> {
+    await (await this.#selectionBar()).click();
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /** Clears the selection with the selection bar's X. */
+  async clearSelection(): Promise<void> {
+    const clear = await this.#selectionClear();
+    if (clear === null) {
+      throw new Error("The search page's selection bar does not show.");
+    }
+    await clear.click();
+  }
+
+  /**
    * Whether the toolbar shows the More button.
    *
    * @returns Whether it does.
    */
   async hasMore(): Promise<boolean> {
     return (await this.#more()) !== null;
+  }
+
+  /**
+   * Opens the More menu.
+   *
+   * @returns The open menu.
+   * @throws Error while the toolbar shows no More button.
+   */
+  async openMore(): Promise<TmMenuHarness> {
+    const more = await this.#more();
+    if (more === null) {
+      throw new Error("The search page's toolbar shows no More button.");
+    }
+    await more.click();
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /**
+   * The toolbar's Export control: the Export menu's button, or the plain
+   * button of an entity that offers one export, as a child surface does.
+   *
+   * @returns Its harness, or `null` while it does not show: below `sm`, while rows are selected, or for an entity that exports nothing.
+   */
+  getExport(): Promise<TmButtonHarness | null> {
+    return this.#export();
+  }
+
+  /**
+   * Opens the Export menu.
+   *
+   * @returns The open menu, whose items read and click as any menu's.
+   * @throws Error while no Export menu shows.
+   */
+  async openExportMenu(): Promise<TmMenuHarness> {
+    const button = await this.#export();
+    if (button === null || (await (await button.host()).getAttribute('aria-haspopup')) === null) {
+      throw new Error("The search page's toolbar shows no Export menu.");
+    }
+    await button.click();
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /**
+   * The toolbar's Import button.
+   *
+   * @returns Its harness, or `null` while it does not show: below `sm`, while rows are selected, or for an entity that imports nothing.
+   */
+  getImport(): Promise<TmButtonHarness | null> {
+    return this.#import();
+  }
+
+  /**
+   * The selection bar's Actions button.
+   *
+   * @returns The button's harness.
+   * @throws Error while the bar does not show.
+   */
+  async #selectionBar(): Promise<TmButtonHarness> {
+    const button = await this.#selectionActions();
+    if (button === null) {
+      throw new Error("The search page's selection bar does not show.");
+    }
+    return button;
   }
 
   /**
@@ -185,6 +585,29 @@ export class TmSearchPageHarness extends ComponentHarness {
    */
   async hasColumnsButton(): Promise<boolean> {
     return (await this.#columns()) !== null;
+  }
+
+  /**
+   * Clicks the Columns button, which opens the column editor (or closes it when it is open).
+   *
+   * @returns The column editor's harness.
+   */
+  async openColumns(): Promise<TmColumnEditorHarness> {
+    const button = await this.#columns();
+    if (button === null) {
+      throw new Error('The page shows no Columns button.');
+    }
+    await button.click();
+    return this.documentRootLocatorFactory().locatorFor(TmColumnEditorHarness)();
+  }
+
+  /**
+   * The column editor, while it is open.
+   *
+   * @returns Its harness, or `null` while it is closed.
+   */
+  getColumnEditor(): Promise<TmColumnEditorHarness | null> {
+    return this.documentRootLocatorFactory().locatorForOptional(TmColumnEditorHarness)();
   }
 
   /**

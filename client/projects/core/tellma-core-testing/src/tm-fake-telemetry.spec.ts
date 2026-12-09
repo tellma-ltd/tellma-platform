@@ -34,6 +34,21 @@ describe('provideTellmaTesting', () => {
     expect(fake.errors()).toEqual([failure]);
   });
 
+  it('throws on an error source other than api, render or global, as a development build does', () => {
+    const telemetry = TestBed.inject(TmTelemetry);
+    // eslint-disable-next-line tm/telemetry-names -- the misuse under test
+    expect(() => telemetry.error(new Error('gone'), { source: 'tm-launcher' })).toThrow(
+      'The error source "tm-launcher" is not one of api, render or global.',
+    );
+    telemetry.error(new Error('failed'), { source: 'api' });
+    telemetry.error(new Error('gone'), { where: 'tm-launcher' });
+
+    expect(TestBed.inject(TmFakeTelemetry).recent().map((item) => item.props)).toEqual([
+      { source: 'api', errorClass: 'Error' },
+      { where: 'tm-launcher', errorClass: 'Error' },
+    ]);
+  });
+
   it('keeps the trace id the options name', () => {
     const telemetry = TestBed.inject(TmTelemetry);
     const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';

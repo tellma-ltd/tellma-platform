@@ -35,6 +35,7 @@ export class TmUploads {
     readonly failed: Signal<ReadonlySet<string>>;
     readonly failures: Signal<number>;
     progress(path: string): number | null;
+    refused(): void;
     removeRow(collection: string, index: number): void;
     readonly running: Signal<ReadonlySet<string>>;
     stage(path: string, blob: TmBlobDescriptor | null): void;

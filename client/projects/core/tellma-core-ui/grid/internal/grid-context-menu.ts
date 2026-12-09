@@ -136,11 +136,15 @@ function tmGridMenuEntries(core: ɵTmGridViewCore, state: ɵTmGridMenuState): re
         action: () => core.runMenuAction('insertChild'),
       });
     }
+    // Delete counts the rows that go; with none that may, it names the
+    // selection and is disabled.
+    const deletable = state.deletableCount;
     items.push({
       id: 'deleteRows',
-      label: translate('grid.menu.deleteRows', { count })(),
+      label: translate('grid.menu.deleteRows', { count: deletable || count })(),
       icon: GRID_MENU_ICONS.deleteRows,
       shortcut: GRID_MENU_SHORTCUTS.deleteRows,
+      disabled: deletable === 0,
       action: () => core.runMenuAction('deleteRows'),
     });
   }

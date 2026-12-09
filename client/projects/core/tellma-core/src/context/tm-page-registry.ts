@@ -243,15 +243,20 @@ export class TmPageRegistry {
    * @param context - The context.
    * @param scope - The scope, or `null` outside any.
    * @param destroyRef - What ends the registration.
+   * @param previous - A context registered before, whose place this one takes: it is put just before it, so it
+   *   stays under the contexts registered after it; at the end when absent or no longer registered.
    */
-  ɵregister(context: TmPageContext, scope: TmPageScope | null, destroyRef: DestroyRef): void {
+  ɵregister(context: TmPageContext, scope: TmPageScope | null, destroyRef: DestroyRef, previous?: TmPageContext): void {
     const entry: TmContextEntry = {
       context,
       scope,
       view: { ...context, actions: computed(() => this.#merged(entry)) },
       off: destroyRef.onDestroy(() => this.#contexts.update((list) => list.filter((held) => held !== entry))),
     };
-    this.#contexts.update((list) => [...list, entry]);
+    this.#contexts.update((list) => {
+      const at = list.findIndex((held) => held.context === previous);
+      return at < 0 ? [...list, entry] : [...list.slice(0, at), entry, ...list.slice(at)];
+    });
   }
 
   /**

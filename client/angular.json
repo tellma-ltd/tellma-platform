@@ -265,6 +265,39 @@
         }
       }
     },
+    "module-gl": {
+      "projectType": "library",
+      "root": "projects/module/tellma-module-gl",
+      "sourceRoot": "projects/module/tellma-module-gl",
+      "prefix": "tm",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:ng-packagr",
+          "configurations": {
+            "production": {
+              "tsConfig": "projects/module/tellma-module-gl/tsconfig.lib.prod.json"
+            },
+            "development": {
+              "tsConfig": "projects/module/tellma-module-gl/tsconfig.lib.json"
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "runnerConfig": "vitest-base.config.mjs",
+            "tsConfig": "projects/module/tellma-module-gl/tsconfig.spec.json",
+            "browsers": [
+              "chromiumHeadless"
+            ],
+            "exclude": [
+              "**/*.csp.spec.ts"
+            ]
+          }
+        }
+      }
+    },
     "showcase": {
       "projectType": "application",
       "schematics": {},

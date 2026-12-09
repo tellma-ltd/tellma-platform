@@ -7,7 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Client;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
@@ -116,7 +118,7 @@ namespace Tellma.Core.Tests.Api
 
             Dictionary<string, string> before = Fingerprints(new RouteContracts(registry, metadata));
             Dictionary<string, string> after = Fingerprints(new RouteContracts(
-                new RevisedRegistry(registry, static stack => stack with { Actions = [.. stack.Actions.Select(static action => action.Name == "summary" ? Revised((ApiActionDescriptor)action) : action)] }),
+                new RevisedRegistry(registry, static stack => stack.ResourceSegment != "gadgets" ? stack : stack with { Actions = [.. stack.Actions.Select(static action => action.Name == "summary" ? Revised((ApiActionDescriptor)action) : action)] }),
                 metadata));
 
             string changed = Assert.Single(before, route => route.Value != after[route.Key]).Key;
@@ -210,6 +212,31 @@ namespace Tellma.Core.Tests.Api
             Assert.Equal(McpExposure.Hidden, discover.Action!.Mcp);
             using var idempotent = JsonDocument.Parse(context.Sections.Single(static section => section.Name == "idempotent").Json);
             Assert.Contains(Prefix + "queryex/discover", idempotent.RootElement.EnumerateArray().Select(static route => route.GetString()!));
+        }
+
+        [Fact]
+        public async Task The_assignments_stack_serves_self_scoped_reads_and_a_retried_summary_and_seen_kept_from_the_agents()
+        {
+            ServiceCollection services = [];
+            _ = FixtureComposition.Compose(services);
+            await using ServiceProvider provider = services.BuildServiceProvider(validateScopes: true);
+            IRouteContracts routes = provider.GetRequiredService<IRouteContracts>();
+            StackDescriptor stack = provider.GetRequiredService<IStackRegistry>().Find(CoreResources.Assignment)!;
+
+            // --- A read-only stack: its reads under the one securable, its writes refused to agents ---
+            Assert.Equal(("assignments", StackOperations.Query | StackOperations.Details, McpExposure.ReadOnly), (stack.ResourceSegment, stack.Operations, stack.Mcp));
+            Assert.All(
+                routes.Routes.Where(static route => route.Template.StartsWith(Prefix + "assignments/", StringComparison.Ordinal) && route.Action is null),
+                static route => Assert.Equal(("core.Assignment:Read", false, true), (route.Securable!.ToString(), route.IsMutation, route.Idempotent)));
+
+            // --- The summary: a member's read every client retries; the seen: a member's retried bookkeeping a read-only tenant admits ---
+            RouteContract summary = routes.For(Prefix + "assignments/summary")!;
+            Assert.Equal((null, typeof(AssignmentsSummary), false, false, true), (summary.RequestType, summary.ResponseType, summary.IsMutation, summary.AllowWhenReadOnly, summary.Idempotent));
+            Assert.Null(summary.Securable);
+            RouteContract seen = routes.For(Prefix + "assignments/seen")!;
+            Assert.Equal((null, typeof(AssignmentsSeenResult), true, true, true), (seen.RequestType, seen.ResponseType, seen.IsMutation, seen.AllowWhenReadOnly, seen.Idempotent));
+            Assert.Null(seen.Securable);
+            Assert.All([summary, seen], static route => Assert.Equal(McpExposure.Hidden, route.Action!.Mcp));
         }
 
         /// <summary>Renders every route as one line: template, operation, resource, serving action, body, result, securable, facts and fingerprint.</summary>

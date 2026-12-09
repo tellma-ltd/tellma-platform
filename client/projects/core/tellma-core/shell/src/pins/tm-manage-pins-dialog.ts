@@ -375,7 +375,7 @@ interface TmManagedPin {
       flex: none;
       align-items: center;
       gap: var(--space-1);
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-xs);
       --icon-size: 12px;
     }
@@ -388,7 +388,7 @@ interface TmManagedPin {
     .tm-manage-pins__empty {
       margin: 0;
       padding: var(--space-2);
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .tm-manage-pins__new {

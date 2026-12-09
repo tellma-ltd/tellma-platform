@@ -67,6 +67,13 @@ export class TmChildGrid {
 }
 
 // @public
+export interface TmConflictInfo {
+    readonly modifiedAt?: string;
+    readonly modifiedById?: number;
+    readonly modifiedByName?: string;
+}
+
+// @public
 export interface TmDetailsAbilities {
     readonly activate: Signal<boolean>;
     readonly create: Signal<boolean>;
@@ -99,12 +106,13 @@ export class TmDetailsCard implements OnInit {
     readonly flush: InputSignalWithTransform<boolean, unknown>;
     readonly id: InputSignal<string | undefined>;
     ngOnInit(): void;
-    readonly scope: TmDetailsScope;
+    readonly scope: ɵTmDetailsScope;
     readonly scrollable: InputSignal<number | undefined>;
     protected readonly title: i0.Signal<string | undefined>;
+    readonly titleFallback: InputSignal<string | undefined>;
     readonly titleKey: InputSignal<string | undefined>;
     readonly width: InputSignal<'full' | 'half'>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsCard, "tm-details-card", never, { "titleKey": { "alias": "titleKey"; "required": false; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "width": { "alias": "width"; "required": false; "isSignal": true; }; "columns": { "alias": "columns"; "required": false; "isSignal": true; }; "collapsible": { "alias": "collapsible"; "required": false; "isSignal": true; }; "collapsed": { "alias": "collapsed"; "required": false; "isSignal": true; }; "scrollable": { "alias": "scrollable"; "required": false; "isSignal": true; }; "flush": { "alias": "flush"; "required": false; "isSignal": true; }; }, {}, never, ["*", "[tmDetailsCardSection], tm-details-tabs"], true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsCard, "tm-details-card", never, { "titleKey": { "alias": "titleKey"; "required": false; "isSignal": true; }; "titleFallback": { "alias": "titleFallback"; "required": false; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "width": { "alias": "width"; "required": false; "isSignal": true; }; "columns": { "alias": "columns"; "required": false; "isSignal": true; }; "collapsible": { "alias": "collapsible"; "required": false; "isSignal": true; }; "collapsed": { "alias": "collapsed"; "required": false; "isSignal": true; }; "scrollable": { "alias": "scrollable"; "required": false; "isSignal": true; }; "flush": { "alias": "flush"; "required": false; "isSignal": true; }; }, {}, never, ["*", "[tmDetailsCardSection], tm-details-tabs"], true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsCard, never>;
 }
 
@@ -167,6 +175,15 @@ export interface TmDetailsContext<T = TmJsonObject> {
 }
 
 // @public
+export class TmDetailsDialogs {
+    conflict(conflict: TmConflictInfo | null): Promise<'overwrite' | 'reload' | null>;
+    deleted(): Promise<'discard' | null>;
+    leave(): Promise<'discard' | 'stay'>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsDialogs, never>;
+    static ɵprov: i0.ɵɵInjectableDeclaration<TmDetailsDialogs>;
+}
+
+// @public
 export class TmDetailsExtra implements OnInit {
     constructor();
     ngOnInit(): void;
@@ -188,20 +205,29 @@ export interface TmDetailsFieldRef {
     focus(): void;
     readonly label: Signal<string>;
     readonly labelKey: string;
+    readonly secret?: boolean;
+}
+
+// @public
+export class TmDetailsHeaderBand {
+    constructor();
+    static ɵdir: i0.ɵɵDirectiveDeclaration<TmDetailsHeaderBand, "ng-template[tmDetailsHeaderBand]", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsHeaderBand, never>;
 }
 
 // @public
 export class TmDetailsHost {
     constructor();
+    readonly child: InputSignal<string | undefined>;
     readonly clone: InputSignal<string | undefined>;
     readonly entity: InputSignal<string>;
     readonly id: InputSignal<string | undefined>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsHost, "tm-details-host", never, { "entity": { "alias": "entity"; "required": true; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "clone": { "alias": "clone"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsHost, "tm-details-host", never, { "entity": { "alias": "entity"; "required": true; "isSignal": true; }; "id": { "alias": "id"; "required": false; "isSignal": true; }; "clone": { "alias": "clone"; "required": false; "isSignal": true; }; "child": { "alias": "child"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsHost, never>;
 }
 
 // @public
-export const TmDetailsKit: readonly [typeof TmDetailsCard, typeof TmDetailsCardSection, typeof TmField, typeof TmFieldEdit, typeof TmFieldView, typeof TmFieldGroup, typeof TmChildGrid, typeof TmChildFiles, typeof TmDetailsTabs, typeof TmDetailsTab, typeof TmDetailsTabContent, typeof TmDetailsAside, typeof TmDetailsAudit, typeof TmDetailsExtra, typeof TmDetailsTitleExtra];
+export const TmDetailsKit: readonly [typeof TmDetailsCard, typeof TmDetailsCardSection, typeof TmField, typeof TmFieldEdit, typeof TmFieldView, typeof TmFieldGroup, typeof TmChildGrid, typeof TmChildFiles, typeof TmDetailsTabs, typeof TmDetailsTab, typeof TmDetailsTabContent, typeof TmDetailsAside, typeof TmDetailsAudit, typeof TmDetailsExtra, typeof TmDetailsTitleExtra, typeof TmDetailsHeaderBand];
 
 // @public
 export type TmDetailsMode = 'create' | 'edit' | 'view';
@@ -223,6 +249,12 @@ export interface TmDetailsRecord<T> {
     readonly entity: T;
     readonly extras?: Readonly<Record<string, TmJson>>;
     readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+}
+
+// @public
+export interface TmDetailsResumed<T> {
+    readonly changed: boolean;
+    readonly model: T;
 }
 
 // @public
@@ -248,16 +280,22 @@ export interface TmDetailsSource<T> {
     readonly category?: Signal<string>;
     readonly changes?: Signal<unknown>;
     readonly draftKey: Signal<string | null>;
+    draftOf?(model: T, base: T): T;
     readonly editSecurable?: TmSecurableRef;
     readonly entity: string;
     readonly errorSegments?: (path: string) => readonly (number | string)[] | null;
     readonly id: Signal<TmId | null>;
     readonly kind: 'details' | 'settings';
+    readonly looseMembers?: readonly string[];
+    readonly pageTitle?: Signal<string>;
     read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
     rebase?(base: T): T | null;
+    resume?(draft: T, fresh: T): TmDetailsResumed<T>;
     readonly saveSecurable?: Signal<TmSecurableRef | null>;
+    schema?(path: SchemaPathTree<T>): void;
     readonly titleKey?: string;
-    validate?(model: T): readonly TmValidationProblem[];
+    validate?(model: T): Promise<readonly TmValidationProblem[]> | readonly TmValidationProblem[];
+    withheld?(model: T, base: T): boolean;
     write(change: TmDetailsChange<T>): Promise<TmDetailsRecord<T>>;
     readonly writeRoute: string;
 }
@@ -274,9 +312,10 @@ export class TmDetailsTab {
     readonly id: InputSignal<string>;
     readonly invalid: Signal<boolean>;
     readonly label: Signal<string>;
+    readonly labelFallback: InputSignal<string | undefined>;
     readonly labelKey: InputSignal<string | undefined>;
-    readonly scope: TmDetailsScope;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsTab, "tm-details-tab", never, { "id": { "alias": "id"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "collection": { "alias": "collection"; "required": false; "isSignal": true; }; }, {}, ["content"], never, true, never>;
+    readonly scope: ɵTmDetailsScope;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsTab, "tm-details-tab", never, { "id": { "alias": "id"; "required": true; "isSignal": true; }; "labelKey": { "alias": "labelKey"; "required": false; "isSignal": true; }; "labelFallback": { "alias": "labelFallback"; "required": false; "isSignal": true; }; "collection": { "alias": "collection"; "required": false; "isSignal": true; }; }, {}, ["content"], never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsTab, never>;
 }
 
@@ -356,6 +395,7 @@ export class TmFieldEdit {
 // @public
 export interface TmFieldEditContext {
     readonly $implicit: FieldTree<unknown>;
+    readonly label: string;
     readonly property: TmNavigationDescriptor | TmPropertyDescriptor | null;
 }
 
@@ -377,6 +417,29 @@ export class TmFieldView {
 export interface TmFieldViewContext {
     readonly $implicit: unknown;
     readonly property: TmNavigationDescriptor | TmPropertyDescriptor | null;
+}
+
+// @public
+export function tmLeaveGuard(check: TmLeaveGuardCheck, destroyRef?: DestroyRef): void;
+
+// @public
+export interface TmLeaveGuardCheck {
+    readonly busy?: Signal<boolean>;
+    readonly dirty: Signal<boolean>;
+    readonly discard?: () => void;
+}
+
+// @public
+export class TmPageActionBar {
+    constructor();
+    protected invoke(id: string): void;
+    protected label(action: TmPageAction): string;
+    protected look(action: TmPageAction): 'primary' | 'secondary';
+    protected readonly more: i0.Signal<string>;
+    protected readonly offline: i0.Signal<string>;
+    protected readonly primary: i0.Signal<readonly TmPageAction[]>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmPageActionBar, "tm-page-action-bar", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmPageActionBar, never>;
 }
 
 // @public

@@ -20,14 +20,18 @@
       "@tellma/core-ui-testing": ["./projects/core/tellma-core-ui-testing/public-api.ts"],
       "@tellma/locale-ar": ["./projects/locale/tellma-locale-ar/public-api.ts"],
       "@tellma/locale-ar/platform-strings": ["./projects/locale/tellma-locale-ar/platform-strings/public-api.ts"],
+      "@tellma/locale-ar/admin-strings": ["./projects/locale/tellma-locale-ar/admin-strings/public-api.ts"],
       "@tellma/locale-ar/attention-strings": ["./projects/locale/tellma-locale-ar/attention-strings/public-api.ts"],
       "@tellma/locale-ar/details-strings": ["./projects/locale/tellma-locale-ar/details-strings/public-api.ts"],
       "@tellma/locale-ar/dashboards-strings": ["./projects/locale/tellma-locale-ar/dashboards-strings/public-api.ts"],
       "@tellma/locale-ar/queryex-strings": ["./projects/locale/tellma-locale-ar/queryex-strings/public-api.ts"],
+      "@tellma/locale-ar/search-strings": ["./projects/locale/tellma-locale-ar/search-strings/public-api.ts"],
       "@tellma/locale-ar/shell-strings": ["./projects/locale/tellma-locale-ar/shell-strings/public-api.ts"],
       "@tellma/locale-ar/pins-strings": ["./projects/locale/tellma-locale-ar/pins-strings/public-api.ts"],
       "@tellma/locale-ar/support-strings": ["./projects/locale/tellma-locale-ar/support-strings/public-api.ts"],
       "@tellma/locale-ar/strings": ["./projects/locale/tellma-locale-ar/strings/public-api.ts"],
+      "@tellma/module-gl": ["./projects/module/tellma-module-gl/public-api.ts"],
+      "@tellma/module-gl/*": ["./projects/module/tellma-module-gl/*/public-api.ts"],
       /* The stylesheets a global stylesheet imports by package name, which the build's CSS bundler resolves here too. */
       "@tellma/core/styles.css": ["./projects/core/tellma-core/styles.css"],
       "@tellma/core-ui/fonts/*": ["./projects/core/tellma-core-ui/fonts/*"],
@@ -74,6 +78,12 @@
     },
     {
       "path": "./projects/locale/tellma-locale-ar/tsconfig.spec.json"
+    },
+    {
+      "path": "./projects/module/tellma-module-gl/tsconfig.lib.json"
+    },
+    {
+      "path": "./projects/module/tellma-module-gl/tsconfig.spec.json"
     },
     {
       "path": "./projects/internal/showcase/tsconfig.app.json"

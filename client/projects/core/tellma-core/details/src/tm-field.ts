@@ -69,6 +69,12 @@ export interface TmFieldEditContext {
   readonly $implicit: FieldTree<unknown>;
   /** What the field edits: the property, or a navigation whose key the control writes. */
   readonly property: TmPropertyDescriptor | TmNavigationDescriptor | null;
+  /**
+   * The field's label, as its form field shows it: the group around the
+   * control carries it, and a control whose own role needs a name of its
+   * own, such as a combobox, takes it as its `aria-label`.
+   */
+  readonly label: string;
 }
 
 /** The context of a `tmFieldView` template: the value to show, and what it is. */
@@ -159,6 +165,7 @@ function loadEditor(): Promise<Type<unknown>> {
 /**
  * The edit side's loader, which a test may replace to fail or delay it, and
  * the editor once any field has loaded it, which every field then shows.
+ * Internal: the kit's fields and the settings page's fields share it.
  */
 export const ɵtmFieldEditorLoader: {
   /** Loads the edit side and resolves its editor's component. */
@@ -631,6 +638,8 @@ export class TmField {
             const view = cell.view;
             return 'end' in view && (view.end.kind === 'image' || view.end.kind === 'file') ? this.#blobOf(cell, view.end.navigation.target) : undefined;
           }),
+          // Spec 0031 §6.2: a glyph follows the label while the assistant's value stands.
+          assisted: computed(() => (this.#record.ɵassisted().has(cell.key) ? this.#l10n.ɵtext('tm.details.assisted')() : null)),
         },
       };
       this.#editing.set(cell.key, entry);

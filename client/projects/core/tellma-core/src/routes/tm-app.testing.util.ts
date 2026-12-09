@@ -34,6 +34,7 @@ import type { TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 import type { TmLaunchDocs, TmMeResult, TmTenantFacts, TmTenantSettingsForClient } from '../state/launch/tm-launch-docs';
 import { TmClientStore, type TmStoredDoc } from '../state/store/tm-client-store';
 import type { TmTenantPartition } from '../state/store/tm-store-layout';
+import { TmPageRegistry } from '../context/tm-page-registry';
 import { TmUrls } from '../urls/tm-urls';
 
 // A whole app over the fake API for the route specs: provideTellma with the
@@ -99,27 +100,20 @@ export function tmRouteTestMetadata(): TmClientMetadata {
 }
 
 /**
- * The route test metadata and a feature that give assignments their own
- * search page at `/17/assignments`, with the lists' two tabs, so the home's
- * assignment lists link to it.
+ * The route test metadata and a feature that route the core feature's
+ * Assignments page, at `/17/assignments` with its tabs, to the test page, so
+ * the home's assignment lists link to it and following a link loads nothing
+ * real. The recorded metadata already names the assignments' stack.
  *
- * @returns The metadata, and the feature that declares the page.
+ * @returns The metadata, and the feature that patches the page.
  */
 export function tmAssignmentsTestRoute(): { readonly metadata: TmClientMetadata; readonly feature: TmFeature } {
-  const base = tmRouteTestMetadata();
   return {
-    metadata: { ...base, entities: [...base.entities, summary('core.Assignment', 'assignments', 'stack')] },
+    metadata: tmRouteTestMetadata(),
     feature: tmFeature({
       key: 'acme-assignments',
-      entities: [
-        tmEntity('core.Assignment', {
-          tabs: [
-            { key: 'to-me', labelKey: 'Tab_ToMe' },
-            { key: 'by-me', labelKey: 'Tab_ByMe' },
-          ],
-          search: tmLoadTestPage,
-        }),
-      ],
+      // The core feature declares the page; a second declaration would take its key.
+      overrides: [tmEntity('core.Assignment', { search: tmLoadTestPage })],
     }),
   };
 }
@@ -447,4 +441,14 @@ export async function tmUnhandled(work: () => Promise<void>): Promise<unknown[]>
     window.removeEventListener('unhandledrejection', rejection);
   }
   return caught;
+}
+
+/**
+ * The app's page-context registry, for a spec outside the primary entry
+ * point that watches which contexts register and which end.
+ *
+ * @returns The registry.
+ */
+export function tmPageRegistry(): TmPageRegistry {
+  return TestBed.inject(TmPageRegistry);
 }

@@ -306,6 +306,168 @@
               }
             }
           ]
+        },
+        {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [
@@ -1141,6 +1303,168 @@
           ]
         },
         {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
           "name": "export-for-import",
           "kind": "api",
           "builtIn": false,
@@ -1149,6 +1473,225 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "referenceKeys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "children": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "referenceKeys": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "children": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/properties/children/items"
+                      }
+                    }
+                  },
+                  "required": [
+                    "collection"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "referenceKeys",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "referenceKeys",
+              "labelKey": "ReferenceKeys",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "children",
+              "labelKey": "Children",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export-for-import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportForImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -1615,6 +2158,178 @@
               }
             }
           ]
+        },
+        {
+          "name": "import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Save",
+          "labelKey": "Action_ImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "atomic": {
+                "type": "boolean"
+              },
+              "fileId": {
+                "type": "integer"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "Insert",
+                  "Update",
+                  "Upsert"
+                ]
+              },
+              "rowKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sheetMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet"
+                  ]
+                }
+              },
+              "columnMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet",
+                    "column"
+                  ]
+                }
+              },
+              "ignoreUnmappedColumns": {
+                "type": "boolean"
+              },
+              "ignoreSheetStamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "atomic",
+              "fileId",
+              "mode",
+              "sheetMappings",
+              "columnMappings",
+              "ignoreUnmappedColumns",
+              "ignoreSheetStamps"
+            ]
+          },
+          "fields": [
+            {
+              "name": "atomic",
+              "labelKey": "Atomic",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "fileId",
+              "labelKey": "FileId",
+              "required": true,
+              "value": {
+                "type": "integer",
+                "nullable": false
+              }
+            },
+            {
+              "name": "mode",
+              "labelKey": "Mode",
+              "required": true,
+              "value": {
+                "type": "enum",
+                "nullable": false,
+                "enum": "core.ImportMode"
+              }
+            },
+            {
+              "name": "rowKey",
+              "labelKey": "RowKey",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "sheetMappings",
+              "labelKey": "SheetMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "columnMappings",
+              "labelKey": "ColumnMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreUnmappedColumns",
+              "labelKey": "IgnoreUnmappedColumns",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreSheetStamps",
+              "labelKey": "IgnoreSheetStamps",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [
@@ -1743,6 +2458,168 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -2133,6 +3010,168 @@
           ]
         },
         {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
           "name": "export-for-import",
           "kind": "api",
           "builtIn": false,
@@ -2141,6 +3180,225 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "referenceKeys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "children": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "referenceKeys": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "children": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/properties/children/items"
+                      }
+                    }
+                  },
+                  "required": [
+                    "collection"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "referenceKeys",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "referenceKeys",
+              "labelKey": "ReferenceKeys",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "children",
+              "labelKey": "Children",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export-for-import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportForImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -2607,6 +3865,178 @@
               }
             }
           ]
+        },
+        {
+          "name": "import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Save",
+          "labelKey": "Action_ImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "atomic": {
+                "type": "boolean"
+              },
+              "fileId": {
+                "type": "integer"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "Insert",
+                  "Update",
+                  "Upsert"
+                ]
+              },
+              "rowKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sheetMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet"
+                  ]
+                }
+              },
+              "columnMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet",
+                    "column"
+                  ]
+                }
+              },
+              "ignoreUnmappedColumns": {
+                "type": "boolean"
+              },
+              "ignoreSheetStamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "atomic",
+              "fileId",
+              "mode",
+              "sheetMappings",
+              "columnMappings",
+              "ignoreUnmappedColumns",
+              "ignoreSheetStamps"
+            ]
+          },
+          "fields": [
+            {
+              "name": "atomic",
+              "labelKey": "Atomic",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "fileId",
+              "labelKey": "FileId",
+              "required": true,
+              "value": {
+                "type": "integer",
+                "nullable": false
+              }
+            },
+            {
+              "name": "mode",
+              "labelKey": "Mode",
+              "required": true,
+              "value": {
+                "type": "enum",
+                "nullable": false,
+                "enum": "core.ImportMode"
+              }
+            },
+            {
+              "name": "rowKey",
+              "labelKey": "RowKey",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "sheetMappings",
+              "labelKey": "SheetMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "columnMappings",
+              "labelKey": "ColumnMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreUnmappedColumns",
+              "labelKey": "IgnoreUnmappedColumns",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreSheetStamps",
+              "labelKey": "IgnoreSheetStamps",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [
@@ -2619,6 +4049,234 @@
       "extras": [
         "permissions"
       ],
+      "limits": {
+        "maxTake": 10000,
+        "countCap": 10000,
+        "maxSkipWindow": 100000,
+        "maxSearchLength": 200,
+        "maxIds": 10000,
+        "maxExtras": 16,
+        "maxFilterLength": 8192
+      }
+    },
+    {
+      "name": "core.Assignment",
+      "segment": "assignments",
+      "labelKey": "Core_Assignment",
+      "pluralLabelKey": "Core_Assignment_Plural",
+      "newLabelKey": "Entity_New",
+      "operations": [
+        "query",
+        "details"
+      ],
+      "capabilities": [],
+      "displayName": {
+        "source": "Id",
+        "multilingual": false
+      },
+      "kind": "stack",
+      "key": {
+        "property": "Id",
+        "type": "int"
+      },
+      "properties": [
+        {
+          "name": "Id",
+          "json": "id",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "unique": true,
+          "labelKey": "Id",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "Resource",
+          "json": "resource",
+          "type": "string",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_Resource",
+          "excel": true,
+          "ownership": "server-owned",
+          "maxLength": 128
+        },
+        {
+          "name": "TargetId",
+          "json": "targetId",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "long": true,
+          "labelKey": "Core_Assignment_TargetId",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "State",
+          "json": "state",
+          "type": "enum",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_State",
+          "excel": true,
+          "ownership": "server-owned",
+          "enum": "core.AssignmentState"
+        },
+        {
+          "name": "AssigneeId",
+          "json": "assigneeId",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_AssigneeId",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "Assignee"
+        },
+        {
+          "name": "AssignedById",
+          "json": "assignedById",
+          "type": "integer",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_AssignedById",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "AssignedBy"
+        },
+        {
+          "name": "AssignedAt",
+          "json": "assignedAt",
+          "type": "instant",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_AssignedAt",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "IsReturn",
+          "json": "isReturn",
+          "type": "bool",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Assignment_IsReturn",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "Comment",
+          "json": "comment",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_Comment",
+          "excel": true,
+          "ownership": "server-owned",
+          "maxLength": 1024
+        },
+        {
+          "name": "CaptionJson",
+          "json": "captionJson",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_CaptionJson",
+          "excel": true,
+          "ownership": "server-owned",
+          "maxLength": 4000
+        },
+        {
+          "name": "ClosedAt",
+          "json": "closedAt",
+          "type": "instant",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_ClosedAt",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "ClosedById",
+          "json": "closedById",
+          "type": "integer",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_Assignment_ClosedById",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "ClosedBy"
+        }
+      ],
+      "navigations": [
+        {
+          "name": "Assignee",
+          "json": "assignee",
+          "foreignKey": "AssigneeId",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": false,
+          "labelKey": "Core_Assignment_AssigneeId"
+        },
+        {
+          "name": "AssignedBy",
+          "json": "assignedBy",
+          "foreignKey": "AssignedById",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": true,
+          "labelKey": "Core_Assignment_AssignedById"
+        },
+        {
+          "name": "ClosedBy",
+          "json": "closedBy",
+          "foreignKey": "ClosedById",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": true,
+          "labelKey": "Core_Assignment_ClosedById"
+        }
+      ],
+      "children": [],
+      "actions": [
+        {
+          "name": "summary",
+          "kind": "api",
+          "builtIn": false,
+          "action": null,
+          "labelKey": "Core_Assignment_Action_Summary",
+          "mutation": false,
+          "idempotent": true,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own"
+        },
+        {
+          "name": "seen",
+          "kind": "api",
+          "builtIn": false,
+          "action": null,
+          "labelKey": "Core_Assignment_Action_Seen",
+          "mutation": true,
+          "idempotent": true,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own"
+        }
+      ],
+      "relatedSelect": [
+        "Id"
+      ],
+      "defaultOrderBy": "AssignedAt desc, Id desc",
+      "searchable": [],
+      "prefixSearchable": [],
+      "naturalKeys": [],
+      "extras": [],
       "limits": {
         "maxTake": 10000,
         "countCap": 10000,
@@ -4814,6 +6472,168 @@
               }
             }
           ]
+        },
+        {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [
@@ -5795,6 +7615,168 @@
           ]
         },
         {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
           "name": "export-for-import",
           "kind": "api",
           "builtIn": false,
@@ -5803,6 +7785,225 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "referenceKeys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "children": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "referenceKeys": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "children": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/properties/children/items"
+                      }
+                    }
+                  },
+                  "required": [
+                    "collection"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "referenceKeys",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "referenceKeys",
+              "labelKey": "ReferenceKeys",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "children",
+              "labelKey": "Children",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export-for-import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportForImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -6269,6 +8470,178 @@
               }
             }
           ]
+        },
+        {
+          "name": "import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Save",
+          "labelKey": "Action_ImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "atomic": {
+                "type": "boolean"
+              },
+              "fileId": {
+                "type": "integer"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "Insert",
+                  "Update",
+                  "Upsert"
+                ]
+              },
+              "rowKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sheetMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet"
+                  ]
+                }
+              },
+              "columnMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet",
+                    "column"
+                  ]
+                }
+              },
+              "ignoreUnmappedColumns": {
+                "type": "boolean"
+              },
+              "ignoreSheetStamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "atomic",
+              "fileId",
+              "mode",
+              "sheetMappings",
+              "columnMappings",
+              "ignoreUnmappedColumns",
+              "ignoreSheetStamps"
+            ]
+          },
+          "fields": [
+            {
+              "name": "atomic",
+              "labelKey": "Atomic",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "fileId",
+              "labelKey": "FileId",
+              "required": true,
+              "value": {
+                "type": "integer",
+                "nullable": false
+              }
+            },
+            {
+              "name": "mode",
+              "labelKey": "Mode",
+              "required": true,
+              "value": {
+                "type": "enum",
+                "nullable": false,
+                "enum": "core.ImportMode"
+              }
+            },
+            {
+              "name": "rowKey",
+              "labelKey": "RowKey",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "sheetMappings",
+              "labelKey": "SheetMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "columnMappings",
+              "labelKey": "ColumnMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreUnmappedColumns",
+              "labelKey": "IgnoreUnmappedColumns",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreSheetStamps",
+              "labelKey": "IgnoreSheetStamps",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [
@@ -6426,6 +8799,168 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -7091,6 +9626,168 @@
           ]
         },
         {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
           "name": "export-for-import",
           "kind": "api",
           "builtIn": false,
@@ -7099,6 +9796,225 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "referenceKeys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "children": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "referenceKeys": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "children": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/properties/children/items"
+                      }
+                    }
+                  },
+                  "required": [
+                    "collection"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "referenceKeys",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "referenceKeys",
+              "labelKey": "ReferenceKeys",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "children",
+              "labelKey": "Children",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export-for-import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportForImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -7500,6 +10416,178 @@
             ]
           },
           "fields": [
+            {
+              "name": "fileId",
+              "labelKey": "FileId",
+              "required": true,
+              "value": {
+                "type": "integer",
+                "nullable": false
+              }
+            },
+            {
+              "name": "mode",
+              "labelKey": "Mode",
+              "required": true,
+              "value": {
+                "type": "enum",
+                "nullable": false,
+                "enum": "core.ImportMode"
+              }
+            },
+            {
+              "name": "rowKey",
+              "labelKey": "RowKey",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "sheetMappings",
+              "labelKey": "SheetMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "columnMappings",
+              "labelKey": "ColumnMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreUnmappedColumns",
+              "labelKey": "IgnoreUnmappedColumns",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreSheetStamps",
+              "labelKey": "IgnoreSheetStamps",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Save",
+          "labelKey": "Action_ImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "atomic": {
+                "type": "boolean"
+              },
+              "fileId": {
+                "type": "integer"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "Insert",
+                  "Update",
+                  "Upsert"
+                ]
+              },
+              "rowKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sheetMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet"
+                  ]
+                }
+              },
+              "columnMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet",
+                    "column"
+                  ]
+                }
+              },
+              "ignoreUnmappedColumns": {
+                "type": "boolean"
+              },
+              "ignoreSheetStamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "atomic",
+              "fileId",
+              "mode",
+              "sheetMappings",
+              "columnMappings",
+              "ignoreUnmappedColumns",
+              "ignoreSheetStamps"
+            ]
+          },
+          "fields": [
+            {
+              "name": "atomic",
+              "labelKey": "Atomic",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
             {
               "name": "fileId",
               "labelKey": "FileId",
@@ -7986,6 +11074,405 @@
       "prefixSearchable": [],
       "naturalKeys": [],
       "extras": [],
+      "limits": {
+        "maxTake": 10000,
+        "countCap": 10000,
+        "maxSkipWindow": 100000,
+        "maxSearchLength": 200,
+        "maxIds": 10000,
+        "maxExtras": 16,
+        "maxFilterLength": 8192
+      }
+    },
+    {
+      "name": "core.SupportRequest",
+      "segment": "support-requests",
+      "labelKey": "Core_SupportRequest",
+      "pluralLabelKey": "Core_SupportRequest_Plural",
+      "newLabelKey": "Entity_New",
+      "operations": [
+        "query",
+        "details",
+        "delete"
+      ],
+      "capabilities": [
+        "blobs",
+        "searchable"
+      ],
+      "displayName": {
+        "source": "Id",
+        "multilingual": false
+      },
+      "kind": "stack",
+      "key": {
+        "property": "Id",
+        "type": "int"
+      },
+      "properties": [
+        {
+          "name": "Id",
+          "json": "id",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "unique": true,
+          "labelKey": "Id",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "CreatedAt",
+          "json": "createdAt",
+          "type": "instant",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "CreatedAt",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "CreatedById",
+          "json": "createdById",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "CreatedById",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "CreatedBy"
+        },
+        {
+          "name": "ModifiedAt",
+          "json": "modifiedAt",
+          "type": "instant",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "ModifiedAt",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
+          "name": "ModifiedById",
+          "json": "modifiedById",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "ModifiedById",
+          "excel": true,
+          "ownership": "server-owned",
+          "foreignKeyOf": "ModifiedBy"
+        },
+        {
+          "name": "Message",
+          "json": "message",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_SupportRequest_Message",
+          "excel": true,
+          "ownership": "editable",
+          "maxLength": 2000
+        },
+        {
+          "name": "UiVersion",
+          "json": "uiVersion",
+          "type": "string",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_SupportRequest_UiVersion",
+          "excel": true,
+          "ownership": "editable",
+          "maxLength": 128
+        },
+        {
+          "name": "ServerVersion",
+          "json": "serverVersion",
+          "type": "string",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_SupportRequest_ServerVersion",
+          "excel": true,
+          "ownership": "editable",
+          "maxLength": 128
+        },
+        {
+          "name": "RouteTemplate",
+          "json": "routeTemplate",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_SupportRequest_RouteTemplate",
+          "excel": true,
+          "ownership": "editable",
+          "maxLength": 256
+        },
+        {
+          "name": "PageUrl",
+          "json": "pageUrl",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_SupportRequest_PageUrl",
+          "excel": true,
+          "ownership": "editable",
+          "maxLength": 2048
+        },
+        {
+          "name": "TraceIds",
+          "json": "traceIds",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_SupportRequest_TraceIds",
+          "excel": true,
+          "ownership": "editable",
+          "maxLength": 700
+        },
+        {
+          "name": "UserAgent",
+          "json": "userAgent",
+          "type": "string",
+          "queryable": true,
+          "nullable": true,
+          "labelKey": "Core_SupportRequest_UserAgent",
+          "excel": true,
+          "ownership": "editable",
+          "maxLength": 512
+        },
+        {
+          "name": "IncludesPageData",
+          "json": "includesPageData",
+          "type": "bool",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_SupportRequest_IncludesPageData",
+          "excel": true,
+          "ownership": "editable"
+        },
+        {
+          "name": "DumpJson",
+          "json": "dumpJson",
+          "type": "json",
+          "queryable": false,
+          "nullable": false,
+          "labelKey": "Core_SupportRequest_DumpJson",
+          "excel": true,
+          "ownership": "editable"
+        },
+        {
+          "name": "ScreenshotId",
+          "json": "screenshotId",
+          "type": "integer",
+          "queryable": true,
+          "nullable": true,
+          "unique": true,
+          "labelKey": "Core_SupportRequest_ScreenshotId",
+          "excel": true,
+          "ownership": "editable",
+          "foreignKeyOf": "Screenshot",
+          "blob": {
+            "kind": "support-screenshot",
+            "accept": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ],
+            "maxSize": 8388608,
+            "image": null,
+            "thumbnail": true,
+            "readAccess": "owner-read"
+          }
+        },
+        {
+          "name": "ExpiresAt",
+          "json": "expiresAt",
+          "type": "instant",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_SupportRequest_ExpiresAt",
+          "excel": true,
+          "ownership": "editable"
+        }
+      ],
+      "navigations": [
+        {
+          "name": "CreatedBy",
+          "json": "createdBy",
+          "foreignKey": "CreatedById",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": false,
+          "labelKey": "CreatedById"
+        },
+        {
+          "name": "ModifiedBy",
+          "json": "modifiedBy",
+          "foreignKey": "ModifiedById",
+          "target": "core.User",
+          "kind": "reference",
+          "nullable": false,
+          "labelKey": "ModifiedById"
+        },
+        {
+          "name": "Screenshot",
+          "json": "screenshot",
+          "foreignKey": "ScreenshotId",
+          "target": "core.Blob",
+          "kind": "reference",
+          "nullable": true,
+          "labelKey": "Core_SupportRequest_ScreenshotId"
+        }
+      ],
+      "children": [],
+      "actions": [
+        {
+          "name": "submit",
+          "kind": "api",
+          "builtIn": false,
+          "action": null,
+          "labelKey": "Core_SupportRequest_Action_Submit",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "uiVersion": {
+                "type": "string"
+              },
+              "routeTemplate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pageUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "traceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "includesPageData": {
+                "type": "boolean"
+              },
+              "dump": true,
+              "screenshotId": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "uiVersion",
+              "traceIds",
+              "includesPageData",
+              "dump"
+            ]
+          },
+          "fields": [
+            {
+              "name": "message",
+              "labelKey": "Core_SupportRequest_Message",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "uiVersion",
+              "labelKey": "Core_SupportRequest_UiVersion",
+              "required": true,
+              "value": {
+                "type": "string",
+                "nullable": false
+              }
+            },
+            {
+              "name": "routeTemplate",
+              "labelKey": "Core_SupportRequest_RouteTemplate",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "pageUrl",
+              "labelKey": "Core_SupportRequest_PageUrl",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "traceIds",
+              "labelKey": "Core_SupportRequest_TraceIds",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "includesPageData",
+              "labelKey": "Core_SupportRequest_IncludesPageData",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "dump",
+              "labelKey": "Core_SupportRequest_Action_Submit_Dump",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "screenshotId",
+              "labelKey": "Core_SupportRequest_ScreenshotId",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            }
+          ]
+        }
+      ],
+      "relatedSelect": [
+        "Id"
+      ],
+      "defaultOrderBy": "Id desc",
+      "searchable": [
+        "Message"
+      ],
+      "prefixSearchable": [],
+      "naturalKeys": [],
+      "extras": [
+        "permissions"
+      ],
       "limits": {
         "maxTake": 10000,
         "countCap": 10000,
@@ -8572,24 +12059,36 @@
               "value": {
                 "type": "string",
                 "nullable": false
+              },
+              "multilingual": {
+                "group": "Name",
+                "slot": 1
               }
             },
             {
               "name": "name2",
-              "labelKey": "Core_User_Action_MeSave_Name2",
+              "labelKey": "Name",
               "required": false,
               "value": {
                 "type": "string",
                 "nullable": true
+              },
+              "multilingual": {
+                "group": "Name",
+                "slot": 2
               }
             },
             {
               "name": "name3",
-              "labelKey": "Core_User_Action_MeSave_Name3",
+              "labelKey": "Name",
               "required": false,
               "value": {
                 "type": "string",
                 "nullable": true
+              },
+              "multilingual": {
+                "group": "Name",
+                "slot": 3
               }
             },
             {
@@ -9316,6 +12815,168 @@
           ]
         },
         {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
           "name": "export-for-import",
           "kind": "api",
           "builtIn": false,
@@ -9324,6 +12985,225 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "referenceKeys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "children": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "referenceKeys": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "children": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/properties/children/items"
+                      }
+                    }
+                  },
+                  "required": [
+                    "collection"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "referenceKeys",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "referenceKeys",
+              "labelKey": "ReferenceKeys",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "children",
+              "labelKey": "Children",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export-for-import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportForImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -9725,6 +13605,178 @@
             ]
           },
           "fields": [
+            {
+              "name": "fileId",
+              "labelKey": "FileId",
+              "required": true,
+              "value": {
+                "type": "integer",
+                "nullable": false
+              }
+            },
+            {
+              "name": "mode",
+              "labelKey": "Mode",
+              "required": true,
+              "value": {
+                "type": "enum",
+                "nullable": false,
+                "enum": "core.ImportMode"
+              }
+            },
+            {
+              "name": "rowKey",
+              "labelKey": "RowKey",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "sheetMappings",
+              "labelKey": "SheetMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "columnMappings",
+              "labelKey": "ColumnMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreUnmappedColumns",
+              "labelKey": "IgnoreUnmappedColumns",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreSheetStamps",
+              "labelKey": "IgnoreSheetStamps",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Save",
+          "labelKey": "Action_ImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "atomic": {
+                "type": "boolean"
+              },
+              "fileId": {
+                "type": "integer"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "Insert",
+                  "Update",
+                  "Upsert"
+                ]
+              },
+              "rowKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sheetMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet"
+                  ]
+                }
+              },
+              "columnMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet",
+                    "column"
+                  ]
+                }
+              },
+              "ignoreUnmappedColumns": {
+                "type": "boolean"
+              },
+              "ignoreSheetStamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "atomic",
+              "fileId",
+              "mode",
+              "sheetMappings",
+              "columnMappings",
+              "ignoreUnmappedColumns",
+              "ignoreSheetStamps"
+            ]
+          },
+          "fields": [
+            {
+              "name": "atomic",
+              "labelKey": "Atomic",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
             {
               "name": "fileId",
               "labelKey": "FileId",
@@ -10335,6 +14387,168 @@
           ]
         },
         {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "expression": {
+                      "type": "string"
+                    },
+                    "header": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expression"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
           "name": "export-for-import",
           "kind": "api",
           "builtIn": false,
@@ -10343,6 +14557,225 @@
           "mutation": false,
           "idempotent": true,
           "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "referenceKeys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "children": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "columns": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "referenceKeys": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "children": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/properties/children/items"
+                      }
+                    }
+                  },
+                  "required": [
+                    "collection"
+                  ]
+                }
+              },
+              "ids": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "filters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "namedFilters": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "orderBy": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "includeInactive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "referenceKeys",
+              "includeInactive"
+            ]
+          },
+          "fields": [
+            {
+              "name": "columns",
+              "labelKey": "Columns",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "referenceKeys",
+              "labelKey": "ReferenceKeys",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "children",
+              "labelKey": "Children",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "ids",
+              "labelKey": "Ids",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "namedFilters",
+              "labelKey": "NamedFilters",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "orderBy",
+              "labelKey": "OrderBy",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "search",
+              "labelKey": "Search",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeInactive",
+              "labelKey": "IncludeInactive",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
+          "name": "export-for-import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportForImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
           "result": "own",
@@ -10809,6 +15242,178 @@
               }
             }
           ]
+        },
+        {
+          "name": "import/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Save",
+          "labelKey": "Action_ImportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "atomic": {
+                "type": "boolean"
+              },
+              "fileId": {
+                "type": "integer"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "Insert",
+                  "Update",
+                  "Upsert"
+                ]
+              },
+              "rowKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sheetMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet"
+                  ]
+                }
+              },
+              "columnMappings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sheet": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sheet",
+                    "column"
+                  ]
+                }
+              },
+              "ignoreUnmappedColumns": {
+                "type": "boolean"
+              },
+              "ignoreSheetStamps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "atomic",
+              "fileId",
+              "mode",
+              "sheetMappings",
+              "columnMappings",
+              "ignoreUnmappedColumns",
+              "ignoreSheetStamps"
+            ]
+          },
+          "fields": [
+            {
+              "name": "atomic",
+              "labelKey": "Atomic",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "fileId",
+              "labelKey": "FileId",
+              "required": true,
+              "value": {
+                "type": "integer",
+                "nullable": false
+              }
+            },
+            {
+              "name": "mode",
+              "labelKey": "Mode",
+              "required": true,
+              "value": {
+                "type": "enum",
+                "nullable": false,
+                "enum": "core.ImportMode"
+              }
+            },
+            {
+              "name": "rowKey",
+              "labelKey": "RowKey",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "sheetMappings",
+              "labelKey": "SheetMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "columnMappings",
+              "labelKey": "ColumnMappings",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreUnmappedColumns",
+              "labelKey": "IgnoreUnmappedColumns",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            },
+            {
+              "name": "ignoreSheetStamps",
+              "labelKey": "IgnoreSheetStamps",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [
@@ -10882,6 +15487,27 @@
         {
           "value": "VIP",
           "label": "VIP"
+        }
+      ]
+    },
+    {
+      "name": "core.AssignmentState",
+      "values": [
+        {
+          "value": "Open",
+          "labelKey": "Core_AssignmentState_Open"
+        },
+        {
+          "value": "Handed",
+          "labelKey": "Core_AssignmentState_Handed"
+        },
+        {
+          "value": "Completed",
+          "labelKey": "Core_AssignmentState_Completed"
+        },
+        {
+          "value": "Withdrawn",
+          "labelKey": "Core_AssignmentState_Withdrawn"
         }
       ]
     },

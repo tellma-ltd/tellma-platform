@@ -21,6 +21,7 @@ import {
   type TmJsonObject,
 } from '@tellma/core';
 
+import type { TmConfirmationChoice } from './tm-confirmations';
 import { ɵtmEditable } from './tm-editor-kind';
 import { ɵTM_ENTITY_STRINGS_EN } from './tm-entity-strings';
 
@@ -78,6 +79,10 @@ export interface TmEntityActionOptions {
   readonly include?: readonly string[];
   /** Whether an action that returns entities returns them; `true` by default. A bulk caller passes `false` and re-reads its list. */
   readonly returnEntities?: boolean;
+  /** Told each answer the user gives the server's warnings, such as for the caller's telemetry. */
+  readonly answered?: (answer: TmConfirmationChoice) => void;
+  /** Internal: told the rows of each send, after any the user left out, so a bulk caller counts and places rows against them. */
+  readonly ɵsent?: (ids: readonly TmId[]) => void;
 }
 
 /** How an action dialog's {@link TmActionDialogContext.run} sends the action and shows what fails. */
@@ -90,6 +95,16 @@ export interface TmActionDialogRunOptions<A> {
   readonly ids?: readonly TmId[];
   /** The failures that reject with their `TmApiError`, for the dialog to read, rather than listing in the dialog's alert. */
   readonly rethrow?: readonly TmApiErrorKind[];
+  /**
+   * The outcome the dialog reports in place of the run's, whether the run
+   * closes the dialog or, with `keepOpen`, a later close without an
+   * outcome of its own does: a dialog that shows a secret passes one
+   * without it, so the secret stays in the dialog. The run still resolves
+   * to the full outcome.
+   */
+  readonly report?: (outcome: TmEntityActionOutcome) => TmEntityActionOutcome;
+  /** Told each failure the dialog shows rather than rethrows, such as for the dialog's telemetry. */
+  readonly failed?: (error: unknown) => void;
 }
 
 /**
@@ -112,9 +127,12 @@ export interface TmActionDialogContext<A = TmJsonObject> {
    * Sends the action with the arguments, under the busy overlay and through
    * the server's warnings. On success the dialog closes with the outcome,
    * unless `keepOpen`, after which closing it any way still reports that
-   * outcome; a declined warning keeps it open. The server's
-   * argument errors land on `form`; every other failure lists in an alert
-   * atop the dialog, except the kinds `rethrow` names.
+   * outcome; a declined warning keeps it open. A partial failure that
+   * carries results is reported as an `own` outcome of those results, since
+   * the server kept them, whether or not it is rethrown. The server's
+   * argument errors land on `form`; a step-up asks the user to sign in
+   * again, over the dialog; every other failure lists in an alert atop the
+   * dialog, except the kinds `rethrow` names.
    *
    * @param args - The arguments.
    * @param options - The form, whether to stay open, a subset of rows, and the failures to rethrow.
@@ -125,9 +143,17 @@ export interface TmActionDialogContext<A = TmJsonObject> {
   /**
    * Closes the dialog: `TmEntityActions.dialog` resolves to the outcome.
    *
-   * @param outcome - The outcome to report; when omitted, the last successful run's, else `null` (nothing ran).
+   * @param outcome - The outcome to report; when omitted, that of the last run the server kept, else `null` (nothing ran).
    */
   close(outcome?: TmEntityActionOutcome | null): void;
+  /**
+   * Guards the user's ways of closing the dialog, the close button, Escape
+   * and the backdrop: each asks `check`, and the dialog stays open unless
+   * it answers `true`. `close()` is never guarded.
+   *
+   * @param check - The guard, or `null` to drop it.
+   */
+  guard(check: (() => boolean | Promise<boolean>) | null): void;
 }
 
 /** Which of an entity's actions {@link TmEntityActions.offered} lists. */

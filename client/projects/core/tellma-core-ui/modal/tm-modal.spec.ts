@@ -31,6 +31,20 @@ class ContentProbe {
   protected readonly ref = inject(TmModalRef) as TmModalRef<string>;
 }
 
+/** Content taller than any viewport, above a footer. */
+@Component({
+  selector: 'tm-test-tall-content',
+  imports: [TmModalFooter],
+  template: `
+    <div class="tall-text">Long</div>
+    <div tmModalFooter>
+      <button type="button" class="save">Save</button>
+    </div>
+  `,
+  styles: '.tall-text { flex: none; block-size: 3000px; }',
+})
+class TallProbe {}
+
 /** Alert-dialog content: the message element the dialog is described by. */
 @Component({
   selector: 'tm-test-alert-content',
@@ -151,6 +165,25 @@ describe('TmModal', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('hides the open modal, its panel and its backdrop, without moving them, and shows it again', async () => {
+    const { fixture, modal } = await setup();
+    const ref = modal.open(ContentProbe, { title: 'Hidden' });
+    await fixture.whenStable();
+    const panel = document.querySelector('.tm-modal-panel') as HTMLElement;
+    const backdrop = document.querySelector('.tm-modal-backdrop') as HTMLElement;
+    const box = panel.getBoundingClientRect();
+    ref.ɵsetHidden(true);
+    // Hidden at once, in the caller's task, with the same geometry.
+    expect(getComputedStyle(panel).visibility).toBe('hidden');
+    expect(getComputedStyle(backdrop).visibility).toBe('hidden');
+    expect(panel.getBoundingClientRect()).toEqual(box);
+    expect(shell()).not.toBeNull();
+    ref.ɵsetHidden(false);
+    expect(getComputedStyle(panel).visibility).toBe('visible');
+    expect(getComputedStyle(backdrop).visibility).toBe('visible');
+    ref.close();
   });
 
   it('the X button dismisses with {via: close-button}; showClose: false removes it', async () => {
@@ -281,6 +314,39 @@ describe('TmModal', () => {
 
     resolveGuard(true);
     expect(await ref.closed).toEqual({ via: 'escape' });
+  });
+
+  it('a guard the content sets replaces the opener’s until it is cleared', async () => {
+    const { fixture, modal } = await setup();
+    const asked: string[] = [];
+    const ref = modal.open(ContentProbe, {
+      title: 'Content guard',
+      canDismiss: () => {
+        asked.push('opener');
+        return false;
+      },
+    });
+    const tracked = track(ref);
+    await fixture.whenStable();
+
+    ref.ɵsetCanDismiss(() => {
+      asked.push('content');
+      return false;
+    });
+    pressEscape(container());
+    await fixture.whenStable();
+    expect(asked).toEqual(['content']);
+    expect(tracked.result()).toBe('open');
+
+    // Cleared, the opener's guard answers again.
+    ref.ɵsetCanDismiss(undefined);
+    pressEscape(container());
+    await fixture.whenStable();
+    expect(asked).toEqual(['content', 'opener']);
+
+    ref.ɵsetCanDismiss(() => true);
+    (document.querySelector('.tm-modal__close') as HTMLButtonElement).click();
+    expect(await ref.closed).toEqual({ via: 'close-button' });
   });
 
   it('a rejecting guard keeps the modal open and re-arms dismissal', async () => {
@@ -482,12 +548,53 @@ describe('TmModal', () => {
     }
   });
 
+  it("caps a centered modal's tall content to the viewport: the body scrolls and the footer stays in view", async () => {
+    // The specs load no theme, so the cap's margin token is set here.
+    document.documentElement.style.setProperty('--modal-margin', '16px');
+    const { fixture, modal } = await setup();
+    const ref = modal.open(TallProbe, { title: 'Tall', size: 'md' });
+    try {
+      await fixture.whenStable();
+      const pane = (document.querySelector('.tm-modal-panel') as HTMLElement).getBoundingClientRect();
+      const body = document.querySelector('.tm-modal__body') as HTMLElement;
+      const footer = (document.querySelector('.tm-modal__footer') as HTMLElement).getBoundingClientRect();
+      expect(pane.bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(container().getBoundingClientRect().height).toBeLessThanOrEqual(pane.height + 1);
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(footer.bottom).toBeLessThanOrEqual(pane.bottom + 1);
+    } finally {
+      ref.close();
+      document.documentElement.style.removeProperty('--modal-margin');
+    }
+  });
+
   it('marks footer content with the shell footer class', async () => {
     const { fixture, modal } = await setup();
     modal.open(ContentProbe, { title: 'Footer' });
     await fixture.whenStable();
     const footer = document.querySelector('[tmModalFooter]') as HTMLElement;
     expect(footer.classList.contains('tm-modal__footer')).toBe(true);
+  });
+
+  it('keeps a tall content within the viewport: the body scrolls and the footer stays in view', async () => {
+    const { fixture, modal } = await setup();
+    // The theme's margin, which the size buckets' caps subtract from the viewport.
+    document.documentElement.style.setProperty('--modal-margin', '16px');
+    onTestFinished(() => void document.documentElement.style.removeProperty('--modal-margin'));
+    for (const size of ['sm', 'md'] as const) {
+      modal.open(TallProbe, { title: 'Tall', size });
+      await fixture.whenStable();
+      const panel = (document.querySelector('.tm-modal-panel') as HTMLElement).getBoundingClientRect();
+      const body = document.querySelector('.tm-modal__body') as HTMLElement;
+      const save = (document.querySelector('.save') as HTMLElement).getBoundingClientRect();
+      // The dialog fits the viewport, the body scrolls the content, and the footer's action shows.
+      expect(container().getBoundingClientRect().bottom).toBeLessThanOrEqual(panel.bottom + 1);
+      expect(panel.bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(save.bottom).toBeLessThanOrEqual(panel.bottom);
+      TestBed.inject(Dialog).closeAll();
+      await fixture.whenStable();
+    }
   });
 
   it('stacked modals: Escape dismisses the topmost layer only', async () => {

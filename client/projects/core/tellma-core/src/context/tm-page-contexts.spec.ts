@@ -152,6 +152,28 @@ describe('TmPageContexts', () => {
       expect(tmIds(contexts.current)).toEqual(['acme.host.refresh', 'acme.scope.export']);
     });
 
+    it('keeps a context its host registers anew in its place, under the context that replaced it since', () => {
+      const contexts = setUp();
+      const page = scope();
+      const first = tmTestContext('/:t/reports/:id', { kind: 'details' }, [tmTestAction('details.own')]);
+      const firstLifetime = tmLifetime();
+      page.scope.contexts.register(first, firstLifetime.get(DestroyRef));
+      page.scope.contexts.register(tmTestContext('/:t/reports/:id', { kind: 'report' }, [tmTestAction('report.own')]), page.scope.destroyRef);
+
+      // The host publishes anew, as edit mode brings its form, and ends its first registration.
+      const again = tmTestContext('/:t/reports/:id', { kind: 'details', state: signal({ mode: 'edit' }) }, [tmTestAction('details.own')]);
+      page.scope.contexts.ɵreplace(first, again, tmLifetime().get(DestroyRef));
+      firstLifetime.destroy();
+
+      expect(contexts.current()!.kind).toBe('report');
+      expect(tmIds(contexts.current)).toEqual(['report.own', 'details.own']);
+
+      // A context no longer registered leaves nothing to take the place of: the new one goes last.
+      const late = tmTestContext('/:t/reports/:id', { kind: 'studio' });
+      page.scope.contexts.ɵreplace(first, late, page.scope.destroyRef);
+      expect(contexts.current()!.kind).toBe('studio');
+    });
+
     it("never carries another scope's actions, nor a dialog's", () => {
       const contexts = setUp();
       const first = scope();

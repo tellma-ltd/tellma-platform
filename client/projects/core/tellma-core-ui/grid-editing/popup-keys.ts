@@ -13,7 +13,7 @@
 export interface TmGridPopupKeyContext {
   /** Whether the platform is Apple's, where Mod is ⌘ rather than Ctrl. */
   readonly apple: boolean;
-  /** Whether a built-in editor's dropdown panel is open, which owns every key. */
+  /** Whether the editor's dropdown panel is open, which owns every key. */
   readonly isDropdownOpen: boolean;
 }
 
@@ -47,7 +47,7 @@ const TAB_STOP_CANDIDATES =
  * nothing. Escape cancels; Mod+Enter commits and keeps the cell; Enter and
  * Shift+Enter commit and move unless the editor keeps them (the caller
  * decides, as it decides whether Tab leaves the pane's first or last
- * control); Alt+ArrowDown opens a built-in editor's dropdown.
+ * control); Alt+ArrowDown opens the editor's dropdown.
  */
 export function tmResolvePopupKey(
   event: KeyboardEvent,

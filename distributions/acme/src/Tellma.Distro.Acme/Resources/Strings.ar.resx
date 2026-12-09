@@ -95,6 +95,43 @@
   <data name="Acme_Customer_Action_SetCreditLimit_CreditLimit" xml:space="preserve">
     <value>حد الائتمان الجديد</value>
   </data>
+  <!-- The launcher: the sections, the synonyms the launcher matches but never shows, and the credit-review page -->
+  <data name="Acme_Customer_Plural_Synonyms" xml:space="preserve">
+    <value>زبائن، مشترين، مدينون</value>
+  </data>
+  <data name="Acme_Customer_Credit" xml:space="preserve">
+    <value>الائتمان</value>
+  </data>
+  <data name="Acme_Customer_Credit_None" xml:space="preserve">
+    <value>بلا ائتمان</value>
+  </data>
+  <data name="Acme_Customer_Credit_High" xml:space="preserve">
+    <value>مرتفع</value>
+  </data>
+  <data name="Acme_Customer_CreatedByMe" xml:space="preserve">
+    <value>من إنشائي</value>
+  </data>
+  <data name="Acme_Nav_Sales" xml:space="preserve">
+    <value>المبيعات</value>
+  </data>
+  <data name="Acme_CreditReview" xml:space="preserve">
+    <value>مراجعة الائتمان</value>
+  </data>
+  <data name="Acme_CreditReview_Synonyms" xml:space="preserve">
+    <value>حدود الائتمان، التعرض الائتماني</value>
+  </data>
+  <data name="Acme_CreditReview_Threshold" xml:space="preserve">
+    <value>النسبة من حد الائتمان</value>
+  </data>
+  <data name="Acme_CreditReview_Run" xml:space="preserve">
+    <value>تشغيل المراجعة</value>
+  </data>
+  <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
+    <value>{count, plural, zero {لا يوجد عملاء لديهم حد ائتمان.} one {عميل واحد لديه حد ائتمان.} two {عميلان لديهما حد ائتمان.} few {# عملاء لديهم حد ائتمان.} many {# عميلًا لديهم حد ائتمان.} other {# عميل لديهم حد ائتمان.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Failed" xml:space="preserve">
+    <value>تعذّر تشغيل المراجعة.</value>
+  </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
     <value>فاتورة المبيعات</value>
@@ -125,6 +162,36 @@
   </data>
   <data name="Acme_SalesInvoice_Action_Close" xml:space="preserve">
     <value>إغلاق</value>
+  </data>
+  <data name="Acme_SalesInvoice_TabAll" xml:space="preserve">
+    <value>الكل</value>
+  </data>
+  <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
+    <value>المفتوحة</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments" xml:space="preserve">
+    <value>مستندات ذات صلة</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments_None" xml:space="preserve">
+    <value>ليس لهذا العميل فواتير أخرى.</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
+    <value>إسناد</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Assignee" xml:space="preserve">
+    <value>إسناد إلى</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Assign_Comment" xml:space="preserve">
+    <value>تعليق</value>
+  </data>
+  <data name="Acme_SalesInvoice_Assignee" xml:space="preserve">
+    <value>المُسنَد إليه</value>
+  </data>
+  <data name="Acme_SalesInvoice_Comment" xml:space="preserve">
+    <value>تعليق</value>
+  </data>
+  <data name="Acme_SalesInvoice_Action_Post" xml:space="preserve">
+    <value>ترحيل</value>
   </data>
   <data name="Acme_SalesInvoiceLine" xml:space="preserve">
     <value>بند الفاتورة</value>
@@ -211,7 +278,20 @@
   <data name="Acme_Customers_NegativeCreditLimit" xml:space="preserve">
     <value>لا يمكن أن يكون حد الائتمان سالبًا.</value>
   </data>
+  <data name="Acme_SalesInvoices_TooManyToAssign" xml:space="preserve">
+    <value>يمكن إسناد {max} فاتورة على الأكثر في المرة الواحدة.</value>
+  </data>
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>يظهر رقم الفاتورة بعدد أرقام بين 1 و12.</value>
+  </data>
+  <!-- The notice an invoice's assignee receives by email, and its category in the notification settings -->
+  <data name="NotificationCategory_sales" xml:space="preserve">
+    <value>المبيعات</value>
+  </data>
+  <data name="NotificationType_acme_invoice_assigned" xml:space="preserve">
+    <value>أُسندت إليك فاتورة مبيعات</value>
+  </data>
+  <data name="Notification_acme_invoice_assigned" xml:space="preserve">
+    <value>أُسندت إليك فاتورة المبيعات {number}</value>
   </data>
 </root>

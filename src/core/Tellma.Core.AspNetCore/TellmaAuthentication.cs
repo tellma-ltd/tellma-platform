@@ -26,6 +26,13 @@ namespace Tellma.Core.AspNetCore
         /// <summary>The SPA's readable signed-in signal, carrying no credential.</summary>
         public const string ProfileCookieName = "tellma.profile";
 
+        /// <summary>
+        ///     The SPA's readable, short-lived note of why a sign-in came back without completing: the
+        ///     protocol error the identity server answered, such as <c>unmet_authentication_requirements</c>
+        ///     for a step-up the user has no method for.
+        /// </summary>
+        public const string SignInErrorCookieName = "tellma.signin-error";
+
         /// <summary>The header every cookie-authenticated mutation carries: <c>&lt;client name&gt;/&lt;version&gt;</c>.</summary>
         public const string CsrfHeaderName = "Tellma-Client";
 

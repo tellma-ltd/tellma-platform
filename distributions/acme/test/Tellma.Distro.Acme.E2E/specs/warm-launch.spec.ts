@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type Page } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
 import { goOffline, holdNetwork, signInAs, tmIsServerPath, warmUp } from '@tellma/core-testing/e2e';
 
 import {
@@ -17,11 +17,34 @@ import {
   recordRequests,
   test,
 } from '../support/acme';
+import {
+  assignmentsSummary,
+  attentionCounter,
+  attentionStored,
+  countPattern,
+  inboxSummary,
+  serveSummaries,
+} from '../support/attention';
+import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
+import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { gridRows, settled } from '../support/search';
 
 // The instant warm launch (spec 0024 §14): once the app is warm, every route
 // family shows its chrome within a second from the device alone, with every
 // server request held and with the device offline; and the app's first
-// server request starts only after its first render.
+// server request starts only after its first render. A search page, a list
+// and a tree alike, also draws its column headers and skeleton rows within
+// that second, and its rows then replace the skeleton with no layout shift
+// (spec 0030 §5.3, §19). A details page, a customer's and an invoice's,
+// shows its title row, its toolbar, its layout's labels and its fields
+// within that second too, from the record the device remembered (spec 0031
+// §3.3, §13, §18), and so do the stock admin pages built on it, a role's
+// page and a settings tab, and My settings: its hub, which shows Profile,
+// and its Language & region section with its fields' values, rendered from
+// the stored documents alone (spec 0032 §8, §14). The app bar's bell and
+// tray show their badges from the device too, with every server request
+// held (spec 0028 §13): the summaries the device stores are served, so the
+// counts are known.
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -30,6 +53,51 @@ const FAMILIES = [
   { family: 'a drill-through list', path: '/1/list/customers', heading: 'customers' },
   { family: 'the tenant picker', path: '/tenants', heading: 'chooseTenant' },
 ] as const satisfies readonly { family: string; path: string; heading: keyof AcmeText }[];
+
+/** The search pages whose headers and skeleton rows the warm launch checks: a list and a tree. */
+const SEARCH_PAGES = ['/1/customers', '/1/centers'] as const;
+
+/** The badges' counts the device holds: the bell's unseen notifications, the tray's open assignments and the new ones among them. */
+const BADGES = { unseen: 4, open: 7, fresh: 2 } as const;
+
+/** The Language & region section's fields that always show: language, calendar, time zone and region. */
+const REGION_FIELDS = 4;
+
+/**
+ * When the Language & region section's heading, its Region field's label and
+ * every field's value first showed, measured in the page from the document's
+ * start: the language, the calendar, the time zone, the region, and the
+ * digits when the language has native ones.
+ *
+ * @param page - The page, navigating to the section.
+ * @returns The time, in milliseconds.
+ */
+function regionShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      (fields) => {
+        const main = document.querySelector('main');
+        const heading = main?.querySelector('h1');
+        const label = main?.querySelector('tm-region-field label');
+        // --- Every visible field's value: a box's typed value, or a list's text ---
+        const boxes = [...(main?.querySelectorAll('[role="combobox"]') ?? [])].filter((box) =>
+          box.checkVisibility(),
+        );
+        const values = boxes.map((box) =>
+          (box instanceof HTMLInputElement ? box.value : (box.textContent ?? '')).trim(),
+        );
+        return heading?.checkVisibility() === true &&
+          label?.checkVisibility() === true &&
+          values.length >= fields &&
+          values.every((value) => value !== '')
+          ? performance.now()
+          : null;
+      },
+      REGION_FIELDS,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
 
 /** The chrome's budget on a warm launch, on a quiet machine. */
 const WARM_CHROME_MS = 1_000;
@@ -71,6 +139,55 @@ async function launchWarm(
   );
 }
 
+/** A details layout's first field label. */
+const FIELD_LABEL = '[data-tm-field] .tm-field__label';
+
+/**
+ * When the details page's title, its Edit and its first field's label first
+ * showed, measured in the page from the document's start.
+ *
+ * @param page - The page, navigating to a details page.
+ * @param label - The first label's selector: a layout field's, or a settings tab's key.
+ * @returns The time, in milliseconds.
+ */
+function detailsShownAt(page: Page, label = FIELD_LABEL): Promise<number> {
+  return page
+    .waitForFunction(
+      ({ title, edit, label }) => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible(title) && visible(edit) && visible(label) ? performance.now() : null;
+      },
+      { title: DETAILS.title, edit: DETAILS.edit, label },
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
+/**
+ * When the search page's Code header and its skeleton rows first showed,
+ * measured in the page from the document's start.
+ *
+ * @param page - The page, navigating to a search page.
+ * @returns The time, in milliseconds.
+ */
+function headersShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible('tm-search-host [role="columnheader"][data-key="Code"]') &&
+          visible('tm-search-host [data-tm-skeleton]')
+          ? performance.now()
+          : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
 test.describe('warm launch', () => {
   test.beforeEach(async ({ page, cast }) => {
     await recordRequests(page.context());
@@ -90,11 +207,182 @@ test.describe('warm launch', () => {
     await hold.release();
   });
 
+  test('both attention badges show from the device with every server request held', async ({
+    page,
+  }) => {
+    // --- The device stores the summaries the server answers ---
+    await serveSummaries(page.context(), {
+      inbox: inboxSummary(BADGES.unseen),
+      assignments: assignmentsSummary(BADGES.open, BADGES.fresh),
+    });
+    await page.goto('/1');
+    await attentionStored(page, { unseen: BADGES.unseen, open: BADGES.open });
+
+    // --- Each tenant family's launch, held: the bell's count and the tray's, each in its accent ---
+    const hold = await holdNetwork(page);
+    for (const path of ['/1', '/1/customers', '/1/list/customers']) {
+      await page.goto(path, { waitUntil: 'commit' });
+      const bell = attentionCounter(page, 'bell');
+      const tray = attentionCounter(page, 'tray');
+      await expect(bell, path).toHaveText(countPattern(BADGES.unseen));
+      await expect(bell, path).toHaveAttribute('data-tone', 'accent');
+      await expect(tray, path).toHaveText(countPattern(BADGES.open));
+      await expect(tray, path).toHaveAttribute('data-tone', 'accent');
+    }
+    await hold.release();
+  });
+
   test('every route family shows its chrome within a second offline', async ({ page, text }) => {
     const online = await goOffline(page);
     for (const family of FAMILIES) {
       await launchWarm(page, family, text, false);
     }
     await online();
+  });
+
+  // Spec 0026 §14: nothing of the telemetry awaits the network, and its switches come from the
+  // cached distribution document, so a relay that never answers leaves the warm launch as fast.
+  test('every route family shows its chrome within a second with the telemetry relay held open', async ({
+    page,
+    text,
+  }) => {
+    const held: Route[] = [];
+    await page.context().route('**/api/client-telemetry', (route) => void held.push(route));
+    for (const family of FAMILIES) {
+      await launchWarm(page, family, text, false);
+    }
+    // The hold was in play: a settled launch's pagehide calls the relay, and the call stays open.
+    await page.waitForLoadState('networkidle');
+    await page.goto('about:blank');
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
+  });
+
+  test('a search page shows its headers and skeleton rows within a second with every server request held, then its rows with no shift', async ({
+    page,
+  }) => {
+    await recordShifts(page);
+    for (const path of SEARCH_PAGES) {
+      // --- The headers and the skeleton rows, from the device alone, a few times ---
+      const hold = await holdNetwork(page);
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await headersShownAt(page));
+      }
+      expect(
+        median(shown),
+        `${path}: the headers and the skeleton rows, ${shown.map(Math.round).join(', ')} ms`,
+      ).toBeLessThan(WARM_CHROME_MS * ACME_PERF_MULTIPLIER);
+
+      // --- The rows replace the last sample's skeleton, and nothing moves ---
+      await hold.release();
+      await expect(gridRows(page).first()).toBeVisible();
+      await settled(page);
+      const shifts = await settledShifts(page);
+      expect(
+        shifts.map((shift) => shift.value),
+        `${path}: ${describeShifts(shifts)}`,
+      ).toEqual([]);
+    }
+  });
+
+  test("a customer's and an invoice's details pages show their title row, toolbar and labels within a second with every server request held", async ({
+    page,
+  }) => {
+    // --- The records' ids, then each page once, so the device remembers it ---
+    const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+    await page.goto('/1');
+    const client = (await call).headers()['tellma-client']!;
+    const paths = [
+      `/1/customers/${await customerId(page, client, 'C-005')}`,
+      `/1/sales-invoices/${await invoiceId(page, client, 9)}`,
+    ];
+    for (const path of paths) {
+      await page.goto(path);
+      await landed(page);
+    }
+
+    // --- Each page, warm, with every server request held ---
+    const hold = await holdNetwork(page);
+    for (const path of paths) {
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await detailsShownAt(page));
+      }
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+    }
+    await hold.release();
+  });
+
+  test("a role's page and the Invoicing settings tab show their title row, toolbar and labels within a second with every server request held", async ({
+    page,
+    cast,
+  }) => {
+    // --- An administrator, who reads both; then each page once, so the device remembers it ---
+    await signInAs(page, cast.admin);
+    const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+    await page.goto('/1');
+    const client = (await call).headers()['tellma-client']!;
+    const [role] = await firstRow(page, client, 'roles', 'Id', "Code = 'Sales'");
+    // A settings tab labels its keys in its own fields, which the page marks by key.
+    const pages = [
+      { path: `/1/roles/${String(role)}`, label: FIELD_LABEL },
+      { path: '/1/settings/invoicing', label: '[data-tm-setting] .tm-setting-field__label' },
+    ];
+    for (const { path } of pages) {
+      await page.goto(path);
+      await expect(page.locator(DETAILS.edit)).toBeVisible();
+    }
+
+    // --- Each page, warm, with every server request held ---
+    const hold = await holdNetwork(page);
+    for (const { path, label } of pages) {
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await detailsShownAt(page, label));
+      }
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+    }
+    await hold.release();
+  });
+
+  test('My settings, showing Profile, and its Language & region section with its values show within a second with every server request held', async ({
+    page,
+    cast,
+  }) => {
+    // --- An administrator; then each page once, so the device remembers it ---
+    await signInAs(page, cast.admin);
+    await page.goto('/1');
+    await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();
+    await page.goto('/1/me');
+    await expect(page.locator(DETAILS.edit)).toBeVisible();
+    await page.goto('/1/me/region');
+    await expect(page.locator('tm-region-field [role="combobox"]')).not.toHaveText('');
+
+    // --- Each page, warm, with every server request held ---
+    const hold = await holdNetwork(page);
+    const pages = [
+      { path: '/1/me', shownAt: () => detailsShownAt(page) },
+      { path: '/1/me/region', shownAt: () => regionShownAt(page) },
+    ];
+    for (const { path, shownAt } of pages) {
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await shownAt());
+      }
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+    }
+    await hold.release();
   });
 });

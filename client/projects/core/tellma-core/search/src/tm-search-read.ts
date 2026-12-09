@@ -75,15 +75,22 @@ export interface TmSearchFailure {
 /** How a read ended. */
 export type TmSearchOutcome = TmSearchResult | TmSearchFailure;
 
-/** The flags and the clauses a re-read compares; every body member but the select. */
-const COMPARED = ['search', 'filters', 'namedFilters', 'orderBy', 'skip', 'take', 'includeCount', 'includeInactive', 'includeAncestors', 'parentIds', 'includeRoots'] as const;
+/**
+ * The flags and the clauses a re-read compares: every body member but the
+ * select, and but a browse tree's parents, which the remembered expansion
+ * names as it stands when the request is built: the rows
+ * on screen grow with each expand, so a rebuilt request naming other
+ * parents reads nothing.
+ */
+const COMPARED = ['search', 'filters', 'namedFilters', 'orderBy', 'skip', 'take', 'includeCount', 'includeInactive', 'includeAncestors', 'includeRoots'] as const;
 
 /**
  * Whether a request rebuilt over the same canonical query, after a language
  * switch or a permissions or settings move, needs a read of its own: its
  * route, order, filters, search, paging or flags differ from the held
  * result's request, or its select gained a term. A select that only lost
- * terms reads nothing, since the held rows carry every term it still names.
+ * terms reads nothing, since the held rows carry every term it still names,
+ * and neither does a browse tree's request that names other parents.
  *
  * @param held - The held result's request.
  * @param next - The rebuilt request.
@@ -101,8 +108,8 @@ export function tmSearchRereads(held: TmSearchRequest, next: TmSearchRequest): b
   if (COMPARED.some((member) => !same(held.body[member], next.body[member]))) {
     return true;
   }
-  const had = new Set(terms(held.body['select']));
-  return terms(next.body['select']).some((term) => !had.has(term));
+  const had = new Set(tmSearchTerms(held.body['select']));
+  return tmSearchTerms(next.body['select']).some((term) => !had.has(term));
 }
 
 /**
@@ -178,8 +185,13 @@ export function tmSearchArithmetic(error: TmApiError): 'divide-by-zero' | 'overf
  *
  * @param select - The select.
  * @returns The terms.
+ *
+ * @example
+ * ```ts
+ * tmSearchTerms("Code,Concat(Name, ', ')"); // ['code', "concat(name, ', ')"]
+ * ```
  */
-function terms(select: TmJson | undefined): readonly string[] {
+export function tmSearchTerms(select: TmJson | undefined): readonly string[] {
   if (typeof select !== 'string') {
     return [];
   }

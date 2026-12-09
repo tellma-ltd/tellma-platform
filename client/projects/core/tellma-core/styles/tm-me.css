@@ -1,0 +1,64 @@
+/*
+ * Copyright (c) Tellma Ltd. All rights reserved.
+ *
+ * This source code is licensed under the Apache-2.0 license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/* My settings' frame (spec 0032 §8.1): from md up, the nav's 220 px column
+   at the inline start beside the section, which fills the rest of main;
+   below md, the menu's full-width bar over the section. The rules are
+   global, not the hub's own, because the route host's `me` skeleton draws
+   the same frame before the hub's entry point loads: one set of rules keeps
+   the skeleton and the page in one place. */
+
+@layer tm.base {
+  /* The frame: the nav's column beside the section. */
+  .tm-me-frame {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  .tm-me-frame__nav {
+    padding: var(--page-header-padding-y) var(--space-2);
+    border-inline-end: var(--border-width) solid var(--border-subtle);
+  }
+
+  /* The skeleton's stand-in for the menu's button, which shows below md
+     alone. A skeleton's own display is its component's, which a rule of this
+     layer beats only when important. */
+  .tm-me-frame__bar-line {
+    display: none !important;
+  }
+
+  /* Below md: the menu's bar over the section, one column. */
+  @media (width < 768px) {
+    .tm-me-frame {
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tm-me-frame__nav {
+      border-inline-end: 0;
+    }
+
+    .tm-me-frame__bar {
+      padding: var(--page-header-padding-narrow);
+      border-block-end: var(--border-width) solid var(--border-subtle);
+    }
+
+    /* The skeleton draws the bar's line in the nav's place. */
+    .tm-me-frame__links {
+      display: none !important;
+    }
+
+    /* The button's height, its line centred in it (the line stacks its bars in a column). */
+    .tm-me-frame__bar-line {
+      display: flex !important;
+      justify-content: center;
+      block-size: var(--field-height);
+    }
+  }
+}

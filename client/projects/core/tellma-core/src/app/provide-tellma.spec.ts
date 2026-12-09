@@ -109,7 +109,11 @@ describe('provideTellma', () => {
   it('registers the attention documents as leader documents, with their store formats', () => {
     TestBed.configureTestingModule({ providers: [provideTellma(config), provideTellmaTesting()] });
     expect(TestBed.inject(TM_LEADER_DOCUMENTS)).toEqual(TM_ATTENTION_DOCUMENTS);
-    expect(TestBed.inject(TM_STORE_EXTRA_FORMATS)).toEqual({ inbox: 1 });
+    expect(TestBed.inject(TM_LEADER_DOCUMENTS).map(({ name, route }) => ({ name, route }))).toEqual([
+      { name: 'inbox', route: 'inbox/summary' },
+      { name: 'assignments', route: 'assignments/summary' },
+    ]);
+    expect(TestBed.inject(TM_STORE_EXTRA_FORMATS)).toEqual({ inbox: 1, assignments: 1 });
   });
 
   it('starts the offline banner, which shows once the server has been unreachable for 5 s', async () => {
@@ -292,6 +296,32 @@ describe('the startup sequence', () => {
         'tm-leader',
       ]),
     );
+  });
+
+  it('retries a failed load of the leader election on each navigation until it loads', async () => {
+    electionsCreated = 0;
+    const failure = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    const load = vi.fn<() => Promise<TmLeaderModule>>(failure);
+    await start(loaders, [{ provide: TM_LEADER_LOAD, useValue: load }]);
+    await firstPage();
+    TestBed.tick();
+    const telemetry = TestBed.inject(TmFakeTelemetry);
+    await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
+
+    // A navigation retries, and the load fails again: reported again.
+    await TestBed.inject(Router).navigateByUrl('/second');
+    await vi.waitFor(() => expect(telemetry.errors().length).toBe(2));
+    expect(load).toHaveBeenCalledTimes(2);
+    // The next navigation retries, and the load now succeeds.
+    load.mockImplementation(() => Promise.resolve({ ɵTmLeaderElection: TmCountedElection }));
+    await TestBed.inject(Router).navigateByUrl('/third');
+    await vi.waitFor(() => expect(electionsCreated).toBe(1));
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(telemetry.errors().length).toBe(2);
+
+    // A loaded election is never loaded again.
+    await TestBed.inject(Router).navigateByUrl('/fourth');
+    expect(load).toHaveBeenCalledTimes(3);
   });
 
   it('loads the leader election from its entry point by default', async () => {

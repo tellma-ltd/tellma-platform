@@ -4,6 +4,8 @@
 // LICENSE file in the root directory of this source tree.
 
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Assignments;
+using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Client;
@@ -20,10 +22,12 @@ using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Sharing;
+using Tellma.Core.Abstractions.Support;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Api;
+using Tellma.Core.Assignments;
 using Tellma.Core.Blobs;
 using Tellma.Core.Caching;
 using Tellma.Core.Calendars;
@@ -39,6 +43,7 @@ using Tellma.Core.Outbox;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Reports;
 using Tellma.Core.Settings;
+using Tellma.Core.Support;
 using Tellma.Core.Users;
 
 namespace Tellma.Core.Composition
@@ -262,6 +267,20 @@ namespace Tellma.Core.Composition
                 .ClientEvent(Notifier.InboxChangedEvent)
                 .ClientEvent(SessionEndedEvent.Name);
 
+            // --- Assignments: the hand-off table and its read-only stack with the summary and seen
+            // actions, the self-scope, the writer and its statements' table type, and the event ---
+            // spec 0028 §2, §3, §4. The stack serves query and details reads under the self-scope;
+            // its service's collaborators are registered by the composition with the options. The
+            // [Assignable] realizer runs with the stacks: the descriptor's capability, the trail
+            // extra, the delete effect, and the assignments check, which the composition registers.
+            _ = contribution
+                .Entity<Assignment, AssignmentService>()
+                .Model<AssignmentConfiguration>()
+                .Singleton<IAccessCriteriaProvider, AssignmentAccessCriteria>()
+                .TableType<AssignmentRequestList>()
+                .Scoped<IAssignments, AssignmentsWriter>()
+                .ClientEvent(AssignmentsWriter.ChangedEvent);
+
             // --- The email outbox: the rows and their stack, the outbox, the sending jobs' handler and
             // its failure notice, the delivery events' handler, the nightly retention, the attachments'
             // blob kind and the two table types ---
@@ -292,14 +311,37 @@ namespace Tellma.Core.Composition
             // spec 0019 §12.1. Both are Query | Details | Delete | Enlist stacks: a row is only ever
             // written by a save its start or its job enlists, so neither registers a save securable.
             // Every member reads and deletes the rows they created; an import whose job may still run
-            // refuses a delete. The two blob kinds come from the rows' blob references.
+            // refuses a delete. The two blob kinds come from the rows' blob references. Spec 0019
+            // §12.3-§12.6: the background export and import handlers, and the notices each sends its
+            // requester once its row commits.
             _ = contribution
                 .Entity<Export, ExportService>()
                 .Model<ExportConfiguration>()
                 .Singleton<IAccessCriteriaProvider, ExportAccessCriteria>()
                 .Entity<Import, ImportService>()
                 .Model<ImportConfiguration>()
-                .Singleton<IAccessCriteriaProvider, ImportAccessCriteria>();
+                .Singleton<IAccessCriteriaProvider, ImportAccessCriteria>()
+                .JobHandler<ExportJobHandler>()
+                .JobHandler<ImportJobHandler>()
+                .NotificationType(ExcelJobs.ExportReadyDescriptor)
+                .NotificationType(ExcelJobs.ImportCompletedDescriptor);
+
+            // --- Support requests: the rows and their stack, the self-scope, the screenshots' kind and
+            // the administrators' notice ---
+            // spec 0026 §12.3, §12.4, §12.6. A Query | Details | Delete | Enlist stack whose rows arrive
+            // only through its submit action, which enlists them with its own frame. Every member reads
+            // the requests they sent; administrators read and delete them all through roles. The
+            // screenshot's kind comes from the row's blob reference, narrowed to the three image types
+            // the support dialog sends; its thumbnail stays, for the details page.
+            _ = contribution
+                .Entity<SupportRequest, SupportRequestService>()
+                .Model<SupportRequestConfiguration>()
+                .Singleton<IAccessCriteriaProvider, SupportRequestAccessCriteria>()
+                .BlobKind(SupportRequest.ScreenshotKind, static policy => policy with
+                {
+                    AllowedContentTypes = Array.AsReadOnly([BlobContentTypes.Png, BlobContentTypes.Jpeg, BlobContentTypes.WebP]),
+                })
+                .NotificationType(SupportNotices.RequestedDescriptor);
 
             // --- Background jobs: the job and schedule tables, their machinery's tables and table types,
             // and the notices and client event a completion raises ---
@@ -308,13 +350,18 @@ namespace Tellma.Core.Composition
             // requested; Schedule's service and rules are closed over the leaf, like the users' and
             // roles'. The schedule state and the worker heartbeat are platform tables, never stacks.
             // The handlers Core owns come with their built-in schedules, retention at 03:00 ahead of
-            // the other nightly retentions, and the client metadata lists every registered handler.
+            // the other nightly retentions and the file retention at 04:00 after them, and the client
+            // metadata lists every registered handler. The file retention deletes through the
+            // exports', imports' and support requests' stacks registered above.
             _ = contribution
                 .Entity<Job, JobService>()
                 .Singleton<IAccessCriteriaProvider, JobAccessCriteria>()
                 .Singleton<IClientAssetContributor, JobHandlersClientAssetContributor>()
                 .JobHandler<JobRetentionHandler>()
                 .BuiltInSchedule(JobRetentionHandler.ScheduleId, JobRetentionHandler.Key, JobRetentionHandler.Cron)
+                .Scoped<IFileRetentionPages, FileRetentionPages>()
+                .JobHandler<FileRetentionHandler>()
+                .BuiltInSchedule(FileRetentionHandler.ScheduleId, FileRetentionHandler.Key, FileRetentionHandler.Cron)
                 .JobHandler<TreeVerifyHandler>()
                 .BuiltInSchedule(TreeVerifyHandler.ScheduleId, TreeVerifyHandler.Key, TreeVerifyHandler.Cron)
                 .Entity<Schedule, ScheduleService<Schedule>>()

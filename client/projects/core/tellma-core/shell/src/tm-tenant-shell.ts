@@ -33,6 +33,7 @@ import { TmPins } from './pins/tm-pins';
 import { TmPinsUi } from './pins/tm-pins-ui';
 import { TM_SHELL_ERROR_VIEWS } from './tm-shell-errors';
 import { tmRegisterTenantShellStrings } from './tm-tenant-shell-strings';
+import { tmRegisterToastsShortcut } from './tm-toasts-shortcut';
 
 // The tenant shell (spec 0027 §7, §7.5): the `:t` route's component, the
 // shell frame around the tenant's pages, with the app bar and the banner row
@@ -55,8 +56,9 @@ import { tmRegisterTenantShellStrings } from './tm-tenant-shell-strings';
 // skeletons in the row while the sync is pending and nothing in it once the
 // sync failed (spec 0027 §7.5). A tenant switch closes
 // the shell's overlays, which end with the shell, and clears the launcher's
-// text. The shell registers the launcher's, the Shortcuts dialog's and the
-// pin control's keys and starts the arrival engine (spec 0028 §8.2).
+// text. The shell registers the launcher's, the Shortcuts dialog's, the
+// pin control's and the toasts' keys and starts the arrival engine (spec
+// 0028 §8.2).
 
 /**
  * The failures another part of the app answers: the tab's own cancel, the
@@ -107,7 +109,7 @@ const ELSEWHERE: ReadonlySet<TmApiErrorKind> = new Set(['cancelled', 'unauthenti
       justify-content: center;
       gap: var(--space-2);
       margin: var(--space-6) var(--space-4);
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
     }
   `,
@@ -169,7 +171,7 @@ export class TmTenantShell {
       });
     });
 
-    // --- The launcher's, the Shortcuts dialog's and the pin control's keys ---
+    // --- The launcher's, the Shortcuts dialog's, the pin control's and the toasts' keys ---
     // Registered for this shell's life: outside a tenant, the tenant picker
     // takes Mod+K for its own search.
     const shortcuts = inject(TmShortcuts);
@@ -194,6 +196,7 @@ export class TmTenantShell {
       scope: 'global',
       run: () => pins.press('shortcut', null),
     });
+    tmRegisterToastsShortcut();
 
     // --- The error state, from the lazily loaded error views ---
     const errorViews = inject(TM_SHELL_ERROR_VIEWS);
@@ -220,7 +223,7 @@ export class TmTenantShell {
         },
         (error: unknown) => {
           // Offline, or after a deploy removed the chunk: say so, and offer Try again.
-          this.#telemetry.error(error, { source: 'tm-tenant-shell' });
+          this.#telemetry.error(error, { where: 'tm-tenant-shell' });
           if (live) {
             this.#errorViewsMissing.set(true);
           }

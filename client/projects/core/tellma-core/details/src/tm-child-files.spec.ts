@@ -20,6 +20,8 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { ɵTmChildFilesBody, ɵtmChildFilesEditorLoader } from './tm-child-files-body';
 import { TmDetailsKit } from './tm-details-kit';
 import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-record';
+import { type TmDetailsSaveHost, ɵtmDetailsSave } from './tm-details-save';
+import type { TmDetailsSummaryState } from './tm-details-summary';
 import {
   TM_SALES_INVOICE,
   TM_SALES_INVOICE_LABELS,
@@ -35,7 +37,7 @@ import {
 // failed upload on their row with a retry for the latter, removal that
 // aborts an upload and moves the later ones up, and inline captions. While
 // the record loads the placeholder stays, and the rows' errors reach the
-// card.
+// card; a failed save's summary item for a row focuses that row's caption.
 
 /** Renders a layout in a details record's injector, as the page's frame does. */
 @Component({
@@ -117,6 +119,18 @@ describe("the details page's child files", () => {
     held = [];
     rig.api.respond('blobs/invoice-attachment', (call: TmFakeApiCall) => new Promise<TmBlobDescriptor>((resolve, reject) => held.push({ call, resolve, reject })));
   });
+
+  /**
+   * The outcomes of the uploads timed so far, oldest first.
+   *
+   * @returns The outcomes.
+   */
+  function uploadOutcomes(): unknown[] {
+    return rig.telemetry
+      .recent()
+      .filter((item) => item.name === 'tm.details.upload')
+      .map(({ props }) => props['outcome']);
+  }
 
   /**
    * Renders a layout over the invoice, landed, in view mode, and waits for
@@ -321,7 +335,7 @@ describe("the details page's child files", () => {
     expect(element(rendered).querySelector('tm-child-files-editor tm-progress-ring')).toBeNull();
   });
 
-  it("refuses a file its kind does not take, naming it and why, and adds no row for it", async () => {
+  it("refuses a file its kind does not take, naming it and why, recording the refusal, and adds no row for it", async () => {
     const rendered = await render();
     await edit(rendered);
 
@@ -329,6 +343,7 @@ describe("the details page's child files", () => {
     expect(element(rendered).querySelector('.tm-child-files-editor__refusals')?.textContent?.trim()).toBe("archive.zip: This type of file isn't accepted.");
     expect(attachments(rendered).map((row) => row['id'])).toEqual([31, -1]);
     expect(held).toHaveLength(1);
+    expect(uploadOutcomes()).toEqual(['rejected']);
   });
 
   it("drops a refused upload's row, so no row without a file is saved, and gives the server's reason among the refusals", async () => {
@@ -350,6 +365,7 @@ describe("the details page's child files", () => {
     expect(rows(rendered)).toHaveLength(1);
     expect(rendered.record.uploads.running().size).toBe(0);
     expect(rendered.record.uploads.failed().size).toBe(0);
+    expect(uploadOutcomes()).toEqual(['rejected']);
   });
 
   it('offers a retry after an upload fails on the server, and stages the file on the retry', async () => {
@@ -360,6 +376,7 @@ describe("the details page's child files", () => {
     held[0]!.reject(new TmApiError({ kind: 'server', status: 500 }));
     await tmSettle();
     expect(rows(rendered)[1]).toContain('Upload failed');
+    expect(uploadOutcomes()).toEqual(['error']);
     // The row stays, listed failed, which holds Save until it is retried or removed.
     expect(attachments(rendered)[1]).toMatchObject({ id: -1, fileId: null });
     expect([...rendered.record.uploads.failed()]).toEqual(['attachments.1.fileId']);
@@ -373,6 +390,7 @@ describe("the details page's child files", () => {
     await tmSettle();
     expect(attachments(rendered)[1]).toMatchObject({ id: -1, fileId: 603 });
     expect(rowButton(rendered, 1, 'Try again')).toBeUndefined();
+    expect(uploadOutcomes()).toEqual(['error', 'ok']);
   });
 
   it('clears a failed row from the failures once it is removed', async () => {
@@ -445,6 +463,42 @@ describe("the details page's child files", () => {
     caption.dispatchEvent(new Event('input'));
     await tmSettle();
     expect(attachments(rendered)[0]).toMatchObject({ caption: 'Countersigned' });
+  });
+
+  it("focuses a row's caption from a failed save's summary item, waiting for no grid", async () => {
+    const rendered = await render();
+    await edit(rendered);
+    const { record } = rendered;
+    // The first row's file did not upload, which holds the Save before any check.
+    await record.uploads.start('attachments.0.fileId', () => Promise.reject(new TmApiError({ kind: 'server', status: 500 }))).catch(() => undefined);
+    await tmSettle();
+
+    // --- The save, through a host that keeps the summary it opens ---
+    const shown: { summary?: TmDetailsSummaryState } = {};
+    const host: TmDetailsSaveHost<TmJsonObject> = {
+      injector: TestBed.inject(Injector),
+      routed: false,
+      cloning: false,
+      summary: { set: (view) => (shown.summary = view?.inputs['summary'] as TmDetailsSummaryState | undefined) },
+      destroyed: () => false,
+      current: () => record,
+      announce: () => undefined,
+      focusEdit: () => undefined,
+      clearDraft: () => undefined,
+      remember: () => undefined,
+      present: () => undefined,
+      navigate: () => Promise.resolve(true),
+      leaveClean: () => undefined,
+      save: () => Promise.resolve(false),
+    };
+    expect(await ɵtmDetailsSave(host, record)).toBe(false);
+
+    // --- The row's item: activating it focuses that row's caption ---
+    const [item] = shown.summary!.items;
+    expect(item!.text).toMatch(/· row 1 · .*: The file didn't upload\. Try it again or remove it\.$/);
+    item!.activate!();
+    const caption = element(rendered).querySelector('[data-tm-row="0"] .tm-child-files-editor__caption');
+    await tmSettleUntil(() => document.activeElement === caption, "the row's caption takes focus");
   });
 
   it("names a file member that is not a blob in development, at its body's first render", () => {

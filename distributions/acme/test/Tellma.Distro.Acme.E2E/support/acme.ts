@@ -7,15 +7,23 @@ import {
   type BrowserContext,
   type Locator,
   type Page,
+  type TestInfo,
   test as base,
   expect,
 } from '@playwright/test';
-import { tmCspWatch, tmExpireSession, type TmCspWatch } from '@tellma/core-testing/e2e';
+import {
+  tmCspWatch,
+  tmExpireSession,
+  tmWatchPage,
+  type TmCspWatch,
+  type TmPageWatch,
+} from '@tellma/core-testing/e2e';
 
 // The suite's shared fixture and its Acme facts: every test's context runs
 // under a watch of the production content security policy, which fails the
-// test on any violation; the principals the development seed signs in; and
-// the few page probes the flows share.
+// test on any violation; every test's page runs under a page watch, whose
+// report a failed test prints; the principals the development seed signs
+// in; and the few page probes the flows share.
 
 /** The principals the Acme development seed provides, by their roles in the flows. */
 export const ACME_PRINCIPALS = {
@@ -25,22 +33,78 @@ export const ACME_PRINCIPALS = {
   sales: 'sales@localhost',
   /** A center reader in every development tenant. */
   centers: 'centers@localhost',
+  /** A customer editor in every development tenant, who reads and saves customers. */
+  editor: 'editor@localhost',
   /** A tester of the sandbox (2) alone, with no live tenant. */
   sandbox: 'sandbox@localhost',
+  /** A sales representative in every development tenant whose pins only the English pin flows write. */
+  pinsEn: 'pins-en@localhost',
+  /** A sales representative in every development tenant whose pins only the Arabic pin flows write. */
+  pinsAr: 'pins-ar@localhost',
+  /** A second administrator of every development tenant, whose account reads Arabic. */
+  adminAr: 'admin-ar@localhost',
+  /**
+   * A sales representative in every development tenant whom only the flows over several tabs sign
+   * in as, so the syncs they count and the tags they watch move for their own changes alone.
+   */
+  tabs: 'tabs@localhost',
+  /** An administrator of every development tenant whose sessions only the English flows that sign out or step up use. */
+  sessionEn: 'session-en@localhost',
+  /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
+  sessionAr: 'session-ar@localhost',
+  /**
+   * An administrator of every development tenant whom only the English admin flows that step up
+   * and save users, roles and settings sign in as, so no other flow's session or pages see them.
+   */
+  stewardEn: 'steward-en@localhost',
+  /** The Arabic admin flows' steward, an administrator of every development tenant; its account reads Arabic. */
+  stewardAr: 'steward-ar@localhost',
+  /** A reader of users in every development tenant, with no other permission, whom the English restricted-user flows sign in as. */
+  auditorEn: 'auditor-en@localhost',
+  /** The Arabic restricted-user flows' reader of users; its account reads Arabic. */
+  auditorAr: 'auditor-ar@localhost',
+  /** A reader of users in every development tenant whose user record only the English nightly expiry flow edits. */
+  expiringEn: 'expiring-en@localhost',
+  /** The Arabic nightly expiry flow's reader of users; its account reads Arabic. */
+  expiringAr: 'expiring-ar@localhost',
+  /** An invoice approver in every development tenant who hands invoices on in the English assignment flows alone. */
+  sara: 'sara@localhost',
+  /** An invoice approver in every development tenant whom the English assignment flows alone hand invoices to. */
+  farah: 'farah@localhost',
+  /** The Arabic assignment flows' counterpart of {@link ACME_PRINCIPALS.sara}, whose account reads Arabic. */
+  saraAr: 'sara-ar@localhost',
+  /** The Arabic assignment flows' counterpart of {@link ACME_PRINCIPALS.farah}, whose account reads Arabic. */
+  farahAr: 'farah-ar@localhost',
 } as const;
 
 /** The seeded tenants. */
 export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
- * The principals whose accounts read Arabic, the Arabic project's user and
- * other user: the run's global setup sets their language, since the
- * development seed creates every account in English. The English project's
- * casts never sign them in; the flows that choose their own language (the
- * responsive checks, the right-to-left boot) sign in as the sales
- * representative and set the language they assert in the boot record.
+ * The principals whose accounts read Arabic, the Arabic project's user,
+ * other user, editor, administrator, session tester, steward, auditor, expiring auditor,
+ * assignment flows' approvers and pin keeper: the run's global setup sets their
+ * language, since the development seed creates every account in English.
+ * The English project's casts never sign them in; the flows that choose
+ * their own language (the responsive checks, the right-to-left boot) sign in
+ * as the sales representative and set the language they assert in the boot
+ * record.
  */
-export const ACME_ARABIC_READERS = [ACME_PRINCIPALS.sales, ACME_PRINCIPALS.centers] as const;
+export const ACME_ARABIC_READERS = [
+  ACME_PRINCIPALS.sales,
+  ACME_PRINCIPALS.centers,
+  ACME_PRINCIPALS.editor,
+  ACME_PRINCIPALS.adminAr,
+  ACME_PRINCIPALS.sessionAr,
+  ACME_PRINCIPALS.stewardAr,
+  ACME_PRINCIPALS.auditorAr,
+  ACME_PRINCIPALS.expiringAr,
+  ACME_PRINCIPALS.saraAr,
+  ACME_PRINCIPALS.farahAr,
+  // The pin keeper stays last, after every reader a cast names by position, so
+  // a reader added for another cast takes the next position without moving it.
+  ACME_PRINCIPALS.pinsAr,
+] as const;
 
 /** A language the suite's projects run in. */
 export type AcmeLanguage = 'en' | 'ar';
@@ -53,24 +117,74 @@ export interface AcmeCast {
   readonly other: string;
   /** The sandbox tester, a member of the sandbox (2) alone. Its account reads English in every project. */
   readonly sandbox: string;
+  /** A user who reads and saves customers, whose account reads the project's language. */
+  readonly editor: string;
+  /** An administrator of the live tenant (1) and its sandbox (2), whose account reads the project's language. */
+  readonly admin: string;
+  /**
+   * The pin keeper, a sales representative of tenants 1 and 2 whose account reads the project's
+   * language: the one principal whose pins a flow writes, so the flows that write them run serially
+   * and no other flow sees its bar change.
+   */
+  readonly pins: string;
+  /**
+   * The session tester, an administrator of tenants 1 and 2 whose account reads the project's
+   * language: the one principal whose sessions a flow signs out or steps up. A sign-out ends every
+   * session its identity session started, so the flows that use it run serially and no other flow
+   * signs it in.
+   */
+  readonly session: string;
+  /**
+   * The steward, an administrator of tenants 1 and 2 whose account reads the project's language:
+   * the one principal the admin flows step up as, with a passkey of its own, to save users, roles
+   * and the General settings, so their step-ups and saves leave every other flow's session alone.
+   */
+  readonly steward: string;
+  /**
+   * The auditor, a member of tenants 1 and 2 who may only read users, whose account reads the
+   * project's language: the restricted user the admin pages hide what it may not see from.
+   */
+  readonly auditor: string;
+  /**
+   * The expiring auditor, a member of tenants 1 and 2 who may only read users, whose account reads
+   * the project's language: the one principal whose user record the expiry flow edits, granting it
+   * a role for a minute and a half, so no other flow writes the record meanwhile.
+   */
+  readonly expiring: string;
 }
 
 /**
- * Each project's cast. The Arabic project's user and other user are the
- * accounts that read Arabic. The English project's other user is the sandbox
- * tester, the one other account that keeps English; the sandbox tester reads
- * English in both projects, since the seed holds one.
+ * Each project's cast. The Arabic project's user, other user, editor,
+ * administrator, session tester, steward, auditor, expiring auditor and pin keeper are the accounts that read
+ * Arabic. The English
+ * project's other user is the sandbox tester, the one other account that
+ * keeps English, and its editor is the administrator; the sandbox tester
+ * reads English in both projects, since the seed holds one.
  */
 const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
   en: {
     user: ACME_PRINCIPALS.admin,
     other: ACME_PRINCIPALS.sandbox,
     sandbox: ACME_PRINCIPALS.sandbox,
+    editor: ACME_PRINCIPALS.admin,
+    admin: ACME_PRINCIPALS.admin,
+    pins: ACME_PRINCIPALS.pinsEn,
+    session: ACME_PRINCIPALS.sessionEn,
+    steward: ACME_PRINCIPALS.stewardEn,
+    auditor: ACME_PRINCIPALS.auditorEn,
+    expiring: ACME_PRINCIPALS.expiringEn,
   },
   ar: {
     user: ACME_ARABIC_READERS[0],
     other: ACME_ARABIC_READERS[1],
     sandbox: ACME_PRINCIPALS.sandbox,
+    editor: ACME_ARABIC_READERS[2],
+    admin: ACME_ARABIC_READERS[3],
+    pins: ACME_PRINCIPALS.pinsAr,
+    session: ACME_ARABIC_READERS[4],
+    steward: ACME_ARABIC_READERS[5],
+    auditor: ACME_ARABIC_READERS[6],
+    expiring: ACME_ARABIC_READERS[7],
   },
 };
 
@@ -104,6 +218,20 @@ export interface AcmeText {
   readonly save: string;
   /** A details page's Cancel button. */
   readonly cancel: string;
+  /** What a details page says once a Save lands. */
+  readonly saved: string;
+  /** The concurrency dialog's title. */
+  readonly conflictTitle: string;
+  /** The start of the concurrency dialog's message when the current user saved the newer version. */
+  readonly conflictSelf: string;
+  /** The concurrency dialog's button that reloads the user's own saved version. */
+  readonly reloadSaved: string;
+  /** The concurrency dialog's Overwrite button. */
+  readonly overwrite: string;
+  /** The Discard changes question's button that discards the edit. */
+  readonly discard: string;
+  /** What a details page's status strip says when a reload restores an edit's draft. */
+  readonly draftRestored: string;
 }
 
 /** The texts in each language, as the app's string packs word them; an Arabic imperative takes either gender's form. */
@@ -123,6 +251,13 @@ export const ACME_TEXT: Readonly<Record<AcmeLanguage, AcmeText>> = {
     edit: 'Edit',
     save: 'Save',
     cancel: 'Cancel',
+    saved: 'Saved',
+    conflictTitle: 'This record changed while you were editing',
+    conflictSelf: 'You saved this record in another tab or window',
+    reloadSaved: 'Reload saved version',
+    overwrite: 'Overwrite',
+    discard: 'Discard changes',
+    draftRestored: 'Your unsaved changes were restored.',
   },
   ar: {
     home: /^(?:صباح|مساء) الخير، \S/,
@@ -139,6 +274,13 @@ export const ACME_TEXT: Readonly<Record<AcmeLanguage, AcmeText>> = {
     edit: 'تعديل',
     save: 'حفظ',
     cancel: 'إلغاء',
+    saved: 'تم الحفظ',
+    conflictTitle: 'تغيّر هذا السجل أثناء تعديلك',
+    conflictSelf: 'حفظتَ هذا السجل في علامة تبويب أو نافذة أخرى',
+    reloadSaved: 'تحميل النسخة المحفوظة',
+    overwrite: 'استبدال',
+    discard: 'تجاهل التغييرات',
+    draftRestored: 'استُعيدت تغييراتك غير المحفوظة.',
   },
 };
 
@@ -156,8 +298,75 @@ export interface AcmeFixtures {
   readonly cast: AcmeCast;
 }
 
-/** The suite's `test`: Playwright's, with every context under the policy watch. */
+/** The watch over a test's page, and its report once one was read. */
+interface WatchedPage {
+  /** The watch. */
+  readonly watch: TmPageWatch;
+  /** The report, read once: by a hook about to leave the page, or by the fixture's teardown. */
+  report: Promise<string> | null;
+}
+
+/** Each test's page and its watch. */
+const WATCHED = new WeakMap<Page, WatchedPage>();
+
+/**
+ * Reads the page watch's report of a test's page, once: the first call reads
+ * the page and keeps the report, and every later call returns that report,
+ * even once the page has gone. A failed test's fixture prints it.
+ *
+ * @param page - The test's page.
+ * @returns The report, or `null` for a page the suite's fixture does not watch.
+ */
+export function readPageReport(page: Page): Promise<string> | null {
+  const watched = WATCHED.get(page);
+  if (watched === undefined) {
+    return null;
+  }
+  watched.report ??= watched.watch.report();
+  return watched.report;
+}
+
+/** How a test has ended so far: its status, and the one it was expected to end with. */
+export type AcmeTestOutcome = Pick<TestInfo, 'status' | 'expectedStatus'>;
+
+/**
+ * Reads the page watch's report of the test's page now, when the test has
+ * failed, while the page still shows the app. Playwright runs the
+ * `afterEach` hooks before the fixture's teardown, so a hook that leaves or
+ * closes the page calls this first; the fixture then prints the report read
+ * here. A passing test reads nothing.
+ *
+ * @param page - The test's page.
+ * @param outcome - How the test has ended so far, the running test's when omitted.
+ * @returns A promise that settles once the report is read, or at once.
+ */
+export async function reportIfFailed(
+  page: Page,
+  outcome: AcmeTestOutcome = test.info(),
+): Promise<void> {
+  if (outcome.status !== outcome.expectedStatus) {
+    await readPageReport(page);
+  }
+}
+
+/** The suite's `test`: Playwright's, with every context under the policy watch and every page under a page watch. */
 export const test = base.extend<AcmeFixtures>({
+  // A failed test prints what its page and the context's service worker did
+  // and held: on a CI runner the log is often all a rare failure leaves.
+  page: async ({ page }, use, testInfo) => {
+    const watched: WatchedPage = { watch: tmWatchPage(page), report: null };
+    WATCHED.set(page, watched);
+    await use(page);
+    if (testInfo.status !== testInfo.expectedStatus) {
+      // The list reporter prints stdout raw, so the header names the project and the attempt.
+      // A hook that left the page read the report before it did (reportIfFailed).
+      const header = `The page watch of "${testInfo.titlePath.join(' › ')}" [${testInfo.project.name}, attempt ${testInfo.retry + 1}]:`;
+      const report = `${header}\n${await readPageReport(page)}`;
+      await testInfo.attach('page-watch', { body: report, contentType: 'text/plain' });
+      console.log(report);
+    }
+    watched.watch.stop();
+  },
   lang: async ({ locale }, use) => {
     await use(locale?.startsWith('ar') === true ? 'ar' : 'en');
   },
@@ -239,25 +448,29 @@ export async function comeIntoViewUntil(page: Page, shown: Locator): Promise<voi
   }).toPass({ timeout: 30_000 });
 }
 
-/** A hold on the script files that carry the select component. */
-export interface SelectChunksHold {
+/** A hold on the script files that carry one component. */
+export interface ChunksHold {
   /** Answers the held files and every later one. */
   release(): Promise<void>;
 }
 
+/** A hold on the script files that carry the select component. */
+export type SelectChunksHold = ChunksHold;
+
 /**
- * Holds every script file of the page that carries the select component (its
- * trigger's class names it), so the pager's size select cannot land until
- * the flow lets it. The context must block the service worker
+ * Holds every script file of the page whose text carries a marker (a class
+ * name only that component's template writes), so the component cannot
+ * land until the flow lets it. The context must block the service worker
  * (`serviceWorkers: 'block'`), which would answer the files from its own
  * cache once it claims the page. The test must end the hold's route with
  * `page.unrouteAll({ behavior: 'ignoreErrors' })` before it ends, since a
  * file still being fetched then would fail the worker.
  *
  * @param page - The page.
+ * @param marker - The text that marks a held file.
  * @returns The hold.
  */
-export async function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
+export async function holdChunks(page: Page, marker: string): Promise<ChunksHold> {
   const held: (() => Promise<void>)[] = [];
   let holding = true;
   await page.route('**/*.js', async (route) => {
@@ -265,7 +478,7 @@ export async function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
       const response = await route.fetch();
       const body = await response.text();
       const answer = () => route.fulfill({ response, body });
-      if (holding && body.includes('tm-select__trigger')) {
+      if (holding && body.includes(marker)) {
         held.push(answer);
       } else {
         await answer();
@@ -285,6 +498,30 @@ export async function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
       await Promise.all(held.splice(0).map((answer) => answer()));
     },
   };
+}
+
+/**
+ * Holds every script file of the page that carries the select component (its
+ * trigger's class names it), so the pager's size select cannot land until
+ * the flow lets it, under {@link holdChunks}' terms.
+ *
+ * @param page - The page.
+ * @returns The hold.
+ */
+export function holdSelectChunks(page: Page): Promise<SelectChunksHold> {
+  return holdChunks(page, 'tm-select__trigger');
+}
+
+/**
+ * Holds every script file of the page that carries the segmented control
+ * (its track's class names it), so the search page's view toggle cannot
+ * land until the flow lets it, under {@link holdChunks}' terms.
+ *
+ * @param page - The page.
+ * @returns The hold.
+ */
+export function holdSegmentedChunks(page: Page): Promise<ChunksHold> {
+  return holdChunks(page, 'tm-segmented__track');
 }
 
 /** What the document looked like when its first frame was about to paint. */

@@ -165,7 +165,7 @@ export const TM_LOCALE_AR_STRINGS = {
       undoSkipped: 'تم تخطي التراجع — الصفوف المتأثرة لم تعد موجودة',
       redoSkipped: 'تم تخطي الإعادة — الصفوف المتأثرة لم تعد موجودة',
       rowsInserted: `تم إدراج ${rowsCounted}`,
-      rowsDeleted: `تم حذف ${rowsCounted}`,
+      rowsDeleted: `تم حذف ${rowsCounted}{kept, plural, =0 {} one {؛ تعذر حذف صف واحد} two {؛ تعذر حذف صفين} few {؛ تعذر حذف # صفوف} many {؛ تعذر حذف # صفا} other {؛ تعذر حذف # صف}}`,
       rowsMoved: `تم نقل ${rowsCounted}`,
       moveRejected: 'يتعذر نقل الصف إلى داخل شجرته الفرعية',
       editorCancelledRowRemoved: 'تم إلغاء التحرير — تمت إزالة الصف',

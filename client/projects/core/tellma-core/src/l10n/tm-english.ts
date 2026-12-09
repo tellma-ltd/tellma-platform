@@ -20,6 +20,10 @@ export const TM_STRINGS_EN = {
   admin: {
     settings: { title: 'Settings' },
     me: { title: 'My settings' },
+    // The access page's title and launcher entry, the outgoing emails' attention filter and the schedules' JSON check.
+    access: { title: 'Access' },
+    emails: { attention: 'Needs attention' },
+    json: { invalid: "This isn't valid JSON." },
   },
   errors: {
     clientOutdated: {

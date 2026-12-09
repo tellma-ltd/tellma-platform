@@ -8,6 +8,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ErrorHandler,
   inject,
   Injector,
@@ -25,18 +26,23 @@ import {
   type SchemaPathTree,
   type ValidationError,
 } from '@angular/forms/signals';
+import { NavigationEnd, Router } from '@angular/router';
 import {
   TmApiError,
   TmDisplayNames,
   TmLocalization,
   TmServerText,
-  type TmActionField,
+  type TmActionFieldDescriptor,
   type TmEntityActionDescriptor,
   type TmId,
+  type TmJson,
   type TmJsonObject,
   type TmLazyComponent,
+  TmPageContexts,
+  provideTmPageScope,
   type TmProblemError,
   type TmStringTree,
+  type TmValueDescriptor,
 } from '@tellma/core';
 import { tmSplitErrorPath, tmWalkErrorPath } from '@tellma/core/error-paths';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
@@ -62,11 +68,15 @@ import {
 // arguments' fields, and the context both run the action through. A run goes
 // under the busy overlay and through the confirmation loop; the server's
 // argument errors land on the dialog's form by the error-path walk (§8.5),
-// and every other failure lists in an alert atop the dialog, with the
-// call's reference. Its strings ship here, under `tm.actionDialog`, since
-// only this chunk reads them. A generated form's fields are the editing
-// entry point's, loaded with `import()` before the modal opens, so this
-// chunk never reaches the editors statically.
+// a step-up goes to the error presenter, which asks before it signs in again
+// (spec 0032 §4.3), and every other failure lists in an alert atop the
+// dialog, with the call's reference. A partial failure that carries results
+// counts as a run, since the server kept them (spec 0018 §3.3). A history
+// move closes the dialog once the page has moved, unless a run is in flight
+// or the dialog's guard keeps it. Its strings ship here, under
+// `tm.actionDialog`, since only this chunk reads them. A generated form's
+// fields are the editing entry point's, loaded with `import()` before the
+// modal opens, so this chunk never reaches the editors statically.
 
 /**
  * The action dialog's English strings, under `tm.actionDialog`. Internal:
@@ -104,16 +114,20 @@ interface TmActionDialogData {
   readonly component: Type<unknown> | null;
   /** The generated form's labelled value editor; `null` with a declared dialog. */
   readonly field: Type<unknown> | null;
-  /** The outcome of the last successful run, which a dismissal still reports. */
+  /** The outcome of the last run the server kept, a success or a partial failure's results, which a dismissal still reports. */
   readonly ran: { outcome: TmEntityActionOutcome | null };
+  /** The declared dialog's guard on the user's ways of closing it; `null` for none. */
+  readonly guard: { check: (() => boolean | Promise<boolean>) | null };
 }
 
 /** One argument of the generated dialog. */
 interface TmGeneratedField {
   /** The argument's metadata. */
-  readonly field: TmActionField;
+  readonly field: TmActionFieldDescriptor;
   /** Its label. */
   readonly label: Signal<string>;
+  /** What its editor reads: the type facts, with a slot's content direction; none for a field of no group. */
+  readonly property: TmValueDescriptor & { readonly contentDir: 'ltr' | 'rtl' | undefined };
   /** Its field in the dialog's form. */
   readonly tree: FieldTree<unknown>;
 }
@@ -136,6 +150,8 @@ interface TmShownFailure {
   readonly items: readonly Signal<string>[];
   /** The call's reference for support; empty for none. */
   readonly traceId: string;
+  /** The failure's code, which the dialog's page context lists. */
+  readonly code: string;
 }
 
 /** The generated forms' per-dialog ids. */
@@ -162,7 +178,7 @@ function json(value: unknown): string {
  * @param ids - The rows.
  * @param options - The initial arguments and request options.
  * @param editing - A generated form's editors, already loading; loaded here when absent.
- * @returns The outcome the dialog closed with, else that of its last successful run; `null` when nothing ran.
+ * @returns The outcome the dialog closed with, else that of its last run the server kept; `null` when nothing ran.
  * @throws TmApiError of kind `offline` when a declared dialog's code, or a generated form's editors, cannot load.
  */
 export async function ɵtmOpenActionDialog(
@@ -184,10 +200,15 @@ export async function ɵtmOpenActionDialog(
       ? (await (editing ?? ɵtmLoad(() => import('@tellma/core/entity-editing' as string) as Promise<ɵTmEntityEditingModule>))).ɵTmValueFormField
       : null;
   const ran: TmActionDialogData['ran'] = { outcome: null };
+  const guard: TmActionDialogData['guard'] = { check: null };
   const ref = injector.get(TmModal).open<TmEntityActionOutcome | null>(ɵTmActionDialog, {
     size: 'md',
     title: action.label(),
-    data: { entity, action, ids, options, component, field, ran } satisfies TmActionDialogData,
+    data: { entity, action, ids, options, component, field, ran, guard } satisfies TmActionDialogData,
+    // The declared dialog's guard, read at each dismissal, so it may set or drop it at any time.
+    canDismiss: () => guard.check?.() ?? true,
+    // The dialog answers a history move itself, once the page has moved.
+    closeOnNavigation: false,
   });
   const result = await ref.closed;
   // A dismissal, or a close with no outcome, after a run that stayed open still reports that run.
@@ -202,6 +223,7 @@ export async function ɵtmOpenActionDialog(
 @Component({
   selector: 'tm-action-dialog',
   imports: [NgComponentOutlet, TmAlert, TmButton, TmModalFooter, TmReference],
+  providers: [provideTmPageScope()],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     :host {
@@ -249,7 +271,7 @@ export async function ɵtmOpenActionDialog(
       <!-- The generated form: one field per argument, in order -->
       <form class="tm-action-dialog__form" novalidate [id]="formId" (submit)="apply($event)">
         @for (generated of fields; track generated.field.name) {
-          <ng-container *ngComponentOutlet="data.field; inputs: { label: generated.label(), property: generated.field.value, field: generated.tree }" />
+          <ng-container *ngComponentOutlet="data.field; inputs: { label: generated.label(), property: generated.property, field: generated.tree }" />
         }
       </form>
       <div tmModalFooter>
@@ -295,10 +317,44 @@ export class ɵTmActionDialog {
     running: this.#running.asReadonly(),
     run: (args, options) => this.#run(args, options ?? {}),
     close: (outcome) => this.#ref.close(outcome ?? null),
+    guard: (check) => (this.data.guard.check = check),
   };
 
   /** The declared dialog's injector, which provides the context. */
   protected readonly outlet = Injector.create({ providers: [{ provide: ɵTM_ACTION_DIALOG, useValue: this.context }], parent: this.#injector });
+
+  /** Registers the dialog's overlay page context, and closes the dialog on a history move. */
+  constructor() {
+    // --- A history move (Back, Forward) that the page let through closes the dialog, as the user's own dismissal ---
+    // Through the guard, so a shown secret is not lost, and never while a run is in flight, whose answer the opener
+    // still needs; a move the page's leave guard refused leaves the dialog as it was.
+    const router = inject(Router);
+    const moves = router.events.subscribe((event) => {
+      if (event instanceof NavigationEnd && router.lastSuccessfulNavigation()?.trigger === 'popstate' && !this.#running()) {
+        this.#ref.ɵdismiss('close-button');
+      }
+    });
+    inject(DestroyRef).onDestroy(() => moves.unsubscribe());
+
+    // --- The dialog's overlay context (spec 0031 §16): the action, its rows and its last failure, above the page ---
+    const { entity, action, ids } = this.data;
+    inject(TmPageContexts).register({
+      kind: 'details',
+      entity,
+      routeTemplate: 'dialog:action',
+      overlay: true,
+      title: action.label,
+      status: computed(() => (this.#failure() === null ? 'ready' : 'error')),
+      state: signal<TmJson>({ action: action.name, ids: [...ids] }).asReadonly(),
+      errors: computed(() => {
+        const shown = this.#failure();
+        return shown === null
+          ? []
+          : [{ source: 'request' as const, code: shown.code, message: shown.heading(), ...(shown.traceId !== '' && { traceId: shown.traceId }) }];
+      }),
+      actions: signal([]).asReadonly(),
+    });
+  }
 
   /** The generated form's model: each argument's initial value, else its empty one. */
   readonly #model = signal<Readonly<Record<string, unknown>>>(
@@ -331,10 +387,21 @@ export class ɵTmActionDialog {
     }
   });
 
-  /** The generated dialog's fields, in the metadata's order. */
+  /**
+   * The generated dialog's fields, in the metadata's order. An editor reads
+   * its field's content direction, so an Arabic twin's input is
+   * right-to-left; the getter reads the descriptor's, which follows the
+   * tenant's languages, so the editor's computed sees a change.
+   */
   protected readonly fields: readonly TmGeneratedField[] = (this.data.action.fields ?? []).map((field) => ({
     field,
-    label: this.#localization.ɵtext(field.labelKey, undefined, field.labelFallback),
+    label: field.label,
+    property: {
+      ...field.value,
+      get contentDir() {
+        return field.contentDir;
+      },
+    },
     tree: (this.#form as unknown as Readonly<Record<string, FieldTree<unknown>>>)[field.name]!,
   }));
 
@@ -355,7 +422,8 @@ export class ɵTmActionDialog {
 
   /**
    * Runs the action under the busy overlay, then closes with the outcome
-   * or shows why it failed.
+   * or shows why it failed: a step-up through the error presenter, any
+   * other failure on the form and in the alert.
    *
    * @param args - The arguments.
    * @param options - The form, whether to stay open, a subset of rows and the failures to rethrow.
@@ -374,19 +442,38 @@ export class ɵTmActionDialog {
       );
       // A declined warning keeps the dialog open, as it was; a success is reported however the dialog closes.
       if (outcome.kind !== 'declined') {
-        this.data.ran.outcome = outcome;
+        // What the dialog reports, whether this run closes it or a later close without an outcome
+        // does: the run's, or what the dialog reports in its place.
+        this.data.ran.outcome = options.report?.(outcome) ?? outcome;
         if (!options.keepOpen) {
-          this.#ref.close(outcome);
+          this.#ref.close(this.data.ran.outcome);
         }
       }
       return outcome;
     } catch (error) {
-      if (error instanceof TmApiError && options.rethrow?.includes(error.kind)) {
+      // --- A partial failure's results were kept (spec 0018 §3.3): the opener re-reads them however the dialog closes ---
+      const api = error instanceof TmApiError ? error : null;
+      const kept = api?.kind === 'partial-failure' ? (api.problem?.['errorDetails'] as { readonly results?: TmJson } | null | undefined)?.results : null;
+      if (Array.isArray(kept) && kept.length > 0) {
+        const partial: TmEntityActionOutcome = { kind: 'own', result: kept };
+        this.data.ran.outcome = options.report?.(partial) ?? partial;
+      }
+      if (api !== null && options.rethrow?.includes(api.kind)) {
         throw error;
       }
-      if (!(error instanceof TmApiError)) {
+      if (api === null) {
         // Not the server's answer: reported as the app's error, and shown as a failure.
         this.#injector.get(ErrorHandler).handleError(error);
+      }
+      options.failed?.(error);
+      // --- Spec 0032 §4.3: a step-up asks before it signs in again, coming back to the page; an ended session has its own dialog ---
+      if (api?.kind === 'step-up' || api?.kind === 'unauthenticated') {
+        // The presenter shows it over the dialog, which stays as it was; the alert does, should its code fail to load.
+        const errors = await import('@tellma/core/errors').catch(() => null);
+        if (errors !== null) {
+          void this.#injector.get(errors.TmErrorPresenter).present(api, { kind: 'action', entity });
+          return null;
+        }
       }
       await this.#show(error, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent);
       return null;
@@ -431,7 +518,7 @@ export class ɵTmActionDialog {
         if (target?.resolved) {
           placed.push({ kind: SERVER_ERROR, message: message(), fieldTree: target.field });
         } else {
-          items.push(listed(field === undefined ? null : this.#localization.ɵtext(field.labelKey, undefined, field.labelFallback), message));
+          items.push(listed(field === undefined ? null : field.label, message));
         }
       } else if ((path?.[0] === 'ids' && typeof path[1] === 'number') || path?.[0] === 'id') {
         // A row's error, by its index in the rows sent.
@@ -469,6 +556,7 @@ export class ɵTmActionDialog {
       detail: words !== null ? this.#localization.ɵtext(`${words}.message`) : computed(() => text?.().detail ?? ''),
       items,
       traceId: error instanceof TmApiError ? error.traceId : '',
+      code: error instanceof TmApiError ? error.code : 'error',
     });
   }
 }

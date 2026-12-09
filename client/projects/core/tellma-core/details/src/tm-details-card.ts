@@ -168,6 +168,9 @@ export class TmDetailsCard implements OnInit {
   /** The heading's key; no header when omitted. */
   readonly titleKey: InputSignal<string | undefined> = input<string | undefined>(undefined);
 
+  /** The heading's text when no strings hold its key, such as a name humanized; the key itself when omitted. */
+  readonly titleFallback: InputSignal<string | undefined> = input<string | undefined>(undefined);
+
   /** The card's id, under which the record remembers its state; required when it is collapsible or scrollable. */
   readonly id: InputSignal<string | undefined> = input<string | undefined>(undefined);
 
@@ -195,7 +198,7 @@ export class TmDetailsCard implements OnInit {
   /** The heading, or `undefined` for none. */
   protected readonly title = computed(() => {
     const key = this.titleKey();
-    return key === undefined ? undefined : this.#l10n.ɵtext(key)();
+    return key === undefined ? undefined : this.#l10n.ɵtext(key, undefined, this.titleFallback())();
   });
 
   /** The body, which scrolls when the card is scrollable. */

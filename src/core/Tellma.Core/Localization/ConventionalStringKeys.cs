@@ -62,7 +62,8 @@ namespace Tellma.Core.Localization
     ///             with stacks composed, the keys of each action of a stack or a child query surface
     ///             and those of its argument fields, <c>&lt;Resource&gt;_Action_&lt;Name&gt;_&lt;Field&gt;</c>,
     ///             <c>&lt;Resource&gt;_&lt;Field&gt;</c> and <c>&lt;Field&gt;</c>, where a field is
-    ///             named by its C# property name, less the trailing <c>Id</c> of an entity reference;
+    ///             named by its C# property name, less the trailing <c>Id</c> of an entity reference
+    ///             (a multilingual group's twins take their anchor's label, so they have none);
     ///         </item>
     ///         <item>
     ///             with setting keys composed, each key's label and <c>…_Description</c>, its group's
@@ -71,7 +72,8 @@ namespace Tellma.Core.Localization
     ///         </item>
     ///         <item>
     ///             each notification type's <c>Notification_&lt;key&gt;</c>, <c>…_Detail</c> and
-    ///             <c>NotificationType_&lt;key&gt;</c>; each channel's
+    ///             <c>NotificationType_&lt;key&gt;</c>; each notification category's
+    ///             <c>NotificationCategory_&lt;category&gt;</c>; each channel's
     ///             <c>NotificationChannel_&lt;key&gt;</c>; each job handler's <c>JobHandler_&lt;key&gt;</c>;
     ///         </item>
     ///         <item>
@@ -232,9 +234,10 @@ namespace Tellma.Core.Localization
                 keys.UnionWith(ActionKeys(resource, action.Name));
 
                 // An argument field: the action's own key, the resource's member key, the shared key.
+                // A multilingual group's twins take their anchor's label, so they have no key of their own.
                 if (ActionArguments.TypeOf(action) is Type arguments)
                 {
-                    foreach (ActionArguments.Member member in ActionArguments.Members(arguments))
+                    foreach (ActionArguments.Member member in ActionArguments.Members(arguments).Where(static member => member.Multilingual is not { Slot: > 1 }))
                     {
                         keys.UnionWith(LabelChains.ActionField(resource, action.Name, LabelChains.FieldName(member.Property)));
                     }
@@ -266,7 +269,7 @@ namespace Tellma.Core.Localization
             keys.UnionWith(registry.Categories.Select(static category => category.LabelKey));
         }
 
-        /// <summary>The notification types' texts and settings labels, and the channels' labels.</summary>
+        /// <summary>The notification types' texts and settings labels, the categories' labels, and the channels' labels.</summary>
         /// <param name="keys">The keys so far.</param>
         /// <param name="types">The notification type registry.</param>
         /// <param name="channels">The notification channel registry.</param>
@@ -278,6 +281,7 @@ namespace Tellma.Core.Localization
                 keys.UnionWith([text, text + "_Detail", StringKeyConventions.FromDottedKey("NotificationType_", type.Key)]);
             }
 
+            keys.UnionWith(types.Categories.Select(static category => "NotificationCategory_" + category));
             keys.UnionWith(channels.All.Select(static channel => StringKeyConventions.FromDottedKey("NotificationChannel_", channel.Key)));
         }
 
