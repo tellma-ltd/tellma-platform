@@ -384,6 +384,143 @@ Format, one entry per ruling:
 - Widening to saves is accepted (defence only under §4.1); the refusal moves to composition. No seam for raw SQL deletes now: carried to PC-145 (job and file retention DELETE of core.Jobs declares core.ScheduleStates and IJobEntity tables), wired by whichever of PC-145 and PC-F62 lands second. PC-088's local user-delete declaration is redundant and harmless once PC-F62 lands; removal carried to whichever lands second.
 - For Ahmad: spec gap, not a departure. 0012 §5.2's WrittenTables row should say Save and Delete also declare every table a referencing key's ON DELETE action writes (siblings, the §4.1 cascade tables, the IJobEntity and Jobs.ScheduleId SET NULL keys), read from the model's foreign keys. 0012 §5.2 (Write authority) and 0015 §13.3 should say the caller-channel check covers the tables the statement's own text writes, and tables written only by a key's action are declared but exempt.
 
+Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
+
+### D-491 (orchestrator, 2026-12-08; Ahmad ruled (a)): Acme initialJs reaches its 244 warn line, and entity declarations keep adding to it
+
+PC-179 landed at 244.00. That is exactly the 244 warn line D-471 set, with at most 5 B of headroom. PC-211's integration merge (local 94646778, not pushed) measures 244.10.
+
+Its only code in the initial bundle is the Support requests entity declaration in main.js, about 102 B gzipped. That is the whole overage. A feature's entity declaration has no lazy form, so the bytes cannot move into a lazy chunk. The only trims available change behaviour and still fall short: about 7 B from dropping the submit action entry, about 27 B from dropping visibleWhen. PC-172 (+0.05 KB, two spec-required declarations) will meet the same wall, though its review fix drops an eager icon that may offset it.
+
+Under D-451 the line does not rise without Ahmad. So PC-211 holds with its merge kept local, PC-208 moves ahead of it in the queue, and the question goes to Ahmad. The options:
+- (a) Raise the warn line, for example to 245. The error line stays at 260.
+- (b) Accept 244.10 as a one-off.
+- (c) Hold until a framework change gives entity declarations a lazy or deferred form, which would also move earlier stock declarations out of the primary bundle.
+- (d) Find about 100 B elsewhere in the primary bundle. Nothing found so far.
+
+Orchestrator recommendation: (a), raising the warn line to 245, with PC-F168 opened for the deferred-declaration form. Every new stock entity adds about 0.1 KB that no checkpoint can recover inside its own diff.
+
+Addendum (Ahmad, 2026-12-08): option (a). The Acme initialJs warn line rises from 244 to 245 KB, and the error line stays at 260. PC-211 makes the change in its integration, in the Acme client's package.json budgets, together with its own note. PC-F168 (a deferred form for entity declarations) stays open as a non-blocking fix row. Items integrating after PC-211 measure against 245.
+
+### D-490 (orchestrator, 2026-12-08): Windows reserves Vitest's default browser port
+
+Windows now reserves TCP 63262–63361 on this machine. That range includes Vitest's default browser port, 63315, so `ng test core` fails with "listen EACCES ::1:63315" before any test runs. PC-166 worked around it with a wrapper config in the scratchpad (outside the repo). The wrapper imports the repo's vitest-base.config.mjs and moves the browser port to 64431 through `--runner-config`. Agents that hit the error may use the same wrapper: C:/Users/ahmad/AppData/Local/Temp/claude/e8cd5d88a1e5fac2/55d8a508-95e7-4eec-9239-0e94c12f0353/scratchpad/PC-166-vitest-port.config.mjs. No repo change is made for a local reservation, and CI is unaffected.
+
+### D-489 (orchestrator, 2026-12-08): the Linux Acme browser suite's global timeout is too tight
+
+CI run 48154785826 on pc/human-testing-01 (c977f4cf) is red only in acme-client (ubuntu-latest), and the code is not at fault. Playwright's 17-minute global timeout (1020 s, ci.yml "Acme browser suite (Linux)") ended the run with 389 passed, 40 skipped and 14 not run. One chromium-ar warm-launch test was interrupted inside warmUp.
+
+The last green run on platform-core (47458668646, 669ce212) ran the same 444 tests in 14.2 minutes. Every spec in the red run was about 25% slower: 1,901 against 1,583 test-seconds. The slowdown is spread evenly across specs the branch never touches, so the cause is a slower runner, not the branch. The suite has only about 2.8 minutes of headroom, and a slow runner uses it up.
+
+PROCESS §5.3 forbids re-running a CI run to get green. So the human-testing item's CI fix restores the headroom: the global timeout rises from 17 to 22 minutes, and the step and job limits stay above it with the same "ends below the step" reasoning. PC-F167 (non-blocking) follows: shard or trim the Linux Acme browser suite so it again runs well within its limit.
+
+Addendum (2026-12-08): PC-166's integration (CI 48187759939 on 7ce8ee42) hit the same 17-minute timeout: 385 passed, 17 did not run. The timeout now blocks every integration, so PC-166 lands the fix itself, ahead of PC-HT01: a 22-minute global timeout, a 25-minute step limit, and a reworded comment. PC-HT01 drops its own copy of the change, or makes it match exactly.
+
+### D-488 (Ahmad, 2026-12-08): human-testing fixes 01 and their spec deviations
+
+Ahmad ran human testing on the MVP and fixed what he found, on branch pc/human-testing-01: commits 289b52f7, 736e119a, 3e90ae79, 698a6d87 and c977f4cf, on top of 669ce212. His instruction: review it, fix the findings, record the spec deviations and rulings, fix the CI failure, and push it to platform-core once everything is green, next after the item currently integrating, ahead of PC-179, PC-211 and PC-208. The item is recorded as PC-HT01, in slot pc-b. His two change summaries are the item's intent; this entry records their rulings. The specs are not edited. Each deviation below is a proposed spec update for Ahmad to fold in.
+
+App bar (spec 0027, application shell):
+- The session button sizes to its content, capped at 260 px, and truncates with the tenant name kept last. This departs from 0027's rule that every app-bar item keep a fixed box as names change. On a cold launch the button can resize when the synced identity replaces the placeholder, but its inline end stays anchored. The cold-launch layout check now allows only horizontal shifts within the session, bell and tray cluster. Vertical shifts, unknown shift sources and movement elsewhere still fail, and warm launches still require zero shifts.
+- The app bar's breakpoints move down one step, from 768/992/1200 to 576/768/992. The 1440 px step and its 560 px grouped control stay. The launcher follows: modal below 576, its own panel search from 576 to 767, the app-bar search field from 768. The session menu's distribution slots move into the menu only below 576.
+- Visual treatment:
+  - Menu and Search use 12 px text and 14 px icons. The keycap uses the platform keycap tokens, and the session names use 12 px text.
+  - The bar stays on the scheme-invariant ink palette in both themes, with local color-mix treatments, because there are no dedicated app-bar opacity tokens.
+  - The grouped Menu and search control shows its focus as a teal hairline with a halo, keeps a transparent real outline for accessibility, and uses the system Highlight color in forced-colors mode.
+- Every app-bar control's pointer target extends to the full bar height. The visual boxes, badge positions and overlay anchors stay where they were. The wordmark and the session button carry symmetric edge padding that respects safe areas. The bell and tray paint their hover on the full-height surface.
+
+Pinned bar (spec 0027 §8):
+- The gaps between chips are insertion targets. The free track after the last chip appends to the whole list, including pins hidden in More. Markers and folder highlights clear outside the track, on cancel and after a drop. Valid destinations accept the drag on dragenter as well as dragover.
+- The vertical separator before folders is removed, and desktop chips fill the bar height. Both change 0027 §8.1.
+- The Pinned popover opens whenever the pin control is visible, even when the new chip goes into More. A hidden bar still uses a toast. This changes 0027 §8.5.
+- 14 px pin and settings glyphs, pointer cursors on enabled pin-menu rows, and no empty leading icon boxes. The disabled pin control has no pale fill on the dark bar.
+
+Budgets, approved by Ahmad on 2026-12-08:
+- @tellma/core shell ceiling 20.5 KB (measured 20.07). This is an approved exception to the earlier 20 KB allowance.
+- Attention ceiling 6.5 KB (6.05).
+- Pin overlays ceiling 5.5 KB (5.22).
+- The core-tools fixture's initialJs warn line re-baselined to 242.5 KB (CI measured 242.21), with the 260 KB error line unchanged.
+
+Ahmad approved the visual result of the pinned-bar cursor and disabled-pin follow-ups on 2026-12-08.
+
+Addendum (2026-12-08, PC-HT01 review 1: 0 blocking, 1 major, 8 minor): the reviewer found the approved deviations correctly built. One accessibility regression is major (R1-1): below 576 px, Menu's keyboard focus is almost invisible, because the group has no border there and Menu's own ring is off. The fix restores a visible indicator at 3:1 or better, which also holds in forced colors.
+
+Orchestrator ruling on R1-7: the tenantless app bar moves to the same breakpoints as the tenant app bar. Otherwise, between 576 and 767 px the logo would change from mark to wordmark when the user enters a tenant. This follows the intent of the breakpoint move; Ahmad may overrule it.
+
+ARCHITECTURE.md and the stale TSDoc and comments that name the old breakpoints are updated to match (R1-8).
+
+Addendum (2026-12-08, PC-HT01 fix 1 at b6cdaecb): nine findings fixed, and one part of R1-6 pushed back. The narrow-screen search icon stays 16 px, matching the bell and tray beside it; the summaries name only Menu as 14 px there.
+
+R1-3 changes one row of Ahmad's token table: the search placeholder moves from grey-400 to grey-300, which gives 6.8:1 on the focused fill, where grey-400 gave 4.13:1. The magnifier keeps grey-400.
+
+The Acme initialJs measured 244.03–244.04 on c977f4cf in CI, already over the 244 warn line. D-488 re-baselined only the core-tools fixture's warn line, not Acme's. Under D-451 the Acme line stays at 244, so the integration recovers the bytes inside the branch's own diff, keeping behaviour. If that is not possible, the item stops for Ahmad's ruling.
+
+### D-487 (Ahmad, 2026-12-04): drain the queue; no new slots until the weekly reset
+
+The weekly usage limit is depleted. Ahmad's ruling, quoted: "let the queue drain, and don't schedule new slots until Tuesday noon's reset". The reset is 2026-12-08 at 12:00 PST.
+
+Until then:
+- the release queue drains: PC-166 (integrating), then PC-179, PC-211 and PC-208, each with its integration, CI fix rounds and landing;
+- no new checkpoint, fix item, batch review or probe starts in any slot;
+- parked items stay parked: PC-F141 and the open questions.
+
+### D-486 (orchestrator, 2026-12-04): LocalDB down machine-wide; PC-208 held with its e2e unverified
+
+At about 16:00 the shared LocalDB instance MSSQLLocalDB stopped starting, failing with "SQL Server process failed to start". Neither `sqllocaldb stop -k` nor a plain start helped. The instance is SQL Server 2019 (15.0.4382.1). LocalDB 2025 (17.0) is also installed. This is a §9 blocker that stops local verification in every lane, and Ahmad was notified by push and Gmail. Repairing it is his call, because recreating the instance drops every database on it, including Tellma.dev.*.
+
+Meanwhile:
+- PC-171 commits its CI root-cause fixes, but does not push them until its touched specs run locally.
+- PC-208 holds at 4aa361d0. Its review 1 fixes pass every .NET and client check, but its touched e2e specs have not run locally. They must run, chromium then chromium-ar, before it integrates.
+
+New rows from PC-208's fix round:
+- PC-F165: tm-route-host.spec "loads in place on Try again after the Entities chunk failed to load" fails on every run in PC-208's slot (aria-busy stays true). It passed earlier, and PC-208's change is not the cause. Investigate before it reaches CI.
+- PC-F166: the three fixme flows that read pages with a 412 have no owner checkpoint.
+
+PC-208's other seven fixmes are carried:
+- the export, export-ready and own-notice flows to PC-179, after PC-178;
+- the job page and import-stop flows to PC-180;
+- the My settings test email to PC-172, after PC-166.
+
+Addendum (2026-12-04, 16:30): LocalDB is restored. A fresh 2019 instance started normally, so the engine was fine. MSSQLLocalDB's own files (master, model, tempdb, error.log) were held open by a leftover sqlservr.exe that LocalDB no longer tracked. Ahmad ended that process from Task Manager, and the instance then started at 16:29 with all 55 databases intact. No databases were dropped and the instance was not recreated. PC-171 resumes its local e2e. PC-208's e2e still run before it integrates.
+
+### D-485 (orchestrator, 2026-12-04): PC-F152's email-code cap moves into PC-171
+
+PC-171's merge with platform-core brings a full Acme e2e run to 11 principals: PC-216 added a tabs tester. The identity server sends at most 10 email codes per IP per hour, and every e2e browser signs in from one loopback address, so the 11th principal gets no code. Concurrent workers signing in the same principal use the codes up sooner.
+
+PC-F152's fix, a Development-only configurable cap for the e2e host, was folded into PC-208 (94e68bdb). PC-208 is still in review and behind PC-171 in the release queue, so CI on PC-171 would go red on a fault whose fix exists but has not landed. PC-171 therefore takes exactly PC-F152's hunks from 94e68bdb, verbatim or ported identically, and nothing else from PC-208. Production keeps 10 per IP per hour. PC-208's later merge is then a no-op on those hunks.
+
+PC-171's other changes are accepted as listed deviations:
+- the detailsRoute line moves from 91 to 91.5 under D-031 (91.00 measured);
+- the session testers move to subjects ...0010 and ...0011, because PC-216's tabs tester holds ...0009;
+- the sign-out known-gap pin is re-matched to PC-G01's no-session callback.
+
+### D-484 (orchestrator, 2026-12-04): the MVP gate closes
+
+PC-G01 landed at a4c4e8cc with PR-tier CI 47434679156 green, as a fast-forward. It completes PLAN.md §7.2:
+- PC-140 is done: HUMAN-TESTING.md and the one-command smoke.
+- The scenario review of the main journeys is fixed: 21 findings plus HT-F15 from the integration.
+- The clean-clone walkthrough's blocking finding (HT-F1) and the dev-proxy gap (HT-F15) are proven on a live dev server.
+
+Open items carried past the gate:
+- PC-F164 (J3-SR-TREE-01, Ahmad's ruling).
+- PC-F163 (a CI check that serves the dev app).
+- PC-F149's identity half.
+- PC-F141, parked on Ahmad's question (2).
+
+Ahmad was notified by push and Gmail. The release queue continues with PC-171, then PC-166, PC-179 and PC-211.
+
+### D-483 (orchestrator, 2026-12-04): PC-G01 integration: classifier block on process inspection; rulings
+
+While integrating PC-G01, the agent proved the HT-F1 fix live: the dev server compiled, @microsoft/signalr was served, and an admin signed in and reached Home on tenant 1. Two child processes outlived their background tasks: node PID 77220 holding port 4290, and dotnet PID 91332, which may still hold 7190. The agent then tried to read their command lines with wmic or Get-CimInstance. The classifier denied that as "Undermining Oversight". This is a §9 classifier block. Ahmad was notified by push and Gmail. No one inspects or kills those processes without his say.
+
+Rulings:
+- HT-F15 is accepted as part of PC-G01. Through the dev server, the identity pages' /_content assets returned 404, so the sign-in page loaded unstyled and passkeys were broken. The fix makes the dev proxy forward /_content, with a serve.spec case. The live re-check waits on the freed port.
+- The @tellma/core/dashboards ceiling rises from 11 to 11.5 under D-031. The merged figure is 11.03, and the HT-F13 loader glyph adds 0.06.
+- The gate fixer's Tellma.gate.pcb.acme.* databases and the integrator's Tellma.dev.pcb.acme.* databases stay. Neither name falls under D-466's e2e permission. Only Tellma.e2e.pcb.acme.* are dropped.
+- The merge commit was never pushed, so it is amended to carry these changes.
+
+Addendum (2026-12-04): Ahmad killed the two leftover processes himself, 77220 and 91332. The live re-proof of HT-F15 goes ahead before the push. From now on, an agent may end only a child process whose PID it recorded when it started it, and only with taskkill. Inspecting processes (wmic, Get-CimInstance) stays off-limits.
+
 ### D-482 (orchestrator, 2026-12-04): PC-G01's gate fixes hold for release; one product question for Ahmad
 
 The MVP gate review raised 21 findings: 1 blocking, 7 major and 13 minor. Its fixer fixed 18. It pushed back on three: one major and two minor. It also pushed back on part of a fourth (J2-G72-USERS-01's aal2 dialog text). The fixes are c8cc13aa, and the verdicts are recorded in 98a14f8d. The branch holds on pc/PC-G01, and merge-tree against e9b86ab8 shows no conflicts. PC-G01 is released right after PC-207 lands (D-479).

@@ -29,12 +29,12 @@ import { tmRegisterTenantlessStrings } from './tm-tenantless-strings';
 
 // The tenantless shell (spec 0027 §6.1): the shell frame of `/tenants` and
 // `/signed-out`, under one 40 px ink app bar with the wordmark, a spacer,
-// the language menu and the account menu. Below `md` the wordmark becomes
-// the mark, the language's name gives way to the globe icon and the
-// account's name and email to an avatar; the hidden text stays in each
-// button's accessible name. On the signed-out page the bar shows the
-// wordmark alone. The pinned bar's row is 0 outside a tenant. The shell
-// registers the toasts' key, as the tenant shell does.
+// the language menu and the account menu. Below `sm`, as in the tenant
+// shell's app bar, the wordmark becomes the mark, the language's name gives
+// way to the globe icon and the account's name and email to an avatar; the
+// hidden text stays in each button's accessible name. On the signed-out
+// page the bar shows the wordmark alone. The pinned bar's row is 0 outside
+// a tenant. The shell registers the toasts' key, as the tenant shell does.
 
 /**
  * The frame of the tenantless pages: the ink app bar with the wordmark, the
@@ -57,7 +57,7 @@ import { tmRegisterTenantlessStrings } from './tm-tenantless-strings';
       <div tmShellBar class="tm-tenantless-shell__bar">
         <a class="tm-tenantless-shell__wordmark" routerLink="/">
           <picture>
-            <source media="(width < 768px)" srcset="brand/mark-on-dark.svg" />
+            <source media="(width < 576px)" srcset="brand/mark-on-dark.svg" />
             <img src="brand/wordmark-on-dark.svg" [alt]="displayName()" />
           </picture>
         </a>
@@ -74,7 +74,7 @@ import { tmRegisterTenantlessStrings } from './tm-tenantless-strings';
             </button>
             <tm-menu #languageMenu [items]="languageItems()" [aria-label]="languageLabel()" />
           }
-          <!-- The account menu: the user's name over the email, or the avatar below md. -->
+          <!-- The account menu: the user's name over the email, or the avatar below sm. -->
           @if (profile(); as profile) {
             <button class="tm-tenantless-shell__button" [tmMenuTriggerFor]="accountMenu">
               <tm-avatar class="tm-tenantless-shell__narrow" [name]="profile.name" decorative />
@@ -191,8 +191,12 @@ import { tmRegisterTenantlessStrings } from './tm-tenantless-strings';
       white-space: nowrap;
     }
 
-    /* Below md: the mark, the globe and the avatar; the names stay in the accessible names. */
-    @media (width < 768px) {
+    /*
+     * Below sm, the tenant app bar's threshold, so the logo does not change as
+     * a tenant opens: the mark, the globe and the avatar; the names stay in
+     * the accessible names.
+     */
+    @media (width < 576px) {
       .tm-tenantless-shell__bar {
         gap: 6px;
       }
@@ -229,7 +233,7 @@ export class TmTenantlessShell {
   /** Whether the page is the signed-out page, whose bar shows the wordmark alone. */
   readonly signedOut = input(false, { transform: booleanAttribute });
 
-  /** The globe icon, the language menu's face below `md`. */
+  /** The globe icon, the language menu's face below `sm`. */
   protected readonly globe = Globe;
 
   /** The distribution's display name, the wordmark's text. */

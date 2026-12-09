@@ -53,6 +53,16 @@ if (sql === 'localdb' && spawnSync('sqllocaldb', ['info'], { stdio: 'ignore' }).
   problems.push(
     'SQL Server Express LocalDB is not installed (sqllocaldb did not run). Install it, or set TELLMA_E2E_SQL to `container` (Docker) or to a SQL Server connection string.',
   );
+} else if (sql === 'localdb') {
+  // The platform's date and calendar queries need SQL Server 2022 (version 16). An older default
+  // instance still runs most of the flow, so it warns rather than stops.
+  const info = spawnSync('sqllocaldb', ['info', 'MSSQLLocalDB'], { encoding: 'utf8' });
+  const major = /Version:\s*(\d+)\./.exec(info.stdout ?? '')?.[1];
+  if (major !== undefined && Number(major) < 16) {
+    console.warn(
+      `[smoke] LocalDB's MSSQLLocalDB instance is version ${major}; the platform needs SQL Server 2022 (16), and some date and calendar queries fail on older versions. Create a 2022 instance beside it (sqllocaldb create MSSQLLocalDB16 16.0 -s) and set TELLMA_E2E_SQL to "Server=(localdb)\\MSSQLLocalDB16;Integrated Security=True;TrustServerCertificate=True".`,
+    );
+  }
 }
 if (sql === 'container' && spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0) {
   problems.push(

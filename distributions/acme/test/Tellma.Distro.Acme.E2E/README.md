@@ -23,6 +23,10 @@ Tellma.Distro.Acme.E2E/
 ├── support/attention.ts     # the bell, the tray, their panels, toasts and banners; served summaries, verbs and hub events
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
+├── support/details.ts       # the details pages' texts, parts, records and reads
+├── support/session.ts       # the session testers' sign-in, renewed with a code when the kept one fails
+├── support/support.ts       # the support tools' texts, the fake screen capture, the ways into the support dialog
+├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -131,8 +135,9 @@ nightly tier, each after the browser suite.
    is off) with `--webroot` set to the built app and `Tellma__PublicOrigin` set to the host's own
    origin, which also moves the in-process identity authority. Email goes to the **development mail
    drop** (`Email:Provider` = `development-drop`), which writes one JSON file per message. The
-   API's request rates per address and per user are raised: every worker reaches the host from one
-   loopback address, and parallel tests share the principals. It serves HTTPS on the ASP.NET
+   API's request rates per address and per user, and its per-user export and import slots, are
+   raised: every worker reaches the host from one loopback address, and parallel tests share the
+   principals. It serves HTTPS on the ASP.NET
    development certificate, which the host creates. The web host's sign-in fetches the identity
    engine's discovery document from its own origin, so .NET must trust that certificate: on Linux
    the host runs `dotnet dev-certs https --trust`, which needs no prompt there; on Windows,
@@ -180,19 +185,30 @@ the development host on `ACME_WEB` or with another worktree.
 - The principals are `ACME_PRINCIPALS`: the administrator (tenants 1 and 2), the sales
   representative and the center reader (every tenant), the sandbox tester (tenant 2 alone), the
   tabs tester, a sales representative of every tenant whom only the flows over several tabs sign
-  in as, two pin keepers, sales representatives of every tenant, one per project
-  (`cast.pins`), and the invoice approvers, Sara and Farah, one pair per project, whom only the
-  assignment flows sign in as, so their hand-offs move no other flow's badges or toasts. The pin keepers are the only principals whose stored pins a flow writes:
-  `pins.spec.ts` signs in as the project's keeper, runs serially, and clears both pin preferences
-  before each test. Every other flow that needs pins serves them in the sync's answer
-  (`servePins`) and holds the writes (`holdPreferenceWrites`). A held write stays pending, a
-  pending write goes on to the server when its page closes, and the page sends it again as it
-  goes, so such a flow ends with `closeHeld`: it aborts the held writes and any the page sends as
-  it leaves, leaves the page, deletes the principal's two pin preferences through the server and
-  checks that the delete's answer holds neither, then closes the page and drops the routes. A
-  write that reaches the server after that delete is not caught there: `servePins` first reads the
-  principal's stored preferences and fails the flow if a pin is stored, so a leak fails the
-  principal's next flow that serves pins.
+  in as, two pin keepers, sales representatives of every tenant, one per project (`cast.pins`),
+  two session testers, administrators of every tenant, one per project (`cast.session`), and the
+  invoice approvers, Sara and Farah, one pair per project, whom only the assignment flows sign in
+  as, so their hand-offs move no other flow's badges or toasts. The session testers are the only principals whose identity sessions a flow ends or steps up
+  (`session.spec.ts` signs out as the cast's user but answers the identity engine's end-session
+  itself): `session-sign-out.spec.ts` signs in as the project's tester and runs serially, so a
+  sign-out that ends the tester's sessions everywhere ends no other flow's. A tester signed out everywhere cannot sign in again with its kept
+  sign-in (a known gap the file pins), so only the file's last flow completes a sign-out. The
+  global setup's sign-in of the Arabic tester and the file's first sign-in drop a kept sign-in that
+  fails and sign in again with an email code (`signInFreshOnFailure` in `support/session.ts`), so
+  the file's flows run on a kept database as on a fresh one; the file's later sign-ins use the kept
+  one as it stands, so a flow that ends the session early fails the next. A fresh host's run asks
+  the identity engine for one code per principal it signs in, all from one loopback address, so
+  the host raises the engine's Development-only cap of codes per address an hour from ten to 200.
+  The pin keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs
+  in as the project's keeper, runs serially, and clears both pin preferences before each test. Every other
+  flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes
+  (`holdPreferenceWrites`). A held write stays pending, a pending write goes on to the server when
+  its page closes, and the page sends it again as it goes, so such a flow ends with `closeHeld`: it
+  aborts the held writes and any the page sends as it leaves, leaves the page, deletes the
+  principal's two pin preferences through the server and checks that the delete's answer holds
+  neither, then closes the page and drops the routes. A write that reaches the server after that
+  delete is not caught there: `servePins` first reads the principal's stored preferences and fails
+  the flow if a pin is stored, so a leak fails the principal's next flow that serves pins.
 - `support/shell.ts` holds the shell's texts in both languages (`SHELL_TEXT`), its parts, the calls
   that set the pin keeper's state through the context's own session, the frame probe
   (`watchFrame`, `shownFrame`), the waits for the launcher's prefetched panel (`launcherLanded`)
@@ -209,6 +225,19 @@ the development host on `ACME_WEB` or with another worktree.
   `support/entity.ts`. A new search flow warms the app up first (`warmUp`), so its lazy chunks come
   from the service worker's cache: a cold load's chunk fetches can abort and leave the page
   loading. `search-page.spec.ts` stays cold on purpose, so the cold load it covers keeps a flow.
+- `support/details.ts` holds the details pages' texts in both languages (`DETAILS_TEXT`), their
+  parts (`DETAILS`, `field`), the pager's position in Latin digits whatever the language writes
+  (`pagerPosition`, `latinDigits`, `arabicDigits`), the wait for a record to land (`landed`), the records each flow
+  edits in each language (`DETAILS_CUSTOMERS`, `DETAILS_INVOICES`), so the two projects run in
+  parallel and again on a kept database, the reads of a record's id or a column through the
+  server (`customerId`, `invoiceId`, `firstRow`), the record of the details reads the app sends
+  and aborts (`recordDetailsReads`) and the stored draft (`drafted`). A details flow that saves
+  edits a record of its own and checks what it saved through the server.
+- The export and import flows take their texts in both languages (`TRANSFER_TEXT`), the Export and
+  Import controls, the import dialog and the Export menu's download (`exportByMenu`) from
+  `support/transfer.ts`. An import runs in the sandbox tenant (2), as an update of a customer's
+  own export for import, which writes its values back unchanged; each flow and project imports a
+  customer of its own (`IMPORT_CODES`), so no two parallel runs write one row.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's
@@ -277,3 +306,25 @@ on the release candidate:
   assistant) are reserved with no handler yet: until their owners register them, Chrome's own
   `Alt+Shift+I` feedback form opens, so "the page wins `I`" cannot pass, and the check for `H`
   and `I` waits for those handlers.
+
+### The screenshot's capture
+
+The support dialog's Take screenshot asks the browser to share a surface, which needs a person to
+pick one: the flows replace the browser's capture with a fake canvas stream (`fakeCapture`), so
+the real capture is checked by hand once per release, on the release candidate, in Chrome, Edge,
+Firefox and Safari on the desktop, in English and in Arabic. Record each browser's outcome, with
+its version and the operating system, in the release's checklist.
+
+- From the session menu's Report a problem, Take screenshot offers the current tab first where the
+  browser can (Chrome and Edge), and the dialog is not in the picture.
+- Sharing a tab adds its picture to the dialog's 16:9 slot with no note; sharing a window, or the
+  whole screen where the browser still offers it (Chrome and Edge leave it out), adds it with the
+  note that it may show other windows.
+- Cancelling the browser's picker leaves the slot empty with no error; refusing the permission in
+  the browser's settings shows the capture's failure and Attach image still works.
+- The browser's sharing indicator goes away as soon as the picture is taken.
+- Attach image takes a PNG, a JPEG and a WebP file, and refuses another file with its note; a
+  photo over 8 MiB is drawn smaller.
+- Send uploads the picture: the request's details page under Administration › Support requests
+  shows its thumbnail, and a click opens the full image.
+- In Safari, which shares only a window or a screen, Take screenshot still works, with the note.

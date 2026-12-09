@@ -34,7 +34,7 @@ Contents:
 | .NET SDK | 10.0.300 or a later 10.0 feature band (`global.json`) | same |
 | Node.js | 24 LTS or later | same |
 | pnpm | 11.9.0, the version `package.json` pins: `npm install -g pnpm@11.9.0` (or `corepack enable` on Node 24, which still bundles Corepack) | same |
-| SQL Server | SQL Server **2022** Express **LocalDB** (version 16.x; the platform needs SQL Server 2022, and an older LocalDB fails some date and calendar queries). Install it with the SQL Server 2022 Express installer's LocalDB option, or with Visual Studio 2022's "Data storage and processing" workload | **Docker**, able to run `mcr.microsoft.com/mssql/server:2022-latest` (about 2 GB of memory) |
+| SQL Server | SQL Server **2022** Express **LocalDB** (version 16.x or later; the platform needs SQL Server 2022, and an older LocalDB fails the queries that use `LEAST` and `GREATEST` and some date and calendar filters). Install it with the SQL Server 2022 Express installer's LocalDB option, or with Visual Studio 2022's "Data storage and processing" workload | **Docker**, able to run `mcr.microsoft.com/mssql/server:2022-latest` (about 2 GB of memory) |
 | Browser | Chrome or Edge for exploring; the smoke installs its own Chromium | Chrome or Chromium; same, and its system libraries once: `sudo pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install-deps chromium` (after `pnpm install`) |
 
 Check them:
@@ -48,10 +48,30 @@ sqllocaldb info MSSQLLocalDB   # Windows: "Version: 16.x"
 docker info           # Linux: the server answers
 ```
 
-If `sqllocaldb info MSSQLLocalDB` shows a version below 16, install SQL Server 2022 Express LocalDB,
-then recreate the instance on it. First delete any Tellma databases it already holds (section
-4.6): the new instance does not list the old ones, and their files on disk would block creating
-them again. If other projects use the instance, ask their owner first.
+If `sqllocaldb info MSSQLLocalDB` shows a version below 16, install SQL Server 2022 Express LocalDB
+(or a later one), then choose one of two routes. `sqllocaldb versions` lists the versions installed.
+
+**A separate instance (safe on a shared machine).** Create a 2022 instance beside the old one and
+point Acme at it. Nothing in the old instance is touched:
+
+```bash
+sqllocaldb create MSSQLLocalDB16 16.0 -s
+```
+
+Then set these in every terminal that runs the smoke, the migrator or the web host (PowerShell:
+`$env:NAME = "value"`; Git Bash: `export NAME='value'`):
+
+- for the smoke (section 3): `TELLMA_E2E_SQL` =
+  `Server=(localdb)\MSSQLLocalDB16;Integrated Security=True;TrustServerCertificate=True`
+- for the migrator and the web host (section 4): `Tellma__Catalog__ConnectionString` =
+  `Server=(localdb)\MSSQLLocalDB16;Database=Tellma.dev.acme.catalog;Integrated Security=True;TrustServerCertificate=True`
+  (the tenant databases follow the catalog's server).
+
+**Recreate the default instance (a machine nobody else uses).** First delete any Tellma databases
+it already holds (section 4.6): the new instance does not list the old ones, and their files on
+disk would block creating them again. Other projects and other clones of this repository may keep
+databases in the instance (`Tellma.e2e.*`, `Tellma.smoke.*`), and this deletes their access too,
+so ask their owners first.
 
 ```bash
 sqllocaldb stop MSSQLLocalDB
@@ -84,6 +104,13 @@ pnpm install
 `pnpm install` installs every JavaScript package of the repository in one go (the platform's client
 libraries, the Acme app and the browser test suites). It takes a few minutes the first time.
 
+**On Windows, keep the clone's path short**, for example `C:\src\tellma-platform`. The longest file
+path in the repository is about 140 characters past the clone's folder, and Windows refuses paths
+over 260 characters unless long paths are on. A deep clone fails in `git clone` with "Filename too
+long" and leaves every file staged as deleted. Either clone to a short path, or turn long paths on
+for Git once before cloning (`git config --global core.longpaths true`); after a failed clone,
+`git -c core.longpaths=true checkout -f` recovers it.
+
 Nothing else is needed: the .NET packages restore on the first build.
 
 ## 3. The one-command smoke
@@ -97,14 +124,15 @@ pnpm run smoke
 It proves, end to end and unattended, that your clone can run Acme. It:
 
 1. checks the machine (Node, the .NET SDK, LocalDB or Docker, the installed packages and, on
-   Windows, the certificate trust) and stops with a clear message if something is missing;
+   Windows, the certificate trust) and stops with a clear message if something is missing; it
+   warns, without stopping, when the LocalDB instance is older than SQL Server 2022 (section 1);
 2. installs a Chromium for the browser automation, once, and checks that it starts;
 3. brings up SQL Server: LocalDB on Windows, a throwaway Docker container on Linux;
-4. **migrates**: creates the catalog database and the identity server's tables, and registers and
+4. builds the Acme app (about five minutes the first time);
+5. **migrates**: creates the catalog database and the identity server's tables, and registers and
    provisions the two seed tenants, Acme and Acme Sandbox, with their sample data;
-5. **provisions** a third tenant, "Acme Smoke" (id 3), through the migrator's `provision` command,
-   the same command an operator uses for a new customer;
-6. builds the Acme app (about five minutes the first time) and **starts** the web host with the
+6. **provisions** a third tenant, "Acme Smoke" (id 3), through the migrator's `provision` command,
+   the same command an operator uses for a new customer, then **starts** the web host with the
    identity server inside it;
 7. in Chromium, **signs in** as the administrator `admin@localhost` through the identity server's
    email-code sign-in, reading the code from the mail the host wrote to disk;
@@ -119,8 +147,11 @@ and the first .NET build); a rerun takes a few minutes.
 The smoke uses databases of its own, `Tellma.smoke.acme.*` (`Tellma.smoke.<DB_SUFFIX>.acme.*` when
 `.dev-ports.local` sets a `DB_SUFFIX`, section 4.4), separate from the ones you explore by hand in section 4. On Windows they
 stay in LocalDB between runs, so a rerun migrates nothing; on Linux the container is new every run.
-Its output (the host's log, the mail it wrote, a report with a trace of any failure) is under
-`distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/smoke/`.
+Its output (the host's log, the mail it wrote, the blobs such as the sample customers' pictures,
+and a report with a trace of any failure) is under
+`distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/smoke/`. On Windows, when that folder's
+path is too long for the blob store (a deep clone), the blobs go to a `tellma-blobs-…` folder of
+your temporary directory instead, and the smoke prints where.
 
 The smoke runs on every pull-request CI run on Linux (job `acme-client`, step "Acme smoke
 (Linux)") and in the nightly tier on Windows (job `acme-e2e-windows`).
@@ -144,8 +175,18 @@ dotnet run --project distributions/acme/src/Tellma.Distro.Acme.Web
   only applies what is new.
 - The web host starts on `https://localhost:7052`, and its launch profile also starts the app's
   development server (`pnpm start` in the Acme client project) on `https://localhost:4200`. The
-  first start compiles the app, which takes a minute or two. The browser opens by itself once the
-  development server answers; if it does not, open `https://localhost:4200/` yourself.
+  first start compiles the app, which takes a minute or two (up to about five on a fresh clone).
+  The browser opens by itself once the development server answers; if it does not, open
+  `https://localhost:4200/` yourself.
+- The development server runs in a console window of its own, which the web host opens (on Windows
+  it is not the web host's terminal); its build errors show there. If
+  `https://localhost:4200/` does not answer after five minutes, or the web host logs
+  `Unable to connect to the SPA development server`, start the development server yourself in a
+  second terminal and leave it running; the web host then proxies to it:
+
+  ```bash
+  pnpm --dir distributions/acme/src/Tellma.Distro.Acme.Client start
+  ```
 
 ### 4.2 Linux
 
@@ -172,8 +213,9 @@ keeps its databases until you remove it (`docker rm -f tellma-sql`).
 1. Open `https://localhost:4200/`. The app sends you to the identity server's sign-in page.
 2. Enter `admin@localhost` and choose **Email me a sign-in code**.
 3. Nothing is emailed in development. The web host prints each message to its console instead:
-   find the line that starts `EMAIL SINK` and names `to=admin@localhost`, and copy the 8-digit code
-   from its `body=`.
+   find the line that starts `EMAIL SINK` and names `<admin@localhost>` in its `to=`
+   (`to=Development Administrator <admin@localhost>`). The mail's body runs over several lines, so
+   the 8-digit code is on a line of its own a few lines below it.
 4. Enter the code and choose **Verify**. You land on the tenant picker or, with one tenant, in it.
 
 Every account in section 5 signs in the same way. The identity server sends at most 5 codes per
@@ -185,8 +227,11 @@ of the settings) asks for a stronger sign-in than an email code: a passkey. When
 "Confirm it's you", first add a passkey to your account on the identity server's account page,
 `https://localhost:4200/id/Identity/Manage/Passkeys` (Windows Hello, a phone, a password manager;
 in Chrome you can also use DevTools > More tools > WebAuthn > "Enable virtual authenticator
-environment"). Then choose **Continue** in the dialog and use the passkey. This round trip is not
-covered by an automated test yet (PC-F147, section 7.2), so report anything that goes wrong.
+environment"). Then choose **Continue** in the dialog and use the passkey. If you choose
+**Continue** without a passkey, you come back to the same page with your changes and a note,
+"Couldn't confirm it's you", whose **My account** button opens the account page. This round trip
+is not covered by an automated test yet (PC-F147, section 7.2), so report anything that goes
+wrong.
 
 ### 4.4 Ports and worktrees
 
@@ -201,7 +246,26 @@ DB_SUFFIX=mine
 
 The web host and the development server read their ports from it (rebuild the web project after
 changing `ACME_CLIENT`), and the smoke and browser suites add `DB_SUFFIX` to their database names.
-The development host's own databases stay `Tellma.dev.acme.*`.
+Other keys the file may hold: `ACME_WEB_SMOKE` (the smoke's web host port; a free port is picked
+when it is unset), `ACME_WEB_E2E` (the same for the browser suite), and `CLIENT_SHOWCASE` (the
+platform's component showcase, which this guide does not use).
+
+`DB_SUFFIX` does not reach the development host: its databases stay `Tellma.dev.acme.*` and its
+blobs stay in `%LOCALAPPDATA%\Tellma\acme\blobs` (`~/.local/share/Tellma/acme/blobs` on Linux), so
+two clones side by side share them, and a clone on another commit can fail `migrate` (section
+4.6) or change the other's data. To give a clone a development host of its own, set these three in
+every terminal that runs its migrator or web host (here for a clone called `mine` on Windows,
+where the blob path must stay short; on Linux, use section 4.2's connection string with the new
+database name, and any folder):
+
+```bash
+export Tellma__Catalog__ConnectionString='Server=(localdb)\MSSQLLocalDB;Database=Tellma.dev.mine.acme.catalog;Integrated Security=True;TrustServerCertificate=True'
+export Tellma__Sql__DatabasePrefix='Tellma.dev.mine.acme'
+export Tellma__Blobs__FileSystem__RootPath='C:\tellma-blobs\mine'
+```
+
+Its databases are then `Tellma.dev.mine.acme.catalog`, `Tellma.dev.mine.acme.1` and so on, which
+section 4.6's commands then name instead.
 
 ### 4.5 Another tenant
 
@@ -209,15 +273,16 @@ The development host's own databases stay `Tellma.dev.acme.*`.
 dotnet run --project distributions/acme/src/Tellma.Distro.Acme.Migrator -- provision --name "Acme 2" --category Live
 ```
 
-registers and provisions a new live tenant with the next free id, administered by
-`admin@localhost`, with the same sample data. The running web host picks it up within seconds;
-reload the tenant picker.
+registers and provisions a new live tenant, administered by `admin@localhost`, with the same sample
+data. Without `--tenant`, its id is the next from 1000 up: the first is tenant 1000, with database
+`Tellma.dev.acme.1000`. Add `--tenant 3` (any free id from 1 to 999) to choose a small id instead.
+The running web host picks it up within seconds; reload the tenant picker.
 
 ### 4.6 Starting over
 
 To return to a fresh state, stop the web host and delete the development databases
 (`Tellma.dev.acme.catalog`, `Tellma.dev.acme.1`, `Tellma.dev.acme.2`, and any tenant you
-provisioned), then run `migrate` again. On Windows, with SQL Server Management Studio, Azure Data
+provisioned, such as `Tellma.dev.acme.1000`), then run `migrate` again. On Windows, with SQL Server Management Studio, Azure Data
 Studio, Visual Studio's SQL Server Object Explorer, or `sqlcmd`:
 
 ```bash
@@ -251,7 +316,7 @@ language on the identity server's account page or in the app's account menu.
 
 | Account | Name | Role in each tenant | Good for |
 |---|---|---|---|
-| `admin@localhost` | Development administrator | Administrator | everything |
+| `admin@localhost` | admin (the identity server's display name is "Development Administrator") | Administrator | everything |
 | `admin-ar@localhost` | Arabic Administrator | Administrator | a second administrator; set its language to Arabic to test right to left |
 | `sales@localhost` | Sales Representative | Sales: reads currencies, customers, centers and sales invoices; saves and closes sales invoices | a non-administrator; hidden admin pages |
 | `editor@localhost` | Customer Editor | Customer Editors: reads currencies; reads and saves customers | editing without admin rights |
@@ -275,7 +340,8 @@ credentials), for the integration and API scenarios.
   data, but the app cannot show them yet (section 7.1).
   Sales > Sales invoices.
 - **Roles**: Administrator, Sales, Center Readers, Customer Editors, with the members above.
-- **Settings**: Acme's own Invoicing settings beside the platform's General settings.
+- **Settings**: the platform's General tab beside Acme's own Invoicing, Sales and Integration tabs
+  (Integration holds the secret Marmin API key).
 
 ## 6. What to test (what works)
 
@@ -287,7 +353,7 @@ window, with the mouse and with the keyboard alone.
 |---|---|---|
 | Sign in, sign out, sign in as someone else | `/`, account menu > Sign out | Section 4.3. |
 | Open a tenant, switch tenants | tenant picker (`/tenants`), the app bar's tenant name | `admin@localhost` has two live tenants with the smoke's, one otherwise. |
-| Land on home | `/1` | Greeting and recently visited pages. The assignment lists stay empty for now (section 7.1). |
+| Land on home | `/1` | Greeting and recently visited pages. The assignment lists show no rows for now (section 7.1); if they keep saying "Loading assignments", report it. |
 | Launcher and global search | Ctrl+K (⌘K) | Pages, records (customers, invoices by number or customer name). |
 | Search a list | `/1/customers`, `/1/sales-invoices`, `/1/users`, `/1/roles` | Type to search, sort by a header, page, grid and tiles views, column filters, the Filters popup, tabs (sales invoices: All, Open), the column editor and expression columns, selection and bulk actions. |
 | Browse a tree | `/1/centers` | Expand and collapse, search within the tree, `?list=1` for a flat list. |
@@ -298,7 +364,7 @@ window, with the mouse and with the keyboard alone.
 | Report a problem | account menu > Report a problem | The dialog can attach a screenshot and sends the request; the pages that list sent requests are not built yet (section 7.1). |
 | Create a user and invite them | `/1/users/new`, then Invite | Saving asks for step-up (section 4.3). The invitation mail is printed on the web host's console. |
 | Give a role a filtered permission | `/1/roles/new` or an existing role | The filter is checked as you type; saving asks for step-up. |
-| Edit settings | `/1/settings` | General (asks for step-up) and Invoicing (does not). |
+| Edit settings | `/1/settings` | Saving the General tab asks for step-up; Invoicing, Sales and Integration do not, the secret-bearing Integration tab included. |
 | Notifications and jobs | the bell, `/1/notifications`, `/1/jobs` | The bell's tray shows notifications and running jobs; its assignments part stays empty for now (section 7.1). |
 | Pins | the pin button in a page's header, the pinned bar, Manage pins | |
 | Keyboard shortcuts, About, Diagnostics | account menu | Ctrl+Alt+Shift+D copies diagnostics text. |
@@ -330,7 +396,7 @@ on 2026-12-04, the ones a tester can see first.
 |---|---|
 | PC-F147 | The step-up round trip has no automated test yet: the users and roles suites stop at the "Confirm it's you" dialog. Report anything that goes wrong after **Continue** (section 4.3). |
 | PC-F123 | The centers search page as a user who can read no root center (`centers@localhost`): the tree stays busy and empty. Use `/1/centers?list=1` instead. |
-| PC-F149, PC-F150 | After signing out everywhere (or after a session was ended and cleaned up), a browser that kept its sign-in cookie can get a server error page on its next sign-in instead of the sign-in form; clear the site's cookies for `localhost` and sign in again. |
+| PC-F149, PC-F150 | After signing out everywhere (or after a session was ended and cleaned up), a browser that kept its sign-in cookie can get "We couldn't sign you in" on its next sign-in instead of the sign-in form; clear the site's cookies for `localhost` and sign in again. |
 | PC-F151 | In Firefox and Safari, setting a customer's picture fails ("This type of file isn't accepted." in Safari; no preview after Replace in Firefox). Chrome and Edge work. |
 | PC-F133 | In a narrow window (below the small breakpoint), the selection bar's Clear sits under the pager's Next, and clicks go to Next. |
 | PC-F128 | Saving a record with a required name cleared (for example a center's) fails with a generic server error instead of a "required" message. |
@@ -402,6 +468,8 @@ something, so mention the item.
 | `[smoke] Docker is not running` | Start Docker, or set `TELLMA_E2E_SQL` to a SQL Server connection string. |
 | `[smoke] Chromium does not start` (Linux) | Its system libraries are missing: run `sudo pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install-deps chromium` once (section 1). |
 | SQL errors in date or calendar filters, or `'LEAST' is not a recognized built-in function name` | LocalDB is older than SQL Server 2022: section 1. |
+| `git clone` fails with "Filename too long", or the smoke stops on the blob store's root path length | The clone's path is too long for Windows: section 2. |
+| Every page shows a Vite error overlay, `Failed to resolve import` | The packages are out of date: run `pnpm install` at the repository root, then restart the development server. |
 | Sign-in fails with a certificate or "untrusted root" error in the web host's log | Run `dotnet dev-certs https --trust` (section 1). |
 | `migrate` fails with SQL error 2714 or 50501 | The databases predate a rewritten migration: section 4.6. |
 | No sign-in code arrives | The hourly limit (section 4.3), or you are reading the wrong console: the code is printed by the web host. |

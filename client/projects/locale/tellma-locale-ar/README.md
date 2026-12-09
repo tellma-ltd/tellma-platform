@@ -45,8 +45,9 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   the expression editor's and the path picker's strings, in
   `queryex-strings/strings-queryex-ar.ts`, the
   `@tellma/locale-ar/queryex-strings` entry point, the search page's part,
-  its toolbar, states, trees, Filters popup and tiles' badges, in
-  `search-strings/strings-search-ar.ts`, the
+  its toolbar, states, trees, Filters popup and tiles' badges, with Excel
+  export and import (the Export and Import controls, the import dialog and
+  the import result view), in `search-strings/strings-search-ar.ts`, the
   `@tellma/locale-ar/search-strings` entry point, the support tools'
   part, the support dialog's and the Diagnostics panel's strings, in
   `support-strings/strings-support-ar.ts`, the
@@ -106,7 +107,9 @@ Copy this package's structure:
    with the home page's `title` from the `tm` table; `queryex-strings/strings-queryex-xx.ts` — the `queryex`
    and `pathPicker` scopes the expression editor and the path picker register in
    English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`,
-   `searchTiles` and `searchTree` scopes the search page and its chunks register in English;
+   `searchTiles` and `searchTree` scopes the search page and its chunks register in English,
+   with the `searchTransfer`, `searchImport`, `searchImportCheck` and `importResult` scopes
+   of Excel export and import;
    `support-strings/strings-support-xx.ts` — the `supportHost` and
    `support` scopes the support dialog and the Diagnostics panel register in
    English; `attention-strings/strings-attention-xx.ts` — the `attentionPanels`,

@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type Page } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
 import { goOffline, holdNetwork, signInAs, tmIsServerPath, warmUp } from '@tellma/core-testing/e2e';
 
 import {
@@ -25,6 +25,7 @@ import {
   inboxSummary,
   serveSummaries,
 } from '../support/attention';
+import { DETAILS, customerId, invoiceId, landed } from '../support/details';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { gridRows, settled } from '../support/search';
 
@@ -34,9 +35,12 @@ import { gridRows, settled } from '../support/search';
 // server request starts only after its first render. A search page, a list
 // and a tree alike, also draws its column headers and skeleton rows within
 // that second, and its rows then replace the skeleton with no layout shift
-// (spec 0030 §5.3, §19). The app bar's bell and tray show their badges from
-// the device too, with every server request held (spec 0028 §13): the
-// summaries the device stores are served, so the counts are known.
+// (spec 0030 §5.3, §19). A details page, a customer's and an invoice's,
+// shows its title row, its toolbar, its layout's labels and its fields
+// within that second too, from the record the device remembered (spec 0031
+// §3.3, §13, §18). The app bar's bell and tray show their badges from the
+// device too, with every server request held (spec 0028 §13): the summaries
+// the device stores are served, so the counts are known.
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -90,6 +94,29 @@ async function launchWarm(
   expect(median(shown), `${family.family}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
     WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
   );
+}
+
+/**
+ * When the details page's title, its Edit and its first field's label first
+ * showed, measured in the page from the document's start.
+ *
+ * @param page - The page, navigating to a details page.
+ * @returns The time, in milliseconds.
+ */
+function detailsShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      ({ title, edit }) => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible(title) && visible(edit) && visible('[data-tm-field] .tm-field__label')
+          ? performance.now()
+          : null;
+      },
+      { title: DETAILS.title, edit: DETAILS.edit },
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
 }
 
 /**
@@ -168,6 +195,25 @@ test.describe('warm launch', () => {
     await online();
   });
 
+  // Spec 0026 §14: nothing of the telemetry awaits the network, and its switches come from the
+  // cached distribution document, so a relay that never answers leaves the warm launch as fast.
+  test('every route family shows its chrome within a second with the telemetry relay held open', async ({
+    page,
+    text,
+  }) => {
+    const held: Route[] = [];
+    await page.context().route('**/api/client-telemetry', (route) => void held.push(route));
+    for (const family of FAMILIES) {
+      await launchWarm(page, family, text, false);
+    }
+    // The hold was in play: a settled launch's pagehide calls the relay, and the call stays open.
+    await page.waitForLoadState('networkidle');
+    await page.goto('about:blank');
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
+  });
+
   test('a search page shows its headers and skeleton rows within a second with every server request held, then its rows with no shift', async ({
     page,
   }) => {
@@ -195,5 +241,36 @@ test.describe('warm launch', () => {
         `${path}: ${describeShifts(shifts)}`,
       ).toEqual([]);
     }
+  });
+
+  test("a customer's and an invoice's details pages show their title row, toolbar and labels within a second with every server request held", async ({
+    page,
+  }) => {
+    // --- The records' ids, then each page once, so the device remembers it ---
+    const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+    await page.goto('/1');
+    const client = (await call).headers()['tellma-client']!;
+    const paths = [
+      `/1/customers/${await customerId(page, client, 'C-005')}`,
+      `/1/sales-invoices/${await invoiceId(page, client, 9)}`,
+    ];
+    for (const path of paths) {
+      await page.goto(path);
+      await landed(page);
+    }
+
+    // --- Each page, warm, with every server request held ---
+    const hold = await holdNetwork(page);
+    for (const path of paths) {
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await detailsShownAt(page));
+      }
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+    }
+    await hold.release();
   });
 });

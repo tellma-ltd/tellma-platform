@@ -101,6 +101,47 @@ export class TmLanguageField extends ɵTmLocaleField {
 export type TmLanguageScope = 'offered' | 'tenant';
 
 // @public
+export class TmMeHub {
+    constructor();
+    protected readonly accountHref: Signal<string | null>;
+    protected readonly accountIcon: TmIconSource;
+    protected readonly captionId = "tm-me-hub-caption";
+    protected readonly chevronIcon: TmIconSource;
+    protected readonly current: Signal<TmMeLink>;
+    protected readonly entitiesFailed: i0.WritableSignal<boolean>;
+    protected readonly entitiesLoaded: Signal<boolean>;
+    protected readonly externalIcon: TmIconSource;
+    protected readonly headerBand: Signal<boolean>;
+    protected readonly hubTitle: Signal<string>;
+    protected readonly layout: typeof TmMeProfileLayout;
+    protected readonly links: Signal<readonly TmMeLink[]>;
+    protected loadEntities(): void;
+    protected readonly menuItems: Signal<readonly TmMenuEntry[]>;
+    protected readonly notifications: i0.WritableSignal<Type<unknown> | null>;
+    protected readonly notificationsFailed: i0.WritableSignal<boolean>;
+    protected readonly section: i0.WritableSignal<TmMeSection>;
+    protected readonly sectionTitle: Signal<string>;
+    protected readonly source: i1.TmDetailsSource<_tellma_core.TmUserProfileView>;
+    protected readonly tenant: TmMeTenant;
+    protected text(key: string): string;
+    protected readonly views: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
+    protected readonly wide: Signal<boolean>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeHub, "tm-me-hub", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeHub, never>;
+}
+
+// @public
+export class TmMeProfileLayout {
+    constructor();
+    protected readonly tenant: TmMeTenant;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeProfileLayout, "tm-me-profile-layout", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeProfileLayout, never>;
+}
+
+// @public
+export function tmMeSource(): TmDetailsSource<TmUserProfileView>;
+
+// @public
 export class TmRegionField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "region";

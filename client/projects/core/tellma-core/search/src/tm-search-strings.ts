@@ -23,6 +23,9 @@ export const ɵTM_SEARCH_STRINGS_EN = {
   refresh: 'Refresh',
   more: 'More',
   moreActions: 'More actions',
+  // Export and Import: their stand-ins carry them before the controls' own code lands.
+  export: 'Export',
+  import: 'Import',
   chooseColumns: 'Choose columns',
   loading: 'Loading results',
   // The search field: its name, the hint that describes it, and its clear button's name (clearSearch).

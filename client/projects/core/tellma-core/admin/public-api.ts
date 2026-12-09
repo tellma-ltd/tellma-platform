@@ -15,7 +15,11 @@
  * (`tm-role-fields`, `tm-role-tabs`), whose permissions grid and members
  * list load in chunks of their own; and the settings page
  * (`TmSettingsPage`), its source and context, and the parts a feature's own
- * settings tab reuses (`tm-setting-field`, `tm-settings-category`). It loads
+ * settings tab reuses (`tm-setting-field`, `tm-settings-category`); and
+ * the My settings hub (`TmMeHub`), the user's own Profile source page
+ * (`tmMeSource`, `tm-me-profile-layout`), Language & region, Display and
+ * the Notifications section's frame, whose bodies load in chunks of their
+ * own. It loads
  * with the pages that show them, never with the app's first frame.
  *
  * @packageDocumentation
@@ -56,3 +60,8 @@ export { injectTmSettings, type TmSettingsContext, ɵTmSettingsPageState } from 
 export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-settings-diff';
 export { TmSettingsPage } from './src/settings/tm-settings-page';
 export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';
+
+// --- My settings: the hub, Profile's source and Profile's layout ---
+export { TmMeHub } from './src/me/tm-me-hub';
+export { TmMeProfileLayout } from './src/me/tm-me-profile-layout';
+export { tmMeSource } from './src/me/tm-me-source';

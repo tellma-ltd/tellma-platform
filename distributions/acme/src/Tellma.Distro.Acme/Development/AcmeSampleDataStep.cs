@@ -68,9 +68,9 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>
         ///     The step's version: 2 added the customer editors' role and its editor, 3 the pinned
         ///     bar's end-to-end principals, 4 the Arabic-reading administrator, 5 the first
-        ///     administrator's assigned invoices, 6 the tabs tester, and 7 the invoice approvers' role
-        ///     and the assignment flows' four approvers; a re-run at this version inserts what a tenant
-        ///     provisioned at an earlier version lacks.
+        ///     administrator's assigned invoices, 6 the tabs tester, and 7 the two session testers, the
+        ///     invoice approvers' role and the assignment flows' four approvers; a re-run at this
+        ///     version inserts what a tenant provisioned at an earlier version lacks.
         /// </summary>
         public const int StepVersion = 7;
 
@@ -487,6 +487,8 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.PinsArabic, sales),
                 (AcmeDevelopmentPrincipals.AdministratorArabic, WellKnownIds.AdministratorRoleId),
                 (AcmeDevelopmentPrincipals.TabsTester, sales),
+                (AcmeDevelopmentPrincipals.SessionEnglish, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.SessionArabic, WellKnownIds.AdministratorRoleId),
                 (AcmeDevelopmentPrincipals.AssignerEnglish, approvers),
                 (AcmeDevelopmentPrincipals.AssigneeEnglish, approvers),
                 (AcmeDevelopmentPrincipals.AssignerArabic, approvers),

@@ -48,6 +48,10 @@ export const ACME_PRINCIPALS = {
    * in as, so the syncs they count and the tags they watch move for their own changes alone.
    */
   tabs: 'tabs@localhost',
+  /** An administrator of every development tenant whose sessions only the English flows that sign out or step up use. */
+  sessionEn: 'session-en@localhost',
+  /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
+  sessionAr: 'session-ar@localhost',
   /** An invoice approver in every development tenant who hands invoices on in the English assignment flows alone. */
   sara: 'sara@localhost',
   /** An invoice approver in every development tenant whom the English assignment flows alone hand invoices to. */
@@ -63,8 +67,8 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
- * other user, editor, administrator, assignment flows' approvers and pin
- * keeper: the run's global setup sets their
+ * other user, editor, administrator, session tester, assignment flows'
+ * approvers and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -76,6 +80,7 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.centers,
   ACME_PRINCIPALS.editor,
   ACME_PRINCIPALS.adminAr,
+  ACME_PRINCIPALS.sessionAr,
   ACME_PRINCIPALS.saraAr,
   ACME_PRINCIPALS.farahAr,
   // The pin keeper stays last, after every reader a cast names by position, so
@@ -104,11 +109,19 @@ export interface AcmeCast {
    * and no other flow sees its bar change.
    */
   readonly pins: string;
+  /**
+   * The session tester, an administrator of tenants 1 and 2 whose account reads the project's
+   * language: the one principal whose sessions a flow signs out or steps up. A sign-out ends every
+   * session its identity session started, so the flows that use it run serially and no other flow
+   * signs it in.
+   */
+  readonly session: string;
 }
 
 /**
  * Each project's cast. The Arabic project's user, other user, editor,
- * administrator and pin keeper are the accounts that read Arabic. The English
+ * administrator, session tester and pin keeper are the accounts that read
+ * Arabic. The English
  * project's other user is the sandbox tester, the one other account that
  * keeps English, and its editor is the administrator; the sandbox tester
  * reads English in both projects, since the seed holds one.
@@ -121,6 +134,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     editor: ACME_PRINCIPALS.admin,
     admin: ACME_PRINCIPALS.admin,
     pins: ACME_PRINCIPALS.pinsEn,
+    session: ACME_PRINCIPALS.sessionEn,
   },
   ar: {
     user: ACME_ARABIC_READERS[0],
@@ -129,6 +143,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     editor: ACME_ARABIC_READERS[2],
     admin: ACME_ARABIC_READERS[3],
     pins: ACME_PRINCIPALS.pinsAr,
+    session: ACME_ARABIC_READERS[4],
   },
 };
 

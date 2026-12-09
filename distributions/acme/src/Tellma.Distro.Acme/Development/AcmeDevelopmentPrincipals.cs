@@ -76,6 +76,22 @@ namespace Tellma.Distro.Acme.Development
             "tabs@localhost", "00000000-0000-0000-0000-000000000009", "Tabs Tester", "مختبر علامات التبويب");
 
         /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whose sessions only
+        ///     the English end-to-end flows that sign out or step up use: a sign-out ends every session
+        ///     its identity session started, so no other flow may share the principal.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal SessionEnglish = new(
+            "session-en@localhost", "00000000-0000-0000-0000-000000000010", "Session Tester", "مختبر الجلسات");
+
+        /// <summary>
+        ///     A member of the <c>Administrator</c> role in every development tenant whose sessions only
+        ///     the Arabic end-to-end flows that sign out or step up use; the end-to-end setup sets its
+        ///     account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal SessionArabic = new(
+            "session-ar@localhost", "00000000-0000-0000-0000-000000000011", "Arabic Session Tester", "مختبرة الجلسات");
+
+        /// <summary>
         ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
         ///     English end-to-end flows of the assignments sign in as: the user who hands an invoice on,
         ///     so the toasts and badges those flows read move for their own hand-offs alone.
@@ -106,7 +122,7 @@ namespace Tellma.Distro.Acme.Development
 
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
         public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } =
-            [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic];
+            [SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic];
     }
 
     /// <summary>An individual of Acme's development tenants, bound to the subject the development identity server seeds for its address.</summary>

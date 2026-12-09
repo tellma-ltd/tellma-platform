@@ -318,10 +318,14 @@ describe('the route host', () => {
     expect((error.componentInstance as TmRouteError).view()).toBe(TM_ROUTE_ERROR_VIEWS.offline);
 
     [...hostElement(harness).querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
-    await tmSettleUntil(() => harness.fixture.debugElement.query(By.directive(TmRouteError)) === null);
+    // The error view leaves as the load starts; the page lands once the search chunk has loaded too.
+    await tmSettleUntil(
+      () => harness.fixture.debugElement.query(By.directive(TmRouteError)) === null && hostElement(harness).getAttribute('aria-busy') === null,
+      'the page lands in place',
+    );
     expect(page.reloads).toBe(0);
     expect(load).toHaveBeenCalledTimes(2);
-    expect(hostElement(harness).getAttribute('aria-busy')).toBeNull();
+    expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).toBeNull();
   });
 
   it('titles the document after the page and moves focus to its title on a path change', async () => {
@@ -371,9 +375,10 @@ describe('the route host', () => {
       await tmSettle();
       expect(document.activeElement).toBe(control);
 
+      // My settings loads its Profile lazily, so focus moves once that has rendered.
       await rig.router.navigateByUrl('/17/me/profile');
-      await tmSettle();
-      expect((document.activeElement as HTMLElement | null)?.hasAttribute('tmPageTitle')).toBe(true);
+      await tmSettleUntil(() => document.activeElement?.hasAttribute('tmPageTitle') === true, 'the title takes focus');
+      expect((document.activeElement as HTMLElement | null)?.closest('tm-me-hub')).not.toBeNull();
     } finally {
       control.remove();
     }

@@ -129,7 +129,13 @@ export type { TmPageKind } from './src/context/tm-page-kind';
 
 // Localization: the language, the regional formats, the calendar and the zones, server text and English.
 export { TmLocalization, type TmLocaleChange } from './src/l10n/tm-localization';
-export type { TmLocaleSave } from './src/l10n/tm-locale-write';
+export type {
+  TmLocaleFailure as ɵTmLocaleFailure,
+  TmLocaleMember as ɵTmLocaleMember,
+  TmLocaleQueue as ɵTmLocaleQueue,
+  TmLocaleSave,
+  TmLocaleStored as ɵTmLocaleStored,
+} from './src/l10n/tm-locale-write';
 export { TmServerText, type TmProblemText } from './src/l10n/tm-server-text';
 export { tmEnglish } from './src/l10n/tm-english';
 // The device's time zone: the per-device option and the check that offers
@@ -234,8 +240,8 @@ export {
   type TmWidgetTypeDeclaration,
 } from './src/dashboards/tm-widget';
 export type { TmSettingsTabDeclaration } from './src/admin/tm-settings-tab';
-// The core feature's stock entities and the access page, which it declares;
-// a distribution patches them through its overrides.
+// The core feature's stock entities, the access page and the Support requests
+// pages, which it declares; a distribution patches them through its overrides.
 export {
   tmAccessPage,
   tmExports,
@@ -246,6 +252,7 @@ export {
   tmSchedules,
   tmUsers,
 } from './src/admin/tm-admin-entities';
+export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';
 
@@ -442,7 +449,11 @@ export {
 // The client state's dump section, as a type: its builder is the support host chunk's alone, so the
 // first frame does not carry it.
 export type { TmStateDumpSection as ɵTmStateDumpSection } from './src/state/tm-state-dump';
-export { TM_STATE_PARTS as ɵTM_STATE_PARTS, type TmStateParts as ɵTmStateParts } from './src/state/tm-state-parts';
+export {
+  TM_STATE_PARTS as ɵTM_STATE_PARTS,
+  type TmLocaleWriteFace as ɵTmLocaleWriteFace,
+  type TmStateParts as ɵTmStateParts,
+} from './src/state/tm-state-parts';
 export type { TmStoredDocInfo as ɵTmStoredDocInfo } from './src/state/store/tm-client-store';
 
 // The launch: the single-membership rule and the automatic-entry mark.

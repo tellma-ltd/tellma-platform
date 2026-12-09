@@ -807,10 +807,10 @@ export class TmDetailsFrame implements OnInit {
       icons.register(Object.fromEntries(missing));
     }
 
-    // --- The document title names the record (spec 0031 §5.1); a picker's modal leaves the page's title ---
+    // --- The document title names the record (spec 0031 §5.1), or the source's own; a picker's modal leaves the page's title ---
     if (!this.picker) {
       const titles = inject(TmTitleStrategy);
-      titles.ɵsetPageTitle(this, computed(() => controller.title().text));
+      titles.ɵsetPageTitle(this, computed(() => controller.source().pageTitle?.() ?? controller.title().text));
       inject(DestroyRef).onDestroy(() => titles.ɵsetPageTitle(this, null));
     }
 

@@ -47,6 +47,7 @@ describe('the @tellma/core entry-point table', () => {
       './entity',
       './error-paths',
       './expression-editor',
+      './import-result',
       './memory',
       './path-picker',
       './private',
@@ -86,10 +87,27 @@ describe('the @tellma/core entry-point table', () => {
     }
   });
 
+  it('lets the search page and the stock pages import the import result view, and keeps it off the first frame and the details page', () => {
+    expect(TM_CORE_ENTRY_POINTS['./import-result']).toEqual({ load: 'lazy', imports: [] });
+    for (const host of ['./search', './admin']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, host).has('./import-result')).toBe(true);
+    }
+    for (const other of ['.', './attention', './shell', './entity', './details']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./import-result')).toBe(false);
+    }
+  });
+
   it('lets the attention pages build the job details layout from the details kit, off the first frame', () => {
     expect(TM_CORE_ENTRY_POINTS['./attention-pages']).toEqual({ load: 'lazy', imports: ['./details'] });
     for (const eager of ['.', './attention', './shell']) {
       expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, eager).has('./attention-pages')).toBe(false);
+    }
+  });
+
+  it('lets the support entry point build the support request details body from the details kit, off the first frame', () => {
+    expect(TM_CORE_ENTRY_POINTS['./support']).toEqual({ load: 'lazy', imports: ['./page-snapshot', './details'] });
+    for (const eager of ['.', './attention', './shell']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, eager).has('./support')).toBe(false);
     }
   });
 

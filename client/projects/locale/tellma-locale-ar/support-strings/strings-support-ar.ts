@@ -7,7 +7,8 @@ import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the support tools: the support dialog's host, which the
 // platform reads under `tm.supportHost` before the support tools load, and
-// the Diagnostics panel and the support dialog, under `tm.support`. It is a
+// the Diagnostics panel and the support dialog, under `tm.support`, and the
+// support request details page, under `tm.supportRequest`. It is a
 // table of its own beside the platform's main one, so each one's ceiling
 // holds; `tmArabic()` merges it under `tm` on the first switch to Arabic.
 // Labels and button names are verbal nouns, as Arabic interfaces write them;
@@ -29,8 +30,9 @@ function imperative(male: string, female: string): string {
 /**
  * The Arabic of the support tools, under `tm`: the support dialog's title,
  * loading label, Close and offline lines, and the Diagnostics panel's
- * header, request grid, outcomes and buttons, and the support dialog's
- * form, notices, states and buttons. The same shape as their English.
+ * header, request grid, outcomes and buttons, the support dialog's form,
+ * notices, states and buttons, and the support request page's labels,
+ * downloads and diagnostic summary. The same shape as their English.
  */
 export const TM_SUPPORT_STRINGS_AR: TmStringTree = {
   supportHost: {
@@ -145,5 +147,30 @@ export const TM_SUPPORT_STRINGS_AR: TmStringTree = {
       retry: 'إعادة المحاولة',
       close: 'إغلاق',
     },
+  },
+  supportRequest: {
+    number: 'الرقم',
+    sent: 'تاريخ الإرسال',
+    from: 'المُرسِل',
+    differs: 'مختلف',
+    noMessage: 'لا توجد رسالة.',
+    downloadDump: 'تنزيل ملف التشخيص',
+    downloadScreenshot: 'تنزيل لقطة الشاشة',
+    downloadFailed: 'تعذّر تنزيل الملف.',
+    summary: 'ملخص التشخيص',
+    unreadable: 'تعذّرت قراءة ملف التشخيص.',
+    openScreenshot: 'فتح لقطة الشاشة',
+    noScreenshot: 'لا توجد لقطة شاشة.',
+    errors: 'الأخطاء',
+    noErrors: 'لم تُسجَّل أي أخطاء.',
+    slow: 'الطلبات البطيئة',
+    noSlow: 'لا توجد طلبات بطيئة.',
+    browser: 'المتصفح',
+    viewport: '{width} × {height} بدقة {dpr}x',
+    locale: 'اللغة والمنطقة',
+    calendar: 'التقويم',
+    timeZone: 'المنطقة الزمنية',
+    theme: 'المظهر',
+    seconds: '{value} ث',
   },
 };

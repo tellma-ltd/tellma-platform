@@ -53,7 +53,7 @@ import { TmNavTermsReader } from './tm-nav-terms';
 // surfaces by width, and the deferred chunks: the panel's, the Menu modal's
 // and the providers' runs', each with its skeleton or its wait, its failure
 // and its retry, and the open that waits answering §9.2's closing events.
-// Then §5.3's focus rules from lg and at md in both directions, the pinned
+// Then §5.3's focus rules from md and at sm in both directions, the pinned
 // band's commands and where they leave focus, the active row that answers
 // arriving later do not move, §9.8's preloading, and the index that builds
 // on the first open and neither on keystrokes nor while closed.
@@ -314,7 +314,7 @@ describe('the launcher', () => {
 
   /** How a test sets the app up. */
   interface TmStartOptions {
-    /** The viewport's width: from lg up by default. */
+    /** The viewport's width: from md up by default. */
     readonly width?: number;
     /** The permissions granted. */
     readonly grants?: readonly TmGrant[];
@@ -568,18 +568,18 @@ describe('the launcher', () => {
   });
 
   describe('focus', () => {
-    // Each rule from lg, where the input is the app bar's field, and at md, where it is the panel's own, in both directions.
+    // Each rule from md, where the input is the app bar's field, and at sm, where it is the panel's own, in both directions.
     for (const { width, arabic, name } of [
-      { width: 1280, arabic: false, name: 'from lg, in English' },
-      { width: 1280, arabic: true, name: 'from lg, in Arabic' },
-      { width: 900, arabic: false, name: 'at md, in English' },
-      { width: 900, arabic: true, name: 'at md, in Arabic' },
+      { width: 1280, arabic: false, name: 'from md, in English' },
+      { width: 1280, arabic: true, name: 'from md, in Arabic' },
+      { width: 700, arabic: false, name: 'at sm, in English' },
+      { width: 700, arabic: true, name: 'at sm, in Arabic' },
     ]) {
       describe(name, () => {
-        const lg = width >= 1280;
+        const md = width >= 768;
 
-        /** The launcher's input: the app bar's field from lg, the panel's own at md. */
-        const input = (): HTMLInputElement => (lg ? field() : document.querySelector<HTMLInputElement>('.tm-launcher__own-input')!);
+        /** The launcher's input: the app bar's field from md, the panel's own at sm. */
+        const input = (): HTMLInputElement => (md ? field() : document.querySelector<HTMLInputElement>('.tm-launcher__own-input')!);
 
         /** Opens the launcher from the Menu button, which has focus first, as a press would give it. */
         async function fromMenu(): Promise<TmLauncherHarness> {
@@ -667,13 +667,13 @@ describe('the launcher', () => {
           expect(document.activeElement).toBe(button);
         });
 
-        it(lg ? 'leaves Tab to move on from the field' : 'gives focus back to the opener on Tab, from which Tab moves on', async () => {
+        it(md ? 'leaves Tab to move on from the field' : 'gives focus back to the opener on Tab, from which Tab moves on', async () => {
           await start({ width, arabic });
           await fromMenu();
           const from = input();
           expect(press({ key: 'Tab', code: 'Tab' }, from)).toBe(false);
           expect(launcher().state()).toBe('closed');
-          expect(document.activeElement).toBe(lg ? from : menu());
+          expect(document.activeElement).toBe(md ? from : menu());
         });
 
         it('selects all the kept text when the launcher opens again from a click', async () => {
@@ -681,7 +681,7 @@ describe('the launcher', () => {
           let harness = await fromMenu();
           await harness.type('cent');
           await harness.close();
-          if (lg) {
+          if (md) {
             // A click in the field: its focus opens the launcher, and the click's release keeps the selection.
             const target = field();
             target.focus();
@@ -696,7 +696,7 @@ describe('the launcher', () => {
           expect([input().value, input().selectionStart, input().selectionEnd]).toEqual(['cent', 0, 4]);
         });
 
-        it(lg ? 'keeps focus in the field after opening a row in a new tab' : 'gives focus back to the opener after opening a row in a new tab', async () => {
+        it(md ? 'keeps focus in the field after opening a row in a new tab' : 'gives focus back to the opener after opening a row in a new tab', async () => {
           await start({ width, arabic });
           const open = vi.spyOn(window, 'open').mockReturnValue(null);
           try {
@@ -705,13 +705,13 @@ describe('the launcher', () => {
             await harness.pressKey(TestKey.ENTER, { control: true });
             expect(open).toHaveBeenCalledTimes(1);
             expect(launcher().state()).toBe('closed');
-            expect(document.activeElement).toBe(lg ? field() : menu());
+            expect(document.activeElement).toBe(md ? field() : menu());
           } finally {
             open.mockRestore();
           }
         });
 
-        if (lg) {
+        if (md) {
           it('closes on a press outside a launcher opened from the field, and stays closed as the field takes focus back', async () => {
             await start({ width, arabic });
             field().focus();
@@ -1169,8 +1169,8 @@ describe('the launcher', () => {
   });
 
   describe('surfaces', () => {
-    it('gives the panel a field of its own at md', async () => {
-      await start({ width: 900 });
+    it('gives the panel a field of its own at sm', async () => {
+      await start({ width: 700 });
       const harness = await shell.openLauncher('group-search');
       expect(await harness.getSurface()).toBe('field');
       expect(await harness.isInputFocused()).toBe(true);
@@ -1180,12 +1180,12 @@ describe('the launcher', () => {
       expect(launcher().state()).toBe('closed');
     });
 
-    it('opens the Menu modal below md, focusing Close from the Menu button and the field from search', async () => {
+    it('opens the Menu modal below sm, focusing Close from the Menu button and the field from search', async () => {
       await start({ width: 420 });
       let harness = await shell.openLauncher('menu');
       expect(await harness.getSurface()).toBe('sheet');
       expect(document.activeElement?.classList.contains('tm-launcher__close')).toBe(true);
-      // Below md, the pinned band shows.
+      // Below sm, the pinned band shows.
       expect((await outline(harness))[0]).toBe('Pinned: Centers, Corporate customers, Pin this page, Manage pins…');
       (document.activeElement as HTMLElement).click();
       await tmSettleUntil(() => document.querySelector('.tm-launcher__list') === null, 'the modal closes');
@@ -1232,10 +1232,10 @@ describe('the launcher', () => {
       expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
     });
 
-    it('closes when the viewport crosses lg while the panel is open', async () => {
+    it('closes when the viewport crosses md while the panel is open', async () => {
       await start();
       await shell.openLauncher('menu');
-      await page.viewport(900, 900);
+      await page.viewport(700, 900);
       await tmSettleUntil(() => launcher().state() === 'closed', 'the launcher closes');
       expect(await shell.isLauncherOpen()).toBe(false);
     });
@@ -1280,7 +1280,7 @@ describe('the launcher', () => {
       expect(await harness.isInputFocused()).toBe(true);
     });
 
-    it('focuses the field at once on Mod+K from lg while the chunk loads, and keeps the text typed meanwhile unselected', async () => {
+    it('focuses the field at once on Mod+K from md while the chunk loads, and keeps the text typed meanwhile unselected', async () => {
       const panel = latch();
       await start({ load: gatedLoad({ gate: panel.wait }) });
       launcher().setQuery('ac');
@@ -1356,9 +1356,9 @@ describe('the launcher', () => {
       await tmSettle();
     });
 
-    it("holds the keys typed below lg while the chunk loads, for the panel's own field, the first replacing the kept text", async () => {
+    it("holds the keys typed below md while the chunk loads, for the panel's own field, the first replacing the kept text", async () => {
       const panel = latch();
-      await start({ width: 900, load: gatedLoad({ gate: panel.wait }) });
+      await start({ width: 700, load: gatedLoad({ gate: panel.wait }) });
       launcher().setQuery('zz');
       const button = pageButton();
       button.focus();
@@ -1381,9 +1381,9 @@ describe('the launcher', () => {
       expect([own.value, own.selectionStart, own.selectionEnd]).toEqual(['cen', 3, 3]);
     });
 
-    it('closes an open that waits below lg on Tab, giving focus back to the control that had it, from which Tab moves on', async () => {
+    it('closes an open that waits below md on Tab, giving focus back to the control that had it, from which Tab moves on', async () => {
       const panel = latch();
-      await start({ width: 900, load: gatedLoad({ gate: panel.wait }) });
+      await start({ width: 700, load: gatedLoad({ gate: panel.wait }) });
       const button = pageButton();
       button.focus();
       press(MOD_K, button);

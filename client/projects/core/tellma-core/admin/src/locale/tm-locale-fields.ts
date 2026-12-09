@@ -51,7 +51,8 @@ import { ɵTmLocaleSelect } from './tm-locale-select';
 // mode does: the kit's `tm-value` over the set's label (digits, which is no
 // value set, has a view of its own). In a details layout each wraps a
 // `tm-field` with a `tmFieldEdit` template; with no details page above it, it
-// renders its select alone in a form field, bound through `value`. A
+// renders its select alone in a form field, bound through `value`, where its
+// owner may disable it or give it an error. A
 // nullable field lists "Tenant default (…)" first, naming the value the
 // tenant gives. The server stays the authority: a value outside its set
 // comes back as the field's error.
@@ -60,7 +61,15 @@ import { ɵTmLocaleSelect } from './tm-locale-select';
 const VALUE_SET_TEMPLATE = `
   @if (standalone) {
     <!-- No details page above: the select alone, in a form field of its own. -->
-    <tm-locale-select [label]="standaloneLabel()" [(value)]="value" [options]="runs()" [nullLabel]="nullable() ? nullLabel() : null" [storedText]="storedText" />
+    <tm-locale-select
+      [label]="standaloneLabel()"
+      [(value)]="value"
+      [options]="runs()"
+      [nullLabel]="nullable() ? nullLabel() : null"
+      [storedText]="storedText"
+      [disabled]="disabled()"
+      [error]="error()"
+    />
   } @else {
     <!-- In a details layout: the record's field, editing through the select. -->
     <tm-field [path]="path()">
@@ -103,6 +112,12 @@ export abstract class ɵTmLocaleField {
 
   /** The default option's text in place of "Tenant default (…)", such as the Settings page's "Language default". */
   readonly defaultLabel: InputSignal<string | undefined> = input<string | undefined>(undefined);
+
+  /** Whether the standalone field takes no input, such as on a frozen tenant. */
+  readonly disabled: InputSignalWithTransform<boolean, unknown> = input(false, { transform: booleanAttribute });
+
+  /** The standalone field's error, such as the server's refusal of its value, which marks it invalid; empty for none. */
+  readonly error: InputSignal<string> = input('');
 
   /** Whether no details page is above the field, so it binds `value`. */
   protected readonly standalone: boolean = inject(ɵTM_DETAILS_CONTEXT, { optional: true }) === null;
@@ -418,7 +433,15 @@ export class TmRegionField extends ɵTmLocaleField {
     @if (native()) {
       @if (standalone) {
         <!-- No details page above: the select alone, in a form field of its own. -->
-        <tm-locale-select [label]="standaloneLabel()" [(value)]="value" [options]="runs()" [nullLabel]="nullable() ? nullLabel() : null" [storedText]="storedText" />
+        <tm-locale-select
+          [label]="standaloneLabel()"
+          [(value)]="value"
+          [options]="runs()"
+          [nullLabel]="nullable() ? nullLabel() : null"
+          [storedText]="storedText"
+          [disabled]="disabled()"
+          [error]="error()"
+        />
       } @else {
         <!-- In a details layout: the record's field, viewed as its option reads and edited through the select. -->
         <tm-field [path]="path()">

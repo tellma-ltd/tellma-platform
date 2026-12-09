@@ -123,6 +123,15 @@
   <data name="Acme_CreditReview_Threshold" xml:space="preserve">
     <value>Share of the credit limit</value>
   </data>
+  <data name="Acme_CreditReview_Run" xml:space="preserve">
+    <value>Run review</value>
+  </data>
+  <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
+    <value>{count, plural, one {# customer has a credit limit.} other {# customers have a credit limit.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Failed" xml:space="preserve">
+    <value>Couldn't run the review.</value>
+  </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
     <value>Sales invoice</value>
@@ -159,6 +168,12 @@
   </data>
   <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
     <value>Open</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments" xml:space="preserve">
+    <value>Related documents</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments_None" xml:space="preserve">
+    <value>This customer has no other invoices.</value>
   </data>
   <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
     <value>Assign</value>

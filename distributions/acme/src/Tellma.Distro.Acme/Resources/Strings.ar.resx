@@ -123,6 +123,15 @@
   <data name="Acme_CreditReview_Threshold" xml:space="preserve">
     <value>النسبة من حد الائتمان</value>
   </data>
+  <data name="Acme_CreditReview_Run" xml:space="preserve">
+    <value>تشغيل المراجعة</value>
+  </data>
+  <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
+    <value>{count, plural, zero {لا يوجد عملاء لديهم حد ائتمان.} one {عميل واحد لديه حد ائتمان.} two {عميلان لديهما حد ائتمان.} few {# عملاء لديهم حد ائتمان.} many {# عميلًا لديهم حد ائتمان.} other {# عميل لديهم حد ائتمان.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Failed" xml:space="preserve">
+    <value>تعذّر تشغيل المراجعة.</value>
+  </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
     <value>فاتورة المبيعات</value>
@@ -159,6 +168,12 @@
   </data>
   <data name="Acme_SalesInvoice_TabOpen" xml:space="preserve">
     <value>المفتوحة</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments" xml:space="preserve">
+    <value>مستندات ذات صلة</value>
+  </data>
+  <data name="Acme_SalesInvoice_RelatedDocuments_None" xml:space="preserve">
+    <value>ليس لهذا العميل فواتير أخرى.</value>
   </data>
   <data name="Acme_SalesInvoice_Action_Assign" xml:space="preserve">
     <value>إسناد</value>

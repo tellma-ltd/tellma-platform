@@ -27,7 +27,9 @@
  *   TELLMA_E2E_DATABASES       the deployment's name in its databases' names,
  *                              `e2e` by default (lower-case letters and digits)
  *   TELLMA_E2E_HOST_DIR        the host's own output (its log and blob root),
- *                              .artifacts/host by default
+ *                              .artifacts/host by default; on Windows, a blob
+ *                              root that path would make too long moves to the
+ *                              user's temporary directory
  *   TELLMA_E2E_PROVISION       live tenants to provision after the migration,
  *                              as `<id>=<name>` pairs separated by semicolons
  *
@@ -40,8 +42,9 @@
  * Usage: node host/acme-e2e-host.mjs   (Playwright's webServer runs it)
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -62,6 +65,21 @@ const artifacts = process.env['TELLMA_E2E_HOST_DIR']
   : join(packageDir, '.artifacts', 'host');
 const acmeSrc = join(repoRoot, 'distributions', 'acme', 'src');
 const windows = process.platform === 'win32';
+
+/** The longest root the file-system blob store accepts on Windows, so its deepest blob path fits 260 characters. */
+const MAX_WINDOWS_BLOB_ROOT = 153;
+
+// The blob root: beside the host's log, unless a deep clone on Windows makes
+// that path longer than the blob store accepts. It then moves to a short
+// folder of the user's temporary directory, named after the host's output
+// folder, so two clones never share one.
+const blobRoot =
+  !windows || join(artifacts, 'blobs').length <= MAX_WINDOWS_BLOB_ROOT
+    ? join(artifacts, 'blobs')
+    : join(
+        tmpdir(),
+        `tellma-blobs-${createHash('sha256').update(artifacts.toLowerCase()).digest('hex').slice(0, 12)}`,
+      );
 
 /** The children to stop when the host stops, newest first. */
 const cleanups = [];
@@ -118,7 +136,14 @@ try {
     Tellma__Catalog__ConnectionString: sql.catalog,
     Tellma__Sql__Profiles__default: sql.profile,
     Tellma__Sql__DatabasePrefix: sql.prefix,
+    // The migrator stages the sample pictures where the web host reads them.
+    Tellma__Blobs__FileSystem__RootPath: blobRoot,
   };
+  if (blobRoot !== join(artifacts, 'blobs')) {
+    log(
+      `the blobs are kept in ${blobRoot}: the output folder's path is too long for the blob store on Windows`,
+    );
+  }
   const migrator = (/** @type {string[]} */ build, /** @type {string[]} */ command) =>
     run(
       'dotnet',
@@ -187,19 +212,27 @@ try {
       ...settings,
       Email__Provider: 'development-drop',
       Email__DevelopmentDrop__Directory: mailDrop,
-      Tellma__Blobs__FileSystem__RootPath: join(artifacts, 'blobs'),
       // Every worker's browser reaches the host from one loopback address, and
       // parallel tests share the principals, so the per-address and per-user
       // request rates stand for a whole office, not one person: the defaults
-      // (60 anonymous requests a minute per address) would refuse a run.
+      // (60 anonymous requests a minute per address) would refuse a run. So
+      // do the per-user Excel slots: one user's flows in parallel workers
+      // export and import at once, where the defaults (2 exports, 1 import)
+      // would refuse all but the first.
       Tellma__Api__AnonymousRequestsPerMinutePerIp: '100000',
       Tellma__Api__RequestsPerMinutePerUser: '100000',
       Tellma__Api__RequestsPerMinutePerUserAcrossTenants: '100000',
+      Tellma__Api__ConcurrentExportsPerUser: '64',
+      Tellma__Api__ConcurrentImportsPerUser: '64',
       // The same loopback address asks the identity engine for every
       // principal's sign-in code, one each on a fresh host: the default of 10
       // codes an hour per address is one office's, below the suite's
       // principals. Development accepts the raise; production refuses it.
       TellmaIdentity__Development__MaxEmailCodesPerAddressPerHour: '200',
+      // The support flows send requests as the shared principals in every project and on every
+      // run, and a local database outlives its run: the daily limit (20 by default) stands for
+      // the office too.
+      Tellma__Support__MaxRequestsPerUserPerDay: '1000',
     },
     join(artifacts, 'host.log'),
   );

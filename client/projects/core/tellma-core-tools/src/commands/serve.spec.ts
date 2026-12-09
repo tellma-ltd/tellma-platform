@@ -40,8 +40,17 @@ describe('the proxy', () => {
     }
   });
 
+  it("sends ASP.NET Core's static web assets to the web host, which the server's own pages link from the root", () => {
+    for (const url of ['/_content/Tellma.Identity/css/identity.css', '/_content/Tellma.Identity/js/login.page.js?v=1']) {
+      expect(match(url), url).toBe(true);
+    }
+    // With no routing words at all, the static web assets are still sent on.
+    const bare = tmProxyConfig({ ...ROUTING, serverFirstSegments: [], serverTenantSegments: [] }, 7100);
+    expect(Object.keys(bare)).toEqual(['^/(?:_content)(?:[/?#]|$)']);
+  });
+
   it("keeps the app's own paths, including words that only begin like a server word", () => {
-    for (const url of ['/', '/apiary', '/tenants', '/12/settings', '/12/hubs', '/x/api', '/main-ABCD1234.js', '/xwell-known']) {
+    for (const url of ['/', '/apiary', '/tenants', '/12/settings', '/12/hubs', '/x/api', '/main-ABCD1234.js', '/xwell-known', '/_contents', '/12/_content/x']) {
       expect(match(url), url).toBe(false);
     }
   });

@@ -20,6 +20,7 @@ import {
   tiles,
 } from '../support/search';
 import { closeHeld, holdPreferenceWrites } from '../support/shell';
+import { exportButton, importButton, importDialog } from '../support/transfer';
 
 // The search page under axe (spec 0030 §5.3, §19 WCAG AA): in the light and
 // the dark theme, and in each project's direction, the page passes in each
@@ -27,9 +28,11 @@ import { closeHeld, holdPreferenceWrites } from '../support/shell';
 // data, no matches, an invalid filter, a calculation error and a failed
 // read), with each of its popups open (the Filters popup, a column's
 // filter, the column editor, the tabs' menu and a row's context menu), in
-// selection mode with the Actions menu open, as a search tree and as tiles.
-// The states a server cannot be asked for are answered in the browser: the
-// empty page, the calculation error and the failure.
+// selection mode with the Actions menu open, as a search tree and as tiles;
+// and the Export menu with the import dialog at its file, check and result
+// steps. The states a server cannot be asked for are answered in the
+// browser: the empty page, the calculation error, the failure, and the
+// import's plan and refusal.
 
 /** The themes. */
 const THEMES = ['light', 'dark'] as const;
@@ -81,6 +84,55 @@ const STATE = 'tm-search-host tm-search-state, tm-search-host tm-error-state';
 function shownState(page: Page): Locator {
   return page.locator(STATE).filter({ visible: true }).first();
 }
+
+/**
+ * The plan the inspection answers in the browser: a main sheet whose
+ * column B maps to nothing, so the check shows its choice.
+ */
+const UNMAPPED_PLAN = {
+  sheets: [
+    {
+      sheet: 'Customers',
+      status: 'Parent',
+      rows: '40',
+      columns: [
+        {
+          column: 'A',
+          header: 'Code',
+          path: 'Code',
+          status: 'Mapped',
+          language: null,
+          suggestions: [],
+        },
+        {
+          column: 'B',
+          header: 'Title',
+          path: null,
+          status: 'Unmapped',
+          language: null,
+          suggestions: ['Name'],
+        },
+      ],
+    },
+  ],
+  rowKeyCandidates: ['Code'],
+  defaultRowKey: 'Code',
+  totalRows: '40',
+  requiresBackground: false,
+  atomicAllowed: false,
+  warnings: [],
+};
+
+/** The errors the import's refusal lists, more than the result's box shows at once. */
+const REFUSED_ERRORS = Array.from({ length: 40 }, (_, index) => ({
+  code: 'Required',
+  message: 'Name is required.',
+  sheet: 'Customers',
+  row: index + 2,
+  column: 'B',
+  header: 'Title',
+  arguments: {},
+}));
 
 test.describe('the search page under axe', () => {
   for (const theme of THEMES) {
@@ -231,6 +283,90 @@ test.describe('the search page under axe', () => {
         await settleRead(page, 'customers', () => page.goto('/1/customers?view=tiles'));
         await expect(tiles(page).first()).toBeVisible();
         await expect(tiles(page).first().locator('.tm-tiles__image tm-image')).toBeVisible();
+        await scan(page);
+      });
+    });
+  }
+});
+
+test.describe('the Export menu and the import dialog under axe', () => {
+  for (const theme of THEMES) {
+    test.describe(theme, () => {
+      test.use({ colorScheme: theme });
+
+      test.beforeEach(async ({ page, cast }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        // Import needs the customers' create-and-edit permission, which the editor holds in both
+        // tenants and the Arabic project's user, a sales representative, lacks.
+        await signInAs(page, cast.editor);
+        // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
+        await warmUp(page, '/1');
+        await holdPreferenceWrites(page);
+      });
+
+      // The page closes while its writes are still held, so none reaches the user's stored preferences.
+      test.afterEach(async ({ page }) => {
+        await closeHeld(page);
+      });
+
+      test("the Export menu and the import dialog's file, check and result steps pass axe", async ({
+        page,
+      }) => {
+        // The inspection's plan and the import's refusal are answered here, so nothing is imported.
+        await page.context().route(
+          (url) => url.pathname === '/2/api/web/customers/inspect-import',
+          (route) =>
+            route.request().method() === 'POST'
+              ? route.fulfill({ json: UNMAPPED_PLAN })
+              : route.fallback(),
+        );
+        await fakeProblem(page, 'web/customers/import', {
+          status: 422,
+          code: 'validation',
+          extensions: {
+            errors: REFUSED_ERRORS,
+            errorDetails: { totalErrors: REFUSED_ERRORS.length, committedRowRanges: [] },
+          },
+        });
+        await settleRead(page, 'customers', () => page.goto('/2/customers?view=grid'));
+        await expect(gridRows(page).first()).toBeVisible();
+
+        // --- The Export menu ---
+        await exportButton(page).click();
+        await scanThenClose(page, page.getByRole('menu'));
+
+        // --- The file step ---
+        await importButton(page).click();
+        const dialog = importDialog(page);
+        await expect(dialog).toHaveAttribute('data-step', 'file');
+        await scan(page);
+
+        // --- The check step, column B's choice open to the user ---
+        const chooser = page.waitForEvent('filechooser');
+        await dialog.locator('tm-dropzone').click();
+        // A zip archive's signature, so the blob store keeps the declared workbook type.
+        await (
+          await chooser
+        ).setFiles({
+          name: 'customers.xlsx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          buffer: Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('axe')]),
+        });
+        await expect(dialog).toHaveAttribute('data-step', 'check');
+        await expect(dialog.locator('[data-tm-import-columns] tm-select')).toBeVisible();
+        await scan(page);
+
+        // --- The result step: the refusal's errors, in a box that scrolls ---
+        await dialog.locator('[data-tm-import-ignore-unmapped]').getByRole('checkbox').check();
+        await expect(dialog.locator('[data-tm-import-run]')).not.toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+        await dialog.locator('[data-tm-import-run]').click();
+        await expect(dialog).toHaveAttribute('data-step', 'result');
+        await expect(dialog.locator('[data-tm-import-table] tbody tr')).toHaveCount(
+          REFUSED_ERRORS.length,
+        );
         await scan(page);
       });
     });

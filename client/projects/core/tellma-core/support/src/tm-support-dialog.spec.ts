@@ -17,6 +17,8 @@ import {
   TmSupport,
   tmEnglish,
   type TmUploadOptions,
+  ɵTM_SUPPORT_LOAD,
+  type ɵTmSupportModule,
   type ɵTmSupportSnapshot,
 } from '@tellma/core';
 import {
@@ -53,7 +55,8 @@ import { TM_SUPPORT_DUMP_MAX_BYTES } from './tm-support-dump';
 // the step it dropped in, in Download only too; Escape aborting an upload;
 // the size cap's page-data notice; Download only with its reasons, from the
 // 5xx dialog's Report this problem too; and the accessibility rules on every
-// state, in both themes and both directions.
+// state, Unavailable's offline line included, in both themes and both
+// directions.
 
 /** The accessibility rules the platform holds every surface to. */
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -86,6 +89,8 @@ interface TmDialogRigOptions {
   readonly displayMedia?: TmDisplayMediaRequest;
   /** The user's language; English by default. */
   readonly language?: 'en' | 'ar';
+  /** The support entry point's loader, when not the real one. */
+  readonly load?: () => Promise<ɵTmSupportModule>;
 }
 
 /** Starts the app in tenant 17 on the credit review page, with support requests on, and gives what a test drives. */
@@ -101,7 +106,10 @@ async function setUp(options: TmDialogRigOptions = {}): Promise<TmDialogRig> {
       me: { ...me, user: { ...me.user, ...(language === 'ar' && { preferredLanguage: 'ar' }) } },
       settings: { ...settings, languages: [...settings.languages, { code: 'ar', nativeName: 'العربية', symbol: 'ع', isRightToLeft: true }] },
     },
-    providers: [{ provide: TM_DISPLAY_MEDIA, useValue: options.displayMedia ?? tmFakeDisplayMedia() }],
+    providers: [
+      { provide: TM_DISPLAY_MEDIA, useValue: options.displayMedia ?? tmFakeDisplayMedia() },
+      ...(options.load === undefined ? [] : [{ provide: ɵTM_SUPPORT_LOAD, useValue: options.load }]),
+    ],
   });
   await TestBed.inject(TmClientStore).put({ kind: 'user', sub: TM_TEST_SUB }, 'distribution', { tag: null, savedAt: Date.now(), data: info });
   rig.api.respond('/api/distribution-info', info);
@@ -934,6 +942,14 @@ describe('TmSupportDialog', () => {
           const rig = await setUp({ language, state: 'ReadOnly' });
           useTheme(theme);
           await openDialog(rig);
+          expect(await violations(theme)).toEqual([]);
+        });
+
+        it(`passes the accessibility rules in Unavailable, when the support entry point does not load (${language}, ${theme})`, async () => {
+          const rig = await setUp({ language, load: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')) });
+          useTheme(theme);
+          rig.support.open();
+          await tmSettleUntil(() => document.querySelector('tm-support-offline tm-kbd') !== null, 'the offline line shows');
           expect(await violations(theme)).toEqual([]);
         });
       }

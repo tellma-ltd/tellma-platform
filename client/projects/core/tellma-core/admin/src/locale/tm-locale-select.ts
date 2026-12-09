@@ -81,8 +81,8 @@ import type { TmLocaleRun } from './tm-locale-options';
       </tm-select>
     } @else {
       <!-- Standalone: the select in a form field of its own, bound through value. -->
-      <tm-form-field [label]="label()">
-        <tm-select [(value)]="value" [placeholder]="placeholder()" [displayWith]="displayWith">
+      <tm-form-field [label]="label()" [error]="error()">
+        <tm-select [(value)]="value" [placeholder]="placeholder()" [displayWith]="displayWith" [disabled]="disabled()" [invalid]="error() !== ''">
           @if (nullLabel(); as text) {
             <tm-option [value]="null" [label]="text"><span dir="auto">{{ text }}</span></tm-option>
           }
@@ -125,6 +125,12 @@ export class ɵTmLocaleSelect {
 
   /** The standalone form field's label. */
   readonly label: InputSignal<string> = input('');
+
+  /** Whether the standalone select takes no input. */
+  readonly disabled: InputSignal<boolean> = input(false);
+
+  /** The standalone select's error, which marks it invalid; empty for none. */
+  readonly error: InputSignal<string> = input('');
 
   /** The options, in runs. */
   readonly options: InputSignal<readonly TmLocaleRun[]> = input.required<readonly TmLocaleRun[]>();
