@@ -1,0 +1,818 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReportDocument",
+  "type": "object",
+  "properties": {
+    "formatVersion": {
+      "type": "integer"
+    },
+    "parameters": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label3": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "labelKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "default": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Numeric",
+              "String",
+              "Bool",
+              "Date",
+              "DateTime",
+              "DateTimeOffset",
+              "Guid",
+              null
+            ]
+          },
+          "entity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display": {
+            "enum": [
+              "number",
+              "integer",
+              "percent",
+              "monthName",
+              "weekdayName",
+              "text",
+              "enum",
+              "date",
+              "month",
+              "quarter",
+              "year",
+              "datetime",
+              "instant",
+              "bool",
+              null
+            ]
+          },
+          "format": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "decimals": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "grouping": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "dateStyle": {
+                "enum": [
+                  "numeric",
+                  "medium",
+                  "long",
+                  null
+                ]
+              },
+              "calendar": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "et",
+                  "gc",
+                  "uq",
+                  null
+                ]
+              },
+              "enum": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "choices": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "label2": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "label3": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "labelKey": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "value"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "key"
+        ]
+      }
+    },
+    "filter": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "list": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expr": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label2": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label3": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "labelKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "display": {
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "monthName",
+                  "weekdayName",
+                  "text",
+                  "enum",
+                  "date",
+                  "month",
+                  "quarter",
+                  "year",
+                  "datetime",
+                  "instant",
+                  "bool",
+                  null
+                ]
+              },
+              "format": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "decimals": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "grouping": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "dateStyle": {
+                    "enum": [
+                      "numeric",
+                      "medium",
+                      "long",
+                      null
+                    ]
+                  },
+                  "calendar": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "et",
+                      "gc",
+                      "uq",
+                      null
+                    ]
+                  },
+                  "enum": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "choices": {
+                    "$ref": "#/properties/parameters/items/properties/format/properties/choices"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "orderBy": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "term": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "expr": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "desc": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "top": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "columns"
+      ]
+    },
+    "summary": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/properties/list/properties/columns/items"
+          }
+        },
+        "orderBy": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/properties/list/properties/orderBy/items"
+          }
+        },
+        "having": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "top": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "totals": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "columns"
+      ]
+    },
+    "pivot": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "order": {
+                "enum": [
+                  "asc",
+                  "desc",
+                  null
+                ]
+              },
+              "expand": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "tree": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "attributes": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/properties/list/properties/columns/items"
+                }
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expr": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label2": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label3": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "labelKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "display": {
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "monthName",
+                  "weekdayName",
+                  "text",
+                  "enum",
+                  "date",
+                  "month",
+                  "quarter",
+                  "year",
+                  "datetime",
+                  "instant",
+                  "bool",
+                  null
+                ]
+              },
+              "format": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "decimals": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "grouping": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "dateStyle": {
+                    "enum": [
+                      "numeric",
+                      "medium",
+                      "long",
+                      null
+                    ]
+                  },
+                  "calendar": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "et",
+                      "gc",
+                      "uq",
+                      null
+                    ]
+                  },
+                  "enum": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "choices": {
+                    "$ref": "#/properties/parameters/items/properties/format/properties/choices"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/properties/pivot/properties/rows/items"
+          }
+        },
+        "measures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/properties/list/properties/columns/items"
+          }
+        },
+        "having": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rowTotals": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "columnTotals": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rows",
+        "columns",
+        "measures"
+      ]
+    },
+    "chart": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "column",
+            "bar",
+            "line",
+            "area",
+            "pie",
+            "doughnut",
+            "card"
+          ]
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/properties/pivot/properties/rows/items"
+          }
+        },
+        "measure": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expr": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label2": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label3": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "labelKey": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "display": {
+              "enum": [
+                "number",
+                "integer",
+                "percent",
+                "monthName",
+                "weekdayName",
+                "text",
+                "enum",
+                "date",
+                "month",
+                "quarter",
+                "year",
+                "datetime",
+                "instant",
+                "bool",
+                null
+              ]
+            },
+            "format": {
+              "$ref": "#/properties/list/properties/columns/items/properties/format"
+            }
+          },
+          "additionalProperties": false
+        },
+        "having": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "top": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "orderBy": {
+          "enum": [
+            "dimension",
+            "measure",
+            null
+          ]
+        },
+        "order": {
+          "enum": [
+            "asc",
+            "desc",
+            null
+          ]
+        },
+        "options": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "stack": {
+              "enum": [
+                "none",
+                "stacked",
+                "normalized",
+                null
+              ]
+            },
+            "legend": {
+              "enum": [
+                "auto",
+                "none",
+                "top",
+                "bottom",
+                "start",
+                "end",
+                null
+              ]
+            },
+            "markers": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "labels": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "palette": {
+              "enum": [
+                "categorical",
+                "sequential",
+                "diverging",
+                null
+              ]
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "thresholds": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "number"
+                  },
+                  "tone": {
+                    "enum": [
+                      "positive",
+                      "warning",
+                      "negative"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value",
+                  "tone"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "dimensions",
+        "measure"
+      ]
+    },
+    "drillColumns": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "formatVersion"
+  ]
+}

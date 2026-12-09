@@ -5,11 +5,14 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Composition;
+using Tellma.Core.Data.Queries;
 using Tellma.Core.Localization;
+using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
 {
@@ -17,7 +20,7 @@ namespace Tellma.Core.Reports
     ///     Registers what the stored reports' stack needs beyond <see cref="CoreFeature" />'s
     ///     contribution: its options, bound from <c>Tellma:Reports</c> and validated by the startup
     ///     gate; the read-through into dashboards, empty unless the dashboards' feature registers its
-    ///     own; and the service's collaborators.
+    ///     own; and the service's collaborators, the definition documents' validator among them.
     /// </summary>
     internal static class ReportsComposition
     {
@@ -45,6 +48,13 @@ namespace Tellma.Core.Reports
                     provider.GetRequiredService<ResourceTexts>(),
                     provider.GetRequiredService<ILabelProvider>(),
                     provider.GetRequiredService<ILocalizationNegotiator>(),
+                    provider.GetRequiredService<IEntityMetadataProvider>()),
+                new ReportValidator(
+                    provider.GetRequiredService<IStackRegistry>(),
+                    provider.GetRequiredService<QueryexSchemaProvider>(),
+                    provider.GetRequiredService<QueryexEngine>(),
+                    provider.GetRequiredService<NamedEnums>(),
+                    provider.GetRequiredService<IValueSetRegistry>(),
                     provider.GetRequiredService<IEntityMetadataProvider>()),
                 prefixes));
         }

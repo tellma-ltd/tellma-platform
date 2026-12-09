@@ -1,0 +1,35 @@
+{
+  "root": "fixture.Widget",
+  "kind": "Summary",
+  "expected": [
+    {
+      "pointer": "/summary/columns/1/path",
+      "code": "Report.BlobTermNotInList"
+    },
+    {
+      "pointer": "/summary/totals",
+      "code": "Report.TotalsNeedMeasure"
+    },
+    {
+      "pointer": "/drillColumns/0",
+      "code": "Report.UnknownPath"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "summary": {
+      "columns": [
+        {
+          "path": "Kind"
+        },
+        {
+          "path": "Image"
+        }
+      ],
+      "totals": true
+    },
+    "drillColumns": [
+      "Nope"
+    ]
+  }
+}

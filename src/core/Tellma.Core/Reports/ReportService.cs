@@ -22,9 +22,10 @@ namespace Tellma.Core.Reports
     // again when the root or the kind changes under a slot that still holds the old default, binds
     // the definition document strictly, stamps the query language version its expressions were
     // written in, keeps the seeds' codes to the seeds (§13), and refuses to delete a report a
-    // dashboard's widget shows (§5.6). The three sharing actions delegate to the shareable's
+    // dashboard's widget shows (§5.6). The document is checked against the tenant's schema (§3.4),
+    // and stored with a bare-path expression as its path (§3.1). The three sharing actions delegate to the shareable's
     // commands (§5.4); the audience delegates to the audience resolver (§6).
-    /// <summary>The stored reports' stack service: default titles, the document's binding and version, reserved codes, the sharing actions and the audience.</summary>
+    /// <summary>The stored reports' stack service: default titles, the document's check and version, reserved codes, the sharing actions and the audience.</summary>
     /// <param name="factory">The pipeline factory the scope resolves.</param>
     /// <param name="commands">The reports' sharing commands.</param>
     /// <param name="dashboards">The read-through into dashboards, which says which reports a widget shows.</param>
@@ -159,9 +160,9 @@ namespace Tellma.Core.Reports
         }
 
         /// <summary>
-        ///     Runs the ownership rules, then binds each document, stamps its query language version,
-        ///     derives the default titles again under a changed root or kind, and keeps the seeds'
-        ///     codes to the seeds.
+        ///     Runs the ownership rules, then checks each document against the tenant's schema and
+        ///     stores it normalized, stamps its query language version, derives the default titles
+        ///     again under a changed root or kind, and keeps the seeds' codes to the seeds.
         /// </summary>
         /// <param name="context">The save's context.</param>
         /// <returns>A task that completes when the rules ran.</returns>
@@ -172,17 +173,29 @@ namespace Tellma.Core.Reports
             // The base loads the before images, which every rule below reads.
             await base.ValidateAsync(context).ConfigureAwait(false);
             TenantSettings? settings = context.Context.TenantSettings;
+            MultilingualShape shape = settings?.Shape
+                ?? throw new InvalidOperationException("The tenant's settings are not loaded in this scope, so a report's document has no schema to be checked against.");
             int slots = ReportTitles.Slots(settings);
             for (int index = 0; index < context.Entities.Count; index++)
             {
                 Report row = context.Entities[index];
                 Report? before = context.IsNew(index) ? null : context.Before(index);
 
-                // --- The document, bound strictly; its version follows its expressions ---
+                // --- The document, checked against the tenant's schema and stored normalized; its version follows its expressions ---
                 ReportDocument? document = null;
-                if (row.DefinitionJson is string json && !ReportDocuments.TryParse(json, out document, out string? pointer))
+                if (row.DefinitionJson is string json)
                 {
-                    context.Errors.Add(index, static x => x.DefinitionJson, ReportValidationCodes.UnknownMember, Arguments(("pointer", pointer)));
+                    ReportValidation validation = _dependencies.Validator.Validate(row.Root ?? string.Empty, row.Kind, json, shape);
+                    foreach (ReportProblem problem in validation.Problems)
+                    {
+                        context.Errors.Add(index, static x => x.DefinitionJson, problem.Code, problem.Arguments);
+                    }
+
+                    document = validation.Document;
+                    if (validation.Rewritten is string normalized)
+                    {
+                        row.DefinitionJson = normalized;
+                    }
                 }
 
                 row.QueryexVersion = Version(document, before);
@@ -248,7 +261,7 @@ namespace Tellma.Core.Reports
         ///     The query language version a row is stored under: the current one when the row is new
         ///     or any of its expressions changed, else the stored one.
         /// </summary>
-        /// <param name="document">The row's bound document; null when it failed to bind, which the save then refuses.</param>
+        /// <param name="document">The row's bound document, normalized; null when it failed to bind, which the save then refuses.</param>
         /// <param name="before">The row's before image; null for a new row.</param>
         /// <returns>The version.</returns>
         internal static int Version(ReportDocument? document, Report? before)

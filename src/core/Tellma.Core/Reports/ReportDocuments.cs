@@ -3,42 +3,81 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Collections.Frozen;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Reports;
 
 namespace Tellma.Core.Reports
 {
     // Spec 0033 §3.1: the document binds strictly into its records under the platform's JSON
-    // options: an unknown member, a reserved one or a value of the wrong shape is a binding failure,
-    // which names the member by its RFC 6901 pointer. Spec 0033 §2.1: a stored report's
-    // QueryexVersion follows its expressions (the filter, each having, each term's expr, each order
-    // expression and each parameter default); paths and drill columns are column keys, not
+    // options: an unknown member, a reserved one, a required one left out or a value of the wrong
+    // shape is a binding failure, which names the member by its RFC 6901 pointer and is reported
+    // under the rule that owns the member (§3.4): an unknown display is Report.DisplayIncompatible,
+    // a reserved chart type Report.ChartTypeUnsupported, a list's having Report.HavingNotAllowed,
+    // anything else Report.UnknownMember. A document over 256 KB and a format version other than
+    // 1 are refused before binding (§3.4 rule 12). Spec 0033 §2.1: a stored report's
+    // QueryexVersion follows its expressions (the filter, each having, each term's expr, each
+    // order expression and each parameter default); paths and drill columns are column keys, not
     // expressions.
     /// <summary>Binds stored reports' definition documents and reads their query language expressions.</summary>
     internal static class ReportDocuments
     {
+        /// <summary>The most bytes a document's UTF-8 text may take: 256 KB.</summary>
+        public const int MaxSize = 256 * 1024;
+
+        /// <summary>The format version this platform reads and writes.</summary>
+        public const int FormatVersion = 1;
+
+        /// <summary>The chart types reserved for later renderers, refused at save.</summary>
+        private static readonly FrozenSet<string> ReservedChartTypes = FrozenSet.Create(StringComparer.OrdinalIgnoreCase, "heatmap", "treemap", "gauge");
+
         /// <summary>Binds a document strictly.</summary>
         /// <param name="json">The document's JSON.</param>
         /// <param name="document">The bound document; null when binding failed.</param>
-        /// <param name="pointer">The RFC 6901 pointer of the member that failed to bind; the empty pointer for the document itself; null on success.</param>
+        /// <param name="problem">Why the document did not bind; null on success.</param>
         /// <returns>True when the document bound.</returns>
-        public static bool TryParse(string json, out ReportDocument? document, out string? pointer)
+        public static bool TryParse(string json, out ReportDocument? document, out ReportProblem? problem)
         {
             ArgumentNullException.ThrowIfNull(json);
+            document = null;
+
+            // --- The size, before anything is read ---
+            int size = Encoding.UTF8.GetByteCount(json);
+            if (size > MaxSize)
+            {
+                problem = ReportProblem.Of(ReportValidationCodes.TooLarge, string.Empty, ("size", size), ("max", MaxSize));
+                return false;
+            }
+
+            // --- The raw text, which a binding failure is explained against; null when it is not JSON ---
+            using JsonDocument? raw = Raw(json);
+
+            // --- A version this platform does not read, refused before its members are judged against this version's shape ---
+            if (raw?.RootElement is { ValueKind: JsonValueKind.Object } root
+                && Member(root, "formatVersion") is { ValueKind: JsonValueKind.Number } stated
+                && stated.TryGetInt64(out long version)
+                && version != FormatVersion)
+            {
+                problem = ReportProblem.Of(ReportValidationCodes.FormatUnsupported, "/formatVersion", ("version", version), ("supported", FormatVersion));
+                return false;
+            }
+
+            // --- The binding itself ---
             try
             {
                 document = JsonSerializer.Deserialize<ReportDocument>(json, TellmaJson.Options);
-                pointer = document is null ? string.Empty : null;
-                return document is not null;
+                problem = document is null ? ReportProblem.Of(ReportValidationCodes.UnknownMember, string.Empty) : null;
             }
             catch (JsonException exception)
             {
-                document = null;
-                pointer = Pointer(exception.Path);
-                return false;
+                problem = Failure(raw, Pointer(exception.Path));
             }
+
+            return document is not null;
         }
 
         /// <summary>The query language expressions of a document, in document order.</summary>
@@ -129,6 +168,158 @@ namespace Tellma.Core.Reports
             }
 
             return pointer.ToString();
+        }
+
+        /// <summary>The reference tokens of an RFC 6901 pointer, unescaped.</summary>
+        /// <param name="pointer">The pointer; empty for the document.</param>
+        /// <returns>The tokens; none for the document.</returns>
+        internal static IReadOnlyList<string> Tokens(string pointer)
+        {
+            ArgumentNullException.ThrowIfNull(pointer);
+            return pointer.Length == 0
+                ? []
+                : [.. pointer[1..].Split('/').Select(static token => token.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal))];
+        }
+
+        /// <summary>Explains a binding failure under the rule that owns the member at fault.</summary>
+        /// <param name="raw">The raw document; null when the text is not JSON.</param>
+        /// <param name="pointer">The pointer the failure names.</param>
+        /// <returns>The problem.</returns>
+        private static ReportProblem Failure(JsonDocument? raw, string pointer)
+        {
+            Type? type = TypeAt(pointer);
+            JsonElement? value = raw is null ? null : At(raw.RootElement, pointer);
+
+            // --- A required member left out: the failure names the object, the problem names the member ---
+            if (value is { ValueKind: JsonValueKind.Object } container && type is not null && MissingRequired(type, container) is string missing)
+            {
+                return ReportProblem.Of(ReportValidationCodes.UnknownMember, pointer + "/" + missing);
+            }
+
+            // --- The members whose refusal another rule owns ---
+            string? text = value is { ValueKind: JsonValueKind.String } written ? written.GetString() : null;
+            bool listHaving = Tokens(pointer) is [string block, string member]
+                && string.Equals(block, "list", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(member, "having", StringComparison.OrdinalIgnoreCase);
+            return type == typeof(ReportDisplay) ? ReportProblem.Of(ReportValidationCodes.DisplayIncompatible, pointer, ("display", text), ("type", null))
+                : type == typeof(ReportChartType) && text is not null && ReservedChartTypes.Contains(text) ? ReportProblem.Of(ReportValidationCodes.ChartTypeUnsupported, pointer, ("type", text))
+                : listHaving ? ReportProblem.Of(ReportValidationCodes.HavingNotAllowed, pointer)
+                : ReportProblem.Of(ReportValidationCodes.UnknownMember, pointer);
+        }
+
+        /// <summary>Parses the text as a JSON document, without binding it.</summary>
+        /// <param name="json">The text.</param>
+        /// <returns>The document; null when the text is not JSON.</returns>
+        private static JsonDocument? Raw(string json)
+        {
+            try
+            {
+                return JsonDocument.Parse(json);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>A member of an object, matched ignoring case as the binding matches it.</summary>
+        /// <param name="element">The object.</param>
+        /// <param name="name">The member's name.</param>
+        /// <returns>The member's value; null when the object has none by that name.</returns>
+        private static JsonElement? Member(JsonElement element, string name)
+        {
+            foreach (JsonProperty property in element.EnumerateObject())
+            {
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return property.Value;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The value an RFC 6901 pointer names in a raw document.</summary>
+        /// <param name="root">The document's root.</param>
+        /// <param name="pointer">The pointer.</param>
+        /// <returns>The value; null when the pointer names none.</returns>
+        private static JsonElement? At(JsonElement root, string pointer)
+        {
+            JsonElement current = root;
+            foreach (string token in Tokens(pointer))
+            {
+                // A failure names an object's member as written, so the exact name is tried first.
+                if (current.ValueKind == JsonValueKind.Object)
+                {
+                    if (current.TryGetProperty(token, out JsonElement exact))
+                    {
+                        current = exact;
+                    }
+                    else if (Member(current, token) is JsonElement member)
+                    {
+                        current = member;
+                    }
+                    else
+                    {
+                        return null;
+                    }
+                }
+                else if (current.ValueKind == JsonValueKind.Array
+                    && int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out int index)
+                    && index < current.GetArrayLength())
+                {
+                    current = current[index];
+                }
+                else
+                {
+                    return null;
+                }
+            }
+
+            return current;
+        }
+
+        /// <summary>The declared type of the member an RFC 6901 pointer names, as the document's records declare it.</summary>
+        /// <param name="pointer">The pointer.</param>
+        /// <returns>The member's type, nullable value types unwrapped; null when the records declare no such member.</returns>
+        private static Type? TypeAt(string pointer)
+        {
+            Type current = typeof(ReportDocument);
+            foreach (string token in Tokens(pointer))
+            {
+                JsonTypeInfo info = TellmaJson.Options.GetTypeInfo(current);
+                Type? next = info.Kind switch
+                {
+                    JsonTypeInfoKind.Object => info.Properties
+                        .FirstOrDefault(property => string.Equals(property.Name, token, StringComparison.OrdinalIgnoreCase))?.PropertyType,
+                    JsonTypeInfoKind.Enumerable => info.ElementType,
+                    JsonTypeInfoKind.None or JsonTypeInfoKind.Dictionary => null,
+                    _ => null,
+                };
+                if (next is null)
+                {
+                    return null;
+                }
+
+                current = Nullable.GetUnderlyingType(next) ?? next;
+            }
+
+            return current;
+        }
+
+        /// <summary>The first required member of a record that a raw object leaves out.</summary>
+        /// <param name="type">The record's type.</param>
+        /// <param name="container">The raw object.</param>
+        /// <returns>The member's wire name; null when the object holds every required member, or the type is no record.</returns>
+        private static string? MissingRequired(Type type, JsonElement container)
+        {
+            JsonTypeInfo info = TellmaJson.Options.GetTypeInfo(type);
+            return info.Kind != JsonTypeInfoKind.Object
+                ? null
+                : info.Properties
+                    .Where(static property => property.IsRequired)
+                    .Select(static property => property.Name)
+                    .FirstOrDefault(name => Member(container, name) is null);
         }
 
         /// <summary>Appends one reference token, escaped per RFC 6901.</summary>

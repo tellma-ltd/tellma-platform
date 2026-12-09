@@ -1580,6 +1580,78 @@
   <data name="Report_InUse" xml:space="preserve">
     <value>{named, plural, =0 {This report is shown on {others, plural, one {a dashboard} other {# dashboards}}; remove it from them before deleting it.} other {This report is shown on {dashboards}{others, plural, =0 {} one { and one other dashboard} other { and # other dashboards}}; remove it from them before deleting it.}}</value>
   </data>
+  <data name="Report_UnknownRoot" xml:space="preserve">
+    <value>Reports can’t be built on “{root}”: it isn’t a source that can be queried.</value>
+  </data>
+  <data name="Report_KindMismatch" xml:space="preserve">
+    <value>The report’s definition doesn’t match its kind: it must describe {kind, select, list {a list} summary {a summary} pivot {a pivot} other {a chart}} and nothing else.</value>
+  </data>
+  <data name="Report_TermCount" xml:space="preserve">
+    <value>The entries at {pointer} number {count}; there must be from {min} to {max}.</value>
+  </data>
+  <data name="Report_UnknownPath" xml:space="preserve">
+    <value>“{path}” isn’t a column of the report’s source, at {pointer}.</value>
+  </data>
+  <data name="Report_BlobTermNotInList" xml:space="preserve">
+    <value>Images and files, such as “{path}”, can only be shown in a list report, at {pointer}.</value>
+  </data>
+  <data name="Report_NotATree" xml:space="preserve">
+    <value>Only a link to records that form a tree can be shown as a tree, at {pointer}.</value>
+  </data>
+  <data name="Report_HavingNotAllowed" xml:space="preserve">
+    <value>A list report can’t filter groups, at {pointer}; use a summary, a pivot or a chart.</value>
+  </data>
+  <data name="Report_TopOutOfRange" xml:space="preserve">
+    <value>The number of rows to show must be from {min} to {max}, at {pointer}.</value>
+  </data>
+  <data name="Report_ChartDimensions" xml:space="preserve">
+    <value>{type, select, card {A card takes no dimensions} pie {A pie chart takes one dimension} doughnut {A doughnut chart takes one dimension} other {This chart takes one or two dimensions}}, but {count} {count, plural, one {is} other {are}} given, at {pointer}.</value>
+  </data>
+  <data name="Report_ChartMeasureNotNumeric" xml:space="preserve">
+    <value>A chart’s measure must be a number, at {pointer}.</value>
+  </data>
+  <data name="Report_ChartTypeUnsupported" xml:space="preserve">
+    <value>The “{type}” chart type isn’t available yet, at {pointer}.</value>
+  </data>
+  <data name="Report_DisplayIncompatible" xml:space="preserve">
+    <value>This display or format doesn’t suit the value it’s set on, at {pointer}.</value>
+  </data>
+  <data name="Report_EnumSourceInvalid" xml:space="preserve">
+    <value>Showing values as labels takes exactly one source of labels, a named list or choices, and neither can be set without it, at {pointer}.</value>
+  </data>
+  <data name="Report_UnknownEnum" xml:space="preserve">
+    <value>“{enum}” isn’t a known list of values, at {pointer}.</value>
+  </data>
+  <data name="Report_ChoiceInvalid" xml:space="preserve">
+    <value>There must be 1 to 100 choices, each with a value of the column’s type that no other choice repeats and labels of at most 255 characters, at {pointer}.</value>
+  </data>
+  <data name="Report_FormatUnsupported" xml:space="preserve">
+    <value>The report’s definition is in format {version}, which this version can’t read; it reads format {supported}.</value>
+  </data>
+  <data name="Report_TooLarge" xml:space="preserve">
+    <value>The report’s definition is too large: {size} bytes, more than the {max} allowed.</value>
+  </data>
+  <data name="Report_TotalsNeedMeasure" xml:space="preserve">
+    <value>A summary shows totals only when at least one of its columns aggregates, at {pointer}.</value>
+  </data>
+  <data name="Report_AttributeNotOfDimension" xml:space="preserve">
+    <value>An attribute shows details of its dimension, so its path must start with the dimension’s, at {pointer}.</value>
+  </data>
+  <data name="Report_AttributesNeedOneRow" xml:space="preserve">
+    <value>Attributes can be added only when a pivot has exactly one row dimension, at {pointer}.</value>
+  </data>
+  <data name="Report_ParameterKeyInvalid" xml:space="preserve">
+    <value>The parameter key “{key}” must start with a letter and hold at most 64 letters, digits and underscores, at {pointer}.</value>
+  </data>
+  <data name="Report_ParameterKeyDuplicate" xml:space="preserve">
+    <value>The parameter key “{key}” is used more than once, at {pointer}.</value>
+  </data>
+  <data name="Report_ParameterEntityNotNumeric" xml:space="preserve">
+    <value>The parameter “{key}” picks a record, so its type must be Numeric, at {pointer}.</value>
+  </data>
+  <data name="Report_ParameterEntityInvalid" xml:space="preserve">
+    <value>“{entity}” isn’t a source whose records a parameter can pick, at {pointer}.</value>
+  </data>
   <data name="Sharing_StandardReadOnly" xml:space="preserve">
     <value>Standard records can be shared and published, but not changed, deleted or transferred.</value>
   </data>
