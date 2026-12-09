@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-498: report client spec gaps go to Ahmad (PC-195)
+
+PC-195's second review (0/2/8) found two gaps that the specs leave open; neither blocks.
+
+- **Summary key role.** The client links a navigation cell only when its column role is `Column`. Spec 0033 never says which role a summary's key columns get, and its glossary reserves "Dimension" for pivots and charts. If the server sent `Column`, summary keys would become links, which spec 0034 §5.3 forbids. Fix2 links only in List results. PC-186 carries the server side.
+  - For Ahmad: name the role a summary key column carries in 0033.
+- **Background runs in coded reports.** A coded report's `run` hatch and a component that fetches its own data never learn that a run is a background one, so a silent dashboard refresh keeps the session alive. Fix2 adds a `background` flag to their context.
+  - For Ahmad: confirm the flag and add it to 0034's coded-report contract.
+
 ## D-497: report compiler input limits and flat pivot attributes go to Ahmad (PC-185)
 
 PC-185's first review (0/0/5) raised two spec questions; neither blocks.
@@ -394,6 +403,8 @@ PC-185's first review (0/0/5) raised two spec questions; neither blocks.
   - For Ahmad: confirm the two extra limits (or the derived ones), and amend §8.8 to list them.
 - **Flat pivot attributes.** §8.5 reads a flat pivot row's attributes through `max()`, which refuses Guid values, so such an attribute can't be saved; the same attribute on a tree row passes. Fix1 refuses it up front with a report-level code at the attribute's pointer, which keeps the grain unchanged.
   - For Ahmad: keep that refusal, or group the attribute as an extra key instead (the grain is unchanged, because the attribute depends on the row's dimension), and amend §8.5 accordingly.
+- **Default summary order** (addendum, PC-185 R2-4). With no `orderBy`, §8 sorts a summary by its "first grouping key", which taken raw means the internal Id for a navigation or the first-language text. The chart and `{ term: 0 }` sort by the name in the reader's language, so fix2 sorts the summary by the key's display as well.
+  - For Ahmad: confirm that reading, or say the raw key is meant.
 
 ## D-496: the email frame's CSP limits go to Ahmad; PC-215 lands without them (2026-12-09)
 
