@@ -395,6 +395,7 @@ export class TmFieldEdit {
 // @public
 export interface TmFieldEditContext {
     readonly $implicit: FieldTree<unknown>;
+    readonly label: string;
     readonly property: TmNavigationDescriptor | TmPropertyDescriptor | null;
 }
 

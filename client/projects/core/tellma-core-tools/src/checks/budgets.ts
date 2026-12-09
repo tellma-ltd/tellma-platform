@@ -3,8 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+import ts from 'typescript';
 
 import { tmCompressedSize, type TmCompressedSize } from '../common/files.js';
 import { TmBuildFailure, type TmBuildProblem } from '../common/problems.js';
@@ -286,6 +288,57 @@ function isPlatformModule(input: string): boolean {
   return /(?:^|\/)node_modules\//.test(input) || /(?:^|\/)tellma-(?:core|locale)(?:-[a-z0-9]+)*\//.test(input);
 }
 
+/**
+ * The modules a distribution's features load as settings tabs' bodies: the
+ * targets of the `import()` calls written under a `settingsTabs` member of
+ * the distribution's own modules, such as
+ * `settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }]`.
+ * Such a body is part of the settings page, so no route figure counts it.
+ *
+ * @param graph - The build's graph, whose source modules the search reads.
+ * @param projectDir - The project folder the graph's module paths are relative to.
+ * @returns The bodies' module paths, relative to the project folder with forward slashes.
+ */
+export function tmSettingsTabModules(graph: TmBuildGraph, projectDir: string): Set<string> {
+  const tabs = new Set<string>();
+  for (const module of graph.modules.values()) {
+    if (isPlatformModule(module.path) || !/\.[cm]?tsx?$/.test(module.path)) {
+      continue;
+    }
+    // A module the build made up, such as a virtual one, has no file to read.
+    const file = join(projectDir, ...module.path.split('/'));
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    // Most modules declare no settings tab: only those naming the member are parsed.
+    if (!text.includes('settingsTabs')) {
+      continue;
+    }
+    // --- The import() specifiers under each settingsTabs member, resolved against the module's own imports ---
+    const specifiers: string[] = [];
+    const visit = (node: ts.Node, inTabs: boolean): void => {
+      if (inTabs && ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [argument] = node.arguments;
+        if (argument !== undefined && ts.isStringLiteralLike(argument)) {
+          specifiers.push(argument.text);
+        }
+      }
+      const tabsMember = ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === 'settingsTabs';
+      ts.forEachChild(node, (child) => visit(child, inTabs || tabsMember));
+    };
+    visit(ts.createSourceFile(module.path, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS), false);
+    for (const specifier of specifiers.filter((written) => /^\.\.?\//.test(written))) {
+      const target = posix.normalize(posix.join(posix.dirname(module.path), specifier));
+      // The build resolved the specifier: the import whose path is the target with an extension or an index file.
+      const resolved = module.imports.find(
+        (edge) => edge.relative && (edge.path.replace(/\.[cm]?[jt]sx?$/, '') === target || edge.path.replace(/\/index\.[cm]?[jt]sx?$/, '') === target),
+      );
+      if (resolved !== undefined) {
+        tabs.add(resolved.path);
+      }
+    }
+  }
+  return tabs;
+}
+
 /** A member of a parsed JSON object, or undefined. */
 function member(value: unknown, name: string): unknown {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[name] : undefined;
@@ -378,6 +431,8 @@ export interface TmBudgetInputs {
   readonly shell: readonly string[];
   /** The Core chunk's codedReports section, or undefined when it has none. */
   readonly codedReports: readonly unknown[] | undefined;
+  /** The modules the features load as settings tabs' bodies (see {@link tmSettingsTabModules}); none when omitted. */
+  readonly settingsTabs?: ReadonlySet<string>;
 }
 
 /**
@@ -415,7 +470,6 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
   const echartsEngine = beyondInitial(graph.staticClosure(graph.outputsHolding(tmEchartsModule)));
   // --- A route's figure: its host's chunk and the distribution's layouts on it ---
   const dynamic = graph.dynamicTargets();
-  const admin = tmEntryPointModule('tellma-core', 'admin');
   const route = (entryPoint: 'search' | 'details'): string[] => {
     const root = tmEntryPointRoot('tellma-core', entryPoint);
     const used = tmEntryPointModule('tellma-core', entryPoint);
@@ -427,15 +481,16 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     // A layout is a chunk of the distribution's own that the app loads with
     // import() and that uses the entry point, such as one injecting the
     // details context; the platform's own on-use chunks are not layouts, and
-    // neither is a settings tab's body, which reaches the admin pages' entry
-    // point and loads on the settings page, so it gets a line of its own.
+    // neither is a settings tab's body, which is part of the settings page
+    // and gets a line of its own. A layout that reuses the admin pages'
+    // parts, such as a locale field, stays a layout.
     const layouts = dynamic.filter((file) => {
       const output = graph.outputs.get(file);
-      if (output === undefined || hosts.includes(file) || isPlatformModule(output.entryPoint ?? output.inputs[0] ?? '')) {
+      const start = output?.entryPoint ?? output?.inputs[0] ?? '';
+      if (output === undefined || hosts.includes(file) || isPlatformModule(start) || (inputs.settingsTabs?.has(start) ?? false)) {
         return false;
       }
-      const reached = [...graph.staticClosure([file])].map((chunk) => graph.outputs.get(chunk)?.inputs ?? []);
-      return !reached.some((inputs) => inputs.some(admin)) && reached.some((inputs) => inputs.some(used));
+      return [...graph.staticClosure([file])].some((reached) => graph.outputs.get(reached)?.inputs.some(used) ?? false);
     });
     return beyondInitial(graph.staticClosure([...hosts, ...layouts]));
   };

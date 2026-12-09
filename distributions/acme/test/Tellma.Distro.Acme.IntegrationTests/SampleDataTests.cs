@@ -152,6 +152,14 @@ namespace Tellma.Distro.Acme.IntegrationTests
                         FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
                         WHERE U.[Email] = N'{AcmeSampleData.NewUserEmail}' AND (M.[EndsAt] IS NOT NULL OR M.[StartsAt] > SYSDATETIMEOFFSET()) ORDER BY R.[Code];
                         """));
+                // The editors' window ends no later than the margin after now: it has ended, or ends moments after the step ran.
+                Assert.Equal(
+                    1,
+                    await ScalarAsync<int>(db, $"""
+                        SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId]
+                        WHERE U.[Email] = N'{AcmeSampleData.NewUserEmail}' AND R.[Code] = N'{AcmeSampleData.CustomerEditorsRoleCode}'
+                            AND M.[EndsAt] <= DATEADD(SECOND, {AcmeSampleData.EndingMembershipSeconds}, SYSDATETIMEOFFSET());
+                        """));
                 string invited = $"[core].[Users] WHERE [Email] = N'{AcmeSampleData.InvitedUserEmail}'";
                 Assert.Equal(("Invited", AcmeSampleData.InvitedUserSubject), (await ScalarAsync<string>(db, $"SELECT [State] FROM {invited};"), await ScalarAsync<string>(db, $"SELECT [Subject] FROM {invited};")));
 

@@ -53,7 +53,7 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   (`Sales`, no credentials until a test issues them);
 - two users for the administration pages: `new-user@example.com`, neither invited nor joined, a
   member of `Sales` from a month after the run and of `CustomerEditors` for the month before it,
-  whose window ends seconds after the run (a save refuses one that has ended); and
+  whose window ends 90 s after the run (a save refuses one that has ended); and
   `invited-user@example.com`, bound to a subject the identity server does not seed, so it stays
   invited;
 - 20 sales invoices over the invoiced sales centers, the six oldest closed, and the three newest

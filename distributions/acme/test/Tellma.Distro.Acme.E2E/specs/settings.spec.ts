@@ -263,4 +263,8 @@ test.describe('settings', () => {
     expect(second.status()).toBe(200);
     await expect(field).toContainText(words.notSet);
   });
+
+  // Adding a language reshapes every name field of the tenant, and the run's
+  // two tenants are shared by flows that type into those fields in parallel.
+  test.fixme('adds a content language, whose name field then appears (needs an isolated tenant)', () => {});
 });

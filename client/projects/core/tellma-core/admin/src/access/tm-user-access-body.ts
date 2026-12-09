@@ -273,7 +273,12 @@ let nextBody = 0;
       color: var(--success);
     }
 
+    /* The warning hue fails AA as text, so it marks the glyph alone, which meets the 3:1 a graphic needs; the words take the body ink. */
     .tm-user-access__outcome--filtered {
+      color: var(--text-body);
+    }
+
+    .tm-user-access__outcome--filtered tm-icon {
       color: var(--warning);
     }
 

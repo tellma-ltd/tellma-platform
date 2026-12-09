@@ -240,6 +240,19 @@ describe('the locale fields', () => {
       expect(await text('PreferredDigits')).toBe(`Arabic-Indic (${ARABIC_123})`);
     });
 
+    it("name each select by its field's label, which the group around it carries too", async () => {
+      const rendered = await render(TmTestLocaleLayout);
+      await edit(rendered);
+      const host = rendered.fixture.nativeElement as HTMLElement;
+      for (const path of ['PreferredLanguage', 'PreferredCalendar', 'PreferredTimeZone', 'PreferredRegion', 'PreferredDigits']) {
+        const cell = host.querySelector(`[data-tm-field="${path}"]`)!;
+        const group = cell.querySelector('[role="group"]')!;
+        const label = document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent!.trim();
+        expect(label).not.toBe('');
+        expect(cell.querySelector('[role="combobox"]')!.getAttribute('aria-label')).toBe(label);
+      }
+    });
+
     it("offer the tenant's languages and calendars under their labels, after the tenant's default", async () => {
       const rendered = await render(TmTestLocaleLayout);
       await edit(rendered);

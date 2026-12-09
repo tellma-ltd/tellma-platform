@@ -26,6 +26,7 @@ import {
 } from '@angular/core';
 import { type FieldTree } from '@angular/forms/signals';
 import { type TmId, type TmJson, type TmJsonObject, TmLocalization, type TmSettingKeyMetadata } from '@tellma/core';
+import { ɵtmControlSize } from '@tellma/core-ui';
 import { TmBadge } from '@tellma/core-ui/badge';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmChip, TmChipSet } from '@tellma/core-ui/chip';
@@ -92,10 +93,21 @@ type TmSettingView =
   selector: 'tm-setting-field',
   imports: [NgComponentOutlet, NgTemplateOutlet, TmBadge, TmButton, TmChip, TmChipSet, TmIcon, TmSkeleton, TmValue],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'tm-setting-field', '[class.tm-setting-field--wide]': 'wide()', '[attr.data-tm-setting]': 'key()' },
+  host: {
+    class: 'tm-setting-field',
+    '[class.tm-setting-field--wide]': 'wide()',
+    '[class.tm-setting-field--sm]': "size() === 'sm'",
+    '[class.tm-setting-field--lg]': "size() === 'lg'",
+    '[attr.data-tm-setting]': 'key()',
+  },
   styles: `
     /* One item of the card's grid, with the field size ladder tm-form-field uses, so both modes measure the same. */
     :host {
+      --tm-setting-field-height: var(--field-height);
+      --tm-setting-field-font-size: var(--field-font-size);
+      --tm-setting-field-padding-x: var(--field-padding-x);
+      --tm-setting-field-label-gap: var(--field-label-gap);
+
       display: flex;
       flex-direction: column;
       grid-column: span 1;
@@ -107,6 +119,21 @@ type TmSettingView =
       grid-column: 1 / -1;
     }
 
+    /* The view follows the size the edit side's form field resolves: dense on a wide screen, large on a narrow one. */
+    :host(.tm-setting-field--sm) {
+      --tm-setting-field-height: var(--field-height-sm);
+      --tm-setting-field-font-size: var(--field-font-size-sm);
+      --tm-setting-field-padding-x: var(--field-padding-xsm);
+      --tm-setting-field-label-gap: var(--field-label-gap-sm);
+    }
+
+    :host(.tm-setting-field--lg) {
+      --tm-setting-field-height: var(--field-height-lg);
+      --tm-setting-field-font-size: var(--field-font-size-lg);
+      --tm-setting-field-padding-x: var(--field-padding-xlg);
+      --tm-setting-field-label-gap: var(--field-label-gap-lg);
+    }
+
     /* View mode: a one-item description list, laid out as tm-form-field lays out its field. */
     .tm-setting-field__view {
       margin: 0;
@@ -115,7 +142,7 @@ type TmSettingView =
     .tm-setting-field__item {
       display: flex;
       flex-direction: column;
-      gap: var(--field-label-gap);
+      gap: var(--tm-setting-field-label-gap);
     }
 
     .tm-setting-field__label {
@@ -133,13 +160,13 @@ type TmSettingView =
       align-items: center;
       gap: var(--space-2);
       box-sizing: border-box;
-      min-block-size: var(--field-height);
+      min-block-size: var(--tm-setting-field-height);
       margin: 0;
-      padding-inline: var(--field-padding-x);
+      padding-inline: var(--tm-setting-field-padding-x);
       overflow: hidden;
       border: var(--border-width) solid transparent;
       color: var(--text-default);
-      font-size: var(--field-font-size);
+      font-size: var(--tm-setting-field-font-size);
     }
 
     .tm-setting-field__box:focus-visible {
@@ -414,6 +441,9 @@ export class TmSettingField {
 
   /** Whether JSON in view mode shows all its lines. */
   protected readonly expanded = signal(false);
+
+  /** The size the edit side's form field resolves, which the view's boxes follow. */
+  protected readonly size = ɵtmControlSize(signal(undefined));
 
   /** What the view shows. */
   protected readonly view = computed<TmSettingView>(() => this.#viewOf(this.#meta(), this.#value()));

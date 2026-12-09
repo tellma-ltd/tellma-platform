@@ -135,7 +135,7 @@ namespace Tellma.Distro.Acme.Development
             (IReadOnlyDictionary<string, int> customers, int newCustomers) = await CustomersAsync(services, languages, currencies).ConfigureAwait(false);
             (IReadOnlyDictionary<string, int> roles, int newRoles) = await RolesAsync(services, languages).ConfigureAwait(false);
             int newUsers = await UsersAsync(services, context.Tenant.Id, languages, roles).ConfigureAwait(false);
-            newUsers += await FixtureUsersAsync(services, languages, roles, time.GetUtcNow()).ConfigureAwait(false);
+            newUsers += await FixtureUsersAsync(services, languages, roles, time).ConfigureAwait(false);
             int newInvoices = await InvoicesAsync(services, customers).ConfigureAwait(false);
             await DeactivateCentersAsync(services).ConfigureAwait(false);
             await AssignInvoicesAsync(services, context.AdminEmail).ConfigureAwait(false);
@@ -579,20 +579,23 @@ namespace Tellma.Distro.Acme.Development
         ///     nor joined, with a scheduled membership of <c>Sales</c> and an ended one of the customer
         ///     editors' role; and the invited user, bound to a subject nobody signs in as, so it stays
         ///     invited. A save refuses a window that has ended, so the editors' window is saved ending
-        ///     moments after the step runs, and has ended by the time any page shows it.
+        ///     a minute and a half after the step runs, which a page showing it soon after waits out.
         /// </summary>
         /// <param name="services">The scope's services.</param>
         /// <param name="languages">The tenant's content languages.</param>
         /// <param name="roles">The roles' ids by code.</param>
-        /// <param name="now">The step's instant, which the memberships' windows count from.</param>
+        /// <param name="time">The clock the memberships' windows count from, read just before the rows are built.</param>
         /// <returns>How many users were inserted.</returns>
         private static async Task<int> FixtureUsersAsync(
-            IServiceProvider services, IReadOnlyList<LanguageInfo> languages, IReadOnlyDictionary<string, int> roles, DateTimeOffset now)
+            IServiceProvider services, IReadOnlyList<LanguageInfo> languages, IReadOnlyDictionary<string, int> roles, TimeProvider time)
         {
             EntityService<User, int> service = services.GetRequiredService<EntityService<User, int>>();
             Dictionary<string, int> stored = await FindAsync(service, nameof(User.Email), [AcmeSampleData.NewUserEmail, AcmeSampleData.InvitedUserEmail]).ConfigureAwait(false);
 
-            // --- The new user: a membership that starts in a month, and one that ends moments from now ---
+            // The save checks the windows against its own clock moments later: the margin covers that gap.
+            DateTimeOffset now = time.GetUtcNow();
+
+            // --- The new user: a membership that starts in a month, and one that ends a minute and a half from now ---
             List<User> rows = [];
             if (!stored.ContainsKey(AcmeSampleData.NewUserEmail))
             {

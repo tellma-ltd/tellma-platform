@@ -303,7 +303,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
 
     .tm-notification-settings__status {
       margin: 0;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
     }
 
@@ -350,9 +350,10 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
       color: var(--text-body);
     }
 
+    /* The column headings and the Always on note use the secondary ink, which meets AA contrast on every surface the grid sits on, a dialog's included. */
     thead .tm-notification-settings__type,
     .tm-notification-settings__channel {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
       font-weight: var(--weight-semibold);
     }
@@ -373,7 +374,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
 
     .tm-notification-settings__always {
       display: block;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-xs);
     }
 
@@ -454,8 +455,9 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
       color: var(--text-body);
     }
 
+    /* The address, the save's status and the test's result read in the secondary ink, which meets AA contrast in both themes. */
     .tm-notification-settings__address {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       overflow-wrap: anywhere;
     }
 
@@ -468,7 +470,7 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
     }
 
     .tm-notification-settings__result {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
     }
 

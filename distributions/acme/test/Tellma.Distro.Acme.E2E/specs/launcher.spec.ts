@@ -15,7 +15,7 @@ import { SHELL_TEXT, activeOption, launcherField } from '../support/shell';
 // label), and Enter opens it; a synonym in the project's language, and the
 // English one in every language, finds Customers; the arrows move across the sections, mapped to the reading
 // direction; Escape closes it and keeps the text; and Acme's own entries,
-// the Sales and Financials sections, the credit-review page and the
+// the Sales (with its icon) and Financials sections, the credit-review page and the
 // sales-invoice bucket, are where Acme declares them. The launcher's panel
 // is a chunk of its own, which the shell loads once the browser is idle, so
 // the first open finds it in memory.
@@ -193,6 +193,8 @@ test.describe('the launcher', () => {
     const sales = list.getByRole('group', { name: shell.sales, exact: true });
     await expect(sales.locator('[role="option"][href="/1/customers"]')).toHaveCount(1);
     await expect(sales.locator('[role="option"][href="/1/sales-invoices"]')).toHaveCount(1);
+    // The section's heading draws its users glyph, which the launcher's own icon chunk registers.
+    await expect(sales.locator('.tm-launcher__heading tm-icon svg')).toHaveCount(1);
     const financials = list.getByRole('group', { name: shell.financials, exact: true });
     await expect(financials.locator('[role="option"][href="/1/credit-review"]')).toHaveCount(1);
 

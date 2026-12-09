@@ -14,8 +14,9 @@ import type { TmLocaleRun } from './tm-locale-options';
 // over the field's runs of options, the default option first when the
 // field is nullable, and the stored value kept as an option when the runs
 // lack it, so it is never lost. Bound to a details field's form node, it
-// renders the select alone, which the field's form field labels; standalone,
-// it renders the select in a form field of its own, bound through `value`.
+// renders the select alone, named by the field's label, which the field's
+// form field also gives the group around it; standalone, it renders the
+// select in a form field of its own, bound through `value`.
 // Each row is a plain string with `dir="auto"`.
 
 /**
@@ -49,7 +50,7 @@ import type { TmLocaleRun } from './tm-locale-options';
   template: `
     @if (node(); as bound) {
       <!-- In a details field: the select alone, bound to the field's node. -->
-      <tm-select [formField]="bound" [placeholder]="placeholder()" [displayWith]="displayWith">
+      <tm-select [formField]="bound" [placeholder]="placeholder()" [displayWith]="displayWith" [aria-label]="name() || null">
         @if (nullLabel(); as text) {
           <tm-option [value]="null" [label]="text"><span dir="auto">{{ text }}</span></tm-option>
         }
@@ -125,6 +126,13 @@ export class ɵTmLocaleSelect {
 
   /** The standalone form field's label. */
   readonly label: InputSignal<string> = input('');
+
+  /**
+   * The bound select's own name: the details field's label, which the group
+   * around the select carries but the combobox inside must carry too; empty
+   * for none.
+   */
+  readonly name: InputSignal<string> = input('');
 
   /** Whether the standalone select takes no input. */
   readonly disabled: InputSignal<boolean> = input(false);

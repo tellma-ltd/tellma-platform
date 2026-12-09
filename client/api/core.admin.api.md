@@ -220,6 +220,7 @@ export class TmSettingField {
     protected readonly lockIcon: lucide.IconNode;
     protected reset(): void;
     protected readonly resettable: i0.Signal<boolean>;
+    protected readonly size: i0.Signal<_tellma_core_ui.TmControlSize>;
     readonly span: InputSignal<1 | 2 | undefined>;
     protected text(key: string, params?: Readonly<Record<string, unknown>>): string;
     protected readonly view: i0.Signal<TmSettingView>;

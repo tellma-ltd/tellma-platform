@@ -397,6 +397,22 @@ describe('the user page', () => {
       expect(memberships(rendered)).toHaveLength(3);
     });
 
+    it('deletes a stored membership with Mod+Alt+Minus, one row after another', async () => {
+      await start();
+      const rendered = await render();
+      await edit(rendered);
+      const apple = tmIsApplePlatform();
+      const grid = await (await rendered.loader.getHarness(TmMembershipsHarness)).getGrid();
+      for (const expected of [[71, 73], [71]]) {
+        await grid.clickCell(1, 0);
+        await tmSettle();
+        const active = (rendered.fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('tm-user-memberships [role="gridcell"][tabindex="0"]')!;
+        active.dispatchEvent(new KeyboardEvent('keydown', { key: '-', code: 'Minus', altKey: true, ctrlKey: !apple, metaKey: apple, bubbles: true, cancelable: true }));
+        await tmSettle();
+        expect(memberships(rendered).map((row) => row['id'])).toEqual(expected);
+      }
+    });
+
     it('opens the pane read-only with F2 in view mode', async () => {
       await start();
       const rendered = await render();

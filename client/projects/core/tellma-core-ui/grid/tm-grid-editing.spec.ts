@@ -103,6 +103,41 @@ class EditHost {
   });
 }
 
+/**
+ * A grid whose field binding arrives after its first render, as a details
+ * page's collection does once its record lands: the empty data binding
+ * stands in until then.
+ */
+@Component({
+  imports: [TmGrid, TmGridColumn],
+  template: `
+    <tm-grid
+      gridId="late-field-grid"
+      [field]="bound() ? f : undefined"
+      [data]="bound() ? undefined : none"
+      [rowId]="rowId"
+      [newRow]="makeRow"
+      style="block-size: 300px"
+    >
+      <tm-grid-column key="name" header="Name" [width]="140" />
+    </tm-grid>
+  `,
+})
+class LateFieldHost {
+  /** The rows. */
+  readonly model = signal<Line[]>(makeLines());
+  /** The rows' form. */
+  readonly f = form(this.model);
+  /** Whether the field binding has arrived. */
+  readonly bound = signal(false);
+  /** The rows of the data binding before it. */
+  readonly none: readonly Line[] = [];
+  /** A row's identity. */
+  readonly rowId = (row: Line): number => row.id;
+  /** A new row. */
+  readonly makeRow = (): Line => ({ id: 200, name: null, qty: null, active: false, unit: null });
+}
+
 /** A bare consumer control implementing TmCellEditor (DoD 14). */
 @Component({
   selector: 'tm-test-cell-editor',
@@ -771,6 +806,21 @@ describe('tm-grid (editing)', () => {
     // would land in whatever control got focus instead of the grid.
     expect(scroller.contains(document.activeElement)).toBe(true);
     expect((document.activeElement as HTMLElement).matches('[data-tm-cell]')).toBe(true);
+  });
+
+  it('deletes rows through a field binding that arrives after the first render', async () => {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(LateFieldHost);
+    await stable(fixture);
+    // The record lands: the field binding replaces the empty data binding.
+    fixture.componentInstance.bound.set(true);
+    await stable(fixture);
+    const scroller = (fixture.nativeElement as HTMLElement).querySelector('.tm-grid__scroller') as HTMLElement;
+    await activateOrigin(fixture, scroller);
+
+    keydown(scroller, '-', { ctrlKey: true, altKey: true });
+    await stable(fixture);
+    expect(fixture.componentInstance.model().map((line) => line.id)).toEqual([2, 3]);
   });
 
   it('enum cells edit through tm-select; activating an option commits and closes', async () => {

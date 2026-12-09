@@ -11,7 +11,7 @@ import { TmGridCellAnnotations } from './tm-grid-cell-annotations';
 import { TmGridClipboard, type TmGridResolutionRequest } from './tm-grid-clipboard';
 import { TmGridDataModel, type TmGridOrderSnapshot } from './tm-grid-data-model';
 import { TmGridEditState } from './tm-grid-edit-state';
-import type { TmGridEngineOptions } from './tm-grid-host';
+import type { TmGridEngineOptions, TmGridModelWriter } from './tm-grid-host';
 import {
   TmGridHistory,
   type TmGridCellWrite,
@@ -73,7 +73,10 @@ export class TmGridEngine<T = unknown> {
     this.history = new TmGridHistory<T>({
       model: this.model,
       annotations: this.annotations,
-      writer: options.host.writer,
+      // Read through at each operation: the host's binding may change after the engine is made.
+      get writer(): TmGridModelWriter<T> | undefined {
+        return options.host.writer;
+      },
       editable: options.editable,
       host: options.host,
       capacity: options.historyCapacity,

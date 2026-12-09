@@ -451,6 +451,32 @@ describe('the settings page', () => {
     await (await summary.getItems())[0]!.activate();
     await tmSettleUntil(() => document.activeElement?.closest('[data-tm-setting="acme.invoicing.prefix"]') != null, 'the field takes focus');
     expect(context()!.details.mode()).toBe('edit');
+    expect(savedEvents()).toEqual([{ categories: '1', typed: false, languages: false, outcome: 'invalid' }]);
+  });
+
+  it("reports a server failure and a step-up refusal as the save's error outcome", async () => {
+    await start(grants(['General', 'invoicing'], ['Read', 'Save']));
+    // The presenter stands in, so no dialog outlives the test.
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+    const harness = await open('/17/settings/invoicing');
+    await edit(harness);
+    await (await field(harness, 'acme.invoicing.prefix')).setText('SI-');
+    // --- A 500, then a 401 that asks for a stronger sign-in ---
+    for (const failure of [
+      new TmApiError({ kind: 'server', status: 500, code: 'server' }),
+      new TmApiError({ kind: 'step-up', status: 401, code: 'step-up-required' }),
+    ]) {
+      rig.api.respond('settings/save', () => {
+        throw failure;
+      });
+      const before = present.mock.calls.length;
+      await (await harness.getDetailsPage())!.click('save');
+      await tmSettleUntil(() => present.mock.calls.length > before, 'the presenter shows the failure');
+    }
+
+    expect(savedEvents().map((event) => event['outcome'])).toEqual(['error', 'error']);
+    expect(context()!.details.mode()).toBe('edit');
   });
 
   it("adopts the save's client view under its tag, syncing nothing for the header that reports it, and reading nothing again", async () => {

@@ -7,8 +7,9 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TmDetailsKit } from '@tellma/core/details';
 import { TmGlCenterFields } from '@tellma/module-gl/centers';
 
+// Spec 0032 §6: a distribution's override replaces the module's layout.
 /**
- * Acme's centers layout, in place of the GL module's (spec 0032 §6): the
+ * Acme's centers layout, in place of the GL module's: the
  * module's stock fields with Acme's own manager beside them, a user picked
  * in edit mode and a link to the user's page in view mode, then the
  * collapsed audit card. The details page loads it with the first center's

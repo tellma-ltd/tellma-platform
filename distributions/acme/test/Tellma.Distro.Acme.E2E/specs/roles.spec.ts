@@ -9,9 +9,9 @@ import { DETAILS } from '../support/details';
 
 // The roles page against the real server (spec 0032 §5.3, §14): the
 // steward adds a permission to read customers to a new role, types a filter
-// in the Filter cell's pane, which the server checks live as a role save
-// would, first finding a problem and then none, commits it to the cell, then
-// saves. A role's save is a sensitive securable's (spec 0014 §4.3), held to
+// in the Filter cell's pane, which spills past the grid's bottom edge and
+// which the server checks live as a role save would, first finding a
+// problem and then none, commits it to the cell, then saves. A role's save is a sensitive securable's (spec 0014 §4.3), held to
 // the step-up bar, which this suite's email-code sign-in does not reach: so
 // the first Save asks for the stronger sign-in, which the steward's passkey
 // answers, and the edit comes back and saves.
@@ -89,11 +89,24 @@ test.describe('roles', () => {
     expect((await row.locator('[role="gridcell"]').nth(3).boundingBox())?.height).toBe(rowHeight);
 
     // --- The filter: typed in the pane, checked live, then committed ---
+    const grid = permissions.locator('[role="grid"]').first();
+    const before = (await grid.boundingBox())!;
     await row.locator('[role="gridcell"]').nth(3).click();
     await page.keyboard.press('Enter');
     const pane = page.locator('[data-tm-popup]');
     const editor = pane.locator('textarea.tm-expression-editor__input');
     await expect(editor).toBeVisible();
+    // The pane spills past the grid's bottom edge, drawn over what follows, and the grid keeps its height.
+    const paneBox = (await pane.boundingBox())!;
+    const gridBox = (await grid.boundingBox())!;
+    expect(paneBox.y + paneBox.height).toBeGreaterThan(gridBox.y + gridBox.height);
+    expect(gridBox.height).toBe(before.height);
+    const unclipped = await pane.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.bottom - 4);
+      return top !== null && element.contains(top);
+    });
+    expect(unclipped).toBe(true);
     await editor.fill(BAD_FILTER);
     await expect(editor).toHaveAttribute('aria-invalid', 'true');
     await editor.fill(GOOD_FILTER);
@@ -104,11 +117,17 @@ test.describe('roles', () => {
     await expect(row.locator('[role="gridcell"]').nth(3)).toContainText(GOOD_FILTER);
 
     // --- Save: refused until the session steps up, then saved, and the filter stays on its row ---
-    expect(await saveSteppingUp(page, 'roles', lang)).toBe(200);
+    expect((await saveSteppingUp(page, 'roles', lang)).status()).toBe(200);
     await expect(page.locator(DETAILS.edit)).toBeFocused();
     await expect(page).not.toHaveURL(/\/roles\/new/);
     await expect(permissions.locator('[role="row"]').filter({ hasText: GOOD_FILTER })).toHaveCount(
       1,
     );
   });
+
+  // Drift needs a role whose Name3 filter was saved while the tenant had a
+  // third language, which is then removed: adding and removing a language
+  // reshapes every name field of a tenant, and the run's two tenants are
+  // shared by flows that type into those fields in parallel.
+  test.fixme('marks the drift of a filter saved under a language the tenant has since removed (needs an isolated tenant)', () => {});
 });

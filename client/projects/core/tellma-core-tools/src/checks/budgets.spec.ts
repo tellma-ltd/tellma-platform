@@ -22,6 +22,7 @@ import {
   tmFormatBudgetReport,
   tmMeasureBudgets,
   tmReadBudgetLevels,
+  tmSettingsTabModules,
   type TmBudgetFigure,
 } from './budgets.js';
 
@@ -206,7 +207,8 @@ describe('the budget figures', () => {
     // entry point for its view, and the entity entry point's action dialog,
     // which reaches the heavy editors only through import(); the editors use
     // the details context, as a field in a dialog does. A settings tab's
-    // body uses the details kit too, through the admin pages' entry point.
+    // body uses the details kit too, through the admin pages' entry point,
+    // and so does a layout that reuses an admin locale field.
     const files: Record<string, number> = {
       'main-A.js': 1000,
       'details-B.js': 2000,
@@ -216,6 +218,7 @@ describe('the budget figures', () => {
       'editors-F.js': 40000,
       'tab-G.js': 800,
       'admin-H.js': 30000,
+      'layout-I.js': 700,
       'tm-boot.js': 900,
     };
     for (const [name, size] of Object.entries(files)) {
@@ -229,6 +232,7 @@ describe('the budget figures', () => {
           { path: 'details-B.js', kind: 'dynamic' },
           { path: 'layout-C.js', kind: 'dynamic' },
           { path: 'tab-G.js', kind: 'dynamic' },
+          { path: 'layout-I.js', kind: 'dynamic' },
         ],
         entryPoint: 'src/main.ts',
       },
@@ -254,6 +258,12 @@ describe('the budget figures', () => {
         entryPoint: 'src/app/settings/invoicing-tab.ts',
       },
       { path: 'admin-H.js', inputs: [`${core}/admin/src/settings/tm-setting-field.ts`], imports: [{ path: 'details-B.js', kind: 'static' }], entryPoint: `${core}/admin/public-api.ts` },
+      {
+        path: 'layout-I.js',
+        inputs: ['src/app/centers/center-details.ts'],
+        imports: [{ path: 'admin-H.js', kind: 'static' }, { path: 'details-B.js', kind: 'static' }],
+        entryPoint: 'src/app/centers/center-details.ts',
+      },
     ]);
     const figures = tmMeasureBudgets({
       browserDir: dir,
@@ -263,14 +273,16 @@ describe('the budget figures', () => {
       initialCss: [],
       shell: [],
       codedReports: undefined,
+      settingsTabs: new Set(['src/app/settings/invoicing-tab.ts']),
     });
     const byName = new Map(figures.map((figure) => [figure.name, figure]));
 
-    // The host, the layout and the entity view: about 6.5 KB, never the editors' 40.
+    // The host, both layouts, the entity view and the admin parts the second
+    // layout reuses: about 37.2 KB, never the editors' 40.
     const details = byName.get('detailsRoute')!;
-    expect(details.files).toBe(3);
-    expect(details.gzip).toBeGreaterThanOrEqual(6500);
-    expect(details.gzip).toBeLessThan(6500 + 180);
+    expect(details.files).toBe(5);
+    expect(details.gzip).toBeGreaterThanOrEqual(37200);
+    expect(details.gzip).toBeLessThan(37200 + 300);
     // No search host is in the build, and the details layout is not a search layout.
     expect(byName.get('searchRoute')!.files).toBe(0);
     // The dialog loads on use, with the editors: a line of its own.
@@ -282,6 +294,42 @@ describe('the budget figures', () => {
       `${TM_LAZY_BUDGET_PREFIX}${core}/entity/src/tm-action-dialog.ts`,
       `${TM_LAZY_BUDGET_PREFIX}src/app/settings/invoicing-tab.ts`,
     ]);
+  });
+
+  it("find the settings tabs' bodies among the import() calls of the distribution's declarations", () => {
+    dir = mkdtempSync(join(tmpdir(), 'tm-budgets-'));
+    mkdirSync(join(dir, 'src', 'app'), { recursive: true });
+    // A feature that overrides an entity's layout and adds a settings tab: only the tab's body is one.
+    // The layout's module has no file, as a module the build made up would not.
+    mkdirSync(join(dir, 'src', 'app', 'settings'));
+    writeFileSync(join(dir, 'src', 'app', 'settings', 'invoicing-tab.ts'), 'export default class InvoicingTab {}');
+    writeFileSync(
+      join(dir, 'src', 'app', 'acme.feature.ts'),
+      [
+        "export const acmeFeature = tmFeature({",
+        "  key: 'acme',",
+        "  overrides: [tmEntity('gl.Center', { details: () => import('./centers/my-center-details') })],",
+        "  settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }],",
+        '});',
+      ].join('\n'),
+    );
+    const graph = new TmBuildGraph(
+      [],
+      [
+        {
+          path: 'src/app/acme.feature.ts',
+          imports: [
+            { path: 'src/app/centers/my-center-details.ts', relative: true },
+            { path: 'src/app/settings/invoicing-tab.ts', relative: true },
+          ],
+        },
+        { path: 'src/app/centers/my-center-details.ts', imports: [] },
+        { path: 'src/app/settings/invoicing-tab.ts', imports: [] },
+        { path: 'node_modules/@tellma/core/fesm2022/tellma-core.mjs', imports: [] },
+      ],
+    );
+
+    expect([...tmSettingsTabModules(graph, dir)]).toEqual(['src/app/settings/invoicing-tab.ts']);
   });
 
   describe("the @tellma/core primary's figure", () => {

@@ -58,6 +58,7 @@ import {
   type TmGridEditSession,
   type TmGridEngineColumn,
   type TmGridHistorySnapshot,
+  type TmGridModelWriter,
   type TmGridResolutionRequest,
   type TmGridTreeOptions,
   type TmRowCol,
@@ -3967,6 +3968,8 @@ export class ɵTmGridCore<T>
   }
 
   private createEngine(): TmGridEngine<T> {
+    const field = this.deps.field;
+    const fieldWriter = this.fieldWriter;
     return new TmGridEngine<T>({
       rows: () => this.rows(),
       rowId: (row) => this.deps.rowId()(row),
@@ -3985,8 +3988,12 @@ export class ɵTmGridCore<T>
       host: {
         // The field binding gets the field-tree writer; the data binding
         // stays writer-less, so every engine mutation is a structural
-        // no-op — the readonly contract.
-        writer: untracked(this.deps.field) !== undefined ? this.fieldWriter : undefined,
+        // no-op — the readonly contract. Read at each operation, not once:
+        // the engine is made at first use, and a field binding that replaces
+        // a data binding later (a record landing) must still get the writer.
+        get writer(): TmGridModelWriter<T> | undefined {
+          return untracked(field) !== undefined ? fieldWriter : undefined;
+        },
         onNotice: (notice) => {
           this.announcements.notice(notice);
           // A refused multi-range copy is otherwise silent for a sighted user

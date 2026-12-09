@@ -69,6 +69,12 @@ export interface TmFieldEditContext {
   readonly $implicit: FieldTree<unknown>;
   /** What the field edits: the property, or a navigation whose key the control writes. */
   readonly property: TmPropertyDescriptor | TmNavigationDescriptor | null;
+  /**
+   * The field's label, as its form field shows it: the group around the
+   * control carries it, and a control whose own role needs a name of its
+   * own, such as a combobox, takes it as its `aria-label`.
+   */
+  readonly label: string;
 }
 
 /** The context of a `tmFieldView` template: the value to show, and what it is. */

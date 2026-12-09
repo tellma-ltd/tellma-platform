@@ -184,9 +184,9 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
       white-space: nowrap;
     }
 
-    /* An ended window cannot show: the extra lists none. A scheduled one is muted. */
+    /* An ended window cannot show: the extra lists none. A scheduled one is muted with the secondary ink, which still meets AA contrast. */
     .tm-role-members__scheduled {
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .tm-role-members__line {

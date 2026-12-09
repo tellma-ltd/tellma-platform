@@ -31,7 +31,9 @@ import { gridRows, settled } from '../support/search';
 // shows its title row, its toolbar, its layout's labels and its fields
 // within that second too, from the record the device remembered (spec 0031
 // §3.3, §13, §18), and so do the stock admin pages built on it, a role's
-// page and a settings tab (spec 0032 §14).
+// page and a settings tab, and My settings: its hub, which shows Profile,
+// and its Language & region section with its fields' values, rendered from
+// the stored documents alone (spec 0032 §8, §14).
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -43,6 +45,35 @@ const FAMILIES = [
 
 /** The search pages whose headers and skeleton rows the warm launch checks: a list and a tree. */
 const SEARCH_PAGES = ['/1/customers', '/1/centers'] as const;
+
+/**
+ * When the Language & region section's heading, its Region field's label and
+ * that field's value first showed, measured in the page from the document's
+ * start.
+ *
+ * @param page - The page, navigating to the section.
+ * @returns The time, in milliseconds.
+ */
+function regionShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const main = document.querySelector('main');
+        const heading = main?.querySelector('h1');
+        const region = main?.querySelector('tm-region-field');
+        const label = region?.querySelector('label');
+        const value = region?.querySelector('[role="combobox"]')?.textContent?.trim() ?? '';
+        return heading?.checkVisibility() === true &&
+          label?.checkVisibility() === true &&
+          value !== ''
+          ? performance.now()
+          : null;
+      },
+      undefined,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
 
 /** The chrome's budget on a warm launch, on a quiet machine. */
 const WARM_CHROME_MS = 1_000;
@@ -247,6 +278,38 @@ test.describe('warm launch', () => {
       for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
         await page.goto(path, { waitUntil: 'commit' });
         shown.push(await detailsShownAt(page, label));
+      }
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+    }
+    await hold.release();
+  });
+
+  test('My settings, showing Profile, and its Language & region section with its values show within a second with every server request held', async ({
+    page,
+    cast,
+  }) => {
+    // --- An administrator; then each page once, so the device remembers it ---
+    await signInAs(page, cast.admin);
+    await page.goto('/1');
+    await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();
+    await page.goto('/1/me');
+    await expect(page.locator(DETAILS.edit)).toBeVisible();
+    await page.goto('/1/me/region');
+    await expect(page.locator('tm-region-field [role="combobox"]')).not.toHaveText('');
+
+    // --- Each page, warm, with every server request held ---
+    const hold = await holdNetwork(page);
+    const pages = [
+      { path: '/1/me', shownAt: () => detailsShownAt(page) },
+      { path: '/1/me/region', shownAt: () => regionShownAt(page) },
+    ];
+    for (const { path, shownAt } of pages) {
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await shownAt());
       }
       expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
         WARM_CHROME_MS * ACME_PERF_MULTIPLIER,

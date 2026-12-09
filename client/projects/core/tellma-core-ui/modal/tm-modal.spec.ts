@@ -31,6 +31,19 @@ class ContentProbe {
   protected readonly ref = inject(TmModalRef) as TmModalRef<string>;
 }
 
+/** Content taller than any viewport, with a footer: the body must scroll while the footer stays in view. */
+@Component({
+  selector: 'tm-test-tall-content',
+  imports: [TmModalFooter],
+  template: `
+    <div class="tall" style="flex: none; block-size: 3000px"></div>
+    <div tmModalFooter>
+      <button type="button" class="done">Done</button>
+    </div>
+  `,
+})
+class TallProbe {}
+
 /** Alert-dialog content: the message element the dialog is described by. */
 @Component({
   selector: 'tm-test-alert-content',
@@ -531,6 +544,26 @@ describe('TmModal', () => {
     } finally {
       document.documentElement.removeAttribute('dir');
       ref.close();
+    }
+  });
+
+  it("caps a centered modal's tall content to the viewport: the body scrolls and the footer stays in view", async () => {
+    // The specs load no theme, so the cap's margin token is set here.
+    document.documentElement.style.setProperty('--modal-margin', '16px');
+    const { fixture, modal } = await setup();
+    const ref = modal.open(TallProbe, { title: 'Tall', size: 'md' });
+    try {
+      await fixture.whenStable();
+      const pane = (document.querySelector('.tm-modal-panel') as HTMLElement).getBoundingClientRect();
+      const body = document.querySelector('.tm-modal__body') as HTMLElement;
+      const footer = (document.querySelector('.tm-modal__footer') as HTMLElement).getBoundingClientRect();
+      expect(pane.bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(container().getBoundingClientRect().height).toBeLessThanOrEqual(pane.height + 1);
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(footer.bottom).toBeLessThanOrEqual(pane.bottom + 1);
+    } finally {
+      ref.close();
+      document.documentElement.style.removeProperty('--modal-margin');
     }
   });
 

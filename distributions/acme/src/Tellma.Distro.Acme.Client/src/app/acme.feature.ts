@@ -3,10 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-/// <reference types="@tellma/core-tools/lucide-icons" />
-
 import { TM_LAUNCHER_PROVIDERS, tmEntity, tmFeature, tmPage } from '@tellma/core';
-import Users from 'lucide/dist/esm/icons/users.mjs';
 
 import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
 
@@ -92,8 +89,6 @@ export const acmeFeature = tmFeature({
   ],
   // --- The Invoicing settings tab's own body, with the next invoice number; it loads with the tab ---
   settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }],
-  // --- The Sales section's icon, which no platform surface registers ---
-  icons: { users: Users },
   // --- The launcher's sales-invoice bucket: its search loads on the first query that reaches it ---
   providers: [{ provide: TM_LAUNCHER_PROVIDERS, multi: true, useClass: AcmeInvoiceSearch }],
 });

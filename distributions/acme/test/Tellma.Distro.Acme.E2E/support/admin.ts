@@ -3,7 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type Page } from '@playwright/test';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { type Page, type Response } from '@playwright/test';
+import { tmE2eHost, tmMailIsFor, type TmDroppedMail } from '@tellma/core-testing/e2e';
+
 import { type AcmeLanguage, expect } from './acme';
 import { DETAILS, DETAILS_TEXT, openTenant } from './details';
 
@@ -51,6 +56,10 @@ export interface AdminText {
   readonly default: string;
   /** The Auditors sample role's name. */
   readonly auditors: string;
+  /** The users' Invite action, and its dialog's button. */
+  readonly invite: string;
+  /** The users' Preferences action, which opens another user's settings. */
+  readonly preferences: string;
 }
 
 /** The words in each language, as the admin strings and the sample data word them. */
@@ -73,6 +82,8 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
     notSet: 'Not set',
     default: 'Default',
     auditors: 'Auditors',
+    invite: 'Invite',
+    preferences: 'Change notification settings',
   },
   ar: {
     signInTab: 'تسجيل الدخول',
@@ -92,6 +103,8 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
     notSet: 'غير محدَّد',
     default: 'افتراضي',
     auditors: 'المدققون',
+    invite: 'دعوة',
+    preferences: 'تغيير إعدادات الإشعارات',
   },
 };
 
@@ -103,8 +116,8 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
  *
  * @param page - The flow's page.
  * @param steward - The steward's email address.
- * @param path - The app path to open, such as `/1/users/new`.
- * @returns A promise that settles once the page shows the path.
+ * @param path - The app path to open, such as `/1/users/new` or a stored record's.
+ * @returns A promise that settles once the page shows the path: Save on a new record, Edit on a stored one.
  */
 export async function withPasskey(page: Page, steward: string, path: string): Promise<void> {
   await openTenant(page, steward);
@@ -126,7 +139,7 @@ export async function withPasskey(page: Page, steward: string, path: string): Pr
   await page.locator('#enroll-button').click();
   await expect(page).not.toHaveURL(/\/RegisterPasskey/);
   await page.goto(path);
-  await expect(page.locator(DETAILS.save)).toBeVisible();
+  await expect(page.locator(DETAILS.save).or(page.locator(DETAILS.edit))).toBeVisible();
 }
 
 /**
@@ -138,20 +151,52 @@ export async function withPasskey(page: Page, steward: string, path: string): Pr
  * @param page - The page, editing the record, its context holding a passkey.
  * @param segment - The page's API segment, such as `users` or `roles`.
  * @param lang - The project's language.
- * @returns The second save's status.
+ * @returns The second save's answer, whose request carries what the page sent.
  */
 export async function saveSteppingUp(
   page: Page,
   segment: string,
   lang: AcmeLanguage,
-): Promise<number> {
-  const words = DETAILS_TEXT[lang];
-  const path = new URL(page.url()).pathname;
-
-  // --- The first Save: refused, and the page asks for the stronger sign-in ---
+): Promise<Response> {
   const refused = nextSave(page, segment);
   await page.locator(DETAILS.save).click();
-  expect(await refused).toBe(401);
+  expect((await refused).status()).toBe(401);
+  return stepUpAndSave(page, segment, lang);
+}
+
+/**
+ * Saves a sensitive record whether or not the session has stepped up yet: a
+ * refused first Save steps up as {@link saveSteppingUp} does, and one the
+ * session's recent stronger sign-in already covers lands at once.
+ *
+ * @param page - The page, editing the record, its context holding a passkey.
+ * @param segment - The page's API segment, such as `users` or `roles`.
+ * @param lang - The project's language.
+ * @returns The answer of the save that was not refused.
+ */
+export async function saveStepped(
+  page: Page,
+  segment: string,
+  lang: AcmeLanguage,
+): Promise<Response> {
+  const first = nextSave(page, segment);
+  await page.locator(DETAILS.save).click();
+  const answer = await first;
+  return answer.status() === 401 ? stepUpAndSave(page, segment, lang) : answer;
+}
+
+/**
+ * Answers a refused save's step-up: Continue, the passkey, the edit coming
+ * back, then the next Save.
+ *
+ * @param page - The page, whose Save was just refused for want of a stronger sign-in.
+ * @param segment - The page's API segment.
+ * @param lang - The project's language.
+ * @returns The next save's answer.
+ */
+async function stepUpAndSave(page: Page, segment: string, lang: AcmeLanguage): Promise<Response> {
+  const words = DETAILS_TEXT[lang];
+  const path = new URL(page.url()).pathname;
   const dialog = page.getByRole('alertdialog', { name: words.stepUpTitle });
   await expect(dialog).toBeVisible();
 
@@ -177,11 +222,32 @@ export async function saveSteppingUp(
  *
  * @param page - The page.
  * @param segment - The page's API segment, such as `users` or `settings`.
- * @returns The answer's status.
+ * @returns The answer.
  */
-export async function nextSave(page: Page, segment: string): Promise<number> {
-  const response = await page.waitForResponse((answer) =>
+export function nextSave(page: Page, segment: string): Promise<Response> {
+  return page.waitForResponse((answer) =>
     new URL(answer.url()).pathname.endsWith(`/${segment}/save`),
   );
-  return response.status();
+}
+
+/**
+ * The e2e host's mail drop's messages to an address that were dropped at or
+ * after an instant.
+ *
+ * @param email - The address.
+ * @param since - The instant, in milliseconds since the epoch.
+ * @returns The messages.
+ */
+export async function droppedTo(email: string, since: number): Promise<readonly TmDroppedMail[]> {
+  const { mailDrop } = tmE2eHost();
+  // A file still being written carries another extension, so only finished messages are read.
+  const files = (await readdir(mailDrop).catch(() => [] as string[])).filter((file) =>
+    file.endsWith('.json'),
+  );
+  const mails = await Promise.all(
+    files.map(
+      async (file) => JSON.parse(await readFile(join(mailDrop, file), 'utf8')) as TmDroppedMail,
+    ),
+  );
+  return mails.filter((mail) => tmMailIsFor(mail, email) && Date.parse(mail.sentAt) >= since);
 }

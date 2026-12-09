@@ -52,9 +52,10 @@ namespace Tellma.Distro.Acme.Development
 
         /// <summary>
         ///     The seconds from the step's run to the end of the new user's ended membership: a save
-        ///     refuses a window that has ended already, so it is saved ending this soon after.
+        ///     refuses a window that has ended already, so it is saved ending this soon after, with room
+        ///     for a slow save to land before the end.
         /// </summary>
-        public const int EndingMembershipSeconds = 5;
+        public const int EndingMembershipSeconds = 90;
 
         /// <summary>The number of sample customers.</summary>
         public const int CustomerCount = 60;

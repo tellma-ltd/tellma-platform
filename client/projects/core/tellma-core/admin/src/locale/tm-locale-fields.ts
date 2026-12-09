@@ -73,8 +73,8 @@ const VALUE_SET_TEMPLATE = `
   } @else {
     <!-- In a details layout: the record's field, editing through the select. -->
     <tm-field [path]="path()">
-      <ng-template tmFieldEdit let-field let-property="property">
-        <tm-locale-select [field]="field" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" [storedText]="storedText" />
+      <ng-template tmFieldEdit let-field let-property="property" let-label="label">
+        <tm-locale-select [field]="field" [name]="label" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" [storedText]="storedText" />
       </ng-template>
     </tm-field>
   }
@@ -452,8 +452,8 @@ export class TmRegionField extends ɵTmLocaleField {
               <tm-value [property]="descriptor" [value]="null" />
             }
           </ng-template>
-          <ng-template tmFieldEdit let-field let-property="property">
-            <tm-locale-select [field]="field" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" [storedText]="storedText" />
+          <ng-template tmFieldEdit let-field let-property="property" let-label="label">
+            <tm-locale-select [field]="field" [name]="label" [options]="runs()" [nullLabel]="isNullable(property) ? nullLabel() : null" [storedText]="storedText" />
           </ng-template>
         </tm-field>
       }

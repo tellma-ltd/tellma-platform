@@ -23,6 +23,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
 ├── support/details.ts       # the details pages' texts, parts, records and reads
+├── support/admin.ts         # the admin pages' texts, the steward's passkey and step-up saves, the mail drop
 ├── support/session.ts       # the session testers' sign-in, renewed with a code when the kept one fails
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
@@ -192,6 +193,15 @@ the development host on `ACME_WEB` or with another worktree.
   one as it stands, so a flow that ends the session early fails the next. A fresh host's run asks
   the identity engine for one code per principal it signs in, all from one loopback address, so
   the host raises the engine's Development-only cap of codes per address an hour from ten to 200.
+  The stewards, administrators of tenants 1 and 2, one per project (`cast.steward`), are the only
+  principals that save a sensitive record (a user, a role, the general settings): `withPasskey` in
+  `support/admin.ts` gives the steward's context a virtual authenticator and registers a passkey
+  on its account, and `saveSteppingUp` answers the refused first Save's step-up with it, so no
+  other principal's identity session is ever stepped up. The auditors, user readers of tenants 1
+  and 2, one per project (`cast.auditor`), are the principals whose own preferences the admin
+  flows change (each change is reset in the same flow) and whom a nightly flow grants the
+  auditors' role for a minute and a half. A flow that invites a person reads the mail drop
+  (`droppedTo`) for the invitation.
   The pin keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs
   in as the project's keeper, runs serially, and clears both pin preferences before each test. Every other
   flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes

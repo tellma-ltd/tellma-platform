@@ -111,15 +111,17 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>
         ///     A member of the user readers' role in every development tenant, which reads the users and
         ///     no role, so a user's page shows it no Access tab; the English end-to-end flows of the
-        ///     administration pages grant it the auditors' role for a time.
+        ///     administration pages sign in as it and change its own preferences, and a nightly one
+        ///     grants it the auditors' role for a minute and a half, then watches its Edit disable at
+        ///     the end.
         /// </summary>
         public static readonly AcmeDevelopmentPrincipal AuditorEnglish = new(
             "auditor-en@localhost", "00000000-0000-0000-0000-000000000014", "Auditor", "المدقق");
 
         /// <summary>
         ///     A member of the user readers' role in every development tenant whom the Arabic end-to-end
-        ///     flows of the administration pages sign in as; the end-to-end setup sets its account to
-        ///     read Arabic.
+        ///     flows of the administration pages sign in as, and grant the auditors' role nightly as they
+        ///     do the English auditor; the end-to-end setup sets its account to read Arabic.
         /// </summary>
         public static readonly AcmeDevelopmentPrincipal AuditorArabic = new(
             "auditor-ar@localhost", "00000000-0000-0000-0000-000000000015", "Arabic Auditor", "المدققة");
