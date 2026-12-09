@@ -375,6 +375,8 @@ test.describe('users', () => {
       // --- An earlier run's ended Auditors membership goes first, so the role is the auditor's once ---
       const memberships = page.locator('tm-user-memberships');
       const held = memberships.locator('[role="row"]').filter({ hasText: words.auditors });
+      // The count reads the editable grid, so it waits for that grid's placeholder row first.
+      await expect(memberships.locator('.tm-grid__row--placeholder')).toBeVisible();
       while ((await held.count()) > 0) {
         const before = await held.count();
         await held.first().locator('[role="gridcell"]').first().click();

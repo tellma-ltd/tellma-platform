@@ -124,6 +124,9 @@ test.describe('settings geometry', () => {
       await page.context().unroute(isSave);
       await page.locator(DETAILS.cancel).click();
       const discard = page.getByRole('alertdialog').getByRole('button', { name: text.discard });
+      // Whether a change is left to discard depends on the stored default currency, which other
+      // flows move, and the confirm opens after the click: wait for one of the two outcomes first.
+      await expect(page.locator(DETAILS.edit).or(discard)).toBeVisible();
       if (await discard.isVisible()) {
         await discard.click();
       }
