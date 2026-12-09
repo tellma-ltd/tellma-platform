@@ -925,7 +925,7 @@ the conventional keys walk too), the first declared key wins, then falls back to
 | Navigation | `P_<navigation>`, `P_<foreign key>`, `<foreign key>`, `<navigation>`; a sibling has no foreign key of its own |
 | Collection | `P_<collection>`, the child's `P_Plural`, the child's `P` |
 | Action | `P_Action_<Action>`, `Action_<Action>` |
-| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`) |
+| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`), and a multilingual twin reads its anchor's |
 | Enum value | `S_<enum>_<value>` over every schema whose entities, setting keys or action arguments carry the enum, in that order |
 | Setting | the setting's label key |
 | Value-set value | the value's literal label, else its label key, else the value |
@@ -942,7 +942,10 @@ A multilingual twin (`Name2`, `Name3`) reads its primary's label: alone when the
 content language, followed by the language's symbol in parentheses (`Name (ع)`) when it has more,
 and the twin's humanized name beyond the tenant's shape. The key-resolving twins
 (`PropertyLabelKey`, …) return the first key of the chain that English declares, a twin's being its
-primary's, and null when none is.
+primary's, and null when none is. An action's arguments form a group as an entity's properties do: a
+`[property: Multilingual]` anchor and its `P2`/`P3` twins, found by name, which must be nullable
+strings the wire carries (`MeSaveRequest`'s `Name`). Each member of the group carries its slot in the
+client metadata, and the twins take the anchor's key, so no twin has a key of its own.
 
 `ConventionalStringKeys.Of(services)` lists every key a composed model derives by convention
 (entities and their members, the read-only roots the query language reads and their columns,
@@ -3076,6 +3079,31 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   `ImportConcurrencyRetries` times. The answer is the inserted and updated counts at every depth,
   the rows' range and the warnings; the import counts its rows, lookups, durations, refusals and
   retries, and logs each completion and refusal.
+- **Background exports and imports.** `export/start` and `export-for-import/start` (under the
+  stack's `Read`, allowed in a `ReadOnly` tenant, and `export/start` on every exportable child
+  surface) and `import/start` (under the stack's `Save`) check the request as their synchronous
+  twins do, then hand it to a job with the caller's culture, calendar, zone and language
+  (`ExcelJobStarts`); a request that would not fit a job's arguments is a `BadRequestException`. An
+  export's start enqueues `core.export` and answers its job alone; an import's start inserts its
+  `core.Imports` row, which owns the upload, and the row's persist enqueues `core.import`, so the
+  answer names both. `ExportJobHandler` checks the run-as user's `Read` again, writes the workbook
+  through the same planner and writer with the job's progress, stages it as an `export-file` blob and
+  inserts the `core.Exports` row that commits it, then notifies the requester
+  (`core.export.ready`); a denial, the row cap (`MaxExportRows`), a refused blob or a query's
+  arithmetic failure fails the job with its code. `ImportJobHandler` commits in steps: it parses the
+  committed upload whole, then saves it chunk by chunk, each chunk at most `ImportChunkRows` parent
+  rows (grown only to the next boundary no row's references cross, within the save's ceilings) and
+  committed with its checkpoint (`ImportCheckpointState`: the next position, the order's hash, the
+  counts, the committed row ranges and the ids later chunks bind new rows' sheet identities to) in
+  the same transaction. A retried attempt resumes after the last committed chunk and refuses a file
+  whose order no longer hashes as the checkpoint's (`Import.ResumeMismatch`); a requested cancel lets
+  the chunk in flight commit, then records a stopped outcome; a lost lease or a host stop rolls the
+  chunk back. A chunk's warnings leave the job waiting for its initiator at the rows' cells, and a
+  chunk's errors stop the import, recording at most `MaxReportedErrors` errors with the ranges
+  already committed on the row. `atomic` saves the whole file as one chunk, refused above
+  `MaxAtomicImportRows` (`Import.TooLargeForAtomic`). The outcome is recorded on the `core.Imports`
+  row and the requester notified (`core.import.completed`); the chunks and resumptions are counted
+  and logged (`ImportChunkCommitted`, `ImportResumed`).
 - **The records.** `core.Exports` and `core.Imports` record each workbook operation, each row its
   creator's alone (`ExportAccessCriteria`, `ImportAccessCriteria`), with its file a blob of the
   `export-file` or `import-file` kind and its job a `core.Jobs` row. Both stacks serve query, details

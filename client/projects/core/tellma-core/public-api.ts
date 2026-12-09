@@ -164,6 +164,7 @@ export { TmLaunchTimer as ɵTmLaunchTimer } from './src/routes/tm-route-host';
 // The entity registry: summaries, descriptors and paths, display names, permissions.
 export { TmEntities } from './src/entity/tm-entities';
 export type {
+  TmActionFieldDescriptor,
   TmChildDescriptor,
   TmEntityActionDescriptor,
   TmEntityDescriptor,

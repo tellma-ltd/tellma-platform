@@ -81,30 +81,32 @@ test.describe('export and import', () => {
             })
           : route.fallback(),
     );
-    // The host serves no background routes yet, so the start's acceptance is answered here: the
-    // flow under test is the client's retry of the same body and the toast that names the job.
-    // Once the host serves them, this route goes and the flow starts a real job.
-    await page.context().route(
-      (url) => url.pathname === '/2/api/web/customers/export/start',
-      (route) =>
-        route.request().method() === 'POST'
-          ? route.fulfill({ status: 202, json: { jobId: 1, resourceId: null } })
-          : route.fallback(),
-    );
     await settleRead(page, 'customers', () => page.goto('/2/customers?view=grid'));
     await expect(gridRows(page).first()).toBeVisible();
 
-    // --- The same body goes to the background export's start, which names its job ---
+    // --- The same body goes to the server's background export start, which queues a job ---
+    const refused = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/2/api/web/customers/export',
+    );
     const started = page.waitForResponse((response) =>
       isPost(response, 2, 'customers/export/start'),
     );
     await exportButton(page).click();
     await page.getByRole('menuitem', { name: TRANSFER_TEXT[lang].exportGrid }).click();
+    const sent = (await refused).postDataJSON() as unknown;
     const response = await started;
     expect(response.status(), 'the background export starts').toBe(202);
-    expect(response.request().postDataJSON()).toEqual(
-      expect.objectContaining({ columns: expect.any(Array) }),
-    );
+    expect(response.request().postDataJSON(), 'the start carries the refused body').toEqual(sent);
+    expect(sent).toEqual(expect.objectContaining({ columns: expect.any(Array) }));
+
+    // --- The answer names the queued job, and an export's start owns no row yet ---
+    // The wire leaves null members out, so the row's id is absent rather than null.
+    const accepted = (await response.json()) as { jobId?: unknown; resourceId?: unknown };
+    expect(Number.isInteger(accepted.jobId), `the job id: ${String(accepted.jobId)}`).toBe(true);
+    expect(accepted.jobId as number).toBeGreaterThan(0);
+    expect(accepted.resourceId ?? null, 'no row of its own yet').toBeNull();
     await expect(page.getByText(TRANSFER_TEXT[lang].started)).toBeVisible();
   });
 

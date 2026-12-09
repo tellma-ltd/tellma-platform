@@ -32,7 +32,7 @@ import {
   TmDisplayNames,
   TmLocalization,
   TmServerText,
-  type TmActionField,
+  type TmActionFieldDescriptor,
   type TmEntityActionDescriptor,
   type TmId,
   type TmJson,
@@ -42,6 +42,7 @@ import {
   provideTmPageScope,
   type TmProblemError,
   type TmStringTree,
+  type TmValueDescriptor,
 } from '@tellma/core';
 import { tmSplitErrorPath, tmWalkErrorPath } from '@tellma/core/error-paths';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
@@ -122,9 +123,11 @@ interface TmActionDialogData {
 /** One argument of the generated dialog. */
 interface TmGeneratedField {
   /** The argument's metadata. */
-  readonly field: TmActionField;
+  readonly field: TmActionFieldDescriptor;
   /** Its label. */
   readonly label: Signal<string>;
+  /** What its editor reads: the type facts, with a slot's content direction; none for a field of no group. */
+  readonly property: TmValueDescriptor & { readonly contentDir: 'ltr' | 'rtl' | undefined };
   /** Its field in the dialog's form. */
   readonly tree: FieldTree<unknown>;
 }
@@ -268,7 +271,7 @@ export async function ɵtmOpenActionDialog(
       <!-- The generated form: one field per argument, in order -->
       <form class="tm-action-dialog__form" novalidate [id]="formId" (submit)="apply($event)">
         @for (generated of fields; track generated.field.name) {
-          <ng-container *ngComponentOutlet="data.field; inputs: { label: generated.label(), property: generated.field.value, field: generated.tree }" />
+          <ng-container *ngComponentOutlet="data.field; inputs: { label: generated.label(), property: generated.property, field: generated.tree }" />
         }
       </form>
       <div tmModalFooter>
@@ -384,10 +387,21 @@ export class ɵTmActionDialog {
     }
   });
 
-  /** The generated dialog's fields, in the metadata's order. */
+  /**
+   * The generated dialog's fields, in the metadata's order. An editor reads
+   * its field's content direction, so an Arabic twin's input is
+   * right-to-left; the getter reads the descriptor's, which follows the
+   * tenant's languages, so the editor's computed sees a change.
+   */
   protected readonly fields: readonly TmGeneratedField[] = (this.data.action.fields ?? []).map((field) => ({
     field,
-    label: this.#localization.ɵtext(field.labelKey, undefined, field.labelFallback),
+    label: field.label,
+    property: {
+      ...field.value,
+      get contentDir() {
+        return field.contentDir;
+      },
+    },
     tree: (this.#form as unknown as Readonly<Record<string, FieldTree<unknown>>>)[field.name]!,
   }));
 
@@ -504,7 +518,7 @@ export class ɵTmActionDialog {
         if (target?.resolved) {
           placed.push({ kind: SERVER_ERROR, message: message(), fieldTree: target.field });
         } else {
-          items.push(listed(field === undefined ? null : this.#localization.ɵtext(field.labelKey, undefined, field.labelFallback), message));
+          items.push(listed(field === undefined ? null : field.label, message));
         }
       } else if ((path?.[0] === 'ids' && typeof path[1] === 'number') || path?.[0] === 'id') {
         // A row's error, by its index in the rows sent.
