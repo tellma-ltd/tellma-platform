@@ -19,7 +19,9 @@
  * the My settings hub (`TmMeHub`), the user's own Profile source page
  * (`tmMeSource`, `tm-me-profile-layout`), Language & region, Display and
  * the Notifications section's frame, whose bodies load in chunks of their
- * own. It loads
+ * own; and the Exports and Imports pages' Resource cell
+ * (`tm-entity-name-cell`), with their layouts, each in a chunk of its own,
+ * the import's following its job while it runs. It loads
  * with the pages that show them, never with the app's first frame.
  *
  * @packageDocumentation
@@ -60,6 +62,10 @@ export { injectTmSettings, type TmSettingsContext, ɵTmSettingsPageState } from 
 export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-settings-diff';
 export { TmSettingsPage } from './src/settings/tm-settings-page';
 export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';
+
+// --- The Exports and Imports pages: the Resource cell, and the layouts' loaders ---
+export { TmEntityNameCell } from './src/transfers/tm-entity-name-cell';
+export { TM_ADMIN_LAYOUTS as ɵTM_ADMIN_LAYOUTS, type TmAdminLayouts as ɵTmAdminLayouts } from './src/tm-admin-layouts';
 
 // --- My settings: the hub, Profile's source and Profile's layout ---
 export { TmMeHub } from './src/me/tm-me-hub';

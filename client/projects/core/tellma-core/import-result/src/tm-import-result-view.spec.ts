@@ -25,7 +25,7 @@ import { TmImportResultView } from './tm-import-result-view';
 @Component({
   imports: [TmImportResultView],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<tm-import-result-view [result]="result()" [running]="running()" />`,
+  template: `<tm-import-result-view [result]="result()" [running]="running()" [percent]="percent()" />`,
 })
 class TmResultPage {
   /** The result shown. */
@@ -33,6 +33,9 @@ class TmResultPage {
 
   /** Whether the import runs. */
   readonly running = signal(false);
+
+  /** How far the running import has come; `null` while unknown. */
+  readonly percent = signal<number | null>(null);
 }
 
 /** What a spec drives. */
@@ -121,6 +124,15 @@ describe('TmImportResultView', () => {
     await tmSettle();
     expect(await view.isRunning()).toBe(false);
     expect(await view.getCounts()).toBe('1 added, 0 updated');
+  });
+
+  it("fills the bar to the job's percent once it is known, and says it", async () => {
+    const { page, view } = await render(null, true);
+    expect(await view.getRunning()).toBe('Importing…');
+    page.percent.set(40);
+    await tmSettle();
+    expect(await view.getRunning()).toBe('Importing… 40%');
+    expect(document.querySelector('tm-import-result-view [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40');
   });
 });
 

@@ -11,6 +11,7 @@ import { TM_USER_ACCESS_STRINGS_EN } from './access/tm-user-access-strings';
 import { TM_ROLE_STRINGS_EN } from './roles/tm-role-strings';
 import { TM_ME_STRINGS_EN } from './me/tm-me-strings';
 import { TM_ADMIN_STRINGS_EN, TM_DIGITS_STRINGS_EN } from './tm-admin-strings';
+import { TM_EXPORT_STRINGS_EN, TM_IMPORT_STRINGS_EN, TM_TRANSFER_STRINGS_EN } from './transfers/tm-transfer-strings';
 import { TM_USER_PREFERENCES_STRINGS_EN } from './users/tm-user-preferences-strings';
 
 // The stock admin pages' strings against the Arabic pack's part for them:
@@ -18,8 +19,9 @@ import { TM_USER_PREFERENCES_STRINGS_EN } from './users/tm-user-preferences-stri
 // `tm.admin` and `tm.digits`, with the role page's chunks' own under
 // `tm.admin.roles`, the Access tab's under `tm.admin.userAccess`, the
 // access page's tabs' under `tm.admin.access`, the Preferences dialog's
-// under `tm.admin.preferences` and the My settings hub's under
-// `tm.admin.me`. A key the pack lacks falls back to English
+// under `tm.admin.preferences`, the My settings hub's under
+// `tm.admin.me`, and the Exports and Imports pages' under
+// `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`. A key the pack lacks falls back to English
 // mid-page, and an argument it drops or invents deletes a value from the
 // sentence or renders empty text.
 
@@ -75,6 +77,9 @@ describe("the stock admin pages' strings", () => {
       me: { ...(primary['me'] as TmStringTree), ...TM_ME_STRINGS_EN },
       userAccess: TM_USER_ACCESS_STRINGS_EN,
       preferences: TM_USER_PREFERENCES_STRINGS_EN,
+      transfers: TM_TRANSFER_STRINGS_EN,
+      exports: { ...(primary['exports'] as TmStringTree), ...TM_EXPORT_STRINGS_EN },
+      imports: { ...(primary['imports'] as TmStringTree), ...TM_IMPORT_STRINGS_EN },
     };
     const english = messages({ admin, digits: TM_DIGITS_STRINGS_EN });
     const arabic = messages(TM_ADMIN_STRINGS_AR);
@@ -97,6 +102,13 @@ describe("the stock admin pages' strings", () => {
     const title = (await eager())['access'] as TmStringTree;
     expect(Object.keys(TM_ACCESS_PAGE_STRINGS_EN).filter((key) => key in title)).toEqual([]);
     expect(['access', 'userAccess', 'preferences'].filter((scope) => scope in TM_ADMIN_STRINGS_EN)).toEqual([]);
+  });
+
+  it("keep the Exports and Imports pages' keys apart from the primary's empty states, and their scopes off the entry point's own", async () => {
+    const primary = await eager();
+    expect(Object.keys(TM_EXPORT_STRINGS_EN).filter((key) => key in (primary['exports'] as TmStringTree))).toEqual([]);
+    expect(Object.keys(TM_IMPORT_STRINGS_EN).filter((key) => key in (primary['imports'] as TmStringTree))).toEqual([]);
+    expect(['transfers', 'exports', 'imports'].filter((scope) => scope in TM_ADMIN_STRINGS_EN || scope in TM_TRANSFER_STRINGS_EN)).toEqual([]);
   });
 
   it("keep the hub's keys apart from the primary's title, and its scope off the entry point's own", async () => {

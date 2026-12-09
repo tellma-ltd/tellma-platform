@@ -6,7 +6,7 @@
 import { ComponentHarness } from '@angular/cdk/testing';
 
 // The import result view, the search page's import dialog's last step and
-// the Imports page's result: the running bar, a completed import's counts
+// the Imports page's result: the running bar and its line, a completed import's counts
 // and child counts, a failed import's count of errors, the rows saved
 // before a stop or a failure, and the table of errors or warnings with the
 // count of the rest.
@@ -38,12 +38,21 @@ export class TmImportResultHarness extends ComponentHarness {
   static hostSelector = 'tm-import-result-view';
 
   /**
-   * Whether the import still runs, which an indeterminate bar shows.
+   * Whether the import still runs, which its bar shows.
    *
    * @returns Whether it does.
    */
   async isRunning(): Promise<boolean> {
     return (await this.locatorForOptional('tm-progress-bar')()) !== null;
+  }
+
+  /**
+   * What a running import is doing, such as "Importing… 40%".
+   *
+   * @returns The line, or `null` while the import does not run.
+   */
+  async getRunning(): Promise<string | null> {
+    return this.#text('[data-tm-import-running]');
   }
 
   /**

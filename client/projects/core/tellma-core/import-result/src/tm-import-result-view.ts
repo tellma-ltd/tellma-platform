@@ -5,6 +5,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal } from '@angular/core';
 import { type TmJson, type TmJsonObject, TmLocalization, type TmProblemError, TmServerText } from '@tellma/core';
+import { TmL10n } from '@tellma/core-ui';
 import { TmCopyButton } from '@tellma/core-ui/copy';
 import { TmProgressBar } from '@tellma/core-ui/progress';
 
@@ -22,7 +23,8 @@ import { ɵTM_IMPORT_RESULT_STRINGS_EN } from './tm-import-result-strings';
 // rendered one; a stored result's errors carry only their codes, which the
 // server packs render in the active language. The errors table lists the
 // first 100 and counts the rest; Copy errors writes the listed ones as
-// tab-separated text, the header row first.
+// tab-separated text, the header row first. While the import runs, a bar
+// sweeps, or fills to the job's percent once the Imports page knows it.
 
 /** How many errors and warnings the tables list; the rest are counted. */
 const LISTED = 100;
@@ -142,14 +144,15 @@ function cell(text: string): string {
  * What an import came to: a completed import's counts, its child rows'
  * counts and its warnings, or a failed import's errors in a table with Copy
  * errors; and, for an import that stopped or failed part way, the rows it
- * saved before it did. While the import runs, an indeterminate bar.
+ * saved before it did. While the import runs, a bar: indeterminate, or
+ * filled to the job's percent when the page knows it.
  *
  * It takes an import's outcome, the 422 problem body of a refused import,
  * or a failed background import's stored result.
  *
  * @example
  * ```html
- * <tm-import-result-view [result]="outcome()" [running]="running()" />
+ * <tm-import-result-view [result]="outcome()" [running]="running()" [percent]="percent()" />
  * ```
  */
 @Component({
@@ -222,10 +225,10 @@ function cell(text: string): string {
     }
   `,
   template: `
-    <!-- While the import runs: an indeterminate bar and what it is doing. -->
+    <!-- While the import runs: the bar, filled to the percent when known, and what it is doing. -->
     @if (running()) {
-      <tm-progress-bar [value]="null" [label]="text('running')" />
-      <p role="status">{{ text('running') }}</p>
+      <tm-progress-bar [value]="percent()" [label]="runningText()" />
+      <p role="status" data-tm-import-running>{{ runningText() }}</p>
     }
 
     @if (shown(); as view) {
@@ -286,6 +289,7 @@ function cell(text: string): string {
 export class TmImportResultView {
   readonly #l10n = inject(TmLocalization);
   readonly #serverText = inject(TmServerText);
+  readonly #numbers = inject(TmL10n);
 
   /**
    * The result: an import's outcome, the 422 problem body of a refused
@@ -294,8 +298,18 @@ export class TmImportResultView {
    */
   readonly result: InputSignal<TmJsonObject | null> = input<TmJsonObject | null>(null);
 
-  /** Whether the import runs, which shows an indeterminate bar. */
+  /** Whether the import runs, which shows the bar. */
   readonly running: InputSignal<boolean> = input(false);
+
+  /** How far a running import has come, 0 to 100; `null` while unknown, which sweeps the bar. */
+  readonly percent: InputSignal<number | null> = input<number | null>(null);
+
+  /** What a running import is doing: "Importing…", with its percent once known. */
+  protected readonly runningText = computed(() => {
+    const percent = this.percent();
+    // The language's own percent sign and digits, as the job's progress shows them elsewhere.
+    return percent === null ? this.text('running') : this.text('runningPercent', { percent: this.#numbers.formatNumber(percent / 100, { percent: true }) });
+  });
 
   /** What the view shows of the result; `null` for none. */
   protected readonly shown = computed<TmImportResultShown | null>(() => {

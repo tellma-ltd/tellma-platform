@@ -3235,7 +3235,12 @@ export class TmSearchHost implements OnInit {
     const filtered = query.columnFilters !== undefined || query.filter !== undefined || query.custom !== undefined;
     if (!filtered && query.q === undefined && query.inactive !== true) {
       const create = this.create();
-      return { kind: 'no-data', create: create !== null && create.reason === null ? { href: create.href, label: create.label } : null };
+      return {
+        kind: 'no-data',
+        create: create !== null && create.reason === null ? { href: create.href, label: create.label } : null,
+        // What the entity's declaration says of where its rows come from, else the generic invitation to add one.
+        messageKey: this.#declared().emptyKey ?? 'tm.search.noDataMessage',
+      };
     }
     return { kind: 'no-matches', clear: filtered || query.inactive === true ? 'filters' : query.q !== undefined ? 'search' : null };
   }

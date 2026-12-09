@@ -883,6 +883,7 @@ export interface TmEntityDeclarationInput<N extends string = string> {
     readonly defaults?: () => Partial<TmEntityType<N>>;
     readonly details?: TmDetailsDeclaration<N> | TmLazyComponent;
     readonly embeds?: readonly string[];
+    readonly emptyKey?: string;
     readonly filters?: readonly TmCustomFilterDeclaration[];
     readonly helpKey?: string;
     readonly icon?: string;

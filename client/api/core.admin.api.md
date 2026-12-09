@@ -87,6 +87,16 @@ export class TmDigitsField extends ɵTmLocaleField {
 }
 
 // @public
+export class TmEntityNameCell {
+    readonly column: InputSignal<TmColumnPlan | undefined>;
+    protected readonly label: i0.Signal<string>;
+    readonly row: InputSignal<TmPlanRow>;
+    readonly value: InputSignal<unknown>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmEntityNameCell, "tm-entity-name-cell", never, { "value": { "alias": "value"; "required": true; "isSignal": true; }; "row": { "alias": "row"; "required": true; "isSignal": true; }; "column": { "alias": "column"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmEntityNameCell, never>;
+}
+
+// @public
 export class TmLanguageField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "language";

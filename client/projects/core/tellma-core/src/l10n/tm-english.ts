@@ -20,10 +20,13 @@ export const TM_STRINGS_EN = {
   admin: {
     settings: { title: 'Settings' },
     me: { title: 'My settings' },
-    // The access page's title and launcher entry, the outgoing emails' attention filter and the schedules' JSON check.
+    // The access page's title and launcher entry, the outgoing emails' attention filter, the schedules' JSON check,
+    // and what the Exports and Imports pages say while they have no rows, before their pages' chunk loads.
     access: { title: 'Access' },
     emails: { attention: 'Needs attention' },
     json: { invalid: "This isn't valid JSON." },
+    exports: { empty: 'Exports you run in the background appear here for 7 days.' },
+    imports: { empty: 'Imports you start from a list appear here.' },
   },
   errors: {
     clientOutdated: {

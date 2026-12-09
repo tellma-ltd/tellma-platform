@@ -742,8 +742,19 @@ describe('TmSearchHost', () => {
     it('offer the first record when the entity has none', async () => {
       const { page } = await open('/17/customers', { rows: [] });
       expect(await page.getStateHeading()).toBe('Nothing here yet');
+      expect(await (await page.getState())?.getDetail()).toBe('Add one to get started.');
       expect(await page.getStateActions()).toEqual(['New customer']);
       expect(await page.hasColumnsButton()).toBe(true);
+    });
+
+    it("say where the rows come from when the entity's declaration names it, in the generic invitation's place", async () => {
+      const { page } = await open('/17/customers', {
+        rows: [],
+        customer: { ...CUSTOMER, emptyKey: 'Acme_Customer_Empty' },
+        labels: { en: { Acme_Customer_Empty: 'Customers the sales team adds appear here.' } },
+      });
+      expect(await page.getStateHeading()).toBe('Nothing here yet');
+      expect(await (await page.getState())?.getDetail()).toBe('Customers the sales team adds appear here.');
     });
 
     it('offer to clear the search when nothing matches it', async () => {

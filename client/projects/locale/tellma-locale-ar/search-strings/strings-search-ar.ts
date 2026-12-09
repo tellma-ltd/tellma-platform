@@ -199,6 +199,7 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   },
   importResult: {
     running: 'جارٍ الاستيراد…',
+    runningPercent: 'جارٍ الاستيراد… {percent}',
     counts: 'أُضيف {inserted, number}، وحُدّث {updated, number}',
     children: 'الصفوف الفرعية: أُضيف {inserted, number}، وحُدّث {updated, number}، وحُذف {deleted, number}',
     errors: '{n, plural, one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأً} other {# خطأ}}',

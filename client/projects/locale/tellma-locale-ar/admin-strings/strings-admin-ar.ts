@@ -21,7 +21,9 @@ import type { TmStringTree } from '@tellma/core';
 // strings sit under `tm.admin.me`, beside its title. The Access tab, the
 // access page's tabs and another user's Preferences dialog sit under
 // `tm.admin.userAccess`, `tm.admin.access` (beside the page's title) and
-// `tm.admin.preferences`.
+// `tm.admin.preferences`. The Exports and Imports pages' strings sit under
+// `tm.admin.exports` and `tm.admin.imports`, beside their empty states'
+// copy, and what both share under `tm.admin.transfers`.
 
 /**
  * The Arabic of the stock admin pages, under `tm`: the `admin` and `digits`
@@ -121,6 +123,36 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
     },
     emails: { attention: 'تحتاج إلى متابعة' },
     json: { invalid: 'هذا النص ليس JSON صالحًا.' },
+    transfers: {
+      request: 'الطلب',
+      showAll: 'عرض الكل',
+      showLess: 'عرض أقل',
+    },
+    exports: {
+      empty: 'تظهر هنا عمليات التصدير التي تُشغّلها في الخلفية لمدة 7 أيام.',
+      download: 'تنزيل',
+    },
+    imports: {
+      empty: 'تظهر هنا عمليات الاستيراد التي تبدؤها من القوائم.',
+      result: 'النتيجة',
+      stopped: 'أُوقف هذا الاستيراد. تبقى الصفوف المذكورة على أنها محفوظة محفوظةً، ولم يُستورد باقي الملف.',
+      cancelled: 'أُوقف هذا الاستيراد قبل استيراد أي صف.',
+      failed: 'انتهى هذا الاستيراد بخطأ. تبقى الصفوف المحفوظة قبل الخطأ محفوظةً.',
+      viewJob: 'عرض المهمة',
+      pending: 'هذا الاستيراد متوقف مؤقتًا حتى تأكيد تحذيراته.',
+      waitingFor: 'بانتظار {name}.',
+      warningsFailed: 'تعذّر تحميل التحذيرات.',
+      stop: 'إيقاف الاستيراد',
+      stopTitle: 'إيقاف هذا الاستيراد؟',
+      stopMessage: 'تبقى الصفوف المحفوظة محفوظةً. لن يُستورد باقي الملف.',
+      keepRunning: 'متابعة التشغيل',
+      finished: 'اكتمل الاستيراد.',
+      failedWith: 'فشل الاستيراد: {message}',
+      errorCount: '{n, plural, zero {لا أخطاء} one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأً} other {# خطأ}}',
+      failedPlain: 'فشل الاستيراد.',
+      stoppedNow: 'أُوقف الاستيراد.',
+      awaiting: 'الاستيراد بانتظار التأكيد.',
+    },
     locale: {
       language: 'اللغة',
       calendar: 'التقويم',

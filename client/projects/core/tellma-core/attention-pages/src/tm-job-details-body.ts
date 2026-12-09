@@ -3,14 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LocationStrategy } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
-  DOCUMENT,
   effect,
   inject,
   Injector,
@@ -27,13 +25,12 @@ import {
   type TmId,
   type TmJsonObject,
   TmLaunchCache,
-  TmLeader,
   TmLocalization,
   type TmProblemError,
   TmServerText,
   ɵTmClientMetadataStore,
 } from '@tellma/core';
-import { TmAttentionText, tmIcuArguments, ɵtmJobOwner } from '@tellma/core/attention-rows';
+import { TmAttentionText, tmIcuArguments, ɵtmFollowJob, ɵtmJobOwner } from '@tellma/core/attention-rows';
 import { injectTmDetails, TmDetailsKit } from '@tellma/core/details';
 import { TmL10n } from '@tellma/core-ui';
 import { TmBadge, type TmBadgeTone } from '@tellma/core-ui/badge';
@@ -53,20 +50,11 @@ import { tmRegisterJobDetailsStrings } from './tm-job-details-strings';
 // - a confirmation-waiting job lists its warnings and offers Confirm to its
 //   initiator alone (spec 0020 §3.8);
 // - the fields card and the arguments as collapsed JSON follow;
-// - while the job is pending or running the page follows it: `job.changed`
-//   naming it, and a poll while the document is visible (every 5 s when the
-//   event cannot reach this viewer, else every 30 s), run quiet refreshes
-//   with at most one in flight and one queued; a status change is announced
-//   politely.
-
-/** How often the page polls a job whose events cannot reach this viewer. */
-const FAST_POLL_MS = 5000;
-
-/** How often the page polls a job whose events reach this viewer, so a lost event never strands it. */
-const SLOW_POLL_MS = 30_000;
-
-/** The statuses the page follows. */
-const FOLLOWED: ReadonlySet<unknown> = new Set(['Pending', 'Running']);
+// - while the job is pending or running the page follows it by the shared
+//   rule (tmFollowJob): `job.changed` naming it, and a poll while the
+//   document is visible (every 5 s when the event cannot reach this viewer,
+//   else every 30 s), run quiet refreshes with at most one in flight and one
+//   queued; a status change is announced politely.
 
 /** The statuses whose job links to the record that owns it. */
 const OWNED: ReadonlySet<unknown> = new Set(['Succeeded', 'Failed', 'PendingConfirmation']);
@@ -336,9 +324,6 @@ export class TmJobDetailsBody {
   /** The API, which Confirm writes through. */
   readonly #api = inject(TmApi);
 
-  /** The leader, whose hub delivers `job.changed`. */
-  readonly #leader = inject(TmLeader);
-
   /** The launch documents, which name the user. */
   readonly #launch = inject(TmLaunchCache);
 
@@ -354,17 +339,11 @@ export class TmJobDetailsBody {
   /** The body's injector, which the owner lookup and the error presenter run in. */
   readonly #injector = inject(Injector);
 
-  /** The document, whose visibility gates the poll. */
-  readonly #document = inject(DOCUMENT);
-
-  /** Announces a status change politely. */
-  readonly #announcer = inject(LiveAnnouncer);
-
   /** Ends the owner lookup when the page goes. */
   readonly #life = new AbortController();
 
-  /** Whether a refresh waits for the one in flight. */
-  #queued = false;
+  /** A quiet refresh, unless one is in flight, in which case one more is queued behind it. */
+  readonly #refresh: () => void;
 
   /** The job. */
   readonly #job = computed(() => this.#details.entity());
@@ -547,67 +526,17 @@ export class TmJobDetailsBody {
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => this.#life.abort());
 
-    // --- Following: `job.changed` naming this job, while it is pending or running ---
-    const events = this.#leader.events('job.changed').subscribe((event) => {
-      const payload = event.payload;
-      const jobId = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as TmJsonObject)['jobId'] : undefined;
-      if (FOLLOWED.has(untracked(this.status)) && jobId !== undefined && String(jobId) === String(untracked(this.#details.id))) {
-        this.#refresh();
-      }
-    });
-    destroyRef.onDestroy(() => events.unsubscribe());
-
-    // --- Following: the poll, fast when the event cannot reach this viewer ---
-    const interval = computed(() => {
-      if (!FOLLOWED.has(this.status())) {
-        return null;
-      }
-      return !this.#mine() || this.#leader.hubStatus().state !== 'connected' ? FAST_POLL_MS : SLOW_POLL_MS;
-    });
-    effect((onCleanup) => {
-      const ms = interval();
-      if (ms === null) {
-        return;
-      }
-      const visibleRefresh = (): void => {
-        if (this.#document.visibilityState === 'visible') {
-          this.#refresh();
-        }
-      };
-      const timer = setInterval(visibleRefresh, ms);
-      // When the event cannot reach this viewer, a tab coming back to view reads at once.
-      if (ms === FAST_POLL_MS) {
-        this.#document.addEventListener('visibilitychange', visibleRefresh);
-      }
-      onCleanup(() => {
-        clearInterval(timer);
-        this.#document.removeEventListener('visibilitychange', visibleRefresh);
-      });
-    });
-
-    // --- The queued refresh runs once the one in flight lands ---
-    effect(() => {
-      const status = this.#details.status();
-      untracked(() => {
-        if (status !== 'loading' && this.#queued) {
-          this.#refresh();
-        }
-      });
-    });
-
-    // --- Announcements: a status change after the first, politely ---
-    let previous: string | null | undefined;
-    effect(() => {
-      const status = this.status();
-      untracked(() => {
-        const key = status === null ? undefined : ANNOUNCED[status];
-        if (previous !== undefined && previous !== null && status !== previous && key !== undefined) {
-          void this.#announcer.announce(this.#l10n.ɵtext(key, { message: this.error() ?? '' })(), 'polite');
-        }
-        if (status !== null) {
-          previous = status;
-        }
-      });
+    // --- Following: the job's events and the poll while it runs, and the announcements ---
+    this.#refresh = ɵtmFollowJob({
+      jobId: this.#details.id,
+      status: this.status,
+      mine: this.#mine,
+      reading: computed(() => this.#details.status() === 'loading'),
+      refresh: () => this.#details.refresh({ quiet: true }),
+      announcement: (status) => {
+        const key = ANNOUNCED[status];
+        return key === undefined ? null : this.#l10n.ɵtext(key, { message: untracked(this.error) ?? '' })();
+      },
     });
 
     // --- The owning record: looked up once the job succeeded, failed or waits ---
@@ -681,16 +610,6 @@ export class TmJobDetailsBody {
     }
     event.preventDefault();
     void this.#router.navigateByUrl(owner.url);
-  }
-
-  /** A quiet refresh, unless one is in flight, in which case one more is queued behind it. */
-  #refresh(): void {
-    if (untracked(this.#details.status) === 'loading') {
-      this.#queued = true;
-      return;
-    }
-    this.#queued = false;
-    this.#details.refresh({ quiet: true });
   }
 
   /**

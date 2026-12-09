@@ -17,9 +17,10 @@ import type { TmEntityType } from '../entity/tm-entity-types';
 // dialogs, the custom cells and the access page's body ship in
 // @tellma/core/admin as their pages land (spec 0032 §4 to §11): the users'
 // layout and their Invite, Issue credentials and Preferences dialogs, the
-// roles' layout and the access page have landed; until the rest do, such
-// an entity has its search page only, an action opens the generated dialog
-// its metadata describes, and a column renders its value's own cell.
+// roles' layout, the access page, and the exports' and imports' layouts and
+// Resource cell have landed; until the rest do, such an entity has its
+// search page only, an action opens the generated dialog its metadata
+// describes, and a column renders its value's own cell.
 
 /** The parts of @tellma/core/admin the declarations load, by their exported names; the primary names the entry point by a string, so its code stays out of the primary's bundle. */
 interface TmAdminParts {
@@ -38,6 +39,15 @@ interface TmAdminParts {
   };
   /** The access page. */
   readonly TmAccessPage: Type<unknown>;
+  /** The cell that shows a stored entity name as the entity's plural label. */
+  readonly TmEntityNameCell: Type<unknown>;
+  /** The loaders of the layouts that load in a chunk of their own. */
+  readonly ɵTM_ADMIN_LAYOUTS: {
+    /** Loads the export page's layout. */
+    readonly export: () => Promise<Type<unknown>>;
+    /** Loads the import page's layout. */
+    readonly import: () => Promise<Type<unknown>>;
+  };
 }
 
 /** The members of a user the actions' visibility reads, as the wire names them. */
@@ -225,20 +235,38 @@ export const tmOutgoingEmails: TmEntityDeclaration = tmEntity('core.OutgoingEmai
   ],
 });
 
-/** The exports' page, newest first by the stack's own default order. */
+/** The column of an export's or an import's entity, shown as the entity's plural label; its text filter matches the stored name. */
+const resource = {
+  path: 'Resource',
+  display: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmEntityNameCell),
+} as const;
+
+/**
+ * The exports' page, newest first by the stack's own default order: the
+ * File column downloads the file, as every file column does, and the
+ * export's page leads with Download.
+ */
 export const tmExports: TmEntityDeclaration = tmEntity('core.Export', {
   section: 'administration',
   order: 70,
   icon: 'file-down',
-  columns: ['CreatedAt', 'Resource', 'Kind', 'File', 'RowCount', 'ExpiresAt', 'CreatedBy'],
+  columns: ['CreatedAt', resource, 'Kind', 'File', 'RowCount', 'ExpiresAt', 'CreatedBy'],
+  emptyKey: 'tm.admin.exports.empty',
+  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.export()),
 });
 
-/** The imports' page, newest first by the stack's own default order. */
+/**
+ * The imports' page, newest first by the stack's own default order, with
+ * each import's job's status; the import's page follows its job while it
+ * runs.
+ */
 export const tmImports: TmEntityDeclaration = tmEntity('core.Import', {
   section: 'administration',
   order: 80,
   icon: 'file-up',
-  columns: ['CreatedAt', 'Resource', 'Mode', 'Job.Status', 'RowCount', 'ErrorCount', 'CreatedBy'],
+  columns: ['CreatedAt', resource, 'Mode', 'Job.Status', 'RowCount', 'ErrorCount', 'CreatedBy'],
+  emptyKey: 'tm.admin.imports.empty',
+  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.import()),
 });
 
 /**

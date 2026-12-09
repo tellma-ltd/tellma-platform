@@ -369,6 +369,12 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   readonly pageActions?: readonly TmSearchPageActionDeclaration[];
   /** A component that replaces the search page's results region. */
   readonly search?: TmLazyComponent;
+  /**
+   * The string key of what the search page says while the entity has no
+   * rows at all, under its "Nothing here yet", such as where the rows come
+   * from; "Add one to get started." when omitted.
+   */
+  readonly emptyKey?: string;
   /** The details page: its layout, or the layout with its options. */
   readonly details?: TmLazyComponent | TmDetailsDeclaration<N>;
   /**

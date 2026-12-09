@@ -69,6 +69,8 @@ export type TmSearchRegionState =
       readonly kind: 'no-data';
       /** The Create link, when the user may create one. */
       readonly create: TmSearchStateCreate | null;
+      /** The key of the message under the heading: the declaration's own, or the generic one. */
+      readonly messageKey: string;
     }
   | {
       /** No rows the query matches. */
@@ -124,7 +126,7 @@ export type TmSearchRegionState =
       <!-- No rows yet, with the way to add the first one. -->
       @case ('no-data') {
         <tm-empty-state size="panel" icon="inbox" [heading]="text.noData()">
-          {{ text.noDataMessage() }}
+          {{ message(shown.messageKey) }}
           @if (shown.create; as create) {
             <a tmButton tmEmptyStateActions variant="primary" [routerLink]="create.href">{{ create.label }}</a>
           }
@@ -240,7 +242,6 @@ export class TmSearchState {
   /** The states' strings, in the active language. */
   protected readonly text = {
     noData: this.#l10n.ɵtext('tm.search.noData'),
-    noDataMessage: this.#l10n.ɵtext('tm.search.noDataMessage'),
     noMatches: this.#l10n.ɵtext('tm.search.noMatches'),
     noMatchesMessage: this.#l10n.ɵtext('tm.search.noMatchesMessage'),
     clearFilters: this.#l10n.ɵtext('tm.search.clearFilters'),
@@ -258,6 +259,17 @@ export class TmSearchState {
 
   /** Whether the error views failed to load. */
   protected readonly errorViewsMissing = this.#errorViewsMissing.asReadonly();
+
+  /**
+   * A message by its key, in the active language: the no-data state's, which
+   * an entity's declaration may name.
+   *
+   * @param key - The message's key.
+   * @returns The message.
+   */
+  protected message(key: string): string {
+    return this.#l10n.ɵtext(key)();
+  }
 
   /** Renders the error view of a failed read once the error views load, and says it. */
   constructor() {
@@ -318,7 +330,7 @@ export function tmSearchStateMessage(l10n: TmLocalization, shown: TmSearchRegion
     case 'error':
       return null;
     case 'no-data':
-      return join(text('noData'), text('noDataMessage'));
+      return join(text('noData'), l10n.ɵtext(shown.messageKey)());
     case 'no-matches':
       return join(text('noMatches'), text('noMatchesMessage'));
     case 'invalid-link':

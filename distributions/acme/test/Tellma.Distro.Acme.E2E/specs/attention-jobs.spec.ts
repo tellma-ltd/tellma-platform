@@ -31,8 +31,12 @@ function waitsFor(owner: string): {
 const BACKGROUND_EXPORT =
   "the search page's background Export: its job, its progress and its ready notice";
 
-/** The Exports and Imports pages, which follow a job and show its outcome. */
-const JOB_PAGES = 'the Exports and Imports pages that follow a job to its outcome';
+/**
+ * The search page's background Import, whose job the Imports page follows to its outcome: the
+ * pages are in place, and the host does not serve the background import yet.
+ */
+const BACKGROUND_IMPORT =
+  "the search page's background Import: its job, its chunks and its stopped outcome";
 
 test.describe('the bell, its jobs and its notifications', () => {
   // --- Pending: an export started from a search page (spec 0019 §5, spec 0030 §13) ---
@@ -43,7 +47,7 @@ test.describe('the bell, its jobs and its notifications', () => {
   );
   test.fixme(
     'Track opens the export job page, which reaches Succeeded with no click and links the export',
-    waitsFor(JOB_PAGES),
+    waitsFor(BACKGROUND_EXPORT),
     async () => {},
   );
   test.fixme(
@@ -54,7 +58,7 @@ test.describe('the bell, its jobs and its notifications', () => {
   // --- Pending: an import started from a search page (spec 0019 §6, spec 0030 §13) ---
   test.fixme(
     'an import stopped from the bell asks first, and its Import page shows the stopped outcome',
-    waitsFor(JOB_PAGES),
+    waitsFor(BACKGROUND_IMPORT),
     async () => {},
   );
   // --- Pending: notices in the user's own inbox, which the user's own exports are the first to raise (spec 0019 §7) ---
