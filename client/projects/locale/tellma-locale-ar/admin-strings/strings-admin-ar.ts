@@ -17,7 +17,8 @@ import type { TmStringTree } from '@tellma/core';
 // own beside the platform's main one, so each one's ceiling holds, and it holds
 // the whole `admin` scope, since `tmArabic()` merges the tables under `tm`
 // one scope deep. Labels are nouns, as Arabic interfaces write them; the
-// tenant is "الشركة", as the shell's strings name it. The Access tab, the
+// tenant is "الشركة", as the shell's strings name it. The My settings hub's
+// strings sit under `tm.admin.me`, beside its title. The Access tab, the
 // access page's tabs and another user's Preferences dialog sit under
 // `tm.admin.userAccess`, `tm.admin.access` (beside the page's title) and
 // `tm.admin.preferences`.
@@ -29,7 +30,34 @@ import type { TmStringTree } from '@tellma/core';
 export const TM_ADMIN_STRINGS_AR: TmStringTree = {
   admin: {
     settings: { title: 'الإعدادات' },
-    me: { title: 'إعداداتي' },
+    me: {
+      title: 'إعداداتي',
+      // The My settings hub: its sections, Account, the scope line and a frozen tenant's notice.
+      profile: 'الملف الشخصي',
+      region: 'اللغة والمنطقة',
+      display: 'العرض',
+      notifications: 'الإشعارات',
+      account: 'الحساب',
+      newTab: '(يُفتح في علامة تبويب جديدة)',
+      scope: 'ينطبق في {tenant} فقط.',
+      frozen: '{tenant} قيد الصيانة، لذا لا يمكن تغيير هذه الإعدادات الآن.',
+      // Profile.
+      emailHint: 'بريدك الإلكتروني لتسجيل الدخول. غيّره من الحساب.',
+      signature: 'التوقيع',
+      // Language & region: the save's status line and the automatic time zone.
+      saving: 'جارٍ الحفظ…',
+      saved: 'حُفظت جميع التغييرات',
+      failed: 'تعذّر حفظ تغييراتك',
+      autoTimeZone: 'غيّر منطقتي الزمنية تلقائيًا عندما تتغير المنطقة الزمنية لهذا الجهاز',
+      deviceHint: 'يُحفظ على هذا الجهاز فقط.',
+      // Display.
+      theme: 'المظهر',
+      system: 'النظام',
+      light: 'فاتح',
+      dark: 'داكن',
+      pinnedBar: 'إظهار الشريط المثبّت',
+      pinnedBarHint: 'ينطبق في {tenant} على جميع أجهزتك.',
+    },
     access: {
       title: 'الوصول',
       // The access page's tabs and their pickers.

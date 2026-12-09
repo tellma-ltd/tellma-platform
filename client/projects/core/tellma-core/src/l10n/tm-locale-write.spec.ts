@@ -17,7 +17,8 @@ import { TmLocaleWrite } from './tm-locale-write';
 
 // The locale write alone, over the fake API and a refresher that only
 // knows the routed tenant: each test scripts the answers, holds them in
-// flight as it needs, and moves the clock past the coalescing delay.
+// flight as it needs, and moves the clock past the coalescing delay. A
+// refused write keeps its members for Try again, which My settings offers.
 
 /** A write's answer the test settles when it chooses. */
 interface Held {
@@ -237,6 +238,146 @@ describe('TmLocaleWrite', () => {
     write.queue(17, { digits: 'Latin' }, {});
     await later();
     expect(sent(api).at(-1)?.body).toEqual({ region: 'US', digits: 'Latin' });
+    expect(write.state()).toBe('saved');
+  });
+
+  it("keeps a refused write's members and its refusal until a change replaces them or Try again sends them", async () => {
+    const { write, api } = rig();
+    const refusal = new TmApiError({ kind: 'validation', status: 422 });
+    api.respond('users/me/locale', () => {
+      throw refusal;
+    });
+    write.queue(17, { region: 'XX', digits: 'Latin' }, {});
+    await later();
+    expect(write.state()).toBe('failed');
+    expect(write.failure(17)).toEqual({ members: { region: 'XX', digits: 'Latin' }, error: refusal });
+    expect(write.failure(18)).toBeNull();
+    expect(TestBed.inject(TM_STATE_PARTS).localeWrite).toBe(write);
+
+    // A change of one member replaces its refused value; the other one's refusal still stands once the change lands.
+    api.respond('users/me/locale', RESULT);
+    write.queue(17, { region: 'US' }, {});
+    expect(write.failure(17)?.members).toEqual({ digits: 'Latin' });
+    await later();
+    expect(sent(api).at(-1)?.body).toEqual({ region: 'US' });
+    expect(write.state()).toBe('failed');
+
+    // Try again sends the refused member at once, and the save ends saved.
+    write.retry();
+    expect(write.state()).toBe('saving');
+    expect(sent(api).at(-1)?.body).toEqual({ digits: 'Latin' });
+    await settle();
+    expect(write.failure(17)).toBeNull();
+    expect(write.state()).toBe('saved');
+    expect(sent(api)).toHaveLength(3);
+  });
+
+  it('keeps a refused member out of the failure when a change made during its write replaces it', async () => {
+    const { write, api } = rig();
+    const held = hold(api);
+    write.queue(17, { region: 'XX', digits: 'Native' }, {});
+    await later();
+    write.queue(17, { region: 'US' }, {});
+    held[0].fail(new TmApiError({ kind: 'validation', status: 422 }));
+    await settle();
+    expect(write.failure(17)?.members).toEqual({ digits: 'Native' });
+    // The change follows the refused write once its delay ends, and its own write carries the new value alone.
+    await later();
+    expect(sent(api).map((call) => call.body)).toEqual([{ region: 'XX', digits: 'Native' }, { region: 'US' }]);
+  });
+
+  it('records no failure when a change made during a refused write replaces every member it sent', async () => {
+    const { write, api } = rig();
+    const held = hold(api);
+    write.queue(17, { region: 'XX' }, {});
+    await later();
+    write.queue(17, { region: 'US' }, {});
+    held[0].fail(new TmApiError({ kind: 'validation', status: 422 }));
+    await settle();
+    expect(write.failure(17)).toBeNull();
+    expect(write.state()).toBe('saving');
+
+    // The change follows and lands: the save ends saved, and Try again has nothing to send.
+    await later();
+    expect(sent(api).map((call) => call.body)).toEqual([{ region: 'XX' }, { region: 'US' }]);
+    held[1].land();
+    await settle();
+    expect(write.state()).toBe('saved');
+    write.retry();
+    expect(write.state()).toBe('saved');
+    expect(sent(api)).toHaveLength(2);
+  });
+
+  it("keeps one tenant's refusal out of another tenant's state, which saves on its own", async () => {
+    const { write, api, routed } = rig();
+    const refusal = new TmApiError({ kind: 'validation', status: 422 });
+    api.respond('users/me/locale', () => {
+      throw refusal;
+    });
+    expect(write.stateOf(17)).toBe('idle');
+    write.queue(17, { region: 'XX' }, {});
+    expect(write.stateOf(17)).toBe('saving');
+    await later();
+    expect([write.state(), write.stateOf(17), write.stateOf(18)]).toEqual(['failed', 'failed', 'idle']);
+
+    // The tab enters tenant 18, whose change saves while tenant 17's refusal stands.
+    routed.set(18);
+    await settle();
+    api.respond('users/me/locale', RESULT);
+    write.queue(18, { language: 'ar' }, {});
+    expect(write.stateOf(18)).toBe('saving');
+    await later();
+    expect([write.state(), write.stateOf(17), write.stateOf(18)]).toEqual(['failed', 'failed', 'saved']);
+  });
+
+  it("reports a write whose offline tries ran out as its own tenant's failure, until it goes out again", async () => {
+    const { write, api } = rig();
+    api.respond('users/me/locale', () => {
+      throw new TmApiError({ kind: 'offline', code: 'outcome-unknown' });
+    });
+    write.queue(17, { region: 'US' }, {});
+    await later();
+    expect(write.stateOf(17)).toBe('saving');
+    for (const wait of [5_000, 10_000, 20_000, 30_000]) {
+      await later(wait);
+    }
+    expect([write.stateOf(17), write.stateOf(18)]).toEqual(['failed', 'idle']);
+
+    // A new change starts the tries afresh, and Try again sends at once.
+    write.queue(17, { digits: 'Latin' }, {});
+    expect(write.stateOf(17)).toBe('saving');
+    await later();
+    for (const wait of [5_000, 10_000, 20_000, 30_000]) {
+      await later(wait);
+    }
+    expect(write.stateOf(17)).toBe('failed');
+    api.respond('users/me/locale', RESULT);
+    write.retry();
+    expect(write.stateOf(17)).toBe('saving');
+    await settle();
+    expect([write.state(), write.stateOf(17)]).toEqual(['saved', 'saved']);
+  });
+
+  it('sends a write whose offline tries ran out at once on Try again, and does nothing with nothing to try', async () => {
+    const { write, api } = rig();
+    write.retry();
+    expect(write.state()).toBe('idle');
+    api.respond('users/me/locale', () => {
+      throw new TmApiError({ kind: 'offline', code: 'outcome-unknown' });
+    });
+    write.queue(17, { region: 'US' }, {});
+    await later();
+    for (const wait of [5_000, 10_000, 20_000, 30_000]) {
+      await later(wait);
+    }
+    expect(write.state()).toBe('failed');
+    expect(sent(api)).toHaveLength(5);
+
+    api.respond('users/me/locale', RESULT);
+    write.retry();
+    expect(sent(api)).toHaveLength(6);
+    expect(sent(api).at(-1)?.body).toEqual({ region: 'US' });
+    await settle();
     expect(write.state()).toBe('saved');
   });
 

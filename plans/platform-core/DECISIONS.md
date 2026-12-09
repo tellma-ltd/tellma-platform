@@ -386,6 +386,62 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+### D-490 (orchestrator, 2026-12-08): Windows reserves Vitest's default browser port
+
+Windows now reserves TCP 63262–63361 on this machine. That range includes Vitest's default browser port, 63315, so `ng test core` fails with "listen EACCES ::1:63315" before any test runs. PC-166 worked around it with a wrapper config in the scratchpad (outside the repo). The wrapper imports the repo's vitest-base.config.mjs and moves the browser port to 64431 through `--runner-config`. Agents that hit the error may use the same wrapper: C:/Users/ahmad/AppData/Local/Temp/claude/e8cd5d88a1e5fac2/55d8a508-95e7-4eec-9239-0e94c12f0353/scratchpad/PC-166-vitest-port.config.mjs. No repo change is made for a local reservation, and CI is unaffected.
+
+### D-489 (orchestrator, 2026-12-08): the Linux Acme browser suite's global timeout is too tight
+
+CI run 48154785826 on pc/human-testing-01 (c977f4cf) is red only in acme-client (ubuntu-latest), and the code is not at fault. Playwright's 17-minute global timeout (1020 s, ci.yml "Acme browser suite (Linux)") ended the run with 389 passed, 40 skipped and 14 not run. One chromium-ar warm-launch test was interrupted inside warmUp.
+
+The last green run on platform-core (47458668646, 669ce212) ran the same 444 tests in 14.2 minutes. Every spec in the red run was about 25% slower: 1,901 against 1,583 test-seconds. The slowdown is spread evenly across specs the branch never touches, so the cause is a slower runner, not the branch. The suite has only about 2.8 minutes of headroom, and a slow runner uses it up.
+
+PROCESS §5.3 forbids re-running a CI run to get green. So the human-testing item's CI fix restores the headroom: the global timeout rises from 17 to 22 minutes, and the step and job limits stay above it with the same "ends below the step" reasoning. PC-F167 (non-blocking) follows: shard or trim the Linux Acme browser suite so it again runs well within its limit.
+
+Addendum (2026-12-08): PC-166's integration (CI 48187759939 on 7ce8ee42) hit the same 17-minute timeout: 385 passed, 17 did not run. The timeout now blocks every integration, so PC-166 lands the fix itself, ahead of PC-HT01: a 22-minute global timeout, a 25-minute step limit, and a reworded comment. PC-HT01 drops its own copy of the change, or makes it match exactly.
+
+### D-488 (Ahmad, 2026-12-08): human-testing fixes 01 and their spec deviations
+
+Ahmad ran human testing on the MVP and fixed what he found, on branch pc/human-testing-01: commits 289b52f7, 736e119a, 3e90ae79, 698a6d87 and c977f4cf, on top of 669ce212. His instruction: review it, fix the findings, record the spec deviations and rulings, fix the CI failure, and push it to platform-core once everything is green, next after the item currently integrating, ahead of PC-179, PC-211 and PC-208. The item is recorded as PC-HT01, in slot pc-b. His two change summaries are the item's intent; this entry records their rulings. The specs are not edited. Each deviation below is a proposed spec update for Ahmad to fold in.
+
+App bar (spec 0027, application shell):
+- The session button sizes to its content, capped at 260 px, and truncates with the tenant name kept last. This departs from 0027's rule that every app-bar item keep a fixed box as names change. On a cold launch the button can resize when the synced identity replaces the placeholder, but its inline end stays anchored. The cold-launch layout check now allows only horizontal shifts within the session, bell and tray cluster. Vertical shifts, unknown shift sources and movement elsewhere still fail, and warm launches still require zero shifts.
+- The app bar's breakpoints move down one step, from 768/992/1200 to 576/768/992. The 1440 px step and its 560 px grouped control stay. The launcher follows: modal below 576, its own panel search from 576 to 767, the app-bar search field from 768. The session menu's distribution slots move into the menu only below 576.
+- Visual treatment:
+  - Menu and Search use 12 px text and 14 px icons. The keycap uses the platform keycap tokens, and the session names use 12 px text.
+  - The bar stays on the scheme-invariant ink palette in both themes, with local color-mix treatments, because there are no dedicated app-bar opacity tokens.
+  - The grouped Menu and search control shows its focus as a teal hairline with a halo, keeps a transparent real outline for accessibility, and uses the system Highlight color in forced-colors mode.
+- Every app-bar control's pointer target extends to the full bar height. The visual boxes, badge positions and overlay anchors stay where they were. The wordmark and the session button carry symmetric edge padding that respects safe areas. The bell and tray paint their hover on the full-height surface.
+
+Pinned bar (spec 0027 §8):
+- The gaps between chips are insertion targets. The free track after the last chip appends to the whole list, including pins hidden in More. Markers and folder highlights clear outside the track, on cancel and after a drop. Valid destinations accept the drag on dragenter as well as dragover.
+- The vertical separator before folders is removed, and desktop chips fill the bar height. Both change 0027 §8.1.
+- The Pinned popover opens whenever the pin control is visible, even when the new chip goes into More. A hidden bar still uses a toast. This changes 0027 §8.5.
+- 14 px pin and settings glyphs, pointer cursors on enabled pin-menu rows, and no empty leading icon boxes. The disabled pin control has no pale fill on the dark bar.
+
+Budgets, approved by Ahmad on 2026-12-08:
+- @tellma/core shell ceiling 20.5 KB (measured 20.07). This is an approved exception to the earlier 20 KB allowance.
+- Attention ceiling 6.5 KB (6.05).
+- Pin overlays ceiling 5.5 KB (5.22).
+- The core-tools fixture's initialJs warn line re-baselined to 242.5 KB (CI measured 242.21), with the 260 KB error line unchanged.
+
+Ahmad approved the visual result of the pinned-bar cursor and disabled-pin follow-ups on 2026-12-08.
+
+Addendum (2026-12-08, PC-HT01 review 1: 0 blocking, 1 major, 8 minor): the reviewer found the approved deviations correctly built. One accessibility regression is major (R1-1): below 576 px, Menu's keyboard focus is almost invisible, because the group has no border there and Menu's own ring is off. The fix restores a visible indicator at 3:1 or better, which also holds in forced colors.
+
+Orchestrator ruling on R1-7: the tenantless app bar moves to the same breakpoints as the tenant app bar. Otherwise, between 576 and 767 px the logo would change from mark to wordmark when the user enters a tenant. This follows the intent of the breakpoint move; Ahmad may overrule it.
+
+ARCHITECTURE.md and the stale TSDoc and comments that name the old breakpoints are updated to match (R1-8).
+
+### D-487 (Ahmad, 2026-12-04): drain the queue; no new slots until the weekly reset
+
+The weekly usage limit is depleted. Ahmad's ruling, quoted: "let the queue drain, and don't schedule new slots until Tuesday noon's reset". The reset is 2026-12-08 at 12:00 PST.
+
+Until then:
+- the release queue drains: PC-166 (integrating), then PC-179, PC-211 and PC-208, each with its integration, CI fix rounds and landing;
+- no new checkpoint, fix item, batch review or probe starts in any slot;
+- parked items stay parked: PC-F141 and the open questions.
+
 ### D-486 (orchestrator, 2026-12-04): LocalDB down machine-wide; PC-208 held with its e2e unverified
 
 At about 16:00 the shared LocalDB instance MSSQLLocalDB stopped starting, failing with "SQL Server process failed to start". Neither `sqllocaldb stop -k` nor a plain start helped. The instance is SQL Server 2019 (15.0.4382.1). LocalDB 2025 (17.0) is also installed. This is a §9 blocker that stops local verification in every lane, and Ahmad was notified by push and Gmail. Repairing it is his call, because recreating the instance drops every database on it, including Tellma.dev.*.

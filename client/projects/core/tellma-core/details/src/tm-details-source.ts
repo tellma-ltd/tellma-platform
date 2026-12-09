@@ -91,6 +91,11 @@ export interface TmDetailsSource<T> {
   readonly id: Signal<TmId | null>;
   /** A fixed title's key; absent, the title is the record's display name. */
   readonly titleKey?: string;
+  /**
+   * The page's part of the document title, such as a hub section's
+   * "Profile · My settings"; the header's title when absent.
+   */
+  readonly pageTitle?: Signal<string>;
   /** The key of the record's draft, from `TmDrafts.key`; `null` keeps no draft. */
   readonly draftKey: Signal<string | null>;
   /**

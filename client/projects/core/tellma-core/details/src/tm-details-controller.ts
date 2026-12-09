@@ -800,7 +800,12 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       const first = untracked(() => source.changes?.());
       if (source.changes !== undefined) {
         void import('./tm-details-follow').then(
-          (chunk) => chunk.ɵtmDetailsFollow(this, source, first, () => this.#routed().key, this.#injector),
+          // A page left before the chunk lands has nothing to follow, and its injector can no longer create the effect.
+          (chunk) => {
+            if (!this.#destroyed) {
+              chunk.ɵtmDetailsFollow(this, source, first, () => this.#routed().key, this.#injector);
+            }
+          },
           // A chunk that cannot load leaves the page as the read left it, as a source without `changes` is.
           () => undefined,
         );

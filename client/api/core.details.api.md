@@ -287,6 +287,7 @@ export interface TmDetailsSource<T> {
     readonly id: Signal<TmId | null>;
     readonly kind: 'details' | 'settings';
     readonly looseMembers?: readonly string[];
+    readonly pageTitle?: Signal<string>;
     read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
     rebase?(base: T): T | null;
     resume?(draft: T, fresh: T): TmDetailsResumed<T>;
