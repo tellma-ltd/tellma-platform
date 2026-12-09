@@ -372,7 +372,8 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   /**
    * The string key of what the search page says while the entity has no
    * rows at all, under its "Nothing here yet", such as where the rows come
-   * from; "Add one to get started." when omitted.
+   * from; "Add one to get started." when omitted. A server resource key, such
+   * as `Core_Import_Empty`, keeps the copy out of every bundle.
    */
   readonly emptyKey?: string;
   /** The details page: its layout, or the layout with its options. */

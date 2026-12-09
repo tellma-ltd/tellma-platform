@@ -366,7 +366,7 @@ export class TmImportDetails {
   /**
    * Why Confirm is refused: a read-only or frozen tenant (confirm is not
    * allowed while read-only), offline, or warnings that could not be read;
-   * `null` when it is allowed. No grant is needed: every user confirms the
+   * `null` when it is allowed or while they load, when it is pending. No grant is needed: every user confirms the
    * jobs they requested.
    */
   protected readonly confirmReason = computed(() => {
@@ -376,7 +376,11 @@ export class TmImportDetails {
       const tenant = names[this.#l10n.contentSlot() - 1] ?? names[0] ?? '';
       return this.#l10n.ɵtext(state === 'Frozen' ? 'tm.entity.tenantFrozen' : 'tm.entity.tenantReadOnly', { tenant })();
     }
-    return this.offline() ?? (this.warningsFailed() ? this.text.warningsFailed() : null);
+    if (this.offline() !== null) {
+      return this.offline();
+    }
+    // Nothing to confirm until the warnings are read: while they load the button is pending; after a failed read it says why.
+    return this.warningsFailed() ? this.text.warningsFailed() : null;
   });
 
   /** The page's own strings, in the active language. */
@@ -441,10 +445,23 @@ export class TmImportDetails {
     this.warningsFailed.set(false);
     this.#api.read<TmEntitiesResult<TmJsonObject>>('jobs/get', { id: jobId, include: [] }, { signal: abort.signal }).then(
       (answer) => {
-        if (!abort.signal.aborted) {
-          this.#warnings.set(ɵtmImportWarnings(answer.entities[0]?.['pendingConfirmationsJson']));
-          this.warningsLoading.set(false);
+        if (abort.signal.aborted) {
+          return;
         }
+        const job = answer.entities[0];
+        if (job?.['status'] !== 'PendingConfirmation') {
+          // The job moved on since the import was read, as a Confirm in another tab does: read the
+          // import again, which shows where the job is; the warnings stay loading until it lands.
+          this.#warnings.set(null);
+          this.warningsLoading.set(true);
+          this.#refresh();
+          return;
+        }
+        const warnings = ɵtmImportWarnings(job['pendingConfirmationsJson']);
+        this.#warnings.set(warnings);
+        this.warningsLoading.set(false);
+        // A waiting job with no warnings to show leaves nothing to confirm: say so, with Try again.
+        this.warningsFailed.set(warnings === null);
       },
       () => {
         // A superseded or abandoned read says nothing; a failed one offers Try again.

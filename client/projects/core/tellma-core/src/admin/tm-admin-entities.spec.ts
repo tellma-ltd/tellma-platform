@@ -9,7 +9,6 @@ import { type FieldTree, form } from '@angular/forms/signals';
 
 import type { TmLazyComponent } from '../declarations/tm-declaration-types';
 import type { TmEntityActionDeclaration, TmEntityDeclaration, TmEntityRules } from '../entity/tm-entity-declaration';
-import { tmEnglish } from '../l10n/tm-english';
 import { TmLocalization } from '../l10n/tm-localization';
 import { TM_CORE_FEATURE } from '../declarations/tm-core-feature';
 import {
@@ -96,13 +95,10 @@ describe('the core feature’s stock declarations', () => {
     expect(tmImports['columns']).toContain('Job.Status');
   });
 
-  it("says where the exports' and imports' rows come from while they have none, in the first frame's English", async () => {
-    const english = await tmEnglish().strings();
-    /** A message of the English table by its dotted key. */
-    const message = (key: string): unknown => key.split('.').reduce<unknown>((tree, part) => (tree as Readonly<Record<string, unknown>> | undefined)?.[part], english);
-
-    expect(message(tmExports['emptyKey'] as string)).toBe('Exports you run in the background appear here for 7 days.');
-    expect(message(tmImports['emptyKey'] as string)).toBe('Imports you start from a list appear here.');
+  it("says where the exports' and imports' rows come from while they have none, in the server's words", () => {
+    // Server resources, which travel with the label pack, so no bundle carries the copy.
+    expect(tmExports['emptyKey']).toBe('Core_Export_Empty');
+    expect(tmImports['emptyKey']).toBe('Core_Import_Empty');
   });
 
   describe("users' actions", () => {

@@ -134,6 +134,20 @@ describe('TmImportResultView', () => {
     expect(await view.getRunning()).toBe('Importing… 40%');
     expect(document.querySelector('tm-import-result-view [role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40');
   });
+
+  it('keeps the live region saying "Importing…" while the percent moves, which only the bar and the eye follow', async () => {
+    const { page, view } = await render(null, true);
+    page.percent.set(40);
+    await tmSettle();
+    const announced = await view.getRunningAnnouncement();
+    page.percent.set(60);
+    await tmSettle();
+
+    expect(announced).toBe('Importing…');
+    expect(await view.getRunningAnnouncement()).toBe(announced);
+    expect(await view.getRunning()).toBe('Importing… 60%');
+    expect(document.querySelector('[data-tm-import-running] [aria-hidden="true"]')?.textContent?.trim()).toBe('60%');
+  });
 });
 
 describe('the import result strings', () => {

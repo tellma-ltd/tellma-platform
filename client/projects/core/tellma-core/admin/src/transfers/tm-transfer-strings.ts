@@ -10,9 +10,9 @@ import type { TmLocalization, TmStringTree } from '@tellma/core';
 // pages and the JSON field share, `tm.admin.transfers`. The pages' chunks
 // register them, so the admin entry point, which every admin page loads,
 // carries none of them; the empty states' copy, which the search page
-// shows before any of these chunks loads, is the primary's, beside them
-// under the same scopes. A language's table that holds a key wins over
-// them.
+// shows before any of these chunks loads, is the server's (`Core_Export_Empty`,
+// `Core_Import_Empty`), so no bundle carries it. A language's table that
+// holds a key wins over them.
 
 /** What both pages and the JSON field share, under `tm.admin.transfers`. */
 export const TM_TRANSFER_STRINGS_EN = {
@@ -60,7 +60,7 @@ export const TM_IMPORT_STRINGS_EN = {
 
 /**
  * Registers the Exports and Imports pages' English strings, once: the
- * scopes' dotted names place them beside the primary's keys there, which a
+ * scopes' dotted names place them beside the other `tm.admin` keys, which a
  * flat merge leaves in place.
  *
  * @param l10n - The localization service.

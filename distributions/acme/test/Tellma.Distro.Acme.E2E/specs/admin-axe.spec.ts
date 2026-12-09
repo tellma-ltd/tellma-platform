@@ -22,8 +22,10 @@ import { animationsFinished } from '../support/entity';
 // tab with its language confirmation and its step-up notice, a generic
 // category tab with a setting's picker popup open in edit mode, the New
 // user's Period pane open in view mode, the Invite and Preferences dialogs,
-// the access page's By user tab and its empty state, and My settings'
-// Language & region, Display and Notifications sections. The credentials
+// the access page's By user tab and its empty state, the Exports and
+// Imports pages with no rows, and My settings' Language & region, Display
+// and Notifications sections. The Exports and Imports pages' empty states
+// are also a pull-request flow of their own, in the light theme. The credentials
 // dialogs are scanned where a service account is made, by the users flow, in
 // the light theme on PR and in the dark one nightly. No flow saves: every
 // edit is cancelled.
@@ -88,6 +90,25 @@ async function scanSubset(page: Page, client: string, text: AcmeText): Promise<v
   await page.goto(`/1/centers/${String(center)}`);
   await landed(page);
   await scan(page);
+}
+
+/**
+ * Scans the Exports and Imports pages while they have no rows: each one's
+ * empty state, worded where its rows come from.
+ *
+ * @param page - The page, signed in as an administrator.
+ * @param lang - The project's language.
+ */
+async function scanTransfers(page: Page, lang: AcmeLanguage): Promise<void> {
+  const words = ADMIN_TEXT[lang];
+  for (const [path, sentence] of [
+    ['exports', words.exportsEmpty],
+    ['imports', words.importsEmpty],
+  ] as const) {
+    await page.goto(`/1/${path}`);
+    await expect(page.locator('tm-search-state tm-empty-state')).toContainText(sentence);
+    await scan(page);
+  }
 }
 
 /**
@@ -225,6 +246,9 @@ async function scanRest(
   await expect(page.getByRole('tablist')).toBeVisible();
   await scan(page);
 
+  // --- The Exports and Imports pages, with no rows ---
+  await scanTransfers(page, lang);
+
   // --- My settings: Language & region, Display and Notifications ---
   for (const section of ['region', 'display', 'notifications']) {
     await page.goto(`/1/me/${section}`);
@@ -246,6 +270,16 @@ test.describe('the stock admin pages under axe', () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       const client = await openTenant(page, cast.admin);
       await scanSubset(page, client, text);
+    });
+
+    test('the Exports and Imports pages with no rows, each saying where its rows come from', async ({
+      page,
+      cast,
+      lang,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openTenant(page, cast.admin);
+      await scanTransfers(page, lang);
     });
   });
 

@@ -1987,6 +1987,9 @@
   <data name="Core_Export_Plural" xml:space="preserve">
     <value>عمليات التصدير</value>
   </data>
+  <data name="Core_Export_Empty" xml:space="preserve">
+    <value>تظهر هنا عمليات التصدير التي تُشغّلها في الخلفية لمدة 7 أيام.</value>
+  </data>
   <data name="Core_Export_JobId" xml:space="preserve">
     <value>المهمة</value>
   </data>
@@ -2022,6 +2025,9 @@
   </data>
   <data name="Core_Import_Plural" xml:space="preserve">
     <value>عمليات الاستيراد</value>
+  </data>
+  <data name="Core_Import_Empty" xml:space="preserve">
+    <value>تظهر هنا عمليات الاستيراد التي تبدؤها من القوائم.</value>
   </data>
   <data name="Core_Import_JobId" xml:space="preserve">
     <value>المهمة</value>

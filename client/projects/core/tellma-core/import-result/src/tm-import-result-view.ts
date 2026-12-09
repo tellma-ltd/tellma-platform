@@ -24,7 +24,10 @@ import { ɵTM_IMPORT_RESULT_STRINGS_EN } from './tm-import-result-strings';
 // server packs render in the active language. The errors table lists the
 // first 100 and counts the rest; Copy errors writes the listed ones as
 // tab-separated text, the header row first. While the import runs, a bar
-// sweeps, or fills to the job's percent once the Imports page knows it.
+// sweeps, or fills to the job's percent once the Imports page knows it. The
+// line under the bar says "Importing…" in a polite live region whose text
+// never changes, so a moving percent is never announced: the percent beside
+// it is hidden from assistive technology, which reads it from the bar.
 
 /** How many errors and warnings the tables list; the rest are counted. */
 const LISTED = 100;
@@ -227,8 +230,14 @@ function cell(text: string): string {
   template: `
     <!-- While the import runs: the bar, filled to the percent when known, and what it is doing. -->
     @if (running()) {
-      <tm-progress-bar [value]="percent()" [label]="runningText()" />
-      <p role="status" data-tm-import-running>{{ runningText() }}</p>
+      <tm-progress-bar [value]="percent()" [label]="text('running')" />
+      <!-- The live region's text stays "Importing…"; the percent beside it is for the eye, as the bar exposes it. -->
+      <p data-tm-import-running>
+        <span role="status">{{ text('running') }}</span>
+        @if (percentText(); as shownPercent) {
+          <span aria-hidden="true"> {{ shownPercent }}</span>
+        }
+      </p>
     }
 
     @if (shown(); as view) {
@@ -304,11 +313,11 @@ export class TmImportResultView {
   /** How far a running import has come, 0 to 100; `null` while unknown, which sweeps the bar. */
   readonly percent: InputSignal<number | null> = input<number | null>(null);
 
-  /** What a running import is doing: "Importing…", with its percent once known. */
-  protected readonly runningText = computed(() => {
+  /** A running import's percent, such as "40%", once known; `null` before. */
+  protected readonly percentText = computed(() => {
     const percent = this.percent();
     // The language's own percent sign and digits, as the job's progress shows them elsewhere.
-    return percent === null ? this.text('running') : this.text('runningPercent', { percent: this.#numbers.formatNumber(percent / 100, { percent: true }) });
+    return percent === null ? null : this.#numbers.formatNumber(percent / 100, { percent: true });
   });
 
   /** What the view shows of the result; `null` for none. */

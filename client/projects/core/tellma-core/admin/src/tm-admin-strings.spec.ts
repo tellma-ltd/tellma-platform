@@ -78,8 +78,8 @@ describe("the stock admin pages' strings", () => {
       userAccess: TM_USER_ACCESS_STRINGS_EN,
       preferences: TM_USER_PREFERENCES_STRINGS_EN,
       transfers: TM_TRANSFER_STRINGS_EN,
-      exports: { ...(primary['exports'] as TmStringTree), ...TM_EXPORT_STRINGS_EN },
-      imports: { ...(primary['imports'] as TmStringTree), ...TM_IMPORT_STRINGS_EN },
+      exports: TM_EXPORT_STRINGS_EN,
+      imports: TM_IMPORT_STRINGS_EN,
     };
     const english = messages({ admin, digits: TM_DIGITS_STRINGS_EN });
     const arabic = messages(TM_ADMIN_STRINGS_AR);
@@ -104,11 +104,9 @@ describe("the stock admin pages' strings", () => {
     expect(['access', 'userAccess', 'preferences'].filter((scope) => scope in TM_ADMIN_STRINGS_EN)).toEqual([]);
   });
 
-  it("keep the Exports and Imports pages' keys apart from the primary's empty states, and their scopes off the entry point's own", async () => {
+  it("keep the Exports and Imports pages' scopes off the primary's and the entry point's own", async () => {
     const primary = await eager();
-    expect(Object.keys(TM_EXPORT_STRINGS_EN).filter((key) => key in (primary['exports'] as TmStringTree))).toEqual([]);
-    expect(Object.keys(TM_IMPORT_STRINGS_EN).filter((key) => key in (primary['imports'] as TmStringTree))).toEqual([]);
-    expect(['transfers', 'exports', 'imports'].filter((scope) => scope in TM_ADMIN_STRINGS_EN || scope in TM_TRANSFER_STRINGS_EN)).toEqual([]);
+    expect(['transfers', 'exports', 'imports'].filter((scope) => scope in primary || scope in TM_ADMIN_STRINGS_EN || scope in TM_TRANSFER_STRINGS_EN)).toEqual([]);
   });
 
   it("keep the hub's keys apart from the primary's title, and its scope off the entry point's own", async () => {

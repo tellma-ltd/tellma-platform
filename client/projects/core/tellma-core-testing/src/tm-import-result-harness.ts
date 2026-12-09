@@ -47,12 +47,22 @@ export class TmImportResultHarness extends ComponentHarness {
   }
 
   /**
-   * What a running import is doing, such as "Importing… 40%".
+   * What a running import's line shows, such as "Importing… 40%": the live
+   * region's "Importing…" and the percent beside it.
    *
    * @returns The line, or `null` while the import does not run.
    */
   async getRunning(): Promise<string | null> {
     return this.#text('[data-tm-import-running]');
+  }
+
+  /**
+   * What the running line's polite live region says, which a percent change never changes.
+   *
+   * @returns The text, or `null` while the import does not run.
+   */
+  async getRunningAnnouncement(): Promise<string | null> {
+    return this.#text('[data-tm-import-running] [role="status"]');
   }
 
   /**

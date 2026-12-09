@@ -12,9 +12,9 @@ export class TmImportResultView {
     constructor();
     protected readonly copyText: () => string;
     readonly percent: InputSignal<number | null>;
+    protected readonly percentText: _angular_core.Signal<string | null>;
     readonly result: InputSignal<TmJsonObject | null>;
     readonly running: InputSignal<boolean>;
-    protected readonly runningText: _angular_core.Signal<string>;
     protected readonly shown: _angular_core.Signal<TmImportResultShown | null>;
     protected text(key: string, args?: Readonly<Record<string, number | string>>): string;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmImportResultView, "tm-import-result-view", never, { "result": { "alias": "result"; "required": false; "isSignal": true; }; "running": { "alias": "running"; "required": false; "isSignal": true; }; "percent": { "alias": "percent"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;

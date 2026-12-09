@@ -251,7 +251,7 @@ export const tmExports: TmEntityDeclaration = tmEntity('core.Export', {
   order: 70,
   icon: 'file-down',
   columns: ['CreatedAt', resource, 'Kind', 'File', 'RowCount', 'ExpiresAt', 'CreatedBy'],
-  emptyKey: 'tm.admin.exports.empty',
+  emptyKey: 'Core_Export_Empty',
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.export()),
 });
 
@@ -265,7 +265,7 @@ export const tmImports: TmEntityDeclaration = tmEntity('core.Import', {
   order: 80,
   icon: 'file-up',
   columns: ['CreatedAt', resource, 'Mode', 'Job.Status', 'RowCount', 'ErrorCount', 'CreatedBy'],
-  emptyKey: 'tm.admin.imports.empty',
+  emptyKey: 'Core_Import_Empty',
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.import()),
 });
 

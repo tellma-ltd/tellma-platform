@@ -4,13 +4,14 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { HarnessPredicate } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { TmApiError, TmEntities, type TmJsonObject, type TmLaunchDocs, TmLeader } from '@tellma/core';
-import { type TmFakeDetails, tmFakeDetails, TmImportResultHarness } from '@tellma/core-testing';
-import { TmConfirmHarness } from '@tellma/core-ui-testing';
+import { TmDetailsPageHarness, type TmFakeDetails, tmFakeDetails, TmImportResultHarness } from '@tellma/core-testing';
+import { TmButtonHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
 import type { MockInstance } from 'vitest';
 
 import { type TmAttentionRig, tmAttentionRig, tmSettle, tmSettleUntil } from '../../../src/attention/tm-attention.testing.util';
@@ -184,6 +185,27 @@ function hub(state: 'connected' | 'reconnecting'): void {
 /** The import result's harness on the page. */
 async function resultOf(fixture: ComponentFixture<unknown>): Promise<TmImportResultHarness> {
   return TestbedHarnessEnvironment.loader(fixture).getHarness(TmImportResultHarness);
+}
+
+/**
+ * One of the paused import's buttons.
+ *
+ * @param fixture - The host.
+ * @param name - `confirm` or `stop`.
+ * @returns Its harness.
+ */
+async function buttonOf(fixture: ComponentFixture<unknown>, name: 'confirm' | 'stop'): Promise<TmButtonHarness> {
+  return TestbedHarnessEnvironment.loader(fixture).getHarness(new HarnessPredicate(TmButtonHarness, { selector: `[data-tm-import-${name}]` }));
+}
+
+/**
+ * Spies on the error presenter, which loads with the first failure it presents.
+ *
+ * @returns The spy on its `present`.
+ */
+async function presenter(): Promise<ReturnType<typeof vi.spyOn>> {
+  const { TmErrorPresenter } = await import('@tellma/core/errors');
+  return vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
 }
 
 /** A refusal of the server's, with one error of a code. */
@@ -450,8 +472,93 @@ describe('tm-import-details', () => {
       const { fixture } = await setUp(anImport(), paused(), { tenant: { ...TM_T17_DOCS.tenant, state: 'ReadOnly' } }, (answered) => answerWarnings(answered));
       await tmSettleUntil(() => element(fixture).querySelector('tm-import-result-view') !== null, 'the warnings show');
 
-      const confirm = element(fixture).querySelector<HTMLButtonElement>('[data-tm-import-confirm]')!;
-      expect(confirm.getAttribute('aria-disabled')).toBe('true');
+      expect(await (await buttonOf(fixture, 'confirm')).getDisabledReason()).toBe('Acme is read-only.');
+    });
+
+    it('disables Confirm and Stop offline, saying so', async () => {
+      const { rig, fixture } = await setUp(anImport(), paused(), {}, (answered) => answerWarnings(answered));
+      await tmSettleUntil(() => element(fixture).querySelector('tm-import-result-view') !== null, 'the warnings show');
+
+      rig.api.setOnline(false);
+      await tmSettle();
+      expect(await (await buttonOf(fixture, 'confirm')).getDisabledReason()).toBe("You're offline");
+      expect(await (await buttonOf(fixture, 'stop')).getDisabledReason()).toBe("You're offline");
+    });
+
+    it('offers Try again when the warnings cannot be read, with Confirm disabled for that reason, and lists them once read', async () => {
+      let fail = true;
+      const { fixture } = await setUp(anImport(), paused(), {}, (answered) =>
+        answered.api.respond('jobs/get', () => {
+          if (fail) {
+            throw new TmApiError({ kind: 'server', status: 500, code: 'server-error' });
+          }
+          return { ids: [4], entities: [{ id: 4, status: 'PendingConfirmation', pendingConfirmationsJson: PENDING }] };
+        }),
+      );
+      await tmSettleUntil(() => element(fixture).querySelector('[data-tm-import-warnings-failed]') !== null, 'the failure shows');
+
+      expect(textOf(fixture, '[data-tm-import-warnings-failed]')).toContain("Couldn't load the warnings.");
+      expect(await (await buttonOf(fixture, 'confirm')).getDisabledReason()).toBe("Couldn't load the warnings.");
+
+      fail = false;
+      element(fixture).querySelector<HTMLButtonElement>('[data-tm-import-warnings-failed] button')!.click();
+      await tmSettleUntil(() => element(fixture).querySelector('tm-import-result-view') !== null, 'the warnings show');
+      expect(await (await resultOf(fixture)).getMore()).toBe('and 1 more');
+      expect(await (await buttonOf(fixture, 'confirm')).getDisabledReason()).toBeNull();
+    });
+
+    it('re-reads the import when its job moved on before its warnings were read, and offers no Confirm meanwhile', async () => {
+      const { rig, details, fixture } = await setUp(anImport(), paused(), {}, (answered) =>
+        answered.api.respond('jobs/get', { ids: [4], entities: [{ id: 4, status: 'Running', pendingConfirmationsJson: null }] }),
+      );
+      await tmSettleUntil(() => refreshes(details) === 1, 'the import is read again');
+
+      expect(details.refreshes()).toEqual([{ quiet: true }]);
+      expect(await (await buttonOf(fixture, 'confirm')).isPending()).toBe(true);
+      expect(element(fixture).querySelector('tm-import-result-view')).toBeNull();
+      expect(callsTo(rig, 'jobs/confirm')).toEqual([]);
+
+      // The re-read lands with the job running: the notice goes, and the Result card shows the bar.
+      details.land(read(anImport(), job({ status: 'Running', progressPercent: 60 })));
+      await tmSettle();
+      expect(element(fixture).querySelector('[data-tm-import-pending]')).toBeNull();
+      expect(await (await resultOf(fixture)).getRunning()).toBe('Importing… 60%');
+    });
+
+    it('says a waiting job with no warnings to show leaves nothing to confirm', async () => {
+      const { fixture } = await setUp(anImport(), paused(), {}, (answered) =>
+        answered.api.respond('jobs/get', { ids: [4], entities: [{ id: 4, status: 'PendingConfirmation', pendingConfirmationsJson: null }] }),
+      );
+      await tmSettleUntil(() => element(fixture).querySelector('[data-tm-import-warnings-failed]') !== null, 'the failure shows');
+
+      expect(await (await buttonOf(fixture, 'confirm')).getDisabledReason()).toBe("Couldn't load the warnings.");
+    });
+
+    it("presents a Confirm or a Stop the server refuses for another reason as the action's failure", async () => {
+      const refused = refusal('Jobs.Forbidden', 'You cannot change this job.');
+      const { rig, fixture } = await setUp(anImport(), paused(), {}, (answered) => {
+        answerWarnings(answered);
+        answered.api.respond('jobs/confirm', () => {
+          throw refused;
+        });
+        answered.api.respond('jobs/cancel', () => {
+          throw refused;
+        });
+      });
+      await tmSettleUntil(() => element(fixture).querySelector('tm-import-result-view') !== null, 'the warnings show');
+      const present = await presenter();
+
+      element(fixture).querySelector<HTMLButtonElement>('[data-tm-import-confirm]')!.click();
+      await tmSettleUntil(() => present.mock.calls.length === 1, 'the Confirm failure is presented');
+      expect(present).toHaveBeenLastCalledWith(refused, { kind: 'action', entity: 'core.Job' });
+      expect(element(fixture).querySelector('[data-tm-import-stale]')).toBeNull();
+
+      element(fixture).querySelector<HTMLButtonElement>('[data-tm-import-stop]')!.click();
+      await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question shows');
+      await (await TestbedHarnessEnvironment.documentRootLoader(fixture).getHarness(TmConfirmHarness)).choose('Stop import');
+      await tmSettleUntil(() => present.mock.calls.length === 2, 'the Stop failure is presented');
+      expect(present).toHaveBeenLastCalledWith(refused, { kind: 'action', entity: 'core.Job' });
+      expect(callsTo(rig, 'jobs/cancel')).toEqual([{ ids: [4] }]);
     });
 
     it('stops the import after asking first, then re-reads it', async () => {
@@ -490,6 +597,29 @@ describe('tm-import-details', () => {
       expect(element(fixture).querySelector('tm-import-result-view')).toBeNull();
       expect(callsTo(rig, 'jobs/get')).toEqual([]);
     });
+  });
+});
+
+describe("the import page's delete", () => {
+  it('presents the refusal of an import whose job may still run as the delete\'s failure, and stays on the import', async () => {
+    const rig = await tmAttentionRig({ me: { ...TM_T17_DOCS.me, access: { ...TM_T17_DOCS.me.access, isSystem: true } } });
+    rig.api.respond('imports/get', { ids: [9], entities: [anImport()], related: { 'core.Job': [job()], 'core.User': USERS }, extras: {} });
+    const refused = refusal('Imports.JobActive', 'This import is still running. Stop it first.');
+    rig.api.respond('imports/delete', () => {
+      throw refused;
+    });
+    await rig.router.navigateByUrl('/17/imports/9');
+    await tmSettleUntil(() => document.querySelector('tm-import-details') !== null && document.querySelector('tm-details-actions') !== null, 'the import lands');
+    const present = await presenter();
+    const loader = TestbedHarnessEnvironment.documentRootLoader(rig.fixture);
+
+    await (await (await loader.getHarness(TmDetailsPageHarness)).openActions()).clickItem('Delete');
+    await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-confirm-content') !== null, 'the question opens');
+    await (await loader.getHarness(TmConfirmHarness)).choose('Delete');
+    await tmSettleUntil(() => present.mock.calls.length === 1, 'the refusal is presented');
+
+    expect(present).toHaveBeenCalledWith(refused, { kind: 'action', entity: 'core.Import' });
+    expect(rig.router.url).toBe('/17/imports/9');
   });
 });
 

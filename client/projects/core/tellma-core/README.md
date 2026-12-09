@@ -1203,7 +1203,7 @@ week after it ran). Their search pages show the Resource column as the entity's 
 (`TmEntityNameCell`, "Centers" for `gl.Center`, the name as stored for an entity the app does not
 know), and say, while they have no rows at all, where rows come from ("Exports you run in the
 background appear here for 7 days.", "Imports you start from a list appear here.") through the
-declaration's `emptyKey`. The exports' File column downloads the file, as every file column does;
+declaration's `emptyKey`, which names server resources (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries the copy. The exports' File column downloads the file, as every file column does;
 the imports' list carries each import's job's status.
 
 - **An export's page** leads with Download, then the resource, linked to its search page, the kind,
@@ -1211,7 +1211,7 @@ the imports' list carries each import's job's status.
   request the server stored sits in a collapsed card, indented, left to right and cut to six lines
   until Show all.
 - **An import's page** shows its fields and a Result card over `tm-import-result-view`: the bar and
-  "Importing… 40%" while its job runs, then the counts, the warnings or the errors. While the job is
+  "Importing… 40%" while its job runs (the live region says "Importing…" alone, so a moving percent is never announced), then the counts, the warnings or the errors. While the job is
   pending or running the page follows it by the job details page's rule, with quiet re-reads only,
   and announces each status change politely ("Import finished.", "Import failed: 3 errors",
   "Import stopped.", "Import waiting for confirmation."). A stopped import warns that the rows its
@@ -1710,7 +1710,7 @@ chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `
 grid's label, beside the title the route reads from the primary) when its first component is. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
-`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports` from their own chunks, beside the empty states' copy in the primary. The seam itself costs the primary one method
+`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports` from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
 and a set of the scopes registered.
 
 ## Dashboards and the home page

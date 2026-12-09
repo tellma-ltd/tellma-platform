@@ -22,8 +22,8 @@ import type { TmStringTree } from '@tellma/core';
 // access page's tabs and another user's Preferences dialog sit under
 // `tm.admin.userAccess`, `tm.admin.access` (beside the page's title) and
 // `tm.admin.preferences`. The Exports and Imports pages' strings sit under
-// `tm.admin.exports` and `tm.admin.imports`, beside their empty states'
-// copy, and what both share under `tm.admin.transfers`.
+// `tm.admin.exports` and `tm.admin.imports`, and what both share under
+// `tm.admin.transfers`.
 
 /**
  * The Arabic of the stock admin pages, under `tm`: the `admin` and `digits`
@@ -129,11 +129,9 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       showLess: 'عرض أقل',
     },
     exports: {
-      empty: 'تظهر هنا عمليات التصدير التي تُشغّلها في الخلفية لمدة 7 أيام.',
       download: 'تنزيل',
     },
     imports: {
-      empty: 'تظهر هنا عمليات الاستيراد التي تبدؤها من القوائم.',
       result: 'النتيجة',
       stopped: 'أُوقف هذا الاستيراد. تبقى الصفوف المذكورة على أنها محفوظة محفوظةً، ولم يُستورد باقي الملف.',
       cancelled: 'أُوقف هذا الاستيراد قبل استيراد أي صف.',

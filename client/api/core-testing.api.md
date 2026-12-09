@@ -729,6 +729,7 @@ export class TmImportResultHarness extends ComponentHarness {
     getLines(): Promise<TmImportResultLine[]>;
     getMore(): Promise<string | null>;
     getRunning(): Promise<string | null>;
+    getRunningAnnouncement(): Promise<string | null>;
     hasCopy(): Promise<boolean>;
     hasWarnings(): Promise<boolean>;
     static hostSelector: string;

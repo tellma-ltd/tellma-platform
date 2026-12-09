@@ -16,9 +16,8 @@ import type { TmStringTree } from '@tellma/core';
  * Internal: the view registers them.
  */
 export const ɵTM_IMPORT_RESULT_STRINGS_EN = {
-  // While the import runs, and once its job reports how far it has come; `{percent}` is formatted, such as "40%".
+  // While the import runs; the job's percent, once known, shows beside it.
   running: 'Importing…',
-  runningPercent: 'Importing… {percent}',
   // A completed import's counts: the parent rows, then the child rows when any changed.
   counts: '{inserted, number} added, {updated, number} updated',
   children: 'Child rows: {inserted, number} added, {updated, number} updated, {deleted, number} deleted',

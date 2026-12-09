@@ -60,6 +60,10 @@ export interface AdminText {
   readonly invite: string;
   /** The users' Preferences action, which opens another user's settings. */
   readonly preferences: string;
+  /** What the Exports page says while it has no rows. */
+  readonly exportsEmpty: string;
+  /** What the Imports page says while it has no rows. */
+  readonly importsEmpty: string;
 }
 
 /** The words in each language, as the admin strings and the sample data word them. */
@@ -84,6 +88,8 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
     auditors: 'Auditors',
     invite: 'Invite',
     preferences: 'Change notification settings',
+    exportsEmpty: 'Exports you run in the background appear here for 7 days.',
+    importsEmpty: 'Imports you start from a list appear here.',
   },
   ar: {
     signInTab: 'تسجيل الدخول',
@@ -105,6 +111,8 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
     auditors: 'المدققون',
     invite: 'دعوة',
     preferences: 'تغيير إعدادات الإشعارات',
+    exportsEmpty: 'تظهر هنا عمليات التصدير التي تُشغّلها في الخلفية لمدة 7 أيام.',
+    importsEmpty: 'تظهر هنا عمليات الاستيراد التي تبدؤها من القوائم.',
   },
 };
 

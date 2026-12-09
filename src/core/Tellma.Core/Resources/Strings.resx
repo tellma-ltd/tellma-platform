@@ -1987,6 +1987,9 @@
   <data name="Core_Export_Plural" xml:space="preserve">
     <value>Exports</value>
   </data>
+  <data name="Core_Export_Empty" xml:space="preserve">
+    <value>Exports you run in the background appear here for 7 days.</value>
+  </data>
   <data name="Core_Export_JobId" xml:space="preserve">
     <value>Job</value>
   </data>
@@ -2022,6 +2025,9 @@
   </data>
   <data name="Core_Import_Plural" xml:space="preserve">
     <value>Imports</value>
+  </data>
+  <data name="Core_Import_Empty" xml:space="preserve">
+    <value>Imports you start from a list appear here.</value>
   </data>
   <data name="Core_Import_JobId" xml:space="preserve">
     <value>Job</value>
