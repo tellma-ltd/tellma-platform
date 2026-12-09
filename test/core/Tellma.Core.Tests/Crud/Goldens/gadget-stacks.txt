@@ -90,6 +90,30 @@ stack core.Notification
   limits: default
   mcp: Full, revision 0
   feature: core
+stack core.Assignment
+  segment: assignments
+  entity: Tellma.Core.Abstractions.Assignments.Assignment
+  service: Tellma.Core.Assignments.AssignmentService
+  key: int
+  description: -
+  operations: Query, Details
+  capabilities: -
+  properties: Id:ServerOwned, Resource:ServerOwned, TargetId:ServerOwned, State:ServerOwned, AssigneeId:ServerOwned, AssignedById:ServerOwned, AssignedAt:ServerOwned, IsReturn:ServerOwned, Comment:ServerOwned, CaptionJson:ServerOwned, ClosedAt:ServerOwned, ClosedById:ServerOwned
+  children: -
+  searchable: -
+  natural-keys: -
+  default-select: Id,Resource,TargetId,State,AssigneeId,AssignedById,AssignedAt,IsReturn,Comment,CaptionJson,ClosedAt,ClosedById
+  related-select: Id
+  details-expand: Assignee, AssignedBy, ClosedBy
+  default-order-by: AssignedAt desc, Id desc
+  display-name: Id group - prefix -
+  extras: -
+  named-filters: -
+  limits: default
+  mcp: ReadOnly, revision 0
+  feature: core
+  action summary: api member-only body - handler AssignmentService; idempotent; result AssignmentsSummary; mcp Hidden, revision 0; -
+  action seen: api member-only body - handler AssignmentService; mutation, read-only-ok, idempotent; result AssignmentsSeenResult; mcp Hidden, revision 0; -
 stack core.OutgoingEmail
   segment: outgoing-emails
   entity: Tellma.Core.Abstractions.Email.OutgoingEmail

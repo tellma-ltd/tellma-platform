@@ -47,6 +47,18 @@ import { WritableSignal } from '@angular/core';
 export function injectTmSettings(): TmSettingsContext;
 
 // @public
+export class TmAccessPage {
+    constructor();
+    readonly action: InputSignal<string | undefined>;
+    readonly resource: InputSignal<string | undefined>;
+    readonly tab: InputSignal<string | undefined>;
+    protected readonly title: i0.Signal<string>;
+    readonly user: InputSignal<string | undefined>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmAccessPage, "tm-access-page", never, { "tab": { "alias": "tab"; "required": false; "isSignal": true; }; "resource": { "alias": "resource"; "required": false; "isSignal": true; }; "action": { "alias": "action"; "required": false; "isSignal": true; }; "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmAccessPage, never>;
+}
+
+// @public
 export class TmCalendarField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "calendar";
@@ -87,6 +99,47 @@ export class TmLanguageField extends ɵTmLocaleField {
 
 // @public
 export type TmLanguageScope = 'offered' | 'tenant';
+
+// @public
+export class TmMeHub {
+    constructor();
+    protected readonly accountHref: Signal<string | null>;
+    protected readonly accountIcon: TmIconSource;
+    protected readonly captionId = "tm-me-hub-caption";
+    protected readonly chevronIcon: TmIconSource;
+    protected readonly current: Signal<TmMeLink>;
+    protected readonly entitiesFailed: i0.WritableSignal<boolean>;
+    protected readonly entitiesLoaded: Signal<boolean>;
+    protected readonly externalIcon: TmIconSource;
+    protected readonly headerBand: Signal<boolean>;
+    protected readonly hubTitle: Signal<string>;
+    protected readonly layout: typeof TmMeProfileLayout;
+    protected readonly links: Signal<readonly TmMeLink[]>;
+    protected loadEntities(): void;
+    protected readonly menuItems: Signal<readonly TmMenuEntry[]>;
+    protected readonly notifications: i0.WritableSignal<Type<unknown> | null>;
+    protected readonly notificationsFailed: i0.WritableSignal<boolean>;
+    protected readonly section: i0.WritableSignal<TmMeSection>;
+    protected readonly sectionTitle: Signal<string>;
+    protected readonly source: i1.TmDetailsSource<_tellma_core.TmUserProfileView>;
+    protected readonly tenant: TmMeTenant;
+    protected text(key: string): string;
+    protected readonly views: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
+    protected readonly wide: Signal<boolean>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeHub, "tm-me-hub", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeHub, never>;
+}
+
+// @public
+export class TmMeProfileLayout {
+    constructor();
+    protected readonly tenant: TmMeTenant;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmMeProfileLayout, "tm-me-profile-layout", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmMeProfileLayout, never>;
+}
+
+// @public
+export function tmMeSource(): TmDetailsSource<TmUserProfileView>;
 
 // @public
 export class TmRegionField extends ɵTmLocaleField {
@@ -264,6 +317,13 @@ export class TmTimeZoneField extends ɵTmLocaleField {
     protected textOfStored(value: string): string;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmTimeZoneField, "tm-time-zone-field", never, {}, {}, never, never, true, [{ directive: typeof i1.TmFieldGroup; inputs: {}; outputs: {}; }]>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmTimeZoneField, never>;
+}
+
+// @public
+export class TmUserAccess {
+    readonly user: InputSignal<TmId | null>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmUserAccess, "tm-user-access", never, { "user": { "alias": "user"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmUserAccess, never>;
 }
 
 // @public

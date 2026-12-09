@@ -11,7 +11,7 @@ own.
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
 | `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context; and, for the core feature's declarations alone, the Notifications, Assignments and Jobs pages' list cells, the job details layout and the notification open route's page | lazy, with the pages that show it |
-| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite and Issue credentials dialogs, each dialog in a chunk of its own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, and the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite, Issue credentials and Preferences dialogs, each dialog in a chunk of its own, the Access tab (`tm-user-access`) and the access page (`TmAccessPage`), whose bodies load in chunks of their own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`), and the My settings hub (`TmMeHub`: Profile through `tmMeSource` and `TmMeProfileLayout`, Language & region with `tm-auto-time-zone` and Display, each in a chunk of its own, and the Notifications section, which it loads from `@tellma/core/attention-pages` with `import()`); the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
 | `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
@@ -31,7 +31,7 @@ own.
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
 | `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version and the update banner; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
-| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`) and the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use | lazy, through `import()` by `TmSupport` |
+| `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) and the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use | lazy, through `import()` by `TmSupport` |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
 | `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by | with the code that imports it |
 | `@tellma/core/search-normalize` | `tmSearchNormalize`, the one text folding the launcher, the shortcuts filter, the field tree and the reports list match with | with the code that imports it |
@@ -42,8 +42,9 @@ its name. The package also ships plain assets: `boot/tm-boot.template.js`, the b
 template, `styles.css`, the app's global stylesheet, which a distribution's `src/styles.css`
 imports first (the tokens, the Latin fonts, the directive stylesheets, `styles/tm-frame.css`, the
 shell frame's root variables and grid, `styles/tm-search.css`, the search page's view-toggle
-stand-in, which the page draws before the toggle's code loads, and `styles/tm-boot-page.css`, the
-boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
+stand-in, which the page draws before the toggle's code loads, `styles/tm-me.css`, My settings'
+frame, which the hub and the route host's `me` skeleton both draw with, `styles/tm-page-skeleton.css`,
+the route skeletons' boxes, and `styles/tm-boot-page.css`, the boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
 
 The platform's icon names live in `src/icons/platform-icons.ts`, which `provideTellma` registers
 before each feature's `icons`: a platform surface that draws a new name adds it there. A lazy
@@ -410,16 +411,15 @@ A feature declares a leader document with a `TM_LEADER_DOCUMENTS` multi provider
 the route the leader reads it from, the events that re-read it, its client format version, and an
 optional `pollWhile`. Every tab reads it from the store; none but the leader fetches it.
 
-`provideTellma` registers the platform's own, `TM_ATTENTION_DOCUMENTS`: for now only `inbox`
-(`inbox/summary`, re-read on `inbox.changed` and `job.changed`, and polled while a job is `Pending`
-or `Running`, so a lost job event never strands the bell's progress ring). Its client mirror is
-`TmInboxSummary`, and `TmLaunchCache.docs.inbox` reads it for the routed tenant, so the bell and
-the home lists render warm with no request. `assignments` (`assignments/summary`, mirrored by
-`TmAssignmentsSummary`) joins it once the server maps its route; until then a registered read
-would fail on every leader refresh. Meanwhile it is a plain store format in `TM_DOC_FORMATS`, so
-`TmLaunchCache.docs.assignments` reads `undefined` and the tray and the home widgets show their
-no-data state; do not register it in `TM_LEADER_DOCUMENTS` elsewhere. Each name is registered once:
-a second registration of a name throws in development, and production keeps the first.
+`provideTellma` registers the platform's own, `TM_ATTENTION_DOCUMENTS`: `inbox` (`inbox/summary`,
+re-read on `inbox.changed` and `job.changed`, and polled while a job is `Pending` or `Running`, so a
+lost job event never strands the bell's progress ring) and `assignments` (`assignments/summary`,
+re-read on `assignments.changed`). Their client mirrors are `TmInboxSummary` and
+`TmAssignmentsSummary`, and `TmLaunchCache.docs.inbox` and `TmLaunchCache.docs.assignments` read
+them for the routed tenant, so the bell, the tray and the home lists render warm with no request.
+Their formats come from these registrations, not from `TM_DOC_FORMATS`; do not register either name
+in `TM_LEADER_DOCUMENTS` elsewhere. Each name is registered once: a second registration of a name
+throws in development, and production keeps the first.
 
 ## The HTTP layer
 
@@ -860,9 +860,11 @@ loads from `@tellma/core/attention-pages` with `import()`.
   (every 5 s when the event cannot reach this viewer, else every 30 s) run quiet refreshes, at most
   one in flight and one queued, and a status change is announced politely.
 
-The Assignments page is declared (`tmAssignments`) in a module of its own, which nothing in the
-primary imports yet, so the bundle drops it: it joins the core feature only once the server
-composes the assignments' entity, which the merge would otherwise refuse as unknown. The list cells
+The Assignments page (`tmAssignments`) is a member of the core feature, declared in a module of
+its own: its three tabs (Assigned to me, Assigned by me, All), its target cell, whose body is a
+chunk of `/attention-pages`, and a row link that opens the row's target. The stack's `summary` and
+`seen` actions serve the tray and the home lists, so the declaration lists them to leave them out
+of every page. The list cells
 ship in the entry point itself; the open route's and the job details page's bodies are chunks of
 their own, each behind a thin shell that draws a skeleton and, if the chunk does not load, the
 inline client-outdated or offline view.
@@ -995,7 +997,7 @@ beside its own fields:
 | Part | Shows |
 |---|---|
 | `tm-user-fields` | Image, Name and Kind; for a person, the sign-in email (locked once the invitation is sent, with its hint), the contact details, Gender, `tm-user-locale-fields` and `tm-signature-field`; and the title row's `tm-user-state-badge` ("Not invited", "Invited" or "Joined") |
-| `tm-user-tabs` | Roles (`tm-user-memberships`), Sign-in (`tm-user-sign-in`) and, for a reader of roles, Access |
+| `tm-user-tabs` | Roles (`tm-user-memberships`), Sign-in (`tm-user-sign-in`) and, for a reader of roles, Access (`tm-user-access`) |
 | `tm-user-memberships` | the memberships as an editable grid of Role (active roles that are not public), Period and Notes, between 4 and 12 rows tall, and the hint about public roles |
 | `tm-user-sign-in` | how the user signs in: not invited yet, invited (the status, the last error, Check delivery) or joined; a service account's client id with Copy, or none yet; and when the user was last active |
 | `tm-signature-field` | the signature on a light paper box (`--surface-paper`, light in both themes) in view mode, the image editor in edit mode |
@@ -1019,6 +1021,40 @@ stops the current secret, then shows the client id and the secret once, each wit
 before closing when nothing was copied. The secret stays in the dialog: the outcome it reports, to
 the page and to an assistant, carries no result, and the secret reaches no page context, draft or
 telemetry.
+
+Preferences, for a person, opens "Preferences for {name}": a Display card with "Show the pinned
+bar", read with `users/preferences/get` and written at once with `users/preferences/set` (or
+`delete`, for the default), and the Notifications section of My settings for the user, with no
+test delivery. Every change saves itself; a failed write says "Couldn't save your changes" with Try
+again, and the footer holds Close only. Its reads and writes go to the tenant it opened in, so a
+write that lands after Close and a tenant switch still reaches its user. The section loads with
+`import()` from `@tellma/core/attention-pages`, with client-outdated or offline inline when it
+cannot.
+
+### The Access tab and the access page
+
+`tm-user-access [user]` answers "what can this user do, and why": one row per resource and action
+the deployment registers (the wildcard aside), grouped by resource, each named as
+`TmPermissions.label` names it beside its raw pair, and Allowed, Allowed for some records or Not
+allowed. It checks the pairs with `access/check` in chunks of 200, two in flight, rows showing as
+chunks land. Leaving the page aborts the checks in flight. On the user page, whose tabs stay
+rendered once visited, selecting another tab aborts them too and keeps the rows that landed, and
+selecting Access again checks the pairs still without a decision. A row expands to its reasons: the
+roles behind it (links, "until {time}", filters in mono), a criterion's reason, the system user, the
+permissions not in effect, and "Who else has this", a link to the access page on the pair. A search
+matches labels and raw names, a filter shows All, Allowed or Not allowed, and Refresh checks again.
+A language switch renders the rows again with no request. Its body is a chunk of its own; a chunk
+that does not load shows client-outdated (Reload) or offline (Try again, which reloads the page) in
+its place, as do the access page's body and its user picker.
+
+`TmAccessPage`, the `access` page at `/{t}/access`, has two tabs whose state the URL holds:
+By permission (`?resource=acme.JournalEntry&action=Post`) picks a pair from a searchable picker and
+lists its holders from `access/holders`: an Everyone banner when the public roles or the criteria
+grant every user, a grid of the holders the reader may see (avatar and name, linking to By user;
+the access with its end; the roles; the filters), "Showing the first {n}." for a capped answer or
+"{n} more you can't see.", and a Not in effect disclosure. By user (`?tab=user&user=9`) picks a user
+above `tm-user-access`, with a link to the user's page. A tab click or a pick replaces the URL, and
+the page publishes an `access` context with `state: { tab, resource, action, user }`.
 
 ### The role page
 
@@ -1134,7 +1170,8 @@ as the field's view does:
 In a details layout a field takes its member's `path`, and a nullable member's first option is
 "Tenant default (…)", naming the value the tenant gives. With no details page above it, a field
 stands alone and binds `value`, with an optional `label`, `nullable` and `defaultLabel` (the default
-option's own text, such as a settings page's "Language default"). The server stays the authority:
+option's own text, such as a settings page's "Language default"), `disabled`, and `error`, the
+message a standalone field shows when the server refused its value. The server stays the authority:
 a value outside its set comes back as the field's error. A stored value outside the options stays
 as an option of its own, so it is never lost. Each option is a `dir="auto"` run, so a code or zone
 id, which reads left to right, keeps its direction in right-to-left text.
@@ -1143,6 +1180,37 @@ id, which reads left to right, keeps its direction in right-to-left text.
 <tm-language-field path="PreferredLanguage" scope="offered" />
 <tm-time-zone-field [(value)]="zone" />
 ```
+
+### My settings
+
+`TmMeHub` renders the `me` route and its four sections: Profile (the bare route's section too),
+Language & region, Display and Notifications. From md up a nav column lists them, the current one
+marked `aria-current="page"`, with Account last, a link into the identity server's account page in
+a new tab; below md a full-width menu button above the section offers the same links. The frame is
+the global `styles/tm-me.css`, which the route host's `me` skeleton draws too. Each section
+sets the document's title ("Language & region · My settings"), and its heading takes focus as it
+opens. A member of several tenants reads, under the heading, that the section applies in this tenant
+only (never on Display, whose theme is the device's). A read-only tenant locks Profile alone; a
+frozen one locks every control that writes to it, under a notice, and leaves the theme and the
+automatic time zone, which are the device's, live.
+
+- **Profile** is a settings-kind details page over `tmMeSource`, which reads the stored `me`
+  document's user with no request, saves the eight profile members through `users/me/save` with no
+  step-up, and adopts the `MeResult` it answers. A move of the `me` document that leaves those
+  members alone, such as a locale write's new stamp, rebases an edit, so its Save meets no conflict;
+  a draft resumed after a reload follows the same rule, taking the fresh stamp unless one of the
+  eight changed. Its draft key is its own (`core.User/me`), apart from the user page's.
+- **Language & region** is a card of standalone locale fields, saved as each one changes through
+  `TmLocalization.setLocale`, which coalesces the changes made within 600 ms into one
+  `users/me/locale` write; "Tenant default" sends the member in `reset`. A status line under the
+  card reads the routed tenant's save state, and after a refusal offers Try again, which sends the
+  refused members once more; a 422 marks its field with the server's message. Another tenant's
+  refusal shows nothing there. `tm-auto-time-zone` is the device's
+  own "Change my time zone automatically" checkbox over `TmDeviceZone`, applied at once.
+- **Display** holds the theme, a segmented control over `TmTheme`, and the pinned bar's switch,
+  whose curated preference is written at once.
+- **Notifications** frames `@tellma/core/attention-pages`' settings page, which the hub loads with
+  `import()`.
 
 ## Navigation and pins
 

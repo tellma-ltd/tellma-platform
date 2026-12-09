@@ -1,8 +1,8 @@
 /**
  * Public API Surface of @tellma/core/support — the support tools that load
- * on demand: the support dump's builder and its download, the Diagnostics
- * panel the About dialog shows, and the support dialog's content. The
- * support facade, `TmSupport`, is the primary's.
+ * on demand: the support dump's builder and its download, the screenshot's
+ * capture, the Diagnostics panel the About dialog shows, and the support
+ * dialog's content. The support facade, `TmSupport`, is the primary's.
  *
  * @packageDocumentation
  */
@@ -22,6 +22,9 @@ export {
   type TmSupportDumpContexts,
   type TmSupportDumpOptions,
 } from './src/tm-support-dump';
+
+// --- The screenshot: the screen's capture, or an attached image ---
+export { TM_DISPLAY_MEDIA, type TmDisplayMediaRequest, TmScreenCapture, type TmScreenshot } from './src/tm-screen-capture';
 
 // --- The Diagnostics panel and the support dialog's content ---
 export { TmDiagnosticsPanel } from './src/tm-diagnostics-panel';

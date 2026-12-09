@@ -105,9 +105,13 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // Spec 0032 §1's stock pages: their layouts sit on the details page's kit
   // and the entity's values, and the Imports page shows the import result
   // view.
+  // The access page's By user tab picks a user with the edit side's entity
+  // field, in a deferred block, so the page loads the edit side only once
+  // that tab shows. The size gate's staticGraphExcludes keeps the entry
+  // point itself from reaching `/entity-editing` or `/attention-pages`.
   './admin': {
     load: 'lazy',
-    imports: ['./entity', './search', './details', './drafts', './expression-editor', './path-picker', './import-result'],
+    imports: ['./entity', './entity-editing', './search', './details', './drafts', './expression-editor', './path-picker', './import-result'],
   },
   // Spec 0028 §10's attention pages: the job details layout's body, a chunk
   // the entry point loads with import(), is built from the details kit. The

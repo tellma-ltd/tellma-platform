@@ -252,7 +252,14 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // ceiling. The level is that measure rounded up to the next 0.5 KB, a
   // deviation against the 55 KB spec 0024 sets for the primary, within the
   // 1.25 x 55 = 68.75 KB the product owner allows.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55.5 },
+  // Raised from 55.5 KB to 56 KB for the Assignments page joining the core
+  // feature: a local Release build of Acme measured 55.58 against 55.41
+  // before (+0.17 KB), as the primary entry point grew from 56.98 to 57.13.
+  // The weight is the page's declaration, which a feature's entity member
+  // carries in the primary because it has no lazy form; no saving was found
+  // in the touched code. The level is that measure rounded up to the next
+  // 0.5 KB, within the same 1.25 x 55 KB.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);

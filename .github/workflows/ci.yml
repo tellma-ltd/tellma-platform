@@ -347,7 +347,7 @@ jobs:
   # app into wwwroot. The served output must hold the hashed bundle and the worker.
   acme-client:
     if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -381,7 +381,8 @@ jobs:
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run typecheck
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run lint
       - run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run test
-      - run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
+      - id: publish
+        run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: The published wwwroot serves the hashed app and its worker
         shell: bash
         run: |
@@ -418,16 +419,30 @@ jobs:
       # built, so no second client build runs. Chromium is the one installed above (one catalog
       # version of Playwright), so the step names the two Chromium projects: the Firefox and WebKit
       # projects run the cross-engine flows nightly. Windows runs it in the nightly tier, against
-      # LocalDB. Playwright's global timeout (17 minutes, the host's start included) ends a run
-      # below the step's limit, so a run out of time still stops on its own and writes its report,
+      # LocalDB. Playwright's global timeout (22 minutes, the host's start included; the suite
+      # measured 14.2 minutes on a normal runner and passed 17 on a slower one) ends a run below
+      # the step's limit, so a run out of time still stops on its own and writes its report,
       # traces and errors for the upload below; a step killed at its limit leaves none of them.
       - name: Acme browser suite (Linux)
         if: runner.os == 'Linux'
-        timeout-minutes: 20
+        timeout-minutes: 25
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
-        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --global-timeout 1020000
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine" --global-timeout 1320000
+      # The smoke of a clean clone (`pnpm run smoke`) on the same host, over databases of its own: a
+      # fresh SQL Server container, migrate, the provisioning of a third tenant, the web host over
+      # the published app, and one flow that signs the administrator in and opens search, details
+      # and the admin pages. It runs whenever the publish succeeded, even after the browser suite
+      # failed, so each gives its own verdict. Its global timeout (12 minutes, the host's start
+      # included) ends a run below the step's limit with its report written for the upload below.
+      - name: Acme smoke (Linux)
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.publish.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
       - name: Upload the Acme Playwright report on failure
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4

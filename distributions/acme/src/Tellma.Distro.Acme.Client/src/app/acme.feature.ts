@@ -16,10 +16,11 @@ import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
  * the customers' search page, with its columns, its tiles, its credit
  * filter, its created-by-me switch and its credit limit's own cell, and
  * their details page, which also asks a corporate customer for a credit
- * limit; the sales invoices' search page, with its All and Open tabs; the
- * credit-review page under the GL module's Financials section; and the
- * launcher's bucket of matching sales invoices. Acme's coded reports join it
- * as the server side declares them.
+ * limit; the sales invoices' search page, with its All and Open tabs, and
+ * their details page, with Close on its toolbar; the credit-review page
+ * under the GL module's Financials section; and the launcher's bucket of
+ * matching sales invoices. Acme's coded reports join it as the server side
+ * declares them.
  */
 export const acmeFeature = tmFeature({
   key: 'acme',
@@ -67,6 +68,9 @@ export const acmeFeature = tmFeature({
         { key: 'all', labelKey: 'Acme_SalesInvoice_TabAll' },
         { key: 'open', labelKey: 'Acme_SalesInvoice_TabOpen', queryex: 'IsClosed = false' },
       ],
+      // --- The layout loads with the first invoice's page; Close shows on its toolbar ---
+      details: () => import('./invoices/sales-invoice-details'),
+      actions: [{ name: 'close', button: true, icon: 'circle-check' }],
     }),
   ],
   pages: [

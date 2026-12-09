@@ -29,6 +29,45 @@ export function provideTellmaStateTesting(): EnvironmentProviders;
 export function provideTellmaTesting(): EnvironmentProviders;
 
 // @public
+export interface TmAccessEveryone {
+    readonly heading: string;
+    readonly reasons: readonly string[];
+}
+
+// @public
+export interface TmAccessHolder {
+    readonly access: string;
+    readonly filters: readonly string[];
+    readonly href: string | null;
+    readonly name: string;
+    readonly roles: readonly string[];
+}
+
+// @public
+export class TmAccessPageHarness extends ComponentHarness {
+    getCounts(): Promise<string | null>;
+    getEmptyText(): Promise<string | null>;
+    getError(): Promise<string | null>;
+    getEveryone(): Promise<TmAccessEveryone | null>;
+    getGrid(): Promise<TmGridHarness | null>;
+    getHolders(): Promise<TmAccessHolder[]>;
+    getLine(): Promise<string | null>;
+    getPermissionPicker(): Promise<TmEntityPickerHarness>;
+    getProblems(): Promise<string[]>;
+    getProblemsSummary(): Promise<string | null>;
+    getTabs(): Promise<TmTabGroupHarness>;
+    getTitle(): Promise<string>;
+    getUserAccess(): Promise<TmUserAccessHarness | null>;
+    getUserField(): Promise<TmEntityFieldHarness | null>;
+    getUserPageLink(): Promise<string | null>;
+    static hostSelector: string;
+    pickPermission(query: string, label?: string): Promise<void>;
+    retry(): Promise<void>;
+    searchPermissions(query: string): Promise<string[]>;
+    selectTab(label: string): Promise<void>;
+}
+
+// @public
 export abstract class TmAttentionPanelHarness extends ComponentHarness {
     getEmptyText(): Promise<string | null>;
     getFocusedText(): Promise<string | null>;
@@ -464,6 +503,30 @@ export class TmFakeDiscover {
 
 // @public
 export type TmFakeDiscoverAnswer = TmQueryexDiscoverResult | ((request: TmQueryexDiscoverRequest) => Promise<TmQueryexDiscoverResult> | TmQueryexDiscoverResult);
+
+// @public
+export interface TmFakeDisplayMedia {
+    (options: DisplayMediaStreamOptions): Promise<MediaStream>;
+    readonly calls: readonly DisplayMediaStreamOptions[];
+    readonly streams: readonly MediaStream[];
+}
+
+// @public
+export function tmFakeDisplayMedia(options?: TmFakeDisplayMediaOptions): TmFakeDisplayMedia;
+
+// @public
+export interface TmFakeDisplayMediaOptions {
+    readonly firstFrame?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
+    readonly height?: number;
+    readonly outcome?: TmFakeDisplayMediaOutcome;
+    readonly paint?: (context: CanvasRenderingContext2D, width: number, height: number) => void;
+    readonly still?: boolean;
+    readonly surface?: 'browser' | 'monitor' | 'window' | null;
+    readonly width?: number;
+}
+
+// @public
+export type TmFakeDisplayMediaOutcome = 'declined' | 'failed' | 'granted' | 'stalled';
 
 // @public
 export class TmFakeHub {
@@ -1104,6 +1167,41 @@ export class TmSettingsPageHarness extends ComponentHarness {
 }
 
 // @public
+export interface TmSupportDialogAlert {
+    readonly heading: string | null;
+    readonly reference: string | null;
+    readonly text: string;
+}
+
+// @public
+export class TmSupportDialogHarness extends ComponentHarness {
+    getAnnouncement(): Promise<string>;
+    getButton(label: string): Promise<TmButtonHarness>;
+    getCounter(): Promise<string | null>;
+    getDownloadOnly(): Promise<TmSupportDialogAlert | null>;
+    getFailure(): Promise<TmSupportDialogAlert | null>;
+    getFooterButtons(): Promise<string[]>;
+    getMessage(): Promise<TmInputHarness | null>;
+    getNotice(): Promise<string | null>;
+    getPageDataBox(): Promise<TmCheckboxHarness | null>;
+    getScreenshotButton(label: string): Promise<TmButtonHarness>;
+    getScreenshotButtons(): Promise<string[]>;
+    getScreenshotNote(): Promise<string>;
+    getSent(): Promise<TmSupportDialogAlert | null>;
+    getState(): Promise<TmSupportDialogState>;
+    getUploadProgress(): Promise<TmProgressBarHarness | null>;
+    getWarning(): Promise<string | null>;
+    hasScreenshot(): Promise<boolean>;
+    static hostSelector: string;
+    pressSendShortcut(): Promise<void>;
+    setMessage(text: string): Promise<void>;
+    viewDump(): Promise<unknown>;
+}
+
+// @public
+export type TmSupportDialogState = 'compose' | 'download-only' | 'failed' | 'loading' | 'sending' | 'sent';
+
+// @public
 export class TmSupportOfflineHarness extends ComponentHarness {
     getKeys(): Promise<string[]>;
     getText(): Promise<string>;
@@ -1250,6 +1348,51 @@ export interface TmTrayPanelRow {
     readonly line: string;
     readonly new: boolean;
     readonly title: string;
+}
+
+// @public
+export type TmUserAccessFilter = 'All' | 'Allowed' | 'Not allowed';
+
+// @public
+export class TmUserAccessHarness extends ComponentHarness {
+    filter(filter: TmUserAccessFilter): Promise<void>;
+    getError(): Promise<string | null>;
+    getGroups(): Promise<string[]>;
+    getNoMatch(): Promise<string | null>;
+    getRow(raw: string): Promise<TmUserAccessRowHarness>;
+    getRows(filters?: TmUserAccessRowHarnessFilters): Promise<TmUserAccessRowHarness[]>;
+    static hostSelector: string;
+    isLoading(): Promise<boolean>;
+    refresh(): Promise<void>;
+    retry(): Promise<void>;
+    search(text: string): Promise<void>;
+}
+
+// @public
+export class TmUserAccessReasonHarness extends ComponentHarness {
+    getFilters(): Promise<string[]>;
+    getHref(): Promise<string | null>;
+    getKind(): Promise<string>;
+    getText(): Promise<string>;
+    static hostSelector: string;
+}
+
+// @public
+export class TmUserAccessRowHarness extends ComponentHarness {
+    getLabel(): Promise<string>;
+    getOutcome(): Promise<string>;
+    getRaw(): Promise<string>;
+    getReasons(): Promise<TmUserAccessReasonHarness[]>;
+    getWhoElse(): Promise<string | null>;
+    static hostSelector: string;
+    isExpanded(): Promise<boolean>;
+    toggle(): Promise<void>;
+    static with(options?: TmUserAccessRowHarnessFilters): HarnessPredicate<TmUserAccessRowHarness>;
+}
+
+// @public
+export interface TmUserAccessRowHarnessFilters extends BaseHarnessFilters {
+    readonly raw?: string;
 }
 
 // @public

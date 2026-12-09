@@ -30,7 +30,7 @@ import customerRules from './customer-rules';
 
 // Acme's own customer layout and rules, rendered over a fake details
 // context and the platform's recorded customer model: the layout in view
-// mode with its contacts grid and its collapsed audit card (whose users
+// mode with its picture, its contacts grid and its collapsed audit card (whose users
 // link to their pages in the routed tenant), then in edit
 // mode, where the contacts grid edits, a touched empty field shows its
 // message once, and a corporate customer needs a credit limit.
@@ -172,7 +172,7 @@ describe("Acme's customer details layout", () => {
     const fields = await loader.getAllHarnesses(TmFieldHarness);
     const cards = await loader.getAllHarnesses(TmCardHarness);
 
-    expect((await Promise.all(fields.map((field) => field.getPath()))).slice(0, 5)).toEqual(['Name', 'Code', 'CustomerType', 'CurrencyId', 'CreditLimit']);
+    expect((await Promise.all(fields.map((field) => field.getPath()))).slice(0, 6)).toEqual(['Name', 'Code', 'CustomerType', 'CurrencyId', 'CreditLimit', 'ImageId']);
     expect(await Promise.all(fields.map((field) => field.getMode()))).toEqual(fields.map(() => 'view'));
     expect(await (await loader.getHarness(TmFieldHarness.with({ path: 'Code' }))).getValueText()).toBe('C-005');
     expect(cards).toHaveLength(3);

@@ -135,6 +135,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.PinsEnglish,
                     AcmeDevelopmentPrincipals.PinsArabic,
                     AcmeDevelopmentPrincipals.AdministratorArabic,
+                    AcmeDevelopmentPrincipals.TabsTester,
+                    AcmeDevelopmentPrincipals.SessionEnglish,
+                    AcmeDevelopmentPrincipals.SessionArabic,
                 ];
                 if (tenant == Sandbox)
                 {
@@ -166,7 +169,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     individuals.Select(static principal => principal.Subject).Order(StringComparer.Ordinal),
                     (await ColumnAsync(acme.CatalogConnectionString, string.Create(
                         CultureInfo.InvariantCulture,
-                        $"SELECT [Subject] FROM [catalog].[TenantMemberships] WHERE [TenantId] = {tenant} AND [IsActive] = 1 AND [Subject] LIKE '00000000-0000-0000-0000-00000000000[2-9]';"))).Order(StringComparer.Ordinal));
+                        $"SELECT [Subject] FROM [catalog].[TenantMemberships] WHERE [TenantId] = {tenant} AND [IsActive] = 1 AND [Subject] LIKE '00000000-0000-0000-0000-0000000000[0-9][0-9]' AND [Subject] <> '00000000-0000-0000-0000-000000000001';"))).Order(StringComparer.Ordinal));
 
                 // --- The service account: no subject until it is issued credentials ---
                 Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}' AND [Subject] IS NULL;"));
@@ -252,12 +255,13 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 """));
             Assert.Equal(1, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {editorHint} AND [IsActive] = 1;"));
 
-            // --- A tenant provisioned before the pin keepers: their users, memberships and hints removed ---
-            AcmeDevelopmentPrincipal[] keepers = [AcmeDevelopmentPrincipals.PinsEnglish, AcmeDevelopmentPrincipals.PinsArabic];
-            string keeperEmails = $"N'{keepers[0].Email}', N'{keepers[1].Email}'";
+            // --- A tenant provisioned before the pin keepers and the tabs tester: their users, memberships and hints removed ---
+            AcmeDevelopmentPrincipal[] keepers = [AcmeDevelopmentPrincipals.PinsEnglish, AcmeDevelopmentPrincipals.PinsArabic, AcmeDevelopmentPrincipals.TabsTester];
+            string keeperEmails = string.Join(", ", keepers.Select(static keeper => $"N'{keeper.Email}'"));
+            string keeperSubjects = string.Join(", ", keepers.Select(static keeper => $"'{keeper.Subject}'"));
             string keeperHints = string.Create(
                 CultureInfo.InvariantCulture,
-                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] IN ('{keepers[0].Subject}', '{keepers[1].Subject}')");
+                $"FROM [catalog].[TenantMemberships] WHERE [TenantId] = {Live} AND [Subject] IN ({keeperSubjects})");
             await SqlServerFixture.ExecuteAsync(liveDb, $"""
                 DELETE M FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] WHERE U.[Email] IN ({keeperEmails});
                 DELETE FROM [core].[Users] WHERE [Email] IN ({keeperEmails});
@@ -630,7 +634,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         {
             return principal == AcmeDevelopmentPrincipals.CenterReader ? AcmeSampleData.CenterReadersRoleCode
                 : principal == AcmeDevelopmentPrincipals.CustomerEditor ? AcmeSampleData.CustomerEditorsRoleCode
-                : principal == AcmeDevelopmentPrincipals.AdministratorArabic ? AdministratorRoleCode
+                : principal == AcmeDevelopmentPrincipals.AdministratorArabic
+                    || principal == AcmeDevelopmentPrincipals.SessionEnglish
+                    || principal == AcmeDevelopmentPrincipals.SessionArabic ? AdministratorRoleCode
                 : AcmeSampleData.SalesRoleCode;
         }
 

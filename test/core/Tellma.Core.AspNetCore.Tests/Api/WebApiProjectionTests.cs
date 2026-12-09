@@ -142,6 +142,12 @@ namespace Tellma.Core.AspNetCore.Tests.Api
                 { "inbox/summary", null, false, false, false, true, false, "Service" },
                 // So is the client's sync of its cached documents.
                 { "client/sync", null, false, false, false, true, false, "Service" },
+                // And the assignments' summary, which the tray polls; their seen mark is a member's
+                // bookkeeping a read-only tenant admits, and the stack's reads are its self-scoped read.
+                { "assignments/summary", null, false, false, false, true, false, "Stack" },
+                { "assignments/seen", null, true, true, false, false, false, "Stack" },
+                { "assignments/query", "core.Assignment:Read", false, false, false, false, false, "Stack" },
+                { "assignments/get-by-ids", "core.Assignment:Read", false, false, false, false, false, "Stack" },
                 { "users/save", "core.User:Save", true, false, false, false, true, "Stack" },
             };
         }

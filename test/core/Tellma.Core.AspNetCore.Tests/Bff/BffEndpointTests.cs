@@ -289,9 +289,78 @@ namespace Tellma.Core.AspNetCore.Tests.Bff
 
             SignInResult result = await SignInFlow.SignInAsync(host, "?returnUrl=%2F1%2Fhome");
 
-            Assert.NotEqual(HttpStatusCode.Redirect, result.Callback.StatusCode);
+            // The browser returns to the application, which finds no session.
+            Assert.Equal(HttpStatusCode.Redirect, result.Callback.StatusCode);
+            Assert.Equal("/1/home", result.Callback.Headers.Location!.ToString());
             Assert.Empty(host.Rows.Keys());
             Assert.False(result.Cookies.ContainsKey(host.SessionCookieName));
+            Assert.False(result.Cookies.ContainsKey(TellmaAuthentication.ProfileCookieName));
+            Assert.False(result.Cookies.ContainsKey(TellmaAuthentication.SignInErrorCookieName));
+        }
+
+        [Fact]
+        public async Task A_callback_that_lost_its_correlation_cookie_returns_to_the_sign_in_s_address_and_is_logged()
+        {
+            CapturingLoggerProvider capture = new();
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(options =>
+                options.ConfigureServices = services => services.AddSingleton<ILoggerProvider>(capture));
+
+            // A sign-in page left open past the correlation cookie's lifetime: the callback carries none.
+            SignInResult result = await SignInFlow.CallbackAsync(
+                host, "?returnUrl=%2F1%2Fcustomers", static state => $"code=code-1&state={Uri.EscapeDataString(state)}", flowCookies: false);
+
+            Assert.Equal(HttpStatusCode.Redirect, result.Callback.StatusCode);
+            Assert.Equal("/1/customers", result.Callback.Headers.Location!.ToString());
+            Assert.Equal("no-store", result.Callback.Headers.CacheControl?.ToString());
+            Assert.Empty(host.Rows.Keys());
+            Assert.False(result.Cookies.ContainsKey(host.SessionCookieName));
+            Assert.False(result.Cookies.ContainsKey(TellmaAuthentication.SignInErrorCookieName));
+            Assert.DoesNotContain(host.IdentityServer.Requests, static request => request.Path == "/connect/token");
+            Assert.Contains(capture.Events, static captured => captured.Level == LogLevel.Warning && captured.Message.Contains("callback failed", StringComparison.Ordinal));
+        }
+
+        [Theory]
+        [InlineData("access_denied")]
+        [InlineData("login_required")]
+        [InlineData("unmet_authentication_requirements")]
+        public async Task A_callback_with_the_identity_server_s_error_returns_to_the_sign_in_s_address_and_names_the_error(string error)
+        {
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync();
+            TestSession session = host.Session();
+
+            // A step-up from a live session that the identity server answered with an error.
+            SignInResult result = await SignInFlow.CallbackAsync(
+                host,
+                "?returnUrl=%2F1%2Fusers%2Fnew&acr_values=urn%3Atellma%3Aacr%3Aaal2&max_age=900",
+                state => $"error={error}&error_description=refused&state={Uri.EscapeDataString(state)}",
+                session.Cookie);
+
+            Assert.Equal(HttpStatusCode.Redirect, result.Callback.StatusCode);
+            Assert.Equal("/1/users/new", result.Callback.Headers.Location!.ToString());
+
+            // --- The application hears which error, briefly, in a cookie its script can read ---
+            SetCookieHeaderValue marker = result.Cookies[TellmaAuthentication.SignInErrorCookieName];
+            Assert.Equal(error, marker.Value.ToString());
+            Assert.False(marker.HttpOnly);
+            Assert.Equal("/", marker.Path.ToString());
+            Assert.Equal(TimeSpan.FromMinutes(1), marker.MaxAge);
+
+            // --- The session the step-up started from is untouched ---
+            Assert.False(result.Cookies.ContainsKey(host.SessionCookieName));
+            _ = Assert.Single(host.Rows.Keys());
+        }
+
+        [Fact]
+        public async Task A_callback_whose_state_cannot_be_read_returns_to_the_root()
+        {
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync();
+
+            SignInResult result = await SignInFlow.CallbackAsync(
+                host, "?returnUrl=%2F1%2Fcustomers", static _ => "error=server_error&state=not-a-state");
+
+            Assert.Equal(HttpStatusCode.Redirect, result.Callback.StatusCode);
+            Assert.Equal("/", result.Callback.Headers.Location!.ToString());
+            Assert.Empty(host.Rows.Keys());
         }
 
         [Fact]

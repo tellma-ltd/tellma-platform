@@ -7,6 +7,7 @@ import {
   type BrowserContext,
   type Locator,
   type Page,
+  type TestInfo,
   test as base,
   expect,
 } from '@playwright/test';
@@ -15,6 +16,7 @@ import {
   tmExpireSession,
   tmWatchPage,
   type TmCspWatch,
+  type TmPageWatch,
 } from '@tellma/core-testing/e2e';
 
 // The suite's shared fixture and its Acme facts: every test's context runs
@@ -41,6 +43,15 @@ export const ACME_PRINCIPALS = {
   pinsAr: 'pins-ar@localhost',
   /** A second administrator of every development tenant, whose account reads Arabic. */
   adminAr: 'admin-ar@localhost',
+  /**
+   * A sales representative in every development tenant whom only the flows over several tabs sign
+   * in as, so the syncs they count and the tags they watch move for their own changes alone.
+   */
+  tabs: 'tabs@localhost',
+  /** An administrator of every development tenant whose sessions only the English flows that sign out or step up use. */
+  sessionEn: 'session-en@localhost',
+  /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
+  sessionAr: 'session-ar@localhost',
 } as const;
 
 /** The seeded tenants. */
@@ -48,7 +59,7 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
- * other user, editor, administrator and pin keeper: the run's global setup sets their
+ * other user, editor, administrator, session tester and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -60,6 +71,7 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.centers,
   ACME_PRINCIPALS.editor,
   ACME_PRINCIPALS.adminAr,
+  ACME_PRINCIPALS.sessionAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,
@@ -86,11 +98,19 @@ export interface AcmeCast {
    * and no other flow sees its bar change.
    */
   readonly pins: string;
+  /**
+   * The session tester, an administrator of tenants 1 and 2 whose account reads the project's
+   * language: the one principal whose sessions a flow signs out or steps up. A sign-out ends every
+   * session its identity session started, so the flows that use it run serially and no other flow
+   * signs it in.
+   */
+  readonly session: string;
 }
 
 /**
  * Each project's cast. The Arabic project's user, other user, editor,
- * administrator and pin keeper are the accounts that read Arabic. The English
+ * administrator, session tester and pin keeper are the accounts that read
+ * Arabic. The English
  * project's other user is the sandbox tester, the one other account that
  * keeps English, and its editor is the administrator; the sandbox tester
  * reads English in both projects, since the seed holds one.
@@ -103,6 +123,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     editor: ACME_PRINCIPALS.admin,
     admin: ACME_PRINCIPALS.admin,
     pins: ACME_PRINCIPALS.pinsEn,
+    session: ACME_PRINCIPALS.sessionEn,
   },
   ar: {
     user: ACME_ARABIC_READERS[0],
@@ -111,6 +132,7 @@ const CASTS: Readonly<Record<AcmeLanguage, AcmeCast>> = {
     editor: ACME_ARABIC_READERS[2],
     admin: ACME_ARABIC_READERS[3],
     pins: ACME_PRINCIPALS.pinsAr,
+    session: ACME_ARABIC_READERS[4],
   },
 };
 
@@ -224,21 +246,74 @@ export interface AcmeFixtures {
   readonly cast: AcmeCast;
 }
 
+/** The watch over a test's page, and its report once one was read. */
+interface WatchedPage {
+  /** The watch. */
+  readonly watch: TmPageWatch;
+  /** The report, read once: by a hook about to leave the page, or by the fixture's teardown. */
+  report: Promise<string> | null;
+}
+
+/** Each test's page and its watch. */
+const WATCHED = new WeakMap<Page, WatchedPage>();
+
+/**
+ * Reads the page watch's report of a test's page, once: the first call reads
+ * the page and keeps the report, and every later call returns that report,
+ * even once the page has gone. A failed test's fixture prints it.
+ *
+ * @param page - The test's page.
+ * @returns The report, or `null` for a page the suite's fixture does not watch.
+ */
+export function readPageReport(page: Page): Promise<string> | null {
+  const watched = WATCHED.get(page);
+  if (watched === undefined) {
+    return null;
+  }
+  watched.report ??= watched.watch.report();
+  return watched.report;
+}
+
+/** How a test has ended so far: its status, and the one it was expected to end with. */
+export type AcmeTestOutcome = Pick<TestInfo, 'status' | 'expectedStatus'>;
+
+/**
+ * Reads the page watch's report of the test's page now, when the test has
+ * failed, while the page still shows the app. Playwright runs the
+ * `afterEach` hooks before the fixture's teardown, so a hook that leaves or
+ * closes the page calls this first; the fixture then prints the report read
+ * here. A passing test reads nothing.
+ *
+ * @param page - The test's page.
+ * @param outcome - How the test has ended so far, the running test's when omitted.
+ * @returns A promise that settles once the report is read, or at once.
+ */
+export async function reportIfFailed(
+  page: Page,
+  outcome: AcmeTestOutcome = test.info(),
+): Promise<void> {
+  if (outcome.status !== outcome.expectedStatus) {
+    await readPageReport(page);
+  }
+}
+
 /** The suite's `test`: Playwright's, with every context under the policy watch and every page under a page watch. */
 export const test = base.extend<AcmeFixtures>({
   // A failed test prints what its page and the context's service worker did
   // and held: on a CI runner the log is often all a rare failure leaves.
   page: async ({ page }, use, testInfo) => {
-    const watch = tmWatchPage(page);
+    const watched: WatchedPage = { watch: tmWatchPage(page), report: null };
+    WATCHED.set(page, watched);
     await use(page);
     if (testInfo.status !== testInfo.expectedStatus) {
       // The list reporter prints stdout raw, so the header names the project and the attempt.
+      // A hook that left the page read the report before it did (reportIfFailed).
       const header = `The page watch of "${testInfo.titlePath.join(' › ')}" [${testInfo.project.name}, attempt ${testInfo.retry + 1}]:`;
-      const report = `${header}\n${await watch.report()}`;
+      const report = `${header}\n${await readPageReport(page)}`;
       await testInfo.attach('page-watch', { body: report, contentType: 'text/plain' });
       console.log(report);
     }
-    watch.stop();
+    watched.watch.stop();
   },
   lang: async ({ locale }, use) => {
     await use(locale?.startsWith('ar') === true ? 'ar' : 'en');

@@ -17,6 +17,7 @@ import {
   recordRequests,
   test,
 } from '../support/acme';
+import { DETAILS, customerId, invoiceId, landed } from '../support/details';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { gridRows, settled } from '../support/search';
 
@@ -26,7 +27,10 @@ import { gridRows, settled } from '../support/search';
 // server request starts only after its first render. A search page, a list
 // and a tree alike, also draws its column headers and skeleton rows within
 // that second, and its rows then replace the skeleton with no layout shift
-// (spec 0030 §5.3, §19).
+// (spec 0030 §5.3, §19). A details page, a customer's and an invoice's,
+// shows its title row, its toolbar, its layout's labels and its fields
+// within that second too, from the record the device remembered (spec 0031
+// §3.3, §13, §18).
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -77,6 +81,29 @@ async function launchWarm(
   expect(median(shown), `${family.family}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
     WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
   );
+}
+
+/**
+ * When the details page's title, its Edit and its first field's label first
+ * showed, measured in the page from the document's start.
+ *
+ * @param page - The page, navigating to a details page.
+ * @returns The time, in milliseconds.
+ */
+function detailsShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      ({ title, edit }) => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible(title) && visible(edit) && visible('[data-tm-field] .tm-field__label')
+          ? performance.now()
+          : null;
+      },
+      { title: DETAILS.title, edit: DETAILS.edit },
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
 }
 
 /**
@@ -157,5 +184,36 @@ test.describe('warm launch', () => {
         `${path}: ${describeShifts(shifts)}`,
       ).toEqual([]);
     }
+  });
+
+  test("a customer's and an invoice's details pages show their title row, toolbar and labels within a second with every server request held", async ({
+    page,
+  }) => {
+    // --- The records' ids, then each page once, so the device remembers it ---
+    const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+    await page.goto('/1');
+    const client = (await call).headers()['tellma-client']!;
+    const paths = [
+      `/1/customers/${await customerId(page, client, 'C-005')}`,
+      `/1/sales-invoices/${await invoiceId(page, client, 9)}`,
+    ];
+    for (const path of paths) {
+      await page.goto(path);
+      await landed(page);
+    }
+
+    // --- Each page, warm, with every server request held ---
+    const hold = await holdNetwork(page);
+    for (const path of paths) {
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await detailsShownAt(page));
+      }
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+    }
+    await hold.release();
   });
 });

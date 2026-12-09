@@ -68,11 +68,20 @@ export default defineConfig({
     // And every flow again in Arabic, as an Arabic reader's browser and account. The flows
     // that pick their own languages (responsive, per test; the right-to-left boot, Arabic)
     // run once, in the English project, and so do the nightly gates, which time one launch
-    // whatever its language.
+    // whatever its language, and the flows over several tabs (the election, the hub, the
+    // bus and the store, the polling and the hidden-leader soak), which no language changes.
     {
       name: 'chromium-ar',
       use: { ...devices['Desktop Chrome'], locale: 'ar' },
-      testIgnore: ['**/responsive.spec.ts', '**/rtl-boot.spec.ts', '**/nightly.spec.ts'],
+      testIgnore: [
+        '**/responsive.spec.ts',
+        '**/rtl-boot.spec.ts',
+        '**/nightly.spec.ts',
+        '**/multi-tab.spec.ts',
+        '**/multi-tab-polling.spec.ts',
+        '**/hung-leader.spec.ts',
+        '**/hidden-leader-soak.spec.ts',
+      ],
     },
     // Firefox and WebKit run the @cross-engine flows alone, in English: the behaviour each engine
     // implements natively, such as a text drop into a text field and its undo. They run in the

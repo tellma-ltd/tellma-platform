@@ -13,14 +13,21 @@ It is a pnpm workspace package (`tellma-distro-acme-e2e`), not a .NET project: t
 ```
 Tellma.Distro.Acme.E2E/
 ├── playwright.config.ts     # Chromium in English and in Arabic, Firefox and WebKit for @cross-engine; webServer starts the e2e host
+├── playwright.smoke.config.ts  # the smoke: one Chromium flow on the e2e host, over databases of its own
 ├── scripts/e2e.mjs          # picks the host's port and runs Playwright
-├── host/acme-e2e-host.mjs   # SQL Server, migrate, client build, the web host
+├── scripts/smoke.mjs        # checks the machine, installs Chromium if missing, and runs the smoke
+├── scripts/host-port.mjs    # the host's port: the worktree's pinned one, or one the OS assigns
+├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
 ├── support/entity.ts        # the entity flows' parts, holds and records (search page, editor, tree, filters)
 ├── support/search.ts        # the search pages' texts, parts, waits, boxes and keyboard helpers
+├── support/details.ts       # the details pages' texts, parts, records and reads
+├── support/session.ts       # the session testers' sign-in, renewed with a code when the kept one fails
 ├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
+├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
+├── smoke/                   # the smoke's flow and the tenant it provisions
 └── specs/                   # the flows
 ```
 
@@ -42,6 +49,18 @@ node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project ch
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine"
 ```
 
+The nightly tier also runs the quarantined flows (`@quarantine`) in a job of their own,
+`acme-e2e-quarantine`, that never decides the run's verdict: each ten times in every project
+that selects it (the two Chromium projects, and Firefox and WebKit for a `@cross-engine` flow), on
+Linux against the published app as the pull-request tier runs them. Its job summary
+holds one row per test and project, counting the runs that passed, flaked or failed, with the
+first error; the uploaded report holds each failed run's page watch and the host's log. The same
+run locally:
+
+```bash
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep "@quarantine" --repeat-each 10 --pass-with-no-tests
+```
+
 Arguments pass through to `playwright test`; `--project chromium` or `--project chromium-ar` runs
 one language. A run that names no project runs all four, so it needs every engine installed. The report and traces go to `.artifacts/`, beside the host's log
 (`.artifacts/host/host.log`), its mail drop and blob root, and the kept sign-ins. CI passes
@@ -50,6 +69,36 @@ writes its report for the upload.
 `pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run typecheck` and `run lint` check the
 sources without a host, and `run test` runs the host's own unit tests; `run format` formats the
 sources with the client's Prettier settings.
+
+## The smoke
+
+The smoke is the one command that shows a clean clone runs the reference distribution end to end,
+on Windows (LocalDB) and Linux (a Docker container). From the repository root, after
+`pnpm install`:
+
+```bash
+pnpm run smoke
+```
+
+`scripts/smoke.mjs` checks the machine first (Node, the .NET SDK, LocalDB or Docker, the installed
+packages, and on Windows the development certificate's trust), installs Chromium for Playwright
+when it is missing and checks that it starts, and then runs `playwright.smoke.config.ts`. Its web server is the e2e host
+below, over databases of the smoke's own, `Tellma.smoke.<DB_SUFFIX>.acme.*`: it migrates the
+catalog, the identity store and the two seed tenants, provisions a third live tenant, "Acme Smoke"
+(id 3), with the migrator's `provision` command, builds the client app and starts the web host.
+The flow (`smoke/smoke.spec.ts`) then signs the development administrator in through the
+in-process identity engine, with an emailed code the first time, finds the new tenant on the
+tenant picker, opens its home, searches the customers, opens one's details, and opens the users,
+roles and settings pages. Each step prints as it passes.
+
+A first run builds the client (about five minutes) and migrates fresh databases; a rerun on
+LocalDB keeps the databases and the kept sign-in, so it migrates nothing and spends no code.
+The port is `ACME_WEB_SMOKE` from `.dev-ports.local`, else one the OS assigns. The host's inputs
+below apply, so `TELLMA_E2E_WEBROOT` serves an app already built, as CI does; arguments pass
+through to `playwright test`. The output goes to `.artifacts/smoke/`: the host's log
+(`host/host.log`), its mail drop and blob root, the kept sign-in, and the report, which keeps a
+failed run's trace. CI runs the smoke on Linux in the pull-request tier and on Windows in the
+nightly tier, each after the browser suite.
 
 ## The e2e host
 
@@ -60,10 +109,11 @@ sources with the client's Prettier settings.
    Docker CLI, or `TELLMA_TEST_SQL_IMAGE`), or a connection string to a server. Unset, the
    `TELLMA_TEST_SQL` the integration suites read is used when it is set. The databases are
    `Tellma.e2e.<DB_SUFFIX>.acme.*`, with the worktree's `DB_SUFFIX` from `.dev-ports.local`, never
-   the development host's `Tellma.dev.acme.*`. A server that outlives the run keeps them, so a rerun
-   migrates nothing; a container is fresh every run. Each container carries the labels
-   `tellma-e2e=<DB_SUFFIX>`, `tellma-e2e.pid` (its host's process id) and `tellma-e2e.started`.
-   A starting run removes only the stale ones: those whose host process is gone (a killed run's)
+   the development host's `Tellma.dev.acme.*`; `TELLMA_E2E_DATABASES` replaces the `e2e` in the
+   name (the smoke's are `Tellma.smoke.<DB_SUFFIX>.acme.*`). A server that outlives the run keeps
+   them, so a rerun migrates nothing; a container is fresh every run. Each container carries the
+   labels `tellma-e2e=<DB_SUFFIX>`, `tellma-e2e.pid` (its host's process id) and
+   `tellma-e2e.started`. A starting run removes only the stale ones: those whose host process is gone (a killed run's)
    and those older than twelve hours. A concurrent run's container stays (`host/containers.mjs`,
    tested by `run test`).
 2. **Client build.** `tellma-client build` of `Tellma.Distro.Acme.Client`, about five minutes cold.
@@ -74,7 +124,11 @@ sources with the client's Prettier settings.
    the web host's) build with MSBuild's node reuse off (`MSBUILDDISABLENODEREUSE=1`): stopping the
    host ends each `dotnet run`'s whole process tree, which would otherwise take with it the idle
    worker nodes its build left for reuse, and fail any other build on the machine that was using
-   them (error MSB4166).
+   them (error MSB4166). Then each live tenant `TELLMA_E2E_PROVISION` names, as `<id>=<name>`
+   pairs separated by semicolons (ids from 3, past the seed's), goes through the Migrator's
+   `provision --tenant <id> --name <name> --category Live`, administered by the seed's
+   administrator with Acme's development data; a rerun on kept databases finds it provisioned and
+   changes nothing.
 4. **The web host.** `dotnet run --no-launch-profile` of `Tellma.Distro.Acme.Web` (so the SPA proxy
    is off) with `--webroot` set to the built app and `Tellma__PublicOrigin` set to the host's own
    origin, which also moves the in-process identity authority. Email goes to the **development mail
@@ -93,7 +147,9 @@ sources with the client's Prettier settings.
    `--ignore-certificate-errors`, without which Chromium refuses to register the service worker
    on Linux, where its own certificate store does not hold the development certificate.
 
-`TELLMA_E2E_CONFIGURATION` sets the .NET build configuration (Debug by default). The port is
+`TELLMA_E2E_CONFIGURATION` sets the .NET build configuration (Debug by default), and
+`TELLMA_E2E_HOST_DIR` the folder of the host's log and blob root (`.artifacts/host` by default;
+the mail drop's and the kept sign-ins' folders come from the config). The port is
 `ACME_WEB_E2E` from `.dev-ports.local`, else one the OS assigns, so the suite never collides with
 the development host on `ACME_WEB` or with another worktree.
 
@@ -105,7 +161,12 @@ the development host on `ACME_WEB` or with another worktree.
   with its error, what the page and the service worker did (navigations, loads, errors, failed and
   unanswered requests, the current document's apart from those an earlier document left behind,
   the app's telemetry) and what the page, the store and the worker held at the end, so a failure on
-  a CI runner can be read from the run's log alone.
+  a CI runner can be read from the run's log alone. Playwright runs the `afterEach` hooks before
+  the fixture's teardown, so a helper that leaves or closes the page (`closeHeld`,
+  `releaseUserWrites`) first calls `reportIfFailed(page)`, which reads the report while the page
+  still shows the app when the test failed; the fixture then prints that report. Each takes the
+  test's outcome, the running test's when omitted, so `page-watch.spec.ts` pins that read. A report
+  read only after the page went says so in one line instead of reading it.
 - Sign in with `signInAs(page, email)` for a ready session, or `tmSignInToIdentityAs(context, email)`
   to sign in through the app's own round trip. The identity engine sends at most ten codes per
   address an hour, so each principal spends one code per host at most: its identity sign-in is kept
@@ -118,10 +179,23 @@ the development host on `ACME_WEB` or with another worktree.
   the other user, both of whose accounts the global setup sets to Arabic (the seed creates every
   account in English). Both casts share the sandbox tester, whose account reads English.
 - The principals are `ACME_PRINCIPALS`: the administrator (tenants 1 and 2), the sales
-  representative and the center reader (every tenant), the sandbox tester (tenant 2 alone), and
-  two pin keepers, sales representatives of every tenant, one per project (`cast.pins`). The pin
-  keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs in as the
-  project's keeper, runs serially, and clears both pin preferences before each test. Every other
+  representative and the center reader (every tenant), the sandbox tester (tenant 2 alone), the
+  tabs tester, a sales representative of every tenant whom only the flows over several tabs sign
+  in as, two pin keepers, sales representatives of every tenant, one per project (`cast.pins`),
+  and two session testers, administrators of every tenant, one per project (`cast.session`). The
+  session testers are the only principals whose identity sessions a flow ends or steps up
+  (`session.spec.ts` signs out as the cast's user but answers the identity engine's end-session
+  itself): `session-sign-out.spec.ts` signs in as the project's tester and runs serially, so a
+  sign-out that ends the tester's sessions everywhere ends no other flow's. A tester signed out everywhere cannot sign in again with its kept
+  sign-in (a known gap the file pins), so only the file's last flow completes a sign-out. The
+  global setup's sign-in of the Arabic tester and the file's first sign-in drop a kept sign-in that
+  fails and sign in again with an email code (`signInFreshOnFailure` in `support/session.ts`), so
+  the file's flows run on a kept database as on a fresh one; the file's later sign-ins use the kept
+  one as it stands, so a flow that ends the session early fails the next. A fresh host's run asks
+  the identity engine for one code per principal it signs in, all from one loopback address, so
+  the host raises the engine's Development-only cap of codes per address an hour from ten to 200.
+  The pin keepers are the only principals whose stored pins a flow writes: `pins.spec.ts` signs
+  in as the project's keeper, runs serially, and clears both pin preferences before each test. Every other
   flow that needs pins serves them in the sync's answer (`servePins`) and holds the writes
   (`holdPreferenceWrites`). A held write stays pending, a pending write goes on to the server when
   its page closes, and the page sends it again as it goes, so such a flow ends with `closeHeld`: it
@@ -146,6 +220,14 @@ the development host on `ACME_WEB` or with another worktree.
   `support/entity.ts`. A new search flow warms the app up first (`warmUp`), so its lazy chunks come
   from the service worker's cache: a cold load's chunk fetches can abort and leave the page
   loading. `search-page.spec.ts` stays cold on purpose, so the cold load it covers keeps a flow.
+- `support/details.ts` holds the details pages' texts in both languages (`DETAILS_TEXT`), their
+  parts (`DETAILS`, `field`), the pager's position in Latin digits whatever the language writes
+  (`pagerPosition`, `latinDigits`, `arabicDigits`), the wait for a record to land (`landed`), the records each flow
+  edits in each language (`DETAILS_CUSTOMERS`, `DETAILS_INVOICES`), so the two projects run in
+  parallel and again on a kept database, the reads of a record's id or a column through the
+  server (`customerId`, `invoiceId`, `firstRow`), the record of the details reads the app sends
+  and aborts (`recordDetailsReads`) and the stored draft (`drafted`). A details flow that saves
+  edits a record of its own and checks what it saved through the server.
 - The export and import flows take their texts in both languages (`TRANSFER_TEXT`), the Export and
   Import controls, the import dialog and the Export menu's download (`exportByMenu`) from
   `support/transfer.ts`. An import runs in the sandbox tenant (2), as an update of a customer's
@@ -170,6 +252,20 @@ the development host on `ACME_WEB` or with another worktree.
   own traffic, and reads them up to a barrier request (`readsBeforeBarrier`), so a late report of
   a read the action set off is still counted. The center reader holds a filtered `Read` on centers
   alone: the restricted-role flows sign in as it in both projects.
+- A flow over several tabs (spec 0025 §14) takes its parts from `support/tabs.ts`: `openTab` opens
+  a tab with a watch of its hub connections (`watchHub`), `hubLock` reads which tab leads and how
+  many wait, `recordSyncs` and `refresherSettled` count a context's syncs, and `callWeb` calls the
+  web surface through a context's session. A Playwright page reports itself visible in every
+  engine and runs its timers unthrottled, so `installTabControls` lets a flow hide a tab and stop
+  it hearing and answering the others (`setTabHidden`, `setTabMuted`). A flow that needs a tab the
+  browser itself hides and throttles opens `launchRealTabs`: Playwright's Chromium build started
+  headless without Playwright's switches and attached without its defaults, whose pages are tabs
+  of one window, only the front one visible (`bringToFront`). Its context has no base URL and its
+  own requests do not ignore the host's certificate, so such a flow navigates by whole URLs and
+  calls the server from the page. A flow that counts the syncs a change sets off signs in as the
+  tabs tester, since another flow's write of a shared principal's preferences reaches every
+  connected tab of that principal through the hub. These flows run in the English project alone:
+  no language changes the election, the hub, the bus or the store.
 - Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` for a behaviour each engine
   implements natively (such as a text drop and its undo), which the `firefox` and `webkit`
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the

@@ -7,12 +7,19 @@
  * (`tm-user-details`), the parts a distribution's layout reuses
  * (`tm-user-fields`, `tm-user-tabs`, `tm-user-memberships`,
  * `tm-user-sign-in`, `tm-signature-field`) and the Invite and Issue
- * credentials dialogs, each in a chunk of its own; the role page, its
+ * credentials and Preferences dialogs, each in a chunk of its own; the
+ * Access tab (`tm-user-access`), what a user can do and why, which the
+ * user page and the access page show; the access page (`TmAccessPage`),
+ * who holds a permission and what a user can do; the role page, its
  * layout (`tm-role-details`) and the parts a distribution's layout reuses
  * (`tm-role-fields`, `tm-role-tabs`), whose permissions grid and members
  * list load in chunks of their own; and the settings page
  * (`TmSettingsPage`), its source and context, and the parts a feature's own
- * settings tab reuses (`tm-setting-field`, `tm-settings-category`). It loads
+ * settings tab reuses (`tm-setting-field`, `tm-settings-category`); and
+ * the My settings hub (`TmMeHub`), the user's own Profile source page
+ * (`tmMeSource`, `tm-me-profile-layout`), Language & region, Display and
+ * the Notifications section's frame, whose bodies load in chunks of their
+ * own. It loads
  * with the pages that show them, never with the app's first frame.
  *
  * @packageDocumentation
@@ -39,6 +46,8 @@ export { TmSignatureField } from './src/users/tm-signature-field';
 export { TmUserDetails, TmUserFields, TmUserLocaleFields, TmUserStateBadge, TmUserTabs } from './src/users/tm-user-details';
 export { TmUserMemberships } from './src/users/tm-user-memberships';
 export { TmUserSignIn } from './src/users/tm-user-sign-in';
+export { TmUserAccess } from './src/access/tm-user-access';
+export { TmAccessPage } from './src/access/tm-access-page';
 export { TM_ADMIN_DIALOGS as ɵTM_ADMIN_DIALOGS, type TmAdminDialogs as ɵTmAdminDialogs } from './src/tm-admin-dialogs';
 
 // --- The role page: its layout and the parts a distribution's layout reuses ---
@@ -51,3 +60,8 @@ export { injectTmSettings, type TmSettingsContext, ɵTmSettingsPageState } from 
 export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-settings-diff';
 export { TmSettingsPage } from './src/settings/tm-settings-page';
 export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';
+
+// --- My settings: the hub, Profile's source and Profile's layout ---
+export { TmMeHub } from './src/me/tm-me-hub';
+export { TmMeProfileLayout } from './src/me/tm-me-profile-layout';
+export { tmMeSource } from './src/me/tm-me-source';

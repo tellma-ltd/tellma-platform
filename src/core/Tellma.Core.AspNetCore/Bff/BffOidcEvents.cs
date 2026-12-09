@@ -23,18 +23,26 @@ namespace Tellma.Core.AspNetCore.Bff
     /// <summary>
     ///     The sign-in scheme's events: the callback addresses from the public origin, the sign-in's
     ///     constraints forwarded to the identity server, the principal checked and trimmed to the claims
-    ///     the platform keeps, the post-sign-in landing, the end-session address captured for
-    ///     <c>POST /bff/logout</c> instead of followed, and the identity server's return from it sent
-    ///     to the signed-out page.
+    ///     the platform keeps, the post-sign-in landing, a failed callback sent back to the application,
+    ///     the end-session address captured for <c>POST /bff/logout</c> instead of followed, and the
+    ///     identity server's return from it sent to the signed-out page.
     /// </summary>
     /// <param name="directory">The membership hints, for the landing.</param>
     /// <param name="configuration">The application's configuration, which holds the public origin.</param>
+    /// <param name="cookies">Whether the host's cookies are restricted to HTTPS.</param>
     /// <param name="logger">The logger.</param>
     internal sealed class BffOidcEvents(
         ITenantMembershipDirectory directory,
         IConfiguration configuration,
+        SessionCookieSecurity cookies,
         ILogger<BffOidcEvents> logger) : OpenIdConnectEvents
     {
+        /// <summary>The longest protocol error code a failed sign-in names to the application.</summary>
+        private const int MaxErrorCodeLength = 64;
+
+        /// <summary>How long the application has to read a failed sign-in's error: the return redirect and the app's start.</summary>
+        private static readonly TimeSpan SignInErrorLifetime = TimeSpan.FromMinutes(1);
+
         /// <summary>The authentication property carrying the acr values a sign-in requests.</summary>
         public const string AcrValuesParameter = OpenIdConnectParameterNames.AcrValues;
 
@@ -60,6 +68,9 @@ namespace Tellma.Core.AspNetCore.Bff
 
         /// <summary>The request item holding the end-session address a sign-out captured.</summary>
         private static readonly object EndSessionItem = new();
+
+        /// <summary>The request item holding the properties of a sign-in whose identity token was refused.</summary>
+        private static readonly object RefusedSignInItem = new();
 
         /// <summary>The end-session address the request's global sign-out captured.</summary>
         /// <param name="context">The request.</param>
@@ -105,7 +116,7 @@ namespace Tellma.Core.AspNetCore.Bff
             string? sid = principal?.FindFirst(TellmaClaimTypes.SessionId)?.Value;
             if (principal is null || string.IsNullOrEmpty(subject) || string.IsNullOrEmpty(sid))
             {
-                context.Fail("The identity token names no subject or no session.");
+                Refuse(context, "The identity token names no subject or no session.");
                 return Task.CompletedTask;
             }
 
@@ -115,7 +126,7 @@ namespace Tellma.Core.AspNetCore.Bff
             }
             catch (ArgumentException)
             {
-                context.Fail("The identity token's subject is not printable ASCII of at most 255 characters.");
+                Refuse(context, "The identity token's subject is not printable ASCII of at most 255 characters.");
                 return Task.CompletedTask;
             }
 
@@ -160,6 +171,47 @@ namespace Tellma.Core.AspNetCore.Bff
         }
 
         /// <inheritdoc />
+        public override Task RemoteFailure(RemoteFailureContext context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+
+            // --- Logged: a protocol error by its code; a lost correlation or a refused token by its exception ---
+            string? error = (context.Failure as OpenIdConnectProtocolException)?.Data["error"] as string;
+            HostLog.BffSignInFailed(logger, error ?? "none", context.Failure);
+
+            // --- Back to the application rather than an error document outside it (spec 0024 §4.2) ---
+            // The sign-in's own return address when its state was readable, else the root. The page
+            // then loads without a new session: with none at all, the boot script either signs in
+            // again (which completes silently while the identity server's session lives) or shows
+            // its sign-in-failed page; with the session a step-up started from, the page simply
+            // comes back with its drafts.
+            // A refusal of the identity token reaches this event without the sign-in's properties,
+            // which the refusal kept aside.
+            AuthenticationProperties? properties = context.Properties ?? context.HttpContext.Items[RefusedSignInItem] as AuthenticationProperties;
+            string target = properties?.RedirectUri is { } returnUrl && BffEndpoints.IsLocalUrl(returnUrl) ? returnUrl : "/";
+
+            // A protocol error the identity server answered is named to the application, which
+            // explains the one a user can act on (a step-up their account has no method for).
+            if (error is not null && IsErrorCode(error))
+            {
+                context.Response.Cookies.Append(TellmaAuthentication.SignInErrorCookieName, error, new CookieOptions
+                {
+                    Path = "/",
+                    Secure = cookies.Secure,
+                    SameSite = SameSiteMode.Lax,
+                    HttpOnly = false,
+                    IsEssential = true,
+                    MaxAge = SignInErrorLifetime,
+                });
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Redirect(target);
+            context.HandleResponse();
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
         public override Task RedirectToIdentityProviderForSignOut(RedirectContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
@@ -192,6 +244,23 @@ namespace Tellma.Core.AspNetCore.Bff
             context.Response.Redirect(TellmaAuthenticationComposition.SignedOutPath);
             context.HandleResponse();
             return Task.CompletedTask;
+        }
+
+        /// <summary>Refuses the identity token, keeping the sign-in's properties for the failure's return address.</summary>
+        /// <param name="context">The validated token's context.</param>
+        /// <param name="reason">Why the token is refused.</param>
+        private static void Refuse(TokenValidatedContext context, string reason)
+        {
+            context.HttpContext.Items[RefusedSignInItem] = context.Properties;
+            context.Fail(reason);
+        }
+
+        /// <summary>Whether a protocol error is a code a cookie can carry as it is: lower-case letters, digits and underscores.</summary>
+        /// <param name="error">The error.</param>
+        /// <returns>True when it is.</returns>
+        private static bool IsErrorCode(string error)
+        {
+            return error.Length is > 0 and <= MaxErrorCodeLength && error.All(static c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_');
         }
 
         /// <summary>An absolute URI on the public origin.</summary>

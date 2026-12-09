@@ -11,12 +11,15 @@ import type { TmRouteSkeleton } from '../app/tm-route-data';
 
 // The skeletons a route host draws in the click's frame (spec 0024 §4.4), on
 // 0023's page-header layout: the standard header's two rows for search,
-// details, the My settings hub and plain pages; the compact header's one row
-// for reports and dashboards; and the home page's greeting over its three
-// tile frames, in the dashboard column. Each body has its family's final
-// geometry; the page specs pin zero shift against their own pages. The home
-// skeleton's boxes are the global dashboard stylesheet's, which the home page
-// itself draws with, so the two share one set of rules.
+// details and plain pages, and for the My settings hub beside its nav's
+// column or under its menu's bar; the compact header's one row for reports
+// and dashboards; and the home page's greeting over its three tile frames,
+// in the dashboard column. Each body has its family's final geometry; the
+// page specs pin zero shift against their own pages. The boxes are global
+// stylesheets' (tm-page-skeleton.css), so the first frame's code carries no
+// component stylesheet for them; the home skeleton's are the dashboard
+// stylesheet's, and the hub's frame My settings' (tm-me.css), which the pages
+// themselves draw with, so each pair shares one set of rules.
 
 /** The skeleton of one page family, drawn while its page loads. */
 @Component({
@@ -67,6 +70,23 @@ import type { TmRouteSkeleton } from '../app/tm-route-data';
           <tm-skeleton class="tm-page-skeleton__body" shape="block" height="24rem" />
         </div>
       }
+      @case ('me') {
+        <!-- My settings: the hub's frame (the global stylesheet's), its nav's links from md up or its menu's bar
+             below md, beside or over the section's standard header and body. -->
+        <div class="tm-me-frame">
+          <div class="tm-me-frame__nav tm-me-frame__bar">
+            <tm-skeleton class="tm-me-frame__links" shape="line" [lines]="5" />
+            <tm-skeleton class="tm-me-frame__bar-line" shape="line" />
+          </div>
+          <div>
+            <tm-page-header>
+              <span tmPageTitle><tm-skeleton shape="line" width="14rem" /></span>
+              <span tmPageToolbar><tm-skeleton shape="line" width="10rem" /></span>
+            </tm-page-header>
+            <tm-skeleton class="tm-page-skeleton__body" shape="line" [lines]="6" width="32rem" />
+          </div>
+        </div>
+      }
       @default {
         <!-- Every other family: the standard header's title row and toolbar row. -->
         <tm-page-header>
@@ -82,35 +102,8 @@ import type { TmRouteSkeleton } from '../app/tm-route-data';
               <tm-skeleton shape="line" [lines]="6" width="32rem" />
             </div>
           }
-          @case ('me') {
-            <div class="tm-page-skeleton__body tm-page-skeleton__hub">
-              <tm-skeleton shape="line" [lines]="4" width="220px" />
-              <tm-skeleton shape="line" [lines]="6" width="32rem" />
-            </div>
-          }
         }
       }
-    }
-  `,
-  styles: `
-    /* The skeleton fills the route host, so the home skeleton's band reaches the bottom of main. */
-    :host {
-      display: block;
-      block-size: 100%;
-    }
-    .tm-page-skeleton__body {
-      margin-inline: var(--page-header-padding-x);
-      max-inline-size: calc(100% - 2 * var(--page-header-padding-x));
-    }
-    .tm-page-skeleton__column {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-4);
-      padding: var(--page-header-padding-y) var(--page-header-padding-x);
-    }
-    .tm-page-skeleton__hub {
-      display: flex;
-      gap: var(--space-6);
     }
   `,
 })
