@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-497: report compiler input limits and flat pivot attributes go to Ahmad (PC-185)
+
+PC-185's first review (0/0/5) raised two spec questions; neither blocks.
+
+- **Input limits.** Spec 0033 §8.8 lists four `ReportLimits`, but a valid 100-column list of navigations failed QX5001, because its select text ran past the engine's default 8,192 characters. The implementer added two limits: MaxInputLength 65,536 and MaxTokens 16,384. The reviewer found them bounded: work stays capped by the node, list-item and depth limits, and parsing is linear. But the values are observed, not derived, so a list of deeper or longer paths can still exceed them. Fix1 derives them from the spec's caps where it can; otherwise it documents what they cover and points QX5001 at the offending column.
+  - For Ahmad: confirm the two extra limits (or the derived ones), and amend §8.8 to list them.
+- **Flat pivot attributes.** §8.5 reads a flat pivot row's attributes through `max()`, which refuses Guid values, so such an attribute can't be saved; the same attribute on a tree row passes. Fix1 refuses it up front with a report-level code at the attribute's pointer, which keeps the grain unchanged.
+  - For Ahmad: keep that refusal, or group the attribute as an extra key instead (the grain is unchanged, because the attribute depends on the row's dimension), and amend §8.5 accordingly.
+
 ## D-496: the email frame's CSP limits go to Ahmad; PC-215 lands without them (2026-12-09)
 
 PC-215 fix3 found that WebKit and Firefox (and, by a standalone probe, Chromium too) apply the app's own CSP to the `blob:` document of the email body frame. Two consequences: Safari refuses the frame under `frame-ancestors 'none'` and shows no HTML email at all, and the app's `font-src 'self'` blocks the email's `data:` fonts. The agent stopped as told, since every fix widens a security control or redesigns the frame. Remote loads stay blocked in every engine. The Trusted Types violation (Angular's `angular#unsafe-bypass` policy on a bypassed `[src]` binding) is fixed by setting `iframe.src` on the element, with no allowlist change.

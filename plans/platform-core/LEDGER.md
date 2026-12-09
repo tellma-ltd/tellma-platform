@@ -160,8 +160,8 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-F171 | Jobs ScheduleTests `An_uninitialised_built_in_takes_its_next_due_time_without_firing_and_once_due_fires_as_the_platform` fails on a UTC+3 machine (expected 2026-12-10T01:00Z, got 2026-12-09T22:00Z): the test or the built-in next-due computation depends on the machine time zone; green on CI (UTC) | open | | | PC-215 fix2 |
 | PC-F172 | The app's CSP applies inside `blob:` frames: WebKit refuses the email body frame (and likely the PDF preview frame, `tm-file-preview-content.ts` ~417, which also still binds a bypassed `src` through Angular's `angular#unsafe-bypass` policy) under `frame-ancestors 'none'`, and `font-src 'self'` blocks email `data:` fonts in every engine; needs Ahmad's ruling (D-496: widen SpaHosting CSP, `srcdoc` + Trusted HTML, or server-served email document), then unskip the outgoing-emails frame steps in firefox/webkit | open (ruling) | | | PC-215 fix3 |
 | PC-F173 | Pages answered by the service worker may run without the app's CSP: in Playwright a worker-answered navigation carries no `Content-Security-Policy` header (`fromServiceWorker` true) while the server's `index.html` response does; verify outside Playwright and, if confirmed, make the worker keep (or re-apply) the policy on navigations | open (security) | | | PC-215 fix3 |
-| PC-185 | pc-3 | pc/PC-185 | impl | xhigh; two-review list (R2 inherit xhigh) | ac783f7f77af4fd49 | 2026-12-09 |
-| PC-195 | pc-2 | pc/PC-195 | impl | high | aa4d1af7e0361e4f1 | 2026-12-09 |
+| PC-185 | pc-3 | pc/PC-185 | fix1 | R1 0/0/5 (R1-1 Single parses under default limits -> QX2009; R1-2 ReportLimits ceiling observed not derived -> D-497; R1-3 tree-attribute params dropped; R1-4 Locate tests; R1-5 Guid attribute on a flat pivot row unsaveable under max() -> refuse up front, D-497); impl 9c2211ef (7 deviations; ReportLimits MaxInputLength 65,536 / MaxTokens 16,384 beyond spec 0033 §8.8 -> Ahmad after R1; interim pivot leaf until PC-187; plan cache unused until PC-186; 10 SQL goldens); R1 a58ca3be42896d3c1 high; two-review list (R2 inherit xhigh) | ac783f7f77af4fd49 | 2026-12-09 |
+| PC-195 | pc-2 | pc/PC-195 | fix1 | R1 0/4/12 -> escalated to R2 (inherit xhigh; >=4 major): R1-1 first run of unknown kind sends no take/includeCount (conform to 0034 §3.2: take 1000, includeCount); R1-2 footer layout shift; R1-3 Arabic tm.report strings now in this checkpoint; R1-4 untested rules; carries to PC-198/PC-199/PC-188; impl f3df1405 (7 deviations: share/transfer + /sharing, page hatches, studio, Arabic tm.report deferred; ./reports 13.11/13.5 new budget; initialJs 244.12; primary 57.48/57.5); R1 a53a0ef3e7133f602 high | aa4d1af7e0361e4f1 | 2026-12-09 |
 
 ## Fix items
 
@@ -692,7 +692,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-185 | 0033-d | 3 | in progress (pc-3) | | | |
 | PC-186 | 0033-e | 3 | todo | | | |
 | PC-187 | 0033-f | 3 | todo | | | |
-| PC-188 | 0033-g | 3 | todo | | | |
+| PC-188 | 0033-g | 3 | todo | | | carry (PC-195 R1-14): the server's codedReports emitter sends `route` as a TmApi route (e.g. `acme-reports/credit-exposure`) |
 | PC-189 | 0016-g | 3 | done (5db6ce36; pc 45106690719 green on 5db6ce36; the earlier run 45094742817 was cancelled by the Windows timeout fixed in PC-F74) | ecede97, ed5d0ed, 22dfbd3, 905e9f4, 0e1aed8, 5db6ce3 (pc/PC-189) | | |
 | PC-190 | 0016-h | 3 | done (3c8f6efd; pc 47153075609 green on 02053222, merge of plans-only 67f97c77; first CI 47141167082 red on its own LanguageTests: a nameless center hit SQL 515, test now provokes validation with an over-long name, product gap PC-F128; fix1 4a75c197 R1 0/1/8, no R2; 9 deviations, deviation 4 for Ahmad) | | | carry (D-159): tellma_action must refuse the sensitive core.User invite and issue-credentials actions (both mcp Full in the stack golden today) |
 | PC-191 | 0033-h | 3 | todo | | | carry from PC-173: PC-191 is not gated on PC-175, so until PC-175 lands it reaches the table writer only through internal WorkbookWriter.WriteTableAsync |
@@ -702,8 +702,8 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-195 | 0034-c | 3 | in progress (pc-2) | | | |
 | PC-196 | 0034-d | 3 | todo | | | |
 | PC-197 | 0034-e | 3 | todo | | | |
-| PC-198 | 0034-f | 3 | todo | | | |
-| PC-199 | 0034-g | 3 | todo | | | |
+| PC-198 | 0034-f | 3 | todo | | | carry (PC-195 R1-14): tmShareDialog/tmTransferDialog loaders from @tellma/core/sharing and their wiring into tmReports actions; tmReports search/details hatches |
+| PC-199 | 0034-g | 3 | todo | | | carry (PC-195 R1-14): tmReports create hatch and the tmReportStudioPage declaration |
 | PC-200 | 0034-h | 3 | todo | | | |
 | PC-201 | 0034-i | 3 | todo | | | carry (PC-168 R1-12): the 0029 keyboard insert-at-caret e2e (keyboard-insert.spec, fixme) and the parameter-chip pins, once a spec 0034 host ships them |
 | PC-202 | 0035-b | 3 | todo | | | |
