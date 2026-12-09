@@ -8,8 +8,10 @@ import { TM_ADMIN_STRINGS_AR } from '@tellma/locale-ar/admin-strings';
 
 import { TM_ACCESS_PAGE_STRINGS_EN } from './access/tm-access-page-strings';
 import { TM_USER_ACCESS_STRINGS_EN } from './access/tm-user-access-strings';
+import { TM_EMAIL_STRINGS_EN } from './emails/tm-email-strings';
 import { TM_ROLE_STRINGS_EN } from './roles/tm-role-strings';
 import { TM_ME_STRINGS_EN } from './me/tm-me-strings';
+import { TM_SCHEDULE_STRINGS_EN } from './schedules/tm-schedule-strings';
 import { TM_ADMIN_STRINGS_EN, TM_DIGITS_STRINGS_EN } from './tm-admin-strings';
 import { TM_EXPORT_STRINGS_EN, TM_IMPORT_STRINGS_EN, TM_TRANSFER_STRINGS_EN } from './transfers/tm-transfer-strings';
 import { TM_USER_PREFERENCES_STRINGS_EN } from './users/tm-user-preferences-strings';
@@ -20,8 +22,10 @@ import { TM_USER_PREFERENCES_STRINGS_EN } from './users/tm-user-preferences-stri
 // `tm.admin.roles`, the Access tab's under `tm.admin.userAccess`, the
 // access page's tabs' under `tm.admin.access`, the Preferences dialog's
 // under `tm.admin.preferences`, the My settings hub's under
-// `tm.admin.me`, and the Exports and Imports pages' under
-// `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`. A key the pack lacks falls back to English
+// `tm.admin.me`, the Exports and Imports pages' under
+// `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the
+// schedule page's under `tm.admin.schedules`, and the outgoing email
+// page's under `tm.admin.emails`, beside the attention filter's label. A key the pack lacks falls back to English
 // mid-page, and an argument it drops or invents deletes a value from the
 // sentence or renders empty text.
 
@@ -80,6 +84,8 @@ describe("the stock admin pages' strings", () => {
       transfers: TM_TRANSFER_STRINGS_EN,
       exports: TM_EXPORT_STRINGS_EN,
       imports: TM_IMPORT_STRINGS_EN,
+      schedules: TM_SCHEDULE_STRINGS_EN,
+      emails: { ...(primary['emails'] as TmStringTree), ...TM_EMAIL_STRINGS_EN },
     };
     const english = messages({ admin, digits: TM_DIGITS_STRINGS_EN });
     const arabic = messages(TM_ADMIN_STRINGS_AR);
@@ -107,6 +113,13 @@ describe("the stock admin pages' strings", () => {
   it("keep the Exports and Imports pages' scopes off the primary's and the entry point's own", async () => {
     const primary = await eager();
     expect(['transfers', 'exports', 'imports'].filter((scope) => scope in primary || scope in TM_ADMIN_STRINGS_EN || scope in TM_TRANSFER_STRINGS_EN)).toEqual([]);
+  });
+
+  it("keep the schedule and outgoing email pages' scopes off the entry point's own, and the email page's keys apart from the primary's filter label", async () => {
+    const primary = await eager();
+    expect(['schedules', 'emails'].filter((scope) => scope in TM_ADMIN_STRINGS_EN)).toEqual([]);
+    expect('schedules' in primary).toBe(false);
+    expect(Object.keys(TM_EMAIL_STRINGS_EN).filter((key) => key in (primary['emails'] as TmStringTree))).toEqual([]);
   });
 
   it("keep the hub's keys apart from the primary's title, and its scope off the entry point's own", async () => {

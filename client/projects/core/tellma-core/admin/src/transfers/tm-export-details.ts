@@ -8,7 +8,7 @@ import { type TmEntityType, TmLocalization, TmUrls } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { injectTmDetails, TmDetailsKit } from '@tellma/core/details';
 
-import { TmJsonField } from './tm-json-field';
+import { TmJsonField } from '../json/tm-json-field';
 import { ɵTmTransferExpiry, ɵTmTransferResource } from './tm-transfer-fields';
 import { tmRegisterTransferStrings } from './tm-transfer-strings';
 

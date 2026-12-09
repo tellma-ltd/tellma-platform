@@ -19,10 +19,14 @@
  * the My settings hub (`TmMeHub`), the user's own Profile source page
  * (`tmMeSource`, `tm-me-profile-layout`), Language & region, Display and
  * the Notifications section's frame, whose bodies load in chunks of their
- * own; and the Exports and Imports pages' Resource cell
- * (`tm-entity-name-cell`), with their layouts, each in a chunk of its own,
- * the import's following its job while it runs. It loads
- * with the pages that show them, never with the app's first frame.
+ * own; the JSON text field (`tm-json-field`), which shows a JSON column
+ * indented and edits it as mono text; the Exports and Imports pages'
+ * Resource cell (`tm-entity-name-cell`), with their layouts, each in a
+ * chunk of its own, the import's following its job while it runs; and the
+ * Schedules and Outgoing emails pages' layouts and the schedules' Job cell,
+ * each in a chunk of its own, the email's with its sandboxed body viewer.
+ * It loads with the pages that show them, never with the app's first
+ * frame.
  *
  * @packageDocumentation
  */
@@ -63,7 +67,10 @@ export { type TmSettingsModel, type TmSettingsPatch } from './src/settings/tm-se
 export { TmSettingsPage } from './src/settings/tm-settings-page';
 export { tmSettingsSource, type TmSettingsDetailsWire as ɵTmSettingsDetailsWire, ɵtmSettingsRecord } from './src/settings/tm-settings-source';
 
-// --- The Exports and Imports pages: the Resource cell, and the layouts' loaders ---
+// --- The JSON text field, which a layout reuses for any JSON column ---
+export { TmJsonField } from './src/json/tm-json-field';
+
+// --- The Schedules, Outgoing emails, Exports and Imports pages: the Resource cell, and the loaders of the layouts and the Job cell ---
 export { TmEntityNameCell } from './src/transfers/tm-entity-name-cell';
 export { TM_ADMIN_LAYOUTS as ɵTM_ADMIN_LAYOUTS, type TmAdminLayouts as ɵTmAdminLayouts } from './src/tm-admin-layouts';
 

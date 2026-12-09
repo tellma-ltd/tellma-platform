@@ -37,7 +37,7 @@ import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
-import { TmJsonField } from './tm-json-field';
+import { TmJsonField } from '../json/tm-json-field';
 import { ɵTmTransferExpiry, ɵTmTransferResource } from './tm-transfer-fields';
 import { tmRegisterTransferStrings } from './tm-transfer-strings';
 
