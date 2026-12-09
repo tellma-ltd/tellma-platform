@@ -358,7 +358,10 @@ test.describe('the Export menu and the import dialog under axe', () => {
 
         // --- The result step: the refusal's errors, in a box that scrolls ---
         await dialog.locator('[data-tm-import-ignore-unmapped]').getByRole('checkbox').check();
-        await expect(dialog.locator('[data-tm-import-run]')).not.toHaveAttribute('aria-disabled', 'true');
+        await expect(dialog.locator('[data-tm-import-run]')).not.toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         await dialog.locator('[data-tm-import-run]').click();
         await expect(dialog).toHaveAttribute('data-step', 'result');
         await expect(dialog.locator('[data-tm-import-table] tbody tr')).toHaveCount(
