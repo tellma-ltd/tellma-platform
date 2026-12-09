@@ -1652,6 +1652,18 @@
   <data name="Report_ParameterEntityInvalid" xml:space="preserve">
     <value>“{entity}” isn’t a source whose records a parameter can pick, at {pointer}.</value>
   </data>
+  <data name="Report_ParameterTypeRequired" xml:space="preserve">
+    <value>The parameter “{key}” needs a type: nothing it’s compared or combined with decides one, at {pointer}.</value>
+  </data>
+  <data name="Report_ParameterTypeIncompatible" xml:space="preserve">
+    <value>The parameter “{key}” is used as {inferred}, but its type is {type}, at {pointer}.</value>
+  </data>
+  <data name="Report_ParameterEntityIncompatible" xml:space="preserve">
+    <value>The parameter “{key}” is compared with records of “{inferred}”, but it picks records of “{entity}”, at {pointer}.</value>
+  </data>
+  <data name="Report_InvalidExpression" xml:space="preserve">
+    <value>This expression isn’t valid ({code}), at {pointer}.</value>
+  </data>
   <data name="Sharing_StandardReadOnly" xml:space="preserve">
     <value>Standard records can be shared and published, but not changed, deleted or transferred.</value>
   </data>

@@ -1,0 +1,378 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+using Microsoft.Extensions.DependencyInjection;
+using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Abstractions.Settings;
+using Tellma.Core.Queryex;
+using Tellma.Core.Reports;
+using Tellma.Core.Tests.Crud.Query;
+using Tellma.Core.Tests.Infrastructure;
+
+namespace Tellma.Core.Tests.Reports
+{
+    /// <summary>
+    ///     The compiler's plans over the fixture model: each term's select items by its kind and the
+    ///     tenant's shape, a list's identity columns, the ordering in the active slot, a page's take
+    ///     within the top, a summary's totals partials and probe, a chart's statement and a pivot's
+    ///     leaf statement; and where a problem in a planned statement lands in the document.
+    /// </summary>
+    public sealed class ReportCompilerTests(ReportValidatorFixture fixture) : IClassFixture<ReportValidatorFixture>
+    {
+        // --- Select items by term kind and shape ---
+
+        [Theory]
+        [InlineData(MultilingualShape.Primary, "[Id], [Name]", "1")]
+        [InlineData(MultilingualShape.PrimaryAndSecondary, "[Id], [Name], [Name2]", "1,2")]
+        [InlineData(MultilingualShape.All, "[Id], [Name], [Name2], [Name3]", "1,2,3")]
+        public void A_text_term_selects_every_twin_the_shape_admits(MultilingualShape shape, string select, string ordinals)
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Name" }"""), shape);
+
+            Assert.Equal(select, plan.Select);
+            Assert.Equal(ordinals, string.Join(',', plan.ColumnOrdinals[0]));
+        }
+
+        [Fact]
+        public void A_list_selects_a_value_its_path_a_navigation_its_key_and_display_name_and_a_blob_its_key_and_detail()
+        {
+            ReportPlan plan = fixture.Plan(
+                "fixture.Widget",
+                ReportKind.List,
+                List("""{ "path": "Price" }, { "path": "CreatedBy" }, { "path": "Image" }, { "expr": "Price * 2" }, { "path": "kind" }"""),
+                MultilingualShape.PrimaryAndSecondary);
+
+            // The root's key first; then each term's items, the expression as written and every path in the schema's spelling.
+            Assert.Equal("[Id], [Price], [CreatedBy].[Id], [CreatedBy].[Name], [CreatedBy].[Name2], [ImageId], [Image].[Variants], Price * 2, [Kind]", plan.Select);
+            Assert.Equal(["1", "2,3,4", "5,6", "7", "8"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
+            Assert.Equal(
+                [ReportTermKind.Value, ReportTermKind.Navigation, ReportTermKind.Image, ReportTermKind.Expression, ReportTermKind.Value],
+                plan.Terms.Select(static term => term.Kind));
+        }
+
+        [Fact]
+        public void A_file_term_selects_its_key_and_its_file_name()
+        {
+            ReportPlan plan = fixture.Plan("fixture.BlobOwner", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "File" }"""));
+
+            Assert.Equal("[Id], [FileId], [File].[FileName]", plan.Select);
+        }
+
+        [Fact]
+        public void A_grouping_kind_groups_a_navigation_by_its_key_and_reads_its_display_name_as_aggregates()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "path": "CreatedBy" }, { "path": "Name" }, { "expr": "count()" }"""), MultilingualShape.PrimaryAndSecondary);
+
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), [Name], [Name2], count()", plan.Select);
+            Assert.Equal(["0,1,2", "3,4", "5"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
+            Assert.Null(plan.Identity);
+            Assert.True(plan.Aggregate);
+        }
+
+        // --- Identity columns ---
+
+        [Fact]
+        public void A_top_level_roots_list_opens_its_own_record()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Code" }"""));
+
+            Assert.Equal(new ReportPlanIdentity(0, "fixture.Widget", null, null, null, null), plan.Identity);
+        }
+
+        [Fact]
+        public void A_child_roots_list_selects_its_owners_key_and_opens_the_owner_on_its_collection()
+        {
+            ReportPlan plan = fixture.Plan("fixture.WidgetPart", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Ordinal" }"""));
+
+            Assert.Equal("[Id], [Widget].[Id], [Ordinal]", plan.Select);
+            Assert.Equal(new ReportPlanIdentity(0, "fixture.WidgetPart", 1, "fixture.Widget", "Parts", null), plan.Identity);
+            Assert.Equal("2", string.Join(',', plan.ColumnOrdinals[0]));
+        }
+
+        [Fact]
+        public void A_grandchild_roots_list_selects_its_parents_key_and_its_top_level_owners_key()
+        {
+            ReportPlan plan = fixture.Plan("fixture.WidgetPartNote", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Text" }"""));
+
+            // The link opens the intermediate child in its top-level owner, on the owner's collection.
+            Assert.Equal("[Id], [WidgetPart].[Id], [WidgetPart].[Widget].[Id], [Text]", plan.Select);
+            Assert.Equal(new ReportPlanIdentity(0, "fixture.WidgetPartNote", 2, "fixture.Widget", "Parts", 1), plan.Identity);
+        }
+
+        // --- Ordering per active slot ---
+
+        [Theory]
+        [InlineData(1, "[Name], [CreatedBy].[Name] desc")]
+        [InlineData(2, "coalesce([Name2], [Name]), coalesce([CreatedBy].[Name2], [CreatedBy].[Name]) desc")]
+        [InlineData(3, "coalesce([Name3], [Name]), coalesce([CreatedBy].[Name3], [CreatedBy].[Name]) desc")]
+        public void A_list_orders_a_text_and_a_navigation_by_name_in_the_active_slot(int slot, string orderBy)
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "path": "Image" } ], "orderBy": [ { "term": 0 }, { "term": 1, "desc": true }, { "term": 2 } ] } }""";
+
+            // An image orders by nothing.
+            Assert.Equal(orderBy, fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.All, slot).OrderBy);
+        }
+
+        [Fact]
+        public void A_slot_the_shape_does_not_admit_orders_by_the_first()
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } }""";
+
+            Assert.Equal("[Name]", fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.PrimaryAndSecondary, 3).OrderBy);
+        }
+
+        [Theory]
+        [InlineData(1, "[Name] desc, max([CreatedBy].[Name])")]
+        [InlineData(2, "coalesce(max([Name2]), max([Name])) desc, coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name]))")]
+        public void A_grouping_kind_orders_a_text_by_its_key_in_slot_1_and_else_over_aggregates(int slot, string orderBy)
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "expr": "count()" } ], "orderBy": [ { "term": 0, "desc": true }, { "term": 1 } ] } }""";
+
+            Assert.Equal(orderBy, fixture.Plan("fixture.Widget", ReportKind.Summary, json, MultilingualShape.All, slot).OrderBy);
+        }
+
+        [Theory]
+        [InlineData(ReportKind.List, "[Account].[Code], coalesce([Account].[Name2], [Account].[Name])")]
+        [InlineData(ReportKind.Summary, "max([Account].[Code]), coalesce(max([Account].[Name2]), max([Account].[Name]))")]
+        public void A_navigation_with_a_prefix_orders_by_its_prefix_then_its_name(ReportKind kind, string orderBy)
+        {
+            // The query model's account renders its code before its name.
+            using ServiceProvider provider = TestComposition.Compose(QueryModel.Compose).BuildServiceProvider();
+            string block = kind == ReportKind.List ? "list" : "summary";
+            Assert.True(ReportDocuments.TryParse($$"""{ "formatVersion": 1, "{{block}}": { "columns": [ { "path": "Account" } ], "orderBy": [ { "term": 0 } ] } }""", out ReportDocument? document, out _));
+
+            ReportPlanning planning = provider.GetRequiredService<ReportCompiler>().Plan(new ReportPlanRequest(QueryModel.Lines, kind, document!, MultilingualShape.All, 2, QueryexLanguage.Version));
+
+            Assert.Empty(planning.Problems);
+            Assert.Equal(orderBy, planning.Plan!.OrderBy);
+            Assert.EndsWith("[Account].[Name3], [Account].[Code]", planning.Plan.Select.Replace("max(", string.Empty, StringComparison.Ordinal).Replace(")", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void Without_an_ordering_a_list_takes_its_roots_default_and_a_summary_its_first_grouping_key()
+        {
+            ReportPlan list = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Code" }"""));
+            ReportPlan summary = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "expr": "count()" }, { "path": "CreatedBy" }, { "path": "Kind" }"""));
+            ReportPlan measures = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "expr": "count()" }, { "expr": "sum(Price)" }"""));
+
+            Assert.Equal("Id desc", list.OrderBy);
+            Assert.Equal("[CreatedBy].[Id]", summary.OrderBy);
+            Assert.Equal("count()", measures.OrderBy);
+        }
+
+        [Fact]
+        public void An_ordering_repeated_orders_once()
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "code" } ], "orderBy": [ { "term": 0 }, { "term": 1 }, { "expr": "Price" } ] } }""";
+
+            Assert.Equal("[Code], Price", fixture.Plan("fixture.Widget", ReportKind.List, json).OrderBy);
+        }
+
+        // --- Pages within the top ---
+
+        [Theory]
+        [InlineData(null, 0, null, 200)]
+        [InlineData(null, 0, 20, 20)]
+        [InlineData(50, 40, 20, 10)]
+        [InlineData(50, 0, 20, 20)]
+        [InlineData(50, 49, null, 1)]
+        public void A_lists_page_takes_at_most_what_is_left_of_its_top(int? top, int skip, int? take, int expected)
+        {
+            string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ]{{topMember}} } }""");
+
+            ReportStatement statement = plan.Statement(skip: skip, take: take)!;
+
+            Assert.Equal((skip, expected, false, top), (statement.Spec.Skip, statement.Spec.Take, statement.Probe, statement.CountCap));
+            Assert.Null(statement.Spec.Measures);
+        }
+
+        [Theory]
+        [InlineData(50)]
+        [InlineData(51)]
+        public void A_page_at_or_past_the_top_is_empty(int skip)
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "top": 50 } }""");
+
+            Assert.Null(plan.Statement(skip: skip));
+        }
+
+        // --- Totals: partials and the probe ---
+
+        [Theory]
+        [InlineData(null, 0, false, 201, true, true)]
+        [InlineData(null, 200, false, 200, false, false)]
+        [InlineData(null, 200, true, 200, false, true)]
+        [InlineData(null, 0, true, 200, false, true)]
+        [InlineData(500, 0, false, 201, true, true)]
+        [InlineData(200, 0, false, 200, false, true)]
+        [InlineData(50, 0, false, 50, false, true)]
+        public void A_summary_with_totals_carries_its_measures_on_its_first_and_export_pages_and_probes_when_the_page_may_not_hold_every_row(
+            int? top, int skip, bool export, int take, bool probe, bool measured)
+        {
+            string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
+            string json = $$"""{ "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" }, { "expr": "count()" }, { "expr": "Price * 0" } ], "totals": true{{topMember}} } }""";
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, json);
+
+            ReportStatement statement = plan.Statement(skip: skip, export: export)!;
+
+            // Only the aggregating terms are measures.
+            Assert.Equal("sum(Price), count()", plan.Measures);
+            Assert.Equal((take, probe, measured), (statement.Spec.Take, statement.Probe, statement.Measured));
+            Assert.Equal(measured ? plan.Measures : null, statement.Spec.Measures);
+        }
+
+        [Fact]
+        public void A_summary_without_totals_neither_carries_measures_nor_probes()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "path": "Kind" }, { "expr": "sum(Price)" }"""));
+
+            ReportStatement statement = plan.Statement()!;
+
+            Assert.Null(plan.Measures);
+            Assert.Equal((200, false, null), (statement.Spec.Take, statement.Probe, statement.Spec.Measures));
+        }
+
+        // --- Chart and pivot ---
+
+        [Theory]
+        [InlineData("\"orderBy\": \"measure\", \"order\": \"desc\"", "sum(Price) desc")]
+        [InlineData("\"orderBy\": \"dimension\", \"order\": \"asc\"", "max([CreatedBy].[Name])")]
+        [InlineData("\"order\": \"desc\"", "max([CreatedBy].[Name]) desc")]
+        public void A_chart_selects_its_keys_labels_and_measure_ordered_by_the_measure_or_its_first_dimension(string order, string orderBy)
+        {
+            // A navigation dimension orders by its name, as its term does.
+            string json = $$"""{ "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" }, { "path": "Kind" } ], "measure": { "expr": "sum(Price)" }, {{order}} } }""";
+
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Chart, json, MultilingualShape.Primary);
+
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), [Kind], sum(Price)", plan.Select);
+            Assert.Equal(orderBy, plan.OrderBy);
+            Assert.Equal(["0,1", "2", "3"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
+        }
+
+        [Theory]
+        [InlineData(null, 10_001, true)]
+        [InlineData(20, 20, false)]
+        public void A_chart_takes_its_top_or_one_past_its_cap(int? top, int take, bool probe)
+        {
+            string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Chart, $$"""{ "formatVersion": 1, "chart": { "type": "card", "dimensions": [], "measure": { "expr": "count()" }{{topMember}} } }""");
+
+            ReportStatement statement = plan.Statement(skip: 7, take: 3)!;
+
+            Assert.Equal((0, take, probe), (statement.Spec.Skip, statement.Spec.Take, statement.Probe));
+            Assert.Null(statement.Spec.Measures);
+        }
+
+        [Fact]
+        public void A_pivots_leaf_statement_groups_one_key_per_dimension_with_its_measures_apart()
+        {
+            string json = /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "pivot": {
+                    "rows": [ { "path": "CreatedBy", "attributes": [ { "path": "CreatedBy.Name" }, { "expr": "CreatedBy.Id * 2" } ] } ],
+                    "columns": [ { "path": "Kind" }, { "path": "Name" } ],
+                    "measures": [ { "expr": "sum(Price)" }, { "expr": "count()" } ],
+                    "having": "count() > 1"
+                  }
+                }
+                """;
+
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Pivot, json, MultilingualShape.PrimaryAndSecondary);
+            ReportStatement statement = plan.Statement(skip: 5, take: 5)!;
+
+            // A flat navigation's labels and its attributes read as aggregates beside its key; the measures are never selected.
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), [Kind], [Name], [Name2], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), max(CreatedBy.Id * 2)", plan.Select);
+            Assert.Equal("sum(Price), count()", statement.Spec.Measures);
+            Assert.Equal("[CreatedBy].[Id]", plan.OrderBy);
+            Assert.Equal("count() > 1", plan.Having);
+            Assert.Equal((0, 250_001, true), (statement.Spec.Skip, statement.Spec.Take, statement.Probe));
+            Assert.Equal(["0,1,2", "3", "4,5", "6,7", "8", "", ""], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
+        }
+
+        [Fact]
+        public void A_tree_dimension_selects_its_key_alone_and_leaves_its_labels_and_attributes_to_its_members()
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "attributes": [ { "path": "Parent.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
+            string flat = json.Replace("\"path\": \"Parent\",", "\"path\": \"Parent\", \"tree\": false,", StringComparison.Ordinal);
+
+            Assert.Equal("[Parent].[Id]", fixture.Plan("fixture.Node", ReportKind.Pivot, json).Select);
+            // A node's display name is its code, its natural key.
+            Assert.Equal("[Parent].[Id], max([Parent].[Code]), max([Parent].[Code])", fixture.Plan("fixture.Node", ReportKind.Pivot, flat).Select);
+        }
+
+        // --- The filter, and where a problem lands ---
+
+        [Fact]
+        public void A_run_joins_the_viewers_filter_to_the_documents_under_the_documents_version()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" } ] } }""");
+            var viewer = FilterTree.Leaf("IsActive");
+
+            ReportStatement alone = plan.Statement()!;
+            ReportStatement restricted = plan.Statement(viewer)!;
+
+            Assert.Equal("Price > 0", plan.Filter);
+            Assert.False(alone.Restricted);
+            Assert.True(restricted.Restricted);
+            Assert.NotEqual(alone.Spec.Filter, restricted.Spec.Filter);
+            Assert.Same(viewer, fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Code" }""")).Statement(viewer)!.Spec.Filter);
+        }
+
+        [Fact]
+        public void A_blank_filter_or_having_restricts_nothing()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "  ", "summary": { "columns": [ { "path": "Kind" } ], "having": "" } }""");
+
+            Assert.Null(plan.Filter);
+            Assert.Null(plan.Having);
+            Assert.Null(plan.Statement()!.Spec.Filter);
+        }
+
+        [Fact]
+        public void A_problem_in_a_written_expression_is_at_the_expression_with_its_span_and_one_in_derived_text_spans_the_whole_member()
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Kind" } ], "columns": [], "measures": [ { "expr": "count()" }, { "path": "Price" }, { "expr": "sum(Price) + nope" } ] } }""";
+
+            ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.Pivot, json);
+
+            Assert.Equal(
+                [("/pivot/measures/1/path", "QX4011", 0, 5), ("/pivot/measures/2/expr", "QX3001", 13, 4)],
+                validation.Problems.Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!)));
+        }
+
+        [Fact]
+        public void An_expression_that_is_not_one_item_is_refused_while_planning_and_leaves_its_neighbours_planned()
+        {
+            Assert.True(ReportDocuments.TryParse(List("""{ "expr": "Code, Price" }, { "path": "Name" }, { "expr": "Price +" }"""), out ReportDocument? document, out _));
+
+            ReportPlanning planning = fixture.Compiler.Plan(new ReportPlanRequest("fixture.Widget", ReportKind.List, document!, MultilingualShape.Primary, 1, QueryexLanguage.Version));
+
+            Assert.Equal("[Id], [Name]", planning.Plan!.Select);
+            Assert.False(planning.Plan.Complete);
+            Assert.Equal(
+                [("/list/columns/0/expr", ReportCompiler.ListNotPermitted), ("/list/columns/2/expr", "QX2001")],
+                planning.Problems.Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!)));
+        }
+
+        /// <summary>A list document over some columns.</summary>
+        /// <param name="columns">The columns' JSON, comma-separated.</param>
+        /// <returns>The document.</returns>
+        private static string List(string columns)
+        {
+            return $$"""{ "formatVersion": 1, "list": { "columns": [ {{columns}} ] } }""";
+        }
+
+        /// <summary>A summary document over some columns.</summary>
+        /// <param name="columns">The columns' JSON, comma-separated.</param>
+        /// <returns>The document.</returns>
+        private static string Summary(string columns)
+        {
+            return $$"""{ "formatVersion": 1, "summary": { "columns": [ {{columns}} ] } }""";
+        }
+    }
+}

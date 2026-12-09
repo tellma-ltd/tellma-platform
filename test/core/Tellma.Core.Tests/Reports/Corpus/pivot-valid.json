@@ -18,7 +18,7 @@
       ],
       "columns": [
         {
-          "expr": "year(CreatedAt)"
+          "expr": "year(local(CreatedAt))"
         }
       ],
       "measures": [

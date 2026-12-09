@@ -1652,6 +1652,18 @@
   <data name="Report_ParameterEntityInvalid" xml:space="preserve">
     <value>«{entity}» ليس مصدرًا يمكن لمعامل اختيار سجلاته، في {pointer}.</value>
   </data>
+  <data name="Report_ParameterTypeRequired" xml:space="preserve">
+    <value>يحتاج المعامل «{key}» إلى نوع: لا شيء مما يُقارَن به أو يُجمَع معه يحدّده، في {pointer}.</value>
+  </data>
+  <data name="Report_ParameterTypeIncompatible" xml:space="preserve">
+    <value>يُستخدم المعامل «{key}» بوصفه {inferred}، لكن نوعه {type}، في {pointer}.</value>
+  </data>
+  <data name="Report_ParameterEntityIncompatible" xml:space="preserve">
+    <value>يُقارَن المعامل «{key}» بسجلات «{inferred}»، لكنه يختار سجلات «{entity}»، في {pointer}.</value>
+  </data>
+  <data name="Report_InvalidExpression" xml:space="preserve">
+    <value>هذا التعبير غير صالح ({code})، في {pointer}.</value>
+  </data>
   <data name="Sharing_StandardReadOnly" xml:space="preserve">
     <value>يمكن مشاركة السجلات القياسية ونشرها، لكن لا يمكن تغييرها أو حذفها أو نقل ملكيتها.</value>
   </data>

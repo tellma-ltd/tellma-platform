@@ -203,6 +203,34 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Fact]
+        public async Task Save_stores_each_referenced_parameter_with_its_inferred_type_and_entity()
+        {
+            Report row = SharingKit.Row();
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Unused", "type": "String" } ], "filter": "Id = @Who and Name = @Name", "list": { "columns": [ { "path": "Name" } ] } }""";
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Empty(AccessRulesHarness.Errors(context.Errors));
+            ReportDocument stored = JsonSerializer.Deserialize<ReportDocument>(row.DefinitionJson, TellmaJson.Options)!;
+            Assert.Equal(
+                [("Who", "Numeric", "core.User"), ("Name", "String", null)],
+                stored.Parameters!.Select(static parameter => (parameter.Key, parameter.Type, parameter.Entity)));
+        }
+
+        [Fact]
+        public async Task Save_refuses_a_document_whose_statement_does_not_compile()
+        {
+            Report row = SharingKit.Row();
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "count()" } ] } }""";
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Equal([("[0].DefinitionJson", ReportValidationCodes.InvalidExpression)], AccessRulesHarness.Errors(context.Errors));
+        }
+
+        [Fact]
         public async Task A_bound_document_saves_and_a_new_row_takes_the_current_query_language_version()
         {
             Report row = SharingKit.Row();
@@ -222,16 +250,36 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Email" } ] } }""", false)]
         public async Task An_update_keeps_its_stored_version_unless_an_expression_changed(string json, bool changed)
         {
+            const string Stored = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
             Report before = SharingKit.Row(id: 5);
-            before.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
-            before.QueryexVersion = 0;
+            before.DefinitionJson = Stored;
+            before.QueryexVersion = QueryexLanguage.Version;
             Report row = SharingKit.Row(id: 5);
             row.DefinitionJson = json;
             SaveContext<Report> context = _kit.Save(system: false, (row, before));
 
             await _kit.Hooks.ValidateAsync(context);
 
-            Assert.Equal(changed ? QueryexLanguage.Version : 0, row.QueryexVersion);
+            // The engine compiles one version, so whether the stored one is kept shows in the stored form's expressions.
+            Assert.Empty(AccessRulesHarness.Errors(context.Errors));
+            Assert.True(ReportDocuments.TryParse(Stored, out ReportDocument? stored, out _));
+            Assert.True(ReportDocuments.TryParse(row.DefinitionJson!, out ReportDocument? saved, out _));
+            Assert.Equal(!changed, ReportValidator.SameExpressions(stored!, saved!));
+            Assert.Equal(QueryexLanguage.Version, row.QueryexVersion);
+        }
+
+        [Fact]
+        public async Task A_stored_version_the_engine_no_longer_compiles_gives_way_to_the_current_one()
+        {
+            Report before = SharingKit.Row(id: 5);
+            before.QueryexVersion = 0;
+            Report row = SharingKit.Row(id: 5);
+            SaveContext<Report> context = _kit.Save(system: false, (row, before));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Empty(AccessRulesHarness.Errors(context.Errors));
+            Assert.Equal(QueryexLanguage.Version, row.QueryexVersion);
         }
 
         [Fact]

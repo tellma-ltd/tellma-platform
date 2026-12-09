@@ -2081,6 +2081,38 @@ and hands back the confirmed set the paths are decided from.
   the entity its last segment is read on; and the comparisons with their filter's index, dotted
   path or canonical expression, operator and literal in the wire's scalar encoding.
 
+## Report planning and the save-time compile
+
+A stored report's document becomes a Queryex statement through `ReportCompiler` (internal,
+`Tellma.Core.Reports`), which never touches a database: it reads the tenant shape's schema, the
+query surfaces and the display-name layouts, and plans one `ReportPlan` per (root, kind, document,
+shape, content slot, Queryex version).
+
+- **Terms to items.** A value term selects its path; a text term every twin the shape admits; a
+  navigation its key and its display-name columns (`max()` of them in a grouping kind, so the key
+  alone groups); an image its key and `Variants`; a file its key and `FileName`; an expression as
+  written. A list opens with the root's key, then a child's top-level owner's key, and for a
+  grandchild its parent's key too, so each row can link to the record that owns it.
+- **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name)`), a navigation
+  by its prefix and then its name. With no ordering a list takes its root's default and a summary its
+  first grouping key. A page never reads past the report's `top`; a summary with totals carries its
+  measures on its first and export pages and takes one row more on a first page that may not hold
+  every row. A chart takes its `top`, else one past `MaxChartPoints`; a pivot's leaf statement takes
+  one past `MaxPivotRows`, with its measures apart in `QuerySpec.Measures`.
+- **Locating a problem.** Every select, order and measure item remembers the member it came from,
+  so an engine diagnostic is reported as `Report.InvalidExpression` at that member, with its span
+  rebased into the author's text, or the whole member when the platform derived the text.
+- **Save.** `ReportValidator` plans the document under the current Queryex version, keeps the stored
+  version when no expression changed, discovers every parameter use, adds a referenced parameter the
+  list lacks, removes an unreferenced one, fills an absent type from inference and an absent entity
+  from the key or foreign key the parameter is compared with, compiles the defaults as one constant
+  statement, and compiles the statement a run would compile under `QueryexProfiles.ReportLimits`.
+  The stored document is that normalized form.
+- **The plan cache.** `ReportPlanCache` holds up to `ReportsOptions.PlanCacheSize` plans, least
+  recently used first out, keyed by `ReportPlanKey`: the tenant, then a stored report's id and
+  `ModifiedAt` or an inline document's root, kind and SHA-256 of its canonical JSON, then the shape and
+  the content slot. A planning with a problem is never cached.
+
 ## The route model
 
 `IRouteContracts`, a singleton `CoreFeature` registers, derives the web surface's routes once from

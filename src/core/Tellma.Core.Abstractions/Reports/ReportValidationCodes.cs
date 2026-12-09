@@ -164,6 +164,35 @@ namespace Tellma.Core.Abstractions.Reports
         public const string ParameterEntityInvalid = "Report.ParameterEntityInvalid";
 
         /// <summary>
+        ///     A referenced parameter states no type, and its uses leave its type unconstrained.
+        ///     Arguments: <c>pointer</c>, the parameter's, or the first use's when the document does not
+        ///     list it; <c>key</c>, the parameter's key.
+        /// </summary>
+        public const string ParameterTypeRequired = "Report.ParameterTypeRequired";
+
+        /// <summary>
+        ///     A parameter's stated type is not the type its uses infer. Arguments: <c>pointer</c>;
+        ///     <c>key</c>, the parameter's key; <c>type</c>, the stated type; <c>inferred</c>, the
+        ///     inferred one.
+        /// </summary>
+        public const string ParameterTypeIncompatible = "Report.ParameterTypeIncompatible";
+
+        /// <summary>
+        ///     A parameter's stated entity is not the entity whose key its comparison reads.
+        ///     Arguments: <c>pointer</c>; <c>key</c>, the parameter's key; <c>entity</c>, the stated
+        ///     entity; <c>inferred</c>, the implied one.
+        /// </summary>
+        public const string ParameterEntityIncompatible = "Report.ParameterEntityIncompatible";
+
+        /// <summary>
+        ///     The query engine refuses an expression of the document, or the statement the document
+        ///     compiles to. Arguments: <c>pointer</c>, the member whose text the span indexes;
+        ///     <c>code</c>, the engine's diagnostic code; <c>start</c> and <c>length</c>, the span
+        ///     within that member's text; and the diagnostic's own arguments.
+        /// </summary>
+        public const string InvalidExpression = "Report.InvalidExpression";
+
+        /// <summary>
         ///     A code that starts with a composed feature's name and a dot is reserved to that feature's
         ///     standard reports. Argument: <c>prefix</c>, the reserved prefix.
         /// </summary>

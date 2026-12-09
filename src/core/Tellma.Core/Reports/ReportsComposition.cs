@@ -20,7 +20,8 @@ namespace Tellma.Core.Reports
     ///     Registers what the stored reports' stack needs beyond <see cref="CoreFeature" />'s
     ///     contribution: its options, bound from <c>Tellma:Reports</c> and validated by the startup
     ///     gate; the read-through into dashboards, empty unless the dashboards' feature registers its
-    ///     own; and the service's collaborators, the definition documents' validator among them.
+    ///     own; the report compiler and its plan cache; and the service's collaborators, the
+    ///     definition documents' validator among them.
     /// </summary>
     internal static class ReportsComposition
     {
@@ -40,6 +41,10 @@ namespace Tellma.Core.Reports
             // --- No dashboard shows a report until the dashboards' feature says otherwise ---
             services.TryAddScoped<IDashboardReadThrough, NullDashboardReadThrough>();
 
+            // --- The compiler and its plan cache, one per process: a plan holds no viewer's part ---
+            services.TryAddSingleton<ReportCompiler>();
+            services.TryAddSingleton<ReportPlanCache>();
+
             // --- The service's bundle, one per process: its collaborators are all singletons ---
             // spec 0033 §13: a seed's code starts with its feature's name and a dot.
             string[] prefixes = [.. record.Features.Select(static feature => feature.Name + ".").Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -55,7 +60,8 @@ namespace Tellma.Core.Reports
                     provider.GetRequiredService<QueryexEngine>(),
                     provider.GetRequiredService<NamedEnums>(),
                     provider.GetRequiredService<IValueSetRegistry>(),
-                    provider.GetRequiredService<IEntityMetadataProvider>()),
+                    provider.GetRequiredService<IEntityMetadataProvider>(),
+                    provider.GetRequiredService<ReportCompiler>()),
                 prefixes));
         }
     }

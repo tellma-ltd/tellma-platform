@@ -9,6 +9,10 @@
     {
       "pointer": "/chart/measure",
       "code": "Report.ChartMeasureNotNumeric"
+    },
+    {
+      "pointer": "/chart/measure/path",
+      "code": "Report.InvalidExpression"
     }
   ],
   "document": {

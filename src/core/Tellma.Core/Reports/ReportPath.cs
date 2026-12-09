@@ -18,23 +18,36 @@ namespace Tellma.Core.Reports
     /// <summary>A column key, resolved from a report's root.</summary>
     /// <param name="Kind">The key's kind: value, text, navigation, image or file.</param>
     /// <param name="Segments">The key's segments as written.</param>
+    /// <param name="Names">The key's segments as the schema names them: each navigation's name, then the last member's.</param>
     /// <param name="Property">The scalar a value or text key reads; null for a navigation.</param>
     /// <param name="Navigation">The navigation a navigation, image or file key ends with; null for a scalar.</param>
     /// <param name="NamedEnum">The named enum a value key's property draws from, a C# enum or a value set; null for none.</param>
     /// <param name="Scale">A numeric value key's scale: a decimal's, or 0 for an integer; null otherwise.</param>
+    /// <param name="Twins">
+    ///     A text key's group twins the tenant's shape admits, by name in slot order, its anchor
+    ///     first; empty for any other key.
+    /// </param>
     internal sealed record ReportPath(
         ReportTermKind Kind,
         IReadOnlyList<string> Segments,
+        IReadOnlyList<string> Names,
         PropertyDescriptor? Property,
         NavigationDescriptor? Navigation,
         string? NamedEnum,
-        int? Scale)
+        int? Scale,
+        IReadOnlyList<string> Twins)
     {
         /// <summary>The key's query language type: its scalar's; null for a navigation, image or file.</summary>
         public QueryexType? Type => Property?.Type;
 
         /// <summary>Whether the key is a navigation to a tree entity.</summary>
         public bool IsTree => Kind == ReportTermKind.Navigation && Navigation?.Target.TreeNode is not null;
+
+        /// <summary>The key in the schema's spelling, its segments separated by dots.</summary>
+        public string Canonical => string.Join('.', Names);
+
+        /// <summary>The segments before the last, in the schema's spelling: the navigations the key walks.</summary>
+        public IReadOnlyList<string> Owners => [.. Names.Take(Names.Count - 1)];
 
         /// <summary>Resolves a column key from a root.</summary>
         /// <param name="map">The tenant's query schema with its metadata.</param>
@@ -56,6 +69,7 @@ namespace Tellma.Core.Reports
 
             // --- Every segment but the last is a navigation, walked to its target ---
             EntityDescriptor owner = root;
+            List<string> names = [];
             foreach (string segment in segments[..^1])
             {
                 if (NavigationOf(owner, segment) is not NavigationDescriptor step)
@@ -63,6 +77,7 @@ namespace Tellma.Core.Reports
                     return null;
                 }
 
+                names.Add(step.Name);
                 owner = step.Target;
             }
 
@@ -74,7 +89,7 @@ namespace Tellma.Core.Reports
                 BlobReferenceMetadata? blob = metadata?.BlobReferences
                     .FirstOrDefault(reference => string.Equals(reference.Property.Name, navigation.ForeignKey.Name, StringComparison.Ordinal));
                 ReportTermKind kind = blob is null ? ReportTermKind.Navigation : blob.Policy.Image is null ? ReportTermKind.File : ReportTermKind.Image;
-                return new ReportPath(kind, segments, Property: null, navigation, NamedEnum: null, Scale: null);
+                return new ReportPath(kind, segments, [.. names, navigation.Name], Property: null, navigation, NamedEnum: null, Scale: null, Twins: []);
             }
 
             if (owner.Properties.FirstOrDefault(property => string.Equals(property.Name, last, StringComparison.OrdinalIgnoreCase)) is not PropertyDescriptor scalar)
@@ -83,13 +98,35 @@ namespace Tellma.Core.Reports
             }
 
             // A group's anchor shows the active slot's text; a twin is a value like any other.
-            if (metadata?.MultilingualGroups.Any(group => string.Equals(group.Primary.Name, scalar.Name, StringComparison.Ordinal)) == true)
+            names.Add(scalar.Name);
+            if (metadata?.MultilingualGroups.FirstOrDefault(group => string.Equals(group.Primary.Name, scalar.Name, StringComparison.Ordinal)) is MultilingualGroup anchored)
             {
-                return new ReportPath(ReportTermKind.Text, segments, scalar, Navigation: null, NamedEnum: null, Scale: null);
+                return new ReportPath(ReportTermKind.Text, segments, names, scalar, Navigation: null, NamedEnum: null, Scale: null, Admitted(owner, anchored));
             }
 
             PropertyMetadata? property = metadata?.Properties.FirstOrDefault(candidate => string.Equals(candidate.Name, scalar.Name, StringComparison.Ordinal));
-            return new ReportPath(ReportTermKind.Value, segments, scalar, Navigation: null, EnumOf(property, enums), ScaleOf(scalar, property));
+            return new ReportPath(ReportTermKind.Value, segments, names, scalar, Navigation: null, EnumOf(property, enums), ScaleOf(scalar, property), Twins: []);
+        }
+
+        /// <summary>A group's twins the shape's schema declares, in slot order, stopping at the first it does not.</summary>
+        /// <param name="owner">The entity that holds the group, in the shape's schema.</param>
+        /// <param name="group">The group.</param>
+        /// <returns>The twins' names, the anchor first.</returns>
+        internal static IReadOnlyList<string> Admitted(EntityDescriptor owner, MultilingualGroup group)
+        {
+            // The schema of a shape leaves out the twins its languages do not admit (spec 0013 §7.4).
+            List<string> twins = [];
+            foreach (PropertyMetadata? twin in (ReadOnlySpan<PropertyMetadata?>)[group.Primary, group.Secondary, group.Tertiary])
+            {
+                if (twin is null || !owner.Properties.Any(property => string.Equals(property.Name, twin.Name, StringComparison.Ordinal)))
+                {
+                    break;
+                }
+
+                twins.Add(twin.Name);
+            }
+
+            return twins;
         }
 
         /// <summary>A navigation of an entity by name, ignoring case.</summary>

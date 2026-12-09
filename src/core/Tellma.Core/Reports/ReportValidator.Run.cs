@@ -32,13 +32,23 @@ namespace Tellma.Core.Reports
             bool? Aggregates,
             ReportPath? Path);
 
-        /// <summary>One document's check: the rules in document order, and the normalized document.</summary>
+        /// <summary>
+        ///     One document's check: the rules in document order, the parameters' inference, the
+        ///     compile check, and the normalized document.
+        /// </summary>
         /// <param name="validator">The validator, whose collaborators the rules read.</param>
         /// <param name="map">The tenant's query schema with its metadata.</param>
         /// <param name="rootName">The report's root, as stored.</param>
         /// <param name="kind">The report's kind.</param>
         /// <param name="document">The bound document.</param>
-        private sealed class Run(ReportValidator validator, QueryexSchemaMap map, string rootName, ReportKind kind, ReportDocument document)
+        /// <param name="before">The stored form the save replaces, and its Queryex version; null for a new report.</param>
+        private sealed partial class Run(
+            ReportValidator validator,
+            QueryexSchemaMap map,
+            string rootName,
+            ReportKind kind,
+            ReportDocument document,
+            (ReportDocument Document, int QueryexVersion)? before)
         {
             /// <summary>The problems found so far.</summary>
             private readonly List<ReportProblem> _problems = [];
@@ -62,7 +72,12 @@ namespace Tellma.Core.Reports
             public void Check()
             {
                 CheckRoot();
+
+                // --- What the expressions reference, read from the planned statement; then the parameters, typed by it ---
+                Plan();
                 CheckParameters();
+                CheckReferences();
+                CheckDefaults();
 
                 // --- The kind block, when the document holds the one the kind names ---
                 if (CheckKindBlocks())
@@ -88,6 +103,9 @@ namespace Tellma.Core.Reports
 
                 CheckDrillColumns();
 
+                // --- Rule 5: the statement a run compiles, with every referenced parameter declared ---
+                CheckCompile();
+
                 // --- The stored form, once the document as written passes: every pointer names what its author wrote ---
                 if (_problems.Count == 0)
                 {
@@ -109,27 +127,39 @@ namespace Tellma.Core.Reports
 
             /// <summary>
             ///     Stores each term's expression that is lexically a bare path to a value as that path,
-            ///     when the path renders it alike, and each parameter type in its canonical spelling.
+            ///     when the path renders it alike; and the parameters as the expressions use them: each
+            ///     type in its canonical spelling, an absent type and entity inferred, an unreferenced
+            ///     parameter removed and a referenced one the list lacks added.
             /// </summary>
             private void Normalize()
             {
                 ReportDocument written = Document;
-                ReportDocument normalized = written with
+                ReportDocument normalized = Rewritten(written) with { Parameters = NormalizedParameters(written.Parameters) };
+
+                // An unchanged list or term is the same instance, so only a change makes the records differ.
+                if (!Equals(normalized, written))
                 {
-                    Parameters = Each(written.Parameters, CanonicalType),
+                    Changed = true;
+                    Document = normalized;
+                }
+            }
+
+            /// <summary>A document with each term's bare-path expression stored as its path.</summary>
+            /// <param name="written">The document.</param>
+            /// <returns>The document; its blocks' unchanged lists and terms the same instances.</returns>
+            private ReportDocument Rewritten(ReportDocument written)
+            {
+                return written with
+                {
                     List = written.List is ReportList list ? list with { Columns = Each(list.Columns, Term) } : null,
                     Summary = written.Summary is ReportSummary summary ? summary with { Columns = Each(summary.Columns, Term) } : null,
                     Pivot = written.Pivot is ReportPivot pivot
                         ? pivot with { Rows = Each(pivot.Rows, Term), Columns = Each(pivot.Columns, Term), Measures = Each(pivot.Measures, Term) }
                         : null,
                     Chart = written.Chart is ReportChart chart
-                        ? chart with { Dimensions = Each(chart.Dimensions, Term), Measure = chart.Measure is null ? chart.Measure! : Single(chart.Measure, Term) }
+                        ? chart with { Dimensions = Each(chart.Dimensions, Term), Measure = chart.Measure is null ? chart.Measure! : Term(chart.Measure) }
                         : null,
                 };
-                if (Changed)
-                {
-                    Document = normalized;
-                }
             }
 
             /// <summary>
@@ -197,7 +227,7 @@ namespace Tellma.Core.Reports
             /// <param name="normalize">Normalizes one item, returning it when nothing changes.</param>
             /// <returns>The list, or a new one when an item changed.</returns>
             [return: NotNullIfNotNull(nameof(items))]
-            private IReadOnlyList<T>? Each<T>(IReadOnlyList<T>? items, Func<T, T> normalize)
+            private static IReadOnlyList<T>? Each<T>(IReadOnlyList<T>? items, Func<T, T> normalize)
                 where T : class
             {
                 if (items is null)
@@ -207,26 +237,7 @@ namespace Tellma.Core.Reports
 
                 // A null item stays for the rules to refuse.
                 T[] normalized = [.. items.Select(item => item is null ? item! : normalize(item))];
-                if (normalized.Where((item, index) => !ReferenceEquals(item, items[index])).Any())
-                {
-                    Changed = true;
-                    return normalized;
-                }
-
-                return items;
-            }
-
-            /// <summary>Normalizes one item.</summary>
-            /// <typeparam name="T">The item's type.</typeparam>
-            /// <param name="item">The item.</param>
-            /// <param name="normalize">Normalizes it, returning it when nothing changes.</param>
-            /// <returns>The item, or its normalized copy.</returns>
-            private T Single<T>(T item, Func<T, T> normalize)
-                where T : class
-            {
-                T normalized = normalize(item);
-                Changed |= !ReferenceEquals(normalized, item);
-                return normalized;
+                return normalized.Where((item, index) => !ReferenceEquals(item, items[index])).Any() ? normalized : items;
             }
 
             /// <summary>The document holds exactly the block the kind names.</summary>
@@ -871,7 +882,7 @@ namespace Tellma.Core.Reports
                 }
             }
 
-            /// <summary>The parameters' count, keys, labels, types, entities and displays.</summary>
+            /// <summary>The parameters' count, keys, labels, types, entities and displays, each type and entity as its uses infer it.</summary>
             private void CheckParameters()
             {
                 const string At = "/parameters";
@@ -912,7 +923,7 @@ namespace Tellma.Core.Reports
 
                     CheckLabels(pointer, parameter.Label, parameter.Label2, parameter.Label3);
 
-                    // --- The stated type, which declares the parameter to the expressions ---
+                    // --- The stated type, spelled as a parameter type ---
                     QueryexType? type = null;
                     if (parameter.Type is string name)
                     {
@@ -926,15 +937,21 @@ namespace Tellma.Core.Reports
                         }
                     }
 
-                    if (declarable && type is QueryexType declared)
+                    // --- The type the expressions see: stated, else inferred; one stated against its uses is not declared ---
+                    ParameterUse? use = declarable ? Use(parameter.Key!) : null;
+                    QueryexType? declared = InferType(parameter, use, type, pointer);
+                    if (declarable && declared is QueryexType known)
                     {
-                        _declarations.Add(new QueryexParameterDeclaration(parameter.Key!, declared, IsNotNull: false));
+                        _declarations.Add(new QueryexParameterDeclaration(parameter.Key!, known, IsNotNull: false));
+                        _types[index] = known;
                     }
 
-                    // --- The entity: on a numeric parameter, naming a queryable top-level entity ---
+                    // --- The entity: on a numeric parameter, naming a queryable top-level entity, the one its uses imply ---
+                    QueryexType? effective = type ?? declared;
+                    string? implied = use is null ? null : Implied(use);
                     if (parameter.Entity is string entity)
                     {
-                        if (type is QueryexType typed && typed != QueryexType.QxNumeric)
+                        if (effective is QueryexType typed && typed != QueryexType.QxNumeric)
                         {
                             Add(ReportValidationCodes.ParameterEntityNotNumeric, pointer + "/entity", ("key", parameter.Key));
                         }
@@ -943,16 +960,29 @@ namespace Tellma.Core.Reports
                         {
                             Add(ReportValidationCodes.ParameterEntityInvalid, pointer + "/entity", ("entity", entity));
                         }
+
+                        if (implied is not null && !string.Equals(implied, entity, StringComparison.Ordinal))
+                        {
+                            Add(ReportValidationCodes.ParameterEntityIncompatible, pointer + "/entity", ("key", parameter.Key), ("entity", entity), ("inferred", implied));
+                        }
                     }
 
-                    CheckParameterDisplay(parameter, pointer, type);
+                    // --- What the stored form fills in: an absent type, and an absent entity the uses imply ---
+                    if (use is not null)
+                    {
+                        _filled[index] = (
+                            parameter.Type is null && declared is QueryexType inferred ? Spelling(inferred) : null,
+                            InferredEntity(parameter, effective, implied));
+                    }
+
+                    CheckParameterDisplay(parameter, pointer, effective);
                 }
             }
 
             /// <summary>A parameter's display and format; an entity's picker, and the types without a display, take none.</summary>
             /// <param name="parameter">The parameter.</param>
             /// <param name="pointer">The parameter's pointer.</param>
-            /// <param name="type">The parameter's stated type; null when it states none.</param>
+            /// <param name="type">The parameter's type, stated or inferred; null when neither is known.</param>
             private void CheckParameterDisplay(ReportParameter parameter, string pointer, QueryexType? type)
             {
                 if (parameter.Entity is not null || (type is QueryexType none && ReportDisplays.ParameterDefault(none) is null))
