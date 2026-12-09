@@ -27,7 +27,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/admin.ts         # the admin pages' texts, the steward's passkey and step-up saves, the mail drop
 ├── support/session.ts       # the session testers' sign-in, renewed with a code when the kept one fails
 ├── support/support.ts       # the support tools' texts, the fake screen capture, the ways into the support dialog
-├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers
+├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers, background starts
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -251,7 +251,13 @@ the development host on `ACME_WEB` or with another worktree.
   Import controls, the import dialog and the Export menu's download (`exportByMenu`) from
   `support/transfer.ts`. An import runs in the sandbox tenant (2), as an update of a customer's
   own export for import, which writes its values back unchanged; each flow and project imports a
-  customer of its own (`IMPORT_CODES`), so no two parallel runs write one row.
+  customer of its own (`IMPORT_CODES`), so no two parallel runs write one row. A background export
+  or import starts for real on the server's `export/start` or `import/start`
+  (`startBackgroundExport`, `startBackgroundImport`): a sample file is far below the limits that
+  send one to the background, so the flow answers the synchronous export as refused over the row
+  limit, or the inspection's plan as needing the background. A sample job ends within moments, so
+  a flow that watches a page follow one answers the page's first read with the job still running
+  (`landWhileRunning`); every later read is the server's.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's

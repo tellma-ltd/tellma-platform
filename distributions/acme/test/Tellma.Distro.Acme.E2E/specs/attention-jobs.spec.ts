@@ -3,17 +3,21 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { test } from '../support/acme';
+import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+
+import { expect, test } from '../support/acme';
+import { toasts } from '../support/attention';
+import { TRANSFER_TEXT, startBackgroundExport } from '../support/transfer';
 
 // The bell's jobs and notifications against the real server (spec 0028 §6,
-// §8.4, §12). Each flow starts from an export or an import the user runs
-// from a search page, whose notices (`core.export.ready`, the job notices)
-// are the rows the bell, its toasts and the Notifications page act on.
-// Acme's pages start neither yet: the export and import routes and the
-// search page's Export and Import commands are spec 0019 §5-§7's and spec
-// 0030 §13's, and until they ship no flow can put a notice in an e2e
-// principal's inbox without moving another flow's badges. The flows are
-// pending until then.
+// §8.4, §12). Each flow starts from an export or an import the editor runs
+// in the background from the sandbox customers' search page, whose notices
+// (`core.export.ready`, the job notices) are the rows the bell, its toasts
+// and the Notifications page act on; the sandbox keeps them off the live
+// tenant's flows. A sample export or import ends within moments of its
+// start, so the flows that must act on a job while it still runs are
+// pending, as are those that read one notice's read state, which need an
+// inbox of their own.
 
 /**
  * The reason a pending flow gives: the surface whose arrival turns it on.
@@ -27,16 +31,16 @@ function waitsFor(owner: string): {
   return { annotation: { type: 'fixme', description: `Waits for ${owner}.` } };
 }
 
-/** The search page's background Export, which starts an export job and raises its notice. */
-const BACKGROUND_EXPORT =
-  "the search page's background Export: its job, its progress and its ready notice";
+/** A job a flow can still act on from the bell: one that runs longer than a sample export or import. */
+const LONG_JOB =
+  'a background export or import of the sample data that runs long enough for the bell to act on it before it ends';
 
 /**
- * The Exports and Imports pages' own flows, which follow a job to its outcome: the pages are in
- * place, and these flows are written with them once the host serves background exports and imports.
+ * A principal of the flow's own: the editor's export notices read alike across the flows that
+ * export in parallel, whose toasts may also mark them read, so a flow that reads one notice's read
+ * state needs an inbox no other flow's exports reach.
  */
-const JOB_PAGES =
-  "the Exports and Imports pages' flows, written once the host serves background exports and imports";
+const OWN_INBOX = "a principal of the flow's own, whose inbox no other flow's export notices reach";
 
 /** An Acme entity whose background import raises a confirmable warning in a later chunk. */
 const CONFIRMABLE_IMPORT =
@@ -44,25 +48,62 @@ const CONFIRMABLE_IMPORT =
 
 test.describe('the bell, its jobs and its notifications', () => {
   // --- Pending: an export started from a search page (spec 0019 §5, spec 0030 §13) ---
+  test.beforeEach(async ({ page, cast }) => {
+    // The editor reads the customers in both tenants; the sandbox holds the flows' jobs and notices.
+    await signInAs(page, cast.editor);
+    await warmUp(page, '/1');
+  });
+
+  // --- An export started from a search page (spec 0019 §5, spec 0030 §13) ---
   test.fixme(
     'an export shows live progress in the bell and stops from it',
-    waitsFor(BACKGROUND_EXPORT),
+    waitsFor(LONG_JOB),
     async () => {},
   );
-  test.fixme(
-    'Track opens the export job page, which reaches Succeeded with no click and links the export',
-    waitsFor(JOB_PAGES),
-    async () => {},
-  );
-  test.fixme(
-    'core.export.ready downloads the export from its toast',
-    waitsFor(BACKGROUND_EXPORT),
-    async () => {},
-  );
-  // --- Pending: an import started from a search page (spec 0019 §6, spec 0030 §13) ---
+  test('Track opens the export job page, which reaches Succeeded with no click and links the export', async ({
+    page,
+    lang,
+  }) => {
+    const words = TRANSFER_TEXT[lang];
+    const job = await startBackgroundExport(page, lang);
+
+    // --- The start's toast tracks the job on its page ---
+    await toasts(page)
+      .filter({ hasText: words.started })
+      .getByRole('button', { name: words.track, exact: true })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/2/jobs/${job.jobId}$`));
+    // A busy host may still run the job as the page lands: the job's event moves the page on, and
+    // its 30 s poll bounds the wait should the event be lost.
+    await expect(page.locator('.tm-job-details__status tm-badge')).toHaveText(words.succeeded, {
+      timeout: 35_000,
+    });
+
+    // --- The page links the export the job wrote, whose page downloads it ---
+    const owner = page.locator('.tm-job-details__owner a');
+    await expect(owner).toBeVisible();
+    await owner.click();
+    await expect(page).toHaveURL(/\/2\/exports\/\d+$/);
+    await expect(page.locator('[data-tm-export-download]')).toBeVisible();
+  });
+  test('core.export.ready downloads the export from its toast', async ({ page, lang }) => {
+    const words = TRANSFER_TEXT[lang];
+    await startBackgroundExport(page, lang);
+
+    // --- The ready notice toasts on the page that started it, and its action downloads the file ---
+    // Another flow's export may toast on this page too: each ready toast downloads its own export.
+    const ready = toasts(page).filter({ hasText: words.exportReady }).first();
+    // A busy host may take a while to run the job; the notice toasts the moment it is raised.
+    await expect(ready).toBeVisible({ timeout: 30_000 });
+    const download = page.waitForEvent('download');
+    await ready.getByRole('button', { name: words.download, exact: true }).click();
+    expect(await (await download).failure()).toBeNull();
+    expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
+  });
+  // --- An import started from a search page (spec 0019 §6, spec 0030 §13) ---
   test.fixme(
     'an import stopped from the bell asks first, and its Import page shows the stopped outcome',
-    waitsFor(JOB_PAGES),
+    waitsFor(LONG_JOB),
     async () => {},
   );
   test.fixme(
@@ -70,15 +111,11 @@ test.describe('the bell, its jobs and its notifications', () => {
     waitsFor(CONFIRMABLE_IMPORT),
     async () => {},
   );
-  // --- Pending: notices in the user's own inbox, which the user's own exports are the first to raise (spec 0019 §7) ---
-  test.fixme(
-    'a bell row opened in a new tab is marked read',
-    waitsFor(BACKGROUND_EXPORT),
-    async () => {},
-  );
+  // --- Notices in the user's own inbox, which the user's own exports are the first to raise (spec 0019 §7) ---
+  test.fixme('a bell row opened in a new tab is marked read', waitsFor(OWN_INBOX), async () => {});
   test.fixme(
     'Mark as read and Clear act on a selection of the Notifications page',
-    waitsFor(BACKGROUND_EXPORT),
+    waitsFor(OWN_INBOX),
     async () => {},
   );
 });

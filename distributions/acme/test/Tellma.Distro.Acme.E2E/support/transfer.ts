@@ -3,13 +3,15 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Download, Locator, Page, Response } from '@playwright/test';
+import type { BrowserContext, Download, Locator, Page, Response } from '@playwright/test';
 
-import type { AcmeLanguage } from './acme';
+import { type AcmeLanguage, expect } from './acme';
+import { gridRows, settleRead } from './search';
 
 // The search page's Export and Import, which the export and import flows
 // share: the texts they match, the controls and the dialog, a POST to one
-// of an entity's routes, and the sandbox customers each flow imports again.
+// of an entity's routes, the sandbox customers each flow imports again,
+// and the starts of a background export and a background import.
 
 /** The Export and Import texts the flows match, in a project's language. */
 export interface TransferText {
@@ -21,6 +23,14 @@ export interface TransferText {
   readonly update: string;
   /** The toast of a job that started in the background. */
   readonly started: string;
+  /** That toast's action, which opens the job's page. */
+  readonly track: string;
+  /** A succeeded job's status. */
+  readonly succeeded: string;
+  /** The title of an export's ready notice. */
+  readonly exportReady: RegExp;
+  /** A ready export's toast action, which downloads its file. */
+  readonly download: string;
 }
 
 /** The texts in each language, as the app's string packs word them. */
@@ -30,12 +40,20 @@ export const TRANSFER_TEXT: Readonly<Record<AcmeLanguage, TransferText>> = {
     exportForImport: 'Export for import',
     update: 'Update existing rows',
     started: 'Started in the background.',
+    track: 'Track',
+    succeeded: 'Succeeded',
+    exportReady: /Your export .+ is ready/,
+    download: 'Download',
   },
   ar: {
     exportGrid: 'تصدير الجدول',
     exportForImport: 'تصدير للاستيراد',
     update: 'تحديث الصفوف الموجودة',
     started: 'بدأ التنفيذ في الخلفية.',
+    track: 'متابعة',
+    succeeded: 'نجحت',
+    exportReady: /التصدير .+ جاهز/,
+    download: 'تنزيل',
   },
 };
 
@@ -45,10 +63,11 @@ export const TRANSFER_TEXT: Readonly<Record<AcmeLanguage, TransferText>> = {
  * customer's own export writes its values back unchanged.
  */
 export const IMPORT_CODES: Readonly<
-  Record<'mouse' | 'keyboard', Readonly<Record<AcmeLanguage, string>>>
+  Record<'mouse' | 'keyboard' | 'background', Readonly<Record<AcmeLanguage, string>>>
 > = {
   mouse: { en: 'C-050', ar: 'C-052' },
   keyboard: { en: 'C-054', ar: 'C-056' },
+  background: { en: 'C-042', ar: 'C-044' },
 };
 
 /**
@@ -111,4 +130,168 @@ export async function exportByMenu(page: Page, item: string): Promise<Download> 
   const download = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: item }).click();
   return download;
+}
+
+// --- The background starts ---
+
+/** What the server answers a background start with: its job and, for an import, the row that follows it. */
+export interface StartedJob {
+  /** The queued job's id. */
+  readonly jobId: number;
+  /** The import's id; `null` for an export, whose row the job inserts once it ends. */
+  readonly resourceId: number | null;
+}
+
+/**
+ * Starts a background export of the sandbox customers from their search
+ * page, as a too-large export does: the synchronous export is answered as
+ * refused over the server's row limit, naming the background export as its
+ * remedy, so the page sends the same body to the server's `export/start`,
+ * which queues a real job.
+ *
+ * @param page - The page, signed in as a user who reads the customers.
+ * @param lang - The project's language.
+ * @returns The started job.
+ */
+export async function startBackgroundExport(page: Page, lang: AcmeLanguage): Promise<StartedJob> {
+  // A sample export is far below the row limit, so the refusal is the one answer served here.
+  await page.context().route(
+    (url) => url.pathname === '/2/api/web/customers/export',
+    (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 413,
+            contentType: 'application/problem+json',
+            json: {
+              code: 'limit-exceeded',
+              arguments: {
+                limit: 'Excel.Export.RowLimitExceeded',
+                actual: 70000,
+                maximum: 50000,
+                remedy: 'export/start',
+              },
+            },
+          })
+        : route.fallback(),
+  );
+  await settleRead(page, 'customers', () => page.goto('/2/customers?view=grid'));
+  await expect(gridRows(page).first()).toBeVisible();
+  const started = page.waitForResponse((response) => isPost(response, 2, 'customers/export/start'));
+  await exportButton(page).click();
+  await page.getByRole('menuitem', { name: TRANSFER_TEXT[lang].exportGrid }).click();
+  return accepted(await started);
+}
+
+/**
+ * Starts a background import of one sandbox customer from the customers'
+ * search page: its own export for import, imported again as an update. A
+ * sample file is far below the synchronous limits, so the inspection's
+ * answer is read as the server's, with the plan saying the file needs the
+ * background; the dialog then sends `import/start`, which inserts the
+ * import's row and queues its job for real.
+ *
+ * @param page - The page, signed in as a user who creates and edits customers.
+ * @param lang - The project's language.
+ * @param code - The customer's code.
+ * @param file - Where the exported workbook is saved.
+ * @returns The started job, with the import's id.
+ */
+export async function startBackgroundImport(
+  page: Page,
+  lang: AcmeLanguage,
+  code: string,
+  file: string,
+): Promise<StartedJob> {
+  await settleRead(page, 'customers', () =>
+    page.goto(`/2/customers?view=grid&q=${encodeURIComponent(code)}`),
+  );
+  await expect(gridRows(page)).toHaveCount(1);
+  await (await exportByMenu(page, TRANSFER_TEXT[lang].exportForImport)).saveAs(file);
+
+  // --- The plan as the server reads it, but for a file the background alone may import ---
+  await page.context().route(
+    (url) => url.pathname === '/2/api/web/customers/inspect-import',
+    async (route) => {
+      if (route.request().method() !== 'POST') {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      const plan = (await response.json()) as Record<string, unknown>;
+      return route.fulfill({ response, json: { ...plan, requiresBackground: true } });
+    },
+  );
+
+  // --- The file uploads and its check shows; as an update, it starts in the background ---
+  await importButton(page).click();
+  const dialog = importDialog(page);
+  await expect(dialog).toHaveAttribute('data-step', 'file');
+  const inspected = page.waitForResponse((response) =>
+    isPost(response, 2, 'customers/inspect-import'),
+  );
+  const chooser = page.waitForEvent('filechooser');
+  await dialog.locator('tm-dropzone').click();
+  await (await chooser).setFiles(file);
+  expect((await inspected).ok(), 'the inspection').toBe(true);
+  await expect(dialog).toHaveAttribute('data-step', 'check');
+  await dialog.getByRole('radio', { name: TRANSFER_TEXT[lang].update }).check();
+  await expect(dialog.locator('[data-tm-import-row-key]')).toBeVisible();
+  const started = page.waitForResponse((response) => isPost(response, 2, 'customers/import/start'));
+  await dialog.locator('[data-tm-import-run]').click();
+  const job = await accepted(await started);
+  expect(job.resourceId, 'the import row').not.toBeNull();
+  await expect(dialog).toHaveCount(0);
+  return job;
+}
+
+/**
+ * Answers the first read of an import's page with its job still running at
+ * 40% and no result yet, the state a page that lands while the job runs
+ * shows; every later read is the server's. A sample import ends within
+ * moments of its start, before a page can land, so this is how a flow
+ * watches the page follow the job to the outcome the server holds.
+ *
+ * @param context - The context whose page reads the import.
+ * @param job - The import's job.
+ */
+export async function landWhileRunning(context: BrowserContext, job: StartedJob): Promise<void> {
+  let first = true;
+  await context.route(
+    (url) => url.pathname === '/2/api/web/imports/get',
+    async (route) => {
+      if (!first || route.request().method() !== 'POST') {
+        return route.fallback();
+      }
+      first = false;
+      const response = await route.fetch();
+      const answer = (await response.json()) as {
+        entities: Record<string, unknown>[];
+        related?: Record<string, Record<string, unknown>[]>;
+      };
+      // The wire leaves null members out, so a row with no result yet has no member at all.
+      const [row] = answer.entities;
+      delete row?.['resultJson'];
+      for (const job of answer.related?.['core.Job'] ?? []) {
+        job['status'] = 'Running';
+        job['progressPercent'] = 40;
+      }
+      return route.fulfill({ response, json: answer });
+    },
+  );
+}
+
+/**
+ * Reads a background start's answer: 202 with its job's id.
+ *
+ * @param response - The start's response.
+ * @returns The started job.
+ */
+async function accepted(response: Response): Promise<StartedJob> {
+  expect(response.status(), 'the background start').toBe(202);
+  // The wire leaves null members out, so an export's row id is absent rather than null.
+  const body = (await response.json()) as { jobId?: unknown; resourceId?: unknown };
+  expect(Number.isInteger(body.jobId), `the job id: ${String(body.jobId)}`).toBe(true);
+  return {
+    jobId: body.jobId as number,
+    resourceId: (body.resourceId as number | undefined) ?? null,
+  };
 }
