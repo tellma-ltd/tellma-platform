@@ -80,6 +80,54 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal("^[A-Za-z][A-Za-z0-9_]{0,63}$", parameter["properties"]!["key"]!["pattern"]!.GetValue<string>());
         }
 
+        [Fact]
+        public void The_schema_states_every_bound_a_schema_can_state()
+        {
+            JsonObject schema = ReportDocumentSchema.Create();
+            JsonNode list = Member(schema, "list")["properties"]!;
+            JsonNode summary = Member(schema, "summary")["properties"]!;
+            JsonNode pivot = Member(schema, "pivot")["properties"]!;
+            JsonNode chart = Member(schema, "chart")["properties"]!;
+            JsonNode term = list["columns"]!["items"]!["properties"]!;
+            JsonNode format = term["format"]!["properties"]!;
+
+            Assert.Equal(1, Bound(schema["properties"]!["formatVersion"], "const"));
+            Assert.Equal((null, 20), Items(schema["properties"]!["parameters"]));
+            Assert.Equal((null, 50), Items(schema["properties"]!["drillColumns"]));
+            Assert.Equal((1, 100), Items(list["columns"]));
+            Assert.Equal((1, 50), Items(summary["columns"]));
+            Assert.Equal((null, 5), Items(pivot["rows"]));
+            Assert.Equal((null, 3), Items(pivot["columns"]));
+            Assert.Equal((1, 20), Items(pivot["measures"]));
+            Assert.Equal((null, 2), Items(chart["dimensions"]));
+            Assert.Equal((1, 100), Items(format["choices"]));
+            Assert.Equal((1, 10_000), (Bound(list["top"], "minimum"), Bound(list["top"], "maximum")));
+            Assert.Equal((1, 1_000), (Bound(summary["top"], "minimum"), Bound(summary["top"], "maximum")));
+            Assert.Equal((1, 1_000), (Bound(chart["top"], "minimum"), Bound(chart["top"], "maximum")));
+            Assert.Equal((0, 6), (Bound(format["decimals"], "minimum"), Bound(format["decimals"], "maximum")));
+            Assert.Equal(0, Bound(list["orderBy"]!["items"]!["properties"]!["term"], "minimum"));
+            Assert.All(["label", "label2", "label3"], name => Assert.Equal(255, Bound(term[name], "maxLength")));
+            Assert.Equal(255, Bound(Member(schema, "parameters")["items"]!["properties"]!["label3"], "maxLength"));
+            Assert.Contains("cannot state", schema["$comment"]!.GetValue<string>(), StringComparison.Ordinal);
+        }
+
+        /// <summary>A keyword's integer value on a node.</summary>
+        /// <param name="node">The node.</param>
+        /// <param name="keyword">The keyword.</param>
+        /// <returns>The value; null when the node states none.</returns>
+        private static int? Bound(JsonNode? node, string keyword)
+        {
+            return node?[keyword]?.GetValue<int>();
+        }
+
+        /// <summary>A list's item counts.</summary>
+        /// <param name="node">The list's node.</param>
+        /// <returns>Its minItems and maxItems, each null when unstated.</returns>
+        private static (int? Min, int? Max) Items(JsonNode? node)
+        {
+            return (Bound(node, "minItems"), Bound(node, "maxItems"));
+        }
+
         /// <summary>A member's schema, ignoring a nullable wrapper.</summary>
         /// <param name="schema">The object's schema.</param>
         /// <param name="name">The member's name.</param>

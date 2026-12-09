@@ -21,6 +21,19 @@ namespace Tellma.Core.Reports
     /// <summary>The JSON Schema of a report's definition document.</summary>
     internal static class ReportDocumentSchema
     {
+        /// <summary>What save checks that this schema does not state, so a document it accepts may still be refused.</summary>
+        private const string ValidatorOnly =
+            "Save also checks what this schema cannot state: the root and the one block its kind names; "
+            + "exactly one of path and expr per term, each path resolving from the root; "
+            + "images and files in a list only; tree only on a navigation to a tree; "
+            + "a pivot's axes not both empty; a chart's dimensions per its type; an ordering's column index within the columns; "
+            + "each display and format member suiting its term's or parameter's type; "
+            + "an enum display's one source of labels, a known named enum, and choices converting to the type and unique; "
+            + "attributes under a pivot's one row dimension, on its path; "
+            + "drill columns on a grouped kind only, each a column key of the root; "
+            + "parameter keys unique ignoring case, and an entity only on a Numeric parameter, naming a queryable top-level entity; "
+            + "the expressions themselves; and a size of at most 262,144 bytes of UTF-8, stored form included.";
+
         /// <summary>The dialect the exporter writes.</summary>
         private const string Dialect = "https://json-schema.org/draft/2020-12/schema";
 
@@ -36,6 +49,7 @@ namespace Tellma.Core.Reports
             {
                 ["$schema"] = Dialect,
                 ["title"] = nameof(ReportDocument),
+                ["$comment"] = ValidatorOnly,
             };
             foreach ((string name, JsonNode? value) in exported.ToList())
             {
@@ -91,8 +105,8 @@ namespace Tellma.Core.Reports
                 NotNull(node);
             }
 
-            // --- The vocabularies held as text ---
-            return Vocabulary(context.PropertyInfo, node);
+            // --- The vocabularies held as text, and the bounds a schema can state ---
+            return Bounds(context.PropertyInfo, Vocabulary(context.PropertyInfo, node));
         }
 
         /// <summary>Takes null out of a node's types.</summary>
@@ -128,6 +142,67 @@ namespace Tellma.Core.Reports
             else if (property.DeclaringType == typeof(ReportParameter) && property.Name == "type")
             {
                 text["enum"] = new JsonArray([.. ReportValidator.ParameterTypeNames.Select(static name => (JsonNode?)name), null]);
+            }
+
+            return node;
+        }
+
+        /// <summary>
+        ///     Adds a member's bounds: the format version, the lists' counts, the tops' and the
+        ///     decimals' ranges, a column index's floor and the labels' length. Each is stated on the
+        ///     member's own node, beside a reference where the exporter shares a type's schema.
+        /// </summary>
+        /// <param name="property">The member the node describes; null for a type's own node.</param>
+        /// <param name="node">The node.</param>
+        /// <returns>The node.</returns>
+        private static JsonNode Bounds(JsonPropertyInfo? property, JsonNode node)
+        {
+            if (property is null || node is not JsonObject member)
+            {
+                return node;
+            }
+
+            // --- By member: (minimum, maximum) for a number, (minItems, maxItems) for a list ---
+            Type declaring = property.DeclaringType;
+            (int? Min, int? Max, bool Items)? bounds = (declaring.Name, property.Name) switch
+            {
+                (nameof(ReportDocument), "parameters") => (null, ReportValidator.MaxParameters, true),
+                (nameof(ReportDocument), "drillColumns") => (null, ReportValidator.MaxDrillColumns, true),
+                (nameof(ReportList), "columns") => (1, ReportValidator.MaxListColumns, true),
+                (nameof(ReportList), "top") => (1, ReportValidator.MaxListTop, false),
+                (nameof(ReportSummary), "columns") => (1, ReportValidator.MaxSummaryColumns, true),
+                (nameof(ReportSummary), "top") => (1, ReportValidator.MaxGroupedTop, false),
+                (nameof(ReportPivot), "rows") => (null, ReportValidator.MaxPivotRows, true),
+                (nameof(ReportPivot), "columns") => (null, ReportValidator.MaxPivotColumns, true),
+                (nameof(ReportPivot), "measures") => (1, ReportValidator.MaxPivotMeasures, true),
+                (nameof(ReportChart), "dimensions") => (null, 2, true),
+                (nameof(ReportChart), "top") => (1, ReportValidator.MaxGroupedTop, false),
+                (nameof(ReportFormat), "decimals") => (ReportDisplays.MinDecimals, ReportDisplays.MaxDecimals, false),
+                (nameof(ReportFormat), "choices") => (1, ReportValidator.MaxChoices, true),
+                (nameof(ReportOrder), "term") => (0, null, false),
+                _ => null,
+            };
+            if (bounds is var (min, max, items))
+            {
+                if (min is int floor)
+                {
+                    member[items ? "minItems" : "minimum"] = floor;
+                }
+
+                if (max is int ceiling)
+                {
+                    member[items ? "maxItems" : "maximum"] = ceiling;
+                }
+            }
+
+            // --- The one version this platform reads, and every label's length ---
+            if (declaring == typeof(ReportDocument) && property.Name == "formatVersion")
+            {
+                member["const"] = ReportDocuments.FormatVersion;
+            }
+            else if (property.Name is "label" or "label2" or "label3" && property.PropertyType == typeof(string))
+            {
+                member["maxLength"] = ReportValidator.MaxLabelLength;
             }
 
             return node;

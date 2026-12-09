@@ -66,6 +66,13 @@ namespace Tellma.Core.Reports
                 return false;
             }
 
+            // --- A member named only ignoring case: the binding would take it, the schema and the client would not ---
+            if (raw is not null && CaseVariant(raw.RootElement, typeof(ReportDocument), string.Empty) is string variant)
+            {
+                problem = ReportProblem.Of(ReportValidationCodes.UnknownMember, variant);
+                return false;
+            }
+
             // --- The binding itself ---
             try
             {
@@ -222,7 +229,59 @@ namespace Tellma.Core.Reports
             }
         }
 
-        /// <summary>A member of an object, matched ignoring case as the binding matches it.</summary>
+        /// <summary>
+        ///     The first member, depth first in document order, whose name matches a record's member
+        ///     only ignoring case. The binding matches names ignoring case, but the stored text is
+        ///     read by the schema and the client as written, so only the exact spelling is taken.
+        /// </summary>
+        /// <param name="element">The raw value.</param>
+        /// <param name="type">The type it binds to.</param>
+        /// <param name="pointer">The value's pointer.</param>
+        /// <returns>The member's pointer, as written; null when every name is exact or unknown, which the binding judges.</returns>
+        private static string? CaseVariant(JsonElement element, Type type, string pointer)
+        {
+            JsonTypeInfo info = TellmaJson.Options.GetTypeInfo(Nullable.GetUnderlyingType(type) ?? type);
+
+            // --- An object: each member exact, or refused; an exact one's value in turn ---
+            if (info.Kind == JsonTypeInfoKind.Object && element.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty member in element.EnumerateObject())
+                {
+                    string at = pointer + "/" + Escaped(member.Name);
+                    JsonPropertyInfo? exact = info.Properties.FirstOrDefault(property => string.Equals(property.Name, member.Name, StringComparison.Ordinal));
+                    if (exact is null)
+                    {
+                        if (info.Properties.Any(property => string.Equals(property.Name, member.Name, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            return at;
+                        }
+                    }
+                    else if (CaseVariant(member.Value, exact.PropertyType, at) is string found)
+                    {
+                        return found;
+                    }
+                }
+            }
+
+            // --- A list: each entry against the element type ---
+            else if (info.Kind == JsonTypeInfoKind.Enumerable && element.ValueKind == JsonValueKind.Array && info.ElementType is Type item)
+            {
+                int index = 0;
+                foreach (JsonElement entry in element.EnumerateArray())
+                {
+                    if (CaseVariant(entry, item, pointer + "/" + index.ToString(CultureInfo.InvariantCulture)) is string found)
+                    {
+                        return found;
+                    }
+
+                    index++;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>A member of an object, by its exact name.</summary>
         /// <param name="element">The object.</param>
         /// <param name="name">The member's name.</param>
         /// <returns>The member's value; null when the object has none by that name.</returns>
@@ -230,7 +289,7 @@ namespace Tellma.Core.Reports
         {
             foreach (JsonProperty property in element.EnumerateObject())
             {
-                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(property.Name, name, StringComparison.Ordinal))
                 {
                     return property.Value;
                 }
@@ -327,7 +386,15 @@ namespace Tellma.Core.Reports
         /// <param name="token">The token.</param>
         private static void Append(StringBuilder pointer, string token)
         {
-            _ = pointer.Append('/').Append(token.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal));
+            _ = pointer.Append('/').Append(Escaped(token));
+        }
+
+        /// <summary>One reference token, escaped per RFC 6901.</summary>
+        /// <param name="token">The token.</param>
+        /// <returns>The token with <c>~</c> as <c>~0</c> and <c>/</c> as <c>~1</c>.</returns>
+        private static string Escaped(string token)
+        {
+            return token.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
         }
 
         /// <summary>The expressions of some terms.</summary>

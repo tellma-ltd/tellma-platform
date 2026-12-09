@@ -79,6 +79,11 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "a~b/c", "nope": 1 } ] } }""", "/list/columns/0/nope", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json*/ """{ "formatVersion": 1, "formatVersion": 1 }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
         [InlineData("""{ "formatVersion": 1, "list": """, "/list", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "FormatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""", "/FormatVersion", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "List": { "columns": [ { "path": "Name" } ] } }""", "/List", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "Columns": [ { "path": "Name" } ] } }""", "/list/Columns", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" }, { "PATH": "Code" } ] } }""", "/list/columns/1/PATH", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "format": { "Decimals": 2 } } ] } }""", "/list/columns/0/format/Decimals", ReportValidationCodes.UnknownMember)]
         [InlineData("null", "", ReportValidationCodes.UnknownMember)]
         [InlineData("[]", "", ReportValidationCodes.UnknownMember)]
         public void A_binding_failure_maps_to_its_code_at_the_members_pointer(string json, string pointer, string code)

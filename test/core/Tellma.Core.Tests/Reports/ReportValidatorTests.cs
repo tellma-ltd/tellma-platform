@@ -278,6 +278,9 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "path": "Code", "display": "enum", "format": { "choices": [ { "value": "a" }, { "value": "b" }, { "value": "A" } ] } }""", "/list/columns/0/format/choices/2", 2)]
         [InlineData(/*lang=json,strict*/ """{ "path": "Code", "display": "enum", "format": { "choices": [ { "value": 5 } ] } }""", "/list/columns/0/format/choices/0", 0)]
         [InlineData(/*lang=json,strict*/ """{ "expr": "Price > 0", "display": "enum", "format": { "choices": [ { "value": "true" } ] } }""", "/list/columns/0/format/choices/0", 0)]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "@Untyped * 2", "display": "enum", "format": { "choices": [ { "value": 1 }, { "value": { "a": 1 } } ] } }""", "/list/columns/0/format/choices/1", 1)]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "@Untyped * 2", "display": "enum", "format": { "choices": [ { "value": null } ] } }""", "/list/columns/0/format/choices/0", 0)]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "@Untyped * 2", "display": "enum", "format": { "choices": [ { "value": [ 1 ] } ] } }""", "/list/columns/0/format/choices/0", 0)]
         public void Choices_number_1_to_100_and_each_value_converts_to_the_terms_type_and_is_unique(string term, string pointer, int? index)
         {
             ReportProblem problem = Assert.Single(fixture.Check("fixture.Widget", ReportKind.List, List(term)).Problems);
@@ -371,6 +374,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "key": "1st" }""", "/parameters/0/key", ReportValidationCodes.ParameterKeyInvalid)]
         [InlineData(/*lang=json,strict*/ """{ "key": "a-b" }""", "/parameters/0/key", ReportValidationCodes.ParameterKeyInvalid)]
         [InlineData(/*lang=json,strict*/ """{ "key": "" }""", "/parameters/0/key", ReportValidationCodes.ParameterKeyInvalid)]
+        [InlineData(/*lang=json,strict*/ """{ "key": "Year\n", "type": "Numeric" }""", "/parameters/0/key", ReportValidationCodes.ParameterKeyInvalid)]
         [InlineData(/*lang=json,strict*/ """{ "key": "From", "type": "Decimal" }""", "/parameters/0/type", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Who", "type": "String", "entity": "fixture.Widget" }""", "/parameters/0/entity", ReportValidationCodes.ParameterEntityNotNumeric)]
         [InlineData(/*lang=json,strict*/ """{ "key": "Who", "type": "Numeric", "entity": "fixture.WidgetPart" }""", "/parameters/0/entity", ReportValidationCodes.ParameterEntityInvalid)]
@@ -434,7 +438,7 @@ namespace Tellma.Core.Tests.Reports
                 {
                   "formatVersion": 1,
                   "parameters": [ { "key": "Min", "type": "numeric" } ],
-                  "summary": { "columns": [ { "expr": " ( CreatedBy ) ", "label": "Who" }, { "expr": "Price + 1" }, { "expr": "[Kind]" }, { "expr": "Nope" }, { "expr": "sum(Price)" } ] }
+                  "summary": { "columns": [ { "expr": " ( Code ) ", "label": "Who" }, { "expr": "Price + 1" }, { "expr": "[DueOn]" }, { "expr": "Nope" }, { "expr": "sum(Price)" }, { "expr": "Price" } ] }
                 }
                 """;
 
@@ -445,16 +449,73 @@ namespace Tellma.Core.Tests.Reports
             ReportDocument stored = JsonSerializer.Deserialize<ReportDocument>(validation.Rewritten, TellmaJson.Options)!;
             Assert.Equal("Numeric", stored.Parameters![0].Type);
             Assert.Equal(
-                [("CreatedBy", null), (null, "Price + 1"), ("Kind", null), (null, "Nope"), (null, "sum(Price)")],
+                [("Code", null), (null, "Price + 1"), ("DueOn", null), (null, "Nope"), (null, "sum(Price)"), ("Price", null)],
                 stored.Summary!.Columns.Select(static column => (column.Path, column.Expr)));
             Assert.Equal("Who", stored.Summary.Columns[0].Label);
             Assert.Equal(validation.Document, stored with { Parameters = validation.Document!.Parameters, Summary = validation.Document.Summary });
         }
 
         [Fact]
-        public void A_bare_path_attribute_and_a_chart_measure_are_stored_as_paths_too()
+        public void The_stored_form_validates_to_itself()
         {
-            string pivot = /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "expr": "Parent", "attributes": [ { "expr": "Parent.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Min", "type": "bool" } ], "summary": { "columns": [ { "expr": "Code" }, { "expr": "(DueOn)", "display": "month" }, { "expr": "Kind" }, { "expr": "sum(Price)" } ] } }""";
+
+            ReportValidation first = fixture.Check("fixture.Widget", ReportKind.Summary, json);
+            ReportValidation second = fixture.Check("fixture.Widget", ReportKind.Summary, first.Rewritten!);
+
+            Assert.Empty(first.Problems);
+            Assert.NotNull(first.Rewritten);
+            Assert.Empty(second.Problems);
+            Assert.Null(second.Rewritten);
+            Assert.Equal(first.Rewritten, JsonSerializer.Serialize(second.Document, TellmaJson.Options));
+        }
+
+        [Theory]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "Name", "display": "enum", "format": { "choices": [ { "value": "a", "label": "A" } ] } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "Name" }""")]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "Kind" }""")]
+        [InlineData(/*lang=json,strict*/ """{ "expr": "CreatedBy.Name" }""")]
+        public void A_bare_path_expression_the_path_would_read_or_display_otherwise_stays_an_expression(string column)
+        {
+            // A multilingual name reads slot 1 as an expression and the active slot as a column key;
+            // an enum property displays as text as an expression and by its labels as a path.
+            ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, List(column));
+
+            Assert.Empty(validation.Problems);
+            Assert.Null(validation.Rewritten);
+        }
+
+        [Fact]
+        public void The_rules_judge_the_document_as_written_so_each_pointer_names_what_its_author_wrote()
+        {
+            // As written, the term is an expression: no rule about image columns or paths applies to it.
+            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "expr": "Kind", "display": "date" }, { "expr": "Image" } ] } }""";
+
+            IReadOnlyList<(string Pointer, string Code)> problems = fixture.Problems("fixture.Widget", ReportKind.Summary, json);
+
+            Assert.Equal([("/summary/columns/0/display", ReportValidationCodes.DisplayIncompatible)], problems);
+        }
+
+        [Fact]
+        public void A_stored_form_over_256_KiB_is_refused_though_the_document_as_written_is_not()
+        {
+            // The platform's encoder writes an apostrophe as six bytes, so the normalized text grows.
+            string label = new('\'', ReportValidator.MaxLabelLength);
+            string column = $$"""{ "path": "Code", "label": "{{label}}", "label2": "{{label}}", "label3": "{{label}}" }""";
+            string json = List(string.Join(", ", Enumerable.Repeat(column, 99).Prepend(/*lang=json,strict*/ """{ "expr": "Code" }""")));
+
+            ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.List, json);
+
+            Assert.True(System.Text.Encoding.UTF8.GetByteCount(json) < ReportDocuments.MaxSize);
+            ReportProblem problem = Assert.Single(validation.Problems);
+            Assert.Equal(("", ReportValidationCodes.TooLarge, ReportDocuments.MaxSize), (problem.Pointer, problem.Code, problem.Arguments["max"]));
+            Assert.Null(validation.Rewritten);
+        }
+
+        [Fact]
+        public void A_bare_path_attribute_and_a_chart_measure_are_stored_as_paths_too_but_a_navigation_stays_an_expression()
+        {
+            string pivot = /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "attributes": [ { "expr": "Parent.Code" } ] } ], "columns": [ { "expr": "Parent" } ], "measures": [ { "expr": "count()" } ] } }""";
             string chart = /*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "card", "dimensions": [], "measure": { "expr": "Price" } } }""";
 
             ReportValidation pivoted = fixture.Check("fixture.Node", ReportKind.Pivot, pivot);
@@ -462,7 +523,8 @@ namespace Tellma.Core.Tests.Reports
 
             Assert.Empty(pivoted.Problems);
             ReportDimension row = pivoted.Document!.Pivot!.Rows[0];
-            Assert.Equal(("Parent", null, "Parent.Code", null), (row.Path, row.Expr, row.Attributes![0].Path, row.Attributes[0].Expr));
+            Assert.Equal(("Parent.Code", null), (row.Attributes![0].Path, row.Attributes[0].Expr));
+            Assert.Equal((null, "Parent"), (pivoted.Document.Pivot.Columns[0].Path, pivoted.Document.Pivot.Columns[0].Expr));
             Assert.Empty(charted.Problems);
             Assert.Equal("Price", charted.Document!.Chart!.Measure.Path);
         }

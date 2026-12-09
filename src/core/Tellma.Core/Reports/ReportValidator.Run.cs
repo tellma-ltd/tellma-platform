@@ -49,7 +49,7 @@ namespace Tellma.Core.Reports
             /// <summary>The root's descriptor; null when the root is not a queryable entity.</summary>
             private EntityDescriptor? _root;
 
-            /// <summary>The document, normalized once the root is known.</summary>
+            /// <summary>The document as written; normalized once every rule passes.</summary>
             public ReportDocument Document { get; private set; } = document;
 
             /// <summary>The problems found.</summary>
@@ -62,7 +62,6 @@ namespace Tellma.Core.Reports
             public void Check()
             {
                 CheckRoot();
-                Normalize();
                 CheckParameters();
 
                 // --- The kind block, when the document holds the one the kind names ---
@@ -88,6 +87,12 @@ namespace Tellma.Core.Reports
                 }
 
                 CheckDrillColumns();
+
+                // --- The stored form, once the document as written passes: every pointer names what its author wrote ---
+                if (_problems.Count == 0)
+                {
+                    Normalize();
+                }
             }
 
             /// <summary>The root is a stack that serves queries, or a child query surface.</summary>
@@ -103,8 +108,8 @@ namespace Tellma.Core.Reports
             }
 
             /// <summary>
-            ///     Stores each term's expression that is lexically a bare path resolving from the root
-            ///     as that path, and each parameter type in its canonical spelling.
+            ///     Stores each term's expression that is lexically a bare path to a value as that path,
+            ///     when the path renders it alike, and each parameter type in its canonical spelling.
             /// </summary>
             private void Normalize()
             {
@@ -127,7 +132,11 @@ namespace Tellma.Core.Reports
                 }
             }
 
-            /// <summary>A term, its bare-path expression stored as its path, and its attributes likewise.</summary>
+            /// <summary>
+            ///     A term, its bare-path expression stored as its path, and its attributes likewise.
+            ///     An expression stays one when its path would read otherwise: a navigation, text,
+            ///     image or file column, or a value the path displays differently, such as an enum.
+            /// </summary>
             /// <typeparam name="TTerm">The term's type.</typeparam>
             /// <param name="term">The term.</param>
             /// <returns>The term; itself when nothing changed.</returns>
@@ -140,7 +149,8 @@ namespace Tellma.Core.Reports
                     && validator._engine.Outermost(expression) is { Path: [_, ..] segments }
                     && segments.All(static segment => Identifier().IsMatch(segment))
                     && string.Join('.', segments) is string path
-                    && ReportPath.Resolve(map, _root, path, validator._enums) is not null)
+                    && ReportPath.Resolve(map, _root, path, validator._enums) is { Kind: ReportTermKind.Value } value
+                    && RendersAlike(term, value, validator._engine.Outermost(expression)))
                 {
                     normalized = normalized with { Path = path, Expr = null };
                 }
@@ -155,6 +165,18 @@ namespace Tellma.Core.Reports
                 }
 
                 return (TTerm)normalized;
+            }
+
+            /// <summary>Whether a value path renders a term as its bare-path expression does.</summary>
+            /// <param name="term">The term, as written.</param>
+            /// <param name="value">The path the expression names.</param>
+            /// <param name="outermost">The expression's outermost form.</param>
+            /// <returns>True when the display and format in effect are the same under either.</returns>
+            private static bool RendersAlike(ReportTerm term, ReportPath value, QueryexOutermost? outermost)
+            {
+                // A bare column reads the column's own scale, so only what the path infers (an enum) can differ.
+                return ReportDisplays.Effective(ReportTermKind.Value, value.Type, value.Scale, value.NamedEnum, null, term.Display, term.Format)
+                    == ReportDisplays.Effective(ReportTermKind.Expression, value.Type, value.Scale, null, outermost, term.Display, term.Format);
             }
 
             /// <summary>A parameter with its type in its canonical spelling.</summary>
@@ -674,7 +696,7 @@ namespace Tellma.Core.Reports
             ///     converts to the type and repeats no other's (a number as a decimal, text ignoring case).
             /// </summary>
             /// <param name="at">The choices' pointer.</param>
-            /// <param name="type">The owner's type; null when it is not known, which skips the values.</param>
+            /// <param name="type">The owner's type; null when it is not known, which checks only that each value is a scalar.</param>
             /// <param name="choices">The choices.</param>
             private void CheckChoices(string at, QueryexType? type, IReadOnlyList<ReportChoice> choices)
             {
@@ -696,7 +718,9 @@ namespace Tellma.Core.Reports
                         continue;
                     }
 
+                    // A value is a scalar whatever the type, so one that is not yet known still takes none other.
                     bool valid = Fits(choice.Label) && Fits(choice.Label2) && Fits(choice.Label3)
+                        && choice.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False
                         && type switch
                         {
                             QueryexType.QxNumeric => Number(choice.Value) is decimal number && numbers.Add(number),

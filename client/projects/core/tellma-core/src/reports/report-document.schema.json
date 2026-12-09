@@ -1,10 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ReportDocument",
+  "$comment": "Save also checks what this schema cannot state: the root and the one block its kind names; exactly one of path and expr per term, each path resolving from the root; images and files in a list only; tree only on a navigation to a tree; a pivot's axes not both empty; a chart's dimensions per its type; an ordering's column index within the columns; each display and format member suiting its term's or parameter's type; an enum display's one source of labels, a known named enum, and choices converting to the type and unique; attributes under a pivot's one row dimension, on its path; drill columns on a grouped kind only, each a column key of the root; parameter keys unique ignoring case, and an entity only on a Numeric parameter, naming a queryable top-level entity; the expressions themselves; and a size of at most 262,144 bytes of UTF-8, stored form included.",
   "type": "object",
   "properties": {
     "formatVersion": {
-      "type": "integer"
+      "type": "integer",
+      "const": 1
     },
     "parameters": {
       "type": [
@@ -22,19 +24,22 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 255
           },
           "label2": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 255
           },
           "label3": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 255
           },
           "labelKey": {
             "type": [
@@ -105,7 +110,9 @@
                 "type": [
                   "integer",
                   "null"
-                ]
+                ],
+                "minimum": 0,
+                "maximum": 6
               },
               "grouping": {
                 "type": [
@@ -158,19 +165,22 @@
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "maxLength": 255
                     },
                     "label2": {
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "maxLength": 255
                     },
                     "label3": {
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "maxLength": 255
                     },
                     "labelKey": {
                       "type": [
@@ -183,7 +193,9 @@
                   "required": [
                     "value"
                   ]
-                }
+                },
+                "minItems": 1,
+                "maxItems": 100
               }
             },
             "additionalProperties": false
@@ -193,7 +205,8 @@
         "required": [
           "key"
         ]
-      }
+      },
+      "maxItems": 20
     },
     "filter": {
       "type": [
@@ -228,19 +241,22 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "maxLength": 255
               },
               "label2": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "maxLength": 255
               },
               "label3": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "maxLength": 255
               },
               "labelKey": {
                 "type": [
@@ -277,7 +293,9 @@
                     "type": [
                       "integer",
                       "null"
-                    ]
+                    ],
+                    "minimum": 0,
+                    "maximum": 6
                   },
                   "grouping": {
                     "type": [
@@ -312,14 +330,18 @@
                     ]
                   },
                   "choices": {
-                    "$ref": "#/properties/parameters/items/properties/format/properties/choices"
+                    "$ref": "#/properties/parameters/items/properties/format/properties/choices",
+                    "minItems": 1,
+                    "maxItems": 100
                   }
                 },
                 "additionalProperties": false
               }
             },
             "additionalProperties": false
-          }
+          },
+          "minItems": 1,
+          "maxItems": 100
         },
         "orderBy": {
           "type": [
@@ -333,7 +355,8 @@
                 "type": [
                   "integer",
                   "null"
-                ]
+                ],
+                "minimum": 0
               },
               "expr": {
                 "type": [
@@ -355,7 +378,9 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "minimum": 1,
+          "maximum": 10000
         }
       },
       "additionalProperties": false,
@@ -373,7 +398,9 @@
           "type": "array",
           "items": {
             "$ref": "#/properties/list/properties/columns/items"
-          }
+          },
+          "minItems": 1,
+          "maxItems": 50
         },
         "orderBy": {
           "type": [
@@ -394,7 +421,9 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "minimum": 1,
+          "maximum": 1000
         },
         "totals": {
           "type": [
@@ -463,19 +492,22 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "maxLength": 255
               },
               "label2": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "maxLength": 255
               },
               "label3": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "maxLength": 255
               },
               "labelKey": {
                 "type": [
@@ -512,7 +544,9 @@
                     "type": [
                       "integer",
                       "null"
-                    ]
+                    ],
+                    "minimum": 0,
+                    "maximum": 6
                   },
                   "grouping": {
                     "type": [
@@ -547,26 +581,32 @@
                     ]
                   },
                   "choices": {
-                    "$ref": "#/properties/parameters/items/properties/format/properties/choices"
+                    "$ref": "#/properties/parameters/items/properties/format/properties/choices",
+                    "minItems": 1,
+                    "maxItems": 100
                   }
                 },
                 "additionalProperties": false
               }
             },
             "additionalProperties": false
-          }
+          },
+          "maxItems": 5
         },
         "columns": {
           "type": "array",
           "items": {
             "$ref": "#/properties/pivot/properties/rows/items"
-          }
+          },
+          "maxItems": 3
         },
         "measures": {
           "type": "array",
           "items": {
             "$ref": "#/properties/list/properties/columns/items"
-          }
+          },
+          "minItems": 1,
+          "maxItems": 20
         },
         "having": {
           "type": [
@@ -615,7 +655,8 @@
           "type": "array",
           "items": {
             "$ref": "#/properties/pivot/properties/rows/items"
-          }
+          },
+          "maxItems": 2
         },
         "measure": {
           "type": "object",
@@ -636,19 +677,22 @@
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "maxLength": 255
             },
             "label2": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "maxLength": 255
             },
             "label3": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "maxLength": 255
             },
             "labelKey": {
               "type": [
@@ -691,7 +735,9 @@
           "type": [
             "integer",
             "null"
-          ]
+          ],
+          "minimum": 1,
+          "maximum": 1000
         },
         "orderBy": {
           "enum": [
@@ -808,7 +854,8 @@
       ],
       "items": {
         "type": "string"
-      }
+      },
+      "maxItems": 50
     }
   },
   "additionalProperties": false,

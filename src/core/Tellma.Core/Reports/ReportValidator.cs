@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Tellma.Core.Abstractions.Api;
@@ -40,7 +41,11 @@ namespace Tellma.Core.Reports
         IValueSetRegistry valueSets,
         IEntityMetadataProvider metadata)
     {
-        /// <summary>A parameter key's grammar: a letter, then up to 63 letters, digits and underscores.</summary>
+        /// <summary>
+        ///     A parameter key's grammar as JSON Schema spells it: a letter, then up to 63 letters,
+        ///     digits and underscores. ECMAScript's <c>$</c> ends the text, unlike .NET's, which
+        ///     matches before a final line feed, so the validator matches with its own anchors.
+        /// </summary>
         public const string ParameterKeyPattern = "^[A-Za-z][A-Za-z0-9_]{0,63}$";
 
         /// <summary>The most columns a list holds.</summary>
@@ -114,7 +119,10 @@ namespace Tellma.Core.Reports
         /// <param name="kind">The report's kind.</param>
         /// <param name="json">The document's JSON.</param>
         /// <param name="shape">The tenant's multilingual shape, whose schema the document is checked against.</param>
-        /// <returns>The bound and normalized document, its problems, and its JSON when normalizing changed it.</returns>
+        /// <returns>
+        ///     The bound document, normalized when it has no problem; its problems, the stored form
+        ///     over the size limit among them; and its JSON when normalizing changed it and it fits.
+        /// </returns>
         public ReportValidation Validate(string root, ReportKind kind, string json, MultilingualShape shape)
         {
             ArgumentNullException.ThrowIfNull(root);
@@ -126,13 +134,19 @@ namespace Tellma.Core.Reports
                 return new ReportValidation(null, [problem!], null);
             }
 
-            // --- The rules, over the document normalized as it will be stored ---
+            // --- The rules, over the document as written; then its stored form ---
             Run run = new(this, _schemas.Map(shape), root, kind, document!);
             run.Check();
-            return new ReportValidation(
-                run.Document,
-                run.Problems,
-                run.Changed ? JsonSerializer.Serialize(run.Document, TellmaJson.Options) : null);
+            string? rewritten = run.Changed ? JsonSerializer.Serialize(run.Document, TellmaJson.Options) : null;
+
+            // --- The stored form within the size limit too: its encoder escapes what the author may have written plainly ---
+            int size = rewritten is null ? 0 : Encoding.UTF8.GetByteCount(rewritten);
+            return size > ReportDocuments.MaxSize
+                ? new ReportValidation(
+                    run.Document,
+                    [.. run.Problems, ReportProblem.Of(ReportValidationCodes.TooLarge, string.Empty, ("size", size), ("max", ReportDocuments.MaxSize))],
+                    null)
+                : new ReportValidation(run.Document, run.Problems, rewritten);
         }
 
         /// <summary>A parameter type by its name, ignoring case.</summary>
@@ -169,12 +183,12 @@ namespace Tellma.Core.Reports
 
         /// <summary>A parameter's key: a letter, then up to 63 letters, digits and underscores.</summary>
         /// <returns>The pattern.</returns>
-        [GeneratedRegex(ParameterKeyPattern, RegexOptions.CultureInvariant)]
+        [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant)]
         private static partial Regex ParameterKey();
 
         /// <summary>A plain identifier: a path segment that a column key can hold.</summary>
         /// <returns>The pattern.</returns>
-        [GeneratedRegex(@"^[\p{L}_][\p{L}\p{Nd}_]*$", RegexOptions.CultureInvariant)]
+        [GeneratedRegex(@"\A[\p{L}_][\p{L}\p{Nd}_]*\z", RegexOptions.CultureInvariant)]
         private static partial Regex Identifier();
     }
 }

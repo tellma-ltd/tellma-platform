@@ -192,14 +192,14 @@ namespace Tellma.Core.Tests.Reports
         public async Task Save_stores_a_bare_path_expression_as_its_path()
         {
             Report row = SharingKit.Row();
-            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "Name", "label": "Who" } ] } }""";
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "Email", "label": "Who" } ] } }""";
             SaveContext<Report> context = _kit.Save(system: false, (row, null));
 
             await _kit.Hooks.ValidateAsync(context);
 
             Assert.Empty(AccessRulesHarness.Errors(context.Errors));
             ReportTerm column = Assert.Single(JsonSerializer.Deserialize<ReportDocument>(row.DefinitionJson, TellmaJson.Options)!.List!.Columns);
-            Assert.Equal(("Name", null, "Who"), (column.Path, column.Expr, column.Label));
+            Assert.Equal(("Email", null, "Who"), (column.Path, column.Expr, column.Label));
         }
 
         [Fact]
@@ -219,7 +219,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name", "label": "Renamed" } ] } }""", false)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""", true)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Id * 1" } ] } }""", true)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Name" } ] } }""", false)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Email" } ] } }""", false)]
         public async Task An_update_keeps_its_stored_version_unless_an_expression_changed(string json, bool changed)
         {
             Report before = SharingKit.Row(id: 5);
