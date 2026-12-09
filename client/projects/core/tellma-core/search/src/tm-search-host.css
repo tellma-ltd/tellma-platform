@@ -95,8 +95,9 @@
   padding-inline: var(--space-4);
 }
 
-/* The More button's slot and the selection bar's: no box of their own, so their controls sit in the toolbar's row. */
+/* The More button's slot, Export and Import's, and the selection bar's: no box of their own, so their controls sit in the toolbar's row. */
 .tm-search-host__more,
+.tm-search-host__transfer,
 .tm-search-host__bulk {
   display: contents;
 }

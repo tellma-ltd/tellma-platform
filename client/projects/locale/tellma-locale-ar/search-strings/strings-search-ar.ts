@@ -9,18 +9,21 @@ import type { TmStringTree } from '@tellma/core';
 // Filters popup under `tm.searchFilters`, its column editor under
 // `tm.searchColumns`, its tiles under `tm.searchTiles`, its selection bar
 // and bulk actions under `tm.searchBulk`, a tree entity's parts under
-// `tm.searchTree` and its picker page under `tm.searchPicker`. It is a table
-// of its own beside the platform's main one and the Queryex tools', so each
-// table's ceiling holds; `tmArabic()` merges them under `tm` on the first
-// switch to Arabic. Code stays left to right; only the words around it are
+// `tm.searchTree`, its picker page under `tm.searchPicker`, its Export and
+// Import controls under `tm.searchTransfer`, its import dialog under
+// `tm.searchImport` and `tm.searchImportCheck`, and the import result view
+// under `tm.importResult`. It is a table of its own beside the platform's
+// main one and the Queryex tools', so each table's ceiling holds;
+// `tmArabic()` merges them under `tm` on the first switch to Arabic. Code stays left to right; only the words around it are
 // Arabic.
 
 /**
  * The Arabic of the search page, under `tm`: its toolbar, result count, the
  * states of its results and its row menu; its Filters popup; its tiles'
  * badges; its column editor; its selection bar and bulk actions; a tree
- * entity's toggle, notice and context rows; and its picker page's Done. The
- * same shape as their English.
+ * entity's toggle, notice and context rows; its picker page's Done; its
+ * Export and Import controls, its import dialog and the import result
+ * view. The same shape as their English.
  */
 export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   search: {
@@ -28,6 +31,8 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     refresh: 'تحديث',
     more: 'المزيد',
     moreActions: 'إجراءات أخرى',
+    export: 'تصدير',
+    import: 'استيراد',
     chooseColumns: 'اختيار الأعمدة',
     loading: 'جارٍ تحميل النتائج',
     search: 'بحث',
@@ -138,5 +143,72 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     treeTooLarge: 'هذه الشجرة أكبر من أن تُعرض دفعة واحدة، لذا تُعرض قائمةً.',
     ancestorOfMatch: '(أصل لنتيجة مطابقة)',
     contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
+  },
+  // Excel export and import: the Export and Import controls, the import
+  // dialog with its check step, and the import result view, which the
+  // dialog and the Imports page share. Sheet names, column letters and
+  // property paths stay as the file and the model write them.
+  searchTransfer: {
+    grid: 'تصدير الجدول',
+    forImport: 'تصدير للاستيراد',
+    template: 'قالب الاستيراد',
+    received: 'تم استلام {size}',
+  },
+  searchImport: {
+    title: 'استيراد {plural}',
+    choose: 'اختر مصنف Excel بصيغة xlsx لاستيراده.',
+    template: 'تنزيل القالب',
+    uploading: 'جارٍ رفع {name}…',
+    sensitive: 'سيُطلب منك تأكيد هويتك.',
+    checking: 'جارٍ فحص الملف…',
+    cancel: 'إلغاء',
+    importAnyway: 'الاستيراد على أي حال',
+    back: 'رجوع',
+    another: 'اختيار ملف آخر',
+    done: 'تم',
+  },
+  searchImportCheck: {
+    rows: '{n, plural, one {صف واحد} two {صفان} few {# صفوف} many {# صفًا} other {# صف}} للاستيراد',
+    sheetRows: '{n, plural, one {صف واحد} two {صفان} few {# صفوف} many {# صفًا} other {# صف}}',
+    sheetParent: 'الورقة الرئيسية',
+    sheetChild: 'صفوف فرعية',
+    sheetManifest: 'تفاصيل الاستيراد',
+    sheetIgnored: 'لا تُستورد',
+    sheetDuplicate: 'ورقة مكررة، لا تُستورد',
+    columns: 'الأعمدة',
+    column: 'العمود',
+    importsInto: 'يُستورد إلى',
+    columnIgnored: 'لا يُستورد',
+    columnDuplicate: 'عمود مكرر، لا يُستورد',
+    columnServerOwned: 'يعيّنه النظام، لا يُستورد',
+    columnChoice: 'محتوى العمود {column}',
+    ignore: 'تجاهل',
+    ignoreUnmapped: 'تجاهل كل عمود غير مطابق',
+    unresolved: 'اختر محتوى كل عمود غير مطابق، أو تجاهله.',
+    warnings: 'تحذيرات',
+    at: '{sheet}، الصف {row}: {message}',
+    mode: 'الإجراء',
+    insert: 'إضافة صفوف جديدة',
+    update: 'تحديث الصفوف الموجودة',
+    upsert: 'إضافة وتحديث',
+    rowKey: 'مطابقة الصفوف حسب',
+    background: 'هذا الملف كبير، لذا يُستورد في الخلفية.',
+    atomic: 'الكل أو لا شيء',
+    atomicHint: 'لا يُحفظ أي صف ما لم يمكن حفظ كل الصفوف.',
+    import: 'استيراد',
+  },
+  importResult: {
+    running: 'جارٍ الاستيراد…',
+    counts: 'أُضيف {inserted, number}، وحُدّث {updated, number}',
+    children: 'الصفوف الفرعية: أُضيف {inserted, number}، وحُدّث {updated, number}، وحُذف {deleted, number}',
+    errors: '{n, plural, one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأً} other {# خطأ}}',
+    more: 'و{n, number} أخرى',
+    warnings: 'تحذيرات',
+    sheet: 'الورقة',
+    row: 'الصف',
+    column: 'العمود',
+    message: 'الرسالة',
+    copy: 'نسخ الأخطاء',
+    committed: 'حُفظت الصفوف {from}–{to} قبل أن يتوقف الاستيراد.',
   },
 };

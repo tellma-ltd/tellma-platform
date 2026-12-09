@@ -215,15 +215,24 @@ try {
       // Every worker's browser reaches the host from one loopback address, and
       // parallel tests share the principals, so the per-address and per-user
       // request rates stand for a whole office, not one person: the defaults
-      // (60 anonymous requests a minute per address) would refuse a run.
+      // (60 anonymous requests a minute per address) would refuse a run. So
+      // do the per-user Excel slots: one user's flows in parallel workers
+      // export and import at once, where the defaults (2 exports, 1 import)
+      // would refuse all but the first.
       Tellma__Api__AnonymousRequestsPerMinutePerIp: '100000',
       Tellma__Api__RequestsPerMinutePerUser: '100000',
       Tellma__Api__RequestsPerMinutePerUserAcrossTenants: '100000',
+      Tellma__Api__ConcurrentExportsPerUser: '64',
+      Tellma__Api__ConcurrentImportsPerUser: '64',
       // The same loopback address asks the identity engine for every
       // principal's sign-in code, one each on a fresh host: the default of 10
       // codes an hour per address is one office's, below the suite's
       // principals. Development accepts the raise; production refuses it.
       TellmaIdentity__Development__MaxEmailCodesPerAddressPerHour: '200',
+      // The support flows send requests as the shared principals in every project and on every
+      // run, and a local database outlives its run: the daily limit (20 by default) stands for
+      // the office too.
+      Tellma__Support__MaxRequestsPerUserPerDay: '1000',
     },
     join(artifacts, 'host.log'),
   );

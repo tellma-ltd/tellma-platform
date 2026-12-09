@@ -222,4 +222,10 @@ export interface TmSupportDumpOptions {
     readonly injector?: Injector;
 }
 
+// @public
+export class TmSupportRequestDetails {
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSupportRequestDetails, "tm-support-request-details", never, {}, {}, never, never, true, never>;
+    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSupportRequestDetails, never>;
+}
+
 ```

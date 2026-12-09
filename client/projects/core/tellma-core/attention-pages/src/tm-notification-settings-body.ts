@@ -350,7 +350,8 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
       color: var(--text-body);
     }
 
-    /* The column headings and the Always on note use the secondary ink, which meets AA contrast on every surface the grid sits on, a dialog's included. */
+    /* Text to read takes the secondary ink, here and in the status, the hints, the addresses and
+       the results: the muted ink is for disabled text and icons, below AA on a dark card. */
     thead .tm-notification-settings__type,
     .tm-notification-settings__channel {
       color: var(--text-secondary);
@@ -455,7 +456,6 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
       color: var(--text-body);
     }
 
-    /* The address, the save's status and the test's result read in the secondary ink, which meets AA contrast in both themes. */
     .tm-notification-settings__address {
       color: var(--text-secondary);
       overflow-wrap: anywhere;

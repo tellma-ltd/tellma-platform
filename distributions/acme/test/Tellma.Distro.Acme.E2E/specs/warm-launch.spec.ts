@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type Page } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
 import { goOffline, holdNetwork, signInAs, tmIsServerPath, warmUp } from '@tellma/core-testing/e2e';
 
 import {
@@ -17,6 +17,14 @@ import {
   recordRequests,
   test,
 } from '../support/acme';
+import {
+  assignmentsSummary,
+  attentionCounter,
+  attentionStored,
+  countPattern,
+  inboxSummary,
+  serveSummaries,
+} from '../support/attention';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { gridRows, settled } from '../support/search';
@@ -33,7 +41,10 @@ import { gridRows, settled } from '../support/search';
 // §3.3, §13, §18), and so do the stock admin pages built on it, a role's
 // page and a settings tab, and My settings: its hub, which shows Profile,
 // and its Language & region section with its fields' values, rendered from
-// the stored documents alone (spec 0032 §8, §14).
+// the stored documents alone (spec 0032 §8, §14). The app bar's bell and
+// tray show their badges from the device too, with every server request
+// held (spec 0028 §13): the summaries the device stores are served, so the
+// counts are known.
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -45,6 +56,9 @@ const FAMILIES = [
 
 /** The search pages whose headers and skeleton rows the warm launch checks: a list and a tree. */
 const SEARCH_PAGES = ['/1/customers', '/1/centers'] as const;
+
+/** The badges' counts the device holds: the bell's unseen notifications, the tray's open assignments and the new ones among them. */
+const BADGES = { unseen: 4, open: 7, fresh: 2 } as const;
 
 /** The Language & region section's fields that always show: language, calendar, time zone and region. */
 const REGION_FIELDS = 4;
@@ -193,12 +207,56 @@ test.describe('warm launch', () => {
     await hold.release();
   });
 
+  test('both attention badges show from the device with every server request held', async ({
+    page,
+  }) => {
+    // --- The device stores the summaries the server answers ---
+    await serveSummaries(page.context(), {
+      inbox: inboxSummary(BADGES.unseen),
+      assignments: assignmentsSummary(BADGES.open, BADGES.fresh),
+    });
+    await page.goto('/1');
+    await attentionStored(page, { unseen: BADGES.unseen, open: BADGES.open });
+
+    // --- Each tenant family's launch, held: the bell's count and the tray's, each in its accent ---
+    const hold = await holdNetwork(page);
+    for (const path of ['/1', '/1/customers', '/1/list/customers']) {
+      await page.goto(path, { waitUntil: 'commit' });
+      const bell = attentionCounter(page, 'bell');
+      const tray = attentionCounter(page, 'tray');
+      await expect(bell, path).toHaveText(countPattern(BADGES.unseen));
+      await expect(bell, path).toHaveAttribute('data-tone', 'accent');
+      await expect(tray, path).toHaveText(countPattern(BADGES.open));
+      await expect(tray, path).toHaveAttribute('data-tone', 'accent');
+    }
+    await hold.release();
+  });
+
   test('every route family shows its chrome within a second offline', async ({ page, text }) => {
     const online = await goOffline(page);
     for (const family of FAMILIES) {
       await launchWarm(page, family, text, false);
     }
     await online();
+  });
+
+  // Spec 0026 §14: nothing of the telemetry awaits the network, and its switches come from the
+  // cached distribution document, so a relay that never answers leaves the warm launch as fast.
+  test('every route family shows its chrome within a second with the telemetry relay held open', async ({
+    page,
+    text,
+  }) => {
+    const held: Route[] = [];
+    await page.context().route('**/api/client-telemetry', (route) => void held.push(route));
+    for (const family of FAMILIES) {
+      await launchWarm(page, family, text, false);
+    }
+    // The hold was in play: a settled launch's pagehide calls the relay, and the call stays open.
+    await page.waitForLoadState('networkidle');
+    await page.goto('about:blank');
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
   });
 
   test('a search page shows its headers and skeleton rows within a second with every server request held, then its rows with no shift', async ({

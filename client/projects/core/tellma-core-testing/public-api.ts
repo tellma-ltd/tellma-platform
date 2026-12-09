@@ -16,6 +16,8 @@ export { provideTellmaStateTesting } from './src/provide-tellma-state-testing';
 export { TmChildGridHarness, type TmChildGridHarnessFilters, type TmChildGridState } from './src/tm-child-grid-harness';
 export { TmColumnEditorHarness } from './src/tm-column-editor-harness';
 export { TmColumnFilterHarness } from './src/tm-column-filter-harness';
+export { TmImportDialogHarness, type TmImportDialogColumn, type TmImportDialogStep } from './src/tm-import-dialog-harness';
+export { TmImportResultHarness, type TmImportResultLine } from './src/tm-import-result-harness';
 export { type TmDetailsPageButton, TmDetailsPageHarness } from './src/tm-details-page-harness';
 export { TmDetailsSummaryHarness, TmDetailsSummaryItemHarness } from './src/tm-details-summary-harness';
 export { TmPageActionBarHarness } from './src/tm-page-action-bar-harness';

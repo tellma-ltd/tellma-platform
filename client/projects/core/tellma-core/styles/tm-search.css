@@ -6,15 +6,16 @@
  */
 
 /* The search page's segmented controls (the tabs from lg, the view toggle at
-   the toolbar's end) load their code right after the first render. Each sits
-   in a wrapper beside a stand-in that holds its place until the control's
-   code lands and its first update pass has run. The view toggle's stand-in
-   takes the control's geometry from the same tokens and rules: the host box,
-   the track with its border and inset, and two segments, each an icon's box
-   and a label that folds under the same container rule as the toggle's. The
-   tabs' stand-in keeps the control's height. The rules are global, not the
-   search page's own, so the route's code does not carry them. Any change to
-   tm-segmented's geometry must be made here too. */
+   the toolbar's end), and its Export and Import, load their code right after
+   the first render. Each sits in a wrapper beside a stand-in that holds its
+   place until the control's code lands and its first update pass has run.
+   The view toggle's stand-in takes the control's geometry from the same
+   tokens and rules: the host box, the track with its border and inset, and
+   two segments, each an icon's box and a label that folds under the same
+   container rule as the toggle's. The tabs' stand-in keeps the control's
+   height; Export's and Import's are the same buttons. The rules are global,
+   not the search page's own, so the route's code does not carry them. Any
+   change to tm-segmented's geometry must be made here too. */
 
 @layer tm.base {
   /* The wrapper hands down the size step the page resolves for the controls
@@ -39,6 +40,36 @@
      whole, in one frame. */
   tm-segmented[data-labels] ~ .tm-search-view-standin,
   tm-segmented[data-labels] ~ .tm-search-host__segmented-placeholder {
+    display: none;
+  }
+
+  /* Export's and Import's stand-in: the same buttons, items of the toolbar's
+     row as the controls are, while its data-transfer says the controls show.
+     The controls' element stays empty until their first update pass, so the
+     stand-in gives way only once they render, or once their chunk fails to
+     load, in the same frame. */
+  .tm-search-transfer-standin {
+    display: contents;
+  }
+
+  .tm-search-transfer-standin:not([data-transfer]),
+  tm-search-transfer:not(:empty) ~ .tm-search-transfer-standin,
+  .tm-search-host__transfer > [hidden] ~ .tm-search-transfer-standin {
+    display: none;
+  }
+
+  /* Export as a menu: its chevron's box, an icon's box as a tm-icon in a
+     tm-button sizes it (--icon-size, which the button sets), past the
+     button's gap after the label. */
+  .tm-search-transfer-standin[data-transfer='import'] > button:first-child::after {
+    content: '';
+    flex: none;
+    inline-size: var(--icon-size);
+    block-size: var(--icon-size);
+  }
+
+  /* Export alone is a plain button, with no Import beside it. */
+  .tm-search-transfer-standin[data-transfer='export'] > button + button {
     display: none;
   }
 

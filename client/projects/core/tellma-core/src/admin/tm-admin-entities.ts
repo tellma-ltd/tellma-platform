@@ -200,8 +200,8 @@ export const tmOutgoingEmails: TmEntityDeclaration = tmEntity('core.OutgoingEmai
   section: 'administration',
   order: 90,
   icon: 'mail',
+  // Newest first, by the stack's own default order.
   columns: ['CreatedAt', 'To', 'Subject', 'State', 'DeliveryStatus', 'AttemptCount'],
-  orderBy: 'CreatedAt:desc',
   // The emails that need attention (spec 0032 §10.1).
   filters: [
     {
@@ -225,22 +225,20 @@ export const tmOutgoingEmails: TmEntityDeclaration = tmEntity('core.OutgoingEmai
   ],
 });
 
-/** The exports' page, newest first. */
+/** The exports' page, newest first by the stack's own default order. */
 export const tmExports: TmEntityDeclaration = tmEntity('core.Export', {
   section: 'administration',
   order: 70,
   icon: 'file-down',
   columns: ['CreatedAt', 'Resource', 'Kind', 'File', 'RowCount', 'ExpiresAt', 'CreatedBy'],
-  orderBy: 'CreatedAt:desc',
 });
 
-/** The imports' page, newest first. */
+/** The imports' page, newest first by the stack's own default order. */
 export const tmImports: TmEntityDeclaration = tmEntity('core.Import', {
   section: 'administration',
   order: 80,
   icon: 'file-up',
   columns: ['CreatedAt', 'Resource', 'Mode', 'Job.Status', 'RowCount', 'ErrorCount', 'CreatedBy'],
-  orderBy: 'CreatedAt:desc',
 });
 
 /**

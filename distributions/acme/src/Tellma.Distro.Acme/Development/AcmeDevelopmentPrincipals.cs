@@ -142,11 +142,41 @@ namespace Tellma.Distro.Acme.Development
         public static readonly AcmeDevelopmentPrincipal ExpiringArabic = new(
             "expiring-ar@localhost", "00000000-0000-0000-0000-000000000025", "Arabic Expiring Auditor", "المدققة المؤقتة");
 
+        /// <summary>
+        ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
+        ///     English end-to-end flows of the assignments sign in as: the user who hands an invoice on,
+        ///     so the toasts and badges those flows read move for their own hand-offs alone.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssignerEnglish = new(
+            "sara@localhost", "00000000-0000-0000-0000-000000000020", "Sara Ahmed", "سارة أحمد");
+
+        /// <summary>
+        ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
+        ///     English end-to-end flows of the assignments sign in as: the user an invoice is handed to.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssigneeEnglish = new(
+            "farah@localhost", "00000000-0000-0000-0000-000000000021", "Farah Nasser", "فرح ناصر");
+
+        /// <summary>
+        ///     The Arabic end-to-end flows' counterpart of <see cref="AssignerEnglish" />, whose account
+        ///     the end-to-end setup sets to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssignerArabic = new(
+            "sara-ar@localhost", "00000000-0000-0000-0000-000000000022", "Sara Ahmed", "سارة أحمد");
+
+        /// <summary>
+        ///     The Arabic end-to-end flows' counterpart of <see cref="AssigneeEnglish" />, whose account
+        ///     the end-to-end setup sets to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AssigneeArabic = new(
+            "farah-ar@localhost", "00000000-0000-0000-0000-000000000023", "Farah Nasser", "فرح ناصر");
+
         /// <summary>The individuals, in the order the development identity server seeds them.</summary>
         public static IReadOnlyList<AcmeDevelopmentPrincipal> Individuals { get; } =
         [
             SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
-            StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, ExpiringEnglish, ExpiringArabic,
+            StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic,
+            ExpiringEnglish, ExpiringArabic,
         ];
     }
 

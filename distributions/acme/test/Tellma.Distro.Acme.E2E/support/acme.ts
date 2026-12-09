@@ -67,6 +67,14 @@ export const ACME_PRINCIPALS = {
   expiringEn: 'expiring-en@localhost',
   /** The Arabic nightly expiry flow's reader of users; its account reads Arabic. */
   expiringAr: 'expiring-ar@localhost',
+  /** An invoice approver in every development tenant who hands invoices on in the English assignment flows alone. */
+  sara: 'sara@localhost',
+  /** An invoice approver in every development tenant whom the English assignment flows alone hand invoices to. */
+  farah: 'farah@localhost',
+  /** The Arabic assignment flows' counterpart of {@link ACME_PRINCIPALS.sara}, whose account reads Arabic. */
+  saraAr: 'sara-ar@localhost',
+  /** The Arabic assignment flows' counterpart of {@link ACME_PRINCIPALS.farah}, whose account reads Arabic. */
+  farahAr: 'farah-ar@localhost',
 } as const;
 
 /** The seeded tenants. */
@@ -74,7 +82,8 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
- * other user, editor, administrator, session tester, steward, auditor, expiring auditor and pin keeper: the run's global setup sets their
+ * other user, editor, administrator, session tester, steward, auditor, expiring auditor,
+ * assignment flows' approvers and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -90,6 +99,8 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.stewardAr,
   ACME_PRINCIPALS.auditorAr,
   ACME_PRINCIPALS.expiringAr,
+  ACME_PRINCIPALS.saraAr,
+  ACME_PRINCIPALS.farahAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
   ACME_PRINCIPALS.pinsAr,

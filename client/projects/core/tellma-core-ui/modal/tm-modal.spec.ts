@@ -31,16 +31,17 @@ class ContentProbe {
   protected readonly ref = inject(TmModalRef) as TmModalRef<string>;
 }
 
-/** Content taller than any viewport, with a footer: the body must scroll while the footer stays in view. */
+/** Content taller than any viewport, above a footer. */
 @Component({
   selector: 'tm-test-tall-content',
   imports: [TmModalFooter],
   template: `
-    <div class="tall" style="flex: none; block-size: 3000px"></div>
+    <div class="tall-text">Long</div>
     <div tmModalFooter>
-      <button type="button" class="done">Done</button>
+      <button type="button" class="save">Save</button>
     </div>
   `,
+  styles: '.tall-text { flex: none; block-size: 3000px; }',
 })
 class TallProbe {}
 
@@ -573,6 +574,27 @@ describe('TmModal', () => {
     await fixture.whenStable();
     const footer = document.querySelector('[tmModalFooter]') as HTMLElement;
     expect(footer.classList.contains('tm-modal__footer')).toBe(true);
+  });
+
+  it('keeps a tall content within the viewport: the body scrolls and the footer stays in view', async () => {
+    const { fixture, modal } = await setup();
+    // The theme's margin, which the size buckets' caps subtract from the viewport.
+    document.documentElement.style.setProperty('--modal-margin', '16px');
+    onTestFinished(() => void document.documentElement.style.removeProperty('--modal-margin'));
+    for (const size of ['sm', 'md'] as const) {
+      modal.open(TallProbe, { title: 'Tall', size });
+      await fixture.whenStable();
+      const panel = (document.querySelector('.tm-modal-panel') as HTMLElement).getBoundingClientRect();
+      const body = document.querySelector('.tm-modal__body') as HTMLElement;
+      const save = (document.querySelector('.save') as HTMLElement).getBoundingClientRect();
+      // The dialog fits the viewport, the body scrolls the content, and the footer's action shows.
+      expect(container().getBoundingClientRect().bottom).toBeLessThanOrEqual(panel.bottom + 1);
+      expect(panel.bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(save.bottom).toBeLessThanOrEqual(panel.bottom);
+      TestBed.inject(Dialog).closeAll();
+      await fixture.whenStable();
+    }
   });
 
   it('stacked modals: Escape dismisses the topmost layer only', async () => {
