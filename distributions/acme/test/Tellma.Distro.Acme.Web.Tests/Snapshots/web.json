@@ -23817,7 +23817,7 @@
             "default": "Check"
           }
         },
-        "description": "The caller's own profile as the caller edits it: the eight members a member may change on\ntheir own row, the stamp the edit was made against, and how a stamp that moved since is\ntreated. The locale members change through a request of their own."
+        "description": "The caller's own profile as the caller edits it: the eight members a member may change on\ntheir own row, the stamp the edit was made against, and how a stamp that moved since is\ntreated. The locale members change through a request of their own. The name and its twins\nform a multilingual group, as on the user, so the twins carry the name's label."
       },
       "MissedPolicy": {
         "description": "What a schedule does with the occurrences it missed while nothing ticked: a stopped worker,\na read-only tenant or an outage. Stored as the member's name, `varchar(9)`."
