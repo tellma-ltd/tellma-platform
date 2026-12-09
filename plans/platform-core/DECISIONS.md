@@ -386,6 +386,10 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+### D-492 (orchestrator, 2026-12-09): Tier 2 complete; Tier 3 release order
+
+Tier 2 closed when PC-172 landed at e9c8596e. Ahmad's 2026-12-08 instruction defers fix rows unless they block a T2 or T3 item. PC-F114 gates PC-183 (D-229), so it integrates now, as the head of the queue, in pc-f5; pc-f2 stays with the parked PC-F141. The release order is PC-F114, then PC-178, then PC-183, then each new T3 item as it finishes. PC-180, the only T3 item check_deps reports ready, starts in pc-3. The other fix rows wait for the end of the run.
+
 ### D-491 (orchestrator, 2026-12-08; Ahmad ruled (a)): Acme initialJs reaches its 244 warn line, and entity declarations keep adding to it
 
 PC-179 landed at 244.00. That is exactly the 244 warn line D-471 set, with at most 5 B of headroom. PC-211's integration merge (local 94646778, not pushed) measures 244.10.
