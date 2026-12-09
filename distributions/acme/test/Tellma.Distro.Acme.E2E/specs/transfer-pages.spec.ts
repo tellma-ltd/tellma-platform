@@ -15,7 +15,8 @@ import { IMPORT_CODES, landWhileRunning, startBackgroundImport } from '../suppor
 // page to the outcome its job recorded, by its requester on the job's event
 // and by an administrator, whom no event reaches, on the page's 5 s poll.
 // Each page lands while the job still runs, so the flow watches it follow:
-// its first read is answered so, and every read after it is the server's.
+// every read is answered so until the flow has seen the running state, and
+// every read after that is the server's.
 
 /**
  * The administrator who follows another's import: neither project's requester (the English
@@ -46,13 +47,15 @@ test.describe('the Imports page', () => {
     const url = `/2/imports/${String(job.resourceId)}`;
 
     // --- The requester lands on it while it runs, and follows it on the job's event ---
-    await landWhileRunning(page.context(), job);
+    const release = await landWhileRunning(page.context(), job);
     await page.goto(url);
     await landed(page);
     const running = page.locator('[data-tm-import-running]');
     const bar = page.locator('tm-import-result-view').getByRole('progressbar');
     await expect(running).toBeVisible();
     await expect(bar).toHaveAttribute('aria-valuenow', '40');
+    // From here every read is the server's, the event's re-read first.
+    release();
     const reread = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -74,10 +77,12 @@ test.describe('the Imports page', () => {
     const admin = await (await newContext()).newPage();
     await signInAs(admin, ADMINISTRATOR);
     await warmUp(admin, '/1');
-    await landWhileRunning(admin.context(), job);
+    const releaseAdmin = await landWhileRunning(admin.context(), job);
     await admin.goto(url);
     await landed(admin);
     await expect(admin.locator('[data-tm-import-running]')).toBeVisible();
+    // From here every read is the server's, the next poll's first.
+    releaseAdmin();
     await expect(admin.locator('[data-tm-import-counts]')).toHaveText(UPDATED_ONE.ar, {
       timeout: 35_000,
     });

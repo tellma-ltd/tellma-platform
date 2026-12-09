@@ -244,24 +244,32 @@ export async function startBackgroundImport(
 }
 
 /**
- * Answers the first read of an import's page with its job still running at
- * 40% and no result yet, the state a page that lands while the job runs
- * shows; every later read is the server's. A sample import ends within
- * moments of its start, before a page can land, so this is how a flow
+ * Answers every read of an import's page with its job still running at 40%
+ * and no result yet, the state a page that lands while the job runs shows,
+ * until the flow releases the job; every read after that is the server's. A
+ * sample import ends within moments of its start, so this is how a flow
  * watches the page follow the job to the outcome the server holds.
+ *
+ * The page re-reads on each of the job's own events and on its poll, and on a
+ * busy host the real job may still be running when the page lands. Answering
+ * only the first read would let such a re-read show the outcome before the
+ * flow sees the running state, so the running answer holds until released.
  *
  * @param context - The context whose page reads the import.
  * @param job - The import's job.
+ * @returns Releases the job: every read after the call is the server's.
  */
-export async function landWhileRunning(context: BrowserContext, job: StartedJob): Promise<void> {
-  let first = true;
+export async function landWhileRunning(
+  context: BrowserContext,
+  job: StartedJob,
+): Promise<() => void> {
+  let held = true;
   await context.route(
     (url) => url.pathname === '/2/api/web/imports/get',
     async (route) => {
-      if (!first || route.request().method() !== 'POST') {
+      if (!held || route.request().method() !== 'POST') {
         return route.fallback();
       }
-      first = false;
       const response = await route.fetch();
       const answer = (await response.json()) as {
         entities: Record<string, unknown>[];
@@ -277,6 +285,9 @@ export async function landWhileRunning(context: BrowserContext, job: StartedJob)
       return route.fulfill({ response, json: answer });
     },
   );
+  return () => {
+    held = false;
+  };
 }
 
 /**
