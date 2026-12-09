@@ -4,11 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
+  type ElementRef,
   inject,
   input,
   type InputSignal,
@@ -16,8 +18,8 @@ import {
   type ModelSignal,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
-import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { TmLocalization, TmTelemetry, TmUrls } from '@tellma/core';
 import { TM_BLOB_FETCHER, type TmBlobFetcher } from '@tellma/core-ui/blob-fetcher';
 import { TmSegment, TmSegmented } from '@tellma/core-ui/segmented';
@@ -48,8 +50,13 @@ import { tmRegisterEmailStrings } from './tm-email-strings';
 //   Types sink.
 // - The frame. The document becomes a UTF-8 `text/html` Blob whose object
 //   URL is the frame's `src` (`srcdoc` is a Trusted Types sink; `src` is
-//   not). The Blob's bytes are UTF-8 whatever the email declares, and an
-//   opaque-origin frame inherits no encoding, so the type names the charset.
+//   not). The viewer sets `src` on the element itself: a `[src]` binding
+//   needs the URL marked trusted through `DomSanitizer`, and Angular hands a
+//   trusted resource URL through a Trusted Types policy of its own,
+//   `angular#unsafe-bypass`, whose creation the app's `trusted-types`
+//   allowlist refuses, with a violation report. The Blob's bytes are UTF-8
+//   whatever the email declares, and an opaque-origin frame inherits no
+//   encoding, so the type names the charset.
 //   The frame is sandboxed with popups alone: no scripts, an opaque origin,
 //   and links that open a new tab outside the sandbox. The URL is revoked
 //   when it is replaced and when the viewer goes.
@@ -370,15 +377,15 @@ export type ɵTmEmailBodyMode = 'html' | 'text';
         </tm-segmented>
       }
       @if (shown() === 'html') {
-        @if (frameUrl(); as url) {
+        @if (frameUrl() !== null) {
           <!-- The document from its object URL, sandboxed: no scripts, an opaque origin, links in a new tab. -->
           <iframe
             class="tm-email-body__view tm-email-body__frame"
             sandbox="allow-popups allow-popups-to-escape-sandbox"
             referrerpolicy="no-referrer"
             [title]="words.frame()"
-            [src]="url"
             (load)="loaded($event)"
+            #frame
           ></iframe>
         } @else {
           <!-- The document's place, busy while its inline images resolve. -->
@@ -398,7 +405,6 @@ export class ɵTmEmailBody {
   readonly #l10n = inject(TmLocalization);
   readonly #urls = inject(TmUrls);
   readonly #fetchBlob = inject(TM_BLOB_FETCHER);
-  readonly #sanitizer = inject(DomSanitizer);
   readonly #telemetry = inject(TmTelemetry);
 
   /** Whether the email has landed; until then a placeholder holds the view's place, and nothing is built or reported. */
@@ -437,7 +443,10 @@ export class ɵTmEmailBody {
   });
 
   /** The frame's object URL, once the document is built; `null` before and for a plain-text email. */
-  protected readonly frameUrl = signal<SafeResourceUrl | null>(null);
+  protected readonly frameUrl = signal<string | null>(null);
+
+  /** The frame element, while the HTML view shows the document. */
+  private readonly frameRef = viewChild<ElementRef<HTMLIFrameElement>>('frame');
 
   /** The object URL the frame shows, revoked when it is replaced and when the viewer goes. */
   #objectUrl: string | null = null;
@@ -454,7 +463,7 @@ export class ɵTmEmailBody {
   /** Whether the first view shown was reported. */
   #reported = false;
 
-  /** Builds the frame's document whenever the HTML or its inline images change, aborting what the last build still fetched. */
+  /** Builds the frame's document whenever the HTML or its inline images change, aborting what the last build still fetched, and points the frame at it. */
   constructor() {
     tmRegisterEmailStrings(this.#l10n);
     effect((onCleanup) => {
@@ -486,6 +495,18 @@ export class ɵTmEmailBody {
           this.#show(ɵtmEmailDocument(ɵtmEmailResolveInline(html, resolved)), resolved.size);
         }
       });
+    });
+    // Points the frame at the document's object URL once it renders, and again when the document changes. A `[src]`
+    // binding would go through Angular's own Trusted Types policy, which the app's allowlist refuses; `src` itself is
+    // not a Trusted Types sink. Only a changed URL is set, since setting the same one would reload the frame.
+    afterRenderEffect({
+      write: () => {
+        const frame = this.frameRef()?.nativeElement;
+        const url = this.frameUrl();
+        if (frame !== undefined && url !== null && frame.getAttribute('src') !== url) {
+          frame.src = url;
+        }
+      },
     });
     inject(DestroyRef).onDestroy(() => this.#revoke());
   }
@@ -545,7 +566,7 @@ export class ɵTmEmailBody {
     }
     this.#objectUrl = URL.createObjectURL(new Blob([document], { type: DOCUMENT_TYPE }));
     // The URL is an object URL of a document the viewer built, shown in a sandboxed frame.
-    this.frameUrl.set(this.#sanitizer.bypassSecurityTrustResourceUrl(this.#objectUrl));
+    this.frameUrl.set(this.#objectUrl);
     // The first view of an email with HTML is its document, once built.
     if (!this.#reported && this.shown() === 'html') {
       this.#report('html');

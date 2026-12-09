@@ -77,46 +77,62 @@ const EMAIL_HTML = [
   '</body></html>',
 ].join('');
 
-/** The routed email, as `outgoing-emails/get` answers it: the wire leaves null members out. */
-const EMAIL_ANSWER = {
-  entities: [
-    {
-      id: EMAIL_ID,
-      state: 'Sent',
-      audience: 'External',
-      from: 'Acme <billing@acme.example>',
-      to: 'buyer@example.com',
-      subject: 'Your invoice',
-      textBody: `${EMAIL_GREETING}\n${EMAIL_LATIN}`,
-      htmlBody: EMAIL_HTML,
-      attemptCount: 1,
-      sentAt: '2026-12-09T08:00:00.000Z',
-      providerMessageId: 'acme-e2e-1',
-      deliveryStatus: 'Delivered',
-      deliveryAt: '2026-12-09T08:01:00.000Z',
-      deliveryRecipient: 'buyer@example.com',
-      outgoingEmailAttachments: [
-        { id: 1, outgoingEmailId: EMAIL_ID, contentId: 'logo@acme', fileId: LOGO_FILE_ID },
-      ],
-      createdAt: '2026-12-09T07:59:00.000Z',
-      createdById: 1,
-      modifiedAt: '2026-12-09T08:01:00.000Z',
-      modifiedById: 1,
-    },
-  ],
-  related: {
-    'core.Blob': [
+/** The email's HTML without its traps: its two lines and its inline image, which the app's policy admits too. */
+const PLAIN_EMAIL_HTML = [
+  '<!DOCTYPE html><html><head></head><body>',
+  `<p id="greeting" dir="rtl">${EMAIL_GREETING}</p>`,
+  `<p id="latin">${EMAIL_LATIN}</p>`,
+  '<img id="inline" src="cid:logo@acme" alt="Acme">',
+  '</body></html>',
+].join('');
+
+/**
+ * The routed email, as `outgoing-emails/get` answers it: the wire leaves null members out.
+ *
+ * @param htmlBody - The email's HTML.
+ * @returns The answer.
+ */
+function emailAnswer(htmlBody: string): object {
+  return {
+    entities: [
       {
-        id: LOGO_FILE_ID,
-        kind: 'email-attachment',
-        contentType: 'image/png',
-        fileName: 'logo.png',
-        size: PNG.length,
+        id: EMAIL_ID,
+        state: 'Sent',
+        audience: 'External',
+        from: 'Acme <billing@acme.example>',
+        to: 'buyer@example.com',
+        subject: 'Your invoice',
+        textBody: `${EMAIL_GREETING}\n${EMAIL_LATIN}`,
+        htmlBody,
+        attemptCount: 1,
+        sentAt: '2026-12-09T08:00:00.000Z',
+        providerMessageId: 'acme-e2e-1',
+        deliveryStatus: 'Delivered',
+        deliveryAt: '2026-12-09T08:01:00.000Z',
+        deliveryRecipient: 'buyer@example.com',
+        outgoingEmailAttachments: [
+          { id: 1, outgoingEmailId: EMAIL_ID, contentId: 'logo@acme', fileId: LOGO_FILE_ID },
+        ],
+        createdAt: '2026-12-09T07:59:00.000Z',
+        createdById: 1,
+        modifiedAt: '2026-12-09T08:01:00.000Z',
+        modifiedById: 1,
       },
     ],
-  },
-  extras: { permissions: [] },
-};
+    related: {
+      'core.Blob': [
+        {
+          id: LOGO_FILE_ID,
+          kind: 'email-attachment',
+          contentType: 'image/png',
+          fileName: 'logo.png',
+          size: PNG.length,
+        },
+      ],
+    },
+    extras: { permissions: [] },
+  };
+}
 
 /** The routed email's read, held until the flow lets it land. */
 export interface HeldEmail {
@@ -132,9 +148,12 @@ export interface HeldEmail {
  * the PNG. Install it before the page opens the email.
  *
  * @param context - The context whose page reads the email.
+ * @param traps - Whether the email's HTML sets its traps; without them it holds its two lines
+ *   and its inline image alone.
  * @returns The held read.
  */
-export async function routeEmail(context: BrowserContext): Promise<HeldEmail> {
+export async function routeEmail(context: BrowserContext, traps = true): Promise<HeldEmail> {
+  const answer = emailAnswer(traps ? EMAIL_HTML : PLAIN_EMAIL_HTML);
   let release: () => void = () => undefined;
   const released = new Promise<void>((resolve) => (release = resolve));
   let reads = 0;
@@ -146,7 +165,7 @@ export async function routeEmail(context: BrowserContext): Promise<HeldEmail> {
       }
       reads += 1;
       await released;
-      return route.fulfill({ json: EMAIL_ANSWER });
+      return route.fulfill({ json: answer });
     },
   );
   await context.route(
