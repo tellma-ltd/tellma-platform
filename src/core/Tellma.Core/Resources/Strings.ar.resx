@@ -1568,6 +1568,9 @@
   <data name="Core_Report_Action_Transfer_Owner" xml:space="preserve">
     <value>المالك الجديد</value>
   </data>
+  <data name="Core_Report_Action_Audience" xml:space="preserve">
+    <value>الجمهور</value>
+  </data>
   <data name="Report_UnknownMember" xml:space="preserve">
     <value>يحتوي تعريف التقرير على عنصر غير معروف أو بشكل غير صحيح، في {pointer}.</value>
   </data>
@@ -1576,6 +1579,78 @@
   </data>
   <data name="Report_InUse" xml:space="preserve">
     <value>{named, plural, =0 {يظهر هذا التقرير في {others, plural, one {لوحة معلومات} two {لوحتي معلومات} few {# لوحات معلومات} many {# لوحة معلومات} other {# لوحة معلومات}}؛ أزله منها قبل حذفه.} other {يظهر هذا التقرير في {dashboards}{others, plural, =0 {} one { ولوحة معلومات أخرى} two { ولوحتي معلومات أخريين} few { و# لوحات معلومات أخرى} many { و# لوحة معلومات أخرى} other { و# لوحة معلومات أخرى}}؛ أزله منها قبل حذفه.}}</value>
+  </data>
+  <data name="Report_UnknownRoot" xml:space="preserve">
+    <value>لا يمكن إنشاء تقارير على «{root}»: فهو ليس مصدرًا يمكن الاستعلام عنه.</value>
+  </data>
+  <data name="Report_KindMismatch" xml:space="preserve">
+    <value>تعريف التقرير لا يطابق نوعه: يجب أن يصف {kind, select, list {قائمة} summary {ملخصًا} pivot {جدولًا محوريًا} other {مخططًا}} ولا شيء غير ذلك.</value>
+  </data>
+  <data name="Report_TermCount" xml:space="preserve">
+    <value>عدد العناصر في {pointer} هو {count}؛ ويجب أن يكون بين {min} و{max}.</value>
+  </data>
+  <data name="Report_UnknownPath" xml:space="preserve">
+    <value>«{path}» ليس عمودًا في مصدر التقرير، في {pointer}.</value>
+  </data>
+  <data name="Report_BlobTermNotInList" xml:space="preserve">
+    <value>لا تُعرض الصور والملفات، مثل «{path}»، إلا في تقرير من نوع قائمة، في {pointer}.</value>
+  </data>
+  <data name="Report_NotATree" xml:space="preserve">
+    <value>لا يُعرض على شكل شجرة إلا رابط إلى سجلات تشكّل شجرة، في {pointer}.</value>
+  </data>
+  <data name="Report_HavingNotAllowed" xml:space="preserve">
+    <value>لا يمكن لتقرير القائمة تصفية المجموعات، في {pointer}؛ استخدم ملخصًا أو جدولًا محوريًا أو مخططًا.</value>
+  </data>
+  <data name="Report_TopOutOfRange" xml:space="preserve">
+    <value>يجب أن يكون عدد الصفوف المعروضة بين {min} و{max}، في {pointer}.</value>
+  </data>
+  <data name="Report_ChartDimensions" xml:space="preserve">
+    <value>{type, select, card {لا تأخذ البطاقة أي بُعد} pie {يأخذ المخطط الدائري بُعدًا واحدًا} doughnut {يأخذ المخطط الحلقي بُعدًا واحدًا} other {يأخذ هذا المخطط بُعدًا واحدًا أو بُعدين}}، لكن عدد الأبعاد المعطاة {count}، في {pointer}.</value>
+  </data>
+  <data name="Report_ChartMeasureNotNumeric" xml:space="preserve">
+    <value>يجب أن يكون مقياس المخطط رقمًا، في {pointer}.</value>
+  </data>
+  <data name="Report_ChartTypeUnsupported" xml:space="preserve">
+    <value>نوع المخطط «{type}» غير متاح بعد، في {pointer}.</value>
+  </data>
+  <data name="Report_DisplayIncompatible" xml:space="preserve">
+    <value>طريقة العرض أو التنسيق هذه لا تناسب القيمة التي ضُبطت عليها، في {pointer}.</value>
+  </data>
+  <data name="Report_EnumSourceInvalid" xml:space="preserve">
+    <value>عرض القيم كتسميات يتطلب مصدرًا واحدًا بالضبط للتسميات، قائمة مسماة أو خيارات، ولا يُضبط أي منهما بدونه، في {pointer}.</value>
+  </data>
+  <data name="Report_UnknownEnum" xml:space="preserve">
+    <value>«{enum}» ليست قائمة قيم معروفة، في {pointer}.</value>
+  </data>
+  <data name="Report_ChoiceInvalid" xml:space="preserve">
+    <value>يجب أن يكون عدد الخيارات بين 1 و100، لكل منها قيمة من نوع العمود لا يكررها خيار آخر وتسميات لا تزيد على 255 حرفًا، في {pointer}.</value>
+  </data>
+  <data name="Report_FormatUnsupported" xml:space="preserve">
+    <value>تعريف التقرير بالصيغة {version}، ولا يمكن لهذا الإصدار قراءتها؛ فهو يقرأ الصيغة {supported}.</value>
+  </data>
+  <data name="Report_TooLarge" xml:space="preserve">
+    <value>تعريف التقرير كبير جدًا: {size} بايت، أكثر من الحد المسموح به وهو {max}.</value>
+  </data>
+  <data name="Report_TotalsNeedMeasure" xml:space="preserve">
+    <value>لا يعرض الملخص الإجماليات إلا إذا كان أحد أعمدته على الأقل تجميعيًا، في {pointer}.</value>
+  </data>
+  <data name="Report_AttributeNotOfDimension" xml:space="preserve">
+    <value>تعرض السمة تفاصيل بُعدها، لذا يجب أن يبدأ مسارها بمسار البُعد، في {pointer}.</value>
+  </data>
+  <data name="Report_AttributesNeedOneRow" xml:space="preserve">
+    <value>لا تُضاف السمات إلا إذا كان للجدول المحوري بُعد صفوف واحد بالضبط، في {pointer}.</value>
+  </data>
+  <data name="Report_ParameterKeyInvalid" xml:space="preserve">
+    <value>يجب أن يبدأ مفتاح المعامل «{key}» بحرف وألا يزيد على 64 حرفًا ورقمًا وشرطة سفلية، في {pointer}.</value>
+  </data>
+  <data name="Report_ParameterKeyDuplicate" xml:space="preserve">
+    <value>مفتاح المعامل «{key}» مستخدم أكثر من مرة، في {pointer}.</value>
+  </data>
+  <data name="Report_ParameterEntityNotNumeric" xml:space="preserve">
+    <value>المعامل «{key}» يختار سجلًا، لذا يجب أن يكون نوعه Numeric، في {pointer}.</value>
+  </data>
+  <data name="Report_ParameterEntityInvalid" xml:space="preserve">
+    <value>«{entity}» ليس مصدرًا يمكن لمعامل اختيار سجلاته، في {pointer}.</value>
   </data>
   <data name="Sharing_StandardReadOnly" xml:space="preserve">
     <value>يمكن مشاركة السجلات القياسية ونشرها، لكن لا يمكن تغييرها أو حذفها أو نقل ملكيتها.</value>

@@ -11,7 +11,9 @@ namespace Tellma.Core.Abstractions.Reports
     // Spec 0033 §3.1: the document's records mirror its camelCase JSON member for member, and are the
     // only code that reads or writes it. Each refuses an unknown member, so a typo never drops a
     // filter; the reserved "running" member is left out of the terms for the same refusal. The
-    // platform's JSON options read and write them; the enums carry their wire spellings.
+    // platform's JSON options read and write them; the enums carry their wire spellings. A member
+    // the shape requires is marked required, so its absence fails the binding rather than binding a
+    // default (a chart's type, a threshold's value) that the document never stated.
 
     /// <summary>A stored report's definition document: its parameters, its row filter, its one kind block and its drill-through columns.</summary>
     /// <param name="FormatVersion">The document's format version; 1.</param>
@@ -24,7 +26,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="DrillColumns">The root's column keys a drill-through lists; summary, pivot and chart only; null for the default.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ReportDocument(
-        int FormatVersion,
+        [property: JsonRequired] int FormatVersion,
         IReadOnlyList<ReportParameter>? Parameters,
         string? Filter,
         ReportList? List,
@@ -105,7 +107,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Label3">The label in content slot 3.</param>
     /// <param name="LabelKey">A string resource key instead of the three labels.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record ReportChoice(JsonElement Value, string? Label, string? Label2, string? Label3, string? LabelKey);
+    public sealed record ReportChoice([property: JsonRequired] JsonElement Value, string? Label, string? Label2, string? Label3, string? LabelKey);
 
     /// <summary>One ordering of a list or summary: a column by its index, or an expression.</summary>
     /// <param name="Term">A zero-based index into the columns; exactly one of it and <paramref name="Expr" />.</param>
@@ -119,7 +121,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="OrderBy">The ordering; null for the default.</param>
     /// <param name="Top">The most rows the report shows; null for all.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record ReportList(IReadOnlyList<ReportTerm> Columns, IReadOnlyList<ReportOrder>? OrderBy, int? Top);
+    public sealed record ReportList([property: JsonRequired] IReadOnlyList<ReportTerm> Columns, IReadOnlyList<ReportOrder>? OrderBy, int? Top);
 
     /// <summary>The block of a summary report: grouping keys and measures.</summary>
     /// <param name="Columns">The keys and measures.</param>
@@ -128,7 +130,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Top">The most groups the report shows; null for all.</param>
     /// <param name="Totals">Whether a totals row shows when the whole result fits on one page.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record ReportSummary(IReadOnlyList<ReportTerm> Columns, IReadOnlyList<ReportOrder>? OrderBy, string? Having, int? Top, bool? Totals);
+    public sealed record ReportSummary([property: JsonRequired] IReadOnlyList<ReportTerm> Columns, IReadOnlyList<ReportOrder>? OrderBy, string? Having, int? Top, bool? Totals);
 
     /// <summary>The block of a pivot report: row and column dimensions, and measures in the cells.</summary>
     /// <param name="Rows">The row dimensions.</param>
@@ -139,9 +141,9 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="ColumnTotals">Whether the grand total column shows.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ReportPivot(
-        IReadOnlyList<ReportDimension> Rows,
-        IReadOnlyList<ReportDimension> Columns,
-        IReadOnlyList<ReportTerm> Measures,
+        [property: JsonRequired] IReadOnlyList<ReportDimension> Rows,
+        [property: JsonRequired] IReadOnlyList<ReportDimension> Columns,
+        [property: JsonRequired] IReadOnlyList<ReportTerm> Measures,
         string? Having,
         bool? RowTotals,
         bool? ColumnTotals);
@@ -157,9 +159,9 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Options">How the chart draws.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ReportChart(
-        ReportChartType Type,
-        IReadOnlyList<ReportDimension> Dimensions,
-        ReportTerm Measure,
+        [property: JsonRequired] ReportChartType Type,
+        [property: JsonRequired] IReadOnlyList<ReportDimension> Dimensions,
+        [property: JsonRequired] ReportTerm Measure,
         string? Having,
         int? Top,
         ReportChartOrderBy? OrderBy,
@@ -190,7 +192,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Value">Where the line is drawn.</param>
     /// <param name="Tone">The line's tone.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record ReportThreshold(double Value, ReportTone Tone);
+    public sealed record ReportThreshold([property: JsonRequired] double Value, [property: JsonRequired] ReportTone Tone);
 
     /// <summary>A parameter a run binds, which the document's expressions name with <c>@key</c>.</summary>
     /// <param name="Key">The parameter's name.</param>
@@ -206,7 +208,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Format">The display's parameters.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ReportParameter(
-        string Key,
+        [property: JsonRequired] string Key,
         string? Label,
         string? Label2,
         string? Label3,

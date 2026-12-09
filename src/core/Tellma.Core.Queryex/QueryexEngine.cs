@@ -8,6 +8,7 @@ using Tellma.Core.Queryex.Binding;
 using Tellma.Core.Queryex.Caching;
 using Tellma.Core.Queryex.Diagnostics;
 using Tellma.Core.Queryex.Pipeline;
+using Tellma.Core.Queryex.Syntax;
 
 namespace Tellma.Core.Queryex
 {
@@ -383,6 +384,55 @@ namespace Tellma.Core.Queryex
             ArgumentNullException.ThrowIfNull(options);
 
             return ParameterBinder.MeasureCondition(_compiler, measure, options);
+        }
+
+        /// <summary>
+        ///     Reads the outermost form of a one-item expression from its syntax alone: a bare path,
+        ///     a function call with its string-literal arguments, or neither.
+        /// </summary>
+        /// <param name="text">The expression text.</param>
+        /// <returns>
+        ///     The form; null when the text does not scan or parse under the default ceilings, holds
+        ///     more than one item, or carries a direction suffix.
+        /// </returns>
+        /// <exception cref="ArgumentNullException"><paramref name="text" /> is null.</exception>
+        /// <remarks>
+        ///     Nothing is bound, so the answer depends on the text alone and holds under every schema:
+        ///     <c>Amount</c> is a path whether or not a root declares it, and <c>month(d, 'uq')</c> is
+        ///     a call to <c>month</c> with a literal second argument whether or not <c>d</c> resolves.
+        /// </remarks>
+        public QueryexOutermost? Outermost(string text)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+
+            // --- One parsed item without a direction, or no answer ---
+            DiagnosticSink sink = new();
+            if (!_compiler.TryParse(text, QueryexLimits.Default, sink, DiagnosticLocation.None, out ExpressionListSyntax? list)
+                || list is not { Items: [ExpressionItemSyntax { Direction: QueryexDirection.None } item] })
+            {
+                return null;
+            }
+
+            // --- Its outermost node, looking through parentheses ---
+            return Unwrapped(item.Expression) switch
+            {
+                PathSyntax path => new QueryexOutermost([.. path.Segments.Select(static segment => segment.Name)], Function: null, Arguments: []),
+                CallSyntax call => new QueryexOutermost(Path: null, call.Name, [.. call.Arguments.Select(static argument => (Unwrapped(argument) as StringSyntax)?.Value)]),
+                _ => new QueryexOutermost(Path: null, Function: null, Arguments: []),
+            };
+        }
+
+        /// <summary>A node with the parentheses around it looked through.</summary>
+        /// <param name="node">The node.</param>
+        /// <returns>The innermost node the parentheses enclose; the node itself when none do.</returns>
+        private static SyntaxNode Unwrapped(SyntaxNode node)
+        {
+            while (node is ParenthesizedSyntax parenthesized)
+            {
+                node = parenthesized.Inner;
+            }
+
+            return node;
         }
 
         /// <summary>Checks the parts of a constant statement the caller is responsible for.</summary>

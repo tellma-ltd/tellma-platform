@@ -1,0 +1,194 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Localization;
+using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Abstractions.Settings;
+using Tellma.Core.Data.Queries;
+using Tellma.Core.Localization;
+using Tellma.Core.Queryex;
+
+namespace Tellma.Core.Reports
+{
+    // Spec 0033 §3.4: the save-time check of a definition document against the tenant's schema,
+    // with no database round trip. This class owns the binding, the root, the kind block, the
+    // counts, the terms' paths and kinds, trees, having and top, the chart's dimensions and
+    // measure, the displays and formats (§3.2, rule 11), the drill-through columns and the
+    // parameters' keys, types, entities and displays (§4.5, §4.6). Expressions are only typed
+    // here, under the parameters whose type is stated: a term whose expression does not type is
+    // left to the compile check (rule 5), which reports why. Save also stores a bare-path
+    // expression as the path it is (§3.1) and a parameter type in its canonical spelling.
+    /// <summary>Checks a stored report's definition document against the tenant's schema and normalizes its spelling.</summary>
+    /// <param name="stacks">The stack registry, which says which roots and entities serve queries.</param>
+    /// <param name="schemas">The query schemas, one per multilingual shape.</param>
+    /// <param name="engine">The query language engine, which types expressions.</param>
+    /// <param name="enums">The composition's C# enums, each under its name.</param>
+    /// <param name="valueSets">The composition's value sets.</param>
+    /// <param name="metadata">The entity metadata, which says which entities are top-level.</param>
+    internal sealed partial class ReportValidator(
+        IStackRegistry stacks,
+        QueryexSchemaProvider schemas,
+        QueryexEngine engine,
+        NamedEnums enums,
+        IValueSetRegistry valueSets,
+        IEntityMetadataProvider metadata)
+    {
+        /// <summary>
+        ///     A parameter key's grammar as JSON Schema spells it: a letter, then up to 63 letters,
+        ///     digits and underscores. ECMAScript's <c>$</c> ends the text, unlike .NET's, which
+        ///     matches before a final line feed, so the validator matches with its own anchors.
+        /// </summary>
+        public const string ParameterKeyPattern = "^[A-Za-z][A-Za-z0-9_]{0,63}$";
+
+        /// <summary>The most columns a list holds.</summary>
+        public const int MaxListColumns = 100;
+
+        /// <summary>The most terms a summary holds.</summary>
+        public const int MaxSummaryColumns = 50;
+
+        /// <summary>The most row dimensions a pivot holds.</summary>
+        public const int MaxPivotRows = 5;
+
+        /// <summary>The most column dimensions a pivot holds.</summary>
+        public const int MaxPivotColumns = 3;
+
+        /// <summary>The most measures a pivot holds.</summary>
+        public const int MaxPivotMeasures = 20;
+
+        /// <summary>The most drill-through columns a document lists.</summary>
+        public const int MaxDrillColumns = 50;
+
+        /// <summary>The most parameters a document declares.</summary>
+        public const int MaxParameters = 20;
+
+        /// <summary>The largest <c>top</c> of a list.</summary>
+        public const int MaxListTop = 10_000;
+
+        /// <summary>The largest <c>top</c> of a summary or a chart.</summary>
+        public const int MaxGroupedTop = 1_000;
+
+        /// <summary>The most choices an enum display lists.</summary>
+        public const int MaxChoices = 100;
+
+        /// <summary>The longest a label may be, in UTF-16 code units.</summary>
+        public const int MaxLabelLength = 255;
+
+        /// <summary>The parameter types, by their names as a document spells them.</summary>
+        private static readonly IReadOnlyList<(string Name, QueryexType Type)> ParameterTypes =
+        [
+            ("Numeric", QueryexType.QxNumeric),
+            ("String", QueryexType.QxString),
+            ("Bool", QueryexType.QxBool),
+            ("Date", QueryexType.QxDate),
+            ("DateTime", QueryexType.QxDateTime),
+            ("DateTimeOffset", QueryexType.QxDateTimeOffset),
+            ("Guid", QueryexType.QxGuid),
+        ];
+
+        /// <summary>The parameter types' names, as a document spells them.</summary>
+        public static IEnumerable<string> ParameterTypeNames => ParameterTypes.Select(static entry => entry.Name);
+
+        /// <summary>The stack registry.</summary>
+        private readonly IStackRegistry _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
+
+        /// <summary>The query schemas.</summary>
+        private readonly QueryexSchemaProvider _schemas = schemas ?? throw new ArgumentNullException(nameof(schemas));
+
+        /// <summary>The query language engine.</summary>
+        private readonly QueryexEngine _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+
+        /// <summary>The named C# enums.</summary>
+        private readonly NamedEnums _enums = enums ?? throw new ArgumentNullException(nameof(enums));
+
+        /// <summary>The value sets.</summary>
+        private readonly IValueSetRegistry _valueSets = valueSets ?? throw new ArgumentNullException(nameof(valueSets));
+
+        /// <summary>The entity metadata.</summary>
+        private readonly IEntityMetadataProvider _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
+
+        /// <summary>Checks a document and normalizes its spelling.</summary>
+        /// <param name="root">The report's root entity, as stored.</param>
+        /// <param name="kind">The report's kind.</param>
+        /// <param name="json">The document's JSON.</param>
+        /// <param name="shape">The tenant's multilingual shape, whose schema the document is checked against.</param>
+        /// <returns>
+        ///     The bound document, normalized when it has no problem; its problems, the stored form
+        ///     over the size limit among them; and its JSON when normalizing changed it and it fits.
+        /// </returns>
+        public ReportValidation Validate(string root, ReportKind kind, string json, MultilingualShape shape)
+        {
+            ArgumentNullException.ThrowIfNull(root);
+            ArgumentNullException.ThrowIfNull(json);
+
+            // --- The binding: a document that does not bind has that one problem ---
+            if (!ReportDocuments.TryParse(json, out ReportDocument? document, out ReportProblem? problem))
+            {
+                return new ReportValidation(null, [problem!], null);
+            }
+
+            // --- The rules, over the document as written; then its stored form ---
+            Run run = new(this, _schemas.Map(shape), root, kind, document!);
+            run.Check();
+            string? rewritten = run.Changed ? JsonSerializer.Serialize(run.Document, TellmaJson.Options) : null;
+
+            // --- The stored form within the size limit too: its encoder escapes what the author may have written plainly ---
+            int size = rewritten is null ? 0 : Encoding.UTF8.GetByteCount(rewritten);
+            return size > ReportDocuments.MaxSize
+                ? new ReportValidation(
+                    run.Document,
+                    [.. run.Problems, ReportProblem.Of(ReportValidationCodes.TooLarge, string.Empty, ("size", size), ("max", ReportDocuments.MaxSize))],
+                    null)
+                : new ReportValidation(run.Document, run.Problems, rewritten);
+        }
+
+        /// <summary>A parameter type by its name, ignoring case.</summary>
+        /// <param name="name">The name.</param>
+        /// <returns>The canonical name and the type; null when the name is no parameter type.</returns>
+        internal static (string Name, QueryexType Type)? ParameterType(string name)
+        {
+            foreach ((string Name, QueryexType Type) entry in ParameterTypes)
+            {
+                if (string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return entry;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>A display's wire spelling, as the document writes it.</summary>
+        /// <param name="display">The display.</param>
+        /// <returns>The spelling, such as <c>monthName</c>.</returns>
+        internal static string? Spelling(ReportDisplay? display)
+        {
+            return display is null ? null : JsonSerializer.SerializeToElement(display.Value, TellmaJson.Options).GetString();
+        }
+
+        /// <summary>A query language type's name, as the wire spells it.</summary>
+        /// <param name="type">The type.</param>
+        /// <returns>The name, such as <c>Numeric</c>; null when the type is not known.</returns>
+        internal static string? Spelling(QueryexType? type)
+        {
+            return type?.ToString()[2..];
+        }
+
+        /// <summary>A parameter's key: a letter, then up to 63 letters, digits and underscores.</summary>
+        /// <returns>The pattern.</returns>
+        [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant)]
+        private static partial Regex ParameterKey();
+
+        /// <summary>A plain identifier: a path segment that a column key can hold.</summary>
+        /// <returns>The pattern.</returns>
+        [GeneratedRegex(@"\A[\p{L}_][\p{L}\p{Nd}_]*\z", RegexOptions.CultureInvariant)]
+        private static partial Regex Identifier();
+    }
+}

@@ -16,6 +16,7 @@ using Tellma.Core.Abstractions.Email;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Support;
 using Tellma.Core.Abstractions.Validation;
@@ -140,7 +141,7 @@ namespace Tellma.Core.Tests.Localization
             [
                 typeof(ValidationCodes), typeof(SettingsValidationCodes), typeof(AccessCodes), typeof(BlobRejectedException), typeof(OutgoingEmailCodes),
                 typeof(JobEnqueueCodes), typeof(JobErrorCodes), typeof(JobValidationCodes), typeof(ScheduleValidationCodes), typeof(NotificationValidationCodes),
-                typeof(SupportRequestCodes),
+                typeof(SupportRequestCodes), typeof(ReportValidationCodes),
             ];
 
             // The codes that never reach a user: the two lease codes are caught by the worker and the

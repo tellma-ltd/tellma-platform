@@ -1,0 +1,33 @@
+{
+  "root": "fixture.Widget",
+  "kind": "Summary",
+  "expected": [],
+  "document": {
+    "formatVersion": 1,
+    "summary": {
+      "columns": [
+        {
+          "path": "Kind"
+        },
+        {
+          "expr": "startOfQuarter(DueOn, 'uq')",
+          "format": {
+            "dateStyle": "long"
+          }
+        },
+        {
+          "expr": "sum(Price)",
+          "display": "percent"
+        }
+      ],
+      "having": "sum(Price) > 0",
+      "totals": true,
+      "top": 100
+    },
+    "drillColumns": [
+      "Code",
+      "Name",
+      "Price"
+    ]
+  }
+}

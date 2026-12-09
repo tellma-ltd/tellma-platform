@@ -1,0 +1,64 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "/parameters/1/key",
+      "code": "Report.ParameterKeyDuplicate"
+    },
+    {
+      "pointer": "/parameters/2/key",
+      "code": "Report.ParameterKeyInvalid"
+    },
+    {
+      "pointer": "/parameters/3/entity",
+      "code": "Report.ParameterEntityNotNumeric"
+    },
+    {
+      "pointer": "/parameters/4/entity",
+      "code": "Report.ParameterEntityInvalid"
+    },
+    {
+      "pointer": "/parameters/5/display",
+      "code": "Report.DisplayIncompatible"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "parameters": [
+      {
+        "key": "From",
+        "type": "Date"
+      },
+      {
+        "key": "from",
+        "type": "Date"
+      },
+      {
+        "key": "_x"
+      },
+      {
+        "key": "Who",
+        "type": "String",
+        "entity": "core.User"
+      },
+      {
+        "key": "Part",
+        "entity": "fixture.WidgetPart"
+      },
+      {
+        "key": "Center",
+        "entity": "gl.Center",
+        "display": "integer"
+      }
+    ],
+    "filter": "DueOn >= @From",
+    "list": {
+      "columns": [
+        {
+          "path": "Name"
+        }
+      ]
+    }
+  }
+}

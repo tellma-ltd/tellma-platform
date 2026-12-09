@@ -1,0 +1,40 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [],
+  "document": {
+    "formatVersion": 1,
+    "filter": "Price > 0",
+    "list": {
+      "columns": [
+        {
+          "path": "Code"
+        },
+        {
+          "path": "Name",
+          "label": "Widget",
+          "label2": "الأداة"
+        },
+        {
+          "path": "Kind"
+        },
+        {
+          "path": "Image"
+        },
+        {
+          "expr": "Price * 2",
+          "display": "number",
+          "format": {
+            "decimals": 2
+          }
+        }
+      ],
+      "orderBy": [
+        {
+          "term": 0
+        }
+      ],
+      "top": 500
+    }
+  }
+}

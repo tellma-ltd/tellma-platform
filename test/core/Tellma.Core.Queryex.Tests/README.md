@@ -5,7 +5,7 @@ and cross-platform.
 
 | Folder | What it proves |
 |---|---|
-| `Syntax/` | Scanning and parsing: what the grammar accepts, what it refuses, and where it says the problem is. Also what the printer writes back: arguments written into a text as literals of every type, wherever precedence puts them, with the omitted parameters folded first, and the rows a measure's conditions admit. |
+| `Syntax/` | Scanning and parsing: what the grammar accepts, what it refuses, and where it says the problem is. Also what the printer writes back: arguments written into a text as literals of every type, wherever precedence puts them, with the omitted parameters folded first, and the rows a measure's conditions admit. And the outermost form of a single unordered item: its path, or its call's name and literal arguments. |
 | `Binding/` | Type checking, coercion, overload resolution, the mode rules, and what discovery reports to an authoring tool — the path each parameter is compared with, the tree position a hierarchy predicate reads off the root, and the filter's top-level restrictions included — and text of two collations refused at the operation that combines it. |
 | `Functions/` | The registry's own consistency: no two overloads can tie, every pattern uses only the arguments its signature declares, every result that promises presence comes from an emission that tolerates absence. Also the caller errors of mapping a calendar's month table. |
 | `Corpus/` | The conformance corpus: every case binds to the type and nullity it must, or produces the diagnostic it must — and every whole query and every constant statement emits the SQL its snapshot holds. |

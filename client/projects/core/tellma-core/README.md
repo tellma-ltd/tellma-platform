@@ -147,6 +147,10 @@ another tenant, or when a `404 tenant-not-found` takes it. `tmSingleLiveTenant` 
 single-membership rule, run over `src/launch/launch-landing-vectors.json`, which the server's
 landing test links too.
 
+`src/reports/report-document.schema.json` is the JSON Schema of a stored report's definition
+document, exported by the server from the records that bind it and checked in by its schema test.
+The client's report types are checked against it; nothing imports it at run time.
+
 ## Client state
 
 `TmClientStore` (`src/state/store/`) is the only owner of IndexedDB and of the boot record. One

@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Text.Json;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Queryex;
@@ -14,8 +16,9 @@ namespace Tellma.Core.Tests.Reports
 {
     /// <summary>
     ///     The reports' service hooks: default titles per slot in each slot's tenant language, derived
-    ///     again under a changed root or kind; the document's strict binding; the query language
-    ///     version; the seeds' reserved codes; and the dashboards that block a delete.
+    ///     again under a changed root or kind; the document's binding, its structural check and its
+    ///     normalized storage; the query language version; the seeds' reserved codes; and the
+    ///     dashboards that block a delete.
     /// </summary>
     public sealed class ReportServiceTests : IDisposable
     {
@@ -140,6 +143,65 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal(pointer, Assert.Single(context.Errors.Items).Arguments["pointer"]);
         }
 
+        [Theory]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "heatmap", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.ChartTypeUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "display": "currency" } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ], "having": "count() > 1" } }""", "/list/having", ReportValidationCodes.HavingNotAllowed)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { } }""", "/list/columns", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "list": { "columns": [ { "path": "Name" } ] } }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""", "/formatVersion", ReportValidationCodes.FormatUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Nope" } ] } }""", "/list/columns/0/path", ReportValidationCodes.UnknownPath)]
+        public async Task A_structural_violation_is_refused_with_its_code_at_the_members_pointer(string json, string pointer, string code)
+        {
+            Report row = SharingKit.Row();
+            row.DefinitionJson = json;
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Equal([("[0].DefinitionJson", code)], AccessRulesHarness.Errors(context.Errors));
+            Assert.Equal(pointer, Assert.Single(context.Errors.Items).Arguments["pointer"]);
+        }
+
+        [Fact]
+        public async Task A_document_over_256_KiB_is_refused_before_it_is_read()
+        {
+            Report row = SharingKit.Row();
+            row.DefinitionJson = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "{{new string('a', 256 * 1024)}}" } ] } }""";
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Equal([("[0].DefinitionJson", ReportValidationCodes.TooLarge)], AccessRulesHarness.Errors(context.Errors));
+            Assert.Equal(string.Empty, Assert.Single(context.Errors.Items).Arguments["pointer"]);
+        }
+
+        [Fact]
+        public async Task A_root_without_a_query_surface_is_refused()
+        {
+            Report row = SharingKit.Row();
+            row.Root = "core.Nope";
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Contains(("[0].DefinitionJson", ReportValidationCodes.UnknownRoot), AccessRulesHarness.Errors(context.Errors));
+        }
+
+        [Fact]
+        public async Task Save_stores_a_bare_path_expression_as_its_path()
+        {
+            Report row = SharingKit.Row();
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "Email", "label": "Who" } ] } }""";
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Empty(AccessRulesHarness.Errors(context.Errors));
+            ReportTerm column = Assert.Single(JsonSerializer.Deserialize<ReportDocument>(row.DefinitionJson, TellmaJson.Options)!.List!.Columns);
+            Assert.Equal(("Email", null, "Who"), (column.Path, column.Expr, column.Label));
+        }
+
         [Fact]
         public async Task A_bound_document_saves_and_a_new_row_takes_the_current_query_language_version()
         {
@@ -156,7 +218,8 @@ namespace Tellma.Core.Tests.Reports
         [Theory]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name", "label": "Renamed" } ] } }""", false)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""", true)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Name" } ] } }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Id * 1" } ] } }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Email" } ] } }""", false)]
         public async Task An_update_keeps_its_stored_version_unless_an_expression_changed(string json, bool changed)
         {
             Report before = SharingKit.Row(id: 5);

@@ -263,7 +263,8 @@ test.describe('settings', () => {
     await expect(page.getByRole('button', { name: text.edit, exact: true })).toBeVisible();
   });
 
-  test('replaces a secret without ever showing it, then clears it', async ({
+  // Quarantined: chunk-*.js ERR_ABORTED as the page opens, ChunkLoadError, then the offline view; Linux runner, chromium-ar.
+  test('replaces a secret without ever showing it, then clears it @quarantine', async ({
     page,
     cast,
     text,
