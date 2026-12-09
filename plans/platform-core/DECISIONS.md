@@ -386,7 +386,26 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
-### D-492 (orchestrator, 2026-12-09): Tier 2 complete; Tier 3 release order
+## D-495: PC-184 integrates ahead of PC-215; PC-215 takes a narrow fix3 (2026-12-09)
+
+PC-215 came back from fix2 held at 6cd747f3, but its own run of the `@cross-engine` outgoing-emails spec fails in Firefox (routed `outgoing-emails/get` never sees the read: Playwright routes service-worker requests only in Chromium) and in WebKit (the CSP watch records a `trusted-types-policy` violation from the email frame's `src` binding). CI runs those engines only nightly, so the checkpoint would land green and fail every night; the WebKit one may also be a real Safari defect. PROCESS has no fix3 step. Ruling: PC-215 takes a narrow fix3 for these two failures only, without widening the app's trusted-types allowlist (if that looks necessary, the agent stops and reports); no extra review round, since R1 and R2 are closed and the change is confined to the frame binding and the spec's routing. PC-184 was held and next in the queue, so it integrates now and PC-215 follows. The fix2 agent also ran one filtered integration class against its brief; the failure it found is a machine-time-zone dependence unrelated to the checkpoint, queued as PC-F171.
+
+## D-494: report definition validator questions for Ahmad (PC-184)
+
+- **Context:** PC-184 implements spec 0033's definition document and structural validator. Review 1 raised three points the spec leaves open or does not list.
+- **Decision (applied now, nothing waits):**
+  1. Spec 0033 §3.1 rewrites a bare-path `expr` to `path`. For a multilingual name (slot 1) that turns an expression into a column key showing the active slot, which can change its kind and refuse a display the author stated. PC-184 checks the document as written and rewrites only terms whose meaning is unchanged; other bare-path `expr` terms stay as `expr`. Deviation in PC-184's review file.
+  2. Rule 1's `UnknownRoot` has no stated pointer; PC-184 reports it at `[i].DefinitionJson` with an empty pointer and the root as its argument.
+  3. PC-184 adds a public `QueryexEngine.Outermost` / `QueryexOutermost`, which spec 0010 Part F's list of engine changes does not include.
+- **For Ahmad:** confirm or correct (1), say where (2) should point if not the document root, and bring spec 0010 Part F in line with (3) or rule it out.
+
+## D-493: the email viewer leaves explicit target=_self links to the re-show guard (PC-215)
+
+- **Context:** PC-215's sandboxed email body viewer (spec 0032 §10) prefixes the email with a CSP and shows it in a sandboxed frame without scripts, popups or top navigation. Review 2 (R2-2) found that a link with an explicit `target=_self` still navigates the frame. The remote page loads with its subresources before the viewer's guard notices the load and shows the email again; a remote page that never finishes loading stays shown. §10.2 forbids parsing or rewriting the email's markup, so the viewer cannot strip or retarget such links.
+- **Decision:** PC-215 adds `<base target="_blank">` to the prefix. Without allow-popups, links that carry no target then do nothing, so only explicit `target=_self` (or `_parent`/`_top`, which the sandbox already confines to the frame) remain. Those are left to the re-show guard, and the deviation in PC-215's review file states exactly what loads. No run waits on this.
+- **For Ahmad:** accept this limitation, or rule that §10.2 should allow a narrow target rewrite (or a server-side sanitizing pass at send time) so the viewer can neutralize `_self` links entirely. Either way, it is a spec 0032 question; a ruling would be applied as a fix item.
+
+## D-492 (orchestrator, 2026-12-09): Tier 2 complete; Tier 3 release order
 
 Tier 2 closed when PC-172 landed at e9c8596e. Ahmad's 2026-12-08 instruction defers fix rows unless they block a T2 or T3 item. PC-F114 gates PC-183 (D-229), so it integrates now, as the head of the queue, in pc-f5; pc-f2 stays with the parked PC-F141. The release order is PC-F114, then PC-178, then PC-183, then each new T3 item as it finishes. PC-180, the only T3 item check_deps reports ready, starts in pc-3. The other fix rows wait for the end of the run.
 
