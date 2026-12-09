@@ -25,6 +25,7 @@ export {
   type TmCspViolation,
   type TmCspWatch,
 } from './tm-app';
+export { TM_EMAIL_FRAME_POLICY } from './tm-csp-scope';
 export { TM_E2E_ENV, tmE2eHost, type TmE2eHost } from './tm-e2e-host';
 export {
   tmCallsRoute,

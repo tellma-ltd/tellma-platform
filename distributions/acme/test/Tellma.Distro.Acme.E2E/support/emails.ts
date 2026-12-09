@@ -3,6 +3,9 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import type { BrowserContext, FrameLocator, Locator, Page } from '@playwright/test';
 
 // The outgoing email page's routed email, which the email flows share (spec
@@ -10,11 +13,14 @@ import type { BrowserContext, FrameLocator, Locator, Page } from '@playwright/te
 // image and remote content, so the flows answer the email's read
 // themselves: a held answer the flow releases, which every read gets, of an
 // email whose body sets each trap the viewer must defuse (an Arabic line
-// with no declared charset, a `cid:` image, a remote image and style sheet,
-// a script, a refresh to a remote page and a link aimed at the frame
-// itself), with the inline image's file answered too. Every request to the
-// remote host is counted and answered with a page of its own, so a load the
-// viewer lets through shows up both in the count and in the frame.
+// with no declared charset, a `cid:` image, a `data:` font face, a remote
+// image and style sheet, a script, a refresh to a remote page, a link with
+// no target and a link aimed at the frame itself), with the inline image's
+// file answered too.
+// Every request to the remote host is counted and answered: an image with a
+// real PNG, so a refused image is told from one that failed to decode, and
+// anything else with a page of its own, so a load the viewer lets through
+// shows up both in the count and in the frame.
 
 /** The routed email's id, which no sample email has. */
 export const EMAIL_ID = 990_001;
@@ -40,17 +46,33 @@ export const EMAIL_LATIN = 'Your invoice is attached.';
 /** The data the email's script would post to the page, had it run. */
 export const SCRIPT_RAN = 'acme-email-script-ran';
 
+/** A small real font, the platform's own, which the email carries as a `data:` font. */
+const FONT = readFileSync(
+  fileURLToPath(
+    new URL(
+      '../../../../../client/projects/core/tellma-core-ui/fonts/noto-sans-mono-latin-400-normal.woff2',
+      import.meta.url,
+    ),
+  ),
+);
+
+/** The family of the email's `data:` font, which its Latin line uses. */
+export const EMAIL_FONT = 'acme-probe';
+
 /** The email's HTML: a standards-mode document with no charset of its own, setting every trap. */
 const EMAIL_HTML = [
   '<!DOCTYPE html><html><head>',
   `<meta http-equiv="refresh" content="0;url=https://${REMOTE_HOST}/refresh">`,
   `<link rel="stylesheet" href="https://${REMOTE_HOST}/sheet.css">`,
   `<script>parent.postMessage('${SCRIPT_RAN}', '*')</script>`,
+  `<style>@font-face { font-family: ${EMAIL_FONT}; src: url(data:font/woff2;base64,${FONT.toString('base64')}); }`,
+  `#latin { font-family: ${EMAIL_FONT}; }</style>`,
   '</head><body>',
   `<p id="greeting" dir="rtl">${EMAIL_GREETING}</p>`,
   `<p id="latin">${EMAIL_LATIN}</p>`,
   '<img id="inline" src="cid:logo@acme" alt="Acme">',
   `<img id="remote" src="https://${REMOTE_HOST}/pixel.png" alt="">`,
+  `<a id="plain" href="https://${REMOTE_HOST}/plain">Open</a>`,
   `<a id="self" target="_self" href="https://${REMOTE_HOST}/self">Open here</a>`,
   '</body></html>',
 ].join('');
@@ -135,8 +157,9 @@ export async function routeEmail(context: BrowserContext): Promise<HeldEmail> {
 }
 
 /**
- * Counts every request to the remote host, answering each with a page of
- * its own, so a navigation the viewer lets through shows that page.
+ * Counts every request to the remote host, answering an image with the PNG,
+ * so an image the viewer lets through decodes, and anything else with a
+ * page of its own, so a navigation the viewer lets through shows that page.
  *
  * @param context - The context.
  * @returns The URLs requested so far, oldest first.
@@ -147,6 +170,9 @@ export async function countRemote(context: BrowserContext): Promise<() => readon
     (url) => url.hostname === REMOTE_HOST,
     (route) => {
       hits.push(route.request().url());
+      if (new URL(route.request().url()).pathname.endsWith('.png')) {
+        return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+      }
       return route.fulfill({
         status: 200,
         contentType: 'text/html',

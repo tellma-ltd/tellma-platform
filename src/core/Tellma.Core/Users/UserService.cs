@@ -187,7 +187,7 @@ namespace Tellma.Core.Users
         /// <summary>Why a row refuses an ability: the system user refuses every one.</summary>
         /// <param name="row">The row.</param>
         /// <param name="ability">The ability.</param>
-        /// <returns>The reason's resource key, or null.</returns>
+        /// <returns>The reason's code, such as <c>Users.SystemUserImmutable</c>, whose resource is the code with <c>.</c> as <c>_</c>; or null.</returns>
         protected override string? RefuseOnRecord(TUser row, string ability)
         {
             ArgumentNullException.ThrowIfNull(row);

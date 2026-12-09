@@ -14,7 +14,8 @@ import { TRANSFER_TEXT } from '../support/transfer';
 
 // The schedule page against the real server (spec 0032 §9, §13): a
 // platform built-in schedule shows its "Built-in" badge and its status
-// aside; its Actions menu offers no Take over or Deactivate and disables
+// aside, whose next run the scheduler set (a time, and how long until it),
+// from the read's state extra; its Actions menu offers no Take over or Deactivate and disables
 // Delete with the server's reason, from the read's `permissions` extra; in
 // edit mode, every field but its names, cron expression and time zone shows
 // the lock, and the cron expression takes input; and Run now starts its job,
@@ -104,6 +105,8 @@ interface SchedulesText {
   readonly deactivate: string;
   /** The server's reason a built-in schedule refuses Delete. */
   readonly immutable: string;
+  /** The status aside's next run while the schedule has none. */
+  readonly notScheduled: string;
 }
 
 /** The words in each language, as the server's labels and the platform's strings word them. */
@@ -115,6 +118,7 @@ const SCHEDULES_TEXT: Readonly<Record<AcmeLanguage, SchedulesText>> = {
     deactivate: 'Deactivate',
     immutable:
       'This schedule is built in: only its names, cron expression and time zone can change, and it cannot be deleted or taken over.',
+    notScheduled: 'Not scheduled',
   },
   ar: {
     builtIn: 'مدمج',
@@ -123,6 +127,7 @@ const SCHEDULES_TEXT: Readonly<Record<AcmeLanguage, SchedulesText>> = {
     deactivate: 'إلغاء التفعيل',
     immutable:
       'هذا الجدول مدمج: لا يتغير منه إلا أسماؤه وتعبير cron والمنطقة الزمنية، ولا يمكن حذفه أو تولي ملكيته.',
+    notScheduled: 'غير مجدول',
   },
 };
 
@@ -142,6 +147,19 @@ test.describe('the schedule page', () => {
     // --- The title row's badge and the status aside ---
     await expect(page.locator('[data-tm-schedule-built-in]')).toHaveText(words.builtIn);
     await expect(page.locator(`${DETAILS.aside} tm-schedule-status dt`)).toHaveCount(5);
+    // The next run, from the state extra: the scheduler sets it on its first pass, so a fresh
+    // database's page reads again until it has.
+    const next = page.locator(`${DETAILS.aside} [data-tm-schedule-next]`);
+    await expect(async () => {
+      if ((await next.locator('tm-relative-time').count()) === 0) {
+        await page.reload();
+        await landed(page);
+      }
+      await expect(next.locator('tm-relative-time')).toHaveCount(1, { timeout: 1_000 });
+    }).toPass({ timeout: 60_000 });
+    await expect(next).not.toContainText(words.notScheduled);
+    await expect(next.locator('tm-value')).toHaveText(/[0-9\u0660-\u0669]/u);
+    await expect(next.locator('tm-relative-time')).not.toHaveText('');
 
     // --- The Actions menu: no Take over or Deactivate, and Delete disabled with its reason ---
     await page.locator('.tm-details__actions').click();

@@ -21,6 +21,7 @@ import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { TmLocalization, TmTelemetry, TmUrls } from '@tellma/core';
 import { TM_BLOB_FETCHER, type TmBlobFetcher } from '@tellma/core-ui/blob-fetcher';
 import { TmSegment, TmSegmented } from '@tellma/core-ui/segmented';
+import { TmSpinner } from '@tellma/core-ui/spinner';
 
 import { tmRegisterEmailStrings } from './tm-email-strings';
 
@@ -31,15 +32,20 @@ import { tmRegisterEmailStrings } from './tm-email-strings';
 //   fetched through TM_BLOB_FETCHER and written into the HTML as a `data:`
 //   URL; an image over 2 MiB, or a part that is not an image, stays
 //   unresolved. The fetches abort when the viewer goes or its email changes.
+//   The view shows busy while they run, for 5 seconds at most: then the
+//   document is built with what resolved, and the rest stay unresolved.
 // - The document. The HTML string is prefixed with a Content-Security-Policy
 //   meta tag, which lets the frame load only `data:` images and fonts and
 //   inline styles, whatever policy a `blob:` document inherits in a given
 //   engine; a meta tag that turns DNS prefetching off; and
 //   `<base target="_blank">`, so links open a new tab. The prefix goes after
-//   the email's own doctype when the HTML starts with one, so a standards-mode
-//   email keeps its mode; anywhere else, the tags would end the doctype's
-//   chance and the email would render in quirks mode. The string is matched,
-//   never parsed: `DOMParser` is a Trusted Types sink.
+//   the email's own doctype when the HTML opens with one, past the byte order
+//   mark, white space, comments and bogus comments (an XML declaration is
+//   one) the parser lets precede it, so the email keeps its rendering mode;
+//   anywhere else, the tags would end the doctype's chance and the email
+//   would render in quirks mode. The string is scanned the way the HTML
+//   tokenizer reads those tokens, never parsed: `DOMParser` is a Trusted
+//   Types sink.
 // - The frame. The document becomes a UTF-8 `text/html` Blob whose object
 //   URL is the frame's `src` (`srcdoc` is a Trusted Types sink; `src` is
 //   not). The Blob's bytes are UTF-8 whatever the email declares, and an
@@ -50,7 +56,10 @@ import { tmRegisterEmailStrings } from './tm-email-strings';
 // - Navigation. A link the email aims at its own frame (`target="_self"`)
 //   overrides the base; the frame reports each load, and any load after the
 //   document's own means it left the document, so the viewer shows the
-//   document again from a fresh object URL.
+//   document again, replacing the frame's history entry rather than adding
+//   one, so Back still leaves the page. Loads are counted per frame element:
+//   the HTML / Text switch makes a new one, whose first load is the
+//   document's own. A remote page whose load never completes stays shown.
 // - Geometry. The frame and the text share one fixed height, 480 px (320 px
 //   below sm), and scroll inside; an HTML / Text control sits above when the
 //   email has HTML, and the line on remote content always sits below. Until
@@ -82,12 +91,11 @@ export const ɵTM_EMAIL_DOCUMENT_PREFIX =
   `<meta http-equiv="x-dns-prefetch-control" content="off">` +
   `<base target="_blank">`;
 
-/**
- * The doctype an HTML string starts with, after a byte order mark and white
- * space: the tokenizer ends a doctype at its first `>`, so this match ends
- * where the parser's doctype does.
- */
-const LEADING_DOCTYPE = /^\uFEFF?[\t\n\f\r ]*<!doctype[^>]*>/i;
+/** How long the view waits for its inline images before it shows the document without those still to come, in milliseconds. Internal: exported for the specs. */
+export const ɵTM_EMAIL_INLINE_IMAGE_WAIT_MS = 5_000;
+
+/** The white space the parser passes over before a doctype: tab, line feed, form feed, carriage return and space. */
+const WHITE_SPACE = /[\t\n\f\r ]/;
 
 /** The type of the frame's document: HTML, its bytes UTF-8 whatever the email declares. */
 const DOCUMENT_TYPE = 'text/html;charset=utf-8';
@@ -96,16 +104,61 @@ const DOCUMENT_TYPE = 'text/html;charset=utf-8';
 const CID_REFERENCE = /\bcid:([^\s"'()<>]+)/gi;
 
 /**
+ * Where the prefix goes in an HTML string: just after the doctype it opens
+ * with, past what the parser lets precede one without leaving its rendering
+ * mode (a byte order mark, then white space, comments and bogus comments),
+ * each ended where the HTML tokenizer ends it; at the start when anything
+ * else comes first, or no doctype does.
+ *
+ * @param html - The email's HTML.
+ * @returns The offset.
+ */
+function prefixAt(html: string): number {
+  let at = html.startsWith('\uFEFF') ? 1 : 0;
+  for (;;) {
+    while (WHITE_SPACE.test(html.charAt(at))) {
+      at += 1;
+    }
+    const head = html.slice(at, at + 9).toLowerCase();
+    let end: number;
+    if (head === '<!doctype') {
+      // A doctype ends at its first ">", even inside a quoted identifier.
+      end = html.indexOf('>', at);
+      return end < 0 ? 0 : end + 1;
+    }
+    if (head.startsWith('<!--')) {
+      // A comment ends at its first "-->", whose dashes may be the opener's own ("<!-->", "<!--->"),
+      // or at its first "--!>" after the opener, whichever ends first.
+      const close = html.indexOf('-->', at + 2);
+      const bang = html.indexOf('--!>', at + 4);
+      end = close < 0 ? (bang < 0 ? -1 : bang + 4) : bang < 0 ? close + 3 : Math.min(close + 3, bang + 4);
+    } else if (head.startsWith('<?') || head.startsWith('<!')) {
+      // A bogus comment, which "<?" opens, and "<!" that opens neither a doctype nor a comment: it ends at its first ">".
+      end = html.indexOf('>', at + 2);
+      end = end < 0 ? -1 : end + 1;
+    } else {
+      return 0;
+    }
+    // A comment the HTML never ends runs to its end, so no doctype follows.
+    if (end < 0) {
+      return 0;
+    }
+    at = end;
+  }
+}
+
+/**
  * An email's frame document: its HTML behind the prefix's tags, which go
- * after the doctype the HTML starts with, if any, and first otherwise; the
- * string is matched, never parsed. Internal: exported for the specs.
+ * after the doctype the HTML opens with, past the comments and white space
+ * before it, and first otherwise; the string is scanned, never parsed.
+ * Internal: exported for the specs.
  *
  * @param html - The email's HTML.
  * @returns The document's text.
  */
 export function ɵtmEmailDocument(html: string): string {
-  const doctype = LEADING_DOCTYPE.exec(html)?.[0] ?? '';
-  return doctype + ɵTM_EMAIL_DOCUMENT_PREFIX + html.slice(doctype.length);
+  const at = prefixAt(html);
+  return html.slice(0, at) + ɵTM_EMAIL_DOCUMENT_PREFIX + html.slice(at);
 }
 
 /**
@@ -185,25 +238,34 @@ function dataUrlOf(blob: Blob): Promise<string> {
 /**
  * Fetches an email's inline images as `data:` URLs: each one an image no
  * larger than 2 MiB; one that fails, is too large or is not an image stays
- * out. Internal: exported for the specs.
+ * out, and so does one still to come when the wait ends, whose fetch is
+ * then aborted. Internal: exported for the specs.
  *
  * @param files - The files, by the comparable Content-ID.
  * @param fetchBlob - The blob fetcher.
  * @param urlOf - A file's URL.
  * @param signal - Aborts every fetch.
- * @returns The `data:` URLs, by the comparable Content-ID.
+ * @param waitMs - How long to wait for them, in milliseconds.
+ * @returns The `data:` URLs that resolved in time, by the comparable Content-ID.
  */
 export async function ɵtmEmailFetchInline(
   files: ReadonlyMap<string, number>,
   fetchBlob: TmBlobFetcher,
   urlOf: (fileId: number) => string,
   signal: AbortSignal,
+  waitMs: number,
 ): Promise<ReadonlyMap<string, string>> {
   const resolved = new Map<string, string>();
-  await Promise.all(
+  // The wait ends when every fetch settles, when the wait runs out, or when the caller aborts, whichever comes first.
+  const late = new AbortController();
+  let finish: () => void = () => undefined;
+  const stopped = new Promise<void>((resolve) => (finish = resolve));
+  const timer = setTimeout(finish, waitMs);
+  signal.addEventListener('abort', finish, { once: true });
+  const fetched = Promise.all(
     [...files].map(async ([key, fileId]) => {
       try {
-        const { status, blob } = await fetchBlob(urlOf(fileId), { signal });
+        const { status, blob } = await fetchBlob(urlOf(fileId), { signal: AbortSignal.any([signal, late.signal]) });
         if (status === 200 && blob !== null && blob.size <= ɵTM_EMAIL_INLINE_IMAGE_MAX_BYTES && blob.type.startsWith('image/')) {
           resolved.set(key, await dataUrlOf(blob));
         }
@@ -212,7 +274,12 @@ export async function ɵtmEmailFetchInline(
       }
     }),
   );
-  return resolved;
+  await Promise.race([fetched, stopped]);
+  clearTimeout(timer);
+  signal.removeEventListener('abort', finish);
+  // What is still fetching comes too late: it stops, and what resolved so far is the result.
+  late.abort();
+  return new Map(resolved);
 }
 
 /** The view the viewer shows. */
@@ -225,7 +292,7 @@ export type ɵTmEmailBodyMode = 'html' | 'text';
  */
 @Component({
   selector: 'tm-email-body',
-  imports: [TmSegment, TmSegmented],
+  imports: [TmSegment, TmSegmented, TmSpinner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'tm-email-body' },
   styles: `
@@ -270,6 +337,14 @@ export type ɵTmEmailBodyMode = 'html' | 'text';
       overflow-wrap: anywhere;
     }
 
+    /* The document's place while its inline images resolve: a spinner in its middle. */
+    .tm-email-body__busy {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+    }
+
     /* The control's row, held while the email lands. */
     .tm-email-body__control-space {
       block-size: var(--field-height-sm);
@@ -306,8 +381,10 @@ export type ɵTmEmailBodyMode = 'html' | 'text';
             (load)="loaded($event)"
           ></iframe>
         } @else {
-          <!-- The document's place, while its inline images resolve. -->
-          <div class="tm-email-body__view tm-email-body__frame" data-tm-email-pending></div>
+          <!-- The document's place, busy while its inline images resolve. -->
+          <div class="tm-email-body__view tm-email-body__frame tm-email-body__busy" data-tm-email-pending aria-busy="true">
+            <tm-spinner />
+          </div>
         }
       } @else {
         <!-- The plain text, wrapping, in its own direction. -->
@@ -365,10 +442,10 @@ export class ɵTmEmailBody {
   /** The object URL the frame shows, revoked when it is replaced and when the viewer goes. */
   #objectUrl: string | null = null;
 
-  /** The document the frame shows, which it shows again when the frame leaves it. */
-  #document: string | null = null;
+  /** The frame element whose loads are counted: the HTML / Text switch makes a new one. */
+  #frame: HTMLIFrameElement | null = null;
 
-  /** The loads the frame reported of the current object URL: the document's own, then any navigation away from it. */
+  /** The loads the counted frame reported of the current object URL: the document's own, then any navigation away from it. */
   #loads = 0;
 
   /** The resolved inline images of the shown document, which the telemetry counts. */
@@ -403,7 +480,8 @@ export class ɵTmEmailBody {
       }
       const abort = new AbortController();
       onCleanup(() => abort.abort());
-      void ɵtmEmailFetchInline(files, this.#fetchBlob, (fileId) => this.#urls.blob(ATTACHMENT_KIND, fileId), abort.signal).then((resolved) => {
+      const urlOf = (fileId: number): string => this.#urls.blob(ATTACHMENT_KIND, fileId);
+      void ɵtmEmailFetchInline(files, this.#fetchBlob, urlOf, abort.signal, ɵTM_EMAIL_INLINE_IMAGE_WAIT_MS).then((resolved) => {
         if (!abort.signal.aborted) {
           this.#show(ɵtmEmailDocument(ɵtmEmailResolveInline(html, resolved)), resolved.size);
         }
@@ -425,20 +503,29 @@ export class ɵTmEmailBody {
   }
 
   /**
-   * Counts a load of the frame, and shows the document again from a fresh
-   * object URL when the frame left it: a link aimed at the frame itself, or
-   * any other navigation, would otherwise show a remote page in its place.
+   * Counts a load of the frame, and shows the document again when the frame
+   * left it: a link aimed at the frame itself, or any other navigation,
+   * would otherwise show a remote page in its place.
    *
    * @param event - The frame's load.
    */
   protected loaded(event: Event): void {
+    const frame = event.target as HTMLIFrameElement;
     // A load before the frame's URL is set (the initial empty document some engines report) is not the document's.
-    if (this.#objectUrl === null || (event.target as HTMLIFrameElement).getAttribute('src') !== this.#objectUrl) {
+    if (this.#objectUrl === null || frame.getAttribute('src') !== this.#objectUrl) {
       return;
     }
+    // A new frame element, made by the view switch, starts the count: its first load is the document's own.
+    if (frame !== this.#frame) {
+      this.#frame = frame;
+      this.#loads = 0;
+    }
     this.#loads += 1;
-    if (this.#loads > 1 && this.#document !== null) {
-      this.#show(this.#document, this.#inlineImages);
+    if (this.#loads > 1) {
+      // The same object URL, replacing the frame's history entry: a new `src` would add one, which Back would then
+      // go to instead of leaving the page. The load this causes is the document's own again.
+      this.#loads = 0;
+      frame.contentWindow?.location.replace(this.#objectUrl);
     }
   }
 
@@ -450,7 +537,6 @@ export class ɵTmEmailBody {
    */
   #show(document: string | null, inlineImages: number): void {
     this.#revoke();
-    this.#document = document;
     this.#loads = 0;
     this.#inlineImages = inlineImages;
     if (document === null) {

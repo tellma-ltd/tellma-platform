@@ -1227,12 +1227,18 @@ English fallback, else the key) and the emails that need attention through a fil
   body and the attachments. The body shows in `tm-email-body`, a sandboxed frame (no scripts, no
   same origin, no referrer) over a UTF-8 object URL of the HTML as stored, with a policy that lets
   it load only `data:` images and fonts and inline styles, DNS prefetching off, and a base that
-  opens every link in a new tab. The tags go after the doctype the HTML starts with, so a
-  standards-mode email keeps its mode, and first otherwise; the HTML is matched, never parsed. Its
-  `cid:` images resolve from the attachments that carry their Content-IDs, as `data:` URLs, images
-  of up to 2 MiB only; remote images and their links never load, which the viewer says. A link the
-  email aims at its own frame sends its one request when clicked; the frame's next load tells the
-  viewer it left the document, which it then shows again from a fresh object URL. An HTML / Text
+  opens every link in a new tab. The tags go after the doctype the HTML opens with, past the byte
+  order mark, white space, comments and bogus comments (such as an XML declaration) the parser
+  lets precede it, so the email keeps its rendering mode, and first otherwise; the HTML is scanned
+  the way the tokenizer reads those tokens, never parsed. Its `cid:` images resolve from the
+  attachments that carry their Content-IDs, as `data:` URLs, images of up to 2 MiB only; the view
+  shows busy while they load, for 5 seconds at most, then shows the email with those still to come
+  unresolved. Remote images and their links never load, which the viewer says. A link the email
+  aims at its own frame loads the remote page, with everything that page loads, when clicked; once
+  that page finishes loading, the frame's load tells the viewer it left the document, which it
+  then shows again, replacing the frame's history entry, so Back still leaves the page (a page
+  that never finishes loading stays shown). Switching to Text and back shows the same document
+  again. An HTML / Text
   control switches to the plain text, wrapped in its own direction; a plain-text email shows its
   text alone. The frame is 480 px tall, 320 px below sm; until the email lands, a placeholder holds
   the control's row and the frame's height, and the view is reported once it does

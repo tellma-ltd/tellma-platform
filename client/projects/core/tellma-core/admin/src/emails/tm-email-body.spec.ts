@@ -14,6 +14,7 @@ import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util
 import {
   ɵTM_EMAIL_DOCUMENT_PREFIX,
   ɵTM_EMAIL_INLINE_IMAGE_MAX_BYTES,
+  ɵTM_EMAIL_INLINE_IMAGE_WAIT_MS,
   ɵTmEmailBody,
   type ɵTmEmailAttachment,
   ɵtmEmailDocument,
@@ -23,14 +24,17 @@ import {
 } from './tm-email-body';
 
 // The email body viewer: the frame document's prefix, after a leading
-// doctype or first, and the `cid:` rewriting, as pure functions; the inline
-// images' fetch, with its 2 MiB cap and its abort; and, in a real browser,
-// the frame itself: sandboxed, from a UTF-8 object URL revoked when the
-// viewer goes, holding exactly the prefixed document, which loads nothing
-// remote while the same HTML without the prefix would, keeps a doctype's
-// standards mode, runs no script, follows no refresh, and is shown again
-// when the frame leaves it; the placeholder before the email lands; the
-// HTML / Text control; and the view's telemetry.
+// doctype, past the comments the parser lets precede it, or first, each
+// case checked against the browser's own parser; the `cid:` rewriting; the
+// inline images' fetch, with its 2 MiB cap, its abort and its bounded wait;
+// and, in a real browser, the frame itself: sandboxed, from a UTF-8 object
+// URL revoked when the viewer goes, holding exactly the prefixed document,
+// which loads nothing remote while the same HTML without the prefix would,
+// keeps a doctype's standards mode, runs no script, follows no refresh, and
+// is shown again when the frame leaves it, with no history entry added; the
+// view switch, which shows the same document again; the busy view while the
+// inline images resolve; the placeholder before the email lands; the HTML /
+// Text control; and the view's telemetry.
 
 /** A 1 × 1 PNG. */
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
@@ -66,7 +70,6 @@ describe('the email document', () => {
         `<meta http-equiv="x-dns-prefetch-control" content="off"><base target="_blank">`,
     );
     expect(ɵtmEmailDocument(html)).toBe(ɵTM_EMAIL_DOCUMENT_PREFIX + html);
-    expect(ɵtmEmailDocument('<!-- a comment first --><!DOCTYPE html><p>Hi</p>')).toBe(ɵTM_EMAIL_DOCUMENT_PREFIX + '<!-- a comment first --><!DOCTYPE html><p>Hi</p>');
   });
 
   it('puts the tags after the doctype the HTML starts with, past a byte order mark and white space, ending it at its first ">"', () => {
@@ -125,13 +128,86 @@ describe("the email's inline images", () => {
       ['limit', 5],
     ]);
 
-    const resolved = await ɵtmEmailFetchInline(files, fetch, urlOf, abort.signal);
+    const resolved = await ɵtmEmailFetchInline(files, fetch, urlOf, abort.signal, ɵTM_EMAIL_INLINE_IMAGE_WAIT_MS);
 
     expect([...resolved.keys()].sort()).toEqual(['limit', 'one']);
     expect(resolved.get('one')).toBe(PNG_DATA_URL);
     expect(resolved.get('limit')).toMatch(/^data:image\/gif;base64,/);
-    expect(calls.map((call) => call.signal)).toEqual(Array.from({ length: 5 }, () => abort.signal));
+    expect(calls).toHaveLength(5);
+    // Each fetch's signal follows the caller's abort.
+    abort.abort();
+    expect(calls.every((call) => call.signal?.aborted === true)).toBe(true);
   });
+
+  it('stops waiting when the wait runs out, keeps what resolved by then, aborts the rest and adds no late arrival', async () => {
+    let late: (answer: { status: number; blob: Blob; etag: null }) => void = () => undefined;
+    const signals: AbortSignal[] = [];
+    const fetch: TmBlobFetcher = (url, options) => {
+      signals.push(options!.signal!);
+      return url === '/17/blobs/1'
+        ? Promise.resolve({ status: 200, blob: new Blob([PNG], { type: 'image/png' }), etag: null })
+        : new Promise((resolve) => (late = resolve));
+    };
+    const files = new Map([
+      ['one', 1],
+      ['hung', 2],
+    ]);
+
+    const resolved = await ɵtmEmailFetchInline(files, fetch, (fileId) => `/17/blobs/${fileId}`, new AbortController().signal, 50);
+
+    expect([...resolved.keys()]).toEqual(['one']);
+    expect(signals[1]!.aborted).toBe(true);
+    late({ status: 200, blob: new Blob([PNG], { type: 'image/png' }), etag: null });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([...resolved.keys()]).toEqual(['one']);
+  });
+});
+
+describe('the prefix after the comments before a doctype, as the parser reads them', () => {
+  /** A remote image whose element, made before the policy, would load. */
+  const IMAGE = '<img src="https://remote.invalid/p.png">';
+
+  // Each case: the HTML, where the prefix goes (the offset), and whether the browser then renders it in a standards mode.
+  const cases: readonly (readonly [string, string, number, boolean])[] = [
+    ['a comment', '<!-- a comment --><!DOCTYPE html><p>Hi</p>', 33, true],
+    ['white space between comments', '<!-- one -->\r\n\t<!-- two -->\n<!doctype html><p>Hi</p>', 43, true],
+    [
+      'an XML declaration, a bogus comment',
+      '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><p>Hi</p>',
+      160,
+      true,
+    ],
+    ['"<!" that opens neither a doctype nor a comment, a bogus comment', '<!x-y><![CDATA[ a ]]><!doctype html><p>Hi</p>', 36, true],
+    ['comments the opener\'s own dashes end', '<!--><!---><!doctype html><p>Hi</p>', 26, true],
+    ['a comment "--!>" ends', '<!-- a --!><!doctype html><p>Hi</p>', 26, true],
+    ['"--!>" that shares the opener\'s dashes, which ends nothing', '<!---!><!doctype html>--><!doctype html><p>Hi</p>', 40, true],
+    ['an element the parser makes inside what reads as a comment to a lazy match', `<!-->${IMAGE}--><!doctype html><p>Hi</p>`, 0, false],
+    ['a comment that never ends', '<!-- open <!doctype html><p>Hi</p>', 0, false],
+    ['text before the doctype', 'x<!doctype html><p>Hi</p>', 0, false],
+  ];
+
+  for (const [what, html, at, standards] of cases) {
+    it(`places it right after ${what}`, async () => {
+      const text = ɵtmEmailDocument(html);
+      expect(text).toBe(html.slice(0, at) + ɵTM_EMAIL_DOCUMENT_PREFIX + html.slice(at));
+
+      // The browser's own parser agrees: the doctype set the mode, and the policy comes before every element it limits.
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/html;charset=utf-8' }));
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', 'allow-same-origin');
+      frame.src = url;
+      document.body.append(frame);
+      try {
+        await tmSettleUntil(() => frame.contentDocument?.URL === url && frame.contentDocument.readyState === 'complete', 'the document loads');
+        const parsed = frame.contentDocument!;
+        expect(parsed.compatMode).toBe(standards ? 'CSS1Compat' : 'BackCompat');
+        expect(parsed.querySelector('meta, img')!.outerHTML).toBe(ɵTM_EMAIL_DOCUMENT_PREFIX.slice(0, ɵTM_EMAIL_DOCUMENT_PREFIX.indexOf('>') + 1));
+      } finally {
+        frame.remove();
+        URL.revokeObjectURL(url);
+      }
+    });
+  }
 });
 
 describe('tm-email-body', () => {
@@ -139,6 +215,9 @@ describe('tm-email-body', () => {
 
   /** The `src` of each load the viewer's frame reported, oldest first, since the last render. */
   let loads: string[] = [];
+
+  /** The session history's length as each of those loads was heard, before the viewer handles it. */
+  let depths: number[] = [];
 
   /** The URL of an email attachment's file. */
   function blobUrl(fileId: number): string {
@@ -160,12 +239,14 @@ describe('tm-email-body', () => {
     const fixture = TestBed.createComponent(ɵTmEmailBody);
     // A load does not bubble, but an ancestor's capturing listener hears it, from the frame's first load on.
     loads = [];
+    depths = [];
     (fixture.nativeElement as HTMLElement).addEventListener(
       'load',
       (event) => {
         // The frame's initial empty document, before its URL is set, is no load of the document's: the viewer ignores it too.
         if (event.target instanceof HTMLIFrameElement && event.target.getAttribute('src') !== null) {
           loads.push(event.target.getAttribute('src')!);
+          depths.push(history.length);
         }
       },
       true,
@@ -376,23 +457,56 @@ describe('tm-email-body', () => {
     expect(frameOf(fixture)!.getAttribute('src')).toBe(url);
   });
 
-  it('shows the document again from a fresh object URL when the frame leaves it, revoking the one it left', async () => {
+  it('shows the document again when the frame leaves it, replacing the history entry rather than adding one', async () => {
     const fixture = await render({ html: '<p>Hi</p><a target="_self" href="https://remote.invalid/self">Here</a>' });
     await tmSettleUntil(() => loads.length > 0, 'the frame loads');
     const frame = frameOf(fixture)!;
-    const left = frame.getAttribute('src')!;
-    const shown = await (await fetch(left)).text();
+    const url = frame.getAttribute('src')!;
+    const shown = await (await fetch(url)).text();
 
     // A navigation away, as a link aimed at the frame itself makes on click.
     frame.contentWindow!.location.href = `${location.origin}/tm-email-probe/away`;
     await tmSettleUntil(() => loads.length >= 3, 'the document shows again');
+    await pause(300);
 
-    const again = frame.getAttribute('src')!;
-    expect(loads).toEqual([left, left, again]);
-    expect(again).not.toBe(left);
-    expect(await (await fetch(again)).text()).toBe(shown);
-    await expect(fetch(left)).rejects.toThrow();
+    // The load away, then the document again from the same object URL, which stays valid.
+    expect(loads).toEqual([url, url, url]);
+    expect(frame.getAttribute('src')).toBe(url);
+    expect(await (await fetch(url)).text()).toBe(shown);
+    // The navigation away added an entry, so the test sees the history; the document came back without one of its own.
+    expect(depths[1]).toBeGreaterThan(depths[0]!);
+    expect(depths[2]).toBe(depths[1]);
+    expect(history.length).toBe(depths[1]);
     expect(rig.telemetry.recent().filter((item) => item.name === 'tm.admin.email.body')).toHaveLength(1);
+
+    fixture.destroy();
+    await expect(fetch(url)).rejects.toThrow();
+  });
+
+  it('shows the same document again when the view switches from HTML to Text and back, with no history entry', async () => {
+    const fixture = await render({ html: '<p>Hi</p>', text: 'Hi' });
+    await tmSettleUntil(() => loads.length > 0, 'the frame loads');
+    const url = frameOf(fixture)!.getAttribute('src')!;
+    const depth = history.length;
+    const control = await TestbedHarnessEnvironment.loader(fixture).getHarness(TmSegmentedHarness);
+
+    await control.check('Text');
+    await tmSettle();
+    expect(frameOf(fixture)).toBeNull();
+    await control.check('HTML');
+    await tmSettleUntil(() => loads.length >= 2, 'the new frame loads');
+    await pause(300);
+
+    // The new frame's first load is the document's own: nothing is shown again, and the URL stays the same.
+    expect(loads).toEqual([url, url]);
+    expect(frameOf(fixture)!.getAttribute('src')).toBe(url);
+    expect(history.length).toBe(depth);
+    expect(
+      rig.telemetry
+        .recent()
+        .filter((item) => item.name === 'tm.admin.email.body')
+        .map((item) => item.props['mode']),
+    ).toEqual(['html', 'text', 'html']);
   });
 
   it("holds the control's row and the frame's place until the email lands, then reports its first view once", async () => {
@@ -422,6 +536,35 @@ describe('tm-email-body', () => {
         .filter((item) => item.name === 'tm.admin.email.body')
         .map((item) => item.props),
     ).toEqual([{ mode: 'html', inlineImages: '0' }]);
+  });
+
+  it('shows busy while an inline image is fetched, then, when the wait runs out, the document with the image unresolved', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      rig.api.respond(blobUrl(51), () => new Promise(() => undefined));
+      const fixture = await render({ html: '<p>Hi</p><img src="cid:logo@acme">', attachments: [{ contentId: 'logo@acme', fileId: 51 }] });
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === blobUrl(51)), 'the image is fetched');
+
+      const pending = (fixture.nativeElement as HTMLElement).querySelector('[data-tm-email-pending]')!;
+      expect(pending.getAttribute('aria-busy')).toBe('true');
+      expect(pending.querySelector('tm-spinner')).not.toBeNull();
+      expect(frameOf(fixture)).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(ɵTM_EMAIL_INLINE_IMAGE_WAIT_MS);
+      await tmSettleUntil(() => frameOf(fixture) !== null, 'the frame shows');
+
+      expect(await (await fetch(frameOf(fixture)!.src)).text()).toBe(ɵtmEmailDocument('<p>Hi</p><img src="cid:logo@acme">'));
+      const signal = (rig.api.calls().find((call) => call.route === blobUrl(51))!.options as { readonly signal?: AbortSignal }).signal!;
+      expect(signal.aborted).toBe(true);
+      expect(
+        rig.telemetry
+          .recent()
+          .filter((item) => item.name === 'tm.admin.email.body')
+          .map((item) => item.props),
+      ).toEqual([{ mode: 'html', inlineImages: '0' }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('aborts the inline images still being fetched when it goes, and shows no frame for them', async () => {
