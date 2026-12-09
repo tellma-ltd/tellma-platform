@@ -12,7 +12,7 @@ import type { TmLanguageDefinition } from '@tellma/core';
 // ./pins-strings, ./details-strings, ./dashboards-strings,
 // ./queryex-strings, ./search-strings, ./support-strings,
 // ./attention-strings and ./admin-strings (the shell's, the pinned bar's,
-// the details page's, the home page's and dashboards', the Queryex tools',
+// the details page's, the home page's, dashboards' and reports', the Queryex tools',
 // the search page's, the support tools', the attention panels' and the
 // stock admin pages' parts of the tm table) and ./strings, all loaded at
 // once on that

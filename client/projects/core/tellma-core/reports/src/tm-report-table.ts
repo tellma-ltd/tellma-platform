@@ -4,9 +4,9 @@
 // LICENSE file in the root directory of this source tree.
 
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal, type Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, ViewEncapsulation, type InputSignal, type Signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { TmLocalization, TmUrls, type TmId, type TmJson, type TmReportColumn, type TmReportResult } from '@tellma/core';
+import { TmLocalization, TmTelemetry, TmUrls, type TmId, type TmJson, type TmReportColumn, type TmReportResult } from '@tellma/core';
 import type { TmRowId } from '@tellma/core-ui/contracts';
 import { TmGrid, TmGridColumn, TmGridDisplayDef, TmGridHeaderDef, type TmGridColumnAlign, type TmGridRowActivation } from '@tellma/core-ui/grid';
 
@@ -45,7 +45,10 @@ interface TmTableColumn {
 /** A row of the grid: the row-set row, and whether it is the totals row. */
 type TmTableRow = readonly TmJson[];
 
-/** The widths by what a column holds (spec 0034 §5.1). */
+// The widths by what a column holds (spec 0034 §5.1): fixed for numbers,
+// dates, yes/no and images, flexible for text and navigations.
+
+/** A number column's width. */
 const NUMBER_WIDTH = 120;
 /** A date's, a month's, a quarter's, a year's or a time's width. */
 const DATE_WIDTH = 110;
@@ -69,6 +72,8 @@ const DATE_DISPLAYS = new Set(['date', 'month', 'quarter', 'year', 'datetime', '
   selector: 'tm-report-table',
   imports: [TmGrid, TmGridColumn, TmGridDisplayDef, TmGridHeaderDef, TmReportCell],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // The styles are prefixed with the component's own block, so they apply to its host and its children unscoped.
+  encapsulation: ViewEncapsulation.None,
   host: { class: 'tm-report-table' },
   template: `
     <tm-grid
@@ -81,6 +86,7 @@ const DATE_DISPLAYS = new Set(['date', 'month', 'quarter', 'year', 'datetime', '
       [rowActivation]="activation()"
       [rowClass]="rowClass"
       (activeRowIdChange)="preload($event)"
+      (pointerover)="hover($event)"
       (rowActivate)="activate($event)"
     >
       @for (column of columns(); track column.index) {
@@ -150,7 +156,11 @@ export class ɵTmReportTable {
   readonly #localization = inject(TmLocalization);
   readonly #urls = inject(TmUrls);
   readonly #router = inject(Router);
+  readonly #telemetry = inject(TmTelemetry);
   readonly #window = inject(DOCUMENT).defaultView;
+
+  /** The position of the last row the pointer preloaded. */
+  #hovered: number | null = null;
 
   /** The row-set cells each grid row holds per column, made once per row and column. */
   readonly #cells = new WeakMap<TmTableRow, (readonly TmJson[])[]>();
@@ -217,15 +227,31 @@ export class ɵTmReportTable {
   }
 
   /**
-   * Preloads the record a focused list row opens.
+   * Preloads the record a focused or hovered list row opens.
    *
-   * @param rowId - The focused row's identity.
+   * @param rowId - The row's identity: its position.
    */
   protected preload(rowId: TmRowId | null): void {
     const row = rowId === null ? undefined : this.rows()[rowId as number];
     const url = row === undefined ? null : this.#urlOf(row);
     if (url !== null) {
       this.#urls.preload(url);
+    }
+  }
+
+  /**
+   * Preloads the record of the list row under the pointer.
+   *
+   * @param event - The pointer event.
+   */
+  protected hover(event: PointerEvent): void {
+    // The grid keys each row element by its position, type-prefixed: `#3`.
+    const key = event.target instanceof Element ? event.target.closest('[role="row"][data-tm-key]')?.getAttribute('data-tm-key') : null;
+    // Each move within the same row preloads nothing more.
+    const position = key?.startsWith('#') === true ? Number(key.slice(1)) : null;
+    if (position !== null && position !== this.#hovered) {
+      this.#hovered = position;
+      this.preload(position);
     }
   }
 
@@ -239,6 +265,7 @@ export class ɵTmReportTable {
     if (url === null) {
       return;
     }
+    this.#telemetry.event('tm.report.open-record', { child: this.result().table?.identity?.ownerEntity !== undefined }, { sampled: true });
     if (activation.newTab) {
       this.#window?.open(url, '_blank', 'noopener');
     } else {

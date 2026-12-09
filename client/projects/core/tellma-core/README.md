@@ -159,14 +159,24 @@ A report runs in `tm-report-host` from `@tellma/core/reports`, under one of four
 stored report (`{ id }`), a coded report (`{ key }`) or an inline one (`tmInlineReport(name,
 report)`). The host sends one run per change of its arguments, page or refresh, and aborts the
 run a newer one supersedes. A widget's runs go at the low priority; Export never does. A list
-pages by 200 rows and a summary by 1,000, each with its count. A coded report calls its route
-with the arguments in camelCase, or its patch's `run`, and shows its one page whole.
+pages by 200 rows and a summary by 1,000, each with its count; a stored report whose kind the
+host does not know yet asks for a summary's page, so its first run shows a summary's totals and a
+list's count, and the pager then pages by the size of the page it shows. A coded report calls its
+route with the arguments in camelCase, or its patch's `run`, and shows its one page whole. A
+coded report's own `component` takes the renderer's place inside the host's skeleton and states;
+one with neither a route nor a `run` fetches its own data with the host's `signal()`, which aborts
+on `run()`, on an argument change and on leaving. Naming another report drops the supplied
+arguments, the held result, the failure, the notice and a pivot's expansion.
 
 `refresh` chooses how a run over a held result looks: `spinner` dims the output under a thin bar
 that stays at least 250 ms and holds across a superseded run; `silent` refreshes in the
 background, keeps the output on a failure and marks it stale in the footer, but clears it on
-`forbidden` or `not-found`. A required parameter with neither a value nor a default waits for it,
-and a card on a record being created shows "Available after saving" for a bound null.
+`forbidden` or `not-found`; the stale marker's tooltip quotes the failed refresh's trace id. A
+required parameter with neither a value nor a default waits for it, and a card on a record being
+created shows "Available after saving" for a bound null. Outside a widget the footer is one line
+of a fixed height in every state, so the output's box never changes height. Each run records a
+`tm.report.run` timing, and a list row that opens its record a sampled `tm.report.open-record`
+event. The Arabic of `tm.report` is in `@tellma/locale-ar/dashboards-strings`.
 
 `stateScope` keys a host's memory apart from another placement of the same report on the page.
 `@tellma/core-testing` has `TmReportHostHarness` and `tmReportResultFixture`, which lays a result

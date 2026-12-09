@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal, type Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, ViewEncapsulation, type InputSignal, type Signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TmDisplayName, TmPermissions, TmUrls, type TmDisplayNameParts, type TmJson, type TmReportColumn } from '@tellma/core';
 import { TmImage } from '@tellma/core-ui/image';
@@ -40,6 +40,8 @@ type TmCellView =
   selector: 'tm-report-cell',
   imports: [RouterLink, TmDisplayName, TmImage],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // The styles are prefixed with the component's own block, so they apply to its host and its children unscoped.
+  encapsulation: ViewEncapsulation.None,
   host: { class: 'tm-report-cell', '[class.tm-report-cell--number]': "view()?.kind === 'number'", '[class.tm-report-cell--image]': "view()?.kind === 'image'" },
   template: `
     @if (view(); as cell) {

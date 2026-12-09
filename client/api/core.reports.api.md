@@ -71,6 +71,7 @@ export class TmReportHost {
     readonly generation: Signal<number>;
     protected goTo(page: number): void;
     protected readonly gridId: Signal<string>;
+    protected readonly hasFooter: Signal<boolean>;
     readonly held: InputSignal<TmReportResult | undefined>;
     protected readonly loadingText: Signal<string>;
     readonly mode: InputSignal<TmReportHostMode>;
@@ -81,6 +82,7 @@ export class TmReportHost {
         readonly result: TmReportResult;
         readonly reloading: boolean;
         readonly empty: boolean;
+        readonly component: Type<unknown> | null;
     } | null>;
     readonly overlay: InputSignal<TmReportOverlay | undefined>;
     readonly parameters: InputSignal<TmReportArgs | undefined>;

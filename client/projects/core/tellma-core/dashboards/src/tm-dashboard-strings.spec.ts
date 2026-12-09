@@ -50,7 +50,8 @@ describe("the home page's and the dashboard grid's strings", () => {
   it("have their Arabic under the same keys, the home page's title included, each message with the English arguments", async () => {
     const platform = (await tmEnglish().strings())['tm'] as { readonly home: TmStringTree };
     const english = messages({ home: { ...platform.home, ...TM_HOME_STRINGS_EN }, dashboard: TM_DASHBOARD_STRINGS_EN });
-    const arabic = messages(TM_DASHBOARDS_STRINGS_AR);
+    // The part holds the report host's scope too, which its own spec checks.
+    const arabic = messages({ home: TM_DASHBOARDS_STRINGS_AR['home'] as TmStringTree, dashboard: TM_DASHBOARDS_STRINGS_AR['dashboard'] as TmStringTree });
 
     expect([...arabic.keys()].sort()).toEqual([...english.keys()].sort());
     for (const [path, message] of english) {

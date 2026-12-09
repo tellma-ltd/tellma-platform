@@ -91,12 +91,14 @@ export function ɵtmReportProblem(error: TmApiError, named: boolean): ɵTmReport
         };
       }
 
-      // --- A required argument missing, or one that does not convert: the waiting state ---
+      // --- A required argument missing, or one that does not convert: the waiting state. A stored or
+      // inline report names it at `arguments.<Key>`; a coded report's route names its member's
+      // camelCase name alone (spec 0033 §11.4), which the host matches to its key without case. ---
       const argument = items.filter((item) => item['code'] === 'Report.ArgumentRequired' || item['code'] === 'Report.ArgumentInvalid');
       if (argument.length > 0) {
         const keys = argument
           .map((item) => (typeof item['path'] === 'string' ? item['path'] : ''))
-          .map((path) => (/^arguments\.(.+)$/i.exec(path)?.[1] ?? ''))
+          .map((path) => (/^(?:arguments\.)?([A-Za-z_]\w*)$/i.exec(path)?.[1] ?? ''))
           .filter((key) => key !== '');
         return { kind: 'waiting', keys };
       }

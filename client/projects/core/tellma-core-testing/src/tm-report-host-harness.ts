@@ -230,12 +230,13 @@ export class TmReportHostHarness extends ComponentHarness {
   }
 
   /**
-   * The footer.
+   * The footer's parts. Outside a widget the footer's box shows in every
+   * state, and it is empty until a result is held.
    *
-   * @returns Its parts; `null` when the host shows none.
+   * @returns Its parts; `null` when the host shows no footer or it is empty.
    */
   async getFooter(): Promise<TmReportHostFooter | null> {
-    if ((await this.#footer()) === null) {
+    if ((await this.#footer()) === null || (await this.#updated()) === null) {
       return null;
     }
     const text = async (locator: () => Promise<{ text(): Promise<string> } | null>): Promise<string | null> => {

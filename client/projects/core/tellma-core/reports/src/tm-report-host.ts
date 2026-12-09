@@ -20,6 +20,7 @@ import {
   resource,
   signal,
   untracked,
+  ViewEncapsulation,
   type InputSignal,
   type ModelSignal,
   type OutputEmitterRef,
@@ -51,7 +52,7 @@ import {
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmErrorPresenter, TmErrorState, type TmErrorView } from '@tellma/core/errors';
 import type { TmPageStateKey } from '@tellma/core/memory';
-import { TmL10n } from '@tellma/core-ui';
+import { TM_UI_TRANSLATE, TmL10n } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
@@ -59,6 +60,7 @@ import { TmIcon } from '@tellma/core-ui/icon';
 import { TmPager } from '@tellma/core-ui/pager';
 import { TmProgressBar } from '@tellma/core-ui/progress';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
+import { TmTooltip } from '@tellma/core-ui/tooltip';
 
 import {
   TM_REPORT_HOST,
@@ -84,7 +86,12 @@ import { ɵTmReportTable } from './tm-report-table';
 
 /** The rows a list's page holds. */
 const LIST_TAKE = 200;
-/** The rows a summary's page holds, so every summary with `top` fits on one page and can show its totals. */
+/**
+ * The rows a summary's page holds, so every summary with `top` fits on one
+ * page and can show its totals. A stored report whose kind the host does not
+ * know yet asks for this page too: a list then shows its first 1,000 rows,
+ * and a pivot or a chart ignores paging.
+ */
 const SUMMARY_TAKE = 1000;
 /** How long a run goes before Cancel shows, in milliseconds. */
 const SLOW_MS = 2000;
@@ -102,10 +109,20 @@ interface TmRunRequest {
   readonly args: TmReportArgs;
   /** The generation, so the same arguments run again. */
   readonly generation: number;
-  /** The page, from 0, for a list or a summary. */
-  readonly page: number;
+  /** The rows skipped, for a list or a summary. */
+  readonly skip: number;
+  /** The rows asked for; `undefined` takes the kind's page size when the run starts. */
+  readonly take: number | undefined;
   /** Whether the run is a background one, which stamps no activity. */
   readonly background: boolean;
+}
+
+/** The page a run asks for: the rows it skips and the rows it takes. */
+interface TmPage {
+  /** The rows skipped. */
+  readonly skip: number;
+  /** The rows asked for. */
+  readonly take: number;
 }
 
 /** How the latest trigger wants its run to look and travel. */
@@ -114,6 +131,18 @@ interface TmTrigger {
   readonly quiet: boolean;
   /** Whether the run is a background one. */
   readonly background: boolean;
+  /** What started the run, as its timing names it. */
+  readonly name: 'open' | 'arguments' | 'refresh' | 'silent';
+}
+
+/** A run in flight, as its timing reads it. */
+interface TmRunStart {
+  /** The run. */
+  readonly request: TmRunRequest;
+  /** When it started, from `performance.now()`. */
+  readonly at: number;
+  /** What started it. */
+  readonly trigger: TmTrigger['name'];
 }
 
 /** A coded report as the app's declarations hold it: the server's entry with the features' patches. */
@@ -122,7 +151,14 @@ type TmCodedEntry = TmCodedReportMetadata & TmCodedReportPatch;
 /** What the output shows. */
 type TmHostView =
   | { readonly kind: 'skeleton'; readonly shape: 'table' | 'block' }
-  | { readonly kind: 'output'; readonly result: TmReportResult; readonly reloading: boolean; readonly empty: boolean }
+  | {
+      readonly kind: 'output';
+      readonly result: TmReportResult;
+      readonly reloading: boolean;
+      readonly empty: boolean;
+      /** A coded report's own component, in place of the built-in renderer. */
+      readonly component: Type<unknown> | null;
+    }
   | { readonly kind: 'component'; readonly component: Type<unknown> }
   | {
       readonly kind: 'state';
@@ -144,6 +180,8 @@ interface TmFooter {
   readonly updated: string;
   /** The stale marker's accessible name; `null` while the shown result is current. */
   readonly stale: string | null;
+  /** The stale marker's tooltip: the failed refresh's trace id, to quote to support; `null` without one. */
+  readonly reference: string | null;
   /** The note on omitted totals; `null` when the totals show or none were asked for. */
   readonly totalsOmitted: string | null;
   /** The pager, past one page. */
@@ -218,6 +256,35 @@ function columnAt(result: TmReportResult, pointer: string): TmReportColumn | und
 }
 
 /**
+ * Whether two references name the same report: a stored one by its id, a
+ * coded one by its key, an inline one by its declaration.
+ *
+ * @param a - One reference.
+ * @param b - The other.
+ * @returns Whether they name the same report.
+ */
+function sameReport(a: TmReportRef, b: TmReportRef): boolean {
+  if ('id' in a && 'id' in b) {
+    return a.id === b.id;
+  }
+  if ('key' in a && 'key' in b) {
+    return a.key === b.key;
+  }
+  return 'inline' in a && 'inline' in b && a.inline === b.inline && a.name === b.name;
+}
+
+/**
+ * The page size of a report kind: a list's or a summary's, and a summary's
+ * while the kind is unknown; none for a pivot or a chart, which do not page.
+ *
+ * @param kind - The kind, when known.
+ * @returns The rows a page holds; `undefined` when the kind does not page.
+ */
+function pageSize(kind: TmReportKind | undefined): number | undefined {
+  return kind === 'List' ? LIST_TAKE : kind === 'Summary' || kind === undefined ? SUMMARY_TAKE : undefined;
+}
+
+/**
  * Runs one report and renders its output, its states and its footer. Every
  * placement is a `mode` of it: a report page, a details card, a dashboard
  * tile or an assistant's answer. Whatever renders inside reads it through
@@ -232,8 +299,10 @@ function columnAt(result: TmReportResult, pointer: string): TmReportColumn | und
  */
 @Component({
   selector: 'tm-report-host',
-  imports: [NgComponentOutlet, TmAlert, TmButton, TmEmptyState, TmErrorState, TmIcon, TmPager, TmProgressBar, TmSkeleton, ɵTmReportTable],
+  imports: [NgComponentOutlet, TmAlert, TmButton, TmEmptyState, TmErrorState, TmIcon, TmPager, TmProgressBar, TmSkeleton, TmTooltip, ɵTmReportTable],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // The styles are prefixed with the component's own block, so they apply to its host and its children unscoped.
+  encapsulation: ViewEncapsulation.None,
   providers: [{ provide: TM_REPORT_HOST, useExisting: forwardRef(() => TmReportHost) }],
   host: {
     class: 'tm-report-host',
@@ -264,12 +333,15 @@ function columnAt(result: TmReportResult, pointer: string): TmReportColumn | und
           <div class="tm-report-host__body" [class.tm-report-host__body--reloading]="shown.reloading" [inert]="shown.reloading">
             @if (shown.empty) {
               <tm-empty-state size="panel" icon="inbox" live="polite" data-state="no-data" [heading]="noDataText()" />
+            } @else if (shown.component) {
+              <!-- A coded report's own component, in place of the renderer -->
+              <ng-container *ngComponentOutlet="componentView()" />
             } @else if (shown.result.kind === 'List' || shown.result.kind === 'Summary') {
               <tm-report-table [result]="shown.result" [gridId]="gridId()" [whole]="whole()" />
             }
           </div>
         }
-        <!-- A coded report's own component, in place of the renderers -->
+        <!-- A coded report that fetches its own data: its component is the whole output -->
         @case ('component') {
           <div class="tm-report-host__body">
             <ng-container *ngComponentOutlet="componentView()" />
@@ -316,32 +388,35 @@ function columnAt(result: TmReportResult, pointer: string): TmReportColumn | und
       }
     </div>
 
-    <!-- The footer: the rows, the run's time with its stale marker, the totals note, and the pager -->
-    @if (footer(); as foot) {
+    <!-- The footer: one line of a fixed height in every state, so the output's box never changes;
+         the rows, the run's time with its stale marker, the totals note, and the pager -->
+    @if (hasFooter()) {
       <div class="tm-report-host__footer">
-        @if (foot.rows) {
-          <span class="tm-report-host__rows">{{ foot.rows }}</span>
-        }
-        <span class="tm-report-host__updated">
-          <time [attr.datetime]="foot.at">{{ foot.updated }}</time>
-          @if (foot.stale) {
-            <tm-icon class="tm-report-host__stale" name="circle-alert" [label]="foot.stale" />
+        @if (footer(); as foot) {
+          @if (foot.rows) {
+            <span class="tm-report-host__rows">{{ foot.rows }}</span>
           }
-        </span>
-        @if (foot.totalsOmitted) {
-          <span class="tm-report-host__totals">{{ foot.totalsOmitted }}</span>
-        }
-        @if (foot.pager; as pager) {
-          <tm-pager
-            class="tm-report-host__pager"
-            mode="range"
-            size="sm"
-            [page]="pager.page"
-            (pageChange)="goTo($event)"
-            [pageSize]="pager.size"
-            [total]="pager.total"
-            [totalIsLowerBound]="pager.capped"
-          />
+          <span class="tm-report-host__updated">
+            <time [attr.datetime]="foot.at">{{ foot.updated }}</time>
+            @if (foot.stale) {
+              <tm-icon class="tm-report-host__stale" name="circle-alert" [label]="foot.stale" [tmTooltip]="foot.reference ?? foot.stale" />
+            }
+          </span>
+          @if (foot.totalsOmitted) {
+            <span class="tm-report-host__totals" [tmTooltip]="foot.totalsOmitted">{{ foot.totalsOmitted }}</span>
+          }
+          @if (foot.pager; as pager) {
+            <tm-pager
+              class="tm-report-host__pager"
+              mode="range"
+              size="sm"
+              [page]="pager.page"
+              (pageChange)="goTo($event)"
+              [pageSize]="pager.size"
+              [total]="pager.total"
+              [totalIsLowerBound]="pager.capped"
+            />
+          }
         }
       </div>
     }
@@ -449,15 +524,33 @@ function columnAt(result: TmReportResult, pointer: string): TmReportColumn | und
       white-space: nowrap;
     }
 
+    /* One line of a fixed height, held before the first result too: its parts never wrap, and the totals note truncates. */
     .tm-report-host__footer {
+      box-sizing: border-box;
       display: flex;
       flex: none;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       align-items: center;
       gap: var(--space-2);
+      block-size: calc(var(--field-height-sm) + 2 * var(--space-1));
       padding-block: var(--space-1);
+      overflow: hidden;
       color: var(--text-muted);
       font-size: var(--font-size-sm);
+      white-space: nowrap;
+    }
+
+    .tm-report-host__rows,
+    .tm-report-host__updated,
+    .tm-report-host__pager {
+      flex: none;
+    }
+
+    .tm-report-host__totals {
+      flex: 0 1 auto;
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .tm-report-host__rows + .tm-report-host__updated::before,
@@ -563,47 +656,70 @@ export class TmReportHost {
   // State
   // ---------------------------------------------------------------------------
 
-  /** What a run depends on besides the generation: the report and the bound arguments. A change resets the page and the trigger. */
-  readonly #scope = computed(() => ({ report: this.report(), bound: this.parameters() }));
+  /** The report, changing only when another report is named, not when the same one is named anew. */
+  readonly #report = computed(() => this.report(), { equal: sameReport });
 
-  /** The supplied arguments: the bar's commits. */
-  readonly #args = signal<TmReportArgs>({});
+  /** What a run depends on besides the generation: the report and the bound arguments. A change resets the page and the trigger. */
+  readonly #scope = computed(() => ({ report: this.#report(), bound: this.parameters() }));
+
+  /** The supplied arguments: the bar's commits, dropped when another report is named. */
+  readonly #args = linkedSignal<TmReportRef, TmReportArgs>({ source: this.#report, computation: () => ({}) });
 
   /** The generation, bumped by each `run()`. */
   readonly #generation = signal(0);
 
-  /** Whether runs may start: from the first, unless a held result shows first. */
-  readonly #armed = linkedSignal<unknown, boolean>({
+  /**
+   * Whether runs may start: from the first, unless a held result shows
+   * first, which holds for another report too. A change of the bound
+   * arguments over the same report runs.
+   */
+  readonly #armed = linkedSignal<{ readonly report: TmReportRef }, boolean>({
     source: this.#scope,
-    computation: (_, previous) => (previous === undefined ? untracked(this.held) === undefined : true),
+    computation: (source, previous) =>
+      previous === undefined || previous.source.report !== source.report ? untracked(this.held) === undefined : true,
   });
 
-  /** The page, from 0. */
-  readonly #page = linkedSignal<unknown, number>({ source: this.#scope, computation: () => 0 });
+  /** The page asked for: from the first row, at the kind's page size until the pager sets one. */
+  readonly #paging = linkedSignal<unknown, { readonly skip: number; readonly take: number | undefined }>({
+    source: this.#scope,
+    computation: () => ({ skip: 0, take: undefined }),
+  });
 
   /** How the latest trigger wants its run to look and travel; an argument change is a foreground run. */
-  readonly #trigger = linkedSignal<unknown, TmTrigger>({ source: this.#scope, computation: () => ({ quiet: false, background: false }) });
+  readonly #trigger = linkedSignal<unknown, TmTrigger>({
+    source: this.#scope,
+    computation: () => ({ quiet: false, background: false, name: 'open' }),
+  });
 
   /** Whether the user stopped the run, which holds until the next trigger. */
   readonly #cancelled = linkedSignal<unknown, boolean>({ source: this.#scope, computation: () => false });
 
-  /** The held result: the `held` input until the first run lands. */
-  readonly #held = linkedSignal<TmReportResult | undefined>(() => this.held());
+  /** The held result: the `held` input until the first run lands, and again when another report is named. */
+  readonly #held = linkedSignal<{ readonly report: TmReportRef; readonly held: TmReportResult | undefined }, TmReportResult | undefined>({
+    source: () => ({ report: this.#report(), held: this.held() }),
+    computation: (source) => source.held,
+  });
 
-  /** What the last failed run means, while it shows. */
-  readonly #problem = signal<ɵTmReportProblem | null>(null);
+  /** The page the held result shows, beside the result it belongs to; `null` before a run lands. */
+  readonly #shown = signal<{ readonly result: TmReportResult; readonly page: TmPage | undefined } | null>(null);
 
-  /** The last failure. */
-  readonly #error = signal<TmApiError | null>(null);
+  /** What the last failed run means, while it shows; dropped when another report is named. */
+  readonly #problem = linkedSignal<TmReportRef, ɵTmReportProblem | null>({ source: this.#report, computation: () => null });
 
-  /** Whether a silent refresh failed and the held result stays. */
-  readonly #stale = signal(false);
+  /** The last failure; dropped when another report is named. */
+  readonly #error = linkedSignal<TmReportRef, TmApiError | null>({ source: this.#report, computation: () => null });
+
+  /** Whether a silent refresh failed and the held result stays; dropped when another report is named. */
+  readonly #stale = linkedSignal<TmReportRef, boolean>({ source: this.#report, computation: () => false });
 
   /** The current run's abort signal. */
   readonly #abort = signal<AbortSignal>(new AbortController().signal);
 
-  /** The notice strip's text; `null` hides the strip. */
-  protected readonly notice = signal<string | null>(null);
+  /** The run in flight, for its timing. */
+  #started: TmRunStart | null = null;
+
+  /** The notice strip's text; `null` hides the strip, as does naming another report. */
+  protected readonly notice = linkedSignal<TmReportRef, string | null>({ source: this.#report, computation: () => null });
 
   /** Whether a foreground run has gone on for two seconds. */
   protected readonly slow = signal(false);
@@ -614,7 +730,7 @@ export class TmReportHost {
 
   /** The coded report a `{ key }` names, with its patches. */
   readonly #coded: Signal<TmCodedEntry | undefined> = computed(() => {
-    const report = this.report();
+    const report = this.#report();
     return 'key' in report ? this.#declarations?.reports.find((entry) => entry.key === report.key) : undefined;
   });
 
@@ -624,7 +740,7 @@ export class TmReportHost {
   /** The stored report the host reads itself: once, beside the run, when it shows the bar without declarations. */
   readonly #stored = resource({
     params: () => {
-      const report = this.report();
+      const report = this.#report();
       return 'id' in report && this.mode() !== 'widget' && this.#showsBar() && this.declarations() === undefined ? { id: report.id } : undefined;
     },
     loader: ({ params, abortSignal }) =>
@@ -638,13 +754,13 @@ export class TmReportHost {
 
   /** The document the host knows: the inline report's, the page's, or the one it read. */
   readonly #documentKnown: Signal<TmReportDocument | undefined> = computed(() => {
-    const report = this.report();
+    const report = this.#report();
     return 'inline' in report ? report.inline.document : (this.document() ?? (this.#stored.hasValue() ? this.#stored.value().document : undefined));
   });
 
   /** The kind before a result says: the held result's, the inline report's, the coded report's, or the document's. */
   readonly #kind: Signal<TmReportKind | undefined> = computed(() => {
-    const report = this.report();
+    const report = this.#report();
     return (
       this.#held()?.kind ??
       ('inline' in report ? report.inline.kind : undefined) ??
@@ -687,11 +803,13 @@ export class TmReportHost {
       if (!this.#armed() || this.#cancelled() || this.#notSaved() || this.#missing().length > 0 || this.#selfFetching()) {
         return undefined;
       }
+      const paging = this.#paging();
       return {
-        report: this.report(),
+        report: this.#report(),
         args: this.#sent(),
         generation: this.#generation(),
-        page: this.#page(),
+        skip: paging.skip,
+        take: paging.take,
         background: this.#trigger().background,
       };
     },
@@ -702,7 +820,8 @@ export class TmReportHost {
           b !== undefined &&
           a.report === b.report &&
           a.generation === b.generation &&
-          a.page === b.page &&
+          a.skip === b.skip &&
+          a.take === b.take &&
           a.background === b.background &&
           JSON.stringify(a.args) === JSON.stringify(b.args)),
     },
@@ -713,10 +832,13 @@ export class TmReportHost {
     params: () => this.#request(),
     loader: async ({ params, abortSignal }) => {
       this.#abort.set(abortSignal);
+      this.#started = { request: params, at: performance.now(), trigger: untracked(this.#trigger).name };
+      // The page is fixed as the run starts, so the footer pages by what was asked.
+      const page = this.#pageOf(params);
       try {
-        const result = await this.#fetch(params, abortSignal);
+        const result = await this.#fetch(params, page, abortSignal);
         if (!abortSignal.aborted) {
-          this.#settle(result);
+          this.#settle(result, page);
         }
         return result;
       } catch (error) {
@@ -733,6 +855,17 @@ export class TmReportHost {
     params: () => this.#coded()?.component,
     loader: ({ params }) => params().then((loaded) => ('default' in loaded ? loaded.default : loaded)),
   });
+
+  /**
+   * What a self-fetching component's fetch is keyed by: the generation and
+   * the arguments sent; `null` for any other report.
+   */
+  readonly #selfKey: Signal<string | null> = computed(() =>
+    this.#selfFetching() ? `${this.#generation()} ${JSON.stringify(this.#sent())}` : null,
+  );
+
+  /** A self-fetching component's abort controller: a new one per generation and arguments. */
+  readonly #selfAbort: Signal<AbortController | null> = computed(() => (this.#selfKey() === null ? null : new AbortController()));
 
   // ---------------------------------------------------------------------------
   // Public state
@@ -774,8 +907,11 @@ export class TmReportHost {
   /** The generation, bumped by each `run()`. */
   readonly generation: Signal<number> = this.#generation.asReadonly();
 
-  /** The current run's abort signal, for a coded component that fetches its own data. */
-  readonly signal: Signal<AbortSignal> = this.#abort.asReadonly();
+  /**
+   * The current run's abort signal, for a coded component that fetches its
+   * own data: it aborts on `run()`, on an argument change and on leaving.
+   */
+  readonly signal: Signal<AbortSignal> = computed(() => this.#selfAbort()?.signal ?? this.#abort());
 
   // ---------------------------------------------------------------------------
   // The view
@@ -802,25 +938,28 @@ export class TmReportHost {
       return this.#waiting(missing.length > 0 ? missing.map((parameter) => this.#format.parameterLabel(parameter)) : this.#labelsOf(problem));
     }
 
-    // --- A coded report's own component replaces the renderers ---
+    // --- A self-fetching coded report: its own component is the whole output ---
     const component = this.#component.hasValue() ? this.#component.value() : undefined;
-    if (this.#coded()?.component !== undefined) {
+    const replaced = this.#coded()?.component !== undefined;
+    if (this.#selfFetching()) {
       return component === undefined ? { kind: 'skeleton', shape: this.skeletonShape() } : { kind: 'component', component };
     }
 
     // --- A pending run: the skeleton, or the held output, reloading unless the trigger is quiet ---
     const held = this.result();
-    if (this.#run.isLoading()) {
-      return held === undefined
+    const output = (reloading: boolean): TmHostView =>
+      held === undefined || (replaced && component === undefined)
         ? { kind: 'skeleton', shape: this.skeletonShape() }
-        : { kind: 'output', result: held, reloading: !this.#trigger().quiet, empty: isEmpty(held) };
+        : { kind: 'output', result: held, reloading, empty: isEmpty(held), component: component ?? null };
+    if (this.#run.isLoading()) {
+      return output(!this.#trigger().quiet);
     }
 
-    // --- A failure's state ---
+    // --- A failure's state; else the held output, a coded component in place of the renderer ---
     if (problem !== null) {
       return this.#problemView(problem);
     }
-    return held === undefined ? { kind: 'skeleton', shape: this.skeletonShape() } : { kind: 'output', result: held, reloading: false, empty: isEmpty(held) };
+    return output(false);
   });
 
   /** The output view, when it shows. */
@@ -835,10 +974,10 @@ export class TmReportHost {
     return view.kind === 'state' ? view : null;
   });
 
-  /** The coded component, when it shows. */
+  /** The coded component, when it shows: a self-fetching one in place of the output, else in place of the renderer. */
   protected readonly componentView = computed(() => {
     const view = this.view();
-    return view.kind === 'component' ? view.component : null;
+    return view.kind === 'component' || view.kind === 'output' ? view.component : null;
   });
 
   /** The error state's view, when it shows. */
@@ -858,7 +997,7 @@ export class TmReportHost {
 
   /** The grid's id: the report's id, key or name, then the scope. */
   protected readonly gridId: Signal<string> = computed(() => {
-    const report = this.report();
+    const report = this.#report();
     const name = 'id' in report ? String(report.id) : 'key' in report ? report.key : (report.name ?? this.#instance);
     const scope = this.stateScope();
     return `report.${name}${scope === undefined ? '' : `.${scope}`}`;
@@ -874,15 +1013,21 @@ export class TmReportHost {
     const time = this.#time(result.executedAt);
     const table = result.table;
     const tabular = (result.kind === 'List' || result.kind === 'Summary') && table !== undefined;
+    const stale = this.#stale();
+    const trace = this.#error()?.traceId;
     return {
       rows: mode === 'page' && tabular ? this.#rowsText(result) : null,
       at: result.executedAt,
       updated: this.#text('footer.updated', { time }),
-      stale: this.#stale() ? this.#text('footer.stale', { time }) : null,
+      stale: stale ? this.#text('footer.stale', { time }) : null,
+      reference: stale && trace !== undefined && trace !== '' ? `${this.#referenceText()} ${trace}` : null,
       totalsOmitted: tabular && table.totalsOmitted ? this.#text('footer.totalsOmitted') : null,
       pager: mode === 'page' && tabular ? this.#pager(result) : null,
     };
   });
+
+  /** Whether the footer's box shows: in every mode but a widget, held result or not, so the output's box never changes height. */
+  protected readonly hasFooter: Signal<boolean> = computed(() => this.mode() !== 'widget');
 
   /** "Loading the report". */
   protected readonly loadingText = this.#localization.ɵtext('tm.report.loading');
@@ -899,10 +1044,36 @@ export class TmReportHost {
   /** The notice's Dismiss. */
   protected readonly dismissText = this.#localization.ɵtext('tm.report.dismiss');
 
-  /** Registers the strings and glyphs, and shows Cancel once a foreground run goes on for two seconds. */
+  /** "Reference", which names the stale marker's trace id. */
+  readonly #referenceText = inject(TM_UI_TRANSLATE)('reference.label');
+
+  /**
+   * Registers the strings and glyphs, shows Cancel once a foreground run
+   * goes on for two seconds, aborts a self-fetching component's fetch when
+   * it is superseded or the host leaves, and drops a pivot's expansion when
+   * another report is named.
+   */
   constructor() {
     tmPrepareReports();
     void this.#entities.load().catch(() => undefined);
+
+    // --- A self-fetching component's fetch: the previous one aborts on a new key and on leaving ---
+    effect((onCleanup) => {
+      const controller = this.#selfAbort();
+      if (controller !== null) {
+        onCleanup(() => controller.abort());
+      }
+    });
+
+    // --- Another report: the previous one's expanded members mean nothing ---
+    let named: TmReportRef | undefined;
+    effect(() => {
+      const report = this.#report();
+      if (named !== undefined && named !== report) {
+        untracked(() => this.expansion.set(undefined));
+      }
+      named = report;
+    });
 
     // --- Cancel after 2 s of a run the user sees ---
     effect((onCleanup) => {
@@ -926,8 +1097,8 @@ export class TmReportHost {
    */
   setArgs(patch: TmReportArgs): void {
     this.#args.update((args) => ({ ...args, ...patch }));
-    this.#page.set(0);
-    this.#trigger.set({ quiet: false, background: false });
+    this.#paging.set({ skip: 0, take: undefined });
+    this.#trigger.set({ quiet: false, background: false, name: 'arguments' });
     this.#cancelled.set(false);
     this.#problem.set(null);
     this.#armed.set(true);
@@ -946,22 +1117,33 @@ export class TmReportHost {
       this.#held.set(undefined);
       this.#stale.set(false);
     }
-    this.#trigger.set({ quiet: silent, background: silent ? options.background !== false : options.background === true });
+    this.#trigger.set({
+      quiet: silent,
+      background: silent ? options.background !== false : options.background === true,
+      name: silent ? 'silent' : 'refresh',
+    });
     this.#cancelled.set(false);
     this.#problem.set(null);
     this.#armed.set(true);
     this.#generation.update((generation) => generation + 1);
   }
 
-  /** Stops the run in flight. With nothing held, the output says the report was stopped; over a held result it is silent. */
+  /**
+   * Stops the run in flight. With nothing held, the output says the report
+   * was stopped; over a held result it is silent, and the pager returns to
+   * the page the held result shows.
+   */
   cancel(): void {
     if (!this.#run.isLoading()) {
       return;
     }
+    this.#record('cancelled', untracked(this.#kind));
     // The request goes idle until run(); setting the resource aborts the
     // load in flight, which a request going idle alone leaves running.
     this.#cancelled.set(true);
     this.#run.set(undefined);
+    const page = this.#shownPage();
+    this.#paging.set(page === undefined ? { skip: 0, take: undefined } : page);
     if (this.#held() === undefined) {
       const error = new TmApiError({ kind: 'cancelled' });
       this.#error.set(error);
@@ -976,7 +1158,7 @@ export class TmReportHost {
    * @returns A promise that settles once the file is saved or the failure presented.
    */
   async export(): Promise<void> {
-    const report = this.report();
+    const report = this.#report();
     if ('key' in report && this.#coded()?.export === 'None') {
       return;
     }
@@ -1056,8 +1238,10 @@ export class TmReportHost {
    * @param page - The page, from 1.
    */
   protected goTo(page: number): void {
-    this.#page.set(Math.max(0, page - 1));
-    this.#trigger.set({ quiet: false, background: false });
+    // The pager pages by the size of the page it shows.
+    const size = this.#shownPage()?.take ?? pageSize(this.result()?.kind) ?? SUMMARY_TAKE;
+    this.#paging.set({ skip: Math.max(0, page - 1) * size, take: size });
+    this.#trigger.set({ quiet: false, background: false, name: 'arguments' });
     this.#cancelled.set(false);
     this.#problem.set(null);
     this.#armed.set(true);
@@ -1072,10 +1256,11 @@ export class TmReportHost {
    * report, a coded report's route or its own `run`.
    *
    * @param request - The run.
+   * @param page - The page it asks for; `undefined` for a coded report and a pivot or a chart.
    * @param signal - The run's abort signal.
    * @returns The result.
    */
-  #fetch(request: TmRunRequest, signal: AbortSignal): Promise<TmReportResult> {
+  #fetch(request: TmRunRequest, page: TmPage | undefined, signal: AbortSignal): Promise<TmReportResult> {
     const report = request.report;
     const low = this.mode() === 'widget';
     const options: TmReadOptions = { signal, ...(request.background && { background: true }), ...(low && { priority: 'low' as const }) };
@@ -1094,16 +1279,49 @@ export class TmReportHost {
     }
 
     // --- A stored or inline report: reports/run, paged for a list or a summary ---
-    const kind = untracked(this.#kind);
-    const take = kind === 'List' ? LIST_TAKE : kind === 'Summary' ? SUMMARY_TAKE : undefined;
     const dashboardId = untracked(this.dashboardId);
     const body = {
       ...('id' in report ? { id: report.id } : { inline: this.#inlineBody(report) }),
       arguments: request.args,
       ...(dashboardId !== undefined && { dashboardId }),
-      ...(take !== undefined && { skip: request.page * take, take, includeCount: true }),
+      ...(page !== undefined && { ...(page.skip > 0 && { skip: page.skip }), take: page.take, includeCount: true }),
     };
     return this.#api.read<TmReportResult>('reports/run', body, options);
+  }
+
+  /**
+   * The page a run asks for: the pager's, else the kind's page size, which
+   * is a summary's while the kind is unknown, so a stored report's first run
+   * shows a summary's totals and a list's count.
+   *
+   * @param request - The run.
+   * @returns The page; `undefined` for a coded report and for a pivot or a chart.
+   */
+  #pageOf(request: TmRunRequest): TmPage | undefined {
+    if ('key' in request.report) {
+      return undefined;
+    }
+    const take = request.take ?? pageSize(untracked(this.#kind));
+    return take === undefined ? undefined : { skip: request.skip, take };
+  }
+
+  /**
+   * The page the held result shows: the one its run asked for, else the
+   * first at its kind's page size.
+   *
+   * @returns The page; `undefined` when nothing is held or the result does not page.
+   */
+  #shownPage(): TmPage | undefined {
+    const result = this.#held();
+    const shown = this.#shown();
+    if (result === undefined) {
+      return undefined;
+    }
+    if (shown !== null && shown.result === result) {
+      return shown.page;
+    }
+    const take = pageSize(result.kind);
+    return take === undefined ? undefined : { skip: 0, take };
   }
 
   /**
@@ -1129,12 +1347,15 @@ export class TmReportHost {
    * Applies a result that landed.
    *
    * @param result - The result.
+   * @param page - The page the run asked for.
    */
-  #settle(result: TmReportResult): void {
+  #settle(result: TmReportResult, page: TmPage | undefined): void {
     this.#held.set(result);
+    this.#shown.set({ result, page });
     this.#problem.set(null);
     this.#error.set(null);
     this.#stale.set(false);
+    this.#record(isEmpty(result) ? 'empty' : 'ok', result.kind);
     this.ran.emit(result);
   }
 
@@ -1153,6 +1374,7 @@ export class TmReportHost {
     const named = 'inline' in report && report.name !== undefined;
     const problem = ɵtmReportProblem(error, named);
     this.#error.set(error);
+    this.#record(problem.kind === 'waiting' ? 'waiting' : 'error', untracked(this.#kind));
 
     // A named inline report's document is a developer's: the failure is reported as a client error.
     if (problem.kind === 'needs-fixing' && problem.developer) {
@@ -1170,6 +1392,28 @@ export class TmReportHost {
       return;
     }
     this.#problem.set(problem);
+  }
+
+  /**
+   * Records the run in flight's `tm.report.run` timing, once.
+   *
+   * @param outcome - How it ended.
+   * @param kind - The report's kind, when known.
+   */
+  #record(outcome: 'ok' | 'empty' | 'waiting' | 'error' | 'cancelled', kind: TmReportKind | undefined): void {
+    const started = this.#started;
+    if (started === null) {
+      return;
+    }
+    this.#started = null;
+    const report = started.request.report;
+    this.#telemetry.timing('tm.report.run', performance.now() - started.at, {
+      kind: kind === undefined ? 'unknown' : kind.toLowerCase(),
+      source: 'id' in report ? 'stored' : 'key' in report ? 'coded' : 'inline',
+      mode: untracked(this.mode),
+      trigger: started.trigger,
+      outcome,
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1313,7 +1557,7 @@ export class TmReportHost {
    * @returns The root.
    */
   #rootKnown(): string | undefined {
-    const report = this.report();
+    const report = this.#report();
     return this.#held()?.root ?? ('inline' in report ? report.inline.root : undefined);
   }
 
@@ -1338,14 +1582,13 @@ export class TmReportHost {
   #rowsText(result: TmReportResult): string {
     const table = result.table!;
     const shown = table.rows.rows.length;
-    const report = this.report();
+    const page = this.#shownPage();
     // A coded result is one page, shown whole: the count alone.
-    if ('key' in report || table.count === undefined) {
+    if ('key' in this.#report() || table.count === undefined || page === undefined) {
       return this.#text('footer.count', { count: shown });
     }
-    const take = result.kind === 'List' ? LIST_TAKE : SUMMARY_TAKE;
-    const first = shown === 0 ? 0 : this.#page() * take + 1;
-    const last = this.#page() * take + shown;
+    const first = shown === 0 ? 0 : page.skip + 1;
+    const last = page.skip + shown;
     const count = this.#l10n.formatNumber(table.count);
     return this.#text(table.countCapped ? 'footer.rowsCapped' : 'footer.rows', {
       first: this.#l10n.formatNumber(first),
@@ -1362,11 +1605,15 @@ export class TmReportHost {
    */
   #pager(result: TmReportResult): TmFooter['pager'] {
     const table = result.table!;
-    const take = result.kind === 'List' ? LIST_TAKE : SUMMARY_TAKE;
-    if ('key' in this.report() || table.count === undefined || (table.count <= take && this.#page() === 0)) {
+    const page = this.#shownPage();
+    if ('key' in this.#report() || table.count === undefined || page === undefined || (table.count <= page.take && page.skip === 0)) {
       return null;
     }
-    return { page: this.#page() + 1, size: take, total: table.count, capped: table.countCapped };
+    // While a run to another page is in flight the pager shows that page; once it lands, fails or is
+    // cancelled, the page the held result shows, which also moves the pager back after a cancel.
+    const asked = this.#paging();
+    const current: TmPage = this.#run.isLoading() && asked.take !== undefined ? { skip: asked.skip, take: asked.take } : page;
+    return { page: Math.floor(current.skip / current.take) + 1, size: page.take, total: table.count, capped: table.countCapped };
   }
 }
 

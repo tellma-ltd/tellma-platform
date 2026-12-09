@@ -51,23 +51,41 @@ const FORMATTERS = new Map<string, Intl.NumberFormat>();
  * full precision, where a double would round past 15 digits.
  *
  * @param locale - The locale.
- * @param decimals - The fraction digits, at least and at most; free when absent.
+ * @param decimals - The fraction digits, at least and at most.
  * @param grouping - Whether digits are grouped.
  * @param percent - Whether the value is a fraction shown as a percentage.
  * @returns The formatter.
  */
-function exact(locale: string, decimals: number | undefined, grouping: boolean, percent: boolean): Intl.NumberFormat {
-  const key = `${locale}\n${decimals ?? ''}\n${grouping}\n${percent}`;
+function exact(locale: string, decimals: number, grouping: boolean, percent: boolean): Intl.NumberFormat {
+  const key = `${locale} ${decimals} ${grouping} ${percent}`;
   let format = FORMATTERS.get(key);
   if (format === undefined) {
     format = new Intl.NumberFormat(locale, {
       ...(percent && { style: 'percent' }),
-      ...(decimals === undefined ? { maximumFractionDigits: 20 } : { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
       ...(!grouping && { useGrouping: false }),
     });
     FORMATTERS.set(key, format);
   }
   return format;
+}
+
+/**
+ * The fraction digits a number shows when its format states none: none for
+ * an integer; else the column's scale, or 6 for a floating result, less 2
+ * for a percentage, kept within 0 to 6. The server sends the effective
+ * digits, so this applies only where it does not, such as a coded table.
+ *
+ * @param display - The number's display.
+ * @param scale - The column's scale; absent for a floating result.
+ * @returns The digits.
+ */
+function defaultDecimals(display: 'number' | 'integer' | 'percent', scale: number | undefined): number {
+  if (display === 'integer') {
+    return 0;
+  }
+  return Math.min(6, Math.max(0, (scale ?? 6) - (display === 'percent' ? 2 : 0)));
 }
 
 /**
@@ -300,7 +318,7 @@ export class ɵTmReportFormat {
       case 'number':
       case 'integer':
       case 'percent':
-        return this.#number(value, display, format.decimals ?? (display === 'integer' ? 0 : column.scale), format.grouping ?? true, locale);
+        return this.#number(value, display, format.decimals ?? defaultDecimals(display, column.scale), format.grouping ?? true, locale);
       case 'monthName':
         return this.#l10n.formatMonthName(Number(value), { calendar: this.#calendar(format.calendar, false) });
       case 'weekdayName':
@@ -343,12 +361,12 @@ export class ɵTmReportFormat {
    *
    * @param value - The value: a number or decimal text.
    * @param display - The number's display.
-   * @param decimals - The fraction digits, at least and at most; free when absent.
+   * @param decimals - The fraction digits, at least and at most.
    * @param grouping - Whether digits are grouped.
    * @param locale - The locale.
    * @returns The text, in the locale's digits and without bidi controls.
    */
-  #number(value: TmJson, display: 'number' | 'integer' | 'percent', decimals: number | undefined, grouping: boolean, locale: string): string {
+  #number(value: TmJson, display: 'number' | 'integer' | 'percent', decimals: number, grouping: boolean, locale: string): string {
     const text = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value) ? value : null;
     if (text === null) {
       return String(value);
@@ -422,9 +440,14 @@ export class ɵTmReportFormat {
    * @returns The row.
    */
   #row(entity: string, values: readonly TmJson[]): TmJsonObject {
+    // Until the metadata loads, the row is made each time and kept nowhere,
+    // and reading `loaded()` makes a reactive caller run again once it does.
+    if (!this.#entities.loaded()) {
+      return {};
+    }
     let row = this.#rows.get(values);
     if (row === undefined) {
-      const names = this.#entities.loaded() ? this.#names.select(entity) : [];
+      const names = this.#names.select(entity);
       row = Object.fromEntries(names.map((name, index) => [name.charAt(0).toLowerCase() + name.slice(1), values[index] ?? null]));
       this.#rows.set(values, row);
     }

@@ -3,20 +3,24 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { createEnvironmentInjector, EnvironmentInjector, signal } from '@angular/core';
+import { computed, createEnvironmentInjector, EnvironmentInjector, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { TmReportColumn } from '@tellma/core';
+import { TmEntities, type TmReportColumn } from '@tellma/core';
 import { TmFormats } from '@tellma/core/entity';
 import { TM_DEVICE_TIME_ZONE, TM_NOW, TM_TIME_ZONE, TmL10n } from '@tellma/core-ui';
 import { tmUmalquraCalendar } from '@tellma/core-ui/calendar-umalqura';
+import { tmGregorianCalendar } from '@tellma/core-ui/l10n';
 
 import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { ɵTmReportFormat } from './tm-report-format';
 
 // How a report writes its values and heads its columns: numbers exactly from
-// their decimal text, choices and labels by the viewer's slot, month names in
-// their format's calendar, instants with the display zone's label.
+// their decimal text with their default digits, named enums, choices and
+// labels by the viewer's slot, navigations' display names once the metadata
+// loads, months, quarters and years in their format's calendar or the
+// viewer's, month names in their format's calendar, instants in the column's
+// mode with the display zone's label.
 
 /** A user who reads everything. */
 const SYSTEM: TmEntityRigOptions = { access: { isSystem: true } };
@@ -57,6 +61,16 @@ describe('ɵTmReportFormat', () => {
       expect(service.value({ ...amount, display: 'percent', format: { decimals: 1 } }, '0.125')).toBe('12.5%');
       expect(service.value(amount, null)).toBe('');
     });
+
+    it('takes its default digits from the scale, six for a floating result, two fewer for a percentage, within 0 to 6', async () => {
+      const service = await format();
+      const measure = column({ role: 'Measure', type: 'Numeric' });
+      expect(service.value(measure, '1.5')).toBe('1.500000');
+      expect(service.value({ ...measure, scale: 9 }, '1.5')).toBe('1.500000');
+      expect(service.value({ ...measure, display: 'percent', scale: 4 }, '0.1234')).toBe('12.34%');
+      expect(service.value({ ...measure, display: 'percent', scale: 1 }, '0.5')).toBe('50%');
+      expect(service.value({ ...measure, display: 'integer', scale: 4 }, '7')).toBe('7');
+    });
   });
 
   describe('choices and labels', () => {
@@ -69,6 +83,25 @@ describe('ɵTmReportFormat', () => {
       expect(service.value(status, 'A')).toBe('نشط');
       expect(service.value(status, 'C')).toBe('Closed');
       expect(service.value(status, 'X')).toBe('X');
+    });
+
+    it("reads a named enum's labels, else the choices", async () => {
+      const service = await format({ labels: { en: { Gl_CustomerType_Retail: 'Retail customer' } } });
+      const type = column({ display: 'enum', format: { enum: 'acme.CustomerType', choices: [{ value: 'Other', label: 'Something else' }] } });
+      expect(service.value(type, 'Retail')).toBe('Retail customer');
+      expect(service.value(type, 'Other')).toBe('Something else');
+    });
+
+    it("names a navigation's row once the metadata loads, when it was first read before", async () => {
+      await tmEntityRig({ ...SYSTEM, load: false });
+      const service = TestBed.inject(ɵTmReportFormat);
+      const customer = column({ kind: 'Navigation', entity: 'acme.Customer', path: 'Customer' });
+      const values = [1, 'Acme'];
+      const text = computed(() => service.text(customer, values));
+      const before = text();
+      expect(before).not.toBe('Acme');
+      await TestBed.inject(TmEntities).load();
+      expect(text()).toBe('Acme');
     });
 
     it("heads a column by its label, its path's labels from the root, and else its expression, as code", async () => {
@@ -95,6 +128,19 @@ describe('ɵTmReportFormat', () => {
       await tmSettleUntil(() => service.value(hijri, 9) === expected, 'the month is named in the Umm al-Qura calendar');
     });
 
+    it("writes a month, a quarter and a year in the viewer's calendar, or in their format's", async () => {
+      const service = await format({ calendars: ['uq', 'gc'] });
+      const l10n = TestBed.inject(TmL10n);
+      for (const display of ['month', 'quarter', 'year'] as const) {
+        const date = column({ type: 'Date', display });
+        const viewer = l10n.formatDate('2026-03-01', { dateStyle: display });
+        const gregorian = l10n.formatDate('2026-03-01', { dateStyle: display, calendar: tmGregorianCalendar() });
+        expect({ display, text: service.value(date, '2026-03-01') }).toEqual({ display, text: viewer });
+        expect({ display, text: service.value({ ...date, format: { calendar: 'gc' } }, '2026-03-01') }).toEqual({ display, text: gregorian });
+      }
+      expect(l10n.formatDate('2026-03-01', { dateStyle: 'month' })).not.toBe(l10n.formatDate('2026-03-01', { dateStyle: 'month', calendar: tmGregorianCalendar() }));
+    });
+
     it('names a weekday from its ISO number', async () => {
       const service = await format();
       const weekday = column({ type: 'Numeric', display: 'weekdayName' });
@@ -119,7 +165,13 @@ describe('ɵTmReportFormat', () => {
       const at = column({ type: 'DateTimeOffset' });
       expect(service.zoneSuffix(at)).toBe(' (GMT+3)');
       expect(service.zoneSuffix(column({ type: 'Date' }))).toBe('');
+      // Column mode: a time today alone, an instant of another day with its date.
+      const formats = injector.get(TmFormats);
+      const descriptor = { type: 'instant', nullable: true } as const;
+      expect(service.value(at, '2026-11-26T06:00:00Z')).toBe(formats.ɵgridText('2026-11-26T06:00:00Z', descriptor));
       expect(service.value(at, '2026-11-26T06:00:00Z')).toContain('9:00');
+      expect(service.value(at, '2026-11-20T06:00:00Z')).not.toBe(service.value(at, '2026-11-26T06:00:00Z'));
+      expect(service.value(at, '2026-11-20T06:00:00Z')).toBe(formats.ɵgridText('2026-11-20T06:00:00Z', descriptor));
     });
   });
 });

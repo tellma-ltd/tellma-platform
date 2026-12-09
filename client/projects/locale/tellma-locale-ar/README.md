@@ -39,7 +39,8 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   `details-strings/strings-details-ar.ts`, the
   `@tellma/locale-ar/details-strings` entry point, the home page's and
   dashboards' part, the home page's title, greeting and grid label and the
-  dashboard grid's tile states and built-in widgets, in
+  dashboard grid's tile states and built-in widgets, with the report host's
+  states, calculation errors and footer, in
   `dashboards-strings/strings-dashboards-ar.ts`, the
   `@tellma/locale-ar/dashboards-strings` entry point, the Queryex tools' part,
   the expression editor's and the path picker's strings, in
@@ -103,7 +104,7 @@ Copy this package's structure:
    English;
    `details-strings/strings-details-xx.ts` — the `details`
    scope the details page registers in English; `dashboards-strings/strings-dashboards-xx.ts` — the
-   `home` and `dashboard` scopes the home page and the dashboard grid register in English,
+   `home`, `dashboard` and `report` scopes the home page, the dashboard grid and the report host register in English,
    with the home page's `title` from the `tm` table; `queryex-strings/strings-queryex-xx.ts` — the `queryex`
    and `pathPicker` scopes the expression editor and the path picker register in
    English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`,

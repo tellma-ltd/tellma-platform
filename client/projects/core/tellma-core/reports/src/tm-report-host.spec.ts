@@ -4,11 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { ChangeDetectionStrategy, Component, signal, viewChild, type Provider } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, signal, viewChild, type Provider } from '@angular/core';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import {
   TmApiError,
+  tmCodedReport,
+  tmFeature,
   tmInlineReport,
   type TmJson,
   type TmJsonObject,
@@ -21,17 +23,20 @@ import {
 } from '@tellma/core';
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmReportHostHarness, tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
+import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 
-import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
-import type { TmReportHostMode, TmReportRefresh } from './tm-report-context';
+import { injectTmReportHost, type TmReportExpansion, type TmReportHostMode, type TmReportRefresh } from './tm-report-context';
 import { TmReportHost } from './tm-report-host';
 
 // The report host over a fake server: its transport for stored, inline and
 // coded reports with their page sizes, priorities and background runs; one
-// run per commit, superseded runs aborted; the output's states, the refresh
-// modes, the reloading bar's hold, the calculation error's reasons, and the
-// footer by mode.
+// run per commit, superseded runs aborted; a report named anew starting
+// clean; a coded report's own component; the output's states, the refresh
+// modes, the reloading bar's hold, the calculation error's reasons, the
+// footer by mode and its fixed height, and each run's timing. The waits for
+// Cancel and for the bar's hold run on a fake clock.
 
 /** A list's document. */
 const LIST_DOCUMENT: TmReportDocument = { formatVersion: 1, list: { columns: [{ path: 'Name' }] } };
@@ -119,6 +124,7 @@ function invalid(item: TmJsonObject): TmApiError {
       [held]="held()"
       [refresh]="refresh()"
       [stateScope]="scope()"
+      [(expansion)]="expansion"
     />
     @if (second(); as other) {
       <tm-report-host [report]="report()" [mode]="mode()" [document]="document()" [stateScope]="other" />
@@ -135,7 +141,124 @@ class TmReportHostTest {
   readonly refresh = signal<TmReportRefresh>('spinner');
   readonly scope = signal<string | undefined>(undefined);
   readonly second = signal<string | undefined>(undefined);
+  readonly expansion = signal<TmReportExpansion | undefined>(undefined);
   readonly host = viewChild.required(TmReportHost);
+}
+
+/** The abort signals the self-fetching component below saw, in order. */
+let seenSignals: AbortSignal[] = [];
+
+/** A coded report's own component: it records the host's abort signal as it changes. */
+@Component({
+  selector: 'tm-report-host-test-own',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: '<p class="own">Own</p>',
+})
+class TmOwnReport {
+  /** Records each abort signal the host hands it. */
+  constructor() {
+    const host = injectTmReportHost();
+    effect(() => {
+      const current = host.signal();
+      if (seenSignals.at(-1) !== current) {
+        seenSignals.push(current);
+      }
+    });
+  }
+}
+
+/** A self-fetching coded report, with no route and no run: its component fetches its data. */
+const OWN_REPORT = {
+  key: 'acme-own',
+  feature: 'acme',
+  securable: ['acme.Customer', 'Read'],
+  kind: 'List',
+  titleKey: 'Acme_Report_CreditExposure',
+  export: 'None',
+  parameters: [],
+} as const;
+
+/**
+ * The rig options that give coded reports a component: the self-fetching
+ * report, and the credit exposure report's route under the same component.
+ *
+ * @returns The options.
+ */
+function ownComponent(): TmEntityRigOptions {
+  return {
+    metadata: { codedReports: [
+      {
+        key: 'acme-credit-exposure',
+        feature: 'acme',
+        route: 'acme-reports/credit-exposure',
+        securable: ['acme.Customer', 'Read'],
+        kind: 'Summary',
+        titleKey: 'Acme_Report_CreditExposure',
+        export: 'Platform',
+        parameters: [{ key: 'AsOf', type: 'Date', required: true }],
+      },
+      OWN_REPORT,
+    ] },
+    features: [
+      tmFeature({
+        key: 'gl',
+        reports: [
+          tmCodedReport('acme-own', { component: () => Promise.resolve(TmOwnReport) }),
+          tmCodedReport('acme-credit-exposure', { component: () => Promise.resolve(TmOwnReport) }),
+        ],
+      }),
+    ],
+  };
+}
+
+/**
+ * Fakes the page's timers and both its clocks: the progress bar's hold
+ * reads `TM_NOW`, which is `Date.now()`, so a real `Date` beside fake
+ * timers would let real time use up the hold.
+ */
+function fakeClock(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+}
+
+/**
+ * Moves the fake clock on and renders.
+ *
+ * @param ms - How far.
+ */
+async function step(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  TestBed.tick();
+}
+
+/** Lets pending work land and renders: by zero steps of the fake clock when it runs, else by real tasks. */
+async function settle(): Promise<void> {
+  if (!vi.isFakeTimers()) {
+    await tmSettle();
+    return;
+  }
+  for (let i = 0; i < 5; i++) {
+    await step(0);
+  }
+}
+
+/** Loads the default theme's tokens for the rest of the test, so heights and the bar's hold are the app's. */
+function tokens(): void {
+  const sheet = document.createElement('style');
+  sheet.textContent = tmEmitCss(tmTokensDefault);
+  document.head.appendChild(sheet);
+  onTestFinished(() => sheet.remove());
+}
+
+/**
+ * A CSS time in milliseconds, such as a token's `250ms` or `0.25s`.
+ *
+ * @param text - The time.
+ * @returns The milliseconds.
+ */
+function cssMs(text: string): number {
+  const match = /^\s*([\d.]+)(ms|s)\s*$/.exec(text);
+  expect(match).not.toBeNull();
+  return Number(match![1]) * (match![2] === 's' ? 1000 : 1);
 }
 
 /** The output's parts a spec reads while a run is in flight, when a harness would wait for it. */
@@ -150,6 +273,12 @@ interface TmPeek {
   readonly busy: boolean;
   /** Cancel, once it shows. */
   readonly cancel: HTMLButtonElement | null;
+  /** The output's box height, in pixels. */
+  readonly outputHeight: number;
+  /** The footer's box height, in pixels; `null` when it has none. */
+  readonly footerHeight: number | null;
+  /** The footer's rows text; `null` when it shows none. */
+  readonly rows: string | null;
 }
 
 /** A mounted page. */
@@ -170,13 +299,21 @@ interface TmMounted {
  *
  * @param setup - Sets the page's inputs and scripts the server.
  * @param providers - More providers.
+ * @param options - `clock` fakes the timers before the page renders; `rig` sets the rig up.
  * @returns The mounted page.
  */
-async function mount(setup: (page: TmReportHostTest, rig: TmEntityRig) => void, providers: readonly Provider[] = []): Promise<TmMounted> {
-  const rig = await tmEntityRig({ providers });
+async function mount(
+  setup: (page: TmReportHostTest, rig: TmEntityRig) => void,
+  providers: readonly Provider[] = [],
+  options: { readonly clock?: boolean; readonly rig?: TmEntityRigOptions } = {},
+): Promise<TmMounted> {
+  const rig = await tmEntityRig({ ...options.rig, providers });
+  if (options.clock === true) {
+    fakeClock();
+  }
   const fixture = TestBed.createComponent(TmReportHostTest);
   setup(fixture.componentInstance, rig);
-  await tmSettle();
+  await settle();
   const root = fixture.nativeElement as HTMLElement;
   return {
     rig,
@@ -191,6 +328,9 @@ async function mount(setup: (page: TmReportHostTest, rig: TmEntityRig) => void, 
         bar: root.querySelector('.tm-report-host__bar[role="progressbar"]') !== null,
         busy: root.querySelector('.tm-report-host__output')?.getAttribute('aria-busy') === 'true',
         cancel: root.querySelector<HTMLButtonElement>('.tm-report-host__slow button'),
+        outputHeight: root.querySelector('.tm-report-host__output')?.getBoundingClientRect().height ?? 0,
+        footerHeight: root.querySelector('.tm-report-host__footer')?.getBoundingClientRect().height ?? null,
+        rows: root.querySelector('.tm-report-host__rows')?.textContent?.trim() ?? null,
       };
     },
     calls: (route = 'reports/run') => rig.api.calls().filter((call) => call.route === route),
@@ -208,6 +348,23 @@ function bodyOf(call: TmFakeApiCall | undefined): TmJsonObject {
 }
 
 /**
+ * The `tm.report.run` timings recorded so far, without their durations.
+ *
+ * @param rig - The rig.
+ * @returns Each timing's properties.
+ */
+function runTimings(rig: TmEntityRig): Record<string, unknown>[] {
+  return rig.telemetry
+    .recent()
+    .filter((item) => item.kind === 'timing' && item.name === 'tm.report.run')
+    .map(({ props }) => {
+      const { ms, ...rest } = props;
+      expect(typeof ms).toBe('number');
+      return rest;
+    });
+}
+
+/**
  * A call's read options.
  *
  * @param call - The call.
@@ -218,14 +375,18 @@ function optionsOf(call: TmFakeApiCall | undefined): TmReadOptions {
 }
 
 describe('TmReportHost', () => {
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(() => {
+    vi.useRealTimers();
+    seenSignals = [];
+    TestBed.resetTestingModule();
+  });
 
   describe('transport', () => {
     it('runs a stored list with its page of 200 and its count, and no long option', async () => {
       const { calls, harness: harnessOf } = await mount((_, rig) => rig.api.respond('reports/run', LIST));
       const harness = await harnessOf();
       expect(calls().length).toBe(1);
-      expect(bodyOf(calls()[0])).toEqual({ id: 42, arguments: {}, skip: 0, take: 200, includeCount: true });
+      expect(bodyOf(calls()[0])).toEqual({ id: 42, arguments: {}, take: 200, includeCount: true });
       expect(optionsOf(calls()[0]).long).toBeUndefined();
       expect(optionsOf(calls()[0]).priority).toBeUndefined();
       expect(optionsOf(calls()[0]).background).toBeUndefined();
@@ -242,7 +403,6 @@ describe('TmReportHost', () => {
       expect(bodyOf(calls()[0])).toEqual({
         inline: { root: 'acme.Customer', kind: 'Summary', document: SUMMARY_DOCUMENT, name: 'acme.sales', title: 'Acme_Sales' },
         arguments: { From: '2026-01-01' },
-        skip: 0,
         take: 1000,
         includeCount: true,
       });
@@ -288,6 +448,61 @@ describe('TmReportHost', () => {
       expect(download?.kind).toBe('download');
       expect(bodyOf(download)).toEqual({ id: 42, arguments: {} });
       expect(optionsOf(download).priority).toBeUndefined();
+    });
+
+    it("runs a stored report whose kind is unknown with a summary's page and the count, so its totals show, then pages a list by its own size", async () => {
+      const summary = tmReportResultFixture('Summary', {
+        columns: [
+          { path: 'Region', label: 'Region' },
+          { role: 'Measure', type: 'Numeric', scale: 0, label: 'Amount' },
+        ],
+        rows: [
+          ['East', '200'],
+          ['West', '100'],
+        ],
+        totals: [null, '300'],
+      });
+      const { calls, page, rig, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', summary);
+        page.document.set(undefined);
+      });
+      expect(bodyOf(calls()[0])).toEqual({ id: 42, arguments: {}, take: 1000, includeCount: true });
+      const harness = await harnessOf();
+      expect((await harness.getRows()).at(-1)).toEqual(['Total', '300']);
+      expect((await harness.getFooter())?.rows).toBe('1–2 of 2 rows');
+
+      // Another report, a list now known by its result: its next run pages by 200.
+      rig.api.respond('reports/run', LIST);
+      page.report.set({ id: 43 });
+      await settle();
+      expect(bodyOf(calls()[1])).toEqual({ id: 43, arguments: {}, take: 1000, includeCount: true });
+      page.host().run();
+      await settle();
+      expect(bodyOf(calls()[2])).toEqual({ id: 43, arguments: {}, take: 200, includeCount: true });
+    });
+
+    it("counts a list's first run of an unknown kind, shows its range and pages by the size it showed", async () => {
+      const first = tmReportResultFixture('List', {
+        columns: [{ path: 'Name', label: 'Name' }],
+        rows: Array.from({ length: 1000 }, (_, index): TmJson[] => [`Row ${index}`]),
+        count: 1214,
+      });
+      const { calls, page, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', first);
+        page.document.set(undefined);
+      });
+      const harness = await harnessOf();
+      expect((await harness.getFooter())?.rows).toBe('1–1,000 of 1,214 rows');
+      const pager = await harness.getPager();
+      expect(pager).not.toBeNull();
+      await pager!.next();
+      await settle();
+      expect(bodyOf(calls()[1])).toEqual({ id: 42, arguments: {}, skip: 1000, take: 1000, includeCount: true });
+
+      // An argument change starts again from the first page, at the list's own size.
+      page.host().setArgs({ From: '2026-01-01' });
+      await settle();
+      expect(bodyOf(calls()[2])).toEqual({ id: 42, arguments: { From: '2026-01-01' }, take: 200, includeCount: true });
     });
 
     it('reads the stored report once beside the run when it shows the bar without declarations, and never in a widget', async () => {
@@ -345,14 +560,16 @@ describe('TmReportHost', () => {
 
     it('stops a run after Cancel, which shows after two seconds, and runs again from the stopped state', async () => {
       const answer = pending();
-      const { calls, harness: harnessOf, peek } = await mount((_, rig) => rig.api.respond('reports/run', () => answer.promise));
+      const { calls, harness: harnessOf, peek } = await mount((_, rig) => rig.api.respond('reports/run', () => answer.promise), [], { clock: true });
       expect(peek().skeleton).toBe(true);
+      await step(1999);
       expect(peek().cancel).toBeNull();
-      await new Promise((resolve) => setTimeout(resolve, 2100));
+      await step(1);
       const cancel = peek().cancel;
       expect(cancel).not.toBeNull();
       cancel!.click();
-      await tmSettle();
+      await settle();
+      vi.useRealTimers();
       expect(optionsOf(calls()[0]).signal.aborted).toBe(true);
       const harness = await harnessOf();
       expect(await harness.getState()).toBe('cancelled');
@@ -396,29 +613,39 @@ describe('TmReportHost', () => {
   });
 
   describe('refresh modes', () => {
-    it('reloads a spinner host in the foreground: dimmed under the bar, which holds across a supersede and stays at least 250 ms', async () => {
+    it("reloads a spinner host in the foreground: dimmed under the bar, which holds across a supersede and stays its token's minimum", async () => {
+      tokens();
       const answers = [pending(), pending()];
-      const { page, harness: harnessOf, peek } = await mount((page, rig) => {
-        let call = 0;
-        rig.api.respond('reports/run', () => answers[call++]!.promise);
-        page.held.set(LIST);
-      });
+      const { fixture, page, harness: harnessOf, peek } = await mount(
+        (page, rig) => {
+          let call = 0;
+          rig.api.respond('reports/run', () => answers[call++]!.promise);
+          page.held.set(LIST);
+        },
+        [],
+        { clock: true },
+      );
       page.host().run();
-      await tmSettle();
+      await settle();
       expect(peek()).toEqual(expect.objectContaining({ reloading: true, bar: true, busy: true }));
+      const bar = (fixture.nativeElement as HTMLElement).querySelector('.tm-report-host__bar')!;
+      const hold = cssMs(getComputedStyle(bar).getPropertyValue('--progress-min-visible'));
 
       // A newer run supersedes the first: the bar never blinks off.
       page.host().setArgs({ From: '2026-01-01' });
-      await tmSettle();
+      await settle();
       expect(peek()).toEqual(expect.objectContaining({ reloading: true, bar: true }));
 
-      // It lands at once: the output is current, and the bar holds a while.
+      // It lands at once: the output is current, and the bar holds for the token's minimum.
       answers[1]!.resolve(LIST_2);
-      await tmSettle();
+      await settle();
       expect(peek()).toEqual(expect.objectContaining({ reloading: false, busy: false, bar: true }));
-      expect(await (await harnessOf()).getRows()).toEqual([['Beta']]);
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await step(hold - 1);
+      expect(peek().bar).toBe(true);
+      await step(1);
       expect(peek().bar).toBe(false);
+      vi.useRealTimers();
+      expect(await (await harnessOf()).getRows()).toEqual([['Beta']]);
     });
 
     it('refreshes a silent host in the background with its output unchanged, but reloads on an argument change', async () => {
@@ -483,8 +710,27 @@ describe('TmReportHost', () => {
       expect(page.host().stale()).toBe(false);
     });
 
+    it('clears a spinner host\'s held result on forbidden and not-found, as in every mode', async () => {
+      let failure = new TmApiError({ kind: 'forbidden', status: 403 });
+      const { page, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', () => Promise.reject(failure));
+        page.held.set(LIST);
+      });
+      const harness = await harnessOf();
+      page.host().run();
+      await tmSettle();
+      expect(page.host().result()).toBeUndefined();
+      expect(await harness.getView()).toBe('error');
+
+      page.held.set(LIST_2);
+      failure = new TmApiError({ kind: 'not-found', status: 404 });
+      page.host().run();
+      await tmSettle();
+      expect(page.host().result()).toBeUndefined();
+    });
+
     it("keeps a silent host's held result on a failure and marks it stale, but clears it on forbidden", async () => {
-      let failure: TmApiError = new TmApiError({ kind: 'unavailable', status: 503 });
+      let failure: TmApiError = new TmApiError({ kind: 'unavailable', status: 503, traceId: '0af7651916cd43dd8448eb211c80319c' });
       const { page, harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', () => Promise.reject(failure));
         page.held.set(LIST);
@@ -496,6 +742,10 @@ describe('TmReportHost', () => {
       expect(await harness.getRows()).toEqual([['Acme'], ['Zeta']]);
       expect(page.host().stale()).toBe(true);
       expect((await harness.getFooter())?.stale).toMatch(/^Couldn't refresh\. Showing data from /);
+      // The marker's tooltip quotes the failed refresh's trace id for support.
+      const marker = document.querySelector('.tm-report-host__stale')!;
+      const described = marker.getAttribute('aria-describedby') ?? '';
+      expect(document.getElementById(described)?.textContent).toBe(`Reference ${failure.traceId}`);
 
       failure = new TmApiError({ kind: 'forbidden', status: 403 });
       page.host().run();
@@ -535,6 +785,19 @@ describe('TmReportHost', () => {
       const harness = await harnessOf();
       expect(await harness.getState()).toBe('waiting');
       expect(await harness.getStateMessage()).toBe('Needed: From date');
+    });
+
+    it("names a coded report's parameter its route's 422 names by its camelCase member alone", async () => {
+      const { harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('acme-reports/credit-exposure', () => Promise.reject(invalid({ code: 'Report.ArgumentInvalid', path: 'asOf' })));
+        page.report.set({ key: 'acme-credit-exposure' });
+        page.document.set(undefined);
+        page.declarations.set(undefined);
+        page.parameters.set({ AsOf: 'soon' });
+      });
+      const harness = await harnessOf();
+      expect(await harness.getState()).toBe('waiting');
+      expect(await harness.getStateMessage()).toBe('Needed: AsOf');
     });
 
     it('shows "Available after saving" in a card on a details page in create mode for a bound null, and runs nothing', async () => {
@@ -593,13 +856,15 @@ describe('TmReportHost', () => {
      * Mounts the named summary failing with a calculation error.
      *
      * @param args - The error's arguments.
-     * @param document - The document the host knows; the inline report's when absent.
+     * @param report - The report; the named inline summary when absent.
+     * @param document - The page's document, for a stored report.
      * @returns The harness.
      */
-    async function failing(args: TmJsonObject, report: TmReportRef = SALES): Promise<TmReportHostHarness> {
+    async function failing(args: TmJsonObject, report: TmReportRef = SALES, document?: TmReportDocument): Promise<TmReportHostHarness> {
       const { harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', () => Promise.reject(invalid({ code: 'Report.MeasureFailed', arguments: args })));
         page.report.set(report);
+        page.document.set(document);
         page.parameters.set({ From: '2026-01-01' });
       });
       const harness = await harnessOf();
@@ -621,6 +886,35 @@ describe('TmReportHost', () => {
     it("names a summary's totals row 'Total'", async () => {
       const harness = await failing({ reason: 'divide-by-zero', pointer: '/summary/columns/1', row: [] });
       expect(await harness.getStateMessage()).toBe('Unit price divides by zero at Total. Guard it with if(…).');
+    });
+
+    it("labels a stored report's first run from the page's document", async () => {
+      const harness = await failing({ reason: 'overflow', pointer: '/summary/columns/1', row: ['Riyadh'] }, { id: 42 }, SUMMARY_DOCUMENT);
+      expect(await harness.getStateMessage()).toBe('Unit price is too large at Riyadh.');
+    });
+
+    it("labels a pivot's measure by its pointer into the document's measures", async () => {
+      const pivot: TmReportDocument = {
+        formatVersion: 1,
+        pivot: { rows: [{ path: 'Name' }], columns: [], measures: [{ expr: 'sum(Amount)', label: 'Sales' }, { expr: 'sum(Amount) / sum(Qty)', label: 'Margin' }] },
+      };
+      const harness = await failing({ reason: 'divide-by-zero', pointer: '/pivot/measures/1', row: ['Riyadh'], column: [] }, { id: 42 }, pivot);
+      expect(await harness.getStateMessage()).toBe('Margin divides by zero at Riyadh × Total. Guard it with if(…).');
+    });
+
+    it("labels a measure from the held result's columns when no document is at hand", async () => {
+      const held = tmReportResultFixture('Summary', {
+        columns: [{ path: 'Name', label: 'Name' }, { role: 'Measure', type: 'Numeric', label: 'Unit price' }],
+        rows: [['Acme', '3']],
+      });
+      const { page, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', () => Promise.reject(invalid({ code: 'Report.MeasureFailed', arguments: { reason: 'overflow', pointer: '/summary/columns/1', row: [] } })));
+        page.document.set(undefined);
+        page.held.set(held);
+      });
+      page.host().run();
+      await tmSettle();
+      expect(await (await harnessOf()).getStateMessage()).toBe('Unit price is too large at Total.');
     });
 
     it('says "in some rows" for an error SQL raised, with the aggregate hint, and "A calculation" with an empty pointer', async () => {
@@ -670,6 +964,205 @@ describe('TmReportHost', () => {
       page.mode.set('widget');
       await tmSettle();
       expect(await harness.getFooter()).toBeNull();
+    });
+
+    it('keeps the output and the footer at one height through first load, an error, waiting and a result, in a page and a card', async () => {
+      tokens();
+      for (const mode of ['page', 'card'] as const) {
+        const answers = [pending(), pending()];
+        const { page, peek } = await mount((page, rig) => {
+          let call = 0;
+          rig.api.respond('reports/run', () => answers[call++]!.promise);
+          page.mode.set(mode);
+          page.document.set(undefined);
+        });
+        const first = peek();
+        expect(first.skeleton).toBe(true);
+        expect(first.footerHeight).toBeGreaterThan(0);
+
+        answers[0]!.reject(new TmApiError({ kind: 'unavailable', status: 503 }));
+        await tmSettle();
+        const failed = peek();
+        expect(failed.skeleton).toBe(false);
+
+        answers[1]!.resolve(tmReportResultFixture('Summary', {
+          columns: [{ path: 'Name', label: 'Name' }],
+          rows: [['A']],
+          count: 2500,
+          totalsOmitted: true,
+        }));
+        page.host().run();
+        await tmSettle();
+        const loaded = peek();
+        expect(loaded.rows ?? 'card').toBe(mode === 'page' ? '1–1 of 2,500 rows' : 'card');
+
+        page.declarations.set([{ key: 'From', type: 'Date', required: true }]);
+        await tmSettle();
+        const waiting = peek();
+
+        for (const state of [failed, loaded, waiting]) {
+          expect({ mode, output: state.outputHeight, footer: state.footerHeight }).toEqual({ mode, output: first.outputHeight, footer: first.footerHeight });
+        }
+        TestBed.resetTestingModule();
+      }
+    });
+
+    it('returns the range and the pager to the page shown when a run to another page is cancelled', async () => {
+      const next = pending();
+      const { fixture, page, peek, calls, harness: harnessOf } = await mount((page, rig) => {
+        let call = 0;
+        rig.api.respond('reports/run', () => (call++ === 0 ? Promise.resolve(tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A']], count: 500 })) : next.promise));
+      });
+      // A click, not the pager's harness, which would wait for the run in flight.
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.tm-pager__next')!.click();
+      await tmSettle();
+      expect(bodyOf(calls()[1])).toEqual(expect.objectContaining({ skip: 200, take: 200 }));
+      expect(peek()).toEqual(expect.objectContaining({ reloading: true, rows: '1–1 of 500 rows' }));
+      page.host().cancel();
+      await tmSettle();
+      const harness = await harnessOf();
+      expect((await harness.getFooter())?.rows).toBe('1–1 of 500 rows');
+      expect(await (await harness.getPager())!.isPreviousDisabled()).toBe(true);
+    });
+  });
+
+  describe('another report', () => {
+    it("starts clean: no supplied arguments, held result, problem, notice or expansion of the report before", async () => {
+      const answer = pending();
+      const { fixture, calls, page, peek } = await mount((page, rig) => {
+        let call = 0;
+        rig.api.respond('reports/run', () => (call++ < 2 ? Promise.resolve(LIST) : answer.promise));
+      });
+      page.host().setArgs({ From: '2026-01-01' });
+      await tmSettle();
+      page.host().ɵnotify('Notice');
+      page.expansion.set({ rows: [1], columns: [] });
+      await tmSettle();
+
+      page.report.set({ id: 43 });
+      await tmSettle();
+      expect(bodyOf(calls()[2])).toEqual({ id: 43, arguments: {}, take: 200, includeCount: true });
+      expect(page.host().args()).toEqual({});
+      expect(page.host().result()).toBeUndefined();
+      expect(peek()).toEqual(expect.objectContaining({ skeleton: true, reloading: false }));
+      expect((fixture.nativeElement as HTMLElement).querySelector('.tm-report-host__notice')).toBeNull();
+      expect(page.expansion()).toBeUndefined();
+    });
+
+    it('keeps the arguments when the same report is named anew', async () => {
+      const { calls, page } = await mount((_, rig) => rig.api.respond('reports/run', LIST));
+      page.host().setArgs({ From: '2026-01-01' });
+      await tmSettle();
+      page.report.set({ id: 42 });
+      await tmSettle();
+      expect(calls().length).toBe(2);
+      expect(page.host().args()).toEqual({ From: '2026-01-01' });
+    });
+  });
+
+  describe("a coded report's own component", () => {
+    it("hands a self-fetching component an abort signal that aborts on run(), on an argument change and on leaving", async () => {
+      const { fixture, page, calls } = await mount(
+        (page) => {
+          page.report.set({ key: 'acme-own' });
+          page.document.set(undefined);
+          page.declarations.set(undefined);
+        },
+        [],
+        { rig: ownComponent() },
+      );
+      await tmSettleUntil(() => (fixture.nativeElement as HTMLElement).querySelector('.own') !== null, 'the component shows');
+      expect(calls()).toEqual([]);
+      expect(seenSignals.length).toBe(1);
+      expect(seenSignals[0]!.aborted).toBe(false);
+
+      page.host().run();
+      await tmSettle();
+      expect(seenSignals.length).toBe(2);
+      expect(seenSignals[0]!.aborted).toBe(true);
+      expect(seenSignals[1]!.aborted).toBe(false);
+
+      page.host().setArgs({ Customer: 1 });
+      await tmSettle();
+      expect(seenSignals.length).toBe(3);
+      expect(seenSignals[1]!.aborted).toBe(true);
+
+      fixture.destroy();
+      expect(seenSignals[2]!.aborted).toBe(true);
+    });
+
+    it("shows a route-backed report's component in place of its renderer, and the host's own skeleton and states around it", async () => {
+      const answer = pending();
+      const { fixture, page, harness: harnessOf, peek } = await mount(
+        (page, rig) => {
+          let call = 0;
+          rig.api.respond('acme-reports/credit-exposure', () => (call++ === 0 ? answer.promise : Promise.reject(new TmApiError({ kind: 'limit', status: 413, code: 'limit-exceeded', problem: { code: 'limit-exceeded', instance: 't', status: 413, arguments: { limit: 'MaxTake' } } }))));
+          page.report.set({ key: 'acme-credit-exposure' });
+          page.document.set(undefined);
+          page.declarations.set(undefined);
+          page.parameters.set({ AsOf: '2026-10-20' });
+        },
+        [],
+        { rig: ownComponent() },
+      );
+      const root = fixture.nativeElement as HTMLElement;
+      expect(peek().skeleton).toBe(true);
+      answer.resolve(tmReportResultFixture('Summary', { columns: [{ path: 'Name' }], rows: [['A']] }));
+      await tmSettleUntil(() => root.querySelector('.own') !== null, 'the component shows the result');
+      expect(root.querySelector('tm-report-table')).toBeNull();
+
+      page.host().run();
+      await tmSettle();
+      const harness = await harnessOf();
+      expect(await harness.getState()).toBe('too-much');
+      expect(root.querySelector('.own')).toBeNull();
+    });
+  });
+
+  describe('telemetry', () => {
+    it('times each run by its kind, source, mode, trigger and outcome', async () => {
+      const answer = pending();
+      let failing = false;
+      const { page, rig, peek } = await mount((page, rig) => {
+        let call = 0;
+        rig.api.respond('reports/run', () => {
+          call++;
+          if (failing) {
+            return Promise.reject(invalid({ code: 'Report.ArgumentRequired', path: 'arguments.From' }));
+          }
+          return call === 3 ? answer.promise : Promise.resolve(call === 2 ? tmReportResultFixture('List', { columns: [{ path: 'Name' }], rows: [] }) : LIST);
+        });
+      });
+      page.host().setArgs({ From: '2026-01-01' });
+      await tmSettle();
+      page.host().run();
+      await tmSettle();
+      expect(peek().reloading).toBe(true);
+      page.host().cancel();
+      await tmSettle();
+      failing = true;
+      page.host().run();
+      await tmSettle();
+      expect(runTimings(rig)).toEqual([
+        { kind: 'list', source: 'stored', mode: 'page', trigger: 'open', outcome: 'ok' },
+        { kind: 'list', source: 'stored', mode: 'page', trigger: 'arguments', outcome: 'empty' },
+        { kind: 'list', source: 'stored', mode: 'page', trigger: 'refresh', outcome: 'cancelled' },
+        { kind: 'list', source: 'stored', mode: 'page', trigger: 'refresh', outcome: 'waiting' },
+      ]);
+    });
+
+    it("names a silent refresh's trigger, an inline report's source and a failure's outcome", async () => {
+      const { page, rig } = await mount((page, rig) => {
+        rig.api.respond('reports/run', () => Promise.reject(new TmApiError({ kind: 'unavailable', status: 503 })));
+        page.report.set(SALES);
+        page.parameters.set({ From: '2026-01-01' });
+        page.mode.set('widget');
+        page.refresh.set('silent');
+        page.held.set(tmReportResultFixture('Summary', { columns: [{ path: 'Name' }], rows: [['A']] }));
+      });
+      page.host().run();
+      await tmSettle();
+      expect(runTimings(rig)).toEqual([{ kind: 'summary', source: 'inline', mode: 'widget', trigger: 'silent', outcome: 'error' }]);
     });
   });
 });
