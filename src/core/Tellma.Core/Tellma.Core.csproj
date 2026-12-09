@@ -82,6 +82,10 @@
          through the realised gate's options check, and lists a tenant's membership hints for the
          admin surface. -->
     <InternalsVisibleTo Include="Tellma.Core.AspNetCore" />
+    <!-- The MCP server is an adapter of this runtime that ships with it: its write tools seed the
+         warnings a user confirmed into the pipeline's confirmations, and render the platform's own
+         texts for the refusals they make before any service call. -->
+    <InternalsVisibleTo Include="Tellma.Core.Mcp" />
     <!-- The host's suite replaces the catalog reader with an in-memory catalog, so the hosts it
          starts never reach for a SQL Server. -->
     <InternalsVisibleTo Include="Tellma.Core.AspNetCore.Tests" />

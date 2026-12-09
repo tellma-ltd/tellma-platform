@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { Component, computed, type ElementRef, signal, viewChild } from '@angular/core';
+import { Component, computed, type ElementRef, inject, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type FieldTree, required, type SchemaPath, type SchemaPathTree } from '@angular/forms/signals';
 import { manualChangeDetection } from '@angular/cdk/testing';
@@ -12,14 +12,16 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import { TmApiError, type TmJsonObject, TmPageActions } from '@tellma/core';
+import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions } from '@tellma/core';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
+import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { injectTmDetails } from './tm-details-context';
 import { TmDetailsKit } from './tm-details-kit';
+import { TM_DETAILS_RECORD } from './tm-details-record';
 
 // The routed details host over the recorded customer model, with a layout
 // that registers one field: the load, view → edit → cancel with no request,
@@ -27,7 +29,8 @@ import { TmDetailsKit } from './tm-details-kit';
 // a step and a stale return, the empty record while nothing is held, the
 // quiet refresh, the permission reasons, the read failure's way out, a
 // failed refresh in view and edit mode, a layout that fails to load, an id
-// no record can have, create and clone, and a page left while Save runs.
+// no record can have, create and clone, Save waiting for the form's
+// uploads, and a page left while Save runs.
 
 /** A layout over the record: a name input it registers as its first field, and the server copy's name. */
 @Component({
@@ -46,6 +49,9 @@ class TmTestDetailsLayout {
 
   /** The record. */
   readonly details = injectTmDetails<TmJsonObject>();
+
+  /** The record's state behind it, whose uploads the test drives. */
+  readonly record = inject(TM_DETAILS_RECORD);
 
   /** The name input. */
   private readonly input = viewChild.required<ElementRef<HTMLInputElement>>('name');
@@ -129,7 +135,18 @@ interface TmPendingRead {
  */
 function customer(id: number): TmJsonObject {
   return {
-    entities: [{ id, code: `C-00${id}`, name: `Customer ${id}`, isActive: true, contacts: [{ id: 100 + id, customerId: id, name: 'Huda' }] }],
+    entities: [
+      {
+        id,
+        code: `C-00${id}`,
+        name: `Customer ${id}`,
+        customerType: 'Retail',
+        creditLimit: '0',
+        isActive: true,
+        modifiedAt: '2026-11-20T08:00:00.0000000+00:00',
+        contacts: [{ id: 100 + id, customerId: id, name: 'Huda' }],
+      },
+    ],
     related: {},
     extras: { permissions: [] },
   };
@@ -290,6 +307,11 @@ describe('the details host', () => {
     return { card: await card.isInvalid(), tab: document.querySelector('.tm-details-tabs__name')?.textContent?.trim() ?? null };
   }
 
+  /** What the page's polite status region says. */
+  function live(): string {
+    return document.querySelector('.tm-details__live')?.textContent?.trim() ?? '';
+  }
+
   /** What the status strip's notice says, or `null` while it shows none. */
   function notice(): string | null {
     return document.querySelector('.tm-details__notice')?.textContent?.trim() ?? null;
@@ -319,8 +341,21 @@ describe('the details host', () => {
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestDetailsLayout));
   });
 
-  afterEach(() => {
+  /** The viewport a test widened from, restored after it; `null` while none did. */
+  let widened: readonly [number, number] | null = null;
+
+  /** Widens the viewport past the large breakpoint, where New is on the toolbar rather than in the Actions menu. */
+  async function widen(): Promise<void> {
+    widened ??= [window.innerWidth, window.innerHeight];
+    await browser.viewport(1280, 900);
+  }
+
+  afterEach(async () => {
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPage));
+    if (widened !== null) {
+      await browser.viewport(...widened);
+      widened = null;
+    }
   });
 
   it('loads the record with every extra and shows the crumb, its name, its badge and the layout over it', async () => {
@@ -453,6 +488,8 @@ describe('the details host', () => {
   });
 
   it('renders the layout over an empty record while loading with nothing held: busy, with no bar, a title skeleton and Edit disabled', async () => {
+    // From lg New is on the toolbar, so the Actions menu holds only the record's actions, which wait for the read.
+    await widen();
     await start();
     hold = true;
 
@@ -466,6 +503,7 @@ describe('the details host', () => {
       expect(await page.isBusy()).toBe(true);
       expect(await page.getStatus()).toBe('Loading');
       expect(await page.isEnabled('edit')).toBe(false);
+      await tmSettleUntil(() => document.querySelector('.tm-details__create') !== null, 'New is on the toolbar');
       expect(await page.isEnabled('actions')).toBe(false);
 
       pending[0]!.resolve(5);
@@ -493,6 +531,7 @@ describe('the details host', () => {
   });
 
   it('disables Edit and New without the Save permission, saying why', async () => {
+    await widen();
     await start(['Read']);
     const page = await openCustomer(5);
     const reason = rig.permissions.disabledReason('acme.Customer', 'save')();
@@ -508,6 +547,7 @@ describe('the details host', () => {
   });
 
   it('replaces the body with the error state on a missing record, with a way out to the list', async () => {
+    await widen();
     await start();
     rig.api.respond('customers/get', () => {
       throw new TmApiError({ kind: 'not-found', status: 404, code: 'not-found' });
@@ -556,7 +596,7 @@ describe('the details host', () => {
     const details = latest()!.details;
     expect([details.mode(), details.id(), details.dirty()]).toEqual(['create', null, false]);
     // The form tracks each child row by a symbol of its own, which the wire never carries.
-    expect(valued(details.model())).toEqual({ code: 'C-005', name: 'Customer 5', contacts: [{ id: -1, name: 'Huda' }] });
+    expect(valued(details.model())).toEqual({ code: 'C-005', name: 'Customer 5', customerType: 'Retail', creditLimit: '0', contacts: [{ id: -1, name: 'Huda' }] });
   });
 
   it("saves a clone's child rows without a key to the parent, exactly as the body is sent", async () => {
@@ -564,8 +604,8 @@ describe('the details host', () => {
     const page = await open('/17/customers/new?clone=5');
     await tmSettleUntil(() => latest()?.details.model()['name'] !== undefined, 'the copy lands');
     const details = latest()!.details;
-    // The copied customer has no type, which the platform's rules require before a save writes.
-    details.update((model) => ({ ...model, customerType: 'Retail' }));
+    // A change of its own, so the copy is written as edited.
+    details.update((model) => ({ ...model, customerType: 'Corporate' }));
     rig.api.respond('customers/save', () => saved(6, 'Customer 5'));
 
     await page.click('save');
@@ -590,7 +630,7 @@ describe('the details host', () => {
     const page = await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
     const details = latest()!.details;
-    details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail' }));
+    details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0' }));
     rig.api.respond('customers/save', () => saved(9, 'Customer 9'));
 
     await page.click('save');
@@ -606,7 +646,7 @@ describe('the details host', () => {
     await start();
     const page = await open('/17/customers/new');
     await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
-    latest()!.details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', rank: 'A' }));
+    latest()!.details.update((model) => ({ ...model, code: 'C-009', name: 'Customer 9', customerType: 'Retail', creditLimit: '0', rank: 'A' }));
     rig.api.respond('customers/save', () => saved(9, 'Customer 9'));
 
     await page.click('save');
@@ -774,7 +814,304 @@ describe('the details host', () => {
     expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
   });
 
-  it('ends Save cleanly when the page is left while the write runs', async () => {
+  it("waits for the form's uploads before Save writes, and writes once they settle", async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    rig.api.respond('customers/save', () => saved(5, 'Renamed'));
+    let finish!: (blob: TmBlobDescriptor) => void;
+    const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
+
+    await manualChangeDetection(async () => {
+      // An image still uploading holds Save: nothing is written while it runs.
+      void latest()!.record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>((resolve) => (finish = resolve)));
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettle();
+      expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+      expect(latest()!.details.mode()).toBe('edit');
+
+      // Once it settles, Save goes on with the write.
+      finish(blob);
+      expect(await invoked).toEqual({ outcome: 'done' });
+    });
+    expect(rig.api.calls().filter((call) => call.route === 'customers/save')).toHaveLength(1);
+    expect(latest()!.details.mode()).toBe('view');
+  });
+
+  it("waits in a clean edit for an upload in flight, then writes the file it staged", async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    rig.api.respond('customers/save', () => saved(5, 'Acme'));
+    let finish!: (blob: TmBlobDescriptor) => void;
+    const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
+
+    await manualChangeDetection(async () => {
+      // The pick is the edit's only change, and it has not arrived yet: Save neither leaves nor writes.
+      const run = layout.record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>((resolve) => (finish = resolve)));
+      // As the image's editor does, the staged id becomes the field's value.
+      void run.then((staged) => layout.details.update((model) => ({ ...model, imageId: staged.id })));
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettle();
+      expect(layout.details.mode()).toBe('edit');
+      expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+
+      finish(blob);
+      expect(await invoked).toEqual({ outcome: 'done' });
+    });
+    const writes = rig.api.calls().filter((call) => call.route === 'customers/save');
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(writes[0]!.body)).toContain('"imageId":88');
+  });
+
+  it('discards an upload in flight on Cancel: its late result writes nothing, and the next Save waits on nothing', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    const record = layout.record;
+    let finish!: (blob: TmBlobDescriptor) => void;
+    let aborted = false;
+    let wrote = false;
+    const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
+
+    await manualChangeDetection(async () => {
+      const run = record.uploads.start('imageId', (signal) => {
+        signal.addEventListener('abort', () => (aborted = true));
+        return new Promise<TmBlobDescriptor>((resolve) => (finish = resolve));
+      });
+      // As the image's editor does, a result would become the field's value.
+      const settled = run.then(
+        () => (wrote = true),
+        (error: unknown) => error,
+      );
+
+      // --- Cancel aborts the upload; its result, arriving after, is ignored ---
+      await page.click('cancel');
+      await tmSettle();
+      expect(layout.details.mode()).toBe('view');
+      expect(aborted).toBe(true);
+      expect(record.uploads.running().size).toBe(0);
+      finish(blob);
+      expect(await settled).toMatchObject({ name: 'AbortError' });
+    });
+    expect(wrote).toBe(false);
+    expect(record.uploads.staged('imageId')).toBeUndefined();
+    expect(record.model()).toBe(record.entity());
+
+    // --- The next edit's Save writes at once: nothing the cancelled edit started holds it ---
+    await page.click('edit');
+    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    rig.api.respond('customers/save', () => saved(5, 'Renamed'));
+    expect(await TestBed.inject(TmPageActions).invoke('details.save', {}, 'user')).toEqual({ outcome: 'done' });
+    expect(rig.api.calls().filter((call) => call.route === 'customers/save')).toHaveLength(1);
+    expect(layout.details.mode()).toBe('view');
+  });
+
+  it('writes nothing when the upload a dirty edit waited for fails, and holds Save until the file is tried again', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    rig.api.respond('customers/save', () => saved(5, 'Renamed'));
+    let fail!: (error: unknown) => void;
+
+    await manualChangeDetection(async () => {
+      const run = layout.record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>((_, reject) => (fail = reject)));
+      void run.catch(() => undefined);
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettle();
+      fail(new TmApiError({ kind: 'server', status: 500 }));
+      expect(await invoked).toEqual({ outcome: 'cancelled' });
+      await tmSettle();
+    });
+    // The edit stays, so the field keeps its failure in view, and the page says why nothing was saved.
+    expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+    expect(layout.details.mode()).toBe('edit');
+    expect([...layout.record.uploads.failed()]).toEqual(['imageId']);
+    expect(live()).toBe("Nothing was saved: a file didn't upload.");
+
+    // --- While the file stays failed, Save refuses at once ---
+    expect(await TestBed.inject(TmPageActions).invoke('details.save', {}, 'user')).toEqual({ outcome: 'cancelled' });
+    expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+
+    // --- Once the file uploads again, Save writes it ---
+    const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
+    await layout.record.uploads.start('imageId', () => Promise.resolve(blob)).then((staged) => layout.details.update((model) => ({ ...model, imageId: staged.id })));
+    expect(await TestBed.inject(TmPageActions).invoke('details.save', {}, 'user')).toEqual({ outcome: 'done' });
+    const writes = rig.api.calls().filter((call) => call.route === 'customers/save');
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(writes[0]!.body)).toContain('"imageId":88');
+  });
+
+  it('keeps a clean edit when the upload it waited for is refused, though its editor dismissed the refusal', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    let refuse!: (error: unknown) => void;
+
+    await manualChangeDetection(async () => {
+      const run = layout.record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>((_, reject) => (refuse = reject)));
+      // As the image's editor does with a refusal: it shows the reason, and the field keeps its value.
+      void run.catch(() => layout.record.uploads.dismiss('imageId'));
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettle();
+      refuse(new TmApiError({ kind: 'validation', status: 415, code: 'blob-rejected', problem: { code: 'blob-rejected', status: 415, instance: 'trace-1', title: 'Refused' } }));
+      expect(await invoked).toEqual({ outcome: 'cancelled' });
+    });
+    expect(layout.details.mode()).toBe('edit');
+    expect(layout.record.uploads.failed().size).toBe(0);
+    expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+
+    // The refusal was shown; the next Save of the clean edit goes back to view mode.
+    expect(await TestBed.inject(TmPageActions).invoke('details.save', {}, 'user')).toEqual({ outcome: 'done' });
+    expect(layout.details.mode()).toBe('view');
+  });
+
+  it('writes nothing in create mode when an upload fails', async () => {
+    await start();
+    await open('/17/customers/new');
+    await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
+    const layout = latest()!;
+    layout.details.update((model) => ({ ...model, name: 'New one' }));
+    let fail!: (error: unknown) => void;
+
+    await manualChangeDetection(async () => {
+      void layout.record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>((_, reject) => (fail = reject))).catch(() => undefined);
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettle();
+      fail(new TmApiError({ kind: 'offline', status: 0 }));
+      expect(await invoked).toEqual({ outcome: 'cancelled' });
+    });
+    expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+    expect(layout.details.mode()).toBe('create');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/new');
+  });
+
+  it('aborts an upload started while the write runs, so nothing it returns reaches the saved record', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    const record = layout.record;
+    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    let answer!: (result: TmJsonObject) => void;
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    let finish!: (blob: TmBlobDescriptor) => void;
+    let wrote = false;
+    const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
+
+    await manualChangeDetection(async () => {
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === 'customers/save'), 'the save writes');
+      // A pick while the write runs: as the image's editor does, its result would become the field's value.
+      const settled = record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>((resolve) => (finish = resolve))).then(
+        () => (wrote = true),
+        (error: unknown) => error,
+      );
+      answer(saved(5, 'Renamed'));
+      expect(await invoked).toEqual({ outcome: 'done' });
+      expect(record.uploads.running().size).toBe(0);
+      finish(blob);
+      expect(await settled).toMatchObject({ name: 'AbortError' });
+    });
+    expect(wrote).toBe(false);
+    expect(layout.details.mode()).toBe('view');
+    expect(record.model()).toBe(record.entity());
+    expect(record.uploads.staged('imageId')).toBeUndefined();
+  });
+
+  it('refuses a cancel() while Save waits for an upload in create mode, and Save then writes once', async () => {
+    await start();
+    await open('/17/customers/new');
+    await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
+    const layout = latest()!;
+    layout.details.update((model) => ({ ...model, code: 'C-006', name: 'New one', customerType: 'Retail', creditLimit: '0' }));
+    rig.api.respond('customers/save', () => saved(6, 'New one'));
+    let finish!: (blob: TmBlobDescriptor) => void;
+    const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
+
+    await manualChangeDetection(async () => {
+      void layout.record.uploads
+        .start('imageId', () => new Promise<TmBlobDescriptor>((resolve) => (finish = resolve)))
+        .then((staged) => layout.details.update((model) => ({ ...model, imageId: staged.id })));
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettle();
+
+      // A hatch's cancel() while Save waits changes nothing: the page stays, and the upload runs on.
+      expect(await layout.details.cancel()).toBe(false);
+      expect(layout.details.mode()).toBe('create');
+      expect(TestBed.inject(Router).url).toBe('/17/customers/new');
+      expect([...layout.record.uploads.running()]).toEqual(['imageId']);
+
+      finish(blob);
+      expect(await invoked).toEqual({ outcome: 'done' });
+    });
+    const writes = rig.api.calls().filter((call) => call.route === 'customers/save');
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(writes[0]!.body)).toContain('"imageId":88');
+  });
+
+  it('aborts an upload in flight when Cancel leaves a new record, writing nothing', async () => {
+    await start();
+    const page = await open('/17/customers/new');
+    await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
+    const record = latest()!.record;
+    let aborted = false;
+
+    await manualChangeDetection(async () => {
+      void record.uploads
+        .start('imageId', (signal) => {
+          signal.addEventListener('abort', () => (aborted = true));
+          return new Promise<TmBlobDescriptor>(() => undefined);
+        })
+        .catch(() => undefined);
+      await page.click('cancel');
+      await tmSettle();
+    });
+    expect(aborted).toBe(true);
+    expect(record.uploads.running().size).toBe(0);
+    expect(TestBed.inject(Location).path()).toBe('/17');
+    expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+  });
+
+  it('aborts an upload in flight once the Discard question is answered, restoring the server copy', async () => {
+    await start();
+    const page = await openCustomer(5);
+    const root = TestbedHarnessEnvironment.documentRootLoader(router.fixture);
+    await page.click('edit');
+    const layout = latest()!;
+    const record = layout.record;
+    layout.details.update((model) => ({ ...model, name: 'Renamed' }));
+    let aborted = false;
+
+    await manualChangeDetection(async () => {
+      void record.uploads
+        .start('imageId', (signal) => {
+          signal.addEventListener('abort', () => (aborted = true));
+          return new Promise<TmBlobDescriptor>(() => undefined);
+        })
+        .catch(() => undefined);
+      await page.click('cancel');
+      await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the Discard question opens');
+      const confirm = await root.getHarness(TmConfirmHarness);
+      // The question is open: nothing is discarded yet.
+      expect(aborted).toBe(false);
+      await confirm.choose('Discard changes');
+      await tmSettle();
+    });
+    expect(aborted).toBe(true);
+    expect(record.uploads.running().size).toBe(0);
+    expect(layout.details.mode()).toBe('view');
+    expect(record.model()).toBe(record.entity());
+    expect(layout.details.model()['name']).toBe('Customer 5');
+  });
+
+  it('refuses to leave while the write runs, keeping the page, and shows the saved record once it lands', async () => {
     await start();
     const page = await openCustomer(5);
     await page.click('edit');
@@ -785,11 +1122,46 @@ describe('the details host', () => {
     await manualChangeDetection(async () => {
       const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
       await tmSettleUntil(() => rig.api.calls().some((call) => call.route === 'customers/save'), 'the save writes');
-      await router.navigateByUrl('/17');
-      await tmSettleUntil(() => document.querySelector('tm-details-host') === null, 'the page is left');
+      expect(await TestBed.inject(Router).navigateByUrl('/17')).toBe(false);
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
       answer(saved(5, 'Renamed'));
       expect(await invoked).toEqual({ outcome: 'done' });
     });
-    expect(TestBed.inject(Router).url).toBe('/17');
+    expect(latest()!.details.mode()).toBe('view');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+  });
+
+  it('refuses a Back while the write runs, keeping the history where it was, and goes Back once it lands', async () => {
+    await start();
+    await TestBed.inject(Router).navigateByUrl('/17');
+    const page = await openCustomer(5);
+    await page.click('edit');
+    latest()!.details.update((model) => ({ ...model, name: 'Renamed' }));
+    let answer!: (result: TmJsonObject) => void;
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    // The test's location keeps its entries and its position in them.
+    const location = TestBed.inject(Location) as unknown as Location & { readonly _history: readonly unknown[]; readonly _historyIndex: number };
+    const history = (): readonly number[] => [location._historyIndex, location._history.length];
+    // The router hears the history's steps, as a browser's Back.
+    TestBed.inject(Router).setUpLocationChangeListener();
+
+    await manualChangeDetection(async () => {
+      const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+      await tmSettleUntil(() => rig.api.calls().some((call) => call.route === 'customers/save'), 'the save writes');
+      const before = history();
+
+      // --- Back while the write runs: refused, the URL, the position and the entries as they were ---
+      location.back();
+      await tmSettleUntil(() => location.path() === '/17/customers/5', 'the refused Back puts the URL back');
+      await tmSettle();
+      expect(history()).toEqual(before);
+
+      answer(saved(5, 'Renamed'));
+      expect(await invoked).toEqual({ outcome: 'done' });
+    });
+
+    // --- Once it lands, Back reaches the entry before the record's ---
+    location.back();
+    await tmSettleUntil(() => location.path() === '/17', 'Back leaves the record');
   });
 });

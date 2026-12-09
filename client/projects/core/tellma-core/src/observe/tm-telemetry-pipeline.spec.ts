@@ -543,6 +543,15 @@ describe('TmTelemetryPipeline', () => {
       expect(namesOf(r.sent)).toEqual(['tm.launch.warm', 'tm.launch.cold']);
     });
 
+    it('sends an explicit flush at once, even within a second of the last batch', () => {
+      const r = rig();
+      r.event('tm.launch.warm');
+      r.pipeline.flush();
+      r.event('tm.session.signed-out', { origin: 'self' });
+      r.pipeline.take(['flush', [], Date.now()]);
+      expect(namesOf(r.sent)).toEqual(['tm.launch.warm', 'tm.session.signed-out']);
+    });
+
     it("sends one tenant's items per batch, the first item's tenant first", () => {
       const r = rig();
       r.state.held = true;
@@ -715,6 +724,24 @@ describe('TmTelemetryPipeline', () => {
       status: 200,
       slow: false,
       ...patch,
+    });
+
+    it("sends every tenant's batch at once on an explicit flush, the window's summaries among them", () => {
+      const { state, sent, pipeline, event } = rig();
+      state.held = true;
+      event('tm.launch.warm');
+      state.tenantId = 18;
+      event('tm.session.signed-out', { origin: 'self' });
+      state.held = false;
+      // The flush records the window's summaries first: one more tenant-17 item.
+      state.requests = [request('a')];
+      pipeline.measure();
+      pipeline.take(['flush', [], Date.now()]);
+
+      expect(sent.map((batch) => [batch.tenantId, batch.items.map((item) => item.name)])).toEqual([
+        [17, ['tm.launch.warm', 'tm.api.requests']],
+        [18, ['tm.session.signed-out']],
+      ]);
     });
 
     it("sends each window's summaries at its flush, unsampled, with the page and the requests' tenant", () => {

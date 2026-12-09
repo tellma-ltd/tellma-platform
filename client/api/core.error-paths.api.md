@@ -24,6 +24,7 @@ export interface TmErrorPathTarget {
 export interface TmErrorPathWalkOptions {
     readonly entities: TmEntities;
     readonly entity: string;
+    readonly unguided?: readonly string[];
 }
 
 // @public

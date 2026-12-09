@@ -43,6 +43,8 @@ export interface TmDetailsFieldRef {
   readonly label: Signal<string>;
   /** Whether the field takes input in edit mode. */
   readonly editable: Signal<boolean>;
+  /** Whether the field's value is a secret, which the page context never carries and the assistant never writes; `false` when omitted. */
+  readonly secret?: boolean;
   /** Focuses the control: opens its tab, expands its card, then focuses it. */
   focus(): void;
 }

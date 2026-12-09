@@ -37,7 +37,20 @@ namespace Tellma.Core.AspNetCore.Tests.Infrastructure
         /// <param name="query">The login's query string, with its leading <c>?</c>.</param>
         /// <param name="cookie">A session cookie the browser already carries, if any.</param>
         /// <returns>What the browser holds.</returns>
-        public static async Task<SignInResult> SignInAsync(TellmaTestHost host, string query = "", string? cookie = null)
+        public static Task<SignInResult> SignInAsync(TellmaTestHost host, string query = "", string? cookie = null)
+        {
+            return CallbackAsync(host, query, static state => $"code=code-1&state={Uri.EscapeDataString(state)}", cookie);
+        }
+
+        /// <summary>Starts a sign-in through the BFF, then answers its callback as the identity server would.</summary>
+        /// <param name="host">The host.</param>
+        /// <param name="query">The login's query string, with its leading <c>?</c>.</param>
+        /// <param name="callbackQuery">The callback's query string, without its <c>?</c>, from the pushed request's state.</param>
+        /// <param name="cookie">A session cookie the browser already carries, if any.</param>
+        /// <param name="flowCookies">Whether the callback carries the correlation and nonce cookies the login set.</param>
+        /// <returns>What the browser holds.</returns>
+        public static async Task<SignInResult> CallbackAsync(
+            TellmaTestHost host, string query, Func<string, string> callbackQuery, string? cookie = null, bool flowCookies = true)
         {
             CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
@@ -48,15 +61,19 @@ namespace Tellma.Core.AspNetCore.Tests.Infrastructure
             IdentityRequest pushed = host.IdentityServer.Requests.Last(static request => request.Path == "/connect/par");
             string state = pushed.Form["state"];
 
-            // --- The callback: the code, the state and the cookies the login set ---
-            List<string> cookies = [.. Parse(loginResponse).Select(static pair => $"{pair.Key}={pair.Value.Value}")];
+            // --- The callback: the identity server's answer, the state and the cookies the login set ---
+            List<string> cookies = flowCookies ? [.. Parse(loginResponse).Select(static pair => $"{pair.Key}={pair.Value.Value}")] : [];
             if (cookie is not null)
             {
                 cookies.Add(cookie);
             }
 
-            using HttpRequestMessage callback = new(HttpMethod.Get, $"/signin-oidc?code=code-1&state={Uri.EscapeDataString(state)}");
-            callback.Headers.Add("Cookie", string.Join("; ", cookies));
+            using HttpRequestMessage callback = new(HttpMethod.Get, "/signin-oidc?" + callbackQuery(state));
+            if (cookies.Count > 0)
+            {
+                callback.Headers.Add("Cookie", string.Join("; ", cookies));
+            }
+
             HttpResponseMessage callbackResponse = await host.Client.SendAsync(callback, cancellationToken);
             return new SignInResult(loginResponse, callbackResponse, Parse(callbackResponse));
         }

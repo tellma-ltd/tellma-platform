@@ -303,7 +303,7 @@ interface TmRowView {
 
     .tm-tenant-picker__more {
       overflow: hidden;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-sm);
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -318,7 +318,7 @@ interface TmRowView {
 
     .tm-tenant-picker__no-match {
       margin: 0;
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     /* The failure's own line, while the error views cannot load. */
@@ -537,7 +537,7 @@ export class TmTenantPicker {
         },
         (error: unknown) => {
           // Offline, or after a deploy removed the chunk: say so, and offer Try again.
-          telemetry.error(error, { source: 'tm-tenant-picker' });
+          telemetry.error(error, { where: 'tm-tenant-picker' });
           if (live) {
             this.#errorViewsMissing.set(true);
           }

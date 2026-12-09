@@ -224,11 +224,10 @@ export class ɵTmGridEditing<T> {
   private editorOpenText: string | null = null;
 
   /**
-   * The VALUE an entity editor was opened with, or `NO_VALUE_BASELINE` when
-   * the session has none. Entity editors are the only ones that own both
-   * channels, and a clean entity cell hands the commit to the value channel
-   * — so the text baseline above cannot see an untouched session and the
-   * value baseline has to.
+   * The VALUE a value-channel editor (entity, enum or template) was opened
+   * with, or `NO_VALUE_BASELINE` when the session has none. These editors
+   * hand a clean commit to the value channel, so the text baseline above
+   * cannot see an untouched session and the value baseline has to.
    */
   private editorOpenValue: unknown = NO_VALUE_BASELINE;
 
@@ -369,7 +368,10 @@ export class ɵTmGridEditing<T> {
     const mounted = this.session.current();
     if (
       mounted === null ||
-      (mounted.kind !== 'enum' && mounted.kind !== 'date' && mounted.kind !== 'entity')
+      (mounted.kind !== 'enum' &&
+        mounted.kind !== 'date' &&
+        mounted.kind !== 'entity' &&
+        mounted.editor.openDropdown === undefined)
     ) {
       return false;
     }
@@ -385,7 +387,10 @@ export class ɵTmGridEditing<T> {
    * commits the value channel directly. A pristine text editor (the text
    * still equals what it opened with) commits nothing. Unresolved text on
    * an `entity` column takes the label-resolution ladder instead of the
-   * plain text commit (see `commitEditorText`).
+   * plain text commit (see `commitEditorText`). A template editor's own
+   * `commit()` runs first, as the editor contract says, so a composite
+   * editor flushes what it holds (or writes its members through
+   * `applyTransaction`) before its channels are read.
    */
   commit(opts: { readonly refocus: boolean }): void {
     const engine = this.host.engine;
@@ -393,7 +398,14 @@ export class ɵTmGridEditing<T> {
     if (mounted === null) {
       engine.edit.cancel();
     } else if (mounted.kind === 'enum') {
-      engine.edit.commitValue(untracked(() => mounted.editor.value()));
+      // An enum commits its value alone (its text is the value's label), so
+      // one opened and closed with the value untouched writes nothing (see
+      // `isPristineSession`).
+      if (this.valueUnchanged(mounted.editor)) {
+        engine.edit.cancel();
+      } else {
+        engine.edit.commitValue(untracked(() => mounted.editor.value()));
+      }
     } else {
       let adopted: AdoptedSearch | null = null;
       if (mounted.kind === 'entity') {
@@ -414,8 +426,17 @@ export class ɵTmGridEditing<T> {
         // channels are read. PULLED here — a push through the activation
         // output would re-enter this commit mid-flight.
         mounted.editor.commit();
-        if (this.isPristineEntitySession(mounted.editor)) {
+        if (this.isPristineSession(mounted.editor)) {
           adopted?.abort();
+          engine.edit.cancel();
+          this.close(opts);
+          return;
+        }
+      } else if (mounted.kind === 'template') {
+        // A custom editor flushes into its channels first (the contract's commit).
+        mounted.editor.commit();
+        // …and one left exactly as it opened writes nothing (see the method).
+        if (this.isPristineSession(mounted.editor)) {
           engine.edit.cancel();
           this.close(opts);
           return;
@@ -593,7 +614,8 @@ export class ɵTmGridEditing<T> {
       config = {
         kind: 'template',
         template: column.editorDef.template,
-        context: { $implicit: valueAtOpen, row: view?.row, readonly },
+        // A pick in the template's dropdown commits and closes, as an enum's does.
+        context: { $implicit: valueAtOpen, row: view?.row, readonly, commit: () => this.onEditorActivation() },
       };
     } else if (column.type === 'entity') {
       const format = column.format;
@@ -690,6 +712,12 @@ export class ɵTmGridEditing<T> {
       }
     } else if (mounted.kind === 'enum') {
       editor.value.set(valueAtOpen);
+      // An unseeded open records its value, so closing it untouched (on the
+      // new-row placeholder above all) writes nothing; an invalid-input
+      // cell gets none, as an entity's does below.
+      if (seedText === undefined && !hasInvalidInput) {
+        this.editorOpenValue = valueAtOpen;
+      }
       if (seedText !== undefined) {
         // Type-to-edit: the select opens its panel seeding the typeahead.
         editor.seed?.(seedText);
@@ -726,21 +754,33 @@ export class ɵTmGridEditing<T> {
           this.editorOpenValue = valueAtOpen;
         }
       }
+    } else if (mounted.kind === 'template') {
+      // Consumer template editor: the grid owns the value channel and seeds
+      // it with the raw cell value (also carried in the context), then a
+      // type-to-edit seed replaces the content. A control with a panel of
+      // choices has nothing to type, so every other edit open shows its
+      // choices, as an enum's does; a read-only view only shows the value.
+      editor.value.set(valueAtOpen);
+      // The same value baseline as an enum's (see above).
+      if (seedText === undefined && !hasInvalidInput) {
+        this.editorOpenValue = valueAtOpen;
+      }
+      if (seedText !== undefined) {
+        this.seed(editor, seedText);
+      } else if (!readonly && editor.openDropdown !== undefined) {
+        mounted.openDropdown();
+      }
     } else if (seedText !== undefined) {
       this.seed(editor, seedText);
       // A type-to-edit seed REPLACES the content — committing it unchanged
       // is still a user edit, so the baseline stays null (set above), never
       // the seed.
-    } else if (mounted.kind === 'text' || mounted.kind === 'number' || mounted.kind === 'date') {
+    } else {
       // Edit mode edits the cell's CURRENT DISPLAY TEXT (Excel edits the
       // formatted text; for an invalid-input cell that is the raw text) — but a
       // number column edits its full-precision value, not the rounded display.
       this.seed(editor, editText);
       this.editorOpenText = editText;
-    } else {
-      // Consumer template editor: the grid owns the value channel and
-      // seeds it with the raw cell value (also carried in the context).
-      editor.value.set(valueAtOpen);
     }
     // Alt+ArrowDown means "show me the choices": one press reaches them,
     // whatever the cell's editor is. An enum's panel is already open above
@@ -781,8 +821,9 @@ export class ɵTmGridEditing<T> {
   }
 
   /**
-   * Whether an entity session is still exactly as it opened — neither
-   * channel moved. Such a commit must write NOTHING: on a real row the
+   * Whether an entity or template session is still exactly as it opened —
+   * neither channel moved (an enum's check is `valueUnchanged` alone). Such a
+   * commit must write NOTHING: on a real row the
    * value write would be elided anyway, but on the new-row placeholder any
    * commit at all materializes the row, so opening an editor on the `*` row
    * and closing it would append a blank row the user never typed into.
@@ -792,7 +833,7 @@ export class ɵTmGridEditing<T> {
    * session that opened on one has no value baseline for exactly that
    * reason.
    */
-  private isPristineEntitySession(editor: TmCellEditor<unknown>): boolean {
+  private isPristineSession(editor: TmCellEditor<unknown>): boolean {
     if (this.editorOpenValue === NO_VALUE_BASELINE) {
       return false; // a seeded/IME open, or an errored cell: an edit by construction
     }
@@ -800,9 +841,17 @@ export class ɵTmGridEditing<T> {
     if (text !== null) {
       return text === this.editorOpenText; // an errored cell's raw text, unchanged
     }
-    return Object.is(
-      untracked(() => editor.value()),
-      this.editorOpenValue,
+    return this.valueUnchanged(editor);
+  }
+
+  /** Whether the session recorded a value baseline and the editor's value still is it. */
+  private valueUnchanged(editor: TmCellEditor<unknown>): boolean {
+    return (
+      this.editorOpenValue !== NO_VALUE_BASELINE &&
+      Object.is(
+        untracked(() => editor.value()),
+        this.editorOpenValue,
+      )
     );
   }
 

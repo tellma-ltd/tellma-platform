@@ -112,21 +112,30 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
 
     button {
       position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+      isolation: isolate;
+      display: grid;
+      place-items: center;
       inline-size: 30px;
       block-size: 30px;
       padding: 0;
       border: 0;
-      border-radius: var(--radius-md);
+      border-radius: var(--tm-app-bar-attention-hover-radius, var(--radius-md));
       background: transparent;
       color: inherit;
       cursor: pointer;
     }
 
-    button:hover,
-    [aria-expanded='true'] {
+    /* Paint hover on the same full-height surface that receives pointer events.
+       Isolation keeps this layer behind the icon and counter without escaping the button. */
+    button::before {
+      position: absolute;
+      z-index: -1;
+      inset: var(--tm-app-bar-hit-inset, 0) 0;
+      border-radius: inherit;
+      content: '';
+    }
+
+    button:is(:hover, [aria-expanded='true'])::before {
       background: color-mix(in srgb, currentColor 10%, transparent);
     }
 
@@ -208,7 +217,7 @@ export class TmAttentionButton {
       (error: unknown) => {
         // Offline, or after a deploy removed the chunk: a panel the press
         // opened closes again, so the next hover, focus or press tries again.
-        this.#telemetry.error(error, { source: 'tm-attention-buttons' });
+        this.#telemetry.error(error, { where: 'tm-attention-buttons' });
         this.#loading = null;
         if (untracked(this.#attention.open) === this.#panel) {
           this.#attention.toggle(this.#panel, 'click');

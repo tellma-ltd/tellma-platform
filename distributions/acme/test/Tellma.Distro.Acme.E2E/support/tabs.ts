@@ -1,0 +1,611 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  type APIResponse,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Request,
+  chromium,
+  expect,
+} from '@playwright/test';
+import { tmBootFacts, tmCspWatch, type TmCspWatch } from '@tellma/core-testing/e2e';
+
+// The facts the flows over several tabs share (spec 0025 §7, §8): the hub
+// connections each tab opens, the hub lock that decides which tab leads,
+// the syncs a context sends, controls that hide a tab or stop it answering
+// the others, the calls a flow makes through a context's session, and a
+// browser whose tabs are real tabs of one window, which hide, show and
+// throttle as a user's do.
+
+// --- The hub connections of a tab ---
+
+/** One hub connection a tab opened. */
+interface HubSocket {
+  /** When the server answered its handshake, by `Date.now()`; `null` before. */
+  connectedAt: number | null;
+  /** When it closed, by `Date.now()`; `null` while it is open. */
+  closedAt: number | null;
+}
+
+/** What {@link watchHub} saw of a tab's hub connections. */
+export interface HubWatch {
+  /** The tab. */
+  readonly page: Page;
+  /** How many hub connections the tab opened. */
+  opened(): number;
+  /** Whether one of the tab's hub connections is open and past its handshake now. */
+  connected(): boolean;
+  /** When each connection's handshake was answered, by `Date.now()`, in order. */
+  connectedAt(): readonly number[];
+  /** How many of the tab's hub connections closed. */
+  closed(): number;
+}
+
+/**
+ * Watches the hub connections a tab opens to a tenant's hub from now on:
+ * each WebSocket to `/{tenant}/hub`, when the server answered its handshake
+ * (an empty JSON object, as SignalR's JSON protocol frames it) and when it
+ * closed. Call it before the navigation whose connections it counts.
+ *
+ * @param page - The tab.
+ * @param tenantId - The tenant, 1 when omitted.
+ * @returns The watch.
+ */
+export function watchHub(page: Page, tenantId = 1): HubWatch {
+  const sockets: HubSocket[] = [];
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== `/${tenantId}/hub`) {
+      return;
+    }
+    const entry: HubSocket = { connectedAt: null, closedAt: null };
+    sockets.push(entry);
+    socket.on('framereceived', ({ payload }) => {
+      if (entry.connectedAt === null && typeof payload === 'string' && payload.startsWith('{}')) {
+        entry.connectedAt = Date.now();
+      }
+    });
+    socket.on('close', () => {
+      entry.closedAt ??= Date.now();
+    });
+  });
+  return {
+    page,
+    opened: () => sockets.length,
+    connected: () =>
+      sockets.some((socket) => socket.connectedAt !== null && socket.closedAt === null),
+    connectedAt: () =>
+      sockets.flatMap((socket) => (socket.connectedAt === null ? [] : [socket.connectedAt])),
+    closed: () => sockets.filter((socket) => socket.closedAt !== null).length,
+  };
+}
+
+/** A tab a flow opened, with the watch of its hub connections. */
+export interface WatchedTab {
+  /** The tab. */
+  readonly page: Page;
+  /** Its hub connections. */
+  readonly hub: HubWatch;
+}
+
+/**
+ * Opens a tab of a context at a URL, watching its hub connections from its
+ * first document on, and waits until the app runs in it.
+ *
+ * @param context - The context, signed in.
+ * @param url - Where the tab opens: a path, or a whole URL in a context with no base URL.
+ * @param tenantId - The tenant whose hub the watch counts, 1 when omitted.
+ * @returns The tab.
+ */
+export async function openTab(
+  context: BrowserContext,
+  url: string,
+  tenantId = 1,
+): Promise<WatchedTab> {
+  const page = await context.newPage();
+  const hub = watchHub(page, tenantId);
+  await page.goto(url);
+  await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
+  return { page, hub };
+}
+
+// --- The hub lock ---
+
+/** The hub lock of a tenant, as the origin's lock manager reports it. */
+export interface HubLock {
+  /** The client that holds it, or `null` when no tab does. */
+  readonly holder: string | null;
+  /** How many tabs wait for it: every follower queues on it. */
+  readonly waiting: number;
+}
+
+/**
+ * The hub lock of a tenant, read through a tab of the origin: the tab that
+ * holds it leads the tenant, and every other tab of the tenant waits for it.
+ * The lock's name ends with `:<tenant>:hub`.
+ *
+ * @param page - A tab of the context.
+ * @param tenantId - The tenant, 1 when omitted.
+ * @returns The lock's holder and how many wait.
+ */
+export function hubLock(page: Page, tenantId = 1): Promise<HubLock> {
+  return page.evaluate(async (suffix) => {
+    const { held = [], pending = [] } = await navigator.locks.query();
+    return {
+      holder: held.find((lock) => lock.name?.endsWith(suffix) === true)?.clientId ?? null,
+      waiting: pending.filter((lock) => lock.name?.endsWith(suffix) === true).length,
+    };
+  }, `:${tenantId}:hub`);
+}
+
+// --- Syncs and settling ---
+
+/**
+ * The tab that sent a request, when the browser names one.
+ *
+ * @param request - A tab's request.
+ * @returns The tab, or `null` when the request has no frame.
+ */
+function pageOf(request: Request): Page | null {
+  try {
+    return request.frame().page();
+  } catch {
+    // A request the browser reports without its frame, such as one sent as its page unloads.
+    return null;
+  }
+}
+
+/** One `client/sync` a context's tab sent. */
+export interface SentSync {
+  /** When it was sent, by `Date.now()`. */
+  readonly at: number;
+  /** The tab that sent it. */
+  readonly page: Page | null;
+}
+
+/**
+ * Records every `client/sync` of a tenant the context's tabs send from now
+ * on. The service worker's own fetch of a tab's request is that request
+ * again, so only the tabs' count.
+ *
+ * @param context - The context.
+ * @param tenantId - The tenant, 1 when omitted.
+ * @returns The syncs, as they are sent.
+ */
+export function recordSyncs(context: BrowserContext, tenantId = 1): SentSync[] {
+  const syncs: SentSync[] = [];
+  context.on('request', (request) => {
+    if (
+      request.serviceWorker() === null &&
+      new URL(request.url()).pathname === `/${tenantId}/api/web/client/sync`
+    ) {
+      syncs.push({ at: Date.now(), page: pageOf(request) });
+    }
+  });
+  return syncs;
+}
+
+/**
+ * Records the path of every request the context's tabs send from now on;
+ * the service worker's own fetch of a tab's request is not counted again.
+ *
+ * @param context - The context.
+ * @returns The paths, as they are sent.
+ */
+export function recordPaths(context: BrowserContext): string[] {
+  const paths: string[] = [];
+  context.on('request', (request) => {
+    if (request.serviceWorker() === null) {
+      paths.push(new URL(request.url()).pathname);
+    }
+  });
+  return paths;
+}
+
+/**
+ * Waits until a tenant's cache refresher has nothing left to send: no sync
+ * lock for the tenant is held or queued, and then 2.5 s pass with no new
+ * request, longer than the refresher waits before a sync goes.
+ *
+ * @param page - A tab of the context.
+ * @param tenantId - The tenant.
+ * @param paths - The paths of the requests the context's tabs sent, as they are sent.
+ */
+export async function refresherSettled(
+  page: Page,
+  tenantId: number,
+  paths: readonly string[],
+): Promise<void> {
+  // The refresher syncs a tenant under a Web Lock whose name ends `:<tenant>:sync`.
+  const suffix = `:${tenantId}:sync`;
+  const syncing = async (): Promise<boolean> => {
+    const { held = [], pending = [] } = await page.evaluate(() => navigator.locks.query());
+    return [...held, ...pending].some((lock) => lock.name?.endsWith(suffix) === true);
+  };
+  await expect.poll(syncing, { timeout: 10_000 }).toBe(false);
+  // A quiet window: a sync deferred past the lock check shows up in it.
+  let seen = -1;
+  while (seen !== paths.length) {
+    seen = paths.length;
+    await page.waitForTimeout(2_500);
+  }
+}
+
+// --- Calls through a context's session ---
+
+/** The client name and version the flows' own calls carry, as the web surface's forgery control asks. */
+const CLIENT_HEADER = 'web/e2e';
+
+/**
+ * Posts one call of the web surface in a tenant as the context's signed-in
+ * user, through the context's cookies, and checks that it was accepted.
+ *
+ * @param context - A signed-in context whose requests ignore the host's certificate.
+ * @param route - The route under `/{tenant}/api/web/`.
+ * @param body - The call's body.
+ * @param tenantId - The tenant, 1 when omitted.
+ * @returns The response.
+ */
+export async function callWeb(
+  context: BrowserContext,
+  route: string,
+  body: unknown,
+  tenantId = 1,
+): Promise<APIResponse> {
+  const response = await context.request.post(`/${tenantId}/api/web/${route}`, {
+    headers: { 'Content-Type': 'application/json', 'Tellma-Client': CLIENT_HEADER },
+    data: JSON.stringify(body),
+  });
+  expect(response.ok(), `${route} is accepted: ${response.status()} ${await response.text()}`).toBe(
+    true,
+  );
+  return response;
+}
+
+/**
+ * The signed-in user's id in a tenant, as `users/me` reads it.
+ *
+ * @param context - A signed-in context whose requests ignore the host's certificate.
+ * @param tenantId - The tenant, 1 when omitted.
+ * @returns The id.
+ */
+export async function myUserId(context: BrowserContext, tenantId = 1): Promise<number> {
+  const response = await callWeb(context, 'users/me', {}, tenantId);
+  return ((await response.json()) as { readonly user: { readonly id: number } }).user.id;
+}
+
+// --- A tab's visibility and its messages to the other tabs, under the flow's control ---
+
+/** The controls {@link installTabControls} puts in every document. */
+interface TabControlsWindow {
+  /** Hides or shows the tab, takes its focus away or gives it back, and mutes or unmutes its messages. */
+  __acmeTabControls?: {
+    /** Reports the tab hidden, or visible, and fires `visibilitychange`. */
+    hidden(hidden: boolean): void;
+    /** Reports whether the tab's document has the focus, and fires `blur` or `focus` on the window. */
+    focused(focused: boolean): void;
+    /** Drops every message the tab's broadcast channels send or receive, or stops dropping them. */
+    muted(muted: boolean): void;
+  };
+}
+
+/**
+ * Puts the flow in charge of each tab of a context: whether the tab reports
+ * itself hidden, whether its document reports the focus, and whether it
+ * still hears and answers the other tabs. A Playwright page reports itself
+ * visible and focused in every engine whatever is in front, so a flow that
+ * needs a hidden tab, or a visible one the user is not in, sets it here. A
+ * hidden tab never reports the focus. A muted tab's
+ * broadcast channels deliver nothing and send nothing, as a tab the browser
+ * suspended neither hears nor answers; its scripts and its network still
+ * run. Install it before the context's first navigation.
+ *
+ * @param context - The context.
+ * @returns A promise that settles once the controls are installed.
+ */
+export async function installTabControls(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const state = { hidden: false, focused: true, muted: false };
+
+    // --- Visibility: the document reports what the flow set ---
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (state.hidden ? 'hidden' : 'visible'),
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => state.hidden });
+
+    // --- Focus: the document has it while the flow says so and the tab is visible ---
+    Object.defineProperty(document, 'hasFocus', {
+      configurable: true,
+      value: () => state.focused && !state.hidden,
+    });
+
+    // --- Messages: a muted tab's channels neither deliver nor send ---
+    // The listener goes on each channel before the app's own handler, so
+    // stopping the event there keeps it from every later listener.
+    const Native = window.BroadcastChannel;
+    /** A `BroadcastChannel` that drops the messages it would deliver or send while the tab is muted. */
+    class MutableChannel extends Native {
+      /**
+       * Opens the channel and puts the muting listener ahead of every other.
+       *
+       * @param name - The channel's name.
+       */
+      constructor(name: string) {
+        super(name);
+        this.addEventListener('message', (event) => {
+          if (state.muted) {
+            event.stopImmediatePropagation();
+          }
+        });
+      }
+
+      /**
+       * Sends a message to the channel's other ends, unless the tab is muted.
+       *
+       * @param message - The message.
+       */
+      override postMessage(message: unknown): void {
+        if (!state.muted) {
+          super.postMessage(message);
+        }
+      }
+    }
+    window.BroadcastChannel = MutableChannel;
+
+    (window as TabControlsWindow).__acmeTabControls = {
+      hidden: (hidden) => {
+        state.hidden = hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
+      focused: (focused) => {
+        state.focused = focused;
+        window.dispatchEvent(new Event(focused ? 'focus' : 'blur'));
+      },
+      muted: (muted) => {
+        state.muted = muted;
+      },
+    };
+  });
+}
+
+/**
+ * Reports a tab hidden, or visible, through {@link installTabControls}.
+ *
+ * @param page - The tab.
+ * @param hidden - Whether it is hidden.
+ */
+export async function setTabHidden(page: Page, hidden: boolean): Promise<void> {
+  await page.evaluate((hidden) => {
+    (window as TabControlsWindow).__acmeTabControls!.hidden(hidden);
+  }, hidden);
+}
+
+/**
+ * Reports a tab's document focused, as the tab the user is in, or not, as a
+ * tab beside it, through {@link installTabControls}.
+ *
+ * @param page - The tab.
+ * @param focused - Whether its document has the focus.
+ */
+export async function setTabFocused(page: Page, focused: boolean): Promise<void> {
+  await page.evaluate((focused) => {
+    (window as TabControlsWindow).__acmeTabControls!.focused(focused);
+  }, focused);
+}
+
+/**
+ * Stops a tab hearing and answering the other tabs, or lets it again,
+ * through {@link installTabControls}.
+ *
+ * @param page - The tab.
+ * @param muted - Whether it is muted.
+ */
+export async function setTabMuted(page: Page, muted: boolean): Promise<void> {
+  await page.evaluate((muted) => {
+    (window as TabControlsWindow).__acmeTabControls!.muted(muted);
+  }, muted);
+}
+
+/**
+ * Tells a tab it came into view again: the `visibilitychange` a tab gets
+ * when the user returns to it, on which a follower checks on its leader.
+ *
+ * @param page - The tab, visible.
+ */
+export async function comeIntoView(page: Page): Promise<void> {
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+}
+
+// --- The leader's telemetry ---
+
+/** How long {@link leaderAcquired} waits for the tab's batch after its pagehide. */
+const TELEMETRY_WAIT_MS = 2_000;
+
+/** The window member the recording keeps each `leader-acquired` event's `how` in. */
+interface LeaderWindow {
+  /** The ways the tab became the leader, in the order its telemetry reported them. */
+  __acmeLeaderAcquired?: string[];
+}
+
+/**
+ * Records, in every tab of a context, how the tab became the leader: each
+ * `tm.realtime.leader-acquired` event's `how`, read from the telemetry
+ * batches the app hands to `fetch`. The batches are read in the page, not
+ * on the network: the service worker carries them, and the page's side of
+ * such a post is reported unreliably, often as aborted and without its body.
+ * Install it before the context's first navigation, and read it with
+ * {@link leaderAcquired}.
+ *
+ * @param context - The context.
+ * @returns A promise that settles once the recording is installed.
+ */
+export async function recordLeaderAcquired(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const acquired: string[] = [];
+    (window as LeaderWindow).__acmeLeaderAcquired = acquired;
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      // The app sends each batch as a JSON string.
+      if (url.pathname.endsWith('/api/client-telemetry') && typeof init?.body === 'string') {
+        for (const match of init.body.matchAll(
+          /"tm\.realtime\.leader-acquired"[^}]*"how":"([a-z-]+)"/g,
+        )) {
+          acquired.push(match[1]!);
+        }
+      }
+      return fetch(input, init);
+    };
+  });
+}
+
+/**
+ * Makes a tab send the telemetry it holds, as it does when it is left, and
+ * returns how it became the leader, as {@link recordLeaderAcquired} read it.
+ * A synthetic pagehide sends the queue with the tab still open.
+ *
+ * @param page - The tab.
+ * @returns The ways the tab became the leader, in order.
+ */
+export async function leaderAcquired(page: Page): Promise<readonly string[]> {
+  return page.evaluate(async (waitMs) => {
+    const acquired = (window as LeaderWindow).__acmeLeaderAcquired ?? [];
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+    // The app hands its queue to fetch on the pagehide; a queue sent earlier is recorded already.
+    const until = performance.now() + waitMs;
+    while (acquired.length === 0 && performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return [...acquired];
+  }, TELEMETRY_WAIT_MS);
+}
+
+// --- A browser of real tabs ---
+
+/** A Chromium whose pages are tabs of one window, shown and hidden as a user's are. */
+export interface RealTabs {
+  /** The browser. */
+  readonly browser: Browser;
+  /** Its one context; its pages open as tabs of one window, the newest in front. */
+  readonly context: BrowserContext;
+  /** The context's policy watch. */
+  readonly csp: TmCspWatch;
+  /** Closes the browser and removes its profile. */
+  close(): Promise<void>;
+}
+
+/** How long the launched Chromium may take to open its DevTools endpoint. */
+const LAUNCH_TIMEOUT_MS = 30_000;
+
+/**
+ * Launches a Chromium whose pages behave as a user's tabs do, for the flows
+ * about hidden tabs. A browser Playwright launches keeps every page visible
+ * and unthrottled: it emulates focus in each page and turns off the
+ * background throttling. So this one is started from Playwright's own
+ * Chromium build, headless, with none of those switches, and attached over
+ * the DevTools protocol without Playwright's defaults. Its one context's
+ * pages are tabs of one window: only the tab in front is visible
+ * (`bringToFront` brings one there), and a hidden tab's timers throttle as
+ * Chromium throttles them, intensively after five minutes. The context has no
+ * base URL and its API requests do not ignore the host's certificate (the
+ * browser itself does), so a flow navigates by whole URLs and makes its
+ * calls from the page.
+ *
+ * @returns The browser, which the flow closes when it ends.
+ */
+export async function launchRealTabs(): Promise<RealTabs> {
+  const profile = await mkdtemp(join(tmpdir(), 'acme-tabs-'));
+  const args = [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,
+    // The host serves the development certificate, which the browser's store does not hold.
+    '--ignore-certificate-errors',
+    // Playwright's own defaults that keep a test browser quiet and portable: a CI runner's
+    // kernel may not offer the sandbox's namespaces, and no first-run UI, sync or keychain.
+    '--no-sandbox',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-default-apps',
+    '--disable-sync',
+    '--password-store=basic',
+    '--use-mock-keychain',
+    'about:blank',
+  ];
+  const child = spawn(chromium.executablePath(), args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  // Ends the browser, then removes its profile, which a renderer that outlives the browser for a
+  // moment can still hold a file of.
+  const end = async (): Promise<void> => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+    }
+    await exited;
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(
+      () => undefined,
+    );
+  };
+
+  try {
+    // --- The DevTools endpoint, which Chromium prints on its standard error ---
+    const endpoint = await new Promise<string>((resolve, reject) => {
+      let output = '';
+      const timer = setTimeout(
+        () => reject(new Error(`Chromium opened no DevTools endpoint: ${output}`)),
+        LAUNCH_TIMEOUT_MS,
+      );
+      child.stderr.on('data', (chunk: Buffer) => {
+        output += String(chunk);
+        const match = /DevTools listening on (ws:\/\/\S+)/.exec(output);
+        if (match) {
+          clearTimeout(timer);
+          resolve(match[1]!);
+        }
+      });
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        reject(
+          new Error(`Chromium exited (${code}) before it opened its DevTools endpoint: ${output}`),
+        );
+      });
+    });
+
+    // --- Attached without Playwright's defaults, so nothing emulates focus ---
+    const browser = await chromium.connectOverCDP(endpoint, { noDefaults: true });
+    const context = browser.contexts()[0]!;
+    const csp = await tmCspWatch(context);
+    return {
+      browser,
+      context,
+      csp,
+      close: async () => {
+        await browser.close().catch(() => undefined);
+        await end();
+      },
+    };
+  } catch (error) {
+    await end();
+    throw error;
+  }
+}
+
+/**
+ * Whether a tab reports itself visible.
+ *
+ * @param page - The tab.
+ * @returns Its `document.visibilityState`.
+ */
+export function visibility(page: Page): Promise<DocumentVisibilityState> {
+  return page.evaluate(() => document.visibilityState);
+}

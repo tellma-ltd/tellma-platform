@@ -22,9 +22,9 @@ pass the composition's gates in one realisation. `composeWeb` is for web-only re
 feature or entity added there would diverge the web host's model from the migrator's. It then adds:
 
 - the host's options (`Tellma`, `Tellma:Identity`, `Tellma:Session`, `Tellma:Tenancy`,
-  `Tellma:DataProtection`, `Tellma:ForwardedHeaders`, `Tellma:Admin`, `Tellma:Support`,
-  `Tellma:ClientTelemetry`, `Tellma:Links`, `Tellma:Api`), validated by the startup gate's options
-  check;
+  `Tellma:DataProtection`, `Tellma:ForwardedHeaders`, `Tellma:Admin`, `Tellma:ClientTelemetry`,
+  `Tellma:Links`, `Tellma:Api`), validated by the startup gate's options check (`Tellma:Support` is
+  Core's, which the distribution document reads);
 - the HTTP JSON options under the platform's JSON rules (`TellmaJson`), so the web API's bodies
   and answers read and write as every other Tellma surface does;
 - the access evaluator's step-up bar for a sensitive securable, taken from `Tellma:Session:StepUp`
@@ -149,6 +149,25 @@ development endpoint that serves files from disk; it is stamped like the publish
 The anonymous platform routes (the information document, the health probes, the protected-resource
 metadata, the OpenAPI document and the sign-in challenge) take `tellma-anonymous`. The identity
 server's back-channel logout takes none: its caller is one server, never a browser.
+
+### The admin surface's support requests
+
+The provider's support team reads a tenant's support requests over the admin surface, under the
+`Tellma.ControlPlane` policy like the rest of `/api/admin/v1`:
+
+| Route | Answer |
+|---|---|
+| `GET tenants/{id}/support-requests?before=&take=` | A page of `AdminSupportRequest`, newest first: each request below `before` (all when absent), at most `take` (1 to 100, default 50), with its sender's name and email, the trace ids as a list, whether it has a screenshot and the document's size. A `take` or `before` out of range answers `400 bad-request`. |
+| `GET tenants/{id}/support-requests/{requestId}/dump` | The diagnostic document exactly as stored, `application/json`, as the attachment `support-request-{id}-{requestId}.json`. |
+| `GET tenants/{id}/support-requests/{requestId}/screenshot` | The screenshot under its own type, as the attachment `support-request-{id}-{requestId}.{png,jpg,webp}`. |
+
+Each read runs as the system user in a scope of the tenant, so an `Active`, `ReadOnly` or `Frozen`
+tenant answers alike; an unknown, `Provisioning` or `Retired` tenant answers `404 tenant-not-found`
+and a `Suspended` one `403 tenant-suspended`, as the rest of the admin surface does. An unknown
+request, or a request without a screenshot, answers `404 not-found`. Every answer carries
+`Cache-Control: no-store`, and the two files the blob downloads' guards (`nosniff`, `frame-ancestors
+'self'`). Each read logs `SupportRequestRead` with the tenant, the request ids it returned and the
+control plane's client, so the support team's reads are audited.
 
 ### The web API
 

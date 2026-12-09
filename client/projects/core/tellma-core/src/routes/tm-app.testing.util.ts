@@ -19,6 +19,8 @@ import {
 } from '@tellma/core-testing';
 
 import { TM_API_UPDATES, type TmApiUpdateCheck } from '../api/tm-api-seams';
+import { TM_CORE_WIDGETS } from '../dashboards/tm-core-widgets';
+import { tmWidget, type TmWidgetDefinition } from '../dashboards/tm-widget';
 import { provideTellma } from '../app/provide-tellma';
 import type { TmAppConfig, TmLanguageDefinition } from '../app/tm-app-config';
 import { tmFeature, type TmFeature } from '../declarations/tm-feature';
@@ -32,6 +34,7 @@ import type { TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 import type { TmLaunchDocs, TmMeResult, TmTenantFacts, TmTenantSettingsForClient } from '../state/launch/tm-launch-docs';
 import { TmClientStore, type TmStoredDoc } from '../state/store/tm-client-store';
 import type { TmTenantPartition } from '../state/store/tm-store-layout';
+import { TmPageRegistry } from '../context/tm-page-registry';
 import { TmUrls } from '../urls/tm-urls';
 
 // A whole app over the fake API for the route specs: provideTellma with the
@@ -93,6 +96,43 @@ export function tmRouteTestMetadata(): TmClientMetadata {
       summary('acme.SalesInvoiceLine', 'sales-invoice-lines', 'child'),
       summary('core.Dashboard', 'dashboards', 'stack'),
     ],
+  });
+}
+
+/**
+ * The route test metadata and a feature that route the core feature's
+ * Assignments page, at `/17/assignments` with its tabs, to the test page, so
+ * the home's assignment lists link to it and following a link loads nothing
+ * real. The recorded metadata already names the assignments' stack.
+ *
+ * @returns The metadata, and the feature that patches the page.
+ */
+export function tmAssignmentsTestRoute(): { readonly metadata: TmClientMetadata; readonly feature: TmFeature } {
+  return {
+    metadata: tmRouteTestMetadata(),
+    feature: tmFeature({
+      key: 'acme-assignments',
+      // The core feature declares the page; a second declaration would take its key.
+      overrides: [tmEntity('core.Assignment', { search: tmLoadTestPage })],
+    }),
+  };
+}
+
+/**
+ * A feature that redeclares a core widget type with a permission the test
+ * user lacks, as an app may, so the grid hides or locks its tiles.
+ *
+ * @param key - The core widget type.
+ * @returns The feature.
+ */
+export function tmGatedCoreWidget(key: string): TmFeature {
+  const core = TM_CORE_WIDGETS.find((widget) => widget.key === key);
+  if (core === undefined) {
+    throw new Error(`No core widget type '${key}'.`);
+  }
+  return tmFeature({
+    key: 'acme-gate',
+    overrides: [tmWidget(key, { ...(core as unknown as TmWidgetDefinition), requires: ['acme.Approval', 'Read'] })],
   });
 }
 
@@ -401,4 +441,14 @@ export async function tmUnhandled(work: () => Promise<void>): Promise<unknown[]>
     window.removeEventListener('unhandledrejection', rejection);
   }
   return caught;
+}
+
+/**
+ * The app's page-context registry, for a spec outside the primary entry
+ * point that watches which contexts register and which end.
+ *
+ * @returns The registry.
+ */
+export function tmPageRegistry(): TmPageRegistry {
+  return TestBed.inject(TmPageRegistry);
 }

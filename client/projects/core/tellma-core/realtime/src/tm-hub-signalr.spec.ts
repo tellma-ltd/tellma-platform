@@ -139,9 +139,9 @@ describe('TmHubLogger', () => {
     logger.log(LogLevel.Error, "Failed to start the transport 'WebSockets': ws://localhost/17/hub?id=t&access_token=secret.token was refused.");
     logger.log(LogLevel.Critical, 'Broken.');
     expect(telemetry.recent().map((item) => item.props)).toEqual([
-      { source: 'tm-hub', level: 'warning', errorClass: 'TmHubLogError' },
-      { source: 'tm-hub', level: 'error', errorClass: 'TmHubLogError' },
-      { source: 'tm-hub', level: 'error', errorClass: 'TmHubLogError' },
+      { where: 'tm-hub', level: 'warning', errorClass: 'TmHubLogError' },
+      { where: 'tm-hub', level: 'error', errorClass: 'TmHubLogError' },
+      { where: 'tm-hub', level: 'error', errorClass: 'TmHubLogError' },
     ]);
     const errors = telemetry.errors() as TmHubLogError[];
     expect(errors[1]!.message).toBe("Failed to start the transport 'WebSockets': ws://localhost/17/hub?id=t&access_token=*** was refused.");

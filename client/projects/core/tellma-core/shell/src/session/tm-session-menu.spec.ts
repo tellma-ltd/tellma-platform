@@ -29,7 +29,7 @@ import { TM_SHELL_SUPPORT, type TmShellSupport } from '../tm-shell-support';
 // The session menu through its harness, opened from the tenant shell's
 // session button: its header and avatar tone, the tenant card, the rows and
 // the conditions that show them (two languages, two calendars, the slots
-// below md and none from md up), and what each row does, Report a problem
+// below sm and none from sm up), and what each row does, Report a problem
 // opening the support dialog through the primary's facade.
 
 /** Every width class in ascending order. */
@@ -137,10 +137,10 @@ describe('the session menu', () => {
     await tmSettleUntil(() => TestBed.inject(TmLocalization).language() === 'ar', 'the language switches');
   });
 
-  it('lists the slots below md, each with its count, and opens a slot in a drawer', async () => {
+  it('lists the slots below sm, each with its count, and opens a slot in a drawer', async () => {
     const pending = signal<number | null>(4);
     const feature = tmFeature({ ...tmRouteTestFeature(), appBar: [tmTestShellSlot('acme-approvals', { labelKey: 'Acme_Approvals', count: pending })] });
-    const menu = await open({ features: [feature], strings: { en: { Acme_Approvals: 'Approvals' } } }, 'sm');
+    const menu = await open({ features: [feature], strings: { en: { Acme_Approvals: 'Approvals' } } }, 'xs');
     expect(await menu.getItemLabels()).toEqual(['Acme', 'My settings', 'System', 'Light', 'Dark', 'Keyboard shortcuts', 'About', 'Report a problem', 'Approvals', 'Sign out']);
     const [row] = (await menu.getItems()).slice(-2);
     expect(await row.getDetail()).toBe('4');
@@ -150,8 +150,8 @@ describe('the session menu', () => {
     expect([await drawer.getTitle(), await drawer.getPlacement()]).toEqual(['Approvals', 'end']);
   });
 
-  // From md up the app bar shows the slots, so the menu repeats none of them.
-  for (const widest of ['md', 'lg'] as const) {
+  // From sm up the app bar shows the slots, so the menu repeats none of them.
+  for (const widest of ['sm', 'md', 'lg'] as const) {
     it(`lists no slot rows at ${widest}, where the app bar shows the slots`, async () => {
       const feature = tmFeature({ ...tmRouteTestFeature(), appBar: [tmTestShellSlot('acme-approvals', { labelKey: 'Acme_Approvals', count: signal(4) })] });
       const menu = await open({ features: [feature], strings: { en: { Acme_Approvals: 'Approvals' } } }, widest);

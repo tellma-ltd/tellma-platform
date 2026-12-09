@@ -6,8 +6,9 @@
 import type { TmLocalization } from '@tellma/core';
 
 // The English strings of the tenant shell's overlays, under `tm.shellOverlays`
-// (spec 0027 §7.4, §10): the session menu's rows, the markers' popovers and
-// the dialogs' titles. Only the overlays' chunk reads them, so they load with
+// (spec 0027 §7.4, §10): the session menu's rows, the markers' popovers, the
+// dialogs' titles and the rows of the shells' own shortcuts in the keyboard
+// shortcuts dialog. Only the overlays' chunk reads them, so they load with
 // it rather than with the first frame; a language's table that holds a key
 // wins over them.
 
@@ -52,6 +53,11 @@ export const TM_SHELL_OVERLAYS_STRINGS_EN = {
     shortcuts: 'Keyboard shortcuts',
     loading: 'Loading…',
     failed: "Couldn't open this. Check your connection and try again.",
+  },
+  /** The rows of the shells' own shortcuts in the keyboard shortcuts dialog. */
+  shortcuts: {
+    /** The shortcut that moves focus to the newest toast. */
+    toasts: 'Go to the latest message',
   },
 } as const;
 

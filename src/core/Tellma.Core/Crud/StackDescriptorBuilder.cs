@@ -12,6 +12,7 @@ using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
+using Tellma.Core.Assignments;
 using Tellma.Core.Composition;
 using Tellma.Core.Composition.Checks;
 using Tellma.Core.Data;
@@ -129,7 +130,7 @@ namespace Tellma.Core.Crud
         /// <returns>The capabilities, in the vocabulary's order.</returns>
         private static OrderedNameSet Capabilities(EntityMetadata metadata, StackOperations operations, bool searchable)
         {
-            // The vocabulary is closed; assignable joins it with the assignments feature's annotation.
+            // The vocabulary is closed (spec 0015 §2.2); assignable comes from [Assignable] (spec 0028 §3.4).
             List<string> capabilities = [];
             AddIf(capabilities, metadata.IsActivatable, "activatable");
             AddIf(capabilities, metadata.Tree is not null, "tree");
@@ -140,6 +141,7 @@ namespace Tellma.Core.Crud
             AddIf(capabilities, metadata.IsJobEntity, "job-entity");
             AddIf(capabilities, searchable, "searchable");
             AddIf(capabilities, (operations & (StackOperations.Export | StackOperations.Import)) != 0, "excel");
+            AddIf(capabilities, AssignableComponents.IsAssignable(metadata.ClrType), AssignmentsWriter.Capability);
             return new OrderedNameSet(capabilities);
 
             static void AddIf(List<string> capabilities, bool condition, string capability)

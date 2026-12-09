@@ -54,6 +54,8 @@ export class TmModalRef<R = void> {
     // @internal
     // @internal
     // @internal
+    // @internal
+    // @internal
 }
 
 // @public

@@ -535,6 +535,14 @@ namespace Tellma.Testing.WebHost
         /// <summary>The catalog's tenants.</summary>
         public List<TenantRow> Rows { get; } = [FakeCatalogReader.Row(1)];
 
+        /// <summary>Adds a tenant to the catalog, for a suite that cannot name the catalog's row type.</summary>
+        /// <param name="id">The tenant's id.</param>
+        /// <param name="state">The tenant's state, such as <c>ReadOnly</c>.</param>
+        public void AddTenant(int id, string state = "Active")
+        {
+            Rows.Add(FakeCatalogReader.Row(id, state));
+        }
+
         /// <summary>A failure every catalog read throws, from the first load on.</summary>
         public Exception? CatalogFailure { get; set; }
 

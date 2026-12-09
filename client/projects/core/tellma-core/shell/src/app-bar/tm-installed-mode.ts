@@ -7,7 +7,7 @@ import { DestroyRef, DOCUMENT, inject, Injectable, InjectionToken, type Signal, 
 
 // Installed mode (spec 0027 §7.3): an installed app runs in its own window
 // without the browser's buttons, so the app bar draws its own Back and
-// Forward from `md` up. Installed mode is a display-mode media query (or
+// Forward from `sm` up. Installed mode is a display-mode media query (or
 // iOS's `navigator.standalone`), followed live; `minimal-ui` keeps the
 // browser's buttons, so it does not count.
 //

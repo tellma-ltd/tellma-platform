@@ -90,6 +90,13 @@ namespace Tellma.Distro.Acme.Web.Tests.Development
                 Assert.True(line.Amount > 0);
             });
             Assert.All(AcmeSampleData.ClosedInvoices, static serial => Assert.InRange(serial, 1, AcmeSampleData.InvoiceCount));
+
+            // The assigned invoices exist and are open, so the step assigns every one of them.
+            Assert.All(AcmeSampleData.AssignedInvoices, static serial =>
+            {
+                Assert.InRange(serial, 1, AcmeSampleData.InvoiceCount);
+                Assert.DoesNotContain(serial, AcmeSampleData.ClosedInvoices);
+            });
         }
 
         /// <summary>The name slots follow the tenant's languages by primary subtag, the first falling back to English.</summary>

@@ -152,6 +152,7 @@ namespace Tellma.Core.Abstractions.Tests.Crud
             FormattableString sql = $"SELECT 1";
             Func<IReadOnlyList<Widget>, int> compute = static rows => rows.Count;
             Func<IReadOnlyList<Widget>, IReadOnlyList<Widget>, int> computeOverRows = static (rows, read) => rows.Count + read.Count;
+            Func<IReadOnlyList<Widget>, IReadOnlyList<Widget>, RelatedEntities, int> computeOverOwnRows = static (rows, read, related) => rows.Count + read.Count + related.Sets.Count;
 
             plan.AddExtra("total", sql, null);
             plan.AddExtra("lines", spec, null);
@@ -161,16 +162,19 @@ namespace Tellma.Core.Abstractions.Tests.Crud
             Assert.Same(compute, sink.Compute);
             plan.AddComputedExtra("related", spec, null, computeOverRows);
             Assert.Same(computeOverRows, sink.Compute);
+            plan.AddComputedExtra("trail", spec, null, computeOverOwnRows);
+            Assert.Same(computeOverOwnRows, sink.Compute);
             plan.OmitExtra("hidden");
             AccessDecision decision = plan.Decide("core.User", "Read");
 
-            Assert.Equal(["extra:total:sql", "extra:lines:query", "read:query", "read:sql", "computed:count", "computed:related:rows", "omitted:hidden", "decide:core.User:Read"], sink.Calls);
+            Assert.Equal(["extra:total:sql", "extra:lines:query", "read:query", "read:sql", "computed:count", "computed:related:rows", "computed:trail:own-rows", "omitted:hidden", "decide:core.User:Read"], sink.Calls);
             Assert.Equal(AccessOutcome.Unrestricted, decision.Outcome);
             _ = Assert.Throws<ArgumentException>(() => plan.AddExtra(" ", sql, null));
             _ = Assert.Throws<ArgumentException>(() => plan.OmitExtra(" "));
             _ = Assert.Throws<ArgumentException>(() => plan.Decide("core.User", " "));
             _ = Assert.Throws<ArgumentNullException>(() => plan.AddRead((QuerySpec)null!, null));
             _ = Assert.Throws<ArgumentNullException>(() => plan.AddComputedExtra("related", null!, null, computeOverRows));
+            _ = Assert.Throws<ArgumentNullException>(() => plan.AddComputedExtra("trail", spec, null, (Func<IReadOnlyList<Widget>, IReadOnlyList<Widget>, RelatedEntities, int>)null!));
         }
 
         [Fact]
@@ -292,6 +296,15 @@ namespace Tellma.Core.Abstractions.Tests.Crud
                 where TRow : class
             {
                 Calls.Add("computed:" + name + ":rows");
+                Compute = compute;
+            }
+
+            /// <inheritdoc />
+            public void AddComputedExtra<TRow, TValue>(
+                string name, QuerySpec spec, QueryArguments? arguments, Func<IReadOnlyList<Widget>, IReadOnlyList<TRow>, RelatedEntities, TValue> compute)
+                where TRow : class
+            {
+                Calls.Add("computed:" + name + ":own-rows");
                 Compute = compute;
             }
 

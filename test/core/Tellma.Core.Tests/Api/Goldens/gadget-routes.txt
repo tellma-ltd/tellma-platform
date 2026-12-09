@@ -43,6 +43,11 @@ POST /{tenantId}/api/web/roles/import/start | import/start | core.Role | api | S
 POST /{tenantId}/api/web/notifications/query | query | core.Notification | - | QueryRequest | RowPage | core.Notification:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/notifications/get | get | core.Notification | - | GetRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | X-lsgUqE_iPC
 POST /{tenantId}/api/web/notifications/get-by-ids | get-by-ids | core.Notification | - | GetByIdsRequest | EntitiesResult<Notification> | core.Notification:Read | idempotent | W3AaofMQvkDC
+POST /{tenantId}/api/web/assignments/query | query | core.Assignment | - | QueryRequest | RowPage | core.Assignment:Read | idempotent | PqV1-faRenCx
+POST /{tenantId}/api/web/assignments/get | get | core.Assignment | - | GetRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | q1TFkem6jzc2
+POST /{tenantId}/api/web/assignments/get-by-ids | get-by-ids | core.Assignment | - | GetByIdsRequest | EntitiesResult<Assignment> | core.Assignment:Read | idempotent | utE_UigoGXOO
+POST /{tenantId}/api/web/assignments/summary | summary | core.Assignment | api | - | AssignmentsSummary | member-only | idempotent | rLBR7znpe3IE
+POST /{tenantId}/api/web/assignments/seen | seen | core.Assignment | api | - | AssignmentsSeenResult | member-only | mutation, read-only, idempotent | uaJdnTsS8OJQ
 POST /{tenantId}/api/web/outgoing-emails/query | query | core.OutgoingEmail | - | QueryRequest | RowPage | core.OutgoingEmail:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/outgoing-emails/get | get | core.OutgoingEmail | - | GetRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | 55wqT2jEWaFQ
 POST /{tenantId}/api/web/outgoing-emails/get-by-ids | get-by-ids | core.OutgoingEmail | - | GetByIdsRequest | EntitiesResult<OutgoingEmail> | core.OutgoingEmail:Read | idempotent | gKbNur9DjZV-
@@ -57,6 +62,11 @@ POST /{tenantId}/api/web/imports/query | query | core.Import | - | QueryRequest 
 POST /{tenantId}/api/web/imports/get | get | core.Import | - | GetRequest | EntitiesResult<Import> | core.Import:Read | idempotent | fCRFAs2kCnD5
 POST /{tenantId}/api/web/imports/get-by-ids | get-by-ids | core.Import | - | GetByIdsRequest | EntitiesResult<Import> | core.Import:Read | idempotent | 6qwqhSRw1EFA
 POST /{tenantId}/api/web/imports/delete | delete | core.Import | - | IdsRequest | AffectedResult | core.Import:Delete | mutation | lisU15N3Oj5S
+POST /{tenantId}/api/web/support-requests/query | query | core.SupportRequest | - | QueryRequest | RowPage | core.SupportRequest:Read | idempotent | PqV1-faRenCx
+POST /{tenantId}/api/web/support-requests/get | get | core.SupportRequest | - | GetRequest | EntitiesResult<SupportRequest> | core.SupportRequest:Read | idempotent | 5gZcBBHfHXQJ
+POST /{tenantId}/api/web/support-requests/get-by-ids | get-by-ids | core.SupportRequest | - | GetByIdsRequest | EntitiesResult<SupportRequest> | core.SupportRequest:Read | idempotent | hCnhbAY7sX-I
+POST /{tenantId}/api/web/support-requests/delete | delete | core.SupportRequest | - | IdsRequest | AffectedResult | core.SupportRequest:Delete | mutation | lisU15N3Oj5S
+POST /{tenantId}/api/web/support-requests/submit | submit | core.SupportRequest | api | SupportRequestSubmission | SupportRequestReceipt | member-only | mutation | fOCSw_OIK69c
 POST /{tenantId}/api/web/jobs/query | query | core.Job | - | QueryRequest | RowPage | core.Job:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/jobs/get | get | core.Job | - | GetRequest | EntitiesResult<Job> | core.Job:Read | idempotent | -MjFr5wa1iWK
 POST /{tenantId}/api/web/jobs/get-by-ids | get-by-ids | core.Job | - | GetByIdsRequest | EntitiesResult<Job> | core.Job:Read | idempotent | BX5mwxCckWCS

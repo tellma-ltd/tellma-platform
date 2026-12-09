@@ -37,7 +37,7 @@ created.
 | .NET (xUnit) | `[Trait("Category", "Nightly")]` | Runs in the nightly tier only. Add it beside the test's own category (`Integration`, `E2E`), never instead of it. |
 | Playwright | `@nightly` | Runs in the nightly tier only, on Chromium. |
 | Playwright | `@perf` | A timing or performance budget. Runs in the nightly tier only, on Chromium. |
-| Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier, on Chromium, so the flake stays visible. See [Flaky tests](#flaky-tests). |
+| Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier in every project that selects it (on Chromium, and on Firefox and WebKit too when it is also `@cross-engine`), so the flake stays visible. See [Flaky tests](#flaky-tests). |
 | Playwright | `@cross-engine` | Runs on Chromium in the PR tier, and on Chromium, Firefox and WebKit in the nightly tier. Combine it with `@nightly` or `@perf` to run a nightly-only test on every engine. |
 
 A Playwright tag goes at the start of the test or `describe` title (`test('@cross-engine pastes …')`,
@@ -242,10 +242,11 @@ The reference distribution's browser suite (`distributions/acme/test/Tellma.Dist
 on the Acme e2e host: Playwright's web server brings up SQL Server (LocalDB on Windows, a Docker
 container elsewhere, or the server `TELLMA_E2E_SQL` names), migrates it, builds the client app and
 runs the web host in Development over the built app. Install Chromium once with
-`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install chromium`:
+`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install chromium`. The
+PR tier runs the two Chromium projects, English and Arabic:
 
 ```bash
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep-invert "@nightly|@perf|@quarantine"
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@nightly|@perf|@quarantine"
 ```
 
 The client build takes about five minutes; with `TELLMA_E2E_WEBROOT` set to an app already built,
@@ -255,6 +256,15 @@ origin, so .NET must trust the ASP.NET development certificate: the host trusts 
 on Windows, where trusting asks for confirmation, run `dotnet dev-certs https --trust` once
 yourself. The nightly Windows leg cannot answer that prompt, so it adds the certificate to
 `LocalMachine\Root` as the runner's administrator before the suite starts.
+
+The smoke of a clean clone runs on the same host, over databases of its own: it migrates,
+provisions a third tenant, starts the web host, signs the administrator in and opens search,
+details and the admin pages. CI runs it on Linux after the browser suite, and the nightly tier on
+Windows:
+
+```bash
+pnpm run smoke
+```
 
 ### Nightly tier
 
@@ -299,13 +309,26 @@ The Acme browser suite's nightly gates (installability, the cold launch on Slow 
 chrome under CPU throttling), from the repository root with Chromium installed:
 
 ```bash
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+```
+
+Then its `@cross-engine` flows in Firefox and WebKit, whose projects select those flows themselves
+(`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install firefox webkit`):
+
+```bash
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine" --pass-with-no-tests
 ```
 
 The quarantined tests, ten runs each:
 
 ```bash
 node client/scripts/e2e.mjs --grep "@quarantine" --repeat-each 10 --pass-with-no-tests
+```
+
+And the Acme browser suite's, in every project that selects them, ten runs each:
+
+```bash
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --grep "@quarantine" --repeat-each 10 --pass-with-no-tests
 ```
 
 ## Contributor License Agreement

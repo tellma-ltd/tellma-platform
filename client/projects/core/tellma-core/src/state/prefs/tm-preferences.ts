@@ -180,7 +180,19 @@ export class TmPreferences {
 
   /** Creates the service, which follows the other tabs, the page's life and the server's reach. */
   constructor() {
-    inject(TM_STATE_PARTS).preferences = () => this.ɵdirty();
+    const parts = inject(TM_STATE_PARTS);
+    parts.preferences = () => this.ɵdirty();
+    // The hidden flush: every tenant's write-behind keys at once.
+    const hidden = (): void => this.#tenants.forEach((tenant) => this.#fire(tenant, true));
+    // A sign-out sends every unsaved key at once, while the session can still
+    // save it: its pagehide send would be too late, the session gone by then.
+    // It is the hidden flush with nav.recent's spacing waived; a key waiting
+    // after a failure keeps its wait, so a sign-out that asks again each
+    // second does not send it again each second.
+    parts.preferencesFlush = () => {
+      this.#lastRecent = -Infinity;
+      hidden();
+    };
 
     // --- Another tab's choice replaces this tab's ---
     const subscription = this.#bus.messages.subscribe((message) => {
@@ -193,7 +205,7 @@ export class TmPreferences {
     const stops = [
       this.#host.listen('document', 'visibilitychange', () => {
         if (!this.#host.visible()) {
-          this.#tenants.forEach((tenant) => this.#fire(tenant, true));
+          hidden();
         }
       }),
       this.#host.listen('window', 'pagehide', () => this.#pagehide()),
@@ -551,6 +563,8 @@ export class TmPreferences {
     sent: ReadonlyMap<string, TmStoredText>,
   ): Promise<void> {
     const started = performance.now();
+    // A sync the write's own hub event starts waits for its result.
+    const end = this.#refresher.ɵwriting(tenant.t);
     try {
       const result = await this.#api.write<TmPreferencesResult>(route, body, { tenantId: tenant.t });
       // --- Adopted (spec 0025 §9.5): a key whose value is still the one sent is saved ---
@@ -568,6 +582,8 @@ export class TmPreferences {
       this.#telemetry.timing('tm.prefs.flush', performance.now() - started, { kind, keys: bucket(keys.length) });
     } catch (error) {
       this.#failed(tenant, keys, sent, error);
+    } finally {
+      end();
     }
     this.#schedule(tenant.t);
   }

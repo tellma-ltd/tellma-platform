@@ -6,7 +6,7 @@
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { tmReadBudgetLevels, tmBudgetProblems, tmFormatBudgetReport, tmMeasureBudgets, type TmBudgetLevels } from '../checks/budgets.js';
+import { tmReadBudgetLevels, tmBudgetProblems, tmFormatBudgetReport, tmMeasureBudgets, tmSettingsTabModules, type TmBudgetLevels } from '../checks/budgets.js';
 import { tmBrandDefine, tmCheckBrandFiles, tmResolveBrandFiles, type TmBrandFile } from '../checks/brand.js';
 import { tmRunConfigCheck } from '../checks/config-check.js';
 import { tmCheckHashedNames } from '../checks/hashed-names.js';
@@ -261,6 +261,7 @@ export async function tmBuild(context: TmCommandContext, options: TmEmitOptions)
     initialCss: initial.stylesheets,
     shell: groups.shell,
     codedReports: core.value.codedReports,
+    settingsTabs: tmSettingsTabModules(graph, project.dir),
   });
   context.streams.out(tmFormatBudgetReport(figures, source.levels));
   const output = [

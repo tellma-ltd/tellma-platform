@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ChangeDetectionStrategy, Component, computed, inject, Injector, input, output, signal, type Signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router, RouterLink, type UrlTree } from '@angular/router';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmReference } from '@tellma/core-ui/copy';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
@@ -43,7 +43,7 @@ const LABELS: Readonly<Partial<Record<TmErrorAction, string>>> = {
       [icon]="view().icon"
       [tone]="view().tone === 'error' ? 'error' : 'neutral'"
       [size]="size()"
-      live="polite"
+      [live]="live()"
     >
       @if (message(); as message) {
         <p class="tm-error-state__message">{{ message }}</p>
@@ -105,8 +105,18 @@ export class TmErrorState {
   /** `page` centres the state in the remaining height; `panel` is the compact form. Default `page`. */
   readonly size = input<'page' | 'panel'>('page');
 
-  /** The host's way out, shown first as the main action, such as a details page's link to its list; `null` for none. */
-  readonly link = input<{ readonly label: Signal<string>; readonly url: string } | null>(null);
+  /**
+   * Whether the state is a polite live region, read out as it shows: `off`
+   * for a host that announces it itself, on its own timing. Default `polite`.
+   */
+  readonly live = input<'off' | 'polite'>('polite');
+
+  /**
+   * The host's way out, shown first as the main action, such as a details
+   * page's link to its list: an app URL, or a tree that carries a query;
+   * `null` for none.
+   */
+  readonly link = input<{ readonly label: Signal<string>; readonly url: string | UrlTree } | null>(null);
 
   /** Emits when the user asks to try again. */
   readonly retry = output();

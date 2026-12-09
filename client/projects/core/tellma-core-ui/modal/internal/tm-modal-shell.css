@@ -14,9 +14,15 @@
 }
 
 /* The overlay pane carries the size buckets. Every bucket is capped to the
-   viewport minus the small margin — the scroll then happens in the body. */
+   viewport minus the small margin — the scroll then happens in the body.
+   The pane lays its container out as a column: the cap then bounds the
+   container along the flex axis, which shrinks it to the cap (its overflow
+   is hidden, so its minimum is zero). In a row the cap would bound only the
+   pane, an indefinite height the container's percentage cap cannot resolve
+   against, and a tall content would push the footer below the pane. */
 .tm-modal-panel {
   display: flex;
+  flex-direction: column;
   max-inline-size: calc(100vw - 2 * var(--modal-margin));
   max-block-size: calc(100vh - 2 * var(--modal-margin));
 }

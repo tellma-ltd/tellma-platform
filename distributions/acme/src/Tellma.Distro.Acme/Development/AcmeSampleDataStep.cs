@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
@@ -31,10 +32,12 @@ namespace Tellma.Distro.Acme.Development
     // identity server is reachable (spec 0018 §6.1's development half, extended to them).
     /// <summary>
     ///     <c>acme.sample-data</c>: writes Acme's sample rows into a development tenant (the
-    ///     currencies, the customers with some pictures and contacts, the <c>Sales</c> and center
-    ///     readers' roles, the end-to-end principals and the sales invoices), then closes the oldest
-    ///     invoices and deactivates some customers and centers. Outside Development it records its
-    ///     completion and writes nothing.
+    ///     currencies, the customers with some pictures and contacts, the <c>Sales</c>, center
+    ///     readers', customer editors', invoice approvers', user readers' and auditors' roles, the
+    ///     end-to-end principals, a new and an invited user, and the sales invoices), then closes
+    ///     the oldest invoices, deactivates some customers and centers, and assigns the newest
+    ///     invoices to the first administrator, so the assignments tray and the home lists have rows
+    ///     on the first sign-in. Outside Development it records its completion and writes nothing.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -42,12 +45,14 @@ namespace Tellma.Distro.Acme.Development
     ///         are inserted; a stored row is kept as it is, so a re-run at a higher version never
     ///         duplicates and never overwrites a developer's edits. The closed invoices and the
     ///         inactive customers and centers of <see cref="AcmeSampleData" /> and
-    ///         <see cref="AcmeSampleCenters" /> end closed and inactive.
+    ///         <see cref="AcmeSampleCenters" /> end closed and inactive, and an assigned invoice is
+    ///         assigned only while it has no assignment at all, so a developer's hand-off is kept.
     ///     </para>
     ///     <para>
     ///         A row's <c>Name</c> is its name in the tenant's primary language, else its English
     ///         name; <c>Name2</c> and <c>Name3</c> are its names in the second and third languages,
-    ///         else null. The invoices' posting dates count back from today, in UTC.
+    ///         else null. The invoices' posting dates count back from today, in UTC, and the
+    ///         memberships' windows count from the step's run.
     ///     </para>
     /// </remarks>
     /// <param name="deployment">The deployment, whose environment decides whether the step writes.</param>
@@ -60,6 +65,17 @@ namespace Tellma.Distro.Acme.Development
 
         /// <summary>The step's order: after GL's sample centers.</summary>
         public const int StepOrder = 200;
+
+        /// <summary>
+        ///     The step's version: 2 added the customer editors' role and its editor, 3 the pinned
+        ///     bar's end-to-end principals, 4 the Arabic-reading administrator, 5 the first
+        ///     administrator's assigned invoices, 6 the tabs tester, 7 the two session testers, the
+        ///     invoice approvers' role and the assignment flows' four approvers, and 8 the
+        ///     administration pages' stewards, auditors and expiring auditors, the user readers' and
+        ///     auditors' roles, and the new and the invited user; a re-run at this version inserts what
+        ///     a tenant provisioned at an earlier version lacks.
+        /// </summary>
+        public const int StepVersion = 8;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -85,6 +101,12 @@ namespace Tellma.Distro.Acme.Development
         /// <summary>The securable action of the invoices' close action.</summary>
         private const string CloseActionName = "Close";
 
+        /// <summary>The securable action of the invoices' assign action.</summary>
+        private const string AssignActionName = "Assign";
+
+        /// <summary>The securable action of the invoices' post action.</summary>
+        private const string PostActionName = "Post";
+
         /// <summary>The save options of every insert: the system's save, answering ids alone.</summary>
         private static readonly SaveOptions Inserts = new() { ReturnEntities = false, Source = SaveSource.System };
 
@@ -94,8 +116,10 @@ namespace Tellma.Distro.Acme.Development
         /// <inheritdoc />
         public int Order => StepOrder;
 
+        // Each version's additions reach a tenant provisioned at an earlier one on its next migrate,
+        // and every row it holds stays as it is.
         /// <inheritdoc />
-        public int Version => 1;
+        public int Version => StepVersion;
 
         /// <inheritdoc />
         public async Task RunAsync(TenantProvisioningContext context)
@@ -118,8 +142,10 @@ namespace Tellma.Distro.Acme.Development
             (IReadOnlyDictionary<string, int> customers, int newCustomers) = await CustomersAsync(services, languages, currencies).ConfigureAwait(false);
             (IReadOnlyDictionary<string, int> roles, int newRoles) = await RolesAsync(services, languages).ConfigureAwait(false);
             int newUsers = await UsersAsync(services, context.Tenant.Id, languages, roles).ConfigureAwait(false);
+            newUsers += await FixtureUsersAsync(services, languages, roles, time).ConfigureAwait(false);
             int newInvoices = await InvoicesAsync(services, customers).ConfigureAwait(false);
             await DeactivateCentersAsync(services).ConfigureAwait(false);
+            await AssignInvoicesAsync(services, context.AdminEmail).ConfigureAwait(false);
             AcmeLog.SampleDataProvisioned(logger, context.Tenant.Id, newCurrencies, newCustomers, newRoles, newUsers, newInvoices);
         }
 
@@ -330,16 +356,26 @@ namespace Tellma.Distro.Acme.Development
             return (ids, rows.Count);
         }
 
-        /// <summary>Inserts the roles the tenant lacks: <c>Sales</c>, and the center readers'.</summary>
+        /// <summary>
+        ///     Inserts the roles the tenant lacks: <c>Sales</c>, the center readers', the customer
+        ///     editors', the invoice approvers', the user readers' and the auditors'.
+        /// </summary>
         /// <param name="services">The scope's services.</param>
         /// <param name="languages">The tenant's content languages.</param>
         /// <returns>The id of each role by code, and how many were inserted.</returns>
         private static async Task<(IReadOnlyDictionary<string, int> Ids, int Inserted)> RolesAsync(IServiceProvider services, IReadOnlyList<LanguageInfo> languages)
         {
             EntityService<Role, int> service = services.GetRequiredService<EntityService<Role, int>>();
-            Dictionary<string, int> ids = await FindAsync(service, nameof(Role.Code), [AcmeSampleData.SalesRoleCode, AcmeSampleData.CenterReadersRoleCode]).ConfigureAwait(false);
+            Dictionary<string, int> ids = await FindAsync(
+                service,
+                nameof(Role.Code),
+                [
+                    AcmeSampleData.SalesRoleCode, AcmeSampleData.CenterReadersRoleCode, AcmeSampleData.CustomerEditorsRoleCode,
+                    AcmeSampleData.InvoiceApproversRoleCode, AcmeSampleData.UserReadersRoleCode, AcmeSampleData.AuditorsRoleCode,
+                ]).ConfigureAwait(false);
 
-            // --- The grants: the sales pages for Sales, and a filtered read of the centers for the readers ---
+            // --- The grants: the sales pages for Sales, a filtered read of the centers for the readers, the customers for their
+            // editors, and the sales pages' reads with the invoices' assign and post for the approvers ---
             static Permission Grant(string resource, string action, string? filter = null)
             {
                 return new Permission { Resource = resource, Action = action, Filter = filter };
@@ -381,6 +417,78 @@ namespace Tellma.Distro.Acme.Development
                 });
             }
 
+            if (!ids.ContainsKey(AcmeSampleData.CustomerEditorsRoleCode))
+            {
+                (string name, string? name2, string? name3) = Names("Customer Editors", "محررو العملاء", languages);
+                rows.Add(new Role
+                {
+                    Code = AcmeSampleData.CustomerEditorsRoleCode,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    Permissions =
+                    [
+                        Grant(CurrencyResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Save),
+                    ],
+                });
+            }
+
+            if (!ids.ContainsKey(AcmeSampleData.InvoiceApproversRoleCode))
+            {
+                (string name, string? name2, string? name3) = Names("Invoice Approvers", "معتمدو الفواتير", languages);
+                rows.Add(new Role
+                {
+                    Code = AcmeSampleData.InvoiceApproversRoleCode,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    Permissions =
+                    [
+                        Grant(CurrencyResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Read),
+                        Grant(InvoiceResource, AccessActions.Read),
+                        Grant(InvoiceResource, AssignActionName),
+                        Grant(InvoiceResource, PostActionName),
+                        Grant(InvoiceLineResource, AccessActions.Read),
+                        Grant(GlResources.Center, AccessActions.Read),
+                    ],
+                });
+            }
+
+            // --- The administration pages' roles: a read of the users alone, and a grant held for a time ---
+            if (!ids.ContainsKey(AcmeSampleData.UserReadersRoleCode))
+            {
+                (string name, string? name2, string? name3) = Names("User Readers", "قراء المستخدمين", languages);
+                rows.Add(new Role
+                {
+                    Code = AcmeSampleData.UserReadersRoleCode,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    Permissions = [Grant(CoreResources.User, AccessActions.Read)],
+                });
+            }
+
+            if (!ids.ContainsKey(AcmeSampleData.AuditorsRoleCode))
+            {
+                (string name, string? name2, string? name3) = Names("Auditors", "المدققون", languages);
+                rows.Add(new Role
+                {
+                    Code = AcmeSampleData.AuditorsRoleCode,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    Permissions =
+                    [
+                        Grant(CurrencyResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Read),
+                        Grant(CustomerResource, AccessActions.Save),
+                    ],
+                });
+            }
+
             if (rows.Count > 0)
             {
                 int[] saved = Saved(await service.SaveAsync(rows, Inserts).ConfigureAwait(false));
@@ -408,12 +516,31 @@ namespace Tellma.Distro.Acme.Development
             EntityService<User, int> service = services.GetRequiredService<EntityService<User, int>>();
             int sales = roles[AcmeSampleData.SalesRoleCode];
             int readers = roles[AcmeSampleData.CenterReadersRoleCode];
+            int editors = roles[AcmeSampleData.CustomerEditorsRoleCode];
+            int approvers = roles[AcmeSampleData.InvoiceApproversRoleCode];
 
             // --- The tenant's individuals, each with its one role ---
             List<(AcmeDevelopmentPrincipal Principal, int RoleId)> individuals =
             [
                 (AcmeDevelopmentPrincipals.SalesMember, sales),
                 (AcmeDevelopmentPrincipals.CenterReader, readers),
+                (AcmeDevelopmentPrincipals.CustomerEditor, editors),
+                (AcmeDevelopmentPrincipals.PinsEnglish, sales),
+                (AcmeDevelopmentPrincipals.PinsArabic, sales),
+                (AcmeDevelopmentPrincipals.AdministratorArabic, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.TabsTester, sales),
+                (AcmeDevelopmentPrincipals.SessionEnglish, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.SessionArabic, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.AssignerEnglish, approvers),
+                (AcmeDevelopmentPrincipals.AssigneeEnglish, approvers),
+                (AcmeDevelopmentPrincipals.AssignerArabic, approvers),
+                (AcmeDevelopmentPrincipals.AssigneeArabic, approvers),
+                (AcmeDevelopmentPrincipals.StewardEnglish, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.StewardArabic, WellKnownIds.AdministratorRoleId),
+                (AcmeDevelopmentPrincipals.AuditorEnglish, roles[AcmeSampleData.UserReadersRoleCode]),
+                (AcmeDevelopmentPrincipals.AuditorArabic, roles[AcmeSampleData.UserReadersRoleCode]),
+                (AcmeDevelopmentPrincipals.ExpiringEnglish, roles[AcmeSampleData.UserReadersRoleCode]),
+                (AcmeDevelopmentPrincipals.ExpiringArabic, roles[AcmeSampleData.UserReadersRoleCode]),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {
@@ -484,6 +611,82 @@ namespace Tellma.Distro.Acme.Development
             return rows.Count;
         }
 
+        /// <summary>
+        ///     Inserts the administration pages' users the tenant lacks: the new user, neither invited
+        ///     nor joined, with a scheduled membership of <c>Sales</c> and an ended one of the customer
+        ///     editors' role; and the invited user, bound to a subject nobody signs in as, so it stays
+        ///     invited. A save refuses a window that has ended, so the editors' window is saved ending
+        ///     a minute and a half after the step runs, which a page showing it soon after waits out.
+        /// </summary>
+        /// <param name="services">The scope's services.</param>
+        /// <param name="languages">The tenant's content languages.</param>
+        /// <param name="roles">The roles' ids by code.</param>
+        /// <param name="time">The clock the memberships' windows count from, read just before the rows are built.</param>
+        /// <returns>How many users were inserted.</returns>
+        private static async Task<int> FixtureUsersAsync(
+            IServiceProvider services, IReadOnlyList<LanguageInfo> languages, IReadOnlyDictionary<string, int> roles, TimeProvider time)
+        {
+            EntityService<User, int> service = services.GetRequiredService<EntityService<User, int>>();
+            Dictionary<string, int> stored = await FindAsync(service, nameof(User.Email), [AcmeSampleData.NewUserEmail, AcmeSampleData.InvitedUserEmail]).ConfigureAwait(false);
+
+            // The save checks the windows against its own clock moments later: the margin covers that gap.
+            DateTimeOffset now = time.GetUtcNow();
+
+            // --- The new user: a membership that starts in a month, and one that ends a minute and a half from now ---
+            List<User> rows = [];
+            if (!stored.ContainsKey(AcmeSampleData.NewUserEmail))
+            {
+                (string name, string? name2, string? name3) = Names("Nadia Newcomer", "نادية القادمة", languages);
+                rows.Add(new User
+                {
+                    Kind = UserKind.Individual,
+                    Email = AcmeSampleData.NewUserEmail,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    RoleMemberships =
+                    [
+                        new RoleMembership { RoleId = roles[AcmeSampleData.SalesRoleCode], StartsAt = now.AddDays(AcmeSampleData.ScheduledMembershipDays) },
+                        new RoleMembership
+                        {
+                            RoleId = roles[AcmeSampleData.CustomerEditorsRoleCode],
+                            StartsAt = now.AddDays(-AcmeSampleData.ScheduledMembershipDays),
+                            EndsAt = now.AddSeconds(AcmeSampleData.EndingMembershipSeconds),
+                        },
+                    ],
+                });
+            }
+
+            // --- The invited user, a member of Sales, bound as an invitation binds it ---
+            if (!stored.ContainsKey(AcmeSampleData.InvitedUserEmail))
+            {
+                (string name, string? name2, string? name3) = Names("Ibrahim Invitee", "إبراهيم المدعو", languages);
+                rows.Add(new User
+                {
+                    Kind = UserKind.Individual,
+                    Email = AcmeSampleData.InvitedUserEmail,
+                    Name = name,
+                    Name2 = name2,
+                    Name3 = name3,
+                    RoleMemberships = [new RoleMembership { RoleId = roles[AcmeSampleData.SalesRoleCode] }],
+                });
+            }
+
+            if (rows.Count == 0)
+            {
+                return 0;
+            }
+
+            IDevelopmentSubjects subjects = services.GetRequiredService<IDevelopmentSubjects>();
+            Dictionary<string, string> held = new(StringComparer.Ordinal) { [AcmeSampleData.InvitedUserEmail] = AcmeSampleData.InvitedUserSubject };
+            using (subjects.Hold(held))
+            {
+                _ = await service.SaveAsync(rows, Inserts).ConfigureAwait(false);
+            }
+
+            return rows.Count;
+        }
+
         /// <summary>Deactivates the listed sample centers that are still active, in one action.</summary>
         /// <param name="services">The scope's services.</param>
         /// <returns>A task that completes when they are inactive.</returns>
@@ -546,6 +749,62 @@ namespace Tellma.Distro.Acme.Development
             }
 
             return rows.Count;
+        }
+
+        // Spec 0018 §6.3: three invoices are assigned to the administrator through
+        // IAssignments.AssignAsync, by the system, as a job would assign them.
+        /// <summary>
+        ///     Assigns the listed invoices that are still open and have never been assigned to the
+        ///     first administrator, by the system, in one call.
+        /// </summary>
+        /// <param name="services">The scope's services.</param>
+        /// <param name="adminEmail">The first administrator's email address; null when the run names none, and nothing is assigned.</param>
+        /// <returns>A task that completes when the invoices are assigned.</returns>
+        private static async Task AssignInvoicesAsync(IServiceProvider services, string? adminEmail)
+        {
+            if (string.IsNullOrWhiteSpace(adminEmail))
+            {
+                return;
+            }
+
+            // --- The administrator, an active individual by the bootstrap ---
+            EntityService<User, int> users = services.GetRequiredService<EntityService<User, int>>();
+            Dictionary<string, int> administrator = await FindAsync(users, nameof(User.Email), [adminEmail], includeInactive: false).ConfigureAwait(false);
+            if (administrator.Count != 1)
+            {
+                return;
+            }
+
+            // --- The listed invoices that are neither closed nor posted ---
+            EntityService<SalesInvoice, int> invoices = services.GetRequiredService<EntityService<SalesInvoice, int>>();
+            Dictionary<string, int> open = await FindAsync(
+                invoices,
+                nameof(SalesInvoice.SerialNumber),
+                [.. AcmeSampleData.AssignedInvoices.Select(static serial => (object)serial)],
+                $"{nameof(SalesInvoice.IsClosed)} = false and {nameof(SalesInvoice.IsPosted)} = false").ConfigureAwait(false);
+            if (open.Count == 0)
+            {
+                return;
+            }
+
+            // --- Those with no assignment in any state: a developer's hand-off or completion is kept ---
+            IDataBatch read = services.GetRequiredService<ITenantDatabase>().CreateBatch(BatchPurpose.Read);
+            BatchResult<RawResult> assigned = read.Sql(
+                $"SELECT DISTINCT [TargetId] FROM [core].[Assignments] WHERE [Resource] = {InvoiceResource};",
+                new SqlOptions(resultSets: 1));
+            _ = await read.ExecuteAsync().ConfigureAwait(false);
+            QueryRowSet rows = assigned.Value.ResultSets[0];
+            HashSet<long> held = [.. ((long[])rows.GetBuffer(0)).Take(rows.RowCount)];
+
+            int assignee = administrator.Values.Single();
+            AssignmentRequest[] requests =
+            [
+                .. open
+                    .Where(invoice => !held.Contains(invoice.Value))
+                    .OrderBy(static invoice => invoice.Value)
+                    .Select(invoice => new AssignmentRequest(InvoiceResource, invoice.Value, assignee, Caption: new AssignmentCaption(Code: invoice.Key))),
+            ];
+            await services.GetRequiredService<IAssignments>().AssignAsync(requests).ConfigureAwait(false);
         }
     }
 }

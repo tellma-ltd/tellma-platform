@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { TestBed } from '@angular/core/testing';
-import { type TmInboxRunningJob, TmLeader, type TmReadOptions } from '@tellma/core';
+import { TmApiError, type TmInboxRunningJob, TmLeader, type TmReadOptions } from '@tellma/core';
 import { tmFakeAssignmentsSummary, tmFakeInboxSummary, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmToasts } from '@tellma/core-ui/toast';
 
@@ -55,7 +55,9 @@ async function setUp(...args: Parameters<typeof tmAttentionRig>): Promise<TmAtte
   // The server calls' chunk, loaded up front, so a call that must not be made would be made within the turns a test settles.
   await import('./tm-attention-calls');
   const attention = TestBed.inject(TmAttention);
-  // The model takes the chunk, which applies the verbs' overlays, at its first call: a refresh of a document the rig does not register makes none.
+  // The model takes the chunk, which applies the verbs' overlays, at its first call: a refresh of the
+  // assignments, cancelled, which stores nothing. A spec counts that document's reads from here on.
+  rig.api.respond('assignments/summary', () => Promise.reject(new TmApiError({ kind: 'cancelled' })));
   await attention.refresh('assignments');
   return { ...rig, attention };
 }
@@ -359,13 +361,15 @@ describe('TmAttention', () => {
       const rig = await setUp();
       await rig.put('assignments', tmFakeAssignmentsSummary({ open: 3, new: 2, seenAt: '2026-11-23T07:00:00.000Z' }));
       rig.api.respond('assignments/seen', { seenAt: '2026-11-23T10:00:00.000+00:00' });
+      // The panel's own read never answers, so the copies the spec stores decide.
+      rig.api.respond('assignments/summary', () => new Promise(() => undefined));
+      const reads = callsTo(rig, 'assignments/summary').length;
 
       rig.attention.toggle('tray', 'toast');
       expect(rig.attention.tray()).toMatchObject({ count: 3, tone: 'neutral' });
       await called(rig, 'assignments/seen');
-      await tmSettle();
-      // The assignments document is not read until the app registers it.
-      expect(callsTo(rig, 'assignments/summary')).toHaveLength(0);
+      await tmSettleUntil(() => callsTo(rig, 'assignments/summary').length > reads, "the tray's read");
+      expect(callsTo(rig, 'assignments/summary')).toHaveLength(reads + 1);
 
       await rig.put('assignments', tmFakeAssignmentsSummary({ open: 3, new: 2, seenAt: '2026-11-23T07:00:00.000Z' }));
       expect(rig.attention.tray().tone).toBe('neutral');
@@ -491,7 +495,7 @@ describe('TmAttention', () => {
   });
 
   describe('refresh', () => {
-    it('reads the inbox and stores it stamped with the send time, and skips a document the app does not register', async () => {
+    it('reads the inbox and the assignments, and stores each stamped with the send time', async () => {
       const rig = await setUp();
       rig.api.respond('inbox/summary', inbox(9));
       const before = Date.now();
@@ -500,8 +504,15 @@ describe('TmAttention', () => {
       expect(stored?.data).toMatchObject({ version: '9' });
       expect(stored?.savedAt).toBeGreaterThanOrEqual(before);
 
+      const summary = tmFakeAssignmentsSummary({ open: 4, new: 1 });
+      rig.api.respond('assignments/summary', summary);
+      const reads = callsTo(rig, 'assignments/summary').length;
+      const sent = Date.now();
       await rig.attention.refresh('assignments');
-      expect(callsTo(rig, 'assignments/summary')).toHaveLength(0);
+      expect(callsTo(rig, 'assignments/summary')).toHaveLength(reads + 1);
+      const assignments = rig.store.doc(TM_T17, 'assignments')();
+      expect(assignments?.data).toEqual(summary);
+      expect(assignments?.savedAt).toBeGreaterThanOrEqual(sent);
     });
   });
 

@@ -25,11 +25,7 @@ namespace Tellma.Distro.Acme.Web.Tests.Localization
         ///     The keys Acme ships ahead of the client pages that will look them up, each with what it
         ///     waits for. The audit fails once a key here is used, so the list empties as those pages land.
         /// </summary>
-        private static readonly Dictionary<string, string> Pending = new(StringComparer.Ordinal)
-        {
-            ["Acme_Settings_Numbering"] = "The heading of the invoicing settings tab's numbering section.",
-            ["Acme_Settings_NextNumber"] = "The invoicing settings tab's preview of the next invoice number.",
-        };
+        private static readonly Dictionary<string, string> Pending = new(StringComparer.Ordinal);
 
         /// <summary>The neutral strings file.</summary>
         private static string Neutral => Path.Combine(AcmePaths.Distribution, "src", "Tellma.Distro.Acme", "Resources", "Strings.resx");

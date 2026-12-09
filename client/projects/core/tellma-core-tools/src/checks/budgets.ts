@@ -3,8 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+import ts from 'typescript';
 
 import { tmCompressedSize, type TmCompressedSize } from '../common/files.js';
 import { TmBuildFailure, type TmBuildProblem } from '../common/problems.js';
@@ -73,12 +75,193 @@ export interface TmBudgetDefinition extends TmBudgetLevels {
 export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   { name: 'initialJs', label: 'Initial JavaScript, with the modulepreloaded /shell and /attention', warn: 230, error: 260 },
   { name: 'initialCss', label: 'Initial CSS, fonts excluded', warn: null, error: 40 },
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 110 },
-  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 80 },
+  // Raised from 110 KB to 112.5 KB for the search page's return and trees:
+  // measured 108.68 before and 112.38 after (+3.70 KB). The return's rule and
+  // the tree's model, grid and tiles load in lazy chunks; the route carries
+  // the host's side of them: the return's load and its restore beside the
+  // first read, the page state's remember before a row opens, the tree's
+  // loads and its stored expansion before they land, and the seam the tree's
+  // toggle, notice, legend and grid render through. The level is that measure
+  // rounded up, within 1.25 times the 110 KB the route was specified at; the
+  // overage is a listed deviation.
+  // Raised from 112.5 KB to 113.5 KB for @tellma/core/entity's TmEntityActions
+  // service, which the details page's record actions use: measured 112.39
+  // before and 113.00 after (+0.61 KB) on the fixture's build, and 113.00
+  // after on Acme's. The route loads no new modules; it loads the entity
+  // entry point's static code in one chunk it shares with the details route,
+  // so the service's code (offered, confirmation, run and dialog), the
+  // English strings it reads and the editable test it calls, which nothing
+  // used before, land in that chunk. The level is that measure rounded up,
+  // within 1.25 times the 110 KB the route was specified at.
+  // Raised from 113.5 KB to 114 KB for the search page's column editor:
+  // measured 113.62 after on the fixture's build. The editor itself loads in
+  // a lazy chunk on the first press of a Columns button; the route carries
+  // the host's side of it in @tellma/core/search's main chunk (27.83 before
+  // and 28.79 after, +0.96 KB): the Columns buttons' wiring, the calculation
+  // state's Columns action, the set-columns page action, and the column
+  // change's limit and list rules. The level is that measure rounded up,
+  // within 1.25 times the 110 KB the route was specified at.
+  // Raised from 114 KB to 114.5 KB for paging a details record through
+  // search results: on this work's own base Acme's build measured 112.76
+  // before (112.75 on CI) and 113.65 after (+0.89 KB). Almost all of it is a
+  // chunk split, not new code: the details page's paging chunk imports the
+  // pager too, so the build moves the pager out of the search host's chunk
+  // into a chunk of its own (16 files to 17), where it compresses alone and
+  // is reached through cross-chunk imports; the two chunks measure 31.70
+  // together against the host's 30.81 before. The pager's previous and next
+  // guards are paid for within its own line, and the form field's slot after
+  // its label and the picker pages' depth token add about 0.01 KB. No saving
+  // is left: any page that shares the pager with the search page splits it
+  // so. With the column editor, Acme's build measured 114.46 (the
+  // fixture's 114.47); the level is that measure rounded up to the next
+  // 0.5 KB, within 1.25 times the 110 KB the route was specified at.
+  // Raised from 114.5 KB to 115 KB for the search page's selection bar:
+  // @tellma/core/search's main chunk measured 28.79 before and 28.99 after
+  // (+0.20 KB) for the deferred block that loads the bar once the first read
+  // has answered, its error branch, the page it is handed with the ready
+  // signal, and the leading group's swap. The bar, its page actions and the
+  // bulk runs are lazy chunks the route never loads statically, and the
+  // entity actions' ids and label keys they share with the details page
+  // live in @tellma/core/private, which only those lazy chunks import. On
+  // the tree merged with the column editor and paging, Acme's build
+  // measured 114.62 and the fixture's 114.62; the level is that measure
+  // rounded up to the next 0.5 KB, within 1.25 times the 110 KB the route
+  // was specified at.
+  // The stock users pages (the user's details layout, its memberships grid
+  // and window editor, its Sign-in tab, and the Invite and Issue
+  // credentials dialogs) cost the route 0.19 KB: on the tree before the
+  // selection bar, local Release builds of Acme measured 114.46 before them
+  // and 114.65 after. The route loads none of their code, which is in
+  // @tellma/core/admin and its lazy dialogs; its files and the linked
+  // measures of the search and details entry points did not change, so the
+  // bytes are in the chunks the app build splits from code the route shares
+  // with @tellma/core/admin. With the selection bar, Acme's build measured
+  // 114.81 and the fixture's 114.82, within the level, which stays at 115.
+  // Raised from 115 KB to 116 KB for the search page's picker mode, its
+  // drill-through list mode and its hatch: @tellma/core/search's main chunk
+  // measured 28.99 before and 29.99 after (+1.00 KB) for the host's picker
+  // mode, the list's fixed leaves, include-inactive rule and Open in link,
+  // the back crumb with the drill state its replace writes carry, a child
+  // list's hold of its first read until the owner's code lands, and row
+  // links bound as URL trees. The picker page and the owner resolution are
+  // lazy chunks the route never loads statically. Acme's build measured
+  // 114.62 before and 115.67 after (+1.05 KB), and 115.86 on the tree
+  // merged with the stock users pages; the level is that measure rounded up
+  // to the next 0.5 KB, within 1.25 times the 110 KB the route was
+  // specified at.
+  // Raised from 116 KB to 116.5 KB for the grid's dependentEdits and its
+  // delete plan, which the role page's permissions grid needs: every grid on
+  // the route carries them, since the engine and the grid entry point are
+  // shared with editable grids. The linked measures grew by 0.30 KB:
+  // @tellma/core-ui/grid 40.58 to 40.67, @tellma/core-ui/grid-engine 14.76
+  // to 14.94 and the @tellma/core-ui primary's strings 9.21 to 9.24. Before
+  // the merge with the picker mode the fixture's build passed the 115 level
+  // without them and measured 115.20 with them; on the merged tree Acme's
+  // build measured 116.22. Savings taken are those the three entry points'
+  // notes name: the transaction channel and the dependent edits share one
+  // write builder, the delete command and the menu share one deletion plan,
+  // and the announcement's kept clause has one plural form. The level is that
+  // measure rounded up to the next 0.5 KB, within 1.25 times the 110 KB the
+  // route was specified at.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 116.5 },
+  // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
+  // lazy entry points (filters, tiles, the tabs menu and the segmented
+  // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
+  // route loads no new modules; the shared chunks it loads now come in more
+  // pieces, with their cross-chunk imports and less shared gzip context.
+  // Raised from 80.5 KB to 81.5 KB for the details page's save flow (the
+  // error summary, the error dialog paths and the save controller's on-use
+  // code): measured 80.12 before and 81.09 after (+0.97 KB).
+  // Raised from 81.5 KB to 82 KB for the details page's record actions'
+  // part on the route: the frame's deferred block that loads them, its
+  // placeholder holding the places of the declaration's promoted buttons and
+  // the Actions trigger, New's move into the Actions menu below lg, and the
+  // controller's busy state the actions set. An estimate of about +0.55 KB
+  // over 81.09, since no local build ran and the gate measures on CI; the
+  // actions themselves, their enablement and reasons, the menu and their
+  // runs are lazy chunks the route never loads statically.
+  // Raised from 82 KB to 82.5 KB for the deferred block's error state (New
+  // kept on the toolbar below lg and the trigger's offline reason when the
+  // actions' code cannot load) and Edit waiting for a write in flight: an
+  // estimate of about +0.3 KB, about 81.95 in all, at the old line. Measured
+  // after both: 82.14 on Acme's build and 81.40 on the fixture's (80.34
+  // before the record actions).
+  // Raised from 82.5 KB to 85 KB for drafts, state restoration and the
+  // child-row link's part on the route: the details entry point measured
+  // 22.98 before and 25.33 after on the linked measure (+2.35 KB), so an
+  // estimate of about 84.5 on Acme's build from its 82.14, since the route is
+  // measured on CI only; the level is that estimate rounded up with half a
+  // KB for the estimate's error. The draft's writer, restore and reconcile,
+  // the snapshots with their page state, and the strip's notice are lazy
+  // chunks the route never loads statically. The first review's fixes
+  // measured 25.48 on the entry point (+0.15 KB), about 84.65 on Acme's
+  // build by the same estimate, within the level.
+  // Raised from 85 KB to 85.5 KB for the core feature's stock admin pages:
+  // measured 85.05 on Acme's CI build, where the route is measured, against
+  // the estimated 84.65 before. The route loads none of the admin pages'
+  // code; the new @tellma/core/admin entry point shares the details, entity
+  // and editor code with it, so the app build splits that shared code into
+  // more pieces. The level is that measure rounded up to the next 0.5 KB.
+  // Raised from 85.5 KB to 86.5 KB for paging through search results,
+  // the entity picker's Create and Edit page and the page and form context:
+  // on this work's own base CI run 46871765596 measured 84.36 on Acme's
+  // build before them (84.37 on a local Release build), and a local Release
+  // build measured 85.86 after them (+1.50 KB); the details entry point
+  // measured 25.48 before and 26.56 after on the linked measure (+1.08 KB).
+  // With the stock admin pages, a local Release build of Acme measured the
+  // route at 86.49; the level is that measure rounded up to the next
+  // 0.5 KB. The pager, the picker page and the context are lazy chunks the
+  // route never loads statically.
+  // Raised from 86.5 KB to 87 KB with the search page's selection bar:
+  // Acme's Release build measured 86.55 against 86.49 before (+0.06 KB).
+  // The route loads no new module: the details page's record actions are a
+  // lazy chunk, and the entity actions' ids and label keys it now shares
+  // with the search page's selection bar are @tellma/core/private's, which
+  // only lazy chunks import. The growth is the shared chunks splitting
+  // further with the new lazy chunks. The level is that measure rounded up to the next 0.5 KB,
+  // within 1.25 times the 80 KB the route was specified at.
+  // The stock users pages cost the route 0.23 KB: on the tree before the
+  // selection bar, local Release builds of Acme measured 86.49 before them
+  // and 86.72 after. The route loads none of their code; its files and the
+  // details entry point's linked measure did not change, so the bytes are in
+  // the chunks the app build splits from code the route shares with
+  // @tellma/core/admin, whose users details layout uses the details kit,
+  // the child grid and the editors. With the selection bar, Acme's build
+  // measured 86.78, within the level, which stays at 87.
+  // Raised from 87 KB to 89 KB for the page hatch, the compact header
+  // and the page action bar's element, with its placeholder and offline
+  // fallback: on the tree merged with the selection bar and the users
+  // pages, a local Release build of Acme measured the route at 88.83
+  // against 86.78 before (+2.05 KB), as the details entry point measured
+  // 26.56 before and 28.60 after on the linked measure (+2.04 KB). The level
+  // is that measure rounded up to the next 0.5 KB, within 1.25 times the
+  // 80 KB the route was specified at. The bar's buttons and menu are a lazy
+  // chunk the route never loads statically.
+  // Raised from 89 KB to 89.5 KB for the record that follows its entity's
+  // shape (a landed record rebuilt from the same read when a save adds a
+  // content language) and the one list URL the crumb and a delete's
+  // navigation share: a local Release build of Acme measured the route at
+  // 89.17, as the details entry point measured 28.92 against its last noted
+  // 28.72 (+0.20 KB). The level is that measure rounded up to the next
+  // 0.5 KB, within 1.25 times the route's specified 80 KB.
+  { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 89.5 },
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 170 },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
   // The primary's cap, which the product owner raised from 50 KB to 55 KB.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 55 },
+  // Raised from 55 KB to 55.5 KB for the core feature's stock admin pages'
+  // declarations: measured 55.07 on Acme's CI build (the fixture's 54.53),
+  // as the primary entry point grew by 1.06 KB to 56.71 against its 57 KB
+  // ceiling. The level is that measure rounded up to the next 0.5 KB, a
+  // deviation against the 55 KB spec 0024 sets for the primary, within the
+  // 1.25 x 55 = 68.75 KB the product owner allows.
+  // Raised from 55.5 KB to 56 KB for the Assignments page joining the core
+  // feature: a local Release build of Acme measured 55.58 against 55.41
+  // before (+0.17 KB), as the primary entry point grew from 56.98 to 57.13.
+  // The weight is the page's declaration, which a feature's entity member
+  // carries in the primary because it has no lazy form; no saving was found
+  // in the touched code. The level is that measure rounded up to the next
+  // 0.5 KB, within the same 1.25 x 55 KB.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);
@@ -103,6 +286,57 @@ export function tmBootScriptBudget(tables: number): number {
  */
 function isPlatformModule(input: string): boolean {
   return /(?:^|\/)node_modules\//.test(input) || /(?:^|\/)tellma-(?:core|locale)(?:-[a-z0-9]+)*\//.test(input);
+}
+
+/**
+ * The modules a distribution's features load as settings tabs' bodies: the
+ * targets of the `import()` calls written under a `settingsTabs` member of
+ * the distribution's own modules, such as
+ * `settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }]`.
+ * Such a body is part of the settings page, so no route figure counts it.
+ *
+ * @param graph - The build's graph, whose source modules the search reads.
+ * @param projectDir - The project folder the graph's module paths are relative to.
+ * @returns The bodies' module paths, relative to the project folder with forward slashes.
+ */
+export function tmSettingsTabModules(graph: TmBuildGraph, projectDir: string): Set<string> {
+  const tabs = new Set<string>();
+  for (const module of graph.modules.values()) {
+    if (isPlatformModule(module.path) || !/\.[cm]?tsx?$/.test(module.path)) {
+      continue;
+    }
+    // A module the build made up, such as a virtual one, has no file to read.
+    const file = join(projectDir, ...module.path.split('/'));
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    // Most modules declare no settings tab: only those naming the member are parsed.
+    if (!text.includes('settingsTabs')) {
+      continue;
+    }
+    // --- The import() specifiers under each settingsTabs member, resolved against the module's own imports ---
+    const specifiers: string[] = [];
+    const visit = (node: ts.Node, inTabs: boolean): void => {
+      if (inTabs && ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [argument] = node.arguments;
+        if (argument !== undefined && ts.isStringLiteralLike(argument)) {
+          specifiers.push(argument.text);
+        }
+      }
+      const tabsMember = ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === 'settingsTabs';
+      ts.forEachChild(node, (child) => visit(child, inTabs || tabsMember));
+    };
+    visit(ts.createSourceFile(module.path, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS), false);
+    for (const specifier of specifiers.filter((written) => /^\.\.?\//.test(written))) {
+      const target = posix.normalize(posix.join(posix.dirname(module.path), specifier));
+      // The build resolved the specifier: the import whose path is the target with an extension or an index file.
+      const resolved = module.imports.find(
+        (edge) => edge.relative && (edge.path.replace(/\.[cm]?[jt]sx?$/, '') === target || edge.path.replace(/\/index\.[cm]?[jt]sx?$/, '') === target),
+      );
+      if (resolved !== undefined) {
+        tabs.add(resolved.path);
+      }
+    }
+  }
+  return tabs;
 }
 
 /** A member of a parsed JSON object, or undefined. */
@@ -197,6 +431,8 @@ export interface TmBudgetInputs {
   readonly shell: readonly string[];
   /** The Core chunk's codedReports section, or undefined when it has none. */
   readonly codedReports: readonly unknown[] | undefined;
+  /** The modules the features load as settings tabs' bodies (see {@link tmSettingsTabModules}); none when omitted. */
+  readonly settingsTabs?: ReadonlySet<string>;
 }
 
 /**
@@ -244,10 +480,14 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     });
     // A layout is a chunk of the distribution's own that the app loads with
     // import() and that uses the entry point, such as one injecting the
-    // details context; the platform's own on-use chunks are not layouts.
+    // details context; the platform's own on-use chunks are not layouts, and
+    // neither is a settings tab's body, which is part of the settings page
+    // and gets a line of its own. A layout that reuses the admin pages'
+    // parts, such as a locale field, stays a layout.
     const layouts = dynamic.filter((file) => {
       const output = graph.outputs.get(file);
-      if (output === undefined || hosts.includes(file) || isPlatformModule(output.entryPoint ?? output.inputs[0] ?? '')) {
+      const start = output?.entryPoint ?? output?.inputs[0] ?? '';
+      if (output === undefined || hosts.includes(file) || isPlatformModule(start) || (inputs.settingsTabs?.has(start) ?? false)) {
         return false;
       }
       return [...graph.staticClosure([file])].some((reached) => graph.outputs.get(reached)?.inputs.some(used) ?? false);

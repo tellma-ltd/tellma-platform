@@ -180,6 +180,32 @@ describe('tmInput + tm-form-field (Signal Forms, §3.1/§3.2/§5)', () => {
     });
   });
 
+  describe('label extra', () => {
+    @Component({
+      imports: [TmInput, TmFormField, FormField],
+      template: `
+        <tm-form-field label="Code">
+          <input tmInput [formField]="f.code" />
+          <span tmLabelExtra class="extra" title="Filled in for you">*</span>
+        </tm-form-field>
+      `,
+    })
+    class Host {
+      readonly model = signal({ code: '' });
+      readonly f = form(this.model, (p) => required(p.code));
+    }
+
+    it('projects the label extra into the label, after its text and the required marker, never into the box', async () => {
+      const { fixture } = await setup(Host);
+      const label = fixture.nativeElement.querySelector('label') as HTMLLabelElement;
+      const extra = fixture.nativeElement.querySelector('.extra') as HTMLElement;
+      expect(extra.parentElement).toBe(label);
+      expect(label.lastElementChild).toBe(extra);
+      expect(extra.previousElementSibling?.classList.contains('tm-form-field__required')).toBe(true);
+      expect(fixture.nativeElement.querySelector('.tm-form-field__box .extra')).toBeNull();
+    });
+  });
+
   describe('message precedence + ICU (§5, DoD 15)', () => {
     @Component({
       imports: [TmInput, TmFormField, FormField],

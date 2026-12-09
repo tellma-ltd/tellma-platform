@@ -11,7 +11,9 @@ namespace Tellma.Core.Users
     // duplicates (Resource, Action, Filter) within a role are collapsed silently at save, before the
     // role's rules count and stamp its permissions. The comparison is ordinal, over the values the
     // pipeline's normalisation left (strings trimmed). A stored row survives over a new one, so its
-    // id and its filter's stamp are kept; a dropped stored duplicate is deleted by the save.
+    // id and its filter's stamp are kept; a dropped stored duplicate is deleted by the save. Each
+    // survivor keeps its payload index in the save's error paths, so an error lands on the row the
+    // caller sent even after a duplicate before it was dropped.
     /// <summary>Collapses the exact duplicate permissions of a role, each to one row.</summary>
     internal static class PermissionCollapse
     {

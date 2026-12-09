@@ -101,7 +101,7 @@ export abstract class TmTelemetry {
    */
   abstract error(error: unknown, context?: Readonly<Record<string, string>>): void;
 
-  /** Sends what is queued now, as at sign-out. */
+  /** Sends what is queued now, even within a second of the last batch, as at sign-out. */
   abstract flush(): void;
 
   /**

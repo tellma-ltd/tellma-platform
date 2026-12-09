@@ -1,8 +1,11 @@
 /**
  * The Arabic of the platform's attention panels and rows, of
  * @tellma/locale-ar: the bell's and the tray's panels, under
- * `tm.attentionPanels`, and the assignment captions and list lines, under
- * `tm.attentionRows`. A Tellma app's `tmArabic()` loads this entry point on
+ * `tm.attentionPanels`, the assignment captions and list lines, under
+ * `tm.attentionRows`, the Notifications section of My settings, under
+ * `tm.attentionPages`, the Notifications and Jobs pages' cells, under
+ * `tm.attentionCells`, and the job details page, under `tm.attentionJob`.
+ * A Tellma app's `tmArabic()` loads this entry point on
  * the first switch to Arabic, beside the other tables, and merges it into the
  * platform's table.
  *

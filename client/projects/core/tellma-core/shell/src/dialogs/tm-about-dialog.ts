@@ -224,7 +224,7 @@ const OFFLINE_INPUTS: Readonly<Record<string, unknown>> = { kind: 'diagnostics' 
     }
 
     .tm-about-dialog__legal {
-      color: var(--text-muted);
+      color: var(--text-secondary);
       font-size: var(--text-xs);
     }
 
@@ -235,7 +235,7 @@ const OFFLINE_INPUTS: Readonly<Record<string, unknown>> = { kind: 'diagnostics' 
 
     .tm-about-dialog__status {
       margin: 0;
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     /* The Diagnostics tab before its panel: the panel's height, which the

@@ -26,14 +26,13 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import type { FieldTree } from '@angular/forms/signals';
 import { TmCounter } from '@tellma/core-ui/counter';
 import { TmTab, TmTabContent, TmTabGroup, TmTabLabel } from '@tellma/core-ui/tabs';
 import { type TmJson, TmLocalization } from '@tellma/core';
 
 import { TmDetailsCard, TmDetailsCardSection } from './tm-details-card';
 import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
-import { TM_DETAILS_SCOPE, TmDetailsScope } from './tm-details-scope';
+import { TM_DETAILS_SCOPE, TmDetailsScope, ɵtmCollectionShowsError } from './tm-details-scope';
 
 // The record's tabs (spec 0031 §6.6), on the component library's
 // tm-tab-group: every tab keeps its content once visited, hidden and inert
@@ -88,6 +87,9 @@ export class TmDetailsTab {
   /** The label's key; the collection's label when omitted. */
   readonly labelKey: InputSignal<string | undefined> = input<string | undefined>(undefined);
 
+  /** The label's text when no strings hold its key, such as a name humanized; the key itself when omitted. */
+  readonly labelFallback: InputSignal<string | undefined> = input<string | undefined>(undefined);
+
   /** The child collection the tab shows, such as `Lines`: its label, count, errors and deep-link target. */
   readonly collection: InputSignal<string | undefined> = input<string | undefined>(undefined);
 
@@ -110,7 +112,7 @@ export class TmDetailsTab {
   /** The label, in the active language. */
   readonly label: Signal<string> = computed(() => {
     const key = this.labelKey();
-    return key !== undefined ? this.#l10n.ɵtext(key)() : (this.#child()?.label() ?? this.id());
+    return key !== undefined ? this.#l10n.ɵtext(key, undefined, this.labelFallback())() : (this.#child()?.label() ?? this.id());
   });
 
   /** The collection's row count, live in edit mode; `null` without a collection. */
@@ -128,14 +130,8 @@ export class TmDetailsTab {
 
   /** Reports the collection's errors to the tab. */
   constructor() {
-    // The collection's rows show their errors once touched or dirty, in edit and create mode.
-    const rows = computed(() => {
-      const child = this.#child();
-      const form = this.#record.form as unknown as Readonly<Record<string, FieldTree<unknown> | undefined>>;
-      const state = child === undefined ? undefined : form[child.json]?.();
-      return this.#record.mode() !== 'view' && state !== undefined && state.invalid() && (state.touched() || state.dirty());
-    });
-    this.scope.hold(rows, inject(DestroyRef));
+    // The collection's rows show their errors as its grid does, in edit and create mode.
+    this.scope.hold(ɵtmCollectionShowsError(computed(() => this.#child()?.json)), inject(DestroyRef));
   }
 }
 
@@ -269,7 +265,7 @@ export class TmDetailsTabs implements OnInit, AfterViewInit {
   /** Registers the tabs by id, and takes the remembered selection. */
   ngOnInit(): void {
     const id = this.id();
-    this.#record.registerTabs(id, { instantiate: () => this.group()?.instantiate() }, this.#destroyRef);
+    this.#record.registerTabs(id, { instantiate: () => this.group()?.instantiate(), show: (collection) => this.#show(collection) }, this.#destroyRef);
     const remembered = untracked(this.#record.view.tabs)[id];
     if (this.selected() === undefined && remembered !== undefined) {
       this.selected.set(remembered);
@@ -298,6 +294,22 @@ export class TmDetailsTabs implements OnInit, AfterViewInit {
    */
   select(id: string): void {
     this.selected.set(id);
+  }
+
+  /**
+   * Selects the tab that shows a child collection, as a child-row link does.
+   *
+   * @param collection - The collection's name, in any case.
+   * @returns Whether one of the tabs shows it.
+   */
+  #show(collection: string): boolean {
+    const folded = collection.toLowerCase();
+    const tab = untracked(this.tabs).find((candidate) => untracked(candidate.collection)?.toLowerCase() === folded);
+    if (tab === undefined) {
+      return false;
+    }
+    this.selected.set(untracked(tab.id));
+    return true;
   }
 
   /**

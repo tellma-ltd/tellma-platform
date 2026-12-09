@@ -16,6 +16,9 @@ import { tmCreateRule, tmStaticName, tmStaticString } from '../rule-helpers.js';
 // - the name a `TmTelemetry`'s `event` or `timing` is called with, against
 //   the name grammar, and a platform (`tm.`) name's area against the areas
 //   the platform owns;
+// - the `source` of the context a `TmTelemetry`'s `error` is called with,
+//   which names how the error arrived (api, render or global), never where
+//   the caller is: that goes in another property, such as `where`;
 // - the id of a page action written in place (an object literal with `id`,
 //   `labelKey` and `invoke`), and the id `TmPageActions.invoke` is called
 //   with, against the action id grammar.
@@ -50,6 +53,9 @@ const TM_AREAS: ReadonlySet<string> = new Set([
 
 /** The telemetry methods whose first argument is a name. */
 const NAMED_METHODS: ReadonlySet<string> = new Set(['event', 'timing']);
+
+/** The values an error's `source` may take. */
+const ERROR_SOURCES: ReadonlySet<string> = new Set(['api', 'render', 'global']);
 
 /** The telemetry service's type. */
 const TELEMETRY_TYPE = 'TmTelemetry';
@@ -136,8 +142,9 @@ function members(node: TSESTree.ObjectExpression): Map<string, TSESTree.Property
  * `tm/telemetry-names`: every literal telemetry name passed to
  * `TmTelemetry.event` or `TmTelemetry.timing` reads
  * `<scope>.<area>.<event>`, in at most 64 characters, a platform name in one
- * of the platform's areas; every literal page action id reads two to five
- * lowercase parts.
+ * of the platform's areas; every literal `source` of the context passed to
+ * `TmTelemetry.error` is `api`, `render` or `global`; every literal page
+ * action id reads two to five lowercase parts.
  */
 export const tmTelemetryNames = tmCreateRule({
   name: 'telemetry-names',
@@ -152,6 +159,8 @@ export const tmTelemetryNames = tmCreateRule({
         "'{{name}}' is not a telemetry name. A name reads <scope>.<area>.<event>, three to six dot-separated parts of lowercase letters, digits and hyphens, in at most 64 characters.",
       unknownArea:
         "'tm.{{area}}' is not one of the platform's telemetry areas. A feature's names start with its own key, such as acme.",
+      badSource:
+        "'{{source}}' is not an error source. An error's source is api, render or global; name where the error happened in another property, such as where.",
       badActionId:
         "'{{id}}' is not a page action id. An id reads <scope>.<area>.<verb>, two to five dot-separated parts of lowercase letters, digits and hyphens.",
     },
@@ -189,6 +198,11 @@ export const tmTelemetryNames = tmCreateRule({
       }
     };
 
+    /** Reports an error context's source that is not one of the three. */
+    const reportSource = (node: TSESTree.Node, source: string): void => {
+      context.report({ node, messageId: 'badSource', data: { source } });
+    };
+
     /** Checks a literal page action id. */
     const checkActionId = (node: TSESTree.Node, id: string): void => {
       if (!ACTION_ID.test(id)) {
@@ -197,7 +211,7 @@ export const tmTelemetryNames = tmCreateRule({
     };
 
     return {
-      // `telemetry.event('…')`, `telemetry.timing('…')` and `actions.invoke('…')`.
+      // `telemetry.event('…')`, `telemetry.timing('…')`, `telemetry.error(e, { source: '…' })` and `actions.invoke('…')`.
       CallExpression(node) {
         const callee = unwrap(node.callee);
         if (callee.type !== AST_NODE_TYPES.MemberExpression || callee.property.type === AST_NODE_TYPES.PrivateIdentifier) {
@@ -211,6 +225,15 @@ export const tmTelemetryNames = tmCreateRule({
         if (NAMED_METHODS.has(method) && isService(callee.object, TELEMETRY_TYPE, TELEMETRY_NAME)) {
           for (const { node: literal, text } of literalTexts(first)) {
             checkName(literal, text);
+          }
+        } else if (method === 'error' && isService(callee.object, TELEMETRY_TYPE, TELEMETRY_NAME)) {
+          // `telemetry.error(e, { source: '…' })`: the context's literal source.
+          const given = node.arguments[1] === undefined ? null : unwrap(node.arguments[1]);
+          const source = given?.type === AST_NODE_TYPES.ObjectExpression ? members(given).get('source') : undefined;
+          for (const { node: literal, text } of source === undefined ? [] : literalTexts(source.value)) {
+            if (!ERROR_SOURCES.has(text)) {
+              reportSource(literal, text);
+            }
           }
         } else if (method === 'invoke' && isService(callee.object, ACTIONS_TYPE, ACTIONS_NAME)) {
           for (const { node: literal, text } of literalTexts(first)) {
