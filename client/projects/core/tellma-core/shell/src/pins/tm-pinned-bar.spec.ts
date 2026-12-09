@@ -541,6 +541,28 @@ describe('the pinned bar', () => {
   describe('revoked pins', () => {
     const REVOKED = doc(pin(1, 'Receivables'), { id: 'b0000001', url: 'approvals', title: 'Approvals' }, { id: 'b0000002', url: 'gone', title: 'Gone' }, pin(2, 'Cash'));
 
+    it("lines up More's labels when a locked row shares the menu with links", async () => {
+      // The test app has no global theme: supply the rows' icon box and gap.
+      const root = document.documentElement.style;
+      root.setProperty('--menu-icon-size', '16px');
+      root.setProperty('--menu-item-gap', '8px');
+      onTestFinished(() => {
+        root.removeProperty('--menu-icon-size');
+        root.removeProperty('--menu-item-gap');
+      });
+      await start({ pins: doc(...MANY.items, { id: 'b0000001', url: 'approvals', title: 'Approvals' }) });
+      const menu = await bar.openMenu('More');
+      expect(await menu.getItemLabels()).toContain('Approvals');
+      const rows = [...document.querySelectorAll<HTMLElement>('.tm-pin-overlays__menu .tm-menu__item')];
+      expect(rows.some((row) => row.matches('a'))).toBe(true);
+      // Every row keeps its icon box, the locked row's holding the lock.
+      const starts = rows.map((row) => Math.round(row.querySelector('.tm-menu__label')!.getBoundingClientRect().left * 10) / 10);
+      expect(new Set(starts).size).toBe(1);
+      for (const row of rows) {
+        expect(getComputedStyle(row.querySelector('.tm-menu__icon')!).display).not.toBe('none');
+      }
+    });
+
     it('shows a locked chip whose menu says why and unpins, focus going on along the bar', async () => {
       await start({ pins: REVOKED });
       const approvals = await bar.getChip('Approvals');
@@ -914,6 +936,34 @@ describe('the pinned bar', () => {
       expect(storedIds()).toEqual([...MANY.items.slice(1).map((item) => item.id), 'a0000001']);
     });
 
+    it("inserts before the first hidden pin when dropped on More's leading half", async () => {
+      await start();
+      await tmSettleUntil(() => document.querySelector('tm-pin-overlays') !== null, 'the overlays land');
+      const ids = MANY.items.map((item) => item.id);
+      const shown = [...document.querySelectorAll<HTMLElement>('.tm-pinned-bar__list [data-tm-pin]')].map((chip) => chip.dataset['tmPin']);
+      // The shown chips are a prefix of the stored pins, then More.
+      expect(shown.at(-1)).toBe('more');
+      const fit = shown.length - 1;
+      expect(shown.slice(0, -1)).toEqual(ids.slice(0, fit));
+      const source = chipOf('a0000001');
+      const more = chipOf('more');
+      const rect = more.getBoundingClientRect();
+      const point = {
+        clientX: rect.left + rect.width / 4,
+        clientY: rect.top + rect.height / 2,
+        bubbles: true,
+        cancelable: true,
+        dataTransfer: new DataTransfer(),
+      };
+      source.dispatchEvent(new DragEvent('dragstart', point));
+      more.dispatchEvent(new DragEvent('dragover', point));
+      more.dispatchEvent(new DragEvent('drop', point));
+      source.dispatchEvent(new DragEvent('dragend', point));
+      await tmSettle();
+      // Just before the first pin More holds, not appended and not among the shown chips.
+      expect(storedIds()).toEqual([...ids.slice(1, fit), 'a0000001', ...ids.slice(fit)]);
+    });
+
     it('clears its marker outside the track and never uses a stale target on drop', async () => {
       await start({ pins: FEW });
       await tmSettleUntil(() => document.querySelector('tm-pin-overlays') !== null, 'the overlays land');
@@ -986,7 +1036,23 @@ describe('the pinned bar', () => {
       await start({ pins: doc(pin(1, 'Receivables'), { id: 'f0000001', folder: 'Daily', items: [pin(2, 'Payables'), pin(3, 'Cash')] }) });
       await tmSettleUntil(() => document.querySelector('tm-pin-overlays') !== null, 'the overlays land');
       const source = chipOf('a0000001');
+      // The test app has no global theme: supply the ring's tokens.
+      const root = document.documentElement.style;
+      root.setProperty('--focus-ring-width', '2px');
+      root.setProperty('--accent', 'rgb(76, 160, 182)');
+      onTestFinished(() => {
+        root.removeProperty('--focus-ring-width');
+        root.removeProperty('--accent');
+      });
       const data = holdOver('a0000001', 'f0000001');
+      // The folder's highlight is drawn inside its full-height chip, so the track does not clip it.
+      const folder = chipOf('f0000001');
+      const ring = getComputedStyle(folder);
+      expect([ring.outlineStyle, ring.outlineWidth, ring.outlineOffset]).toEqual(['solid', '2px', '-2px']);
+      const zone = document.querySelector('.tm-pinned-bar__track')!.getBoundingClientRect();
+      const box = folder.getBoundingClientRect();
+      expect(box.top).toBeGreaterThanOrEqual(zone.top);
+      expect(box.bottom).toBeLessThanOrEqual(zone.bottom);
       await new Promise((resolve) => setTimeout(resolve, 600));
       await tmSettleUntil(() => document.querySelector('.tm-pin-overlays__menu') !== null, "the folder's menu opens");
       const row = document.querySelectorAll<HTMLElement>('.tm-pin-overlays__menu .tm-menu__item')[1];
@@ -996,6 +1062,7 @@ describe('the pinned bar', () => {
       source.dispatchEvent(new DragEvent('dragend', point));
       await tmSettle();
       expect(storedIds()).toEqual(['f0000001[a0000002 a0000003 a0000001]']);
+      expect([folder.style.outline, folder.style.outlineOffset]).toEqual(['', '']);
       expect(announced).toEqual(['Moved Receivables to Daily']);
       expect(events('tm.shell.pins-changed')).toEqual([{ op: 'move', via: 'drag', count: '1-5' }]);
     });

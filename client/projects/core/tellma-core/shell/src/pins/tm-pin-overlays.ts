@@ -166,13 +166,20 @@ function nameOf(item: TmPinView | TmPinFolderView): string {
     </tm-popover>
   `,
   styles: `
-    /* Pin menus are navigation links, without an empty leading icon gutter.
-       Submenu panels stay within the root panel's DOM and share these rules. */
+    /* Pin menus are navigation links. Submenu panels stay within the root
+       panel's DOM and share these rules. */
     .tm-pin-overlays__menu .tm-menu__item:not([aria-disabled='true']) {
       cursor: pointer;
     }
 
-    .tm-pin-overlays__menu .tm-menu__icon:empty {
+    /*
+     * No empty leading icon gutter on a panel none of whose own rows has an
+     * icon. A panel with a locked row keeps every row's box, so the labels
+     * line up. The root panel's own rows are those outside its submenus.
+     */
+    .tm-pin-overlays__menu:not(:has(.tm-menu__icon:not(:empty):not(.tm-menu__panel--sub .tm-menu__icon)))
+      .tm-menu__icon:not(.tm-menu__panel--sub .tm-menu__icon),
+    .tm-pin-overlays__menu .tm-menu__panel--sub:not(:has(.tm-menu__icon:not(:empty))) .tm-menu__icon {
       display: none;
     }
 
@@ -556,7 +563,11 @@ export class TmPinOverlayHost implements TmPinOverlays {
     const light = (chip: HTMLElement | null): void => {
       if (lit !== chip) {
         lit?.style.removeProperty('outline');
+        lit?.style.removeProperty('outline-offset');
+        // Inset, as the chips' own focus ring is: a full-height chip's outer
+        // edges would fall outside the track, which clips them.
         chip?.style.setProperty('outline', 'var(--focus-ring-width) solid var(--accent)');
+        chip?.style.setProperty('outline-offset', 'calc(-1 * var(--focus-ring-width))');
         lit = chip;
         clearTimeout(timer);
         // A pin held over a folder opens it, so it can drop inside.

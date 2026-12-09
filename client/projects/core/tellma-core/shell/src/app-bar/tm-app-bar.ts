@@ -341,8 +341,12 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       flex: none;
       align-items: center;
       align-self: stretch;
-      padding-inline: var(--tm-app-bar-start-inset);
-      /* The symmetric inner padding also supplies the space before Menu. */
+      /*
+       * The safe-area inset belongs to the outer edge only; the inner
+       * padding, equal to it without an inset, also supplies the space
+       * before Menu.
+       */
+      padding-inline: var(--tm-app-bar-start-inset) var(--tm-app-bar-start-space);
       margin-inline-end: calc(-1 * var(--tm-app-bar-gap));
       border-radius: 0;
     }
@@ -407,20 +411,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       border: var(--border-width) solid var(--tm-app-bar-border);
       border-radius: var(--field-radius);
       background: var(--tm-app-bar-fill);
-    }
-
-    .tm-app-bar__group:focus-within {
-      border-color: var(--accent);
-      background: var(--tm-app-bar-hover);
-      /* A hairline teal edge and translucent halo stay legible on the ink bar.
-         The real outline survives forced colors, where shadows are removed. */
-      outline: var(--focus-ring-width) solid transparent;
-      outline-offset: var(--focus-ring-offset);
-      box-shadow: 0 0 0 var(--focus-ring-halo-width) color-mix(in srgb, var(--accent) 22%, transparent);
-    }
-
-    .tm-app-bar__group :focus-visible {
-      outline: none;
+      /* Menu's, the grouped search's and the field's glyphs. */
+      --icon-size: 14px;
     }
 
     .tm-app-bar__menu {
@@ -435,7 +427,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       background: var(--tm-app-bar-hover);
       color: var(--text-on-dark);
       font-weight: var(--weight-medium);
-      --icon-size: 14px;
     }
 
     .tm-app-bar__group-search {
@@ -456,7 +447,6 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       padding-inline: calc(var(--field-padding-xsm) - var(--border-width));
       border-inline-start: var(--border-width) solid var(--tm-app-bar-seam);
       cursor: text;
-      --icon-size: 14px;
     }
 
     /* Primitive greys keep the ink bar's contrast independent of the page theme. */
@@ -474,8 +464,9 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       font: inherit;
     }
 
+    /* Text, unlike the magnifier, needs 4.5:1, which grey-400 misses on the focused fill. */
     .tm-app-bar__field input::placeholder {
-      color: var(--grey-400);
+      color: var(--grey-300);
       opacity: 1;
     }
 
@@ -546,7 +537,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       max-inline-size: 260px;
       block-size: 100%;
       box-sizing: border-box;
-      padding-inline: var(--tm-app-bar-end-inset);
+      /* The safe-area inset belongs to the outer edge only, as on the wordmark. */
+      padding-inline: var(--space-3) var(--tm-app-bar-end-inset);
       border-radius: 0;
     }
 
@@ -618,6 +610,24 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
     @media (width >= 576px) {
       .tm-app-bar__narrow-search {
         display: none;
+      }
+
+      /*
+       * Here the group is a bordered box, so its focus is a hairline teal
+       * edge with a translucent halo, which replaces its buttons' own rings.
+       * The real outline survives forced colors, where shadows are removed.
+       * Below sm the group has no box, so Menu keeps its own ring.
+       */
+      .tm-app-bar__group:focus-within {
+        border-color: var(--accent);
+        background: var(--tm-app-bar-hover);
+        outline: var(--focus-ring-width) solid transparent;
+        outline-offset: var(--focus-ring-offset);
+        box-shadow: 0 0 0 var(--focus-ring-halo-width) color-mix(in srgb, var(--accent) 22%, transparent);
+      }
+
+      .tm-app-bar__group :focus-visible {
+        outline: none;
       }
     }
 
@@ -713,7 +723,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     /*
      * The launcher's skeleton: the panel's place under the shell's rows from
-     * sm up, the Menu modal's below it, full screen below sm.
+     * sm up, and below it the full-screen Menu modal's.
      */
     .tm-app-bar__launcher-skeleton {
       position: fixed;

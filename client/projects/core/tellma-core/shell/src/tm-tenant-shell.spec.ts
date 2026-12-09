@@ -11,7 +11,8 @@ import { type TmLaunchDocs, TM_RESERVED_SHORTCUTS, TmApiError, TmShellMain, TmSh
 import { TmFakeSession, TmTenantShellHarness, tmTestShellSlot, tmWarmTenant } from '@tellma/core-testing';
 import { tmAvatarTone } from '@tellma/core-ui/initials';
 import { TmToasts } from '@tellma/core-ui/toast';
-import { page } from 'vitest/browser';
+import type {} from '@vitest/browser-playwright';
+import { cdp, page, userEvent } from 'vitest/browser';
 
 import {
   TM_COLD_SYNC,
@@ -39,7 +40,8 @@ import { TM_SHELL_ERROR_VIEWS } from './tm-shell-errors';
 // markers with their popovers, slots, reserved boxes, session button keys
 // and installed-mode history (through the Navigation API or the router, a
 // replace keeping Forward), the wordmark's and the mark's boxes before their
-// files load, Mod+/, the overlays' chunk landing with nothing
+// files load, Menu's keyboard focus ring below sm (in forced colors too),
+// the bell's full-height hover, Mod+/, the overlays' chunk landing with nothing
 // in the bar moving, presses made before it lands, the chunk failing to
 // load, and a tenant switch,
 // which closes the shell's overlays and clears the launcher's text. The
@@ -113,6 +115,50 @@ class TmFakeDisplayMode extends EventTarget {
 /** Presses a key combination on the page. */
 function press(init: KeyboardEventInit, target: EventTarget = document.body): void {
   target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+}
+
+/** The default theme's values that the app bar's focus and hover read: the test app has no global theme. */
+const BAR_THEME = {
+  '--ink-900': '#001722',
+  '--white': '#fefefe',
+  '--accent': '#4ca0b6',
+  '--focus-ring-color': '#3e899d',
+  '--focus-ring-width': '2px',
+  '--focus-ring-offset': '2px',
+  '--focus-ring-halo-width': '3px',
+  '--border-width': '1px',
+  '--field-radius': '6px',
+  '--radius-md': '6px',
+  '--tm-app-bar-height': '40px',
+  'block-size': '40px',
+};
+
+/** A computed colour's channels, alpha last. */
+function channels(color: string): readonly [number, number, number, number] {
+  const probe = document.createElement('canvas').getContext('2d')!;
+  // The canvas reads every CSS colour syntax a computed style returns and
+  // gives its sRGB bytes back.
+  probe.clearRect(0, 0, 1, 1);
+  probe.fillStyle = color;
+  probe.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+  return [r!, g!, b!, a! / 255];
+}
+
+/** The WCAG 2 contrast ratio of a colour, composited over an opaque background, against that background. */
+function contrastOn(color: string, background: string): number {
+  const [br, bg, bb] = channels(background);
+  const [r, g, b, alpha] = channels(color);
+  const over = [r * alpha + br * (1 - alpha), g * alpha + bg * (1 - alpha), b * alpha + bb * (1 - alpha)];
+  const luminance = ([red, green, blue]: readonly number[]): number => {
+    const linear = (value: number): number => {
+      const c = value / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(red!) + 0.7152 * linear(green!) + 0.0722 * linear(blue!);
+  };
+  const [light, dark] = [luminance(over), luminance([br, bg, bb])].sort((x, y) => y - x);
+  return (light! + 0.05) / (dark! + 0.05);
 }
 
 /** Tenant 17's documents with other facts. */
@@ -571,6 +617,63 @@ describe('the tenant shell', () => {
         });
       }
     }
+  });
+
+  describe("the app bar's focus and hover", () => {
+    /** Opens the shell at a width, with the default theme's values on the bar. */
+    async function themedBar(width: number): Promise<HTMLElement> {
+      const viewport = [window.innerWidth, window.innerHeight] as const;
+      await page.viewport(width, 900);
+      onTestFinished(() => page.viewport(...viewport));
+      await start();
+      await open();
+      const bar = document.querySelector<HTMLElement>('tm-app-bar')!;
+      for (const [name, value] of Object.entries(BAR_THEME)) {
+        bar.style.setProperty(name, value);
+      }
+      await tmSettle();
+      return bar;
+    }
+
+    for (const forced of [false, true]) {
+      it(`rings Menu at 3:1 against the bar when the keyboard focuses it below sm${forced ? ', in forced colors' : ''}`, async () => {
+        const bar = await themedBar(375);
+        if (forced) {
+          await cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+          onTestFinished(async () => {
+            await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+          });
+          expect(matchMedia('(forced-colors: active)').matches).toBe(true);
+        }
+        bar.querySelector<HTMLElement>('.tm-app-bar__wordmark')!.focus();
+        await userEvent.keyboard('{Tab}');
+        const menu = bar.querySelector<HTMLElement>('.tm-app-bar__menu')!;
+        expect(document.activeElement).toBe(menu);
+        expect(menu.matches(':focus-visible')).toBe(true);
+        // The ring is Menu's own or its group's: a solid line of the ring's width, at 3:1 against the bar.
+        const background = getComputedStyle(bar).backgroundColor;
+        const rings = [menu, menu.closest<HTMLElement>('.tm-app-bar__group')!]
+          .map((element) => getComputedStyle(element))
+          .filter((style) => style.outlineStyle === 'solid' && Number.parseFloat(style.outlineWidth) >= 2)
+          .map((style) => contrastOn(style.outlineColor, background));
+        expect(Math.max(0, ...rings)).toBeGreaterThanOrEqual(3);
+      });
+    }
+
+    it("paints the bell's hover on its full-height surface", async () => {
+      const bar = await themedBar(1200);
+      const bell = bar.querySelector<HTMLElement>('[data-tm-slot="bell"] button')!;
+      const surface = (): CSSStyleDeclaration => getComputedStyle(bell, '::before');
+      expect(channels(surface().backgroundColor)[3]).toBe(0);
+      // A real pointer over the button, through the browser's input pipeline.
+      const pointer = page.elementLocator(bell);
+      await pointer.hover();
+      onTestFinished(() => pointer.unhover());
+      expect(Number.parseFloat(surface().height)).toBe(bar.getBoundingClientRect().height);
+      expect(channels(surface().backgroundColor)[3]).toBeGreaterThan(0);
+      // The 30 px button itself stays the visual box the badges anchor to.
+      expect(bell.offsetHeight).toBe(30);
+    });
   });
 
   it('opens the Shortcuts dialog on Mod+/, listing the shortcuts active when it opens', async () => {

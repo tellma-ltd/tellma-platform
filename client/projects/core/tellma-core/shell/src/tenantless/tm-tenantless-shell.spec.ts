@@ -11,15 +11,19 @@ import { TmLocalization, type TmLanguageDefinition, TmShortcuts, tmEnglish } fro
 import { TmFakeSession, TmPageContextHarness } from '@tellma/core-testing';
 import { TmToasts } from '@tellma/core-ui/toast';
 import { TmMenuTriggerHarness } from '@tellma/core-ui-testing';
+import { page } from 'vitest/browser';
 
 import { tmAppRig, tmNavigate, tmSettleUntil, tmTestMembership, type TmAppRig, type TmAppRigOptions } from '../../../src/routes/tm-app.testing.util';
+import { TM_SHELL_BRAND_RATIOS } from '../frame/tm-shell-frame';
 
 // The tenantless shell's app bar, on the picker and the signed-out page:
 // the wordmark, the language menu (absent with one language, a switch
 // without a request with two), the account menu (My account to the
 // identity's account page, returning here in the active language, and Sign
-// out), and the signed-out bar, which shows the wordmark alone. Then the
-// signed-out page itself, with and without a user signed in elsewhere.
+// out), the mark, the globe and the avatar below the width where the
+// tenant shell's bar shows its mark, and the signed-out bar, which shows the
+// wordmark alone. Then the signed-out page itself, with and without a user
+// signed in elsewhere.
 
 /** Arabic, with the strings the bar reads. */
 const ARABIC: TmLanguageDefinition = {
@@ -140,6 +144,32 @@ describe('the tenantless shell', () => {
       expect(wordmark()).toEqual({ href: '/', alt: 'Acme' });
       expect(await triggers()).toEqual([]);
     });
+
+    // The tenant shell's app bar switches at the same width, so the logo does not change as a tenant opens.
+    for (const [width, narrow] of [
+      [575, true],
+      [576, false],
+    ] as const) {
+      it(`shows ${narrow ? 'the mark, the globe and the avatar' : 'the wordmark and the names'} at ${width} px`, async () => {
+        const viewport = [window.innerWidth, window.innerHeight] as const;
+        await page.viewport(width, 900);
+        try {
+          // The unit runner serves no brand file: each image's box comes from its file's ratio alone.
+          const ratios = { 'wordmark-on-dark': 736 / 208, 'mark-on-dark': 1.5 };
+          await open('/tenants', { languages: [tmEnglish(), ARABIC], providers: [{ provide: TM_SHELL_BRAND_RATIOS, useValue: ratios }] });
+          const image = document.querySelector('.tm-tenantless-shell__wordmark img')!.getBoundingClientRect();
+          expect(image.height).toBe(narrow ? 18 : 14);
+          expect(image.width).toBeCloseTo(narrow ? 18 * 1.5 : 14 * (736 / 208), 1);
+          // The globe and the avatar, then the language's and the account's names.
+          const shown = (selector: string): boolean[] =>
+            [...document.querySelectorAll<HTMLElement>(selector)].map((element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 1);
+          expect(shown('.tm-tenantless-shell__narrow')).toEqual([narrow, narrow]);
+          expect(shown('.tm-tenantless-shell__wide')).toEqual([!narrow, !narrow]);
+        } finally {
+          await page.viewport(...viewport);
+        }
+      });
+    }
   });
 
   describe('the signed-out page', () => {

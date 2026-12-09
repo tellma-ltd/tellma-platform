@@ -75,8 +75,8 @@ import { TmNavTermsReader } from './tm-nav-terms';
 //   background is the scrim over the page alone, holding the full-width
 //   panel; the app bar's search field is its input;
 // - at sm, the same panel with a field of its own at its top;
-// - below sm, a TmModal of size lg labelled "Menu", full screen below sm,
-//   with a 44 px field beside Close: the tm-launcher-sheet chunk, loaded
+// - below sm, a full-screen TmModal of size lg labelled "Menu", with a
+//   44 px field beside Close: the tm-launcher-sheet chunk, loaded
 //   once the viewport is below sm.
 //
 // The panel shows the browse state (the pinned band below md or while the
