@@ -298,7 +298,8 @@ export function tmDetailsChildLink(
 
 /**
  * The abilities the `permissions` extra refuses on one record, by ability,
- * with each refusal's reason: `outside-filter`, or a rule's resource key.
+ * with each refusal's reason: `outside-filter`, or a rule's code, such as
+ * `Schedules.BuiltInImmutable`, whose resource is the code with `.` as `_`.
  *
  * @param extras - The record's extras.
  * @param id - The record's id.

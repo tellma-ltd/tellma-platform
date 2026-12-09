@@ -18,7 +18,8 @@ import { animationsFinished } from '../support/entity';
 // page's holders of a permission, My settings' profile, and a center in
 // Acme's own layout. The nightly tier scans the whole battery in the light
 // and the dark theme: that subset, then the users' search page, a role's
-// permissions with a Filter cell's popup open and its members, the General
+// permissions with a Filter cell's popup open and its members, a built-in
+// schedule's page with its status aside, the General
 // tab with its language confirmation and its step-up notice, a generic
 // category tab with a setting's picker popup open in edit mode, the New
 // user's Period pane open in view mode, the Invite and Preferences dialogs,
@@ -147,6 +148,12 @@ async function scanRest(
   await expect(page.locator('[data-tm-popup]')).toBeHidden();
   await page.getByRole('tab').nth(1).click();
   await expect(page.locator('tm-role-members')).toBeVisible();
+  await scan(page);
+
+  // --- The built-in notification retention schedule: its badge, its locked fields' view and its status aside ---
+  await page.goto('/1/schedules/2');
+  await landed(page);
+  await expect(page.locator('tm-schedule-status')).toBeVisible();
   await scan(page);
 
   // --- The General tab: view mode, then a content language's confirmation and the step-up notice ---

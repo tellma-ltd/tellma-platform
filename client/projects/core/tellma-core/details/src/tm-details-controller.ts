@@ -1593,7 +1593,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Why the record's own `permissions` extra refuses an ability:
    * `outside-filter` names the securable's permission; any other reason is
-   * a server key.
+   * a server code, read as its resource, the code with `.` as `_`.
    *
    * @param ability - The ability, such as `save`.
    * @param securable - The securable an `outside-filter` refusal names.
@@ -1604,9 +1604,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (refusal === undefined) {
       return null;
     }
+    // Any other reason is a server code, such as `Schedules.BuiltInImmutable`, whose resource is the code with `.` as `_` (spec 0024 §7.5).
     return refusal === 'outside-filter'
       ? this.#l10n.ɵtext('tm.details.outsideFilter', { permission: this.#permissions.label(resource, action)() })()
-      : this.#injector.get(TmServerText).message(refusal)();
+      : this.#injector.get(TmServerText).message(refusal.replaceAll('.', '_'))();
   }
 
   /**

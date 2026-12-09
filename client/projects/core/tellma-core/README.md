@@ -11,7 +11,7 @@ own.
 | `@tellma/core/attention` | The attention surfaces every page shows: the banner host (`tm-banner-host`), which renders the banner row from `TmBanners` and announces each banner as it is queued; the attention model (`TmAttention`: the bell's and the tray's badges, the open panel, the verbs with their same-frame overlays); the arrival engine (`TmArrivals`, with the `tmNotificationToastsKey` preference); the outcome toasts (`TmOutcomeToasts`, whose toasts load as a chunk with the first outcome); and the bell's and the tray's app-bar buttons (`TmAttentionButton`, under `tm-bell-button` and `tm-tray-button`), whose panels load as a chunk of their own on first intent | eager, preloaded with the app |
 | `@tellma/core/attention-rows` | The attention rows the panels, the arrival toasts and the home page share: the server text of notifications, jobs and assignment captions (`TmAttentionText`), the assignment list (`tm-assignment-list`, in its tray and home variants, either party), `tmIcuArguments`, the lookup of the record that owns a job, the rule a page follows a job by (the job details page's and the import page's), and the row anatomy and keyboard model the attention lists share | with the code that imports it |
 | `@tellma/core/attention-pages` | The attention pages' bodies: the Notifications section of My settings (`tm-notification-settings`, `TmNotificationSettings`), which edits the signed-in user's or, given a user id, another user's arrival pop-ups and each notification type's channels and saves every change itself, and its page (`tm-notification-settings-page`, `TmNotificationSettingsPage`), which the hub renders as the section's body and which publishes its page context; and, for the core feature's declarations alone, the Notifications, Assignments and Jobs pages' list cells, the job details layout and the notification open route's page | lazy, with the pages that show it |
-| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite, Issue credentials and Preferences dialogs, each dialog in a chunk of its own, the Access tab (`tm-user-access`) and the access page (`TmAccessPage`), whose bodies load in chunks of their own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`), and the My settings hub (`TmMeHub`: Profile through `tmMeSource` and `TmMeProfileLayout`, Language & region with `tm-auto-time-zone` and Display, each in a chunk of its own, and the Notifications section, which it loads from `@tellma/core/attention-pages` with `import()`), and the Exports and Imports pages' Resource cell (`TmEntityNameCell`) and layouts, each layout in a chunk of its own; the other pages' layouts, dialogs and cells join it as they land | lazy, with the pages that show them |
+| `@tellma/core/admin` | The stock admin pages' parts, which the core feature's declarations load: so far the five locale fields (`tm-language-field`, `tm-calendar-field`, `tm-time-zone-field`, `tm-region-field` and `tm-digits-field`), each in a details layout or standalone, the user page (`tm-user-details` and the parts a distribution's layout reuses) with its Invite, Issue credentials and Preferences dialogs, each dialog in a chunk of its own, the Access tab (`tm-user-access`) and the access page (`TmAccessPage`), whose bodies load in chunks of their own, the role page (`tm-role-details` and the parts a distribution's layout reuses), whose permissions grid and members list load in chunks of their own, the settings page (`TmSettingsPage`, its source, `injectTmSettings`, `tm-setting-field` and the generic tab body `tm-settings-category`), and the My settings hub (`TmMeHub`: Profile through `tmMeSource` and `TmMeProfileLayout`, Language & region with `tm-auto-time-zone` and Display, each in a chunk of its own, and the Notifications section, which it loads from `@tellma/core/attention-pages` with `import()`), the JSON text field (`TmJsonField`), the Exports and Imports pages' Resource cell (`TmEntityNameCell`) and layouts, each layout in a chunk of its own, and the Schedules and Outgoing emails pages' layouts and the schedules' Job cell, each in a chunk of its own, the email's with its sandboxed body viewer | lazy, with the pages that show them |
 | `@tellma/core/shell` | The shell frame both shells render (the skip link, the `header` with the app bar, banner row and pinned bar, the one scrolling `main`, and the reserved `aside`); the tenant shell with its app bar (the wordmark, Menu and search, the installed-mode Back and Forward, a lazy chunk loaded only once the app runs installed, the distribution's slots, the reserved bell and tray boxes, the markers and the session button), its pinned bar and its states, and `TmPins`, the user's pins in the routed tenant; the session menu, the markers' popovers and the slots' panels, a lazy chunk the app bar loads at idle; the pinned bar's menus, popover and drag and drop, a lazy chunk the bar loads at idle; the About, Shortcuts and Manage pins dialogs, a lazy chunk each; the tenantless shell with the tenant picker at `/tenants` and the signed-out page, a lazy chunk of this entry point that their routes load; and one placeholder page for the platform's page families | eager, through `import()`; the overlays, the dialogs, the installed-mode history and the tenantless pages lazy |
 | `@tellma/core/memory` | The tab's memory of its pages: page state (`TmPageState`, `tmPageStateKey`) and tree expansion (`TmTreeExpansion`), which the page hosts load with them | lazy |
 | `@tellma/core/drafts` | A tab's unsaved form copies (`TmDrafts`), which the hosts that edit records (the details page, the stock pages, the report studio) load with them | lazy |
@@ -1002,10 +1002,19 @@ opens the full image, the captured errors, the slow requests, the browser and th
 layout's body is a deferred chunk of its own, so the support dialog and the Diagnostics panel never
 load the details framework.
 
-Everything the other pages render loads lazily, from `@tellma/core/admin`. Until a page's layout lands
-there, its entity has its search page and the generated action dialogs, and the access page shows
-the shell's placeholder. The stock actions' icons load once the app has started, since no first
-frame draws them.
+Everything the other pages render loads lazily, from `@tellma/core/admin`: an action without a
+dialog of its own opens the generated dialog its metadata describes, and the access page shows the
+shell's placeholder while its body loads. The stock actions' icons load once the app has started,
+since no first frame draws them.
+
+`tm-json-field` (`TmJsonField`) is the field a layout gives a member that holds JSON text, such as
+the schedules' arguments or an export's request: indented, left to right and cut to six lines until
+Show all in view mode, mono text in edit mode, whose check is the declaration's
+`tmJsonTextSchema`.
+
+```html
+<tm-json-field path="ArgumentsJson" [span]="2" />
+```
 
 ### The user page
 
@@ -1199,6 +1208,46 @@ id, which reads left to right, keeps its direction in right-to-left text.
 <tm-language-field path="PreferredLanguage" scope="offered" />
 <tm-time-zone-field [(value)]="zone" />
 ```
+
+### The Schedules and Outgoing emails pages
+
+Their search pages show a schedule's job as its handler's label (the server's label, else its
+English fallback, else the key) and the emails that need attention through a filter.
+
+- **A schedule's page** shows, in its title row, a "Built-in" badge on a built-in schedule (an id up
+  to 999), whose fields lock but its names, cron expression and time zone, and whose Take over and
+  Deactivate hide; its Delete is disabled with the server's reason from the `permissions` extra.
+  A paused schedule leads with why and what brings it back ("Paused because its owner, Huda, is
+  inactive. Take it over, then activate it."). The job is write-once: a new schedule offers the
+  handlers the app schedules, or says that none can be; a stored one shows the label beside the
+  key. The cron expression is mono and left to right, with its hint; the time zone is nullable,
+  "Tenant default (…)" standing for the tenant's; the arguments are a `tm-json-field`. The aside
+  shows the `state` extra: the next run with how long until it, or "Not scheduled", the last run,
+  occurrence and skip, and the last job, opening its page. Run now toasts the job it starts and
+  reads the schedule again.
+- **An outgoing email's page** badges its state and its delivery status in the title row, then
+  shows four cards: the message (with the record it is about, labelled and linked to its page
+  while the user may read it), its delivery (with the error's code in the reader's language), the
+  body and the attachments. The body shows in `tm-email-body`, a sandboxed frame (no scripts, no
+  same origin, no referrer) over a UTF-8 object URL of the HTML as stored, with a policy that lets
+  it load only `data:` images and fonts and inline styles, DNS prefetching off, and a base that
+  opens every link in a new tab. The tags go after the doctype the HTML opens with, past the byte
+  order mark, white space, comments and bogus comments (such as an XML declaration) the parser
+  lets precede it, so the email keeps its rendering mode, and first otherwise; the HTML is scanned
+  the way the tokenizer reads those tokens, never parsed. Its `cid:` images resolve from the
+  attachments that carry their Content-IDs, as `data:` URLs, images of up to 2 MiB only; the view
+  shows busy while they load, for 5 seconds at most, then shows the email with those still to come
+  unresolved. Remote images and their links never load, which the viewer says. A link the email
+  aims at its own frame loads the remote page, with everything that page loads, when clicked; once
+  that page finishes loading, the frame's load tells the viewer it left the document, which it
+  then shows again, replacing the frame's history entry, so Back still leaves the page (a page
+  that never finishes loading stays shown). Switching to Text and back shows the same document
+  again. An HTML / Text
+  control switches to the plain text, wrapped in its own direction; a plain-text email shows its
+  text alone. The frame is 480 px tall, 320 px below sm; until the email lands, a placeholder holds
+  the control's row and the frame's height, and the view is reported once it does
+  (`tm.admin.email.body`). An explicit `<link rel="dns-prefetch">` or `preconnect` is outside any
+  policy's reach in some engines.
 
 ### The Exports and Imports pages
 
@@ -1600,7 +1649,8 @@ export default class CustomerDetails {
   from the invocation on, so Edit waits too); one runs at a time. A disabled one says why, the
   first that applies: the tenant's read-only or
   frozen state, the missing grant, then the record's own refusal in the `permissions` extra
-  (`outside-filter` names the permission, any other key is the server's text). The menu groups
+  (`outside-filter` names the permission; any other reason is a server code, such as
+  `Schedules.BuiltInImmutable`, read as its resource with `.` as `_`). The menu groups
   them (the record's, the entity's own, then the deletes); below `lg`, New and the promoted
   actions move into its first group. Delete asks first, then writes under the busy overlay at
   once, marks the lists stale, forgets the record's snapshot, replaces the page with the list's
@@ -1716,7 +1766,7 @@ chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `
 grid's label, beside the title the route reads from the primary) when its first component is. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
-`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports` from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
+`@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the schedule page's `tm.admin.schedules` and the outgoing email page's its keys under `tm.admin.emails`, beside the primary's filter label, from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
 and a set of the scopes registered.
 
 ## Dashboards and the home page

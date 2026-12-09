@@ -175,7 +175,7 @@ namespace Tellma.Core.Abstractions.Sharing
         /// <summary>A standard row refuses a save, a delete, an activation and a transfer; it can still be shared and published.</summary>
         /// <param name="row">The row.</param>
         /// <param name="ability">The ability.</param>
-        /// <returns>The reason's resource key, or null.</returns>
+        /// <returns>The reason's code, such as <c>Sharing.StandardReadOnly</c>, whose resource is the code with <c>.</c> as <c>_</c>; or null.</returns>
         protected override string? RefuseOnRecord(TEntity row, string ability)
         {
             ArgumentNullException.ThrowIfNull(row);

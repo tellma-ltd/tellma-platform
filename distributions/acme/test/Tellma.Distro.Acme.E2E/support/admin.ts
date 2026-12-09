@@ -194,6 +194,30 @@ export async function saveStepped(
 }
 
 /**
+ * Answers a refused write's step-up: Continue, then the passkey, until the
+ * page is back where it was.
+ *
+ * @param page - The page, whose write was just refused for want of a stronger sign-in, its context holding a passkey.
+ * @param lang - The project's language.
+ */
+export async function stepUp(page: Page, lang: AcmeLanguage): Promise<void> {
+  const words = DETAILS_TEXT[lang];
+  const path = new URL(page.url()).pathname;
+  const dialog = page.getByRole('alertdialog', { name: words.stepUpTitle });
+  await expect(dialog).toBeVisible();
+
+  // --- Continue: the passkey answers, and the page comes back ---
+  await dialog.getByRole('button', { name: words.stepUpContinue }).click();
+  await page.waitForURL(/\/id\/Identity\/Account\/Login/);
+  // The login page may run the ceremony on load, and the authenticator answers at once.
+  await page
+    .locator('#passkey-button')
+    .click({ timeout: 5_000 })
+    .catch(() => undefined);
+  await page.waitForURL((url) => url.pathname === path, { timeout: 30_000 });
+}
+
+/**
  * Answers a refused save's step-up: Continue, the passkey, the edit coming
  * back, then the next Save.
  *
@@ -203,20 +227,7 @@ export async function saveStepped(
  * @returns The next save's answer.
  */
 async function stepUpAndSave(page: Page, segment: string, lang: AcmeLanguage): Promise<Response> {
-  const words = DETAILS_TEXT[lang];
-  const path = new URL(page.url()).pathname;
-  const dialog = page.getByRole('alertdialog', { name: words.stepUpTitle });
-  await expect(dialog).toBeVisible();
-
-  // --- Continue: the passkey answers, and the edit comes back ---
-  await dialog.getByRole('button', { name: words.stepUpContinue }).click();
-  await page.waitForURL(/\/id\/Identity\/Account\/Login/);
-  // The login page may run the ceremony on load, and the authenticator answers at once.
-  await page
-    .locator('#passkey-button')
-    .click({ timeout: 5_000 })
-    .catch(() => undefined);
-  await page.waitForURL((url) => url.pathname === path, { timeout: 30_000 });
+  await stepUp(page, lang);
   await expect(page.locator(DETAILS.save)).toBeVisible();
 
   // --- The second Save, under the stepped-up session ---

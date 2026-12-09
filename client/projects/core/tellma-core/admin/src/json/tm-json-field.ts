@@ -3,36 +3,42 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, inject, input, type InputSignal, signal } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, inject, input, type InputSignal, type InputSignalWithTransform, signal } from '@angular/core';
+import { type FieldTree, FormField } from '@angular/forms/signals';
 import { TmLocalization, type TmValueDescriptor } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
-import { TmField, TmFieldView } from '@tellma/core/details';
+import { TmInput } from '@tellma/core-ui/input';
+import { TmField, TmFieldEdit, TmFieldView } from '@tellma/core/details';
 import { TmValue } from '@tellma/core/entity';
 
-import { tmRegisterTransferStrings } from './tm-transfer-strings';
+import { tmRegisterAdminStrings } from '../tm-admin-strings';
 
-// A details field over a JSON text column (spec 0032 §9, §11), such as an
-// export's or an import's request. View mode shows the JSON indented, in
-// the mono face, left to right whatever the page's direction, and cut to
-// six lines with Show all when it is longer; text that does not parse shows
-// as stored. Edit mode keeps the field's standard text control, since the
-// pages that use it here only view their record.
+// A details field over a JSON text column (spec 0032 §9, §11), such as a
+// schedule's arguments or an export's or an import's request. View mode
+// shows the JSON indented, in the mono face, left to right whatever the
+// page's direction, and cut to six lines with Show all when it is longer;
+// text that does not parse shows as stored. Edit mode is a six-row mono
+// text area, left to right, bound to the field: the platform's value
+// editors have no control for a JSON column, and the text is kept as typed,
+// so a declaration's `tmJsonTextSchema` check says when it does not parse.
+// Show all and Show less are the settings page's, which the entry point's
+// own strings already carry.
 
 /** The lines a value shows before Show all. */
 const COLLAPSED_LINES = 6;
 
 /**
  * A JSON text field: in view mode the value indented, mono and left to
- * right, collapsed beyond six lines.
+ * right, collapsed beyond six lines; in edit mode a six-row mono text area.
  *
  * @example
  * ```html
- * <tm-details-card><tm-json-field path="RequestJson" [span]="2" /></tm-details-card>
+ * <tm-details-card><tm-json-field path="ArgumentsJson" [span]="2" /></tm-details-card>
  * ```
  */
 @Component({
   selector: 'tm-json-field',
-  imports: [TmButton, TmField, TmFieldView, TmValue],
+  imports: [FormField, TmButton, TmField, TmFieldEdit, TmFieldView, TmInput, TmValue],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     :host {
@@ -56,9 +62,14 @@ const COLLAPSED_LINES = 6;
     .tm-json-field__toggle {
       margin-block-start: var(--space-1);
     }
+
+    /* The edit side's text area: the mono face, as the view shows the JSON. */
+    .tm-json-field__input {
+      font-family: var(--font-mono);
+    }
   `,
   template: `
-    <tm-field [path]="path()" [span]="span()">
+    <tm-field [path]="path()" [span]="span()" [readonly]="readonly()">
       <ng-template tmFieldView let-value let-property="property">
         @if (textOf(value); as text) {
           <!-- The JSON, indented and left to right, cut to six lines until Show all. -->
@@ -81,30 +92,37 @@ const COLLAPSED_LINES = 6;
           <tm-value [property]="descriptor" [value]="null" />
         }
       </ng-template>
+      <!-- Edit and create mode: the text as typed, six rows, mono and left to right. -->
+      <ng-template tmFieldEdit let-field let-label="label">
+        <textarea tmInput class="tm-json-field__input" rows="6" dir="ltr" spellcheck="false" [formField]="textField(field)" [attr.aria-label]="label"></textarea>
+      </ng-template>
     </tm-field>
   `,
 })
 export class TmJsonField {
   readonly #l10n = inject(TmLocalization);
 
-  /** The field's path, PascalCase and relative to the record, such as `RequestJson`. */
+  /** The field's path, PascalCase and relative to the record, such as `ArgumentsJson`. */
   readonly path: InputSignal<string> = input.required<string>();
 
   /** The grid columns the field spans; one by default. */
   readonly span: InputSignal<1 | 2 | undefined> = input<1 | 2 | undefined>(undefined);
 
+  /** Whether the field takes no input in edit mode, such as a built-in record's. */
+  readonly readonly: InputSignalWithTransform<boolean, unknown> = input(false, { transform: booleanAttribute });
+
   /** Whether a long value shows whole. */
   protected readonly expanded = signal(false);
 
   /** "Show all". */
-  protected readonly showAll = this.#l10n.ɵtext('tm.admin.transfers.showAll');
+  protected readonly showAll = this.#l10n.ɵtext('tm.admin.settingsPage.showAll');
 
   /** "Show less". */
-  protected readonly showLess = this.#l10n.ɵtext('tm.admin.transfers.showLess');
+  protected readonly showLess = this.#l10n.ɵtext('tm.admin.settingsPage.showLess');
 
   /** Registers the strings, which the toggle reads. */
   constructor() {
-    tmRegisterTransferStrings(this.#l10n);
+    tmRegisterAdminStrings(this.#l10n);
   }
 
   /**
@@ -143,5 +161,15 @@ export class TmJsonField {
    */
   protected descriptorOf(property: unknown): TmValueDescriptor | null {
     return typeof property === 'object' && property !== null && 'type' in property ? (property as TmValueDescriptor) : null;
+  }
+
+  /**
+   * The field as the text area binds it: a JSON column's value is its text.
+   *
+   * @param field - The field the edit template receives.
+   * @returns The same field, typed as text.
+   */
+  protected textField(field: FieldTree<unknown>): FieldTree<string> {
+    return field as FieldTree<string>;
   }
 }

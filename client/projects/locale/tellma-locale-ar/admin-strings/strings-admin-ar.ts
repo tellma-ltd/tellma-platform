@@ -23,7 +23,9 @@ import type { TmStringTree } from '@tellma/core';
 // `tm.admin.userAccess`, `tm.admin.access` (beside the page's title) and
 // `tm.admin.preferences`. The Exports and Imports pages' strings sit under
 // `tm.admin.exports` and `tm.admin.imports`, and what both share under
-// `tm.admin.transfers`.
+// `tm.admin.transfers`. The schedule page's strings sit under
+// `tm.admin.schedules`, and the outgoing email page's and its body
+// viewer's under `tm.admin.emails`, beside the attention filter's label.
 
 /**
  * The Arabic of the stock admin pages, under `tm`: the `admin` and `digits`
@@ -121,12 +123,40 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       loadFailed: 'تعذّر تحميل هذه التفضيلات.',
       close: 'إغلاق',
     },
-    emails: { attention: 'تحتاج إلى متابعة' },
+    emails: {
+      attention: 'تحتاج إلى متابعة',
+      message: 'الرسالة',
+      delivery: 'التسليم',
+      body: 'المحتوى',
+      attachments: 'المرفقات',
+      regarding: 'بخصوص',
+      format: 'صيغة المحتوى',
+      html: 'HTML',
+      text: 'نص',
+      frame: 'محتوى البريد',
+      remote: 'لا تُحمَّل الصور البعيدة ولا الروابط إليها.',
+    },
+    schedules: {
+      builtIn: 'مدمج',
+      paused: {
+        OwnerInactive: 'متوقف مؤقتًا لأن مالكه، {name}، غير نشط. تولَّ الجدول ثم فعِّله.',
+        Exhausted: 'متوقف مؤقتًا لأن تعبيره لن يتحقق مرة أخرى. عدِّل التعبير ثم فعِّل الجدول.',
+        HandlerRetired: 'متوقف مؤقتًا لأن مهمته لم تعد موجودة في هذا الإصدار.',
+      },
+      cronHint: 'خمسة حقول: الدقيقة، والساعة، ويوم الشهر، والشهر، ويوم الأسبوع. مثال: 0 6 * * 1-5 يعمل الساعة 06:00 في أيام العمل.',
+      noHandlers: 'لا توجد مهمة يمكن جدولتها بعد.',
+      status: 'الحالة',
+      nextRun: 'التشغيل التالي',
+      lastRun: 'آخر تشغيل',
+      lastOccurrence: 'آخر موعد',
+      lastSkipped: 'آخر تخطٍّ',
+      lastJob: 'آخر مهمة',
+      notScheduled: 'غير مجدول',
+      job: 'المهمة {id}',
+    },
     json: { invalid: 'هذا النص ليس JSON صالحًا.' },
     transfers: {
       request: 'الطلب',
-      showAll: 'عرض الكل',
-      showLess: 'عرض أقل',
     },
     exports: {
       download: 'تنزيل',

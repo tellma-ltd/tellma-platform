@@ -95,6 +95,16 @@ describe('the core feature’s stock declarations', () => {
     expect(tmImports['columns']).toContain('Job.Status');
   });
 
+  it("loads the schedules' and outgoing emails' layouts, each in a chunk of its own, and shows a schedule's job as its handler's label", async () => {
+    const handler = (tmSchedules['columns'] as readonly (string | { readonly path: string; readonly display?: TmLazyComponent })[]).find(
+      (column) => typeof column === 'object' && column.path === 'HandlerKey',
+    ) as { readonly display?: TmLazyComponent } | undefined;
+
+    expect(await selectorOf(tmSchedules['details'] as TmLazyComponent)).toBe('tm-schedule-details');
+    expect(await selectorOf(tmOutgoingEmails['details'] as TmLazyComponent)).toBe('tm-outgoing-email-details');
+    expect(await selectorOf(handler?.display)).toBe('tm-job-handler-cell');
+  });
+
   it("says where the exports' and imports' rows come from while they have none, in the server's words", () => {
     // Server resources, which travel with the label pack, so no bundle carries the copy.
     expect(tmExports['emptyKey']).toBe('Core_Export_Empty');

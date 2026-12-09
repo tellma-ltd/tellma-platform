@@ -13,11 +13,14 @@ import { DETAILS, firstRow, landed, openTenant } from '../support/details';
 // the users' search page and the sample New user with its memberships'
 // Period pane open, a role's permissions with a Filter cell's popup open
 // and its members, the Invoicing settings tab in view and edit mode, the
-// access page's holders, the centers' tree and a center, and My settings'
-// Profile and Language & region. At each width the document runs right to
-// left and never scrolls sideways, and each open popup stays inside the
-// viewport. The desktop width is every other flow's. Nothing is saved: the
-// one edit is cancelled. The flows run nightly, in the Arabic project alone.
+// access page's holders, the centers' tree and a center, the schedules'
+// search page with its Job column and a built-in schedule (its badge, its
+// status aside and Run now, which move below lg) in view and edit mode, and
+// My settings' Profile and Language & region. At each width the document
+// runs right to left and never scrolls sideways, and each open popup stays
+// inside the viewport. The desktop width is every other flow's. Nothing is
+// saved: each edit is cancelled. The flows run nightly, in the Arabic
+// project alone.
 
 /** The widths, in CSS pixels: a phone's, a tablet's and a small laptop's. */
 const WIDTHS = [390, 768, 992] as const;
@@ -82,7 +85,7 @@ test.describe('the stock admin pages right to left at narrow widths', () => {
   });
 
   for (const width of WIDTHS) {
-    test(`users, a role, the settings, access, centers and My settings fit ${width} px @nightly`, async ({
+    test(`users, a role, the settings, access, centers, schedules and My settings fit ${width} px @nightly`, async ({
       page,
       cast,
     }) => {
@@ -146,6 +149,21 @@ test.describe('the stock admin pages right to left at narrow widths', () => {
       await page.goto(`/1/centers/${String(center)}`);
       await landed(page);
       await expectFits(page, 'a center');
+
+      // --- Schedules: the search page with its Job column (cards below md), then the notification retention built-in ---
+      await page.goto('/1/schedules');
+      await expect(page.locator('[role="row"]').nth(1)).toBeVisible();
+      await expectFits(page, "the schedules' search page");
+      await page.goto('/1/schedules/2');
+      await landed(page);
+      await expect(page.locator('[data-tm-schedule-built-in]')).toBeVisible();
+      await expect(page.locator('tm-schedule-status')).toBeVisible();
+      await expectFits(page, 'a built-in schedule');
+      await page.locator(DETAILS.edit).click();
+      await expect(page.locator(DETAILS.save)).toBeVisible();
+      await expectFits(page, 'a built-in schedule in edit mode');
+      await page.locator(DETAILS.cancel).click();
+      await expect(page.locator(DETAILS.edit)).toBeVisible();
 
       // --- My settings: Profile, then Language & region with its values ---
       await page.goto('/1/me/profile');

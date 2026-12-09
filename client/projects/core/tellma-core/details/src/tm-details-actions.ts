@@ -394,9 +394,10 @@ export class TmDetailsActions implements OnInit {
         if (refusal === undefined) {
           return null;
         }
+        // Any other reason is a server code, such as `Schedules.BuiltInImmutable`, whose resource is the code with `.` as `_` (spec 0024 §7.5).
         return refusal === 'outside-filter'
           ? this.#l10n.ɵtext('tm.details.outsideFilter', { permission: permissions.label(resource, permission)() })()
-          : this.#injector.get(TmServerText).message(refusal)();
+          : this.#injector.get(TmServerText).message(refusal.replaceAll('.', '_'))();
       });
     const can = (ability: 'create' | 'delete' | 'activate'): Signal<boolean> => computed(() => live() && (controller.record()?.can[ability]() ?? false));
     const register = (action: TmPageActionInput, destroyRef: DestroyRef = this.#destroyRef): void => this.#actions.register(action, destroyRef);
