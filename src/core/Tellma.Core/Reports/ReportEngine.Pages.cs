@@ -38,20 +38,23 @@ namespace Tellma.Core.Reports
         }
 
         /// <summary>
-        ///     Loads a stored or an inline report and checks the root's grant without reading a row,
-        ///     as a background export checks its report before it is queued.
+        ///     Loads a stored or an inline report, checks the root's grant and sorts and converts the
+        ///     arguments without reading a row, as a background export checks its report before it is
+        ///     queued. Defaults are not evaluated: the job evaluates them when it runs.
         /// </summary>
         /// <param name="source">The report: stored or inline.</param>
+        /// <param name="arguments">The arguments, by parameter key; null for none.</param>
         /// <param name="cancellationToken">Cancels the load.</param>
         /// <returns>The report's kind and its title in the request's content slot.</returns>
         /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
         /// <exception cref="ForbiddenException">The caller may not read the report's root.</exception>
-        /// <exception cref="ValidationException">An inline document is invalid.</exception>
+        /// <exception cref="ValidationException">An inline document is invalid, or an argument is missing or does not convert, at <c>arguments.&lt;key&gt;</c>.</exception>
+        /// <exception cref="BadRequestException">The arguments name a parameter more than once, in keys that differ only in case.</exception>
         /// <exception cref="InvalidQueryException">A stored report's document no longer plans.</exception>
-        internal async Task<(ReportKind Kind, string? Title)> DescribeAsync(ReportSource source, CancellationToken cancellationToken)
+        internal async Task<(ReportKind Kind, string? Title)> DescribeAsync(ReportSource source, IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(source);
-            Run run = new(this, source, arguments: null, page: null);
+            Run run = new(this, source, arguments, page: null);
             return await run.DescribeAsync(cancellationToken).ConfigureAwait(false);
         }
 

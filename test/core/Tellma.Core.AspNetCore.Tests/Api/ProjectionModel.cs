@@ -330,7 +330,10 @@ namespace Tellma.Core.AspNetCore.Tests.Api
     /// <param name="AsOf">The date the report runs as of.</param>
     public sealed record PjExposureArguments(DateOnly? AsOf);
 
-    /// <summary>A routed service with a coded report, whose attribute alone names its rate policy.</summary>
+    /// <summary>
+    ///     A routed service with a coded report, whose attribute alone names its rate policy, and the
+    ///     report's own export action, which names none either.
+    /// </summary>
     [ApiRoute("pj-coded")]
     [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "An action is an instance method by contract; the registry refuses a static one.")]
     [SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "A report action takes its arguments record as its body; the suite never runs it.")]
@@ -340,10 +343,19 @@ namespace Tellma.Core.AspNetCore.Tests.Api
         /// <param name="arguments">The arguments.</param>
         /// <returns>The result; the suite maps the action and never runs it.</returns>
         [ApiAction("exposure", Resource = "pj.Exposure", Action = "Read", Mutation = false, Idempotent = true, Long = true)]
-        [CodedReport("pj-exposure", "Pj_Exposure", ReportKind.List)]
+        [CodedReport("pj-exposure", "Pj_Exposure", ReportKind.List, ExportAction = nameof(ExposureExportAsync))]
         public Task<ReportResult> ExposureAsync(PjExposureArguments arguments)
         {
             return Task.FromException<ReportResult>(new NotSupportedException("The suite maps the coded report and never runs it."));
+        }
+
+        /// <summary>The coded report's own export, which names no rate policy of its own.</summary>
+        /// <param name="arguments">The arguments.</param>
+        /// <returns>The workbook; the suite maps the action and never runs it.</returns>
+        [ApiAction("exposure-export", Resource = "pj.Exposure", Action = "Read", Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
+        public Task<ExportOutcome> ExposureExportAsync(PjExposureArguments arguments)
+        {
+            return Task.FromException<ExportOutcome>(new NotSupportedException("The suite maps the export action and never runs it."));
         }
     }
 

@@ -2261,14 +2261,17 @@ exactly as `run` would under the caller's permissions, so an export never shows 
 would not. `export/start` queues the same export as a background job (`ReportExportJobArguments`,
 resource `core.Report`, labelled `Core_Job_ExportReport` with the report's title) once the report
 loads, the caller may read its root and the arguments bind; the job writes an export row and raises
-`core.export.ready` as a stack's export does. Both carry the `tellma-reports` rate policy.
+`core.export.ready` as a stack's export does, its progress a percent of the first page's count.
+`export` carries the `tellma-reports` rate policy; `export/start` only enqueues, so it carries none,
+as no stack's `export/start` does.
 
 - **Pages.** `IReportEngine.PagesAsync` reads a list or a summary as every page of `MaxTake` rows.
-  The first page counts the rows up to the export's cap (`ExcelOptions.MaxSynchronousExportRows`
+  The first page of a list or a summary counts the rows up to the export's cap (`ExcelOptions.MaxSynchronousExportRows`
   synchronously; `MaxExportRows`, within one worksheet, in a job), so an export past it is refused
   as `413 Excel.ExportRowLimitExceeded` before any file exists, naming `export/start` when that
   route writes more. A summary's partials fold page by page, so the last page's totals are the
-  screen's. A pivot, a chart and a coded report are one page.
+  screen's. A pivot, a chart and a coded report are one page; a pivot or a chart always fits, and a
+  coded list or summary without a count meets the cap by its rows.
 - **Coded reports.** A key resolves through `CodedReportRegistry`. The platform's export invokes
   the report action once, under its securable, with the arguments bound into its record (keys
   matched ignoring case; a refusal at `arguments.<key>`; a key named twice in two cases is a bad
@@ -2281,7 +2284,7 @@ loads, the caller may read its root and the arguments bind; the job writes an ex
   column level and a measures row, each column member's subtotal after its children and the total
   last, rows in pre-order with the total last, a phantom captioned `{label} (direct)`) or `Flat` (a
   row per cube cell, a column per level and an Id column beside a navigation's, `(Total)` where a
-  position is rolled up). A sheet wider or longer than a worksheet is
+  position is rolled up, and an empty cell below a ragged tree's leaf). A sheet wider or longer than a worksheet is
   `413 Report.ExportTooWide`. Cells hold typed values; a navigation's display name, a text's twin
   in the content slot, a file's name and an enum's label are strings.
 - **The workbook.** `ReportExcelWriter` writes the sheet through `IExcelExporter.WriteTableAsync`:

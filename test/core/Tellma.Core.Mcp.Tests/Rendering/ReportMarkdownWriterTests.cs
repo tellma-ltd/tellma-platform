@@ -16,8 +16,9 @@ namespace Tellma.Core.Mcp.Tests.Rendering
 {
     /// <summary>
     ///     The report Markdown writer: a legend naming each header's path, display and calendar, one
-    ///     table of the flat sheet with every value in the invariant encoding and every cell escaped,
-    ///     and the size cap stopping it at a row boundary.
+    ///     table of the flat sheet with every value in the invariant encoding and every cell escaped
+    ///     (labels, flags, periods, names as numbers, a navigation and its id, the (None) member and an
+    ///     empty level among them), and the size cap stopping it at a row boundary.
     /// </summary>
     public sealed class ReportMarkdownWriterTests
     {
@@ -67,6 +68,40 @@ namespace Tellma.Core.Mcp.Tests.Rendering
             Assert.Contains("\n| Code | Amount | Share | Month | Quarter | Month name | Due | At |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n" + expected + "\n", rendered.Text, StringComparison.Ordinal);
             Assert.Contains("\n| line break |  |  |  |  |  |  |  |\n\nrows: 2", rendered.Text, StringComparison.Ordinal);
             Assert.EndsWith("rows: 2", rendered.Text, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task A_label_a_flag_a_year_a_weekday_a_navigation_with_its_id_the_none_member_and_an_empty_level_read_back_as_written()
+        {
+            DateOnly start = new(2026, 3, 1);
+            int hijriYear = UmAlQura.Decompose(start).Year;
+            ReportSheetColumn[] columns =
+            [
+                new("Kind", "Kind", QueryexType.QxString, null, ReportDisplay.Enum, null, ReportColumnRole.Dimension),
+                new("Active", "IsActive", QueryexType.QxBool, null, ReportDisplay.Bool, null, ReportColumnRole.Dimension),
+                new("Year", null, QueryexType.QxDate, null, ReportDisplay.Year, Format(calendar: "uq"), ReportColumnRole.Dimension),
+                new("Weekday", null, QueryexType.QxNumeric, null, ReportDisplay.WeekdayName, null, ReportColumnRole.Dimension),
+                new("Node 1", "Node", QueryexType.QxString, null, ReportDisplay.Text, null, ReportColumnRole.Dimension),
+                new("Node 1 Id", "Node", QueryexType.QxNumeric, 0, ReportDisplay.Integer, Format(decimals: 0), ReportColumnRole.Dimension),
+                new("Node 2", "Node", QueryexType.QxString, null, ReportDisplay.Text, null, ReportColumnRole.Dimension),
+                new("Node 2 Id", "Node", QueryexType.QxNumeric, 0, ReportDisplay.Integer, Format(decimals: 0), ReportColumnRole.Dimension),
+            ];
+
+            // A leaf at the tree's first level: the deeper level is empty, not rolled up; then the (None) member.
+            ReportSheetRow leaf = new(["Fancy", true, start, 1, "Root", 42m, null, null], ReportRowKind.Normal, 0);
+            ReportSheetRow none = new(["(None)", false, start, 7, "(None)", null, "(Total)", null], ReportRowKind.Normal, 0);
+
+            RenderedText rendered = await Writer(new FixedLayout(columns, leaf, none), 60000).WriteAsync(Page(), TestContext.Current.CancellationToken);
+
+            // --- The legend names the year's calendar ---
+            Assert.Contains("\n- Year: computed, year, calendar uq\n", rendered.Text, StringComparison.Ordinal);
+            Assert.Contains("\n- Node 1 Id: path `Node`, integer\n", rendered.Text, StringComparison.Ordinal);
+
+            // --- The label as written, a flag as true or false, the year in its calendar, the weekday as its number,
+            // the navigation's name beside its id, (None) as itself and an empty level as an empty cell ---
+            string year = hijriYear.ToString(CultureInfo.InvariantCulture);
+            Assert.Contains($"\n| Fancy | true | {year} | 1 | Root | 42 |  |  |\n", rendered.Text, StringComparison.Ordinal);
+            Assert.Contains($"\n| (None) | false | {year} | 7 | (None) |  | (Total) |  |\n", rendered.Text, StringComparison.Ordinal);
         }
 
         [Fact]

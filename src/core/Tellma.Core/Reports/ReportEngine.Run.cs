@@ -135,9 +135,9 @@ namespace Tellma.Core.Reports
             }
 
             /// <summary>
-            ///     Loads the report and checks the root's grant without reading a row: what a background
-            ///     export checks before it is queued, so a job never starts for a report its caller cannot
-            ///     run.
+            ///     Loads the report, checks the root's grant and sorts the arguments without reading a row:
+            ///     what a background export checks before it is queued, so a job never starts for a report
+            ///     its caller cannot run or arguments that cannot bind.
             /// </summary>
             /// <param name="cancellationToken">Cancels the load.</param>
             /// <returns>The report's kind and its title in the request's content slot; the title is null for a report built in code.</returns>
@@ -145,6 +145,9 @@ namespace Tellma.Core.Reports
             {
                 await LoadAsync(cancellationToken).ConfigureAwait(false);
                 _ = await engine._evaluator.RequireAsync(_root, AccessActions.Read, cancellationToken).ConfigureAwait(false);
+
+                // The arguments refuse as a run's would, at their keys; their defaults wait for the job.
+                _ = ReportArguments.Sort(Document.Parameters, arguments);
                 return (Kind!.Value, _title);
             }
 

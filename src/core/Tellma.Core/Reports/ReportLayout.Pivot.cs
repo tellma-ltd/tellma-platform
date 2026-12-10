@@ -21,7 +21,8 @@ namespace Tellma.Core.Reports
     // plus one of the measures' names when there are two or more, or when no column level heads the
     // data at all; no cell is merged. Flat, for Markdown: one row per cube cell, so a reader never
     // joins members to cells: a column per level of each dimension (and an Id beside a navigation's),
-    // then the attributes and the measures, a rolled-up position showing "(Total)". A sheet wider or
+    // then the attributes and the measures, a rolled-up position showing "(Total)", and a level
+    // below a ragged tree's leaf left empty, since nothing there is rolled up. A sheet wider or
     // longer than a worksheet is refused as too wide.
     /// <summary>The report layout: a pivot's sheets.</summary>
     internal sealed partial class ReportLayout
@@ -329,12 +330,13 @@ namespace Tellma.Core.Reports
                 object?[] cells = new object?[sheet.Columns.Count];
                 Dictionary<(int Dimension, int Level), CubeMember>[] chains = [Chain(pivot.Rows, row), Chain(pivot.Columns, column)];
 
-                // --- Each level: its member's value, (None), a phantom's caption, or rolled up ---
+                // --- Each level: its member's value, (None), a phantom's caption, rolled up, or empty below a leaf ---
                 foreach (FlatColumn member in members)
                 {
                     if (!chains[member.Axis].TryGetValue((member.Level.Dimension, member.Level.Level), out CubeMember? at))
                     {
-                        cells[member.Ordinal] = RolledUp;
+                        Axis axis = member.Axis == 0 ? pivot.Rows : pivot.Columns;
+                        cells[member.Ordinal] = RollsUp(axis, chains[member.Axis], member.Level.Dimension) ? RolledUp : null;
                         continue;
                     }
 
@@ -504,6 +506,22 @@ namespace Tellma.Core.Reports
             return column.Kind is ReportColumnKind.Navigation or ReportColumnKind.Text or ReportColumnKind.File or ReportColumnKind.Image
                 ? Text(header, column)
                 : Sheet(header, column);
+        }
+
+        /// <summary>
+        ///     Whether a cell's missing level of a dimension is rolled up: the cell's chain stops above
+        ///     the dimension (the total, or a member of an outer dimension), or at a member of it that
+        ///     has children of the same dimension. A leaf of a ragged tree rolls nothing up: the levels
+        ///     below it are empty, so a reader that keeps the rows without a rolled-up mark keeps it.
+        /// </summary>
+        /// <param name="axis">The cell's axis.</param>
+        /// <param name="chain">The cell's member and the members it sits under, by dimension and level.</param>
+        /// <param name="dimension">The missing level's dimension.</param>
+        /// <returns>Whether the level is rolled up.</returns>
+        private static bool RollsUp(Axis axis, Dictionary<(int Dimension, int Level), CubeMember> chain, int dimension)
+        {
+            CubeMember? deepest = chain.Values.Where(member => member.Dimension == dimension).MaxBy(static member => member.Level);
+            return deepest is null || axis.ChildrenOf(deepest).Exists(child => child.Dimension == dimension);
         }
 
         /// <summary>A member and the members it sits under on its axis, the total left out, by dimension and level.</summary>

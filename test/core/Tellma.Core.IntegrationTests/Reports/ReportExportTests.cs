@@ -17,7 +17,10 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.Excel;
+using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.IntegrationTests.Data;
 using Tellma.Core.Queryex;
 using Tellma.Core.Reports;
 using Tellma.Testing.Entities;
@@ -30,7 +33,10 @@ namespace Tellma.Core.IntegrationTests.Reports
     ///     totals those of the screen across several pages; the refusals past the synchronous cap
     ///     and past a worksheet's width; and the coded reports' exports by key, the platform's
     ///     invoking the report action once, a custom one titled by its title key, and the refusals of
-    ///     a report without an export and of a custom export started in the background.
+    ///     a report without an export and of a custom export started in the background; a background
+    ///     export's progress; a chart under the synchronous
+    ///     cap; a start's argument refusals; the viewer's grants; a file column; and a ragged tree's
+    ///     empty levels.
     /// </summary>
     /// <param name="fixture">The seeded tenant databases.</param>
     [Trait("Category", "Integration")]
@@ -53,6 +59,9 @@ namespace Tellma.Core.IntegrationTests.Reports
 
         /// <summary>A grant to run the exported coded reports.</summary>
         private static readonly (string, string, string?) RunExported = (ExportedResource, AccessActions.Read, null);
+
+        /// <summary>The blob owners' resource.</summary>
+        private const string BlobOwners = "fixture.BlobOwner";
 
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -198,6 +207,25 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.All(cells, row => Assert.All(
                 Enumerable.Range(0, (headers.Count - 1) / 2),
                 level => Assert.True(row.Cells[(2 * level) + 1] is null or decimal or int or long, row.Cells[(2 * level) + 1]?.GetType().Name)));
+
+            // --- A parent's levels below it are rolled up; a leaf's below it, ragged, are empty ---
+            // Each row's three levels: a member (m), rolled up (T) or empty (blank).
+            Assert.Equal(["Node 1", "Node 2", "Node 3"], Enumerable.Range(0, 3).Select(level => headers[2 * level]));
+            string[] expected =
+            [
+                "m|T|T", "m|m|", "m|m|T", "m|m|m", "m|m|m", "m|m|", "m||", "T|T|T",
+            ];
+            Assert.Equal(
+                expected.Order(StringComparer.Ordinal),
+                cells.Select(static row => string.Join('|', Enumerable.Range(0, 3).Select(level => row.Cells[2 * level] switch
+                {
+                    null => string.Empty,
+                    "(Total)" => "T",
+                    _ => "m",
+                }))).Order(StringComparer.Ordinal));
+            Assert.All(
+                cells.Where(static row => row.Cells[4] is null),
+                static row => Assert.Null(row.Cells[5]));
         }
 
         // --- The workbook: the route, its totals over several pages (spec 0033 §12.1) ---
@@ -291,6 +319,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             ValidationException missing = await Assert.ThrowsAsync<ValidationException>(() => ExportAsync(subject, Coded(ExportedReports.PlatformKey), instance));
             ValidationError error = Assert.Single(missing.Errors);
             Assert.Equal(("Arguments.Kind", ReportValidationCodes.ArgumentRequired), (error.Path.ToString(), error.Code));
+            Assert.Equal("arguments.kind", ValidationPaths.Render(error.Path, ValidationRoot.Body));
 
             _ = await Assert.ThrowsAsync<BadRequestException>(() => ExportAsync(subject, Coded(ExportedReports.PlatformKey, ("kind", "\"Plain\""), ("KIND", "\"Fancy\"")), instance));
             Assert.Equal(0, instance.GetRequiredService<ExportedRuns>().Platform);
@@ -338,6 +367,118 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Equal(0, instance.GetRequiredService<ExportedRuns>().Platform);
         }
 
+        // --- The background: an export's progress (spec 0019 §12.3) ---
+
+        [Fact]
+        public async Task A_background_export_reports_its_progress_as_a_percent_of_the_first_pages_count_and_ends_with_the_screens_totals()
+        {
+            string subject = await CallerAsync("Background progress", ReadWidgets);
+            const string Document = /*lang=json,strict*/ """
+                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code", "label": "Code" }, { "expr": "sum(Price)", "label": "Sum" } ], "totals": true } }
+                """;
+
+            // --- The job's run, on an instance whose page holds two rows: three pages of five groups ---
+            await using ServiceProvider instance = fixture.Connect.CreateInstance(configure: static services =>
+                services.PostConfigure<ReportsOptions>(static options => (options.DefaultTake, options.MaxTake) = (2, 2)));
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: instance);
+            List<(int Written, int? Total)> reported = [];
+            ExportRun run = new(scope.ServiceProvider.GetRequiredService<ExcelContextFactory>().Create(), (written, total) => reported.Add((written, total)));
+            await using ExportOutcome outcome = await scope.ServiceProvider.GetRequiredService<ReportExporter>().RunAsync(Export(ReportKind.Summary, Document), run, Token);
+
+            // --- Each page's rows against the first page's count, which the job turns into a percent ---
+            Assert.Equal([(2, 5), (4, 5), (5, 5)], reported.Select(static entry => (entry.Written, entry.Total ?? -1)));
+            Assert.Equal<byte?>([40, 80, 99], reported.Select(static entry => ExcelJobs.Percent(entry.Written, entry.Total)));
+
+            // --- The workbook ends with the totals over every page ---
+            List<Dictionary<string, string>> sheet = Sheet(outcome.Workbook);
+            Assert.Equal(["W1", "W2", "W3", "W4", "W5", "Total"], sheet.Skip(1).Select(static row => row["A"]));
+            Assert.Equal(80.5m, decimal.Parse(sheet[^1]["B"], NumberStyles.Float, CultureInfo.InvariantCulture));
+        }
+
+        [Fact]
+        public async Task A_chart_always_fits_even_under_a_synchronous_cap_below_its_points()
+        {
+            string subject = await CallerAsync("Chart under the cap", ReadWidgets);
+            await using ServiceProvider instance = fixture.Connect.CreateInstance(configure: static services =>
+                services.PostConfigure<ExcelOptions>(static options => options.MaxSynchronousExportRows = 1));
+            const string Chart = /*lang=json,strict*/ """
+                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label": "Code" } ], "measure": { "expr": "count()", "label": "Count" } } }
+                """;
+
+            await using ExportOutcome outcome = await ExportAsync(subject, Export(ReportKind.Chart, Chart), instance);
+
+            Assert.Equal(5, outcome.Rows);
+            Assert.Equal(["W1", "W2", "W3", "W4", "W5"], Sheet(outcome.Workbook).Skip(1).Select(static row => row["A"]).Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task An_export_start_refuses_an_inline_reports_missing_or_unconvertible_argument_at_its_wire_path_before_it_queues()
+        {
+            string subject = await CallerAsync("Start arguments", ReadWidgets);
+            const string Document = /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "parameters": [ { "key": "Kind", "type": "String", "required": true }, { "key": "From", "type": "Date" } ],
+                  "filter": "Kind = @Kind and (DueOn >= @From or @From = null)",
+                  "list": { "columns": [ { "path": "Code" } ] }
+                }
+                """;
+            int jobs = await fixture.Connect.ScalarAsync<int>(ConnectDatabase.TenantA, "SELECT COUNT(*) FROM [core].[Jobs];");
+
+            // --- A required argument missing, and a date that is no date: each at its key, camelCased on the wire ---
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => StartAsync(subject, Export(ReportKind.List, Document) with
+            {
+                Arguments = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["From"] = JsonSerializer.SerializeToElement("not a date") },
+            }));
+            Assert.Equal(
+                [("arguments.from", ReportValidationCodes.ArgumentInvalid), ("arguments.kind", ReportValidationCodes.ArgumentRequired)],
+                refused.Errors.Select(static error => (ValidationPaths.Render(error.Path, ValidationRoot.Body), error.Code)).Order());
+            Assert.Equal(jobs, await fixture.Connect.ScalarAsync<int>(ConnectDatabase.TenantA, "SELECT COUNT(*) FROM [core].[Jobs];"));
+        }
+
+        // --- The viewer's grants: an export reads exactly what a run would (spec 0033 §12.1) ---
+
+        [Fact]
+        public async Task An_export_by_a_filtered_viewer_writes_only_their_rows_and_a_path_they_may_not_read_is_refused()
+        {
+            string filtered = await CallerAsync("Filtered exporter", (Widgets, AccessActions.Read, "Kind = 'Plain'"));
+            const string Codes = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""";
+
+            await using (ExportOutcome outcome = await ExportAsync(filtered, Export(ReportKind.List, Codes)))
+            {
+                Assert.Equal(["W1", "W3", "W5"], Sheet(outcome.Workbook).Skip(1).Select(static row => row["A"]));
+            }
+
+            // --- A filter through a user's email, which a widget reader may not read ---
+            string restricted = await CallerAsync("Restricted exporter", ReadWidgets);
+            const string Document = /*lang=json,strict*/ """
+                { "formatVersion": 1, "filter": "CreatedBy.Email != ''", "list": { "columns": [ { "path": "Code" } ] } }
+                """;
+            ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => ExportAsync(restricted, Export(ReportKind.List, Document)));
+            Assert.Equal((ForbiddenReason.RestrictedPath, CoreResources.User, "CreatedBy.Email"), (refused.Reason, refused.Resource, refused.Path));
+        }
+
+        [Fact]
+        public async Task A_file_column_lays_out_as_its_files_name()
+        {
+            string subject = await CallerAsync("File layout", (BlobOwners, AccessActions.Read, null));
+            int blob = await fixture.Connect.ScalarAsync<int>(ConnectDatabase.TenantA, Invariant($"""
+                DECLARE @id int = NEXT VALUE FOR [core].[sq_Blobs];
+                INSERT INTO [core].[Blobs] ([Id], [Kind], [State], [ContentType], [FileName], [Size], [Variants], [CreatedAt], [CreatedById], [CommittedAt], [ExpiresAt], [Sha256], [StorageKey])
+                VALUES (@id, N'fixture-file', 'Committed', N'application/pdf', N'contract.pdf', 10, N'', SYSUTCDATETIME(), {WellKnownIds.SystemUserId}, SYSUTCDATETIME(), NULL, 0x{new string('0', 64)}, N'fixture-file/' + CONVERT(nvarchar(36), NEWID()));
+                SELECT @id;
+                """));
+            await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, DataQueryDatabase.Stamped("[fixture].[BlobOwners]", "[Id], [Name], [FileId]", Invariant($"(1, N'Owner', {blob})")));
+            const string Document = /*lang=json,strict*/ """
+                { "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "Name" }, { "path": "File", "label": "File" } ] } }
+                """;
+
+            (ReportSheet sheet, List<ReportSheetRow> rows) = await LayoutAsync(subject, Run(ReportKind.List, Document, BlobOwners), ReportSheetShape.Compact);
+
+            Assert.Equal([["Name", "File"]], sheet.HeaderRows);
+            Assert.Equal(["Owner", "contract.pdf"], Assert.Single(rows).Cells);
+        }
+
         /// <summary>Widgets by kind down and the year they are due across, counted.</summary>
         private const string KindsByYear = /*lang=json,strict*/ """
             {
@@ -369,6 +510,14 @@ namespace Tellma.Core.IntegrationTests.Reports
             return fixture.Connect.CreateInstance(
                 configure: static services => services.AddSingleton<ExportedRuns>(),
                 compose: static tellma => tellma.AddFeature(new ExportedReportsFeature()));
+        }
+
+        /// <summary>Formats a statement in the invariant culture.</summary>
+        /// <param name="text">The statement.</param>
+        /// <returns>The text.</returns>
+        private static string Invariant(FormattableString text)
+        {
+            return text.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>Runs a report and lays its one page out.</summary>

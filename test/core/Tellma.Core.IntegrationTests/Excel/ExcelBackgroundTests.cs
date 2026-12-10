@@ -24,6 +24,7 @@ using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Crud;
 using Tellma.Core.IntegrationTests.Data;
 using Tellma.Core.IntegrationTests.Jobs;
+using Tellma.Core.IntegrationTests.Reports;
 using Tellma.Core.Reports;
 using Tellma.Core.Tests.Excel;
 using Tellma.Testing.Entities;
@@ -38,7 +39,7 @@ namespace Tellma.Core.IntegrationTests.Excel
     ///     checkpoint across a crash, a host stop, a lost lease and a smaller chunk size, a chunk's
     ///     errors, refusals and warnings, a stop requested mid-chunk or while waiting, a changed
     ///     file, the atomic mode, mutually linked new rows, and a background refusal of the
-    ///     caller's access; and a report's background export.
+    ///     caller's access; and a report's background export, an inline one's and a coded one's.
     /// </summary>
     /// <param name="fixture">The database.</param>
     [Trait("Category", "Integration")]
@@ -142,6 +143,34 @@ namespace Tellma.Core.IntegrationTests.Excel
             NotificationRequest notice = Assert.Single(fixture.Notices.Raised, static notice => notice.Type == ExcelJobs.ExportReadyType);
             Assert.Equal([ImporterId], notice.RecipientIds);
             Assert.Equal((CoreResources.Export, (int)row["Id"]!), (notice.TargetResource, notice.TargetId));
+        }
+
+        [Fact]
+        public async Task A_coded_reports_platform_export_started_in_the_background_runs_its_action_in_the_job_and_notifies_its_requester()
+        {
+            await SeedWidgetsAsync(3);
+            ExportedRuns runs = fixture.Tenant.Services.GetRequiredService<ExportedRuns>();
+            int before = runs.Platform;
+            Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal) { ["KIND"] = JsonSerializer.SerializeToElement("Plain") };
+
+            // --- The start binds the arguments by key ignoring case and queues a job titled by the report, running nothing ---
+            JobAccepted accepted = Assert.IsType<JobAccepted>(await InvokeAsync(ImporterId, CoreResources.Report, "export/start", new ReportExportRequest(null, null, ExportedReports.PlatformKey, arguments)));
+            JobRow queued = await fixture.JobAsync(accepted.JobId);
+            Assert.Equal((nameof(JobStatus.Pending), ReportExporter.JobLabel), (queued.Status, (string?)queued.Columns["LabelKey"]));
+            Assert.Contains("Exported_Platform", (string?)queued.Columns["LabelArgumentsJson"], StringComparison.Ordinal);
+            Assert.Equal(before, runs.Platform);
+
+            // --- The job invokes the action once, as its requester, and keeps the workbook as the reports' export ---
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Assert.Equal(before + 1, runs.Platform);
+            Dictionary<string, object?> row = await fixture.RowAsync("[core].[Exports]", Invariant($"[JobId] = {accepted.JobId}"));
+            Assert.Equal((CoreResources.Report, nameof(ExportKind.Report), 3), ((string)row["Resource"]!, (string)row["Kind"]!, (int)row["RowCount"]!));
+            Assert.StartsWith("Exported_Platform ", (string)row["FileName"]!, StringComparison.Ordinal);
+            Assert.Equal("PK"u8.ToArray(), (await fixture.BlobBytesAsync((int)row["FileId"]!))[..2]);
+
+            // --- The requester's notice ---
+            NotificationRequest notice = Assert.Single(fixture.Notices.Raised, static notice => notice.Type == ExcelJobs.ExportReadyType);
+            Assert.Equal([ImporterId], notice.RecipientIds);
         }
 
         [Fact]

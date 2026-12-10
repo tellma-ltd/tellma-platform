@@ -20,7 +20,8 @@ namespace Tellma.Core.Tests.Reports
     /// <summary>
     ///     The report workbook writer: the sheet's header rows and frozen pane, each row kind's style
     ///     and its depth's indent, a right-to-left sheet, and each display's number format, a month a
-    ///     date serial in a calendar Excel knows and text in one it does not.
+    ///     date serial in a calendar Excel knows and text in one it does not, and a year, a weekday's
+    ///     name and an enum's label as text.
     /// </summary>
     public sealed class ReportExcelWriterTests
     {
@@ -132,6 +133,32 @@ namespace Tellma.Core.Tests.Reports
 
             // --- A marker the layout wrote in a numeric column stays text ---
             Assert.Equal(new ExcelRawCell(ExcelCellKind.Text, "Total"), workbook.Rows(Title)[2]["A"]);
+            Assert.Empty(workbook.ValidationErrors());
+        }
+
+        [Fact]
+        public async Task A_year_a_weekdays_name_and_an_enums_label_are_text_in_their_calendar_and_culture()
+        {
+            DateOnly start = new(2026, 3, 1);
+            int hijriYear = UmAlQura.Decompose(start).Year;
+            ReportSheet sheet = Sheet(
+                Column("Year", QueryexType.QxDate, ReportDisplay.Year, Format(calendar: "gc")),
+                Column("Hijri year", QueryexType.QxDate, ReportDisplay.Year, Format(calendar: "uq")),
+                Column("Weekday", QueryexType.QxNumeric, ReportDisplay.WeekdayName, null),
+                Column("Kind", QueryexType.QxString, ReportDisplay.Enum, null));
+            ReportSheetRow monday = new([start, start, 1, "Fancy"], ReportRowKind.Normal, 1);
+            ReportSheetRow sunday = new([start, start, 7, null], ReportRowKind.Normal, 1);
+
+            using WrittenWorkbook workbook = new(await WriteAsync(sheet, Of(monday, sunday)));
+            IReadOnlyList<IReadOnlyDictionary<string, ExcelRawCell>> rows = workbook.Rows(Title);
+
+            // --- The year in each column's calendar, the day's name from Monday, the label as it is: all text ---
+            Assert.Equal(new ExcelRawCell(ExcelCellKind.Text, "2026"), rows[1]["A"]);
+            Assert.Equal(new ExcelRawCell(ExcelCellKind.Text, hijriYear.ToString(System.Globalization.CultureInfo.InvariantCulture)), rows[1]["B"]);
+            Assert.Equal(new ExcelRawCell(ExcelCellKind.Text, "Monday"), rows[1]["C"]);
+            Assert.Equal(new ExcelRawCell(ExcelCellKind.Text, "Fancy"), rows[1]["D"]);
+            Assert.Equal(new ExcelRawCell(ExcelCellKind.Text, "Sunday"), rows[2]["C"]);
+            Assert.All(["A2", "B2", "C2", "D2"], cell => Assert.Equal("#49", workbook.FormatOf(workbook.Cell(Title, cell))));
             Assert.Empty(workbook.ValidationErrors());
         }
 

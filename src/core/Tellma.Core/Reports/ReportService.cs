@@ -248,8 +248,9 @@ namespace Tellma.Core.Reports
         /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
         /// <exception cref="ForbiddenException">The caller may not read the report's root, or a coded report.</exception>
         /// <exception cref="ValidationException">The inline document is invalid, or an argument is missing or does not convert.</exception>
+        // A start only enqueues, so it takes no reports' permit, as no stack's export/start does
+        // (spec 0016 §4.3, §8.2).
         [ApiAction("export/start", Action = AccessActions.Read, Mutation = true, Idempotent = false, AllowWhenReadOnly = true, Mcp = McpExposure.Hidden)]
-        [RatePolicy(TellmaRatePolicies.Reports)]
         public Task<JobAccepted> StartExportAsync(ReportExportRequest request, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);

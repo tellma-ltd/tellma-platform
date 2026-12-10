@@ -136,8 +136,9 @@ namespace Tellma.Core.Reports
         /// <returns>The queued job.</returns>
         /// <exception cref="BadRequestException">
         ///     The request names no report or more than one, an unknown key, or a coded report whose
-        ///     export is its own or none.
+        ///     export is its own or none; or the arguments name a parameter twice in two cases.
         /// </exception>
+        /// <exception cref="ValidationException">A required argument is missing, or an argument does not convert, at <c>arguments.&lt;key&gt;</c>.</exception>
         public async Task<JobAccepted> StartAsync(ReportExportRequest request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
@@ -167,7 +168,7 @@ namespace Tellma.Core.Reports
             {
                 // --- A stored or an inline report: loaded, and its root's read checked ---
                 ReportSource source = Source(request);
-                (ReportKind kind, string? described) = await _engine.DescribeAsync(source, cancellationToken).ConfigureAwait(false);
+                (ReportKind kind, string? described) = await _engine.DescribeAsync(source, request.Arguments, cancellationToken).ConfigureAwait(false);
                 title = described ?? (source is ReportSource.Inline inline ? inline.Title ?? inline.Root : kind.ToString());
             }
 
@@ -188,7 +189,7 @@ namespace Tellma.Core.Reports
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(run);
             int cap = BackgroundCap;
-            ReportWorkbookRun export = new(run.Context, cap, Remedy: null, ReportMetrics.BackgroundMode, Title: null, rows => run.Progress(rows, null));
+            ReportWorkbookRun export = new(run.Context, cap, Remedy: null, ReportMetrics.BackgroundMode, Title: null, run.Progress);
             // --- A coded report's platform export over its one page, else a stored or an inline report's pages ---
             IAsyncEnumerable<ReportResult> pages = Coded(request) is CodedReportDescriptor coded
                 ? coded.Export == CodedReportExport.Platform ? CodedPageAsync(coded, request.Arguments, cancellationToken) : throw NoExport(coded)
