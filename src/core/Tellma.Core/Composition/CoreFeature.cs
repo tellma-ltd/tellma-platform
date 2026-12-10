@@ -382,26 +382,42 @@ namespace Tellma.Core.Composition
                 .NotificationType(JobNotices.SchedulePausedDescriptor)
                 .ClientEvent(JobNotices.ChangedEvent);
 
-            // --- Stored reports and their grants (spec 0033 §2, §5, §7) ---
+            // --- Stored reports and their grants (spec 0033 §2, §5, §7), and the coded reports' metadata (§11.4) ---
             // The reports' stack is shareable: its share table, criteria, commands, shares extra,
             // shared-with-me filter and the core.report.shared notice all come with the declaration.
-            // The grants merge through the share-grant table type.
+            // The grants merge through the share-grant table type. The client metadata publishes
+            // every coded report the composition declares.
             _ = contribution
                 .Entity<Report, ReportService>()
                 .Shareable<Report, ReportShare>(ReportNotices.SharedType)
                 .Model<ReportConfiguration>()
-                .TableType<ShareGrantList>();
+                .TableType<ShareGrantList>()
+                .Singleton<IClientAssetContributor, CodedReportClientAssetContributor>();
+
+            // --- Stored dashboards, their widgets and grants (spec 0035 §3, §5, §6, §7) ---
+            // The dashboards' stack is shareable like the reports': its share table, criteria,
+            // commands, shares extra, shared-with-me filter and the core.dashboard.shared notice come
+            // with the declaration. The save rules and the view extra are components of the stack.
+            _ = contribution
+                .Entity<Dashboard, DashboardService>()
+                .Shareable<Dashboard, DashboardShare>(DashboardNotices.SharedType)
+                .Validator<Dashboard, DashboardValidator>()
+                .DetailsContributor<Dashboard, DashboardViewContributor>()
+                .Model<DashboardConfiguration>()
+                .Model<DashboardWidgetConfiguration>();
 
             // --- Dashboards: the widget types the platform registers (spec 0035 §4) ---
             // The registry lists every feature's types, Core's first, and the client metadata writes
             // their keys, so the client's build can check each type it declares against them. The
-            // three built-in lists carry no settings and no subject (spec 0035 §4.2).
+            // three built-in lists carry no settings and no subject; the report widget, after them,
+            // binds its settings and shows a report (spec 0035 §4.2).
             _ = contribution
                 .Singleton<IWidgetTypeRegistry, WidgetTypeRegistry>()
                 .Singleton<IClientAssetContributor, WidgetTypeClientAssetContributor>()
                 .WidgetType(WidgetTypeKeys.AssignmentsToMe)
                 .WidgetType(WidgetTypeKeys.AssignmentsByMe)
-                .WidgetType(WidgetTypeKeys.Recents);
+                .WidgetType(WidgetTypeKeys.Recents)
+                .WidgetType<ReportWidgetSettings>(WidgetTypeKeys.Report);
 
             // --- The standalone table types: the canonical bulk-operation shapes, and the version-tag guard's ---
             _ = contribution

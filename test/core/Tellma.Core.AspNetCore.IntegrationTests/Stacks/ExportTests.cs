@@ -105,7 +105,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
         /// <summary>Asserts an answer is a workbook streamed as an attachment whose sheets hold a value.</summary>
         /// <param name="answer">The answer.</param>
         /// <param name="expected">A value one of the exported rows carries.</param>
-        private static void AssertWorkbook(ApiResponse answer, string expected)
+        internal static void AssertWorkbook(ApiResponse answer, string expected)
         {
             // --- A workbook, as an attachment ---
             Assert.True(answer.Status == HttpStatusCode.OK, answer.ToString());

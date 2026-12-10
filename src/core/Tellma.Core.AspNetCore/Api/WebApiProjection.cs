@@ -23,6 +23,7 @@ using Tellma.Core.Api;
 using Tellma.Core.AspNetCore.Routing;
 using Tellma.Core.Composition;
 using Tellma.Core.Crud;
+using Tellma.Core.Reports;
 
 namespace Tellma.Core.AspNetCore.Api
 {
@@ -113,12 +114,13 @@ namespace Tellma.Core.AspNetCore.Api
             Owners owners = new(registry);
             RequireAssuranceMetadata? stepUp = services.GetService<StepUpBar>()?.Requirement;
             (ISecurableRegistry? securables, _) = SecurableRegistry.ForChecks(services);
+            CodedReportRegistry? coded = services.GetService<CodedReportRegistry>();
             List<CompositionProblem> problems = [];
             foreach (RouteContract route in routes)
             {
                 try
                 {
-                    MapRoute(web, route, owners, securables, stepUp, problems);
+                    MapRoute(web, route, owners, securables, stepUp, coded, problems);
                 }
                 catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
                 {
@@ -145,9 +147,16 @@ namespace Tellma.Core.AspNetCore.Api
         /// <param name="owners">What owns each route.</param>
         /// <param name="securables">The securable registry, which says which securables are sensitive; null when it did not compose.</param>
         /// <param name="stepUp">The assurance a sensitive securable requires.</param>
+        /// <param name="coded">The coded reports, whose custom export actions take the reports' rate policy; null when they did not compose.</param>
         /// <param name="problems">Receives the problems.</param>
         private static void MapRoute(
-            RouteGroupBuilder web, RouteContract route, Owners owners, ISecurableRegistry? securables, RequireAssuranceMetadata? stepUp, List<CompositionProblem> problems)
+            RouteGroupBuilder web,
+            RouteContract route,
+            Owners owners,
+            ISecurableRegistry? securables,
+            RequireAssuranceMetadata? stepUp,
+            CodedReportRegistry? coded,
+            List<CompositionProblem> problems)
         {
             // --- The delegate the route's operation and action select ---
             (Delegate? handler, ProjectedRouteKind kind, string segment) = owners.Handler(route);
@@ -229,9 +238,17 @@ namespace Tellma.Core.AspNetCore.Api
             // (an export's, a report's) reaches its endpoint with no change here.
             if (route.Action is ActionDescriptor declared && owners.DeclaredMethod(declared) is MethodInfo method)
             {
-                foreach (IRatePolicyMetadata policy in method.GetCustomAttributes(inherit: true).OfType<IRatePolicyMetadata>())
+                IRatePolicyMetadata[] policies = [.. method.GetCustomAttributes(inherit: true).OfType<IRatePolicyMetadata>()];
+                foreach (IRatePolicyMetadata policy in policies)
                 {
                     _ = endpoint.WithMetadata(policy);
+                }
+
+                // A coded report's custom export runs the report, so it shares the reports' policy
+                // (spec 0033 §12.1) unless its method names one of its own.
+                if (policies.Length == 0 && declared is ApiActionDescriptor api && coded?.ExportOf(api) is not null)
+                {
+                    _ = endpoint.WithMetadata(new RatePolicyAttribute(TellmaRatePolicies.Reports));
                 }
             }
         }

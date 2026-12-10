@@ -25,6 +25,7 @@ using Tellma.Core.Data.Batches;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Crud;
 using Tellma.Core.IntegrationTests.Jobs;
+using Tellma.Core.IntegrationTests.Reports;
 using Tellma.Core.Jobs;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
@@ -121,6 +122,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                     _ = services.AddInMemoryBlobs();
                     _ = services.AddSingleton(Probe);
                     _ = services.AddSingleton(NodeHook);
+                    _ = services.AddSingleton<ExportedRuns>();
                     _ = services.Replace(ServiceDescriptor.Scoped<INotifier>(_ => Notices));
                     _ = services.AddFakeLogging();
                     _ = services.Configure<ExcelOptions>(static options => options.ImportChunkRows = ChunkRows);
@@ -140,6 +142,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                 // is refused by the store while the suite's other workbooks stay well under it.
                 compose: static tellma => tellma
                     .AddFeature(new ImportWarningFeature())
+                    .AddFeature(new ExportedReportsFeature())
                     .Blobs(static blobs => blobs.Kind(Export.FileKind, static policy => policy with { MaxSize = MaxExportFileBytes })),
                 cancellationToken: TestContext.Current.CancellationToken);
 
@@ -156,7 +159,8 @@ namespace Tellma.Core.IntegrationTests.Excel
                 RoleInsert("Widget importers", [ImporterId], "fixture.Widget", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Node importers", [ImporterId], "fixture.Node", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Widget readers", [ReaderId, FilteredId, RevokedId], "fixture.Widget", [AccessActions.Read], filter: null),
-                RoleInsert("Filtered savers", [FilteredId], "fixture.Widget", [AccessActions.Save], filter: "Code = 'OK-1'"));
+                RoleInsert("Filtered savers", [FilteredId], "fixture.Widget", [AccessActions.Save], filter: "Code = 'OK-1'"),
+                RoleInsert("Exported report runners", [ImporterId], ExportedReports.Resource, [AccessActions.Read], filter: null));
         }
 
         /// <summary>Clears what a test wrote and puts the options, the notices, the probe's arms and the log back.</summary>

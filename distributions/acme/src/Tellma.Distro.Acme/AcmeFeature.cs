@@ -14,14 +14,14 @@ namespace Tellma.Distro.Acme
     // Spec 0018 §1.4. Acme writes no model configuration and registers no securable by hand: the
     // entities' annotations produce their tables, and the stacks' descriptors their securables and
     // routes. The invoices are assignable (spec 0028 §3.5), and their assign action emails the
-    // assignee through acme.invoice.assigned (§3.6). The reports and the report seed join with spec
-    // 0033.
+    // assignee through acme.invoice.assigned (§3.6). The credit exposure report is spec 0033 §11's
+    // coded report; the report seed joins with spec 0033 §13.
     /// <summary>
     ///     Acme's own feature, named <c>acme</c>: the feature its client app's declarations belong to.
     ///     It contributes the currencies, customers and sales invoices with their actions and the
-    ///     invoices' related-documents extra, Acme's settings, the notice an invoice's assignee
-    ///     receives, and the development tenants' sample data, which replaces GL's default center tree
-    ///     with Acme's own.
+    ///     invoices' related-documents extra, the credit exposure report, Acme's settings, the notice
+    ///     an invoice's assignee receives, and the development tenants' sample data, which replaces
+    ///     GL's default center tree with Acme's own.
     /// </summary>
     /// <remarks>
     ///     It requires GL, whose centers the invoice lines are analysed by; the composition substitutes
@@ -51,12 +51,14 @@ namespace Tellma.Distro.Acme
         {
             ArgumentNullException.ThrowIfNull(contribution);
 
-            // --- The stacks, the invoices' extra, the settings and the assignee's notice ---
+            // --- The stacks, the invoices' extra, the coded reports, the settings and the assignee's notice ---
+            // The reports' service registers acme.CreditExposureReport × Read through its action.
             _ = contribution
                 .Entity<Currency>()
                 .Entity<Customer, CustomerService>()
                 .Entity<SalesInvoice, SalesInvoiceService>()
                 .DetailsContributor<SalesInvoice, RelatedDocumentsContributor>()
+                .ApiService<AcmeReports>()
                 .SettingKeys(typeof(AcmeSettings))
                 .NotificationType(AcmeNotifications.InvoiceAssigned);
 

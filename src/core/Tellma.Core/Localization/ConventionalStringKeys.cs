@@ -11,6 +11,7 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Access;
 using Tellma.Core.Client;
@@ -25,8 +26,9 @@ namespace Tellma.Core.Localization
     /// <summary>
     ///     Every shared string resource key a realised composition's model gives a meaning to by
     ///     convention: the keys its labels, settings, securables, notifications, job handlers,
-    ///     calendars, value sets and brand are looked up by. A resource audit checks a feature's
-    ///     resources against them, so a key nothing would ever look up is found before it ships.
+    ///     coded reports, calendars, value sets and brand are looked up by. A resource audit checks
+    ///     a feature's resources against them, so a key nothing would ever look up is found before
+    ///     it ships.
     /// </summary>
     /// <remarks>
     ///     <para>The families, each from the registry that declares its subjects:</para>
@@ -77,6 +79,10 @@ namespace Tellma.Core.Localization
     ///             <c>NotificationChannel_&lt;key&gt;</c>; each job handler's <c>JobHandler_&lt;key&gt;</c>;
     ///         </item>
     ///         <item>
+    ///             each coded report's title key, description key and parameters' label keys,
+    ///             as its declaration names them and the client metadata publishes them;
+    ///         </item>
+    ///         <item>
     ///             each calendar's <c>Calendar_&lt;code&gt;</c> and month names
     ///             <c>Calendar_&lt;code&gt;_Month&lt;n&gt;</c>; each value-set entry's label key;
     ///             and the distribution's <c>Distribution_DisplayName</c>,
@@ -124,6 +130,7 @@ namespace Tellma.Core.Localization
             AddSettings(keys, settings);
             AddNotifications(keys, services.GetRequiredService<INotificationTypeRegistry>(), services.GetRequiredService<INotificationChannelRegistry>());
             AddJobHandlers(keys, services.GetService<JobHandlerRegistry>());
+            AddCodedReports(keys, services.GetService<ICodedReportRegistry>());
             AddCalendars(keys, services.GetRequiredService<ICalendarRegistry>());
             AddValueSets(keys, services.GetRequiredService<IValueSetRegistry>());
             keys.UnionWith(DistributionKeys);
@@ -305,6 +312,23 @@ namespace Tellma.Core.Localization
             {
                 _ = keys.Add($"Calendar_{code}");
                 keys.UnionWith(Enumerable.Range(1, registry[code].MonthCount).Select(month => $"Calendar_{code}_Month{month}"));
+            }
+        }
+
+        /// <summary>The coded reports' title keys, description keys and parameters' label keys.</summary>
+        /// <param name="keys">The keys so far.</param>
+        /// <param name="registry">The coded-report registry; null where no reports are composed.</param>
+        private static void AddCodedReports(HashSet<string> keys, ICodedReportRegistry? registry)
+        {
+            foreach (CodedReportDescriptor report in registry?.Reports ?? [])
+            {
+                _ = keys.Add(report.TitleKey);
+                if (report.DescriptionKey is string description)
+                {
+                    _ = keys.Add(description);
+                }
+
+                keys.UnionWith(report.Parameters.Select(static parameter => parameter.LabelKey));
             }
         }
 

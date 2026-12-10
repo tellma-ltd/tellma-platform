@@ -1589,6 +1589,24 @@
   <data name="Core_Report_Action_Run_IncludeCount" xml:space="preserve">
     <value>عدّ الصفوف</value>
   </data>
+  <data name="Core_Report_Action_Export_Inline" xml:space="preserve">
+    <value>تقرير مضمّن</value>
+  </data>
+  <data name="Core_Report_Action_Export_Key" xml:space="preserve">
+    <value>تقرير برمجي</value>
+  </data>
+  <data name="Core_Report_Action_Export_DashboardId" xml:space="preserve">
+    <value>لوحة المعلومات</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_Inline" xml:space="preserve">
+    <value>تقرير مضمّن</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_Key" xml:space="preserve">
+    <value>تقرير برمجي</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_DashboardId" xml:space="preserve">
+    <value>لوحة المعلومات</value>
+  </data>
   <data name="Core_Report_Tab_All" xml:space="preserve">
     <value>كل التقارير</value>
   </data>
@@ -1597,6 +1615,93 @@
   </data>
   <data name="Core_Report_Tab_Shared" xml:space="preserve">
     <value>تمت مشاركتها معي</value>
+  </data>
+  <data name="Core_Dashboard" xml:space="preserve">
+    <value>لوحة معلومات</value>
+  </data>
+  <data name="Core_Dashboard_Plural" xml:space="preserve">
+    <value>لوحات المعلومات</value>
+  </data>
+  <data name="Core_Dashboard_Title" xml:space="preserve">
+    <value>العنوان</value>
+  </data>
+  <data name="Core_Dashboard_RefreshMinutes" xml:space="preserve">
+    <value>التحديث كل (دقيقة)</value>
+  </data>
+  <data name="Core_Dashboard_ParametersJson" xml:space="preserve">
+    <value>المعاملات</value>
+  </data>
+  <data name="Core_Dashboard_OwnerId" xml:space="preserve">
+    <value>المالك</value>
+  </data>
+  <data name="Core_Dashboard_BasedOnId" xml:space="preserve">
+    <value>مبنية على</value>
+  </data>
+  <data name="Core_Dashboard_Widgets" xml:space="preserve">
+    <value>العناصر</value>
+  </data>
+  <data name="Core_DashboardWidget" xml:space="preserve">
+    <value>عنصر</value>
+  </data>
+  <data name="Core_DashboardWidget_Plural" xml:space="preserve">
+    <value>العناصر</value>
+  </data>
+  <data name="Core_DashboardWidget_Dashboard" xml:space="preserve">
+    <value>لوحة المعلومات</value>
+  </data>
+  <data name="Core_DashboardWidget_DashboardId" xml:space="preserve">
+    <value>لوحة المعلومات</value>
+  </data>
+  <data name="Core_DashboardWidget_Type" xml:space="preserve">
+    <value>النوع</value>
+  </data>
+  <data name="Core_DashboardWidget_ReportId" xml:space="preserve">
+    <value>التقرير</value>
+  </data>
+  <data name="Core_DashboardWidget_ReportKey" xml:space="preserve">
+    <value>التقرير المدمج</value>
+  </data>
+  <data name="Core_DashboardWidget_Title" xml:space="preserve">
+    <value>العنوان</value>
+  </data>
+  <data name="Core_DashboardWidget_X" xml:space="preserve">
+    <value>العمود</value>
+  </data>
+  <data name="Core_DashboardWidget_Y" xml:space="preserve">
+    <value>الصف</value>
+  </data>
+  <data name="Core_DashboardWidget_W" xml:space="preserve">
+    <value>العرض</value>
+  </data>
+  <data name="Core_DashboardWidget_H" xml:space="preserve">
+    <value>الارتفاع</value>
+  </data>
+  <data name="Core_DashboardWidget_RefreshMinutes" xml:space="preserve">
+    <value>التحديث كل (دقيقة)</value>
+  </data>
+  <data name="Core_DashboardWidget_SettingsJson" xml:space="preserve">
+    <value>الإعدادات</value>
+  </data>
+  <data name="Core_Dashboard_Action_Share_Set" xml:space="preserve">
+    <value>الأشخاص المراد إضافتهم أو تغييرهم</value>
+  </data>
+  <data name="Core_Dashboard_Action_Share_Remove" xml:space="preserve">
+    <value>الأشخاص المراد إزالتهم</value>
+  </data>
+  <data name="Core_Dashboard_Action_Publish_Set" xml:space="preserve">
+    <value>الأدوار المراد إضافتها أو تغييرها</value>
+  </data>
+  <data name="Core_Dashboard_Action_Publish_Remove" xml:space="preserve">
+    <value>الأدوار المراد إزالتها</value>
+  </data>
+  <data name="Core_Dashboard_Action_Publish_Everyone" xml:space="preserve">
+    <value>الجميع</value>
+  </data>
+  <data name="Core_Dashboard_Action_Transfer_Owner" xml:space="preserve">
+    <value>المالك الجديد</value>
+  </data>
+  <data name="Core_Dashboard_Action_Audience" xml:space="preserve">
+    <value>الجمهور</value>
   </data>
   <data name="Report_UnknownMember" xml:space="preserve">
     <value>يحتوي تعريف التقرير على عنصر غير معروف أو بشكل غير صحيح، في {pointer}.</value>
@@ -1609,6 +1714,60 @@
   </data>
   <data name="Report_UnknownRoot" xml:space="preserve">
     <value>لا يمكن إنشاء تقارير على «{root}»: فهو ليس مصدرًا يمكن الاستعلام عنه.</value>
+  </data>
+  <data name="Dashboard_RefreshOutOfRange" xml:space="preserve">
+    <value>اجعل التحديث كل {min, number} إلى 1440 دقيقة، أو اتركه فارغًا.</value>
+  </data>
+  <data name="Dashboard_ParametersInvalid" xml:space="preserve">
+    <value>معاملات لوحة المعلومات غير صالحة: تحقق من مفتاح كل معامل ونوعه وعناصره.</value>
+  </data>
+  <data name="Dashboard_TooManyParameters" xml:space="preserve">
+    <value>يمكن أن تحتوي لوحة المعلومات على {max, number} معاملًا على الأكثر.</value>
+  </data>
+  <data name="Dashboard_ParameterKeyInvalid" xml:space="preserve">
+    <value>يجب أن يبدأ مفتاح المعامل {index, number} بحرف وأن يحتوي على 64 حرفًا أو رقمًا أو شرطة سفلية على الأكثر.</value>
+  </data>
+  <data name="Dashboard_ParameterKeyDuplicate" xml:space="preserve">
+    <value>مفتاح المعامل {index, number} مستخدم بالفعل في معامل آخر.</value>
+  </data>
+  <data name="Dashboard_ParameterEntityInvalid" xml:space="preserve">
+    <value>لا يمكن للمعامل {index, number} الاختيار إلا من قائمة يمكن البحث فيها، وفقط عندما يكون نوعه رقميًا.</value>
+  </data>
+  <data name="Dashboard_ParameterDisplayInvalid" xml:space="preserve">
+    <value>{rule, select, enum-source {يعرض المعامل {index, number} تسميات: أعطه قائمة مسماة أو خياراته الخاصة.} unknown-enum {يعرض المعامل {index, number} تسميات من قائمة غير موجودة.} choice {أحد خيارات المعامل {index, number} غير صالح.} other {طريقة عرض المعامل {index, number} لا تناسب نوعه.}}</value>
+  </data>
+  <data name="Dashboard_WidgetTypeUnknown" xml:space="preserve">
+    <value>نوع العنصر «{type}» غير متاح.</value>
+  </data>
+  <data name="Dashboard_WidgetSubjectInvalid" xml:space="preserve">
+    <value>يعرض عنصر التقرير تقريرًا واحدًا بالضبط، ولا تعرض العناصر الأخرى أي تقرير.</value>
+  </data>
+  <data name="Dashboard_ReportKeyInvalid" xml:space="preserve">
+    <value>هذا التقرير المدمج غير متاح.</value>
+  </data>
+  <data name="Dashboard_ReportInvisible" xml:space="preserve">
+    <value>لا يمكنك إضافة هذا التقرير: ليس لديك صلاحية الوصول إليه.</value>
+  </data>
+  <data name="Dashboard_WidgetOutOfGrid" xml:space="preserve">
+    <value>هذا العنصر لا يتسع في شبكة لوحة المعلومات.</value>
+  </data>
+  <data name="Dashboard_WidgetsOverlap" xml:space="preserve">
+    <value>يتداخل هذا العنصر مع العنصر {other, number}.</value>
+  </data>
+  <data name="Dashboard_SettingsInvalid" xml:space="preserve">
+    <value>إعدادات هذا العنصر غير صالحة.</value>
+  </data>
+  <data name="Dashboard_BindingUnknown" xml:space="preserve">
+    <value>يربط هذا العنصر معاملًا لا يحتوي عليه التقرير أو لوحة المعلومات.</value>
+  </data>
+  <data name="Dashboard_BindingTypeMismatch" xml:space="preserve">
+    <value>معامل لوحة المعلومات الذي يغذي «{key}» من نوع مختلف.</value>
+  </data>
+  <data name="Dashboard_BindingValueInvalid" xml:space="preserve">
+    <value>القيمة المحددة لـ«{key}» لا تناسب نوعه.</value>
+  </data>
+  <data name="Dashboard_WidgetParameterRequired" xml:space="preserve">
+    <value>يحتاج التقرير إلى قيمة لـ«{label}»: حدد قيمة، أو غذِّه من معامل مطلوب في لوحة المعلومات.</value>
   </data>
   <data name="Report_KindMismatch" xml:space="preserve">
     <value>تعريف التقرير لا يطابق نوعه: يجب أن يصف {kind, select, list {قائمة} summary {ملخصًا} pivot {جدولًا محوريًا} other {مخططًا}} ولا شيء غير ذلك.</value>
@@ -1735,6 +1894,16 @@
   </data>
   <data name="Core_Dashboard_DefaultTitle" xml:space="preserve">
     <value>لوحة معلومات بلا عنوان</value>
+  </data>
+  <!-- Report exports: the captions a sheet writes for a total, the (None) member and a member's own rows -->
+  <data name="Core_Report_ExportTotal" xml:space="preserve">
+    <value>الإجمالي</value>
+  </data>
+  <data name="Core_Report_ExportNone" xml:space="preserve">
+    <value>(لا شيء)</value>
+  </data>
+  <data name="Core_Report_ExportDirect" xml:space="preserve">
+    <value>{label} (مباشر)</value>
   </data>
   <data name="Core_Job_ExportReport" xml:space="preserve">
     <value>تصدير {title}</value>
@@ -1885,6 +2054,9 @@
   </data>
   <data name="NotificationType_core_report_shared" xml:space="preserve">
     <value>مشاركة تقرير معك</value>
+  </data>
+  <data name="NotificationType_core_dashboard_shared" xml:space="preserve">
+    <value>مشاركة لوحة معلومات معك</value>
   </data>
   <!-- The email outbox: the outgoing emails' labels, its codes, its sending and retention jobs' labels, the retention's progress and its failure notice -->
   <data name="Core_OutgoingEmail" xml:space="preserve">

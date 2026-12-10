@@ -6,6 +6,7 @@
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Dashboards;
 using Tellma.Core.Jobs;
+using Tellma.Core.Reports;
 
 namespace Tellma.Core.Composition.Realizers
 {
@@ -35,6 +36,7 @@ namespace Tellma.Core.Composition.Realizers
                 .Add(new NotificationChannelContributionRealizer())
                 .Add(new ClientEventContributionRealizer())
                 .Add(new WidgetTypeContributionRealizer())
+                .Add(new CodedReportContributionRealizer())
                 .Add(new BlobKindContributionRealizer())
                 .Add(new SecurablesContributionRealizer())
                 .Add(new StackContributionRealizer())

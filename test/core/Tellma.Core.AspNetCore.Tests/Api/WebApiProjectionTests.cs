@@ -98,15 +98,18 @@ namespace Tellma.Core.AspNetCore.Tests.Api
             RateChainSpec summary = RatePolicies.Resolve(Endpoint(projected, "pj-inbox/summary").Metadata);
             RateChainSpec builtIn = RatePolicies.Resolve(Endpoint(projected, "centers/get-by-parent-ids").Metadata);
             RateChainSpec audience = RatePolicies.Resolve(Endpoint(projected, "reports/audience").Metadata);
+            RateChainSpec dashboardAudience = RatePolicies.Resolve(Endpoint(projected, "dashboards/audience").Metadata);
 
             Assert.Equal([TellmaRatePolicies.Export, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], export.Policies.Select(static policy => policy.Name));
             Assert.False(export.HonorsPriority);
             Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], report.Policies.Select(static policy => policy.Name));
             Assert.True(report.HonorsPriority);
 
-            // --- The stored reports' audience takes the reports' policy in the interactive lane alone ---
+            // --- The stored reports' and dashboards' audiences take the reports' policy in the interactive lane alone ---
             Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], audience.Policies.Select(static policy => policy.Name));
             Assert.False(audience.HonorsPriority);
+            Assert.Equal(audience.Signature, dashboardAudience.Signature);
+            Assert.False(dashboardAudience.HonorsPriority);
 
             // --- An action that names none, a built-in action and a standard operation take the group's alone ---
             Assert.Equal([RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], summary.Policies.Select(static policy => policy.Name));
@@ -120,6 +123,34 @@ namespace Tellma.Core.AspNetCore.Tests.Api
             {
                 return Assert.Single(projected, endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/" + relative, StringComparison.Ordinal));
             }
+        }
+
+        [Fact]
+        public async Task A_coded_report_its_own_export_and_the_reports_run_and_export_take_the_reports_policy_and_the_export_start_none()
+        {
+            await using TellmaTestHost host = await StartAsync(static options =>
+                options.Compose = static tellma => tellma.AddFeature(ProjectionModel.Feature(static contribution => contribution.ApiService<PjCodedReportService>())));
+            List<RouteEndpoint> projected = Projected(host);
+
+            // --- A [CodedReport] action names no policy, yet takes the reports' own, ahead of the web group's ---
+            RateChainSpec coded = RatePolicies.Resolve(Assert.Single(projected, static endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/pj-coded/exposure", StringComparison.Ordinal)).Metadata);
+            Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], coded.Policies.Select(static policy => policy.Name));
+            Assert.True(coded.HonorsPriority);
+
+            // --- Its own export action names none either, yet runs the report, so it takes the reports' policy too ---
+            RateChainSpec custom = RatePolicies.Resolve(Assert.Single(projected, static endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/pj-coded/exposure-export", StringComparison.Ordinal)).Metadata);
+            Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], custom.Policies.Select(static policy => policy.Name));
+
+            // --- The reports' export takes it; the export's start only enqueues, so it takes none, as a stack's start ---
+            RateChainSpec export = RatePolicies.Resolve(Assert.Single(projected, static endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/reports/export", StringComparison.Ordinal)).Metadata);
+            Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], export.Policies.Select(static policy => policy.Name));
+            RateChainSpec start = RatePolicies.Resolve(Assert.Single(projected, static endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/reports/export/start", StringComparison.Ordinal)).Metadata);
+            Assert.Equal([RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], start.Policies.Select(static policy => policy.Name));
+
+            // --- The stored and inline reports' run likewise: a tile's low-priority run takes the batch lane ---
+            RateChainSpec run = RatePolicies.Resolve(Assert.Single(projected, static endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/reports/run", StringComparison.Ordinal)).Metadata);
+            Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], run.Policies.Select(static policy => policy.Name));
+            Assert.True(run.HonorsPriority);
         }
 
         /// <summary>The projection table: each route kind's grant, tenant facts, contract, timeout, polling and step-up metadata.</summary>

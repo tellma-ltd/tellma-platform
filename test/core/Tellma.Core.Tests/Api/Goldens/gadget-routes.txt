@@ -102,6 +102,19 @@ POST /{tenantId}/api/web/reports/publish | publish | core.Report | entity | Enti
 POST /{tenantId}/api/web/reports/transfer | transfer | core.Report | entity | EntityActionRequest<TransferArguments> | EntitiesResult<Report> | core.Report:Transfer | mutation | bq570jZlNC8X
 POST /{tenantId}/api/web/reports/audience | audience | core.Report | api | IdRequest | ShareAudience | core.Report:Share | long, idempotent | UDwi6wN9by8t
 POST /{tenantId}/api/web/reports/run | run | core.Report | api | ReportRunRequest | ReportResult | core.Report:Read | long, idempotent | JCzGgz7WHToy
+POST /{tenantId}/api/web/reports/export | export | core.Report | api | ReportExportRequest | ExportOutcome | core.Report:Read | long, idempotent | I4kHIbUc37KS
+POST /{tenantId}/api/web/reports/export/start | export/start | core.Report | api | ReportExportRequest | JobAccepted | core.Report:Read | mutation, read-only | Th1-ZJWohpg1
+POST /{tenantId}/api/web/dashboards/query | query | core.Dashboard | - | QueryRequest | RowPage | core.Dashboard:Read | idempotent | PqV1-faRenCx
+POST /{tenantId}/api/web/dashboards/get | get | core.Dashboard | - | GetRequest | EntitiesResult<Dashboard> | core.Dashboard:Read | idempotent | Z7PRuBt1nNG2
+POST /{tenantId}/api/web/dashboards/get-by-ids | get-by-ids | core.Dashboard | - | GetByIdsRequest | EntitiesResult<Dashboard> | core.Dashboard:Read | idempotent | k7c57U-V1VvR
+POST /{tenantId}/api/web/dashboards/save | save | core.Dashboard | - | SaveRequest<Dashboard> | EntitiesResult<Dashboard> | core.Dashboard:Save | mutation | hMjvLhIXG4Ug
+POST /{tenantId}/api/web/dashboards/delete | delete | core.Dashboard | - | IdsRequest | AffectedResult | core.Dashboard:Delete | mutation | lisU15N3Oj5S
+POST /{tenantId}/api/web/dashboards/activate | activate | core.Dashboard | entity | EntityActionRequest | EntitiesResult<Dashboard> | core.Dashboard:Activate | mutation, idempotent | r33yumsf4rys
+POST /{tenantId}/api/web/dashboards/deactivate | deactivate | core.Dashboard | entity | EntityActionRequest | EntitiesResult<Dashboard> | core.Dashboard:Activate | mutation, idempotent | r33yumsf4rys
+POST /{tenantId}/api/web/dashboards/share | share | core.Dashboard | entity | EntityActionRequest<ShareArguments> | EntitiesResult<Dashboard> | core.Dashboard:Share | mutation | S33rd-Zl7zph
+POST /{tenantId}/api/web/dashboards/publish | publish | core.Dashboard | entity | EntityActionRequest<PublishArguments> | EntitiesResult<Dashboard> | core.Dashboard:Publish | mutation | tPAgjSkUNyra
+POST /{tenantId}/api/web/dashboards/transfer | transfer | core.Dashboard | entity | EntityActionRequest<TransferArguments> | EntitiesResult<Dashboard> | core.Dashboard:Transfer | mutation | xE4fl3uRsStF
+POST /{tenantId}/api/web/dashboards/audience | audience | core.Dashboard | api | IdRequest | ShareAudience | core.Dashboard:Share | long, idempotent | UDwi6wN9by8t
 POST /{tenantId}/api/web/gadgets/query | query | sm.SmGadget | - | QueryRequest | RowPage | sm.SmGadget:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/gadgets/get | get | sm.SmGadget | - | GetRequest | EntitiesResult<SmGadget> | sm.SmGadget:Read | idempotent | 5mezyF2jCvNp
 POST /{tenantId}/api/web/gadgets/get-by-ids | get-by-ids | sm.SmGadget | - | GetByIdsRequest | EntitiesResult<SmGadget> | sm.SmGadget:Read | idempotent | -dbsTnnQ9xYd
@@ -155,6 +168,7 @@ POST /{tenantId}/api/web/permissions/query | query | core.Permission | - | Query
 POST /{tenantId}/api/web/permissions/export | export | core.Permission | api | ExportRequest | ExportOutcome | core.Permission:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/permissions/export/start | export/start | core.Permission | api | ExportRequest | JobAccepted | core.Permission:Read | mutation, read-only | kc_m_3azZi7D
 POST /{tenantId}/api/web/outgoing-email-attachments/query | query | core.OutgoingEmailAttachment | - | QueryRequest | RowPage | core.OutgoingEmailAttachment:Read | idempotent | PqV1-faRenCx
+POST /{tenantId}/api/web/dashboard-widgets/query | query | core.DashboardWidget | - | QueryRequest | RowPage | core.DashboardWidget:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/gadget-parts/query | query | sm.SmGadgetPart | - | QueryRequest | RowPage | sm.SmGadgetPart:Read | idempotent | PqV1-faRenCx
 POST /{tenantId}/api/web/gadget-parts/export | export | sm.SmGadgetPart | api | ExportRequest | ExportOutcome | sm.SmGadgetPart:Read | long, idempotent | Fy5vEZu1-Mqy
 POST /{tenantId}/api/web/gadget-parts/export/start | export/start | sm.SmGadgetPart | api | ExportRequest | JobAccepted | sm.SmGadgetPart:Read | mutation, read-only | kc_m_3azZi7D

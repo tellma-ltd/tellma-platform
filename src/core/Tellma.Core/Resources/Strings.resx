@@ -1589,6 +1589,24 @@
   <data name="Core_Report_Action_Run_IncludeCount" xml:space="preserve">
     <value>Count the rows</value>
   </data>
+  <data name="Core_Report_Action_Export_Inline" xml:space="preserve">
+    <value>Inline report</value>
+  </data>
+  <data name="Core_Report_Action_Export_Key" xml:space="preserve">
+    <value>Coded report</value>
+  </data>
+  <data name="Core_Report_Action_Export_DashboardId" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_Inline" xml:space="preserve">
+    <value>Inline report</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_Key" xml:space="preserve">
+    <value>Coded report</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_DashboardId" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
   <data name="Core_Report_Tab_All" xml:space="preserve">
     <value>All reports</value>
   </data>
@@ -1597,6 +1615,93 @@
   </data>
   <data name="Core_Report_Tab_Shared" xml:space="preserve">
     <value>Shared with me</value>
+  </data>
+  <data name="Core_Dashboard" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="Core_Dashboard_Plural" xml:space="preserve">
+    <value>Dashboards</value>
+  </data>
+  <data name="Core_Dashboard_Title" xml:space="preserve">
+    <value>Title</value>
+  </data>
+  <data name="Core_Dashboard_RefreshMinutes" xml:space="preserve">
+    <value>Refresh every (minutes)</value>
+  </data>
+  <data name="Core_Dashboard_ParametersJson" xml:space="preserve">
+    <value>Parameters</value>
+  </data>
+  <data name="Core_Dashboard_OwnerId" xml:space="preserve">
+    <value>Owner</value>
+  </data>
+  <data name="Core_Dashboard_BasedOnId" xml:space="preserve">
+    <value>Based on</value>
+  </data>
+  <data name="Core_Dashboard_Widgets" xml:space="preserve">
+    <value>Widgets</value>
+  </data>
+  <data name="Core_DashboardWidget" xml:space="preserve">
+    <value>Widget</value>
+  </data>
+  <data name="Core_DashboardWidget_Plural" xml:space="preserve">
+    <value>Widgets</value>
+  </data>
+  <data name="Core_DashboardWidget_Dashboard" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="Core_DashboardWidget_DashboardId" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="Core_DashboardWidget_Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="Core_DashboardWidget_ReportId" xml:space="preserve">
+    <value>Report</value>
+  </data>
+  <data name="Core_DashboardWidget_ReportKey" xml:space="preserve">
+    <value>Built-in report</value>
+  </data>
+  <data name="Core_DashboardWidget_Title" xml:space="preserve">
+    <value>Title</value>
+  </data>
+  <data name="Core_DashboardWidget_X" xml:space="preserve">
+    <value>Column</value>
+  </data>
+  <data name="Core_DashboardWidget_Y" xml:space="preserve">
+    <value>Row</value>
+  </data>
+  <data name="Core_DashboardWidget_W" xml:space="preserve">
+    <value>Width</value>
+  </data>
+  <data name="Core_DashboardWidget_H" xml:space="preserve">
+    <value>Height</value>
+  </data>
+  <data name="Core_DashboardWidget_RefreshMinutes" xml:space="preserve">
+    <value>Refresh every (minutes)</value>
+  </data>
+  <data name="Core_DashboardWidget_SettingsJson" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Core_Dashboard_Action_Share_Set" xml:space="preserve">
+    <value>People to add or change</value>
+  </data>
+  <data name="Core_Dashboard_Action_Share_Remove" xml:space="preserve">
+    <value>People to remove</value>
+  </data>
+  <data name="Core_Dashboard_Action_Publish_Set" xml:space="preserve">
+    <value>Roles to add or change</value>
+  </data>
+  <data name="Core_Dashboard_Action_Publish_Remove" xml:space="preserve">
+    <value>Roles to remove</value>
+  </data>
+  <data name="Core_Dashboard_Action_Publish_Everyone" xml:space="preserve">
+    <value>Everyone</value>
+  </data>
+  <data name="Core_Dashboard_Action_Transfer_Owner" xml:space="preserve">
+    <value>New owner</value>
+  </data>
+  <data name="Core_Dashboard_Action_Audience" xml:space="preserve">
+    <value>Audience</value>
   </data>
   <data name="Report_UnknownMember" xml:space="preserve">
     <value>The report’s definition has a member that isn’t recognized or has the wrong shape, at {pointer}.</value>
@@ -1609,6 +1714,60 @@
   </data>
   <data name="Report_UnknownRoot" xml:space="preserve">
     <value>Reports can’t be built on “{root}”: it isn’t a source that can be queried.</value>
+  </data>
+  <data name="Dashboard_RefreshOutOfRange" xml:space="preserve">
+    <value>Refresh every {min, number} to 1,440 minutes, or leave it empty.</value>
+  </data>
+  <data name="Dashboard_ParametersInvalid" xml:space="preserve">
+    <value>The dashboard’s parameters aren’t valid: check each one’s key, type and members.</value>
+  </data>
+  <data name="Dashboard_TooManyParameters" xml:space="preserve">
+    <value>A dashboard can have at most {max, number} parameters.</value>
+  </data>
+  <data name="Dashboard_ParameterKeyInvalid" xml:space="preserve">
+    <value>The key of parameter {index, number} must start with a letter and hold at most 64 letters, digits and underscores.</value>
+  </data>
+  <data name="Dashboard_ParameterKeyDuplicate" xml:space="preserve">
+    <value>The key of parameter {index, number} is already used by another parameter.</value>
+  </data>
+  <data name="Dashboard_ParameterEntityInvalid" xml:space="preserve">
+    <value>Parameter {index, number} can only pick from a list that can be searched, and only when its type is Numeric.</value>
+  </data>
+  <data name="Dashboard_ParameterDisplayInvalid" xml:space="preserve">
+    <value>{rule, select, enum-source {Parameter {index, number} shows labels: give it either a named list or its own choices.} unknown-enum {Parameter {index, number} shows labels from a list that doesn’t exist.} choice {One of the choices of parameter {index, number} isn’t valid.} other {The display of parameter {index, number} doesn’t suit its type.}}</value>
+  </data>
+  <data name="Dashboard_WidgetTypeUnknown" xml:space="preserve">
+    <value>The widget type “{type}” isn’t available.</value>
+  </data>
+  <data name="Dashboard_WidgetSubjectInvalid" xml:space="preserve">
+    <value>A report widget shows exactly one report, and other widgets show none.</value>
+  </data>
+  <data name="Dashboard_ReportKeyInvalid" xml:space="preserve">
+    <value>This built-in report isn’t available.</value>
+  </data>
+  <data name="Dashboard_ReportInvisible" xml:space="preserve">
+    <value>You can’t add this report: you don’t have access to it.</value>
+  </data>
+  <data name="Dashboard_WidgetOutOfGrid" xml:space="preserve">
+    <value>This widget doesn’t fit the dashboard’s grid.</value>
+  </data>
+  <data name="Dashboard_WidgetsOverlap" xml:space="preserve">
+    <value>This widget overlaps widget {other, number}.</value>
+  </data>
+  <data name="Dashboard_SettingsInvalid" xml:space="preserve">
+    <value>This widget’s settings aren’t valid.</value>
+  </data>
+  <data name="Dashboard_BindingUnknown" xml:space="preserve">
+    <value>This widget binds a parameter that the report or the dashboard doesn’t have.</value>
+  </data>
+  <data name="Dashboard_BindingTypeMismatch" xml:space="preserve">
+    <value>The dashboard parameter that feeds “{key}” has a different type.</value>
+  </data>
+  <data name="Dashboard_BindingValueInvalid" xml:space="preserve">
+    <value>The value set for “{key}” doesn’t suit its type.</value>
+  </data>
+  <data name="Dashboard_WidgetParameterRequired" xml:space="preserve">
+    <value>The report needs a value for “{label}”: set one, or feed it from a required dashboard parameter.</value>
   </data>
   <data name="Report_KindMismatch" xml:space="preserve">
     <value>The report’s definition doesn’t match its kind: it must describe {kind, select, list {a list} summary {a summary} pivot {a pivot} other {a chart}} and nothing else.</value>
@@ -1735,6 +1894,16 @@
   </data>
   <data name="Core_Dashboard_DefaultTitle" xml:space="preserve">
     <value>Untitled dashboard</value>
+  </data>
+  <!-- Report exports: the captions a sheet writes for a total, the (None) member and a member's own rows -->
+  <data name="Core_Report_ExportTotal" xml:space="preserve">
+    <value>Total</value>
+  </data>
+  <data name="Core_Report_ExportNone" xml:space="preserve">
+    <value>(None)</value>
+  </data>
+  <data name="Core_Report_ExportDirect" xml:space="preserve">
+    <value>{label} (direct)</value>
   </data>
   <data name="Core_Job_ExportReport" xml:space="preserve">
     <value>Exporting {title}</value>
@@ -1885,6 +2054,9 @@
   </data>
   <data name="NotificationType_core_report_shared" xml:space="preserve">
     <value>A report was shared with you</value>
+  </data>
+  <data name="NotificationType_core_dashboard_shared" xml:space="preserve">
+    <value>A dashboard was shared with you</value>
   </data>
   <!-- The email outbox: the outgoing emails' labels, its codes, its sending and retention jobs' labels, the retention's progress and its failure notice -->
   <data name="Core_OutgoingEmail" xml:space="preserve">

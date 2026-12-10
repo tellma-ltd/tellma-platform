@@ -1913,7 +1913,9 @@ A widget type is a `tmWidget(key, …)` declaration in a feature's `widgets`: it
 (a lazy component), default and minimum sizes, the permission its tiles require, and whether its
 tiles show the status line. The core feature declares the three built-in lists:
 `core.assignments-to-me` and `core.assignments-by-me`, the open assignments either way, and
-`core.recents`, the recently visited pages. The app's configuration check holds
+`core.recents`, the recently visited pages; and `core.report`, a stored or a coded report with a
+status line, whose body shows the unavailable state until the report host's widget mode renders
+the report there. The app's configuration check holds
 the declarations to the server's emitted widget types, so a type the server does not register
 fails the check. A widget (`TmDashboardWidgetModel`) places one type on a dashboard: its key, its
 title, its box on twelve columns of 30 px rows, and its settings.

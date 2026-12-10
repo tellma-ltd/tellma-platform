@@ -35,6 +35,21 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
+                name: "sq_Dashboards",
+                schema: "core",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_DashboardShares",
+                schema: "core",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
+                name: "sq_DashboardWidgets",
+                schema: "core",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
                 name: "sq_Exports",
                 schema: "core",
                 startValue: 1000L);
@@ -323,6 +338,61 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 })
                 .Annotation("SqlServer:IsTemporal", true)
                 .Annotation("SqlServer:TemporalHistoryTableName", "UsersHistory")
+                .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
+                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
+                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
+
+            migrationBuilder.CreateTable(
+                name: "Dashboards",
+                schema: "core",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    RefreshMinutes = table.Column<int>(type: "int", nullable: true),
+                    ParametersJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    OwnerId = table.Column<int>(type: "int", nullable: true),
+                    BasedOnId = table.Column<int>(type: "int", nullable: true),
+                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true)
+                        .Annotation("Relational:DefaultConstraintName", "DF_Dashboards_IsActive"),
+                    ValidFrom = table.Column<DateTime>(type: "datetime2", nullable: false)
+                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
+                    ValidTo = table.Column<DateTime>(type: "datetime2", nullable: false)
+                        .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    CreatedById = table.Column<int>(type: "int", nullable: false),
+                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
+                    ModifiedById = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Dashboards", x => x.Id);
+                    table.CheckConstraint("CK_Dashboards_Id", "[Id] > 0");
+                    table.CheckConstraint("CK_Dashboards_RefreshMinutes", "[RefreshMinutes] BETWEEN 1 AND 1440");
+                    table.ForeignKey(
+                        name: "FK_Dashboards_CreatedById",
+                        column: x => x.CreatedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Dashboards_ModifiedById",
+                        column: x => x.ModifiedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Dashboards_OwnerId",
+                        column: x => x.OwnerId,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                })
+                .Annotation("SqlServer:IsTemporal", true)
+                .Annotation("SqlServer:TemporalHistoryTableName", "DashboardsHistory")
                 .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
                 .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
@@ -771,6 +841,114 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
+
+            migrationBuilder.CreateTable(
+                name: "DashboardWidgets",
+                schema: "core",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    DashboardId = table.Column<int>(type: "int", nullable: false),
+                    Type = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false),
+                    ReportId = table.Column<int>(type: "int", nullable: true),
+                    ReportKey = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: true),
+                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Description = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    Description2 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    Description3 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    X = table.Column<int>(type: "int", nullable: false),
+                    Y = table.Column<int>(type: "int", nullable: false),
+                    W = table.Column<int>(type: "int", nullable: false),
+                    H = table.Column<int>(type: "int", nullable: false),
+                    RefreshMinutes = table.Column<int>(type: "int", nullable: true),
+                    SettingsJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ValidFrom = table.Column<DateTime>(type: "datetime2", nullable: false)
+                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
+                    ValidTo = table.Column<DateTime>(type: "datetime2", nullable: false)
+                        .Annotation("SqlServer:TemporalIsPeriodEndColumn", true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_DashboardWidgets", x => x.Id);
+                    table.CheckConstraint("CK_DashboardWidgets_Grid", "[X] >= 0 AND [W] BETWEEN 1 AND 12 AND [X] + [W] <= 12 AND [Y] BETWEEN 0 AND 1000 AND [H] BETWEEN 1 AND 24");
+                    table.CheckConstraint("CK_DashboardWidgets_Id", "[Id] > 0");
+                    table.CheckConstraint("CK_DashboardWidgets_OneReport", "[ReportId] IS NULL OR [ReportKey] IS NULL");
+                    table.CheckConstraint("CK_DashboardWidgets_RefreshMinutes", "[RefreshMinutes] BETWEEN 1 AND 1440");
+                    table.ForeignKey(
+                        name: "FK_DashboardWidgets_DashboardId",
+                        column: x => x.DashboardId,
+                        principalSchema: "core",
+                        principalTable: "Dashboards",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_DashboardWidgets_ReportId",
+                        column: x => x.ReportId,
+                        principalSchema: "core",
+                        principalTable: "Reports",
+                        principalColumn: "Id");
+                })
+                .Annotation("SqlServer:IsTemporal", true)
+                .Annotation("SqlServer:TemporalHistoryTableName", "DashboardWidgetsHistory")
+                .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
+                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
+                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
+
+            migrationBuilder.CreateTable(
+                name: "DashboardShares",
+                schema: "core",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false),
+                    DashboardId = table.Column<int>(type: "int", nullable: false),
+                    UserId = table.Column<int>(type: "int", nullable: true),
+                    RoleId = table.Column<int>(type: "int", nullable: true),
+                    Access = table.Column<string>(type: "varchar(8)", unicode: false, maxLength: 8, nullable: false),
+                    SharedById = table.Column<int>(type: "int", nullable: false),
+                    SharedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: false),
+                    ValidFrom = table.Column<DateTime>(type: "datetime2", nullable: false)
+                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
+                    ValidTo = table.Column<DateTime>(type: "datetime2", nullable: false)
+                        .Annotation("SqlServer:TemporalIsPeriodEndColumn", true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_DashboardShares", x => x.Id);
+                    table.CheckConstraint("CK_DashboardShares_EveryoneView", "[UserId] IS NOT NULL OR [RoleId] IS NOT NULL OR [Access] = 'View'");
+                    table.CheckConstraint("CK_DashboardShares_Id", "[Id] > 0");
+                    table.CheckConstraint("CK_DashboardShares_Target", "[UserId] IS NULL OR [RoleId] IS NULL");
+                    table.ForeignKey(
+                        name: "FK_DashboardShares_DashboardId",
+                        column: x => x.DashboardId,
+                        principalSchema: "core",
+                        principalTable: "Dashboards",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_DashboardShares_RoleId",
+                        column: x => x.RoleId,
+                        principalSchema: "core",
+                        principalTable: "Roles",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_DashboardShares_SharedById",
+                        column: x => x.SharedById,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_DashboardShares_UserId",
+                        column: x => x.UserId,
+                        principalSchema: "core",
+                        principalTable: "Users",
+                        principalColumn: "Id");
+                })
+                .Annotation("SqlServer:IsTemporal", true)
+                .Annotation("SqlServer:TemporalHistoryTableName", "DashboardSharesHistory")
+                .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
+                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
+                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.CreateTable(
                 name: "Permissions",
@@ -3558,6 +3736,85 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_Dashboards_OwnerId",
+                schema: "core",
+                table: "Dashboards",
+                column: "OwnerId")
+                .Annotation("SqlServer:Include", new[] { "IsActive" });
+
+            migrationBuilder.CreateIndex(
+                name: "UX_Dashboards_Code",
+                schema: "core",
+                table: "Dashboards",
+                column: "Code",
+                unique: true,
+                filter: "[Code] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DashboardShares_DashboardId",
+                schema: "core",
+                table: "DashboardShares",
+                column: "DashboardId")
+                .Annotation("SqlServer:Include", new[] { "UserId", "RoleId", "Access" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DashboardShares_RoleId",
+                schema: "core",
+                table: "DashboardShares",
+                column: "RoleId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DashboardShares_SharedById",
+                schema: "core",
+                table: "DashboardShares",
+                column: "SharedById");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DashboardShares_UserId",
+                schema: "core",
+                table: "DashboardShares",
+                column: "UserId");
+
+            migrationBuilder.CreateIndex(
+                name: "UX_DashboardShares_Everyone",
+                schema: "core",
+                table: "DashboardShares",
+                column: "DashboardId",
+                unique: true,
+                filter: "[UserId] IS NULL AND [RoleId] IS NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "UX_DashboardShares_Role",
+                schema: "core",
+                table: "DashboardShares",
+                columns: new[] { "DashboardId", "RoleId" },
+                unique: true,
+                filter: "[RoleId] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "UX_DashboardShares_User",
+                schema: "core",
+                table: "DashboardShares",
+                columns: new[] { "DashboardId", "UserId" },
+                unique: true,
+                filter: "[UserId] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DashboardWidgets_DashboardId",
+                schema: "core",
+                table: "DashboardWidgets",
+                column: "DashboardId")
+                .Annotation("SqlServer:Include", new[] { "Id" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_DashboardWidgets_ReportId",
+                schema: "core",
+                table: "DashboardWidgets",
+                column: "ReportId",
+                filter: "[ReportId] IS NOT NULL")
+                .Annotation("SqlServer:Include", new[] { "DashboardId" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Exports_CreatedBy",
                 schema: "core",
                 table: "Exports",
@@ -4028,6 +4285,80 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     new TableTypeColumnDefinition { Name = "CaptionJson", StoreType = "nvarchar(4000)", IsNullable = true, MaxLength = 4000 },
                     new TableTypeColumnDefinition { Name = "ClosedAt", StoreType = "datetimeoffset(3)", IsNullable = true, Precision = 3 },
                     new TableTypeColumnDefinition { Name = "ClosedById", StoreType = "int", IsNullable = true },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "DashboardSharesList",
+                physicalName: "DashboardSharesList_b6944ebc",
+                schema: "core",
+                scope: "tellma.tenant",
+                definitionHash: "b6944ebc434ac3504dec36be5d654913e7af49b2385a916bb45281b5922f66c9",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "DashboardId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "UserId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "RoleId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "Access", StoreType = "varchar(8)", MaxLength = 8 },
+                    new TableTypeColumnDefinition { Name = "SharedById", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "SharedAt", StoreType = "datetimeoffset(3)", Precision = 3 },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "DashboardWidgetsList",
+                physicalName: "DashboardWidgetsList_4d3fa103",
+                schema: "core",
+                scope: "tellma.tenant",
+                definitionHash: "4d3fa103e501fe2f7e719163f23019c088232404712eed8cb18fbc70d8e0ad8f",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "DashboardId", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Type", StoreType = "varchar(64)", MaxLength = 64 },
+                    new TableTypeColumnDefinition { Name = "ReportId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "ReportKey", StoreType = "varchar(64)", IsNullable = true, MaxLength = 64 },
+                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Description", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "Description2", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "Description3", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "X", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Y", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "W", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "H", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "RefreshMinutes", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "SettingsJson", StoreType = "nvarchar(max)", IsNullable = true },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "DashboardsList",
+                physicalName: "DashboardsList_60ceffbd",
+                schema: "core",
+                scope: "tellma.tenant",
+                definitionHash: "60ceffbd0e5c24ef4b0f4f33e6bfffba1ee4480d3b283a045e933ab2c36c931d",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
+                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "RefreshMinutes", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "ParametersJson", StoreType = "nvarchar(max)", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "OwnerId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "BasedOnId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "IsActive", StoreType = "bit" },
+                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
+                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
                 },
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
@@ -4810,7 +5141,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
 
-            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRowList_2c2b24d8", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
+            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_4d3fa103", "DashboardsList_60ceffbd", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRowList_2c2b24d8", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
         }
 
         /// <inheritdoc />
@@ -4836,6 +5167,24 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             migrationBuilder.DropTable(
                 name: "CalendarMonths",
                 schema: "core");
+
+            migrationBuilder.DropTable(
+                name: "DashboardShares",
+                schema: "core")
+                .Annotation("SqlServer:IsTemporal", true)
+                .Annotation("SqlServer:TemporalHistoryTableName", "DashboardSharesHistory")
+                .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
+                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
+                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
+
+            migrationBuilder.DropTable(
+                name: "DashboardWidgets",
+                schema: "core")
+                .Annotation("SqlServer:IsTemporal", true)
+                .Annotation("SqlServer:TemporalHistoryTableName", "DashboardWidgetsHistory")
+                .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
+                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
+                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.DropTable(
                 name: "Exports",
@@ -4932,6 +5281,15 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 schema: "core");
 
             migrationBuilder.DropTable(
+                name: "Dashboards",
+                schema: "core")
+                .Annotation("SqlServer:IsTemporal", true)
+                .Annotation("SqlServer:TemporalHistoryTableName", "DashboardsHistory")
+                .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
+                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
+                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
+
+            migrationBuilder.DropTable(
                 name: "OutgoingEmails",
                 schema: "core");
 
@@ -4986,6 +5344,18 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
             migrationBuilder.DropSequence(
                 name: "sq_Blobs",
+                schema: "core");
+
+            migrationBuilder.DropSequence(
+                name: "sq_Dashboards",
+                schema: "core");
+
+            migrationBuilder.DropSequence(
+                name: "sq_DashboardShares",
+                schema: "core");
+
+            migrationBuilder.DropSequence(
+                name: "sq_DashboardWidgets",
                 schema: "core");
 
             migrationBuilder.DropSequence(

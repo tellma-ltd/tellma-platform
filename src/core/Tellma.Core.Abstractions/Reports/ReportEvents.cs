@@ -26,5 +26,12 @@ namespace Tellma.Core.Abstractions.Reports
         ///     it, error when only a developer can; with the report, the measure's pointer and the reason.
         /// </summary>
         public const int MeasureFailed = 3302;
+
+        /// <summary>
+        ///     Warning: a coded report's method echoed a default for a parameter its arguments record
+        ///     declares without one, so the client and the agents were told no default applies; with
+        ///     the report's key and the parameter's.
+        /// </summary>
+        public const int DefaultUndeclared = 3303;
     }
 }

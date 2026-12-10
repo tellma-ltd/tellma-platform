@@ -39,6 +39,14 @@ namespace Tellma.Core.Tests.Composition.Checks
             Assert.Equal(
                 [
                     new SecurableDescriptor("core.Assignment", "Read", "core.Assignment", false, "core", null),
+                    new SecurableDescriptor("core.Dashboard", "Read", "core.Dashboard", false, "core", null),
+                    new SecurableDescriptor("core.Dashboard", "Save", "core.Dashboard", false, "core", null),
+                    new SecurableDescriptor("core.Dashboard", "Delete", "core.Dashboard", false, "core", null),
+                    new SecurableDescriptor("core.Dashboard", "Activate", "core.Dashboard", false, "core", null),
+                    new SecurableDescriptor("core.Dashboard", "Share", "core.Dashboard", false, "core", null),
+                    new SecurableDescriptor("core.Dashboard", "Publish", "core.Dashboard", false, "core", null),
+                    new SecurableDescriptor("core.Dashboard", "Transfer", "core.Dashboard", false, "core", null),
+                    new SecurableDescriptor("core.DashboardWidget", "Read", "core.DashboardWidget", false, "core", new SecurableOwner("core.Dashboard", "Dashboard")),
                     new SecurableDescriptor("core.Export", "Read", "core.Export", false, "core", null),
                     new SecurableDescriptor("core.Export", "Delete", "core.Export", false, "core", null),
                     new SecurableDescriptor("core.Import", "Read", "core.Import", false, "core", null),

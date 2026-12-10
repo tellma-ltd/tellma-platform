@@ -5,16 +5,17 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Microsoft.SqlServer.Types;
 using Tellma.Core.Data;
 using Tellma.Core.EntityFrameworkCore.TableTypes;
 
 #nullable disable
 
-namespace Tellma.Core.Migrator.TestDistribution.Migrations
+namespace Tellma.Distro.Acme.Migrator.Migrations.Tenant
 {
     [DbContext(typeof(TellmaDbContext))]
-    [Migration("20261204061139_Initial")]
-    partial class Initial
+    [Migration("20261210144114_InitialTenant")]
+    partial class InitialTenant
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -22,7 +23,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .UseCollation("Latin1_General_100_CI_AS")
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128)
                 .HasAnnotation("Relational:UseNamedDefaultConstraints", true);
 
@@ -34,10 +35,28 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             modelBuilder.HasSequence<int>("sq_Blobs", "core")
                 .StartsAt(1000L);
 
-            modelBuilder.HasSequence<int>("sq_Exports", "core")
+            modelBuilder.HasSequence<int>("sq_Centers", "gl")
                 .StartsAt(1000L);
 
-            modelBuilder.HasSequence<int>("sq_Gadgets", "probe")
+            modelBuilder.HasSequence<int>("sq_Currencies", "acme")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_CustomerContacts", "acme")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_Customers", "acme")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_Dashboards", "core")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_DashboardShares", "core")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_DashboardWidgets", "core")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_Exports", "core")
                 .StartsAt(1000L);
 
             modelBuilder.HasSequence<int>("sq_Imports", "core")
@@ -68,6 +87,15 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .StartsAt(1000L);
 
             modelBuilder.HasSequence<int>("sq_Roles", "core")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_SalesInvoiceAttachments", "acme")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_SalesInvoiceLines", "acme")
+                .StartsAt(1000L);
+
+            modelBuilder.HasSequence<int>("sq_SalesInvoices", "acme")
                 .StartsAt(1000L);
 
             modelBuilder.HasSequence<int>("sq_Schedules", "core")
@@ -745,6 +773,312 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         {
                             t.HasCheckConstraint("CK_Blobs_Id", "[Id] > 0");
                         });
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Dashboards.Dashboard", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("BasedOnId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true, "DF_Dashboards_IsActive");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("ModifiedById")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("OwnerId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ParametersJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("RefreshMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Title2")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Title3")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime>("ValidFrom")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidFrom")
+                        .HasAnnotation("Tellma:TableType:Excluded", true);
+
+                    b.Property<DateTime>("ValidTo")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidTo")
+                        .HasAnnotation("Tellma:TableType:Excluded", true);
+
+                    b.HasKey("Id")
+                        .HasName("PK_Dashboards");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Dashboards_Code")
+                        .HasFilter("[Code] IS NOT NULL");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("IX_Dashboards_OwnerId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("OwnerId"), new[] { "IsActive" });
+
+                    b.ToTable("Dashboards", "core", t =>
+                        {
+                            t.HasCheckConstraint("CK_Dashboards_Id", "[Id] > 0");
+
+                            t.HasCheckConstraint("CK_Dashboards_RefreshMinutes", "[RefreshMinutes] BETWEEN 1 AND 1440");
+                        });
+
+                    b
+                        .ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("DashboardsHistory", "core");
+                                ttb
+                                    .HasPeriodStart("ValidFrom")
+                                    .HasColumnName("ValidFrom");
+                                ttb
+                                    .HasPeriodEnd("ValidTo")
+                                    .HasColumnName("ValidTo");
+                            }))
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Dashboards.DashboardShare", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RoleId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("SharedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetimeoffset(3)");
+
+                    b.Property<int>("SharedById")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ValidFrom")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidFrom")
+                        .HasAnnotation("Tellma:TableType:Excluded", true);
+
+                    b.Property<DateTime>("ValidTo")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidTo")
+                        .HasAnnotation("Tellma:TableType:Excluded", true);
+
+                    b.HasKey("Id")
+                        .HasName("PK_DashboardShares");
+
+                    b.HasIndex("DashboardId")
+                        .HasDatabaseName("IX_DashboardShares_DashboardId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DashboardId"), new[] { "UserId", "RoleId", "Access" });
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("IX_DashboardShares_RoleId");
+
+                    b.HasIndex("SharedById")
+                        .HasDatabaseName("IX_DashboardShares_SharedById");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_DashboardShares_UserId");
+
+                    b.HasIndex(new[] { "DashboardId" }, "UX_DashboardShares_Everyone")
+                        .IsUnique()
+                        .HasFilter("[UserId] IS NULL AND [RoleId] IS NULL");
+
+                    b.HasIndex(new[] { "DashboardId", "RoleId" }, "UX_DashboardShares_Role")
+                        .IsUnique()
+                        .HasFilter("[RoleId] IS NOT NULL");
+
+                    b.HasIndex(new[] { "DashboardId", "UserId" }, "UX_DashboardShares_User")
+                        .IsUnique()
+                        .HasFilter("[UserId] IS NOT NULL");
+
+                    b.ToTable("DashboardShares", "core", t =>
+                        {
+                            t.HasCheckConstraint("CK_DashboardShares_EveryoneView", "[UserId] IS NOT NULL OR [RoleId] IS NOT NULL OR [Access] = 'View'");
+
+                            t.HasCheckConstraint("CK_DashboardShares_Id", "[Id] > 0");
+
+                            t.HasCheckConstraint("CK_DashboardShares_Target", "[UserId] IS NULL OR [RoleId] IS NULL");
+                        });
+
+                    b
+                        .ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("DashboardSharesHistory", "core");
+                                ttb
+                                    .HasPeriodStart("ValidFrom")
+                                    .HasColumnName("ValidFrom");
+                                ttb
+                                    .HasPeriodEnd("ValidTo")
+                                    .HasColumnName("ValidTo");
+                            }))
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Dashboards.DashboardWidget", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DashboardId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<string>("Description2")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<string>("Description3")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<int>("H")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RefreshMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ReportId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReportKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("SettingsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Title2")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Title3")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime>("ValidFrom")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidFrom")
+                        .HasAnnotation("Tellma:TableType:Excluded", true);
+
+                    b.Property<DateTime>("ValidTo")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidTo")
+                        .HasAnnotation("Tellma:TableType:Excluded", true);
+
+                    b.Property<int>("W")
+                        .HasColumnType("int");
+
+                    b.Property<int>("X")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Y")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_DashboardWidgets");
+
+                    b.HasIndex("DashboardId")
+                        .HasDatabaseName("IX_DashboardWidgets_DashboardId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DashboardId"), new[] { "Id" });
+
+                    b.HasIndex("ReportId")
+                        .HasDatabaseName("IX_DashboardWidgets_ReportId")
+                        .HasFilter("[ReportId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ReportId"), new[] { "DashboardId" });
+
+                    b.ToTable("DashboardWidgets", "core", t =>
+                        {
+                            t.HasCheckConstraint("CK_DashboardWidgets_Grid", "[X] >= 0 AND [W] BETWEEN 1 AND 12 AND [X] + [W] <= 12 AND [Y] BETWEEN 0 AND 1000 AND [H] BETWEEN 1 AND 24");
+
+                            t.HasCheckConstraint("CK_DashboardWidgets_Id", "[Id] > 0");
+
+                            t.HasCheckConstraint("CK_DashboardWidgets_OneReport", "[ReportId] IS NULL OR [ReportKey] IS NULL");
+
+                            t.HasCheckConstraint("CK_DashboardWidgets_RefreshMinutes", "[RefreshMinutes] BETWEEN 1 AND 1440");
+                        });
+
+                    b
+                        .ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("DashboardWidgetsHistory", "core");
+                                ttb
+                                    .HasPeriodStart("ValidFrom")
+                                    .HasColumnName("ValidFrom");
+                                ttb
+                                    .HasPeriodEnd("ValidTo")
+                                    .HasColumnName("ValidTo");
+                            }))
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
                 });
 
             modelBuilder.Entity("Tellma.Core.Abstractions.Email.OutgoingEmail", b =>
@@ -19951,43 +20285,6 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Tellma.Core.Migrator.TestDistribution.Gadget", b =>
-                {
-                    b.Property<int>("Id")
-                        .HasColumnType("int");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasPrecision(7)
-                        .HasColumnType("datetimeoffset(7)");
-
-                    b.Property<int>("CreatedById")
-                        .HasColumnType("int");
-
-                    b.Property<DateTimeOffset>("ModifiedAt")
-                        .HasPrecision(7)
-                        .HasColumnType("datetimeoffset(7)");
-
-                    b.Property<int>("ModifiedById")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("nvarchar(255)");
-
-                    b.HasKey("Id")
-                        .HasName("PK_Gadgets");
-
-                    b.ToTable("Gadgets", "probe", t =>
-                        {
-                            t.HasCheckConstraint("CK_Gadgets_Id", "[Id] > 0");
-                        });
-
-                    b
-                        .HasAnnotation("Tellma:TableType:Enabled", true)
-                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
-                });
-
             modelBuilder.Entity("Tellma.Core.Notifications.NotificationPreferenceRow", b =>
                 {
                     b.Property<int>("UserId")
@@ -20009,6 +20306,413 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .HasName("PK_NotificationPreferences");
 
                     b.ToTable("NotificationPreferences", "core");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.Currency", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("ModifiedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Name2")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Name3")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_Currencies");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Currencies_Code");
+
+                    b.ToTable("Currencies", "acme", t =>
+                        {
+                            t.HasCheckConstraint("CK_Currencies_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.Customer", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("CreditLimit")
+                        .HasColumnType("decimal(19,4)");
+
+                    b.Property<int?>("CurrencyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CustomerType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(10)");
+
+                    b.Property<int?>("ImageId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true, "DF_Customers_IsActive");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("ModifiedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Name2")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Name3")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_Customers");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Customers_Code");
+
+                    b.HasIndex("CurrencyId")
+                        .HasDatabaseName("IX_Customers_CurrencyId");
+
+                    b.HasIndex("ImageId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Customers_ImageId")
+                        .HasFilter("[ImageId] IS NOT NULL");
+
+                    b.HasIndex("IsActive", "Name")
+                        .HasDatabaseName("IX_Customers_IsActive_Name");
+
+                    b.ToTable("Customers", "acme", t =>
+                        {
+                            t.HasCheckConstraint("CK_Customers_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.CustomerContact", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Mobile")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_CustomerContacts");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("IX_CustomerContacts_CustomerId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CustomerId"), new[] { "Id" });
+
+                    b.ToTable("CustomerContacts", "acme", t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerContacts_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.MyCenter", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ActiveSubtreeCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1, "DF_Centers_ActiveSubtreeCount");
+
+                    b.Property<string>("CenterType")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(12)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true, "DF_Centers_IsActive");
+
+                    b.Property<int?>("ManagerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("ModifiedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Name2")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Name3")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<SqlHierarchyId>("Node")
+                        .HasColumnType("hierarchyid")
+                        .HasAnnotation("Tellma:TableType:Excluded", true);
+
+                    b.Property<int?>("ParentId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SubtreeCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1, "DF_Centers_SubtreeCount");
+
+                    b.HasKey("Id")
+                        .HasName("PK_Centers");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Centers_Code");
+
+                    b.HasIndex("ManagerId")
+                        .HasDatabaseName("IX_Centers_ManagerId");
+
+                    b.HasIndex("Node")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Centers_Node");
+
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("IX_Centers_ParentId");
+
+                    b.HasIndex("IsActive", "Name")
+                        .HasDatabaseName("IX_Centers_IsActive_Name");
+
+                    b.ToTable("Centers", "gl", t =>
+                        {
+                            t.HasCheckConstraint("CK_Centers_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]")
+                        .HasAnnotation("Tellma:Tree:MaxDepth", 32);
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.SalesInvoice", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsClosed")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsPosted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
+                    b.Property<int>("ModifiedById")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("PostingDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("SerialNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_SalesInvoices");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("IX_SalesInvoices_CustomerId");
+
+                    b.HasIndex("SerialNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SalesInvoices_SerialNumber");
+
+                    b.HasIndex("CustomerId", "PostingDate")
+                        .HasDatabaseName("IX_SalesInvoices_CustomerId_PostingDate");
+
+                    b.ToTable("SalesInvoices", "acme", t =>
+                        {
+                            t.HasCheckConstraint("CK_SalesInvoices_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.SalesInvoiceAttachment", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("FileId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("InvoiceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_SalesInvoiceAttachments");
+
+                    b.HasIndex("FileId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SalesInvoiceAttachments_FileId")
+                        .HasFilter("[FileId] IS NOT NULL");
+
+                    b.HasIndex("InvoiceId")
+                        .HasDatabaseName("IX_SalesInvoiceAttachments_InvoiceId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("InvoiceId"), new[] { "Id" });
+
+                    b.ToTable("SalesInvoiceAttachments", "acme", t =>
+                        {
+                            t.HasCheckConstraint("CK_SalesInvoiceAttachments_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.SalesInvoiceLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(19,4)");
+
+                    b.Property<int>("CenterId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int>("InvoiceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_SalesInvoiceLines");
+
+                    b.HasIndex("CenterId")
+                        .HasDatabaseName("IX_SalesInvoiceLines_CenterId");
+
+                    b.HasIndex("InvoiceId")
+                        .HasDatabaseName("IX_SalesInvoiceLines_InvoiceId");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("InvoiceId"), new[] { "Id" });
+
+                    b.ToTable("SalesInvoiceLines", "acme", t =>
+                        {
+                            t.HasCheckConstraint("CK_SalesInvoiceLines_Id", "[Id] > 0");
+                        });
+
+                    b
+                        .HasAnnotation("Tellma:TableType:Enabled", true)
+                        .HasAnnotation("Tellma:TableType:Grants", "[\"tellma_app\"]");
                 });
 
             modelBuilder.Entity("Tellma.Core.Abstractions.Access.Permission", b =>
@@ -20114,6 +20818,74 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_Blobs_CreatedById");
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Dashboards.Dashboard", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Dashboards_CreatedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Dashboards_ModifiedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Dashboards_OwnerId");
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Dashboards.DashboardShare", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Dashboards.Dashboard", null)
+                        .WithMany()
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_DashboardShares_DashboardId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_DashboardShares_RoleId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("SharedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DashboardShares_SharedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_DashboardShares_UserId");
+                });
+
+            modelBuilder.Entity("Tellma.Core.Abstractions.Dashboards.DashboardWidget", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Dashboards.Dashboard", null)
+                        .WithMany()
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_DashboardWidgets_DashboardId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Reports.Report", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_DashboardWidgets_ReportId");
                 });
 
             modelBuilder.Entity("Tellma.Core.Abstractions.Email.OutgoingEmail", b =>
@@ -20426,23 +21198,6 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .HasConstraintName("FK_ScheduleStates_ScheduleId");
                 });
 
-            modelBuilder.Entity("Tellma.Core.Migrator.TestDistribution.Gadget", b =>
-                {
-                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
-                        .WithMany()
-                        .HasForeignKey("CreatedById")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired()
-                        .HasConstraintName("FK_Gadgets_CreatedById");
-
-                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
-                        .WithMany()
-                        .HasForeignKey("ModifiedById")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired()
-                        .HasConstraintName("FK_Gadgets_ModifiedById");
-                });
-
             modelBuilder.Entity("Tellma.Core.Notifications.NotificationPreferenceRow", b =>
                 {
                     b.HasOne("Tellma.Core.Abstractions.Access.User", null)
@@ -20452,6 +21207,224 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_NotificationPreferences_UserId");
                 });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.Currency", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Currencies_CreatedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Currencies_ModifiedById");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.Customer", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Customers_CreatedById");
+
+                    b.HasOne("Tellma.Distro.Acme.Entities.Currency", null)
+                        .WithMany()
+                        .HasForeignKey("CurrencyId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Customers_CurrencyId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Blobs.Blob", null)
+                        .WithOne()
+                        .HasForeignKey("Tellma.Distro.Acme.Entities.Customer", "ImageId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Customers_ImageId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Customers_ModifiedById");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.CustomerContact", b =>
+                {
+                    b.HasOne("Tellma.Distro.Acme.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_CustomerContacts_CustomerId");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.MyCenter", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Centers_CreatedById");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ManagerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Centers_ManagerId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_Centers_ModifiedById");
+
+                    b.HasOne("Tellma.Distro.Acme.Entities.MyCenter", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Centers_ParentId");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.SalesInvoice", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SalesInvoices_CreatedById");
+
+                    b.HasOne("Tellma.Distro.Acme.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SalesInvoices_CustomerId");
+
+                    b.HasOne("Tellma.Core.Abstractions.Access.User", null)
+                        .WithMany()
+                        .HasForeignKey("ModifiedById")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SalesInvoices_ModifiedById");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.SalesInvoiceAttachment", b =>
+                {
+                    b.HasOne("Tellma.Core.Abstractions.Blobs.Blob", null)
+                        .WithOne()
+                        .HasForeignKey("Tellma.Distro.Acme.Entities.SalesInvoiceAttachment", "FileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_SalesInvoiceAttachments_FileId");
+
+                    b.HasOne("Tellma.Distro.Acme.Entities.SalesInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SalesInvoiceAttachments_InvoiceId");
+                });
+
+            modelBuilder.Entity("Tellma.Distro.Acme.Entities.SalesInvoiceLine", b =>
+                {
+                    b.HasOne("Tellma.Distro.Acme.Entities.MyCenter", null)
+                        .WithMany()
+                        .HasForeignKey("CenterId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SalesInvoiceLines_CenterId");
+
+                    b.HasOne("Tellma.Distro.Acme.Entities.SalesInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_SalesInvoiceLines_InvoiceId");
+                });
+
+            modelBuilder.HasTableTypeDefinition("CurrenciesList", "acme", type => type
+                .ForTable("Currencies", "acme")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "Code", storeType: "nvarchar(3)", maxLength: 3)
+                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Name2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Name3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "CreatedById", storeType: "int")
+                .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "ModifiedById", storeType: "int")
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("CustomerContactsList", "acme", type => type
+                .ForTable("CustomerContacts", "acme")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "CustomerId", storeType: "int")
+                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Email", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Mobile", storeType: "nvarchar(50)", nullable: true, maxLength: 50)
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("CustomersList", "acme", type => type
+                .ForTable("Customers", "acme")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "Code", storeType: "nvarchar(50)", maxLength: 50)
+                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Name2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Name3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "CustomerType", storeType: "varchar(10)", maxLength: 10)
+                .Column(name: "CurrencyId", storeType: "int", nullable: true)
+                .Column(name: "CreditLimit", storeType: "decimal(19,4)")
+                .Column(name: "ImageId", storeType: "int", nullable: true)
+                .Column(name: "IsActive", storeType: "bit")
+                .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "CreatedById", storeType: "int")
+                .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "ModifiedById", storeType: "int")
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("SalesInvoiceAttachmentsList", "acme", type => type
+                .ForTable("SalesInvoiceAttachments", "acme")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "InvoiceId", storeType: "int")
+                .Column(name: "FileId", storeType: "int", nullable: true)
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("SalesInvoiceLinesList", "acme", type => type
+                .ForTable("SalesInvoiceLines", "acme")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "InvoiceId", storeType: "int")
+                .Column(name: "CenterId", storeType: "int")
+                .Column(name: "Description", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Amount", storeType: "decimal(19,4)")
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("SalesInvoicesList", "acme", type => type
+                .ForTable("SalesInvoices", "acme")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "SerialNumber", storeType: "int")
+                .Column(name: "PostingDate", storeType: "date")
+                .Column(name: "CustomerId", storeType: "int")
+                .Column(name: "IsClosed", storeType: "bit")
+                .Column(name: "IsPosted", storeType: "bit")
+                .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "CreatedById", storeType: "int")
+                .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "ModifiedById", storeType: "int")
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
 
             modelBuilder.HasTableTypeDefinition("AssignmentsList", "core", type => type
                 .ForTable("Assignments", "core")
@@ -20467,6 +21440,59 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Column(name: "CaptionJson", storeType: "nvarchar(4000)", nullable: true, maxLength: 4000)
                 .Column(name: "ClosedAt", storeType: "datetimeoffset(3)", nullable: true, precision: 3)
                 .Column(name: "ClosedById", storeType: "int", nullable: true)
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("DashboardSharesList", "core", type => type
+                .ForTable("DashboardShares", "core")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "DashboardId", storeType: "int")
+                .Column(name: "UserId", storeType: "int", nullable: true)
+                .Column(name: "RoleId", storeType: "int", nullable: true)
+                .Column(name: "Access", storeType: "varchar(8)", maxLength: 8)
+                .Column(name: "SharedById", storeType: "int")
+                .Column(name: "SharedAt", storeType: "datetimeoffset(3)", precision: 3)
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("DashboardWidgetsList", "core", type => type
+                .ForTable("DashboardWidgets", "core")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "DashboardId", storeType: "int")
+                .Column(name: "Type", storeType: "varchar(64)", maxLength: 64)
+                .Column(name: "ReportId", storeType: "int", nullable: true)
+                .Column(name: "ReportKey", storeType: "varchar(64)", nullable: true, maxLength: 64)
+                .Column(name: "Title", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Title2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Title3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Description", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
+                .Column(name: "Description2", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
+                .Column(name: "Description3", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
+                .Column(name: "X", storeType: "int")
+                .Column(name: "Y", storeType: "int")
+                .Column(name: "W", storeType: "int")
+                .Column(name: "H", storeType: "int")
+                .Column(name: "RefreshMinutes", storeType: "int", nullable: true)
+                .Column(name: "SettingsJson", storeType: "nvarchar(max)", nullable: true)
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
+            modelBuilder.HasTableTypeDefinition("DashboardsList", "core", type => type
+                .ForTable("Dashboards", "core")
+                .Column(name: "Id", storeType: "int")
+                .Column(name: "Code", storeType: "nvarchar(50)", nullable: true, maxLength: 50)
+                .Column(name: "Title", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Title2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Title3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "RefreshMinutes", storeType: "int", nullable: true)
+                .Column(name: "ParametersJson", storeType: "nvarchar(max)", nullable: true)
+                .Column(name: "OwnerId", storeType: "int", nullable: true)
+                .Column(name: "BasedOnId", storeType: "int", nullable: true)
+                .Column(name: "IsActive", storeType: "bit")
+                .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "CreatedById", storeType: "int")
+                .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
+                .Column(name: "ModifiedById", storeType: "int")
                 .HasKey("Id")
                 .HasGrants("tellma_app"));
 
@@ -20950,14 +21976,23 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .HasKey("Name")
                 .HasGrants("tellma_app"));
 
-            modelBuilder.HasTableTypeDefinition("GadgetsList", "probe", type => type
-                .ForTable("Gadgets", "probe")
+            modelBuilder.HasTableTypeDefinition("CentersList", "gl", type => type
+                .ForTable("Centers", "gl")
                 .Column(name: "Id", storeType: "int")
-                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "ManagerId", storeType: "int", nullable: true)
                 .Column(name: "CreatedAt", storeType: "datetimeoffset(7)", precision: 7)
                 .Column(name: "CreatedById", storeType: "int")
                 .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)", precision: 7)
                 .Column(name: "ModifiedById", storeType: "int")
+                .Column(name: "ParentId", storeType: "int", nullable: true)
+                .Column(name: "SubtreeCount", storeType: "int")
+                .Column(name: "IsActive", storeType: "bit")
+                .Column(name: "ActiveSubtreeCount", storeType: "int")
+                .Column(name: "CenterType", storeType: "varchar(12)", maxLength: 12)
+                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Name2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Name3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Code", storeType: "nvarchar(50)", maxLength: 50)
                 .HasKey("Id")
                 .HasGrants("tellma_app"));
 #pragma warning restore 612, 618

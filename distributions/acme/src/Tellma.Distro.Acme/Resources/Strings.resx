@@ -132,6 +132,31 @@
   <data name="Acme_CreditReview_Failed" xml:space="preserve">
     <value>Couldn't run the review.</value>
   </data>
+  <!-- The credit exposure report: its securable, title, parameters and columns -->
+  <data name="Securable_acme_CreditExposureReport" xml:space="preserve">
+    <value>Credit exposure report</value>
+  </data>
+  <data name="Acme_Report_CreditExposure" xml:space="preserve">
+    <value>Credit exposure</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_AsOf" xml:space="preserve">
+    <value>As of</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Customer" xml:space="preserve">
+    <value>Customer</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_CreditLimit" xml:space="preserve">
+    <value>Credit limit</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Open" xml:space="preserve">
+    <value>Open invoices</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Headroom" xml:space="preserve">
+    <value>Headroom</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_OverLimit" xml:space="preserve">
+    <value>Over the limit</value>
+  </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
     <value>Sales invoice</value>

@@ -9,6 +9,7 @@ using System.ComponentModel.DataAnnotations;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Composition;
+using Tellma.Core.Abstractions.Dashboards;
 using Tellma.Core.Abstractions.Email;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
@@ -45,9 +46,9 @@ namespace Tellma.Core.Tests.Access
         {
             // Core's other open configuration, the schedules', is closed over its own default.
             Assert.Equal(
-                [typeof(UserConfiguration<AcmeUser>), typeof(RoleConfiguration<AcmeRole>), typeof(RoleMembershipConfiguration<AcmeMembership>), typeof(PermissionConfiguration<AcmeGrant>), typeof(ScheduleConfiguration<Schedule>), typeof(ShareRowConfiguration<ReportShare, Report>)],
+                [typeof(UserConfiguration<AcmeUser>), typeof(RoleConfiguration<AcmeRole>), typeof(RoleMembershipConfiguration<AcmeMembership>), typeof(PermissionConfiguration<AcmeGrant>), typeof(ScheduleConfiguration<Schedule>), typeof(ShareRowConfiguration<ReportShare, Report>), typeof(ShareRowConfiguration<DashboardShare, Dashboard>)],
                 _model.Definition.Configurations.Where(static configuration => configuration.IsGenericType));
-            Assert.Equal([typeof(AcmeUser), typeof(AcmeMembership), typeof(AcmeRole), typeof(AcmeGrant), typeof(Notification), typeof(Assignment), typeof(OutgoingEmail), typeof(OutgoingEmailAttachment), typeof(Export), typeof(Import), typeof(SupportRequest), typeof(Job), typeof(Schedule), typeof(Report)], _model.Definition.EntityTypes);
+            Assert.Equal([typeof(AcmeUser), typeof(AcmeMembership), typeof(AcmeRole), typeof(AcmeGrant), typeof(Notification), typeof(Assignment), typeof(OutgoingEmail), typeof(OutgoingEmailAttachment), typeof(Export), typeof(Import), typeof(SupportRequest), typeof(Job), typeof(Schedule), typeof(Report), typeof(Dashboard), typeof(DashboardWidget)], _model.Definition.EntityTypes);
         }
 
         [Fact]

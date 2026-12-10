@@ -39,8 +39,21 @@ namespace Tellma.Core.Excel
         /// <param name="cancellationToken">Cancels the enqueue.</param>
         /// <returns>The job, with no row: the handler inserts it.</returns>
         /// <exception cref="BadRequestException">The arguments take more bytes than a job carries.</exception>
-        public async Task<JobAccepted> ExportAsync(ExportJobArguments arguments, CancellationToken cancellationToken)
+        public Task<JobAccepted> ExportAsync(ExportJobArguments arguments, CancellationToken cancellationToken)
         {
+            ArgumentNullException.ThrowIfNull(arguments);
+            return ExportAsync(arguments, ExcelJobs.Label(ExcelJobs.ExportLabel, arguments.Resource), cancellationToken);
+        }
+
+        /// <summary>Enqueues a background export under a label of its own, under the caller's localization.</summary>
+        /// <param name="arguments">The export's arguments, of its shape's case.</param>
+        /// <param name="label">The job's label, such as a report's export with its title.</param>
+        /// <param name="cancellationToken">Cancels the enqueue.</param>
+        /// <returns>The job, with no row: the handler inserts it.</returns>
+        /// <exception cref="BadRequestException">The arguments take more bytes than a job carries.</exception>
+        public async Task<JobAccepted> ExportAsync(ExportJobArguments arguments, JobMessage label, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(label);
             ArgumentNullException.ThrowIfNull(arguments);
             JsonElement stored = ExcelJobs.Stored(arguments);
             CheckSize(stored.GetRawText());
@@ -53,7 +66,7 @@ namespace Tellma.Core.Excel
                 RequestedById: caller,
                 RunAsUserId: caller,
                 Entity: null,
-                Label: ExcelJobs.Label(ExcelJobs.ExportLabel, arguments.Resource));
+                Label: label);
             IReadOnlyList<int> ids = await jobs.EnqueueAsync([request], cancellationToken).ConfigureAwait(false);
             return new JobAccepted(ids[0], ResourceId: null);
         }

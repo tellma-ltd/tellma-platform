@@ -6,6 +6,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
@@ -47,7 +48,14 @@ namespace Tellma.Core.Tests.Sharing
             Metadata = _services.GetRequiredService<IEntityMetadataProvider>();
             StackDescriptor descriptor = _services.GetRequiredService<IStackRegistry>().Find("core.Report")
                 ?? throw new InvalidOperationException("The composition has no reports' stack.");
-            Service = new ReportsUnderTest(new DescriptorPipelines(descriptor), Commands, Dashboards, new UnusedAudiences(), Engine, _services.GetRequiredService<ReportServiceDependencies>());
+            Service = new ReportsUnderTest(
+                new DescriptorPipelines(descriptor),
+                Commands,
+                Dashboards,
+                new UnusedAudiences(),
+                Engine,
+                _services.GetRequiredService<ReportServiceDependencies>(),
+                new ReportExports(static () => throw new InvalidOperationException("The sharing tests export no report.")));
         }
 
         /// <summary>The model's entity metadata.</summary>
@@ -197,14 +205,16 @@ namespace Tellma.Core.Tests.Sharing
     /// <param name="audiences">The audience resolver.</param>
     /// <param name="engine">The report engine.</param>
     /// <param name="dependencies">The platform's collaborators.</param>
+    /// <param name="exports">The exports' routes.</param>
     internal sealed class ReportsUnderTest(
         IEntityPipelineFactory factory,
         IShareCommands<Report> commands,
         IDashboardReadThrough dashboards,
         IAudienceResolver audiences,
         IReportEngine engine,
-        ReportServiceDependencies dependencies)
-        : ReportService(factory, commands, dashboards, audiences, engine, dependencies)
+        ReportServiceDependencies dependencies,
+        ReportExports exports)
+        : ReportService(factory, commands, dashboards, audiences, engine, dependencies, exports)
     {
         /// <summary>Why a row refuses an ability, as the permissions extra asks.</summary>
         /// <param name="row">The row.</param>
@@ -340,6 +350,16 @@ namespace Tellma.Core.Tests.Sharing
         {
             Runs.Add((source, arguments, page));
             return Task.FromResult(new ReportResult(null, ReportKind.List, "core.User", null, [], [], null, null, null, null, SharingKit.Now));
+        }
+
+        /// <inheritdoc />
+        public async IAsyncEnumerable<ReportResult> PagesAsync(
+            ReportSource source,
+            IReadOnlyDictionary<string, JsonElement>? arguments,
+            int countCap,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return await RunAsync(source, arguments, page: null, cancellationToken);
         }
     }
 

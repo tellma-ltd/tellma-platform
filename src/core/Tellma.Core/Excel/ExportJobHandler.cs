@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
@@ -17,6 +18,7 @@ using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Queryex;
+using Tellma.Core.Reports;
 
 namespace Tellma.Core.Excel
 {
@@ -25,11 +27,14 @@ namespace Tellma.Core.Excel
     // localization with the background cap, stages the file, and enlists the insert of the Export
     // row that owns it, so the row commits with the job's outcome and the staged file is confirmed
     // in the same transaction. A refusal the run can never get past fails the job without a retry.
+    // Spec 0033 §12.1: a report's export re-runs the report as the requester, through the reports'
+    // exporter, which checks the report's own read (the engine's, or the coded report's securable
+    // through the invoker), so the handler checks no resource's read of its own for it.
     /// <summary>
     ///     The handler of a background export: writes the workbook a job's arguments describe, keeps
     ///     it as an export its requester downloads, and notifies the requester once it is ready.
     /// </summary>
-    /// <param name="services">The job scope, whose operations of the exported resource are resolved by its name.</param>
+    /// <param name="services">The job scope, whose operations of the exported resource are resolved by its name, and whose reports' exporter runs a report's export.</param>
     /// <param name="access">Checks the requester's read again.</param>
     /// <param name="exports">Writes the workbook.</param>
     /// <param name="contexts">Builds the workbook's context from the job's localization.</param>
@@ -75,7 +80,7 @@ namespace Tellma.Core.Excel
             {
                 await RunAsync(item, arguments, contexts.Create(localization)).ConfigureAwait(false);
             }
-            catch (Exception refused) when (Refusal(refused) is JobError error)
+            catch (Exception refused) when (Refusal(refused, arguments is ReportExportJobArguments) is JobError error)
             {
                 // A refusal no attempt gets past, which the worker's failure notice reports.
                 item.Fail(error);
@@ -88,8 +93,9 @@ namespace Tellma.Core.Excel
         ///     clauses refuse; null for any other failure, which the worker records or retries.
         /// </summary>
         /// <param name="failure">The failure.</param>
+        /// <param name="report">Whether the job exports a report, whose report may be gone or no longer valid.</param>
         /// <returns>The error, or null.</returns>
-        private static JobError? Refusal(Exception failure)
+        private static JobError? Refusal(Exception failure, bool report)
         {
             // The start plans the request's columns, paths and named filters and checks its ceilings,
             // but its filters, ordering and search compile only here, and only the rows reveal a
@@ -103,6 +109,10 @@ namespace Tellma.Core.Excel
                 LimitExceededException exceeded => new JobError(exceeded.Limit, exceeded.Arguments),
                 BlobRejectedException rejected => new JobError(rejected.Code, rejected.Arguments),
                 ValidationException { Errors: [ValidationError { Code: ValidationCodes.QueryArithmeticFailed } arithmetic] } => new JobError(arithmetic.Code, arithmetic.Arguments),
+
+                // A report deleted or unshared while the job waited, its document or arguments no longer valid.
+                NotFoundException missing when report => new JobError(missing.Code, missing.Arguments),
+                ValidationException { Errors: [ValidationError first, ..] } when report => new JobError(first.Code, first.Arguments),
                 _ => null,
             };
         }
@@ -131,6 +141,18 @@ namespace Tellma.Core.Excel
         {
             CancellationToken cancellationToken = item.CancellationToken;
 
+            // --- A report: re-run by the reports' exporter, which checks the report's read itself ---
+            if (arguments is ReportExportJobArguments report)
+            {
+                ExportRun reported = new(context, (written, total) => item.Progress.Report(
+                    ExcelJobs.Percent(written, total),
+                    new JobMessage(ExcelJobs.ExportProgress, new Dictionary<string, object?>(StringComparer.Ordinal) { [ExcelJobs.RowsArgument] = written }),
+                    state: null));
+                ExportOutcome workbook = await services.GetRequiredService<ReportExporter>().RunAsync(report.Request, reported, cancellationToken).ConfigureAwait(false);
+                await KeepAsync(item, arguments, workbook, Json(report.Request), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             // --- 1. The exported resource, and the requester's read of it, checked again ---
             IExcelExportTarget target = ExcelJobTargets.Export(services, arguments.Resource)
                 ?? throw new InvalidOperationException($"The resource {arguments.Resource} of the export job {item.Job.Id} is no longer exportable.");
@@ -152,6 +174,21 @@ namespace Tellma.Core.Excel
                 _ => throw new InvalidOperationException($"The export job {item.Job.Id} carries a {arguments.Kind} export, which this handler does not run."),
             };
 
+            await KeepAsync(item, arguments, outcome, requestJson, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        ///     Keeps a written workbook: stages its file as the requester's, enlists the Export row that
+        ///     owns it, notifies the requester once the row commits, and succeeds the job.
+        /// </summary>
+        /// <param name="item">The job.</param>
+        /// <param name="arguments">The job's arguments.</param>
+        /// <param name="outcome">The workbook, which is disposed once kept.</param>
+        /// <param name="requestJson">The request the row records.</param>
+        /// <param name="cancellationToken">Cancels the staging.</param>
+        /// <returns>A task that completes when the workbook is kept.</returns>
+        private async Task KeepAsync(JobItem<Job> item, ExportJobArguments arguments, ExportOutcome outcome, string requestJson, CancellationToken cancellationToken)
+        {
             await using (outcome.ConfigureAwait(false))
             {
                 // --- 3. The file, staged as the requester's; confirmed only when the row commits ---

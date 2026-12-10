@@ -43,7 +43,7 @@ namespace Tellma.Core.Tests.Data
 
             Assert.Equal(
                 [
-                    "core.Assignments", "core.Blobs", "core.CalendarMonths", "core.Exports", "core.Imports", "core.JobWorkerState", "core.Jobs", "core.NotificationPreferences", "core.Notifications", "core.OutgoingEmailAttachments", "core.OutgoingEmails", "core.Permissions",
+                    "core.Assignments", "core.Blobs", "core.CalendarMonths", "core.DashboardShares", "core.DashboardWidgets", "core.Dashboards", "core.Exports", "core.Imports", "core.JobWorkerState", "core.Jobs", "core.NotificationPreferences", "core.Notifications", "core.OutgoingEmailAttachments", "core.OutgoingEmails", "core.Permissions",
                     "core.ReportShares", "core.Reports", "core.RoleMemberships", "core.Roles", "core.ScheduleStates", "core.Schedules", "core.SettingEntries", "core.Settings", "core.SupportRequests",
                     "core.UserPreferences", "core.UserStamps", "core.Users", "core.VersionTags",
                     "dbo.__TellmaProvisioning", "dbo.__TellmaSchema",

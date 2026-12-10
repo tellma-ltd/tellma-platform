@@ -211,8 +211,11 @@ namespace Tellma.Core.Composition
             // --- Assignments: the options, the writer's instrument and the assignments check (spec 0028 §3.4, §4.7) ---
             AssignmentsComposition.Register(services, _record, options);
 
-            // --- Stored reports: the options, the dashboards' read-through and the service's collaborators (spec 0033 §2, §5.7, §14) ---
+            // --- Stored reports: the options and the service's collaborators (spec 0033 §2, §14) ---
             ReportsComposition.Register(services, _record, options);
+
+            // --- Dashboards: the options, the reports' read-through and the service's collaborators (spec 0035 §3.3, §6.3) ---
+            DashboardsComposition.Register(services, options);
 
             // --- Support requests: the options, the instrument and the service's collaborators (spec 0026 §12.1, §12.3) ---
             SupportComposition.Register(services, options);
@@ -614,6 +617,7 @@ namespace Tellma.Core.Composition
                 new NotificationChannelsCheck(_record),
                 new ClientEventsCheck(_record),
                 new WidgetTypesCheck(_record),
+                new CodedReportsCheck(),
                 new SecurablesCheck(_record),
                 new CacheableEntitiesCheck(),
                 new TimeZonesCheck(TimeZonesCheck.HostResolves),
