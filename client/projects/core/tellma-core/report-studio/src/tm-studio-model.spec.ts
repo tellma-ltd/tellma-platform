@@ -17,6 +17,7 @@ import {
   ɵtmStudioFill,
   ɵtmStudioFit,
   ɵtmStudioParse,
+  ɵtmStudioRerooted,
   ɵtmStudioTermOf,
   ɵtmStudioTerms,
   ɵtmStudioValues,
@@ -30,8 +31,9 @@ import {
 // document of the active kind alone, the order items that follow their
 // columns, the attributes a second row drops, the totals a summary drops
 // with its last measure, the display and format members a changed term no
-// longer takes, and the Labels table's fill from a preview's distinct
-// values up to its cap; and the create's handoff, keyed by tenant and id.
+// longer takes, a new root's document, a term's preview column by the field
+// it names, and the Labels table's fill from a preview's distinct values up
+// to its cap; and the create's handoff, keyed by tenant and id.
 
 /**
  * A field of the picker.
@@ -187,6 +189,31 @@ describe("the studio's rules", () => {
     });
   });
 
+  describe('a new root', () => {
+    it('clears paths and expressions, keeping the parameters and every other setting of each type', () => {
+      const document = {
+        formatVersion: 1,
+        parameters: [{ key: 'from', type: 'Date' }],
+        filter: 'CreditLimit > 0',
+        drillColumns: ['Name'],
+        list: { columns: [{ path: 'Name' }], orderBy: [{ term: 0 }], top: 50 },
+        summary: { columns: [{ expr: 'sum(CreditLimit)' }], having: 'sum(CreditLimit) > 0', totals: true, top: 10 },
+        pivot: { rows: [{ path: 'Code' }], columns: [], measures: [{ expr: 'count(Id)' }], rowTotals: false, columnTotals: true },
+        chart: { type: 'line', dimensions: [{ path: 'Code' }], measure: { expr: 'count(Id)' }, order: 'desc', orderBy: 'measure', top: 5, options: { markers: true } },
+      } as unknown as TmReportDocument;
+      expect(ɵtmStudioRerooted(document, 'Chart')).toEqual({
+        formatVersion: 1,
+        parameters: [{ key: 'from', type: 'Date' }],
+        list: { columns: [], top: 50 },
+        summary: { columns: [], top: 10 },
+        pivot: { rows: [], columns: [], measures: [], rowTotals: false, columnTotals: true },
+        chart: { type: 'line', dimensions: [], top: 5, orderBy: 'measure', order: 'desc', options: { markers: true } },
+      });
+      // The active type's block is there even when the session never opened it.
+      expect(ɵtmStudioRerooted({ formatVersion: 1 } as TmReportDocument, 'Pivot')).toEqual({ formatVersion: 1, pivot: { rows: [], columns: [], measures: [] } });
+    });
+  });
+
   describe("the preview's values", () => {
     /** A summary's run of customer types, one of them twice in other cases. */
     const result = tmReportResultFixture('Summary', {
@@ -200,10 +227,20 @@ describe("the studio's rules", () => {
     }) as TmReportResult;
 
     it("reads a term's column and its distinct values, folding case", () => {
-      const column = ɵtmStudioColumn(result, 'columns', 0);
+      const column = ɵtmStudioColumn(result, 'columns', 0, { path: 'CustomerType' });
       expect(column?.path).toBe('CustomerType');
       expect(ɵtmStudioValues(result, column)).toEqual(['Retail', 'Wholesale']);
       expect(ɵtmStudioValues(undefined, column)).toEqual([]);
+    });
+
+    it("finds a term's column by the path or expression it names, not by its position", () => {
+      // The first column went since the run: the second term now stands first.
+      expect(ɵtmStudioColumn(result, 'columns', 0, { path: 'Count' })?.path).toBe('Count');
+      // An expression edited since the run, or a term the run never saw, has no column.
+      expect(ɵtmStudioColumn(result, 'columns', 0, { expr: 'upper(CustomerType)' })).toBeUndefined();
+      expect(ɵtmStudioColumn(result, 'columns', 2, { path: 'Name' })).toBeUndefined();
+      expect(ɵtmStudioColumn(result, 'measures', 0, { path: 'Count' })?.role).toBe('Measure');
+      expect(ɵtmStudioColumn(result, 'columns', 0, undefined)).toBeUndefined();
     });
 
     it('fills a row per new value, up to the 100 a report keeps', () => {

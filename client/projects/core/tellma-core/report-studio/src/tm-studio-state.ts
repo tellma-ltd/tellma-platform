@@ -30,12 +30,14 @@ import {
   ɵtmStudioColumn,
   ɵtmStudioEmptyBlock,
   ɵtmStudioParse,
+  ɵtmStudioRerooted,
   ɵtmStudioTermOf,
   ɵtmStudioTerms,
   ɵtmStudioWithTerms,
   ɵtmStudioWritten,
   ɵTM_STUDIO_BLOCKS,
   ɵTM_STUDIO_KINDS,
+  ɵTM_STUDIO_LISTS,
   ɵTM_STUDIO_MAX,
   ɵTM_STUDIO_SUMMARY_COLUMNS,
   type ɵTmStudioBlock,
@@ -159,6 +161,7 @@ export class ɵTmStudioState {
           kept[block] = previous.value[block];
         }
       }
+      this.#carryKeys(previous.value, parsed);
       return { ...parsed, ...kept } as TmReportDocument;
     },
   });
@@ -275,15 +278,17 @@ export class ɵTmStudioState {
   }
 
   /**
-   * The preview's column of a term, when the preview holds a result of the active type.
+   * The preview's column of a term, when the preview holds a result of the
+   * active type with a column for the term as it stands.
    *
    * @param list - The term's list.
    * @param index - Its position in the list.
+   * @param term - The term, when not the one the list holds there, such as a change about to be written.
    * @returns The column, or `undefined`.
    */
-  column(list: ɵTmStudioList, index: number): TmReportColumn | undefined {
+  column(list: ɵTmStudioList, index: number, term: TmReportTerm | undefined = this.terms(list)[index]): TmReportColumn | undefined {
     const result = this.result();
-    return result?.kind === this.kind() ? ɵtmStudioColumn(result, list, index) : undefined;
+    return result?.kind === this.kind() ? ɵtmStudioColumn(result, list, index, term) : undefined;
   }
 
   /**
@@ -314,6 +319,34 @@ export class ɵTmStudioState {
 
   /** The next key. */
   #next = 0;
+
+  /**
+   * Gives each term of a document read again the key of the term at the same
+   * list and position before it, so the open editor and the reorder lists
+   * survive a text the studio did not write: a save's read-back that the
+   * server normalized (a parameter the expressions name added to the list),
+   * Cancel, or a restored draft.
+   *
+   * @param before - The document as the session held it.
+   * @param after - The document read again.
+   */
+  #carryKeys(before: TmReportDocument, after: TmReportDocument): void {
+    for (const kind of ɵTM_STUDIO_KINDS) {
+      if (after[ɵTM_STUDIO_BLOCKS[kind]] === undefined) {
+        continue;
+      }
+      const lists: readonly ɵTmStudioList[] = kind === 'Pivot' ? [...ɵTM_STUDIO_LISTS[kind], 'attributes'] : ɵTM_STUDIO_LISTS[kind];
+      for (const list of lists) {
+        const old = ɵtmStudioTerms(before, kind, list);
+        ɵtmStudioTerms(after, kind, list).forEach((term, index) => {
+          const was = old[index];
+          if (was !== undefined && !this.#keys.has(term)) {
+            this.#keys.set(term, this.keyOf(was));
+          }
+        });
+      }
+    }
+  }
 
   /**
    * A term's stable key.
@@ -575,9 +608,10 @@ export class ɵTmStudioState {
   });
 
   /**
-   * Sets the root. The terms, the expressions, the orders and the
-   * drill-through columns of every type go with the old root; the
-   * parameters stay.
+   * Sets the root. The terms, the expressions, the orders, the conditions and
+   * the drill-through columns of every type go with the old root; the
+   * parameters and each type's other settings (Top, a pivot's totals, a
+   * chart's type, order and options) stay.
    *
    * @param root - The new root.
    * @param seed - Whether it is where a new report starts, such as the create page's query, rather than an edit.
@@ -587,9 +621,8 @@ export class ɵTmStudioState {
       return;
     }
     const kind = untracked(this.kind);
-    const { formatVersion, parameters } = untracked(this.document);
     this.open.set(null);
-    this.#write({ formatVersion, ...(parameters !== undefined && { parameters }), [ɵTM_STUDIO_BLOCKS[kind]]: ɵtmStudioEmptyBlock(kind) } as TmReportDocument, { root }, seed);
+    this.#write(ɵtmStudioRerooted(untracked(this.document), kind), { root }, seed);
   }
 
   /**

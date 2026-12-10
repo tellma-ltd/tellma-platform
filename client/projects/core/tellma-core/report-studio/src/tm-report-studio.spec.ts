@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { TestKey } from '@angular/cdk/testing';
+import { HarnessPredicate, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -13,13 +13,14 @@ import {
   TmDetailsPageHarness,
   type TmFakeApiCall,
   TmReportStudioHarness,
+  type TmReportStudioItemHarness,
   TmShareDialogHarness,
   tmReportResultFixture,
 } from '@tellma/core-testing';
-import { TmConfirmHarness } from '@tellma/core-ui-testing';
+import { TmButtonHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
 
-import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 
 // The report studio on a routed app with a scripted server, over the
@@ -36,8 +37,15 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // run, its layout and open item kept and "Report saved." said once, a
 // dimension's auto-expand and tree saved off and read back, a chart's
 // save, the edit page in edit mode after Save and after Cancel with an
-// editor kept open through a title edit, its Share and its gate, its draft under the studio's own key, and a standard report's
-// read-only notice.
+// editor kept open through a title edit and through a save the server
+// normalizes, its Share and its gate with a tenant's reason, its draft under
+// the studio's own key, and a standard report's read-only notice, with no
+// copy offered to a user who may not create. The panel's glyphs mirror in
+// right-to-left text; the term lists are headings and their items are named
+// by label, expression and tags; an item's preview is the column naming its
+// own field, so a removal or an edit since the run leaves it none; an enum
+// property shows its named labels until a table is chosen; and a field of
+// the single row's navigation joins its attributes.
 
 /** A stored summary of customers: their names, and the sum of their credit. */
 const DOCUMENT = {
@@ -87,9 +95,10 @@ describe('the report studio', () => {
    * Starts the app with the stored report scripted.
    *
    * @param refused - What the record's `permissions` extra refuses.
+   * @param options - The rig's other options, such as the user's grants or the tenant's state.
    */
-  async function start(refused: Readonly<Record<string, string>> = {}): Promise<void> {
-    rig = await tmEntityRig({ access: { isSystem: true }, labels: { en: LABELS } });
+  async function start(refused: Readonly<Record<string, string>> = {}, options: TmEntityRigOptions = {}): Promise<void> {
+    rig = await tmEntityRig({ access: { isSystem: true }, labels: { en: LABELS }, ...options });
     rig.api.respond('reports/get', () => read({}, refused));
     rig.api.respond('reports/run', () => tmReportResultFixture('Summary', { id: 5, root: 'acme.Customer', columns: [{ path: 'Name' }], rows: [['Acme']] }));
   }
@@ -224,6 +233,47 @@ describe('the report studio', () => {
     }
   }
 
+  /**
+   * Scripts `reports/run` to answer with a list of customers' credit limits and codes.
+   */
+  function runsCreditAndCode(): void {
+    rig.api.respond('reports/run', () =>
+      tmReportResultFixture('List', {
+        root: 'acme.Customer',
+        columns: [{ path: 'CreditLimit', type: 'Numeric', scale: 2 }, { path: 'Code' }],
+        rows: [
+          ['100', 'Acme'],
+          ['200', 'Beta'],
+        ],
+      }),
+    );
+  }
+
+  /**
+   * Runs the preview and waits for its result.
+   *
+   * @param harness - The studio.
+   */
+  async function refreshed(harness: TmReportStudioHarness): Promise<void> {
+    const before = calls('reports/run').length;
+    await harness.refresh();
+    await tmSettleUntil(() => calls('reports/run').length === before + 1 && document.querySelector('tm-report-host tm-skeleton') === null, 'the preview runs');
+  }
+
+  /**
+   * Opens a term's editor and waits for it.
+   *
+   * @param harness - The studio.
+   * @param list - The term's list.
+   * @param index - The term's position.
+   * @returns The editor's harness.
+   */
+  async function openItem(harness: TmReportStudioHarness, list: 'columns' | 'rows', index: number): Promise<TmReportStudioItemHarness> {
+    await harness.openTerm(list, index);
+    await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item editor loads');
+    return (await harness.getItem())!;
+  }
+
   /** The viewport before the tests, restored after each. */
   let viewport: [number, number];
 
@@ -262,6 +312,22 @@ describe('the report studio', () => {
       await open('/17/reports/new');
       await tmSettleUntil(() => document.activeElement?.closest('.tm-report-studio__root') !== null && document.activeElement !== null, 'the Root select takes focus');
       expect(document.activeElement?.closest('.tm-report-studio__root')).not.toBeNull();
+    });
+
+    it("mirrors the panel's hide and show glyphs in right-to-left text", async () => {
+      await start();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.toggleColumn('fields');
+      await tmSettle();
+      const glyphs = [...document.querySelectorAll('tm-report-studio tm-icon.tm-icon--mirror > .tm-icon__svg')];
+      // The definition column's hide button and the fields column's rail.
+      expect(glyphs.length).toBe(2);
+      document.documentElement.dir = 'rtl';
+      try {
+        expect(glyphs.map((glyph) => getComputedStyle(glyph).transform)).toEqual(['matrix(-1, 0, 0, 1, 0, 0)', 'matrix(-1, 0, 0, 1, 0, 0)']);
+      } finally {
+        document.documentElement.removeAttribute('dir');
+      }
     });
 
     it("prefixes a copy's titles with Copy of", async () => {
@@ -380,6 +446,99 @@ describe('the report studio', () => {
   });
 
   describe('the definition', () => {
+    it("adds a field of the single row's navigation to its attributes through Add to", async () => {
+      await start();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.switchKind('Pivot');
+      await harness.addField('Currency', 'Rows');
+      await tmSettle();
+      await expand(harness, 'Currency');
+      expect(await targets(harness, 'Name')).not.toContain('Attributes');
+
+      await harness.addField('Currency.Name', 'Attributes');
+      await tmSettle();
+      expect(await harness.getTermTexts('attributes')).toEqual(['Currency.Name']);
+    });
+
+    it('makes each term list a heading, and names each item by its label, expression and tags', async () => {
+      await start();
+      const harness = await open('/17/reports/new?root=gl.Center');
+      await harness.switchKind('Pivot');
+      await harness.addField('Parent', 'Rows');
+      await tmSettle();
+      const item = await openItem(harness, 'rows', 0);
+      await (await item.getSwitch('expand'))!.toggle();
+      await tmSettle();
+
+      const section = document.querySelector('tm-studio-terms[data-list="rows"]')!.closest('section')!;
+      const heading = document.getElementById(section.getAttribute('aria-labelledby')!)!;
+      expect([heading.tagName, heading.getAttribute('aria-hidden'), heading.textContent?.trim()]).toEqual(['H3', null, 'Rows']);
+      const button = document.querySelector('tm-studio-terms[data-list="rows"] .tm-studio-terms__open')!;
+      const name = button
+        .getAttribute('aria-labelledby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)!.textContent!.replace(/\s+/g, ' ').trim())
+        .join(' ');
+      expect([button.hasAttribute('aria-label'), name]).toEqual([false, `Edit ${(await harness.getTerms('rows'))[0]} Parent Collapsed`]);
+    });
+
+    it("reads a term's preview by the field it names, so a removal leaves the next term its own type and values", async () => {
+      await start();
+      runsCreditAndCode();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.addField('CreditLimit', 'Columns');
+      await harness.addField('Code', 'Columns');
+      await refreshed(harness);
+      await harness.removeTerm('columns', 0);
+      await tmSettle();
+
+      const item = await openItem(harness, 'columns', 0);
+      const display = (await item.getSelect('display'))!;
+      expect(await display.getTriggerText()).toBe('Text (default)');
+      expect(await item.getDecimalsPlaceholder()).toBeNull();
+      await display.selectOption('Labels');
+      await tmSettle();
+      await item.clickButton('Fill from preview');
+      await tmSettle();
+      expect(await item.getChoiceValues()).toEqual(['Acme', 'Beta']);
+    });
+
+    it("drops a display the term's new field does not take, though the preview ran on the old one", async () => {
+      await start();
+      runsCreditAndCode();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.addField('CreditLimit', 'Columns');
+      await refreshed(harness);
+      const item = await openItem(harness, 'columns', 0);
+      await (await item.getSelect('display'))!.selectOption('Percent');
+      await tmSettle();
+
+      await (await item.getExpression()).setValue('Code');
+      await tmSettle();
+      savesAs9();
+      await save();
+      await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
+      expect(written(calls('reports/save')[0]!).list?.columns).toEqual([{ path: 'Code' }]);
+    });
+
+    it("shows an enum property's named labels by default, and a table of labels only once chosen", async () => {
+      await start();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.addField('CustomerType', 'Columns');
+      await tmSettle();
+      const item = await openItem(harness, 'columns', 0);
+      const labels = (await item.getSelect('enumName'))!;
+      expect([await labels.getTriggerText(), document.querySelector('.tm-studio-item-editor__choices')]).toEqual(['acme.CustomerType', null]);
+
+      await labels.selectOption('A table of labels');
+      await tmSettle();
+      expect(document.querySelector('.tm-studio-item-editor__choices')).not.toBeNull();
+      expect(await item.getChoiceValues()).toEqual([]);
+      await labels.selectOption('acme.CustomerType');
+      await tmSettle();
+      expect(document.querySelector('.tm-studio-item-editor__choices')).toBeNull();
+    });
+
     it('shows the default title, and a date part\'s default display, as placeholders', async () => {
       await start();
       const harness = await open('/17/reports/new?root=acme.Customer');
@@ -470,6 +629,9 @@ describe('the report studio', () => {
       await harness.openTerm('columns', 0);
       await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item editor loads');
       const item = (await harness.getItem())!;
+      // The property's enum shows by default; the author picks a table of labels.
+      await (await item.getSelect('enumName'))!.selectOption('A table of labels');
+      await tmSettle();
 
       await item.clickButton('Fill from preview');
       await tmSettle();
@@ -618,6 +780,39 @@ describe('the report studio', () => {
       expect(await (await (await harness.getItem())!.getExpression()).getValue()).toBe('sum(CreditLimit)');
     });
 
+    it("keeps the open item's editor through a save the server normalizes", async () => {
+      await start();
+      // The filter names a parameter the document does not declare; the save's read-back declares it.
+      const named = { ...DOCUMENT, filter: 'CreditLimit > @min' };
+      rig.api.respond('reports/get', () => read({ definitionJson: JSON.stringify(named) }));
+      rig.api.respond('reports/save', () => read({ definitionJson: JSON.stringify({ ...named, parameters: [{ key: 'min', type: 'Numeric' }] }) }));
+      const harness = await open('/17/reports/5/studio');
+      await openItem(harness, 'columns', 1);
+      const title = document.querySelector<HTMLInputElement>('tm-studio-definition input[placeholder]')!;
+      title.value = 'Credit by customer!';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+      await tmSettle();
+
+      await (await page()).click('save');
+      await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
+      await tmSettle();
+      expect(document.querySelector('tm-studio-item-editor')).not.toBeNull();
+      expect(await (await (await harness.getItem())!.getExpression()).getValue()).toBe('sum(CreditLimit)');
+    });
+
+    for (const [state, reason] of [
+      ['ReadOnly', 'is read-only.'],
+      ['Frozen', 'is under maintenance.'],
+    ] as const) {
+      it(`keeps Share in a ${state} tenant, unavailable with the tenant's reason`, async () => {
+        await start({}, { state });
+        const harness = await open('/17/reports/5/studio');
+        expect(await harness.hasShare()).toBe(true);
+        const share = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(new HarnessPredicate(TmButtonHarness, { selector: '.tm-report-studio__share' }));
+        expect(await share.getDisabledReason()).toContain(reason);
+      });
+    }
+
     it("opens the share dialog from the edit page's Share, which the record's refusals hide", async () => {
       await start();
       const harness = await open('/17/reports/5/studio');
@@ -659,6 +854,23 @@ describe('the report studio', () => {
       expect(await harness.isPanelInert()).toBe(true);
       expect(await (await page()).getMode()).toBe('view');
       await tmSettleUntil(() => calls('reports/run').length === 1, 'the preview runs');
+    });
+
+    it('offers no copy to a user who may not create reports', async () => {
+      await start(
+        {},
+        {
+          access: {
+            isSystem: false,
+            securables: [
+              { resource: 'core.Report', action: 'Read', hasFilter: false },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+            ],
+          },
+        },
+      );
+      const harness = await open('/17/reports/5/studio');
+      expect([await harness.getNotice(), await harness.getCopyHref(), await harness.hasShare()]).toEqual(['You can view this report.', null, false]);
     });
   });
 });

@@ -43,6 +43,7 @@ export const TM_STUDIO_STRINGS_AR: TmStringTree = {
     type: 'نوع التقرير',
     kind: { List: 'قائمة', Summary: 'ملخص', Pivot: 'جدول محوري', Chart: 'رسم بياني' },
     readOnly: 'يمكن عرض هذا التقرير. ولتغييره يمكن حفظ نسخة منه.',
+    viewOnly: 'يمكن عرض هذا التقرير.',
     saveCopy: 'حفظ نسخة',
     share: 'مشاركة',
     saved: 'حُفظ التقرير.',

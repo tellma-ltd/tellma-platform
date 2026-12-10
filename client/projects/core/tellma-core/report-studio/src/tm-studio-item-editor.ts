@@ -5,7 +5,7 @@
 
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal, type Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal, linkedSignal, type Signal, signal } from '@angular/core';
 import {
   TmEntities,
   TmLocalization,
@@ -165,13 +165,13 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
     @if (effectiveDisplay() === 'enum') {
       @if (namedEnum(); as named) {
         <tm-form-field [label]="text('item.enumName')" size="sm" data-field="enumName">
-          <tm-select size="sm" [value]="term().format?.enum ?? none" (valueChange)="setFormat({ enum: $event === none ? undefined : $event })">
+          <tm-select size="sm" [value]="table() ? none : named" (valueChange)="setLabels($event, named)">
             <tm-option [value]="none" [label]="text('item.enumNone')">{{ text('item.enumNone') }}</tm-option>
             <tm-option [value]="named" [label]="named">{{ named }}</tm-option>
           </tm-select>
         </tm-form-field>
       }
-      @if (term().format?.enum === undefined) {
+      @if (table()) {
         <div class="tm-studio-item-editor__choices" role="group" [attr.aria-label]="text('choices.title')">
           <table class="tm-studio-item-editor__table">
             <thead>
@@ -353,6 +353,13 @@ export class TmStudioItemEditor {
   /** The term's path, resolved on the root. */
   readonly #resolution = computed(() => this.#resolve(this.term()));
 
+  /**
+   * Whether the author picked "A table of labels" over the property's named
+   * enum for this item, before its first label: until then the term stores
+   * neither, and the report shows the named enum.
+   */
+  readonly #tableChosen = linkedSignal({ source: () => `${this.list()}/${this.index()}`, computation: () => false });
+
   /** The term's Queryex type: the preview's, else its property's, else its expression's call's; `null` for one that takes no display. */
   readonly #type: Signal<TmReportValueType | null> = computed(() => this.#typeOf(this.term(), this.#resolution()));
 
@@ -396,6 +403,18 @@ export class TmStudioItemEditor {
   /** The labels table's rows. */
   protected readonly choices = computed(() => this.term().format?.choices ?? []);
 
+  // Spec 0033 §3.2: a path to an enum property shows that enum by default, so
+  // the table shows only for a term with no named enum, or once the author
+  // picks it or the term holds labels of its own.
+  /** Whether the Labels table shows in place of the named enum. */
+  protected readonly table = computed(() => {
+    const format = this.term().format;
+    if (format?.enum !== undefined) {
+      return false;
+    }
+    return this.namedEnum() === null || format?.choices !== undefined || this.#tableChosen();
+  });
+
   /** Whether the term is a dimension, with an order, auto-expand and a tree. */
   protected readonly dimension = computed(() => DIMENSION_LISTS.has(this.list()));
 
@@ -428,7 +447,7 @@ export class TmStudioItemEditor {
     if (resolution !== null && resolution.end.kind !== 'value') {
       return null;
     }
-    const column = this.column();
+    const column = this.state.column(this.list(), this.index(), term);
     if (column !== undefined) {
       return column.type;
     }
@@ -457,7 +476,7 @@ export class TmStudioItemEditor {
    * @returns The display, or `null` for none.
    */
   #fallbackOf(term: TmReportDimension, type: TmReportValueType | null, named: string | null): TmReportDisplay | null {
-    return this.column()?.display ?? ɵtmStudioDefaultDisplay(term, type, named !== null);
+    return this.state.column(this.list(), this.index(), term)?.display ?? ɵtmStudioDefaultDisplay(term, type, named !== null);
   }
 
   /**
@@ -684,6 +703,19 @@ export class TmStudioItemEditor {
   }
 
   /**
+   * Picks the term's labels: the property's named enum, which the term then
+   * names, or a table of its own, which shows empty until a label is added.
+   *
+   * @param choice - The select's value: the enum's name, or the table's.
+   * @param named - The property's named enum.
+   */
+  protected setLabels(choice: string | undefined, named: string): void {
+    const table = choice === this.none;
+    this.#tableChosen.set(table);
+    this.setFormat({ enum: table ? undefined : named });
+  }
+
+  /**
    * Writes members of a dimension; an `undefined` member is removed.
    *
    * @param patch - The members.
@@ -734,6 +766,8 @@ export class TmStudioItemEditor {
    */
   protected removeChoice(index: number): void {
     const choices = this.choices().filter((_, at) => at !== index);
+    // The table stays when its last label goes, rather than giving way to the named enum.
+    this.#tableChosen.set(true);
     this.setFormat({ choices: choices.length === 0 ? undefined : choices });
   }
 

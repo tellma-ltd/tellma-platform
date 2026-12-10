@@ -36,12 +36,12 @@ export class TmReportStudio {
     protected readonly addLabel: Signal<string>;
     protected chooseRoot(root: string | undefined): Promise<void>;
     readonly clone: InputSignal<string | undefined>;
-    protected readonly closeGlyph: lucide.IconNode;
+    protected readonly closeGlyph: TmIconSource;
     protected readonly copyUrl: Signal<_angular_router.UrlTree | null>;
     protected readonly definitionId: string;
     protected readonly fieldsId: string;
     protected openAddTo(node: TmPathNode): void;
-    protected readonly openGlyph: lucide.IconNode;
+    protected readonly openGlyph: TmIconSource;
     protected readonly panelSize: Signal<number>;
     protected rail(column: 'definition' | 'fields', collapsed: boolean): void;
     readonly root: InputSignal<string | undefined>;

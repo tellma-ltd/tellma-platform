@@ -29,7 +29,7 @@ import { type TmPathNode, TmPathPicker } from '@tellma/core/path-picker';
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmConfirm } from '@tellma/core-ui/confirm';
-import { TmIcon } from '@tellma/core-ui/icon';
+import { TmIcon, type TmIconSource } from '@tellma/core-ui/icon';
 import { TmMenu, type TmMenuItem } from '@tellma/core-ui/menu';
 import { TmSegment, TmSegmented } from '@tellma/core-ui/segmented';
 import { TmOption, TmSelect } from '@tellma/core-ui/select';
@@ -119,10 +119,13 @@ let nextId = 0;
           </tm-segmented>
         }
         @if (state.readOnly()) {
+          <!-- A user who may not create reports is not told to save a copy. -->
           <p class="tm-report-studio__notice" role="note">
-            {{ text('readOnly') }}
             @if (copyUrl(); as url) {
+              {{ text('readOnly') }}
               <a class="tm-report-studio__copy" [routerLink]="url">{{ text('saveCopy') }}</a>
+            } @else {
+              {{ text('viewOnly') }}
             }
           </p>
         }
@@ -412,11 +415,13 @@ export class TmReportStudio {
   /** The "Add to" menu. */
   private readonly addMenu = viewChild.required<TmMenu>('addTo');
 
+  // The panel sits at the inline start, so its toggles' glyphs mirror in
+  // right-to-left text, as the platform registers them.
   /** The glyph on a column's hide button. */
-  protected readonly closeGlyph = PanelLeftClose;
+  protected readonly closeGlyph: TmIconSource = { node: PanelLeftClose, mirrorInRtl: true };
 
   /** The glyph on a collapsed column's rail. */
-  protected readonly openGlyph = PanelLeftOpen;
+  protected readonly openGlyph: TmIconSource = { node: PanelLeftOpen, mirrorInRtl: true };
 
   /** The glyph on Share. */
   protected readonly shareGlyph = Share2;

@@ -65,14 +65,16 @@ let nextId = 0;
             class="tm-studio-terms__open"
             [attr.aria-expanded]="isOpen(term)"
             [attr.aria-controls]="isOpen(term) ? editorId : null"
-            [attr.aria-label]="state.text('item.open', { label: labelOf(term) })"
+            [attr.aria-labelledby]="labelledBy(term)"
             (click)="toggle(term)"
           >
-            <span class="tm-studio-terms__label">{{ labelOf(term) }}</span>
-            <span class="tm-studio-terms__expr" dir="ltr">{{ textOf(term) }}</span>
+            <!-- The name: "Edit" with the label, then the expression and the tags as shown. -->
+            <span class="tm-studio-terms__hidden" [id]="partId(term, 'name')">{{ state.text('item.open', { label: labelOf(term) }) }}</span>
+            <span class="tm-studio-terms__label" aria-hidden="true">{{ labelOf(term) }}</span>
+            <span class="tm-studio-terms__expr" dir="ltr" [id]="partId(term, 'expr')">{{ textOf(term) }}</span>
             @if (tagsOf(term); as tags) {
               @if (tags.length > 0) {
-                <span class="tm-studio-terms__tags">
+                <span class="tm-studio-terms__tags" [id]="partId(term, 'tags')">
                   @for (tag of tags; track tag) {
                     <span class="tm-studio-terms__tag">{{ tag }}</span>
                   }
@@ -127,6 +129,15 @@ let nextId = 0;
       font-size: var(--text-xs);
     }
 
+    .tm-studio-terms__hidden {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
     .tm-studio-terms__item {
       display: flex;
       align-items: center;
@@ -135,6 +146,7 @@ let nextId = 0;
     }
 
     .tm-studio-terms__open {
+      position: relative;
       display: flex;
       flex: 1 1 auto;
       flex-wrap: wrap;
@@ -228,6 +240,32 @@ export class TmStudioTerms {
 
   /** The id of the open item's editor. */
   protected readonly editorId = `tm-studio-editor-${nextId++}`;
+
+  /**
+   * The id of a part of a term's item.
+   *
+   * @param term - The term.
+   * @param part - The part: its name, its expression or its tags.
+   * @returns The id.
+   */
+  protected partId(term: TmReportDimension, part: 'name' | 'expr' | 'tags'): string {
+    return `${this.editorId}-${this.state.keyOf(term)}-${part}`;
+  }
+
+  /**
+   * The ids that name a term's item: "Edit" with its label, its expression,
+   * then its tags when it has any.
+   *
+   * @param term - The term.
+   * @returns The ids, space-separated.
+   */
+  protected labelledBy(term: TmReportDimension): string {
+    const parts = [this.partId(term, 'name'), this.partId(term, 'expr')];
+    if (this.tagsOf(term).length > 0) {
+      parts.push(this.partId(term, 'tags'));
+    }
+    return parts.join(' ');
+  }
 
   /** The list's terms. */
   protected readonly terms: Signal<readonly TmReportDimension[]> = computed(() => this.state.terms(this.list()));

@@ -38,6 +38,7 @@ export const TM_STUDIO_STRINGS_EN = {
   type: 'Report type',
   kind: { List: 'List', Summary: 'Summary', Pivot: 'Pivot', Chart: 'Chart' },
   readOnly: 'You can view this report. Save a copy to change it.',
+  viewOnly: 'You can view this report.',
   saveCopy: 'Save a copy',
   share: 'Share',
   saved: 'Report saved.',

@@ -264,6 +264,51 @@ export function ɵtmStudioEmptyBlock(kind: TmReportKind): NonNullable<TmReportDo
   }
 }
 
+// Spec 0034 §12.2: a root change clears paths and expressions. What names
+// neither stays: Top, a pivot's totals, a chart's type, order and options.
+/**
+ * The document for a new root: every type's block keeps the members that
+ * name no path or expression, and loses its terms, orders and condition; the
+ * filter and the drill-through columns go, and the parameters stay.
+ *
+ * @param document - The document under the old root.
+ * @param kind - The active kind, whose block the result always holds.
+ * @returns The document.
+ */
+export function ɵtmStudioRerooted(document: TmReportDocument, kind: TmReportKind): TmReportDocument {
+  const { list, summary, pivot, chart } = document;
+  const top = (block: { readonly top?: number } | undefined): { readonly top?: number } => (block?.top === undefined ? {} : { top: block.top });
+  const next: Record<string, unknown> = {
+    formatVersion: document.formatVersion,
+    ...(document.parameters !== undefined && { parameters: document.parameters }),
+    ...(list !== undefined && { list: { columns: [], ...top(list) } }),
+    // A summary's totals need a column that aggregates, which goes with the terms.
+    ...(summary !== undefined && { summary: { columns: [], ...top(summary) } }),
+    ...(pivot !== undefined && {
+      pivot: {
+        rows: [],
+        columns: [],
+        measures: [],
+        ...(pivot.rowTotals !== undefined && { rowTotals: pivot.rowTotals }),
+        ...(pivot.columnTotals !== undefined && { columnTotals: pivot.columnTotals }),
+      },
+    }),
+    ...(chart !== undefined && {
+      chart: {
+        type: chart.type,
+        dimensions: [],
+        ...top(chart),
+        ...(chart.orderBy !== undefined && { orderBy: chart.orderBy }),
+        ...(chart.order !== undefined && { order: chart.order }),
+        ...(chart.options !== undefined && { options: chart.options }),
+      },
+    }),
+  };
+  const block = ɵTM_STUDIO_BLOCKS[kind];
+  next[block] ??= ɵtmStudioEmptyBlock(kind);
+  return next as unknown as TmReportDocument;
+}
+
 /**
  * The document a record's `definitionJson` holds: its JSON text, or the
  * object itself; an unreadable or absent one is an empty document of the
@@ -609,38 +654,60 @@ export function ɵtmStudioFit<T extends TmReportTerm>(term: T, displays: readonl
 }
 
 /**
- * The preview's column for a term, by its role: a list's or a summary's
- * column at its index, a pivot's dimension by its axis and position, an
- * attribute and a measure in their role's order, and a chart's dimensions
- * then its measure.
+ * The preview's column for a term: among the columns of the term's role (a
+ * list's or a summary's columns, a pivot axis's dimensions, the attributes,
+ * the measures, a chart's dimensions or its measure), the one that names the
+ * term's own path or expression, preferring the one at the term's position
+ * when two name the same. A term changed since the preview ran has none.
  *
  * @param result - The preview's result, of the active kind.
  * @param list - The term's list.
  * @param index - The term's position in it.
- * @returns The column, or `undefined` when the result has none for it.
+ * @param term - The term as it stands.
+ * @returns The column, or `undefined` when the result has none for the term.
  */
-export function ɵtmStudioColumn(result: TmReportResult | undefined, list: ɵTmStudioList, index: number): TmReportColumn | undefined {
-  if (result === undefined) {
+export function ɵtmStudioColumn(
+  result: TmReportResult | undefined,
+  list: ɵTmStudioList,
+  index: number,
+  term: TmReportTerm | undefined,
+): TmReportColumn | undefined {
+  if (result === undefined || term === undefined) {
     return undefined;
   }
   const columns = result.columns;
+  // The role's columns in the order the definition lists them.
+  let candidates: readonly TmReportColumn[];
   switch (list) {
     case 'columns':
-      return columns[index];
+      candidates = columns;
+      break;
     case 'rows':
     case 'pivotColumns': {
       const axis = list === 'rows' ? 0 : 1;
-      return columns.find((column) => column.role === 'Dimension' && column.axis === axis && column.dimension === index);
+      candidates = columns
+        .filter((column) => column.role === 'Dimension' && column.axis === axis)
+        .sort((a, b) => (a.dimension ?? 0) - (b.dimension ?? 0));
+      break;
     }
     case 'attributes':
-      return columns.filter((column) => column.role === 'Attribute')[index];
+      candidates = columns.filter((column) => column.role === 'Attribute');
+      break;
     case 'measures':
-      return columns.filter((column) => column.role === 'Measure')[index];
-    case 'dimensions':
-      return columns.filter((column) => column.role !== 'Measure')[index];
     case 'measure':
-      return columns.find((column) => column.role === 'Measure');
+      candidates = columns.filter((column) => column.role === 'Measure');
+      break;
+    case 'dimensions':
+      candidates = columns.filter((column) => column.role !== 'Measure');
+      break;
   }
+  // A column is the term's only while it names the same path or expression:
+  // the preview runs on Refresh, so a reorder, a removal or an edit since
+  // then leaves another term's column at this position.
+  const same = (column: TmReportColumn): boolean =>
+    (column.path ?? undefined) === (term.path ?? undefined) && (column.expression ?? undefined) === (term.expr ?? undefined);
+  const at = candidates[index];
+  return at !== undefined && same(at) ? at : candidates.find(same);
 }
 
 /**

@@ -212,8 +212,8 @@ let nextId = 0;
 
     <!-- A term list's section. -->
     <ng-template #termsTemplate let-list="list" let-heading="heading">
-      <section class="tm-studio-definition__section" [attr.aria-label]="heading">
-        <h3 class="tm-studio-definition__heading" aria-hidden="true">{{ heading }}</h3>
+      <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-' + list">
+        <h3 class="tm-studio-definition__heading" [id]="id + '-' + list">{{ heading }}</h3>
         @if (list === 'attributes') {
           <p class="tm-studio-definition__hint">{{ text('attributesHint') }}</p>
         }

@@ -260,7 +260,8 @@ the user's grants and the record leave share or publish open.
 From `md` the panel and the preview sit side by side across a `tm-splitter`; below, a segmented
 control switches between them. The panel's two columns, the fields and the definition, each
 collapse to a rail. The fields column holds the Root select, the readable stacks and child
-surfaces by plural label (changing it with terms asks first, and keeps only the parameters), over
+surfaces by plural label (changing it with terms asks first, and clears the paths and expressions
+while keeping the parameters, Top, a pivot's totals and a chart's type, order and options), over
 a `tm-path-picker` with date parts. A field is dragged into a term list or a filter, or added by
 Enter or a double-click through the "Add to" menu of the report type's targets that take it:
 measure lists never take a date part, and add a number as its sum and anything else as its count;
@@ -272,9 +273,10 @@ the having on one Queryex draft; and each type's sections, with their term lists
 `tm-reorder-list`, order items, Top, the totals switches (a summary's unavailable, with its
 reason, until a column aggregates, and turned off when the last one goes), a chart's type, options
 and order, and the drill-through columns. An item's editor, below its list, edits its expression,
-its label in each slot, its display and format with the preview's resolved values as placeholders,
-a String or Bool term's Labels table (with Fill from preview, up to 100 labels) or its property's
-named enum, and a dimension's order, auto-expand and tree (both on by default, stored only when
+its label in each slot, its display and format with the preview's resolved values as placeholders
+(the preview's column that names the term's own path or expression, so a term changed since the
+run reads none), a String or Bool term's Labels table (with Fill from preview, up to 100 labels)
+or its property's named enum (shown by default for a path to an enum property), and a dimension's order, auto-expand and tree (both on by default, stored only when
 turned off); a change of the display or the expression drops the format members it no longer
 shows. The preview runs on Refresh only, in `tm-report-host`.
 Each field added records a `tm.studio.field-added` event, each type switch a
