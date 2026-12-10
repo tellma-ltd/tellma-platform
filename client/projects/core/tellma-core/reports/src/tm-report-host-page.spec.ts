@@ -560,7 +560,7 @@ describe('TmReportHost in page mode', () => {
       on.api.respond('reports/run', echoing([['Acme'], ['Zeta']]));
       const host = await open(on);
       host.expansion.set({ rows: [3], columns: [] });
-      host.ɵwidths.set({ Name: 240 });
+      host.ɵwidths.set({ rowHeader: 240, measures: [96] });
       host.asTable.set(true);
       host.ɵscroll.set({ top: 120, left: 0 });
 
@@ -571,7 +571,7 @@ describe('TmReportHost in page mode', () => {
       expect(calls(on).length).toBe(runs);
       expect(back.result()?.table?.rows.rows).toEqual([['Acme'], ['Zeta']]);
       expect(back.expansion()).toEqual({ rows: [3], columns: [] });
-      expect(back.ɵwidths()).toEqual({ Name: 240 });
+      expect(back.ɵwidths()).toEqual({ rowHeader: 240, measures: [96] });
       expect(back.asTable()).toBe(true);
       expect(back.ɵscroll()).toEqual({ top: 120, left: 0 });
       expect(events(on, 'tm.report.restored')).toEqual([{ stale: false }]);
@@ -689,7 +689,7 @@ describe('TmReportHost in page mode', () => {
         page: { skip: 400, take: 200 },
         scroll: { top: 80, left: 0 },
         expansion: { rows: [3], columns: [] },
-        widths: { Name: 240 },
+        widths: { rowHeader: 240, measures: [96] },
         asTable: true,
         modifiedAt: '2026-12-01T00:00:00Z',
         savedAt: now,

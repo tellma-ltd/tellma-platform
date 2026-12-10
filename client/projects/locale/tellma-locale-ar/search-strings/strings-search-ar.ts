@@ -9,7 +9,8 @@ import type { TmStringTree } from '@tellma/core';
 // Filters popup under `tm.searchFilters`, its column editor under
 // `tm.searchColumns`, its tiles under `tm.searchTiles`, its selection bar
 // and bulk actions under `tm.searchBulk`, a tree entity's parts under
-// `tm.searchTree`, its picker page under `tm.searchPicker`, its Export and
+// `tm.searchTree`, its picker page under `tm.searchPicker`, a drill-through
+// list's chips under `tm.searchDrill`, its Export and
 // Import controls under `tm.searchTransfer`, its import dialog under
 // `tm.searchImport` and `tm.searchImportCheck`, and the import result view
 // under `tm.importResult`. It is a table of its own beside the platform's
@@ -21,8 +22,8 @@ import type { TmStringTree } from '@tellma/core';
  * The Arabic of the search page, under `tm`: its toolbar, result count, the
  * states of its results and its row menu; its Filters popup; its tiles'
  * badges; its column editor; its selection bar and bulk actions; a tree
- * entity's toggle, notice and context rows; its picker page's Done; its
- * Export and Import controls, its import dialog and the import result
+ * entity's toggle, notice and context rows; its picker page's Done; a
+ * drill-through list's chips; its Export and Import controls, its import dialog and the import result
  * view. The same shape as their English.
  */
 export const TM_SEARCH_STRINGS_AR: TmStringTree = {
@@ -67,7 +68,6 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     filtersInvalid: '{name}، تعبير التصفية غير صالح',
     filterButton: 'تصفية {label}{active, select, true {، نشطة} other {}}',
     query: 'بحث',
-    openIn: 'فتح في {plural}',
     setColumns: 'تعيين الأعمدة',
     open: 'فتح',
   },
@@ -153,6 +153,12 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     forImport: 'تصدير للاستيراد',
     template: 'قالب الاستيراد',
     received: 'تم استلام {size}',
+  },
+  searchDrill: {
+    openIn: 'فتح في {plural}',
+    filteredBy: 'التصفية حسب',
+    andBelow: '{name} وما يتفرّع منه',
+    none: '(لا شيء)',
   },
   searchImport: {
     title: 'استيراد {plural}',

@@ -75,7 +75,11 @@ export interface TmReportColumn {
   readonly format?: TmReportFormat;
   /** The blob kind an image's or a file's ids belong to. */
   readonly blobKind?: string;
-  /** A pivot's dimension index. */
+  /**
+   * A pivot dimension's position among its axis's dimensions, from 0 on
+   * each axis: a row and a column dimension may both be 0, so the pair of
+   * `axis` and `dimension` names a dimension.
+   */
   readonly dimension?: number;
   /** A pivot dimension's axis: 0 rows, 1 columns. */
   readonly axis?: number;
@@ -119,7 +123,7 @@ export interface TmReportTable {
 
 /** One level a pivot axis's members sit at. */
 export interface TmReportCubeLevel {
-  /** The dimension. */
+  /** The dimension's position on the level's axis. */
   readonly dimension: number;
   /** The tree level, from 1; 0 in a flat dimension. */
   readonly level: number;
@@ -130,23 +134,37 @@ export type TmReportCubeMemberKind = 'Member' | 'Phantom' | 'None' | 'Total';
 
 /** One member of a pivot axis. */
 export interface TmReportCubeMember {
-  /** The member's id, unique on its axis; the axis total is 0. */
+  /**
+   * The member's id on its axis, numbered in pre-order after the members
+   * are sorted: the axis total is 0, the others count from 1. It names the
+   * member in this result only: a run that adds or removes a member, or
+   * sorts in another language, numbers the members after it again.
+   */
   readonly id: number;
-  /** The member one level up; absent at the axis total. */
+  /** The member one level up; absent at the axis total, and at a first-level member of an axis without one. */
   readonly parent?: number;
   /** The depth: 0 the axis total, 1 the first level. */
   readonly depth: number;
   /** What the member is. */
   readonly kind: TmReportCubeMemberKind;
-  /** The dimension it belongs to. */
+  /** Its dimension's position on the member's axis, as the dimension's column's `dimension` gives it. */
   readonly dimension: number;
   /** Its tree level. */
   readonly level: number;
-  /** The id or the value; absent for (None). */
+  /**
+   * The id or the value, a text term's first slot with a value; a phantom
+   * repeats its node's. Absent for (None) and the axis total.
+   */
   readonly key?: TmJson;
-  /** A navigation's or a text term's display row. */
+  /**
+   * A navigation's display row: `id`, then its target's display-name
+   * members under their camel-cased names, such as `code` and `name`. A text
+   * term's: its slots under their camel-cased names, such as `name`, `name2`
+   * and `name3`, in slot order. Either leaves out a member with no value. A
+   * phantom repeats its node's. Absent otherwise.
+   */
   readonly display?: TmJson;
-  /** Parallel to the dimension's attributes. */
+  /** Parallel to the dimension's attributes: a navigation's or a text term's display row, any other's value. */
   readonly attributes?: readonly TmJson[];
 }
 

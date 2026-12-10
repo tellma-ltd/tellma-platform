@@ -1064,9 +1064,11 @@ export function tmReportResultFixture(kind: TmReportKind, options: TmReportResul
 // @public
 export interface TmReportResultFixtureOptions {
     readonly arguments?: readonly TmReportArgumentValue[];
+    readonly chart?: TmReportChartLayout;
     readonly columns: readonly TmReportFixtureColumn[];
     readonly count?: number;
     readonly countCapped?: boolean;
+    readonly cube?: TmReportCube;
     readonly drill?: TmReportDrill;
     readonly executedAt?: string;
     readonly id?: number;

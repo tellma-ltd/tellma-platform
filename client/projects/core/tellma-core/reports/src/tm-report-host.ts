@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DOCUMENT, Location, NgComponentOutlet } from '@angular/common';
+import { Location, NgComponentOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -65,6 +65,7 @@ import { TmEmptyState } from '@tellma/core-ui/empty-state';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { TmPager } from '@tellma/core-ui/pager';
 import { TmProgressBar } from '@tellma/core-ui/progress';
+import type { TmPivotWidths } from '@tellma/core-ui/pivot';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 
@@ -86,8 +87,11 @@ import {
   type TmReportOverlay,
   type TmReportRefresh,
 } from './tm-report-context';
+import { ɵTmReportChart } from './tm-report-chart';
+import { ɵtmReportCarryExpansion, ɵtmReportInitialExpansion } from './tm-report-cube';
 import { ɵTmReportFormat } from './tm-report-format';
 import { ɵTmReportParameterBar } from './tm-report-parameter-bar';
+import { ɵTmReportPivot } from './tm-report-pivot';
 import { ɵtmReportProblem, type ɵTmReportMeasureFailure, type ɵTmReportProblem } from './tm-report-problems';
 import { tmPrepareReports } from './tm-report-setup';
 import { ɵTmReportTable } from './tm-report-table';
@@ -227,8 +231,8 @@ export interface ɵTmReportScroll {
   readonly left: number;
 }
 
-/** A pivot's column widths, by column. Internal. */
-export type ɵTmReportWidths = Readonly<Record<string, number>>;
+/** A pivot's column widths, as the pivot reports them. Internal. */
+export type ɵTmReportWidths = TmPivotWidths;
 
 /** What a parameter bar does for its host. Internal. */
 export interface ɵTmReportBarSeam {
@@ -453,7 +457,9 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
     TmProgressBar,
     TmSkeleton,
     TmTooltip,
+    ɵTmReportChart,
     ɵTmReportParameterBar,
+    ɵTmReportPivot,
     ɵTmReportTable,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -504,6 +510,20 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
               <ng-container *ngComponentOutlet="componentView()" />
             } @else if (shown.result.kind === 'List' || shown.result.kind === 'Summary') {
               <tm-report-table [result]="shown.result" [gridId]="gridId()" [whole]="whole()" />
+            } @else if (shown.result.kind === 'Pivot') {
+              <!-- The pivot renderer loads with the first pivot shown -->
+              @defer (on immediate) {
+                <tm-report-pivot [result]="shown.result" />
+              } @placeholder {
+                <tm-skeleton shape="block" height="100%" />
+              }
+            } @else if (shown.result.kind === 'Chart') {
+              <!-- The chart renderer loads with the first chart shown; the engine has been loading since the kind was known -->
+              @defer (on immediate) {
+                <tm-report-chart [result]="shown.result" [gridId]="gridId() + '.table'" />
+              } @placeholder {
+                <tm-skeleton shape="block" height="100%" />
+              }
             }
           </div>
         }
@@ -1261,6 +1281,30 @@ export class TmReportHost {
   /** A renderer's scroll offsets, its own; remembered with the page. Internal. */
   readonly ɵscroll: WritableSignal<ɵTmReportScroll | null> = signal<ɵTmReportScroll | null>(null);
 
+  /** The report's parameters as the host knows them. Internal: a drill's chips label the arguments by them. */
+  readonly ɵparameters: Signal<readonly TmReportParameter[]> = computed(() => this.#parameterList());
+
+  /**
+   * Whether the chart shows as its table because it cannot plot. Internal:
+   * the chart renderer writes it, and a page disables "Show as chart" while
+   * it is set.
+   */
+  readonly ɵchartFallback: WritableSignal<boolean> = signal(false);
+
+  /**
+   * Whether Export applies: a result shows, the report exports, and no
+   * refusal, missing argument or unsaved record stands in its way. Internal:
+   * a page's Export button follows it.
+   */
+  readonly ɵexportable: Signal<boolean> = computed(
+    () =>
+      this.result() !== undefined &&
+      this.#coded()?.export !== 'None' &&
+      this.#problem()?.kind !== 'too-much' &&
+      this.#missing().length === 0 &&
+      !this.#notSaved(),
+  );
+
   // ---------------------------------------------------------------------------
   // The view
   // ---------------------------------------------------------------------------
@@ -1457,6 +1501,13 @@ export class TmReportHost {
       }
     });
 
+    // --- A chart: its engine starts loading as soon as the kind is known, beside the run ---
+    effect(() => {
+      if (this.#kind() === 'Chart') {
+        untracked(() => void import('./tm-report-chart').then(({ ɵtmReportChartPrefetch }) => ɵtmReportChartPrefetch(this.#injector)));
+      }
+    });
+
     // --- Leaving: a page remembers its state, or forgets it after a refusal ---
     this.#destroyRef.onDestroy(() => this.#leave());
 
@@ -1547,44 +1598,35 @@ export class TmReportHost {
   }
 
   /**
-   * Downloads the shown result as an Excel workbook, with the shown result's
-   * effective arguments, at the normal priority in every mode.
+   * Exports the shown result to an Excel workbook, with the shown result's
+   * effective arguments: a list or a summary whose count is capped in the
+   * background, anything else as a download in the tab with its progress
+   * and Cancel. Nothing happens when Export does not apply.
    *
-   * @returns A promise that settles once the file is saved or the failure presented.
+   * @returns A promise that settles once the file is saved, the background export started, or the failure presented.
    */
   async export(): Promise<void> {
     const report = this.#report();
-    if ('key' in report && this.#coded()?.export === 'None') {
+    const result = this.result();
+    if (!this.ɵexportable() || result === undefined) {
       return;
     }
-    const body = {
+    const body: TmJsonObject = {
       ...('id' in report ? { id: report.id } : 'key' in report ? { key: report.key } : { inline: this.#inlineBody(report) }),
       arguments: this.#shownArgs(),
-      ...(this.dashboardId() !== undefined && { dashboardId: this.dashboardId() }),
+      ...(this.dashboardId() !== undefined && { dashboardId: this.dashboardId()! }),
     };
-    // Leaving aborts the download.
-    const abort = new AbortController();
-    const unregister = this.#destroyRef.onDestroy(() => abort.abort());
-    try {
-      const file = await this.#api.download('reports/export', body, { signal: abort.signal });
-      const document = this.#injector.get(DOCUMENT);
-      const url = URL.createObjectURL(file.blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.fileName;
-      link.hidden = true;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      // Some browsers read the URL after the click returns, so it lives a while.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (error) {
-      if (error instanceof TmApiError && error.kind !== 'cancelled') {
-        await this.#presenter.present(error, { kind: 'action', entity: this.result()?.root });
-      }
-    } finally {
-      unregister();
-    }
+    // The export's code loads with the first export, so the host's own chunk carries none of it.
+    const { ɵtmReportExport } = await import('./tm-report-export');
+    await ɵtmReportExport({
+      injector: this.#injector,
+      destroyRef: this.#destroyRef,
+      body,
+      kind: result.kind,
+      capped: result.table?.countCapped === true,
+      custom: this.#coded()?.export === 'Custom',
+      entity: result.root,
+    });
   }
 
   /**
@@ -1594,17 +1636,10 @@ export class TmReportHost {
    */
   expandAll(axis?: 'rows' | 'columns'): void {
     const cube = this.result()?.cube;
-    if (cube === undefined) {
-      return;
-    }
     const parents = (members: readonly { readonly parent?: number }[]): number[] => [
       ...new Set(members.map((member) => member.parent).filter((parent): parent is number => parent !== undefined)),
     ];
-    const current = this.expansion() ?? { rows: [], columns: [] };
-    this.expansion.set({
-      rows: axis === 'columns' ? current.rows : parents(cube.rowMembers),
-      columns: axis === 'rows' ? current.columns : parents(cube.columnMembers),
-    });
+    this.#expandAxes(axis, cube && { rows: parents(cube.rowMembers), columns: parents(cube.columnMembers) });
   }
 
   /**
@@ -1613,8 +1648,23 @@ export class TmReportHost {
    * @param axis - One axis; both when absent.
    */
   collapseAll(axis?: 'rows' | 'columns'): void {
-    const current = this.expansion() ?? { rows: [], columns: [] };
-    this.expansion.set({ rows: axis === 'columns' ? current.rows : [], columns: axis === 'rows' ? current.columns : [] });
+    this.#expandAxes(axis, { rows: [], columns: [] });
+  }
+
+  /**
+   * Sets one axis's expanded members, or both: the other axis keeps its
+   * own, the initial expansion while none is set.
+   *
+   * @param axis - One axis; both when absent.
+   * @param expansion - The expanded members to set; nothing happens without a pivot.
+   */
+  #expandAxes(axis: 'rows' | 'columns' | undefined, expansion: TmReportExpansion | undefined): void {
+    const result = this.result();
+    if (result?.cube === undefined || expansion === undefined) {
+      return;
+    }
+    const current = this.expansion() ?? ɵtmReportInitialExpansion(result);
+    this.expansion.set({ rows: axis === 'columns' ? current.rows : expansion.rows, columns: axis === 'rows' ? current.columns : expansion.columns });
   }
 
   /**
@@ -2155,13 +2205,23 @@ export class TmReportHost {
   }
 
   /**
-   * Applies a result that landed.
+   * Applies a result that landed. A pivot's expansion carries to the new
+   * cube by its members' identities when the arguments are the same, and
+   * returns to the initial expansion when they differ.
    *
    * @param result - The result.
    * @param page - The page the run asked for.
    * @param args - The supplied arguments the run sent.
    */
   #settle(result: TmReportResult, page: TmPage | undefined, args: TmReportArgs): void {
+    // --- A pivot's expansion names its cube's members: a refresh with the same arguments carries it, other arguments start over ---
+    const before = untracked(this.#held);
+    const expansion = untracked(this.expansion);
+    if (expansion !== undefined && result.cube !== undefined) {
+      this.expansion.set(
+        before?.cube !== undefined && JSON.stringify(before.arguments) === JSON.stringify(result.arguments) ? ɵtmReportCarryExpansion(before, result, expansion) : undefined,
+      );
+    }
     this.#held.set(result);
     this.#shown.set({ result, page, args });
     if (untracked(this.#opening).from !== null) {

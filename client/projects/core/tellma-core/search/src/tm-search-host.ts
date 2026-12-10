@@ -116,6 +116,7 @@ import { ɵTmSearchBulk } from './tm-search-bulk-bar';
 import type { ɵTmSearchBulkPage } from './tm-search-bulk-host';
 import type { ɵTmSearchColumnEditorApi, ɵTmSearchColumnsPage } from './tm-search-columns-host';
 import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
+import { ɵTmSearchDrillRow } from './tm-search-drill-row';
 import { tmSearchContextErrors, tmSearchDiagnose, tmSearchRefusedState } from './tm-search-diagnostics';
 import type { TmSearchTabView, ɵTmSearchFilterPanelsApi, ɵTmSearchFiltersPage } from './tm-search-filters-host';
 import type { TmSearchGridColumn, TmSearchShown, ɵTmSearchGridPage, ɵTmSearchTreeView } from './tm-search-grid-page';
@@ -471,6 +472,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     TmSkeleton,
     TmValue,
     ɵTmSearchBulk,
+    ɵTmSearchDrillRow,
     ɵTmSearchTabsMenu,
     ɵTmSearchTiles,
     ɵTmSearchTransfer,
@@ -482,9 +484,9 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
          and the pager at its end. A picker's modal title stands for the page's, and its toolbar keeps the pager, the
          page size and the view toggle alone. -->
     <tm-page-header>
-      @if (crumb; as back) {
+      @if (crumbHref) {
         <!-- A drill-through list's crumb: back to the page the drill came from. -->
-        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ back.fromTitle }}</a>
+        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ crumbTitle() }}</a>
       }
       @if (mode !== 'picker') {
         <h1 tmPageTitle tabindex="-1" [id]="ids.title">{{ title() }}</h1>
@@ -617,10 +619,13 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         </button>
       }
 
-      <!-- A drill-through list's way to the entity's own search page, over the same filter and columns. Before More,
-           whose menu code arrives after the first render, so More's arrival moves nothing. -->
-      @if (!selecting() && openIn(); as link) {
-        <a tmButton tmPageToolbar variant="ghost" data-tm-open-in [routerLink]="link.url">{{ link.label }}</a>
+      <!-- A drill-through list's chips and Open in, lazily, while its link is valid. -->
+      @if (mode === 'list' && !selecting() && region()?.kind !== 'invalid-link') {
+        <span tmPageToolbar class="tm-search-host__drill-row">
+          @defer (on immediate) {
+            <tm-search-drill-row [filter]="state().listFilter" />
+          }
+        </span>
       }
 
       <!-- More: the menu page actions; in the narrowest form, every declared one. The menu's code
@@ -1058,7 +1063,7 @@ export class TmSearchHost implements OnInit {
   });
 
   /** The query state, resolved from the address when the page opens and changed by the page's controls. */
-  private readonly state = linkedSignal<TmSearchResolution, TmSearchState>({
+  protected readonly state = linkedSignal<TmSearchResolution, TmSearchState>({
     source: this.#resolution,
     computation: (opened) => opened.state,
   });
@@ -1539,29 +1544,26 @@ export class TmSearchHost implements OnInit {
   protected titleId = this.ids.title;
 
   /**
-   * A drill-through list's crumb: the title and the URL of the page the
-   * drill came from, from the history entry's drill state; `null` for none.
+   * The drill state the list opened with, which its crumb keeps while the
+   * list writes its own address.
    */
-  protected readonly crumb: { readonly fromUrl: string; readonly fromTitle: string } | null = this.#drillState();
-
-  /** The crumb's `href`, which a modified click or the browser's own menu follows; `null` without a crumb. */
-  protected readonly crumbHref: string | null = this.crumb && this.#location.prepareExternalUrl(this.crumb.fromUrl);
+  readonly #drill = this.#drillState();
 
   /**
-   * A drill-through list's link to the entity's own search page over the
-   * same filter and columns: for a top-level entity with a search page,
-   * while the link's filter is valid (neither a payload that does not
-   * decode nor a fixed leaf the server refused); `null` otherwise.
+   * Where a drill-through list's crumb leads: the page the drill came from,
+   * from the history entry's drill state, or the reports page for a bare
+   * link; `null` outside a list.
    */
-  protected readonly openIn = computed(() => {
-    const state = this.state();
-    const summary = this.#entities.summary(this.entity());
-    if (this.mode !== 'list' || this.region()?.kind === 'invalid-link' || summary?.kind !== 'stack') {
-      return null;
-    }
-    const url = this.#tenantUrls.search(summary.name, { ...(state.listFilter && { filter: state.listFilter }), cols: state.query.cols });
-    return { url: this.#router.parseUrl(url), label: this.#l10n.ɵtext('tm.search.openIn', { plural: this.title() })() };
-  });
+  readonly #crumbUrl: string | null = this.#drill?.fromUrl ?? (this.mode === 'list' ? this.#tenantUrls.search('core.Report') : null);
+
+  /**
+   * The crumb's title: the drill's source page's, or, for a bare link, the
+   * reports page's label in the current language.
+   */
+  protected readonly crumbTitle: Signal<string> = computed(() => this.#drill?.fromTitle ?? this.#entities.label('core.Report', true)());
+
+  /** The crumb's `href`, which a modified click or the browser's own menu follows; `null` without a crumb. */
+  protected readonly crumbHref: string | null = this.#crumbUrl && this.#location.prepareExternalUrl(this.#crumbUrl);
 
   /** The grid's content key: the identity of the rows on screen, which changes when another result lands. */
   protected readonly contentKey = computed(() => this.held().result?.key.canonical ?? '');
@@ -2207,16 +2209,16 @@ export class TmSearchHost implements OnInit {
    * @param event - The crumb's click.
    */
   protected goBack(event: MouseEvent): void {
-    // Only the crumb, which shows only with a drill, binds this; a modified click is the browser's.
+    // Only the crumb, which shows only in a list, binds this; a modified click is the browser's.
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
       return;
     }
     event.preventDefault();
     // The drill navigated here with its state, which the list's own address writes keep (spec 0034 §8.3).
-    if (this.#drillState() !== null && (this.#window?.history.length ?? 0) > 1) {
+    if (this.#drillState() && (this.#window?.history.length ?? 0) > 1) {
       this.#location.back();
     } else {
-      void this.#router.navigateByUrl(this.crumb!.fromUrl);
+      void this.#router.navigateByUrl(this.#crumbUrl!);
     }
   }
 

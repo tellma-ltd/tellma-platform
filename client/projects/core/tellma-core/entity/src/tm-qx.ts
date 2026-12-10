@@ -223,6 +223,29 @@ function checkRaw(text: string): string {
 }
 
 /**
+ * Whether raw text is one parenthesized group already: its first token
+ * opens a parenthesis that its last token closes, as in `(a = 1)` but not
+ * `(a) or (b)` or `f(a)`.
+ *
+ * @param text - Raw Queryex that lexes cleanly and balances.
+ * @returns Whether printing it needs no parentheses of its own.
+ */
+function enclosed(text: string): boolean {
+  const { tokens } = tmQxLex(text);
+  let depth = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (token.kind === 'punctuator' && (token.text === '(' || token.text === ')')) {
+      depth += token.text === '(' ? 1 : -1;
+    }
+    // The first token's group ends here: the text is that group alone when this is its last token.
+    if (depth === 0) {
+      return index > 0 && index === tokens.length - 1;
+    }
+  }
+  return false;
+}
+
+/**
  * The number node for decimal text, a negative one as a negation, as the
  * engine reads `-5`.
  *
@@ -432,7 +455,8 @@ export const tmQx = /* @__PURE__ */ Object.freeze({
 
   /**
    * Server-supplied Queryex, such as a report's drill filter, printed in
-   * parentheses. Never user keystrokes.
+   * parentheses: its own, when the text is one parenthesized group already.
+   * Never user keystrokes.
    *
    * @throws TypeError when the text does not lex cleanly or its parentheses do not balance.
    */
@@ -609,8 +633,11 @@ function print(node: TmQx): string {
       return `${operand(node.value, POWER.comparison + 1)} in (${node.items.map((item) => operand(item, POWER.additive)).join(', ')})`;
     case 'is-null':
       return `${operand(node.value, POWER.comparison + 1)} is ${node.negated ? 'not ' : ''}null`;
-    case 'raw':
-      return `(${checkRaw(node.text)})`;
+    case 'raw': {
+      // Text the server already grouped (a measure's condition) keeps its one pair.
+      const text = checkRaw(node.text);
+      return enclosed(text) ? text.trim() : `(${text})`;
+    }
   }
 }
 

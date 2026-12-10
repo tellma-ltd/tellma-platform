@@ -8,8 +8,9 @@ import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import { TmApiError, TmLocalization, TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
+import { TmFormats } from '@tellma/core/entity';
 import { TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 
@@ -22,7 +23,10 @@ import { tmSearchTestPayload } from './tm-search.testing.util';
 // The search host as a report's drill-through list, /17/list/{segment}
 // with its `#d=` payload: the fixed leaf, sent with inactive rows, and no
 // Active only switch; a malformed payload; the crumb back to the page the
-// drill came from, kept across the list's own changes; the way to the
+// drill came from, kept across the list's own changes, or to the reports
+// for a bare link, in the current language; the chips that say what the
+// list is filtered by, the drill's own or the server's parse of a bare
+// link's filter, asked for once across a selection; the way to the
 // entity's own search page, which a selection or a refused filter hides;
 // a child entity's rows, which read once the owner's code has landed
 // and open their owner on the row, or read without their owner's links when
@@ -94,6 +98,15 @@ function host(): HTMLElement | null {
   return document.querySelector('tm-search-host');
 }
 
+/**
+ * The drill row's chips, as their accessible labels read.
+ *
+ * @returns Each chip's text, in order.
+ */
+function chipTexts(): string[] {
+  return [...host()!.querySelectorAll('[data-tm-drill-row] tm-chip')].map((chip) => (chip.textContent ?? '').replace(/\s+/g, ' ').trim());
+}
+
 /** The router's address. */
 function address(): string {
   return TestBed.inject(Router).url;
@@ -129,12 +142,14 @@ function reads(rig: TmEntityRig, route = 'customers/query'): TmJsonObject[] {
  * @param url - The URL, printed once the rig's providers are in place.
  * @param options - The rig's options.
  * @param state - The history state the page opens with.
+ * @param setup - Scripts the rig's server further, before the page opens.
  * @returns The rig and the page's harness.
  */
 async function open(
   url: () => string,
   options: TmEntityRigOptions = {},
   state?: TmJsonObject,
+  setup: (rig: TmEntityRig) => void = () => undefined,
 ): Promise<{ readonly rig: TmEntityRig; readonly page: TmSearchPageHarness }> {
   // Wide, at `xl`, where the grid shows.
   const wide: Partial<TmBreakpoints> = { current: signal<TmBreakpoint>('xl').asReadonly(), atLeast: () => signal(true).asReadonly() };
@@ -148,6 +163,7 @@ async function open(
       { Id: 102, Name: 'Omar', Email: 'omar@example.com', CustomerId: 7 },
     ]),
   );
+  setup(rig);
   await TestBed.inject(Router).navigateByUrl(url(), state === undefined ? {} : { state });
   await tmSettleUntil(settled, 'the page settles');
   return { rig, page: await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness) };
@@ -164,6 +180,7 @@ describe('the drill-through list and the search hatch', () => {
       import('./tm-search-owner'),
       import('./tm-search-transfer'),
       import('./tm-search-export-run'),
+      import('./tm-search-drill-row'),
     ]);
   });
 
@@ -180,7 +197,8 @@ describe('the drill-through list and the search hatch', () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       await tmSettleUntil(() => document.querySelector('tm-search-filters-form') === null, 'the popup closes');
 
-      // "Open in Customers": the entity's own search page over the same filter.
+      // "Open in Customers": the entity's own search page over the same filter, with the row's code right after the first render.
+      await tmSettleUntil(() => host()!.querySelector('[data-tm-open-in]') !== null, 'Open in shows');
       const link = host()!.querySelector<HTMLAnchorElement>('[data-tm-open-in]')!;
       const target = TestBed.inject(TmUrls).search('acme.Customer', { filter: 'CreditLimit > 0' });
       expect([link.textContent?.trim(), link.getAttribute('href')]).toEqual(['Open in Customers', target]);
@@ -193,7 +211,7 @@ describe('the drill-through list and the search hatch', () => {
     it('offers no way to the search page while rows are selected, or once the server refuses the link’s filter', async () => {
       const { rig, page } = await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
       const openIn = (): Element | null => host()!.querySelector('[data-tm-open-in]');
-      expect(openIn()).not.toBeNull();
+      await tmSettleUntil(() => openIn() !== null, 'Open in shows');
       // The selection bar takes the leading group's place.
       await page.toggleRowSelected(0);
       await tmSettleUntil(() => openIn() === null, 'the selection hides Open in');
@@ -258,21 +276,122 @@ describe('the drill-through list and the search hatch', () => {
       expect((TestBed.inject(Location).getState() as { readonly tmDrill?: unknown } | null)?.tmDrill).toBeUndefined();
     });
 
-    it('shows no crumb without a drill, or for a drill from another origin', async () => {
-      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
-      expect(host()!.querySelector('[data-tm-crumb]')).toBeNull();
+    it('leads a bare link, or a drill from another origin, to the reports', async () => {
+      const { rig } = await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
+      const crumb = (): HTMLAnchorElement | null => host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]');
+      const reports = TestBed.inject(TmUrls).search('core.Report');
+      expect([crumb()?.textContent?.trim(), crumb()?.getAttribute('href')]).toEqual([rig.entities.label('core.Report', true)(), reports]);
+      crumb()!.click();
+      await tmSettleUntil(() => address() === reports, 'the crumb opens the reports');
+
       // Each URL either names another origin or becomes one once a browser reads it: a backslash is read as
       // "/", and a tab, a newline or a carriage return is dropped.
       const away = ['//elsewhere.example/x', '/\\elsewhere.example/x', '/\t/elsewhere.example/x', '/\n/elsewhere.example/x', '/\r/elsewhere.example/x', '/17/\\x', 'https://elsewhere.example/x', 'javascript:alert(1)', '17/list'];
       for (const fromUrl of away) {
         TestBed.resetTestingModule();
         await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, { tmDrill: { fromUrl, fromTitle: 'Elsewhere' } });
-        expect(host()!.querySelector('[data-tm-crumb]'), fromUrl).toBeNull();
+        expect(crumb()?.getAttribute('href'), fromUrl).toBe(TestBed.inject(TmUrls).search('core.Report'));
       }
-      // A plain app path, the control, still shows its crumb.
+      // A plain app path, the control, still shows its own crumb.
       TestBed.resetTestingModule();
       await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, { tmDrill: { fromUrl: '/17/list/customers?x=1#y', fromTitle: 'Back' } });
-      expect(host()!.querySelector('[data-tm-crumb]')).not.toBeNull();
+      expect([crumb()?.textContent?.trim(), crumb()?.getAttribute('href')]).toEqual(['Back', '/17/list/customers?x=1#y']);
+    });
+
+    it("names a bare link's crumb in the current language", async () => {
+      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, { languages: 2, labels: { ar: { Core_Report_Plural: 'التقارير' } } });
+      const crumb = (): string | undefined => host()!.querySelector('[data-tm-crumb]')?.textContent?.trim();
+      const english = crumb();
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettleUntil(() => crumb() === 'التقارير', 'the crumb follows the language');
+      expect(english).not.toBe('التقارير');
+    });
+
+    it("shows the drill's own chips, as plain text, and asks the server for none", async () => {
+      const chips = [
+        { label: 'Currency', value: 'SAR\u202e' },
+        { label: 'Measure', value: 'Amount' },
+      ];
+      const { rig } = await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, {
+        tmDrill: { fromUrl: '/17/customers', fromTitle: 'Sales', chips },
+      });
+      await tmSettleUntil(() => host()!.querySelectorAll('[data-tm-drill-row] tm-chip').length === 2, 'the chips show');
+      expect(chipTexts()).toEqual(['Currency: SAR', 'Measure: Amount']);
+      expect(rig.api.calls().filter((call) => call.route === 'queryex/discover')).toEqual([]);
+    });
+
+    it("reads a bare link's chips from the server's parse of its filter, each value as the viewer reads it", async () => {
+      const long = `${'x'.repeat(90)}\u202e`;
+      const { rig } = await open(
+        () => `/17/list/customers${tmSearchTestPayload({ filter: 'IsActive = true' })}`,
+        {},
+        undefined,
+        (rig) =>
+          rig.api.respond('queryex/discover', {
+            diagnostics: [],
+            parameters: [],
+            usesAggregation: false,
+            paths: [
+              { segments: ['CurrencyId'], site: { clause: 'filters[0]', start: 0, length: 10 }, entity: 'acme.Customer', reachable: true },
+              { segments: ['Name'], site: { clause: 'filters[0]', start: 0, length: 4 }, entity: 'acme.Customer', reachable: true },
+            ],
+            conjuncts: [
+              { filter: 0, path: 'CurrencyId', op: '=', value: 7, type: 'Numeric' },
+              { filter: 0, path: 'Currency.Id', op: 'descendantOf', value: 7, type: 'Numeric' },
+              { filter: 0, path: 'CreditLimit', op: '>=', value: '1000', type: 'Numeric' },
+              { filter: 0, path: 'Code', op: '!=', value: long, type: 'String' },
+              { filter: 0, path: 'Rank', op: '=', type: 'String' },
+              { filter: 0, expression: 'year(CreatedAt)', op: '=', value: '2026', type: 'Numeric' },
+            ],
+          }),
+      );
+      await tmSettleUntil(() => host()!.querySelectorAll('[data-tm-drill-row] tm-chip').length === 7, 'the chips show');
+      expect(chipTexts()).toEqual([
+        'Currency: #7',
+        'Currency: #7 and below',
+        expect.stringMatching(/: ≥ 1,000(\.0+)?$/),
+        `Code: ≠ ${'x'.repeat(79)}…`,
+        expect.stringMatching(/: \(None\)$/),
+        'year(CreatedAt): 2,026',
+        'Name',
+      ]);
+      expect(host()!.querySelector('.tm-search-drill-row__lead')?.textContent?.trim()).toBe('Filtered by');
+      expect(rig.api.calls().filter((call) => call.route === 'queryex/discover').map((call) => call.body)).toEqual([
+        { root: 'acme.Customer', filters: ['IsActive = true'], conjuncts: true },
+      ]);
+    });
+
+    it("names a key by its record, formats a date and strips verbatim text's bidi controls, and parses once across a selection", async () => {
+      const { rig, page } = await open(
+        () => `/17/list/customers${tmSearchTestPayload({ filter: 'CurrencyId = 7' })}`,
+        {},
+        undefined,
+        (rig) => {
+          rig.names.remember('acme.Currency', [{ id: 7, code: 'SAR' }]);
+          rig.api.respond('queryex/discover', {
+            diagnostics: [],
+            parameters: [],
+            usesAggregation: false,
+            paths: [],
+            conjuncts: [
+              { filter: 0, path: 'CurrencyId', op: '=', value: 7, type: 'Numeric' },
+              { filter: 0, expression: 'date(CreatedAt)', op: '>=', value: '2026-03-01', type: 'Date' },
+              { filter: 0, path: 'Code', op: '=', value: 'C-‮001', type: 'String' },
+            ],
+          });
+        },
+      );
+      const date = TestBed.inject(TmFormats).text('2026-03-01', { type: 'date', nullable: true });
+      await tmSettleUntil(() => chipTexts().length === 3, 'the chips show');
+      expect(chipTexts()).toEqual(['Currency: SAR', `date(CreatedAt): ≥ ${date}`, 'Code: C-001']);
+      expect(date).not.toBe('2026-03-01');
+
+      // A selection takes the row's place; with none, the row comes back without asking again.
+      await page.toggleRowSelected(0);
+      await tmSettleUntil(() => chipTexts().length === 0, 'the selection hides the chips');
+      await page.clearSelection();
+      await tmSettleUntil(() => chipTexts().length === 3, 'the chips return');
+      expect(rig.api.calls().filter((call) => call.route === 'queryex/discover')).toHaveLength(1);
     });
 
     it('opens a child entity’s row on its owner, with the row as the child in view', async () => {
@@ -283,6 +402,7 @@ describe('the drill-through list and the search hatch', () => {
       expect(String(read['select']).split(',')).toContain('CustomerId');
       expect(read).toEqual(expect.objectContaining({ filters: ["Name <> ''"], includeInactive: true }));
       // A child entity has no search page of its own to open in.
+      await tmSettleUntil(() => host()!.querySelector('[data-tm-drill-row]') !== null, 'the drill row loads');
       expect(host()!.querySelector('[data-tm-open-in]')).toBeNull();
 
       const links = [...host()!.querySelectorAll<HTMLAnchorElement>('a.tm-search-host__link')].map((link) => link.getAttribute('href'));

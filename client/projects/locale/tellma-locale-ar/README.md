@@ -42,13 +42,15 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   dashboard grid's tile states and built-in widgets, in
   `dashboards-strings/strings-dashboards-ar.ts`, the
   `@tellma/locale-ar/dashboards-strings` entry point, the report host's part,
-  its states, calculation errors, footer, notice strip and parameter bar, in
+  its states, calculation errors, footer, notice strip and parameter bar,
+  with its drill-through and Excel export, in
   `reports-strings/strings-reports-ar.ts`, the
   `@tellma/locale-ar/reports-strings` entry point, the Queryex tools' part,
   the expression editor's and the path picker's strings, in
   `queryex-strings/strings-queryex-ar.ts`, the
   `@tellma/locale-ar/queryex-strings` entry point, the search page's part,
-  its toolbar, states, trees, Filters popup and tiles' badges, with Excel
+  its toolbar, states, trees, Filters popup, tiles' badges and a
+  drill-through list's chips and Open in, with Excel
   export and import (the Export and Import controls, the import dialog and
   the import result view), in `search-strings/strings-search-ar.ts`, the
   `@tellma/locale-ar/search-strings` entry point, the support tools'
@@ -108,11 +110,12 @@ Copy this package's structure:
    scope the details page registers in English; `dashboards-strings/strings-dashboards-xx.ts` — the
    `home` and `dashboard` scopes the home page and the dashboard grid register in English,
    with the home page's `title` from the `tm` table; `reports-strings/strings-reports-xx.ts` — the
-   `report` scope the report host and its parameter bar register in English;
+   `report` scope the report host and its parameter bar register in English, and the
+   `reportOutput` scope its drill-through and export register with their first use;
    `queryex-strings/strings-queryex-xx.ts` — the `queryex`
    and `pathPicker` scopes the expression editor and the path picker register in
    English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`,
-   `searchTiles` and `searchTree` scopes the search page and its chunks register in English,
+   `searchTiles`, `searchTree` and `searchDrill` scopes the search page and its chunks register in English,
    with the `searchTransfer`, `searchImport`, `searchImportCheck` and `importResult` scopes
    of Excel export and import;
    `support-strings/strings-support-xx.ts` — the `supportHost` and

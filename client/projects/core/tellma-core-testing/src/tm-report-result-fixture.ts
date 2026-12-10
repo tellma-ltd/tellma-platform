@@ -7,7 +7,9 @@ import type {
   TmJson,
   TmQueryRowSetColumn,
   TmReportArgumentValue,
+  TmReportChartLayout,
   TmReportColumn,
+  TmReportCube,
   TmReportDrill,
   TmReportKind,
   TmReportResult,
@@ -50,13 +52,18 @@ export interface TmReportResultFixtureOptions {
   readonly arguments?: readonly TmReportArgumentValue[];
   /** What a drill-through needs. */
   readonly drill?: TmReportDrill;
+  /** A pivot's members and cells, in place of the rows. */
+  readonly cube?: TmReportCube;
+  /** A chart's type and options. */
+  readonly chart?: TmReportChartLayout;
   /** When the server ran the report. */
   readonly executedAt?: string;
 }
 
 /**
- * Builds a list's, a summary's or a chart's result the way the server lays
- * it out, for a report host to render.
+ * Builds a list's, a summary's, a chart's or a pivot's result the way the
+ * server lays it out, for a report host to render. A pivot's result holds
+ * its cube in place of the rows.
  *
  * @param kind - The result's kind.
  * @param options - Its columns, rows and table facts.
@@ -101,15 +108,21 @@ export function tmReportResultFixture(kind: TmReportKind, options: TmReportResul
     ...(options.title !== undefined && { title: options.title }),
     arguments: options.arguments ?? [],
     columns,
-    table: {
-      rows: { columns: setColumns, rows },
-      columnOrdinals: ordinals,
-      ...(options.identity !== undefined && { identity: options.identity }),
-      ...(options.totals !== undefined && { totals: { columns: setColumns, rows: [options.totals] } }),
-      totalsOmitted: options.totalsOmitted ?? false,
-      count: options.count ?? rows.length,
-      countCapped: options.countCapped ?? false,
-    },
+    // A pivot's cube stands in for the table.
+    ...(options.cube !== undefined
+      ? { cube: options.cube }
+      : {
+          table: {
+            rows: { columns: setColumns, rows },
+            columnOrdinals: ordinals,
+            ...(options.identity !== undefined && { identity: options.identity }),
+            ...(options.totals !== undefined && { totals: { columns: setColumns, rows: [options.totals] } }),
+            totalsOmitted: options.totalsOmitted ?? false,
+            count: options.count ?? rows.length,
+            countCapped: options.countCapped ?? false,
+          },
+        }),
+    ...(options.chart !== undefined && { chart: options.chart }),
     ...(options.drill !== undefined && { drill: options.drill }),
     executedAt: options.executedAt ?? '2026-11-26T06:00:00Z',
   };

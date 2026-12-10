@@ -386,6 +386,36 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-503: tree attributes and the traversal rule; spec 0033 §8.5 step 5 goes to Ahmad (PC-187)
+
+PC-187's second review found an access leak. When a pivot's root is a child surface (links under nodes) and the viewer has no grant on that child, the viewer inherits access through the owner. The traversal rule then checks a tree attribute path such as `Node.CreatedAt` with the child-root exemption, so it passes even when the viewer's Read on nodes is filtered. The member statement reads every node unfiltered, and the cube writes the attribute on the leaf nodes' ancestors. So a viewer filtered by `Code != 'N1'` could see N1's `CreatedAt`. No shipped tree has a child collection yet, so this is reachable only through the test fixture today. But any child collection on a tree would expose it.
+
+Ruling: §8.2 ("a report never widens access") wins over §8.5 step 5's "attribute paths pass the traversal rule like every other path". PC-187 fix2 checks tree attributes as a navigation into the tree entity under the viewer's own grant, without the child-root exemption, and pins the reviewer's scenario in a test.
+- For Ahmad: amend §8.5 step 5 to say tree-attribute paths are checked against the viewer's own access to the tree entity, never through a child root's exemption.
+
+## D-502: pivot spec gaps go to Ahmad (PC-197)
+
+PC-197's first review raised two gaps in the pivot specs; neither blocks.
+
+- **Dimension numbering.** Spec 0033 §9.1 refers to "the dimension" in a way that reads both as one global index and as one per axis. The server docs that landed with PC-185 and PC-186 number per axis, so the client now keys dimensions by (axis, index). PC-187 was told to emit per-axis numbering and document it.
+  - For Ahmad: amend §9.1 to say per axis.
+- **Expansion across runs.** Spec 0034 doesn't say what happens to a pivot's expansion when it re-runs. PC-197 drops the expansion on a run with other arguments, because member ids mean other members. On a same-arguments run (Refresh, or the §3.7 stale return that restores a saved expansion and then runs), it carries the expansion over by member identity.
+  - For Ahmad: confirm, and add a line to 0034.
+- **§8.5 and §8.6 corrections** (addendum, PC-187 R1). §8.5 step 5's extra `Code` column in member statements has no consumer in §9.3's display row, and a tree entity without a `Code` could not plan. PC-187 leaves it out; a code still shows through a display-name prefix or as an attribute. §8.6's worked example can't come from real lines (a single 2,000 line can't be 500 corporate), so PC-187 pins the exact table as a unit vector.
+  - For Ahmad: drop `Code` from §8.5 step 5, and correct §8.6's example.
+
+## D-501: D-031's revisit clause for `./reports` and core-ui `./chart` (PC-197)
+
+PC-197's first review counted a third raise on two ceilings.
+- **`./reports`:** raised 13.5→14.5 (PC-195), 14.5→20.5 (PC-196), lowered to 18.5 when PC-196 split out lazy chunks, then 18.5→19 (PC-197).
+- **core-ui `./chart`:** raised 6.78→6.87→6.88.
+
+D-031 says a ceiling that rises three times gets re-split instead.
+
+Ruling:
+- **`./reports`:** spec 0034 gives this entry its own 22 KB ceiling, and it has already been re-split into seven lazy chunks: parameter bar, drawer and control, pivot, chart, drill and export. The revisit clause is met by those splits. Raises up to the spec's 22 stay allowed, each with a budgetNotes entry and a reviewer check. PC-197 leaves 3.28 KB of headroom; PC-198 carries the budget note.
+- **core-ui `./chart`:** no third raise. PC-197 finds the 0.01 KB of saving or moves the new piece out of the entry.
+
 ## D-500: argument-error paths stay camelCased; spec 0033 §11.3 question to Ahmad (PC-186)
 
 Spec 0033 §11.3 spells a report argument's error path the way the report declares the key (`arguments.AsOf`). PC-186 emits it camelCased (`arguments.asOf`), because `ValidationPaths.Render` camelCases every segment. A `ValidationPath` also can't mark a segment as a key, and special-casing `arguments.` would change the entity-action, job and sharing paths that share it. A narrow fix needs a public key segment in `Tellma.Core.Abstractions`, such as `ValidationPath.Key(string)` with a flag or a new segment kind. That would change the public-API golden and every switch over segment kinds. No client is affected: PC-195's and PC-196's problem matching, host and parameter bar all match argument keys ignoring case, and each error's `key` argument carries the exact spelling.
