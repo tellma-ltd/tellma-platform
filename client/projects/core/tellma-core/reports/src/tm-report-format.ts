@@ -76,12 +76,13 @@ function exact(locale: string, decimals: number, grouping: boolean, percent: boo
  * an integer; else the column's scale, or 6 for a floating result, less 2
  * for a percentage, kept within 0 to 6. The server sends the effective
  * digits, so this applies only where it does not, such as a coded table.
+ * Internal: the cells and the chart's measure read it.
  *
  * @param display - The number's display.
  * @param scale - The column's scale; absent for a floating result.
  * @returns The digits.
  */
-function defaultDecimals(display: 'number' | 'integer' | 'percent', scale: number | undefined): number {
+export function ɵtmReportDefaultDecimals(display: 'number' | 'integer' | 'percent', scale: number | undefined): number {
   if (display === 'integer') {
     return 0;
   }
@@ -322,7 +323,7 @@ export class ɵTmReportFormat {
       case 'number':
       case 'integer':
       case 'percent':
-        return this.#number(value, display, format.decimals ?? defaultDecimals(display, column.scale), format.grouping ?? true, locale);
+        return this.#number(value, display, format.decimals ?? ɵtmReportDefaultDecimals(display, column.scale), format.grouping ?? true, locale);
       case 'monthName':
         return this.#l10n.formatMonthName(Number(value), { calendar: this.calendar(format.calendar, false) });
       case 'weekdayName':

@@ -130,10 +130,6 @@ export class TmSearchHost implements OnInit {
     protected openColumnFilter(key: string, event: MouseEvent): void;
     protected openColumns(event: MouseEvent): void;
     protected openFilters(button: HTMLElement, focusEditor: boolean): void;
-    protected readonly openIn: Signal<{
-        url: UrlTree;
-        label: string;
-    } | null>;
     protected readonly openState: Signal<{
         tmFrom: _tellma_core_memory.TmPageStateKey;
         tmPage: number;
@@ -169,6 +165,7 @@ export class TmSearchHost implements OnInit {
     protected readonly skeletonRows: number[];
     protected readonly sort: Signal<TmGridSort | null>;
     protected readonly stale: Signal<boolean>;
+    protected readonly state: WritableSignal<TmSearchState>;
     protected readonly tabKey: Signal<string | null>;
     protected readonly tabs: Signal<readonly TmSearchTabView[]>;
     protected readonly tabsForm: Signal<"menu" | "popup" | "segmented" | null>;

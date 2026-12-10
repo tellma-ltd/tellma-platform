@@ -4,21 +4,25 @@
 // LICENSE file in the root directory of this source tree.
 
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, ViewEncapsulation, type InputSignal, type Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, Injector, input, untracked, ViewEncapsulation, type InputSignal, type Signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { TmLocalization, TmTelemetry, TmUrls, type TmId, type TmJson, type TmReportColumn, type TmReportResult } from '@tellma/core';
 import type { TmRowId } from '@tellma/core-ui/contracts';
 import { TmGrid, TmGridColumn, TmGridDisplayDef, TmGridHeaderDef, type TmGridColumnAlign, type TmGridRowActivation } from '@tellma/core-ui/grid';
 
 import { TmReportCell } from './tm-report-cell';
+import { injectTmReportHost } from './tm-report-context';
 import { ɵTmReportFormat, ɵtmReportDisplayOf, ɵtmReportNumeric } from './tm-report-format';
 
 // The List and Summary renderers (spec 0034 §5): a report table in a
 // readonly tm-grid, one grid column per result column, each cell a
 // tm-report-cell over the row's cells at the column's ordinals. Widths never
-// depend on data. A list row opens its record; a summary's totals row comes
-// last, emphasised, with "Total" in its first key column, and is not counted.
-// Report tables have no header sorting, column editor or column filters.
+// depend on data. A list row opens its record; a summary's row drills
+// through its coordinate, whose code loads as the summary shows. A
+// summary's totals row comes last, emphasised, with "Total" in its first key
+// column, and is not counted; it drills through its measures alone, unless
+// the result drills leaves only. Report tables have no header sorting,
+// column editor or column filters.
 
 /** One grid column of the table. */
 interface TmTableColumn {
@@ -152,6 +156,8 @@ export class ɵTmReportTable {
   /** Whether the result is the whole report, so a summary's totals row may show. */
   readonly whole: InputSignal<boolean> = input(true);
 
+  readonly #host = injectTmReportHost();
+  readonly #injector = inject(Injector);
   readonly #format = inject(ɵTmReportFormat);
   readonly #localization = inject(TmLocalization);
   readonly #urls = inject(TmUrls);
@@ -187,10 +193,22 @@ export class ɵTmReportTable {
   /** The totals row's emphasis. */
   protected readonly rowClass = (row: TmTableRow): string | null => (row === this.totals() ? 'tm-grid__row--emphasis' : null);
 
+  /** Whether the rows drill through: a summary whose result offers drill-through, in a host that allows it. */
+  readonly #drills: Signal<boolean> = computed(() => this.result().kind === 'Summary' && this.result().drill !== undefined && this.#host.drillable());
+
   /** A list row opens its record; a summary's rows drill once the host offers drill-through. */
   protected readonly activation: Signal<'row' | 'none'> = computed(() =>
-    this.result().kind === 'List' && this.result().table?.identity !== undefined ? 'row' : 'none',
+    (this.result().kind === 'List' && this.result().table?.identity !== undefined) || this.#drills() ? 'row' : 'none',
   );
+
+  /** Loads the drill's code as soon as a summary's rows drill, so the first activation does not wait for it. */
+  constructor() {
+    effect(() => {
+      if (this.#drills()) {
+        untracked(() => void import('./tm-report-drill'));
+      }
+    });
+  }
 
   /** The position of the column that writes "Total" in the totals row: the first that is not a measure. */
   protected readonly totalColumn: Signal<number> = computed(() => this.result().columns.findIndex((column) => column.role !== 'Measure'));
@@ -256,11 +274,22 @@ export class ɵTmReportTable {
   }
 
   /**
-   * Opens a list row's record, in this tab or a new one.
+   * Opens a list row's record, or drills a summary's row, in this tab or a
+   * new one.
    *
    * @param activation - The grid's activation.
    */
   protected activate(activation: TmGridRowActivation<TmTableRow>): void {
+    if (this.#drills()) {
+      const totals = activation.row === this.totals();
+      // Under leavesOnly the totals row aggregates what the leaves' filter cannot select.
+      if (!(totals && this.result().drill?.leavesOnly === true)) {
+        void import('./tm-report-drill').then(({ ɵtmReportDrillRow }) =>
+          ɵtmReportDrillRow(this.#host, this.#injector, totals ? null : activation.row, activation.newTab),
+        );
+      }
+      return;
+    }
     const url = this.#urlOf(activation.row);
     if (url === null) {
       return;

@@ -13,7 +13,9 @@ import type { ɵTmChartEngineFactory } from './chart-plot';
 
 /**
  * Loads the engine chunk and resolves to its instance factory. The default
- * imports the chart's adapter; only tests provide another.
+ * imports the chart's adapter; only tests provide another. A host that
+ * knows a chart is coming calls it ahead of the chart, so the engine loads
+ * beside the chart's data; the module loads once either way.
  */
 export const ɵTM_CHART_ENGINE_LOADER = new InjectionToken<() => Promise<ɵTmChartEngineFactory>>(
   'ɵTM_CHART_ENGINE_LOADER',

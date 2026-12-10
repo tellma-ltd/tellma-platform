@@ -16,6 +16,7 @@ export { TmChart } from './tm-chart';
 // The canvas text the engine draws with, for the browser battery that
 // checks its marks against each engine's canvas.
 export { ɵtmCanvasText, type ɵTmCanvasPiece } from './internal/chart-text';
+export { ɵTM_CHART_ENGINE_LOADER } from './internal/chart-loader';
 export { TM_CHART_SPEC_SCHEMA, tmValidateChartSpec } from './tm-chart-schema';
 export { TM_CHART_STRINGS_EN } from './tm-chart-strings';
 export type {

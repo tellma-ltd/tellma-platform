@@ -35,6 +35,7 @@ import { ɵTM_SEARCH_BULK_STRINGS_EN } from './tm-search-bulk-strings';
 import { ɵTM_SEARCH_COLUMNS_STRINGS_EN } from './tm-search-columns-strings';
 import { ɵTM_SEARCH_FILTERS_STRINGS_EN } from './tm-search-filters-strings';
 import { ɵTM_SEARCH_PICKER_STRINGS_EN } from './tm-search-picker-strings';
+import { ɵTM_SEARCH_DRILL_STRINGS_EN } from './tm-search-drill-strings';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
 import { ɵTM_SEARCH_TREE_STRINGS_EN } from './tm-search-tree-strings';
@@ -2456,6 +2457,7 @@ describe('the search strings', () => {
     ['searchTree', ɵTM_SEARCH_TREE_STRINGS_EN],
     ['searchBulk', ɵTM_SEARCH_BULK_STRINGS_EN],
     ['searchPicker', ɵTM_SEARCH_PICKER_STRINGS_EN],
+    ['searchDrill', ɵTM_SEARCH_DRILL_STRINGS_EN],
   ] as const;
 
   it.each(tables)('have an Arabic for every English key under %s, and no other', (scope, english) => {

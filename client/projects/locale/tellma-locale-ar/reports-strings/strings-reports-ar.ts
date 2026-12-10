@@ -6,7 +6,8 @@
 import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the report host and its parameter bar, which they read under
-// `tm.report`. It is a table of its own beside the dashboards' one, so each
+// `tm.report`, and of a report's drill-through and export, under
+// `tm.reportOutput`. It is a table of its own beside the dashboards' one, so each
 // one's ceiling holds; `tmArabic()` merges it under `tm` on the first switch
 // to Arabic. Every string reads the same to either gender: the remedies are
 // stated as what can be done, not as commands, and the bar's buttons are
@@ -15,8 +16,9 @@ import type { TmStringTree } from '@tellma/core';
 /**
  * The Arabic of the report host, under `tm`: its states, calculation
  * errors, footer and notice strip, and the parameter bar's title, Reset,
- * Apply, select options, hints and summary. The same shape as their
- * English.
+ * Apply, select options, hints and summary; and a refused drill-through,
+ * the drill's "Measure" chip and an export's progress. The same shape as
+ * their English.
  */
 export const TM_REPORTS_STRINGS_AR: TmStringTree = {
   report: {
@@ -76,5 +78,10 @@ export const TM_REPORTS_STRINGS_AR: TmStringTree = {
       stale: 'تعذّر التحديث. البيانات المعروضة من {time}.',
       totalsOmitted: 'تظهر المجاميع عندما تتسع الصفوف كلها في صفحة واحدة، ويتضمنها التصدير.',
     },
+  },
+  reportOutput: {
+    tooLong: 'هذا التحديد مفصّل أكثر من أن يُفتح كقائمة. يمكن تضييق نطاق التقرير أولًا.',
+    measure: 'المقياس',
+    received: 'تم استلام {size}',
   },
 };
