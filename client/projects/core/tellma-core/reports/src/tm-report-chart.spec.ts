@@ -3,13 +3,14 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, model, viewChild } from '@angular/core';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { TmUrls, type TmReportChartType, type TmReportResult } from '@tellma/core';
 import { tmReportResultFixture } from '@tellma/core-testing';
-import { ɵTM_CHART_ENGINE_LOADER } from '@tellma/core-ui/chart';
+import { TmChart, ɵTM_CHART_ENGINE } from '@tellma/core-ui/chart';
 import { TmChartHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -19,8 +20,9 @@ import { TmReportHost } from './tm-report-host';
 // The Chart renderer over a held result: the dimensions' members in the
 // order they first appear and labelled as the table labels them, the
 // measure formatted as its column, a table row's and the card's
-// drill-through, and the engine's load started by the host and timed once
-// per app.
+// drill-through, the table's grid id, a type the facade does not draw shown
+// as the table with the host told, and the engine's load started by the
+// host and timed once per app from the scripts it fetched.
 
 /** A host showing a held chart, with its table view bound. */
 @Component({
@@ -33,6 +35,9 @@ import { TmReportHost } from './tm-report-host';
 class TmReportChartTest {
   /** The result. */
   readonly result = input.required<TmReportResult>();
+
+  /** The host. */
+  readonly host = viewChild.required(TmReportHost);
 
   /** Whether the chart shows as its table. */
   readonly asTable = model(true);
@@ -78,6 +83,10 @@ interface TmRendered {
   readonly chart: TmChartHarness;
   /** The rig. */
   readonly rig: TmEntityRig;
+  /** The test host. */
+  readonly test: TmReportChartTest;
+  /** The chart component. */
+  readonly component: () => TmChart;
 }
 
 /**
@@ -90,12 +99,17 @@ interface TmRendered {
  */
 async function render(result: TmReportResult, options: { loader?: () => Promise<never>; asTable?: boolean } = {}): Promise<TmRendered> {
   const loader = options.loader ?? (() => Promise.resolve(vi.fn() as never));
-  const rig = await tmEntityRig({ access: { isSystem: true }, providers: [{ provide: ɵTM_CHART_ENGINE_LOADER, useValue: loader }] });
+  const rig = await tmEntityRig({ access: { isSystem: true }, providers: [{ provide: ɵTM_CHART_ENGINE, useValue: loader }] });
   const fixture = TestBed.createComponent(TmReportChartTest);
   fixture.componentRef.setInput('result', result);
   fixture.componentInstance.asTable.set(options.asTable ?? true);
   await tmSettleUntil(() => (fixture.nativeElement as HTMLElement).querySelector('tm-chart') !== null, 'the chart renders');
-  return { chart: await TestbedHarnessEnvironment.loader(fixture).getHarness(TmChartHarness), rig };
+  return {
+    chart: await TestbedHarnessEnvironment.loader(fixture).getHarness(TmChartHarness),
+    rig,
+    test: fixture.componentInstance,
+    component: () => fixture.debugElement.query(By.directive(TmChart)).componentInstance as TmChart,
+  };
 }
 
 describe('the chart renderer', () => {
@@ -144,12 +158,86 @@ describe('the chart renderer', () => {
     expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: '(CreditLimit > 0)' })]);
   });
 
-  it("starts the engine's load as the host learns its report is a chart, and times it once per app", async () => {
-    const loader = vi.fn(() => Promise.resolve(vi.fn() as never));
-    const { rig } = await render(credit('line'), { loader });
-    await tmSettleUntil(() => rig.telemetry.recent().some((item) => item.name === 'tm.report.engine-loaded'), 'the load is timed');
-    const timings = rig.telemetry.recent().filter((item) => item.name === 'tm.report.engine-loaded');
-    expect(timings.map((item) => ({ kind: item.kind, cached: item.props['cached'], timed: typeof item.props['ms'] }))).toEqual([{ kind: 'timing', cached: true, timed: 'number' }]);
-    expect(loader).toHaveBeenCalled();
+  it("hands the table view the host's grid id, and shows a type it does not draw as the table, telling the host", async () => {
+    // An engine that never arrives: the plot waits for it.
+    const { chart, test, component } = await render(credit('column'), { asTable: false, loader: () => new Promise<never>(() => undefined) });
+    expect(component().gridId()).toBe('report.42.table');
+    expect(await chart.getView()).toBe('plot');
+    expect(test.host().ɵchartFallback()).toBe(false);
+    TestBed.resetTestingModule();
+
+    // A coded report may name a type the facade does not draw.
+    const unknown = await render(credit('gauge' as TmReportChartType), { asTable: false });
+    await tmSettle();
+    expect(await unknown.chart.getView()).toBe('table');
+    expect(unknown.test.host().ɵchartFallback()).toBe(true);
+  });
+
+  describe("the engine's load", () => {
+    /** The resource entries the stand-in observer hands over, and the observers made. */
+    let entries: Partial<PerformanceResourceTiming>[] = [];
+
+    beforeEach(() => {
+      entries = [];
+      // A stand-in observer: what the load fetched is what the test says, as takeRecords hands it over.
+      vi.stubGlobal(
+        'PerformanceObserver',
+        class {
+          /** Ignores the type observed. */
+          observe(): void {}
+          /** Ends nothing. */
+          disconnect(): void {}
+          /**
+           * The entries the test set.
+           *
+           * @returns They.
+           */
+          takeRecords(): Partial<PerformanceResourceTiming>[] {
+            return entries;
+          }
+        },
+      );
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    /**
+     * Renders a chart over a loader whose load fetched the given scripts,
+     * and reads the timings recorded.
+     *
+     * @param fetched - The resource entries of the load.
+     * @returns The timings' `cached` members.
+     */
+    async function timed(fetched: Partial<PerformanceResourceTiming>[]): Promise<unknown[]> {
+      const loader = vi.fn(() => {
+        entries = fetched;
+        return Promise.resolve(vi.fn() as never);
+      });
+      const { rig } = await render(credit('line'), { loader });
+      await tmSettle();
+      await tmSettle();
+      expect(loader).toHaveBeenCalledTimes(1);
+      return rig.telemetry
+        .recent()
+        .filter((item) => item.name === 'tm.report.engine-loaded')
+        .map((item) => ({ kind: item.kind, cached: item.props['cached'], timed: typeof item.props['ms'] }));
+    }
+
+    it('starts as the host learns its report is a chart, and times a load from the cache or the network once', async () => {
+      const cached = await timed([
+        { name: 'https://app.example/chunk-A.js', transferSize: 0, responseStart: 5 },
+        { name: 'https://app.example/api/x', transferSize: 900, responseStart: 5 },
+      ]);
+      expect(cached).toEqual([{ kind: 'timing', cached: true, timed: 'number' }]);
+      TestBed.resetTestingModule();
+      expect(await timed([{ name: 'https://app.example/chunk-A.js', transferSize: 30_000, responseStart: 5 }])).toEqual([{ kind: 'timing', cached: false, timed: 'number' }]);
+    });
+
+    it('records nothing for a load that fetched no script, or a script whose timings are hidden', async () => {
+      expect(await timed([])).toEqual([]);
+      TestBed.resetTestingModule();
+      // A cross-origin script without Timing-Allow-Origin reports no transfer and no response time.
+      expect(await timed([{ name: 'https://cdn.example/chunk-A.js', transferSize: 0, responseStart: 0 }])).toEqual([]);
+    });
   });
 });

@@ -484,9 +484,9 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
          and the pager at its end. A picker's modal title stands for the page's, and its toolbar keeps the pager, the
          page size and the view toggle alone. -->
     <tm-page-header>
-      @if (crumb; as back) {
+      @if (crumbHref) {
         <!-- A drill-through list's crumb: back to the page the drill came from. -->
-        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ back.fromTitle }}</a>
+        <a tmPageBack data-tm-crumb [href]="crumbHref" (click)="goBack($event)">{{ crumbTitle() }}</a>
       }
       @if (mode !== 'picker') {
         <h1 tmPageTitle tabindex="-1" [id]="ids.title">{{ title() }}</h1>
@@ -1544,15 +1544,26 @@ export class TmSearchHost implements OnInit {
   protected titleId = this.ids.title;
 
   /**
-   * A drill-through list's crumb: the title and the URL of the page the
-   * drill came from, from the history entry's drill state; for a bare link,
-   * the reports page, whose title is its label; `null` outside a list.
+   * The drill state the list opened with, which its crumb keeps while the
+   * list writes its own address.
    */
-  protected readonly crumb: { readonly fromUrl: string; readonly fromTitle: string } | null =
-    this.#drillState() ?? (this.mode === 'list' ? { fromUrl: this.#tenantUrls.search('core.Report'), fromTitle: this.#entities.label('core.Report', true)() } : null);
+  readonly #drill = this.#drillState();
+
+  /**
+   * Where a drill-through list's crumb leads: the page the drill came from,
+   * from the history entry's drill state, or the reports page for a bare
+   * link; `null` outside a list.
+   */
+  readonly #crumbUrl: string | null = this.#drill?.fromUrl ?? (this.mode === 'list' ? this.#tenantUrls.search('core.Report') : null);
+
+  /**
+   * The crumb's title: the drill's source page's, or, for a bare link, the
+   * reports page's label in the current language.
+   */
+  protected readonly crumbTitle: Signal<string> = computed(() => this.#drill?.fromTitle ?? this.#entities.label('core.Report', true)());
 
   /** The crumb's `href`, which a modified click or the browser's own menu follows; `null` without a crumb. */
-  protected readonly crumbHref: string | null = this.crumb && this.#location.prepareExternalUrl(this.crumb.fromUrl);
+  protected readonly crumbHref: string | null = this.#crumbUrl && this.#location.prepareExternalUrl(this.#crumbUrl);
 
   /** The grid's content key: the identity of the rows on screen, which changes when another result lands. */
   protected readonly contentKey = computed(() => this.held().result?.key.canonical ?? '');
@@ -2204,10 +2215,10 @@ export class TmSearchHost implements OnInit {
     }
     event.preventDefault();
     // The drill navigated here with its state, which the list's own address writes keep (spec 0034 §8.3).
-    if (this.#drillState() !== null && (this.#window?.history.length ?? 0) > 1) {
+    if (this.#drillState() && (this.#window?.history.length ?? 0) > 1) {
       this.#location.back();
     } else {
-      void this.#router.navigateByUrl(this.crumb!.fromUrl);
+      void this.#router.navigateByUrl(this.#crumbUrl!);
     }
   }
 

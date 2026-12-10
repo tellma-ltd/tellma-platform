@@ -3,25 +3,32 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, model, viewChild } from '@angular/core';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
-import { TmUrls, type TmReportCubeMember, type TmReportDrill, type TmReportResult } from '@tellma/core';
+import { TmLocalization, TmUrls, type TmJsonObject, type TmReportCube, type TmReportCubeMember, type TmReportDrill, type TmReportResult } from '@tellma/core';
 import { tmReportResultFixture } from '@tellma/core-testing';
+import { TmPivot } from '@tellma/core-ui/pivot';
 import { TmPivotHarness } from '@tellma/core-ui-testing';
 
-import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import type { TmReportDrillEvent, TmReportExpansion } from './tm-report-context';
 import { TmReportHost } from './tm-report-host';
 
 // The Pivot renderer over a held cube: members labelled and ordered as the
-// pivot shows them (a navigation by its display name, siblings by label, the
-// phantom first and "(None)" last), cells formatted by their measure, the
-// initial expansion and the host's, and a value cell's drill-through by its
-// deepest member of each dimension: a subtree, a phantom's node, "(None)",
-// a total adding nothing, and only leaf cells under leavesOnly.
+// pivot shows them (a navigation by its display name, siblings and roots by
+// label, the phantom first and "(None)" last, again on a language switch),
+// a dimension named by its axis and its position on it, cells formatted by
+// their measure and each measure's widest value, the initial expansion and
+// the host's, which Expand all and Collapse all set axis by axis, which a
+// run with other arguments drops and a refresh carries by the members'
+// identities, and a value cell's drill-through by its deepest member of
+// each dimension: a subtree, a phantom's node with its "(direct)" chip,
+// "(None)", a text member's slots by their names, a total adding nothing,
+// and only leaf cells under leavesOnly.
 
 /** A host showing a held pivot, with its expansion bound. */
 @Component({
@@ -34,8 +41,11 @@ import { TmReportHost } from './tm-report-host';
   `,
 })
 class TmReportPivotTest {
-  /** The result. */
-  readonly result = input.required<TmReportResult>();
+  /** The result; none to run the report. */
+  readonly result = input<TmReportResult | undefined>(undefined);
+
+  /** The host. */
+  readonly host = viewChild.required(TmReportHost);
 
   /** The host's expansion. */
   readonly expansion = model<TmReportExpansion | undefined>(undefined);
@@ -62,17 +72,20 @@ function member(id: number, parent: number | undefined, depth: number, kind: TmR
 /**
  * Centers by parent down the rows (Beta with its phantom and Beta 2 under
  * it, Alpha, "(None)") and by type across the columns, one count measure.
+ * The server numbers each axis's dimensions from 0, so both are 0 unless
+ * the column's is given.
  *
  * @param drill - Drill facts over the default: no filter, the count's condition `Id > 0`, every cell drills.
+ * @param columnDimension - The column dimension's number.
  * @returns The result.
  */
-function centers(drill: Partial<TmReportDrill> = {}): TmReportResult {
+function centers(drill: Partial<TmReportDrill> = {}, columnDimension = 0): TmReportResult {
   return tmReportResultFixture('Pivot', {
     root: 'gl.Center',
     title: 'Centers',
     columns: [
       { kind: 'Navigation', path: 'Parent', entity: 'gl.Center', label: 'Parent', dimension: 0, axis: 0 },
-      { path: 'CenterType', label: 'Type', dimension: 1, axis: 1 },
+      { path: 'CenterType', label: 'Type', dimension: columnDimension, axis: 1 },
       { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
     ],
     cube: {
@@ -80,7 +93,7 @@ function centers(drill: Partial<TmReportDrill> = {}): TmReportResult {
         { dimension: 0, level: 1 },
         { dimension: 0, level: 2 },
       ],
-      columnLevels: [{ dimension: 1, level: 0 }],
+      columnLevels: [{ dimension: columnDimension, level: 0 }],
       rowMembers: [
         member(0, undefined, 0, 'Total', 0),
         member(1, 0, 1, 'Member', 0, { key: 1, display: { id: 1, code: 'Beta' } }),
@@ -89,7 +102,11 @@ function centers(drill: Partial<TmReportDrill> = {}): TmReportResult {
         member(4, 0, 1, 'Member', 0, { key: 4, display: { id: 4, code: 'Alpha' } }),
         member(5, 0, 1, 'None', 0),
       ],
-      columnMembers: [member(0, undefined, 0, 'Total', 1), member(1, 0, 1, 'Member', 1, { key: 'Profit' }), member(2, 0, 1, 'Member', 1, { key: 'Cost' })],
+      columnMembers: [
+        member(0, undefined, 0, 'Total', columnDimension),
+        member(1, 0, 1, 'Member', columnDimension, { key: 'Profit' }),
+        member(2, 0, 1, 'Member', columnDimension, { key: 'Cost' }),
+      ],
       cells: [
         [0, 0, '1215'],
         [1, 1, '10'],
@@ -108,26 +125,96 @@ function centers(drill: Partial<TmReportDrill> = {}): TmReportResult {
   });
 }
 
+/**
+ * A run's centers by parent: the same members as {@link centers}, under
+ * other ids, and with `more` members after them.
+ *
+ * @param args - The arguments the run had.
+ * @param ids - The ids of Beta, its phantom, Beta 2, Alpha and "(None)".
+ * @param more - Further row members.
+ * @returns The result.
+ */
+function ran(args: TmJsonObject, ids: readonly [number, number, number, number, number], more: readonly TmReportCubeMember[] = []): TmReportResult {
+  const base = centers();
+  const [beta, phantom, beta2, alpha, none] = ids;
+  const cube: TmReportCube = {
+    ...base.cube!,
+    rowMembers: [
+      member(0, undefined, 0, 'Total', 0),
+      member(beta, 0, 1, 'Member', 0, { key: 1, display: { id: 1, code: 'Beta' } }),
+      member(phantom, beta, 2, 'Phantom', 0),
+      member(beta2, beta, 2, 'Member', 0, { key: 3, display: { id: 3, code: 'Beta 2' } }),
+      member(alpha, 0, 1, 'Member', 0, { key: 4, display: { id: 4, code: 'Alpha' } }),
+      member(none, 0, 1, 'None', 0),
+      ...more,
+    ],
+    cells: [[0, 0, '1215']],
+  };
+  return { ...base, cube, arguments: Object.entries(args).map(([key, value]) => ({ key, value, source: 'Supplied' as const })) };
+}
+
+/**
+ * Customers by name down the rows, with no total, as the server orders
+ * them (Beta, Alpha, Gamma), each name in two content languages, one count
+ * measure.
+ *
+ * @returns The result.
+ */
+function byName(): TmReportResult {
+  const name = (id: number, english: string, arabic: string): TmReportCubeMember =>
+    member(id, undefined, 1, 'Member', 0, { key: english, display: { id, name: english, name2: arabic } });
+  return tmReportResultFixture('Pivot', {
+    root: 'acme.Customer',
+    title: 'Names',
+    columns: [
+      { kind: 'Text', path: 'Name', label: 'Name', dimension: 0, axis: 0 },
+      { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+    ],
+    cube: {
+      rowLevels: [{ dimension: 0, level: 0 }],
+      columnLevels: [],
+      rowMembers: [name(1, 'Beta', 'ب'), name(2, 'Alpha', 'ت'), name(3, 'Gamma', 'أ')],
+      columnMembers: [member(0, undefined, 0, 'Total', 0)],
+      cells: [
+        [1, 0, '2'],
+        [2, 0, '999'],
+        [3, 0, '-100'],
+      ],
+    },
+    drill: { segment: 'customers', terms: [null, 'Id > 0'], columns: [], leavesOnly: false },
+  });
+}
+
 /** A rendered pivot. */
 interface TmRendered {
   /** The test host. */
   readonly test: TmReportPivotTest;
   /** The pivot's harness. */
   readonly pivot: TmPivotHarness;
+  /** The pivot's model, as the renderer hands it to the pivot. */
+  readonly model: () => ReturnType<TmPivot['model']>;
 }
 
 /**
- * Renders a pivot in the rig and waits for its renderer.
+ * Renders a pivot in the rig and waits for its renderer: a held result, or
+ * the report's run as the rig's server answers it.
  *
- * @param result - The result.
- * @returns The test host and the pivot's harness.
+ * @param result - The held result; none to run the report.
+ * @param options - The rig's options.
+ * @param setup - Scripts the rig's server before the host mounts.
+ * @returns The test host, the pivot's harness and its model.
  */
-async function render(result: TmReportResult): Promise<TmRendered> {
-  await tmEntityRig({ access: { isSystem: true } });
+async function render(result: TmReportResult | undefined, options: TmEntityRigOptions = {}, setup: (rig: Awaited<ReturnType<typeof tmEntityRig>>) => void = () => undefined): Promise<TmRendered> {
+  const rig = await tmEntityRig({ access: { isSystem: true }, ...options });
+  setup(rig);
   const fixture = TestBed.createComponent(TmReportPivotTest);
   fixture.componentRef.setInput('result', result);
   await tmSettleUntil(() => (fixture.nativeElement as HTMLElement).querySelector('tm-pivot [data-c]') !== null, 'the pivot renders');
-  return { test: fixture.componentInstance, pivot: await TestbedHarnessEnvironment.loader(fixture).getHarness(TmPivotHarness) };
+  return {
+    test: fixture.componentInstance,
+    pivot: await TestbedHarnessEnvironment.loader(fixture).getHarness(TmPivotHarness),
+    model: () => (fixture.debugElement.query(By.directive(TmPivot)).componentInstance as TmPivot).model(),
+  };
 }
 
 /**
@@ -185,6 +272,89 @@ describe('the pivot renderer', () => {
       { label: 'Type', value: 'Profit' },
       { label: 'Measure', value: 'Count' },
     ]);
+    // The phantom's chip reads as the pivot shows it, apart from its parent's subtree.
+    expect(test.drilled.map((event) => event.chips[0]?.value)).toEqual(['Beta 2', 'Beta', 'Beta (direct)', '(None)']);
+  });
+
+  it('names a dimension by its axis and its position on it, whether the axes number from 0 each or across both', async () => {
+    for (const columnDimension of [0, 1]) {
+      const { pivot } = await render(centers({}, columnDimension));
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      // The rows read through the row dimension and the columns through the column dimension, each named in the corner.
+      expect(await pivot.getRowLabels(), String(columnDimension)).toEqual(['Alpha', 'Beta', 'Beta (direct)', 'Beta 2', '(None)', 'Total']);
+      expect(await pivot.getHeaderTexts()).toEqual([['Parent Type', 'Profit', 'Cost', 'Total']]);
+      await click(pivot, 'Beta 2', 1);
+      expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('centers', { filter: "ParentId = 3 and CenterType = 'Cost' and (Id > 0)" })]);
+      TestBed.resetTestingModule();
+    }
+  });
+
+  it('sets one axis with Expand all and Collapse all, the other keeping its initial expansion', async () => {
+    const { test, pivot } = await render(centers());
+    // Beta opens initially; collapsing the columns leaves it open.
+    test.host().collapseAll('columns');
+    await tmSettle();
+    expect(test.expansion()).toEqual({ rows: [1], columns: [] });
+    expect(await pivot.getRowLabels()).toEqual(['Alpha', 'Beta', 'Beta (direct)', 'Beta 2', '(None)', 'Total']);
+    test.host().collapseAll('rows');
+    await tmSettle();
+    expect(await pivot.getRowLabels()).toEqual(['Alpha', 'Beta', '(None)', 'Total']);
+    test.host().expandAll('columns');
+    await tmSettle();
+    expect(test.expansion()).toEqual({ rows: [], columns: [0] });
+    test.host().expandAll();
+    await tmSettle();
+    expect(test.expansion()).toEqual({ rows: [0, 1], columns: [0] });
+  });
+
+  it('drops the expansion when a run with other arguments lands, as its ids name other members', async () => {
+    const answers = [ran({}, [1, 2, 3, 4, 5]), ran({ Year: 2025 }, [2, 3, 4, 1, 5])];
+    const { test, pivot } = await render(undefined, {}, (rig) => rig.api.respond('reports/run', () => answers.shift()!));
+    await (await pivot.getCell({ role: 'rowheader', text: /^Beta$/ })).toggle();
+    await tmSettle();
+    expect(test.expansion()).toEqual({ rows: [], columns: [] });
+
+    test.host().setArgs({ Year: 2025 });
+    await tmSettleUntil(() => answers.length === 0 && test.expansion() === undefined, 'the run lands');
+    // The initial expansion: Beta, now id 2, opens.
+    await tmSettle();
+    expect(await pivot.getRowLabels()).toEqual(['Alpha', 'Beta', 'Beta (direct)', 'Beta 2', '(None)', 'Total']);
+  });
+
+  it('carries the expansion through a refresh with the same arguments by the members, a new parent opening as it would at first', async () => {
+    const delta = [member(6, 0, 1, 'Member', 0, { key: 6, display: { id: 6, code: 'Delta' } }), member(7, 6, 2, 'Member', 0, { key: 7, display: { id: 7, code: 'Delta 2' } })];
+    const answers = [ran({ Year: 2025 }, [1, 2, 3, 4, 5]), ran({ Year: 2025 }, [2, 3, 4, 1, 5], delta)];
+    const { test, pivot } = await render(undefined, {}, (rig) => rig.api.respond('reports/run', () => answers.shift()!));
+    await (await pivot.getCell({ role: 'rowheader', text: /^Beta$/ })).toggle();
+    await tmSettle();
+    expect(test.expansion()).toEqual({ rows: [], columns: [] });
+
+    test.host().run();
+    await tmSettleUntil(() => answers.length === 0 && test.expansion()?.rows.length === 1, 'the refresh lands');
+    // Beta, now id 2, stays shut; Delta, new, opens.
+    expect(test.expansion()).toEqual({ rows: [6], columns: [] });
+    await tmSettle();
+    expect(await pivot.getRowLabels()).toEqual(['Alpha', 'Beta', 'Delta', 'Delta 2', '(None)', 'Total']);
+  });
+
+  it('sorts first-level members with no total by label, again on a language switch, and drills a text member by its slots', async () => {
+    const { test, pivot } = await render(byName(), { languages: 2 });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    expect(await pivot.getRowLabels()).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    TestBed.inject(TmLocalization).setLanguage('ar');
+    await tmSettleUntil(() => document.querySelector('tm-pivot')?.textContent?.includes('أ') === true, 'the labels follow the language');
+    expect(await pivot.getRowLabels()).toEqual(['أ', 'ب', 'ت']);
+    // The display row's id is not a slot: each slot is read by its name.
+    await click(pivot, 'أ', 0);
+    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = 'Gamma' and Name2 = 'أ' and (Id > 0)" })]);
+    expect(test.drilled[0]?.chips[0]).toEqual({ label: 'Name', value: 'أ' });
+  });
+
+  it("sizes each measure's columns by its widest value: the most integer digits, a negative one on a tie", async () => {
+    const { model } = await render(byName());
+    // 999 and -100 both have three integer digits; the negative one is wider.
+    expect(model().widest(0)).toBe('-100');
   });
 
   it('adds nothing for a total, and under leavesOnly drills only cells whose members are both deepest', async () => {

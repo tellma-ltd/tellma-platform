@@ -40,7 +40,8 @@ import { ɵTM_SEARCH_DRILL_STRINGS_EN } from './tm-search-drill-strings';
 // controls and is cut to 80 characters. A path that no chip states, inside
 // an `or`, a `not` or an `Exists`, gets a label-only chip after "Filtered
 // by". The row loads beside the list, so the search route carries none of
-// its code.
+// its code. It leaves while rows are selected and comes back after, so the
+// last parse is kept, by the app's API, for the row that comes back.
 
 /** A chip: its label and its value, as displayed. */
 export interface ɵTmSearchDrillChip {
@@ -49,6 +50,9 @@ export interface ɵTmSearchDrillChip {
   /** The value, as displayed. */
   readonly value: string;
 }
+
+/** The last parse each app's API answered, by its root and filter: a row that comes back after a selection asks again for none. */
+const parses = new WeakMap<TmApi, { readonly key: string; readonly parse: Promise<TmQueryexDiscoverResult> }>();
 
 /** What the chips show: the stated chips, then the paths no chip states. */
 interface TmChipsView {
@@ -211,8 +215,25 @@ export class ɵTmSearchDrillRow {
       const filter = this.filter();
       return this.#stated() === null && filter ? { root: this.#entity, filters: [filter], conjuncts: true } : undefined;
     },
-    loader: ({ params, abortSignal }) =>
-      this.#api.read<TmQueryexDiscoverResult>('queryex/discover', params satisfies TmQueryexDiscoverRequest, { signal: abortSignal }),
+    loader: ({ params }) => {
+      const api = this.#api;
+      const key = `${params.root}
+${params.filters[0]}`;
+      const last = parses.get(api);
+      if (last?.key === key) {
+        return last.parse;
+      }
+      // Never aborted with the row: the parse it started is kept for the row that comes back.
+      const parse = api.read<TmQueryexDiscoverResult>('queryex/discover', params satisfies TmQueryexDiscoverRequest, { signal: new AbortController().signal });
+      parses.set(api, { key, parse });
+      parse.catch(() => {
+        // A failed parse is asked for again.
+        if (parses.get(api)?.parse === parse) {
+          parses.delete(api);
+        }
+      });
+      return parse;
+    },
   });
 
   /** What the chips show; nothing while the parse is pending or failed, when the list's own states speak. */

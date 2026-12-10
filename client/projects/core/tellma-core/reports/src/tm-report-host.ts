@@ -88,6 +88,7 @@ import {
   type TmReportRefresh,
 } from './tm-report-context';
 import { ɵTmReportChart } from './tm-report-chart';
+import { ɵtmReportCarryExpansion, ɵtmReportInitialExpansion } from './tm-report-cube';
 import { ɵTmReportFormat } from './tm-report-format';
 import { ɵTmReportParameterBar } from './tm-report-parameter-bar';
 import { ɵTmReportPivot } from './tm-report-pivot';
@@ -1635,17 +1636,10 @@ export class TmReportHost {
    */
   expandAll(axis?: 'rows' | 'columns'): void {
     const cube = this.result()?.cube;
-    if (cube === undefined) {
-      return;
-    }
     const parents = (members: readonly { readonly parent?: number }[]): number[] => [
       ...new Set(members.map((member) => member.parent).filter((parent): parent is number => parent !== undefined)),
     ];
-    const current = this.expansion() ?? { rows: [], columns: [] };
-    this.expansion.set({
-      rows: axis === 'columns' ? current.rows : parents(cube.rowMembers),
-      columns: axis === 'rows' ? current.columns : parents(cube.columnMembers),
-    });
+    this.#expandAxes(axis, cube && { rows: parents(cube.rowMembers), columns: parents(cube.columnMembers) });
   }
 
   /**
@@ -1654,8 +1648,23 @@ export class TmReportHost {
    * @param axis - One axis; both when absent.
    */
   collapseAll(axis?: 'rows' | 'columns'): void {
-    const current = this.expansion() ?? { rows: [], columns: [] };
-    this.expansion.set({ rows: axis === 'columns' ? current.rows : [], columns: axis === 'rows' ? current.columns : [] });
+    this.#expandAxes(axis, { rows: [], columns: [] });
+  }
+
+  /**
+   * Sets one axis's expanded members, or both: the other axis keeps its
+   * own, the initial expansion while none is set.
+   *
+   * @param axis - One axis; both when absent.
+   * @param expansion - The expanded members to set; nothing happens without a pivot.
+   */
+  #expandAxes(axis: 'rows' | 'columns' | undefined, expansion: TmReportExpansion | undefined): void {
+    const result = this.result();
+    if (result?.cube === undefined || expansion === undefined) {
+      return;
+    }
+    const current = this.expansion() ?? ɵtmReportInitialExpansion(result);
+    this.expansion.set({ rows: axis === 'columns' ? current.rows : expansion.rows, columns: axis === 'rows' ? current.columns : expansion.columns });
   }
 
   /**
@@ -2196,13 +2205,23 @@ export class TmReportHost {
   }
 
   /**
-   * Applies a result that landed.
+   * Applies a result that landed. A pivot's expansion carries to the new
+   * cube by its members' identities when the arguments are the same, and
+   * returns to the initial expansion when they differ.
    *
    * @param result - The result.
    * @param page - The page the run asked for.
    * @param args - The supplied arguments the run sent.
    */
   #settle(result: TmReportResult, page: TmPage | undefined, args: TmReportArgs): void {
+    // --- A pivot's expansion names its cube's members: a refresh with the same arguments carries it, other arguments start over ---
+    const before = untracked(this.#held);
+    const expansion = untracked(this.expansion);
+    if (expansion !== undefined && result.cube !== undefined) {
+      this.expansion.set(
+        before?.cube !== undefined && JSON.stringify(before.arguments) === JSON.stringify(result.arguments) ? ɵtmReportCarryExpansion(before, result, expansion) : undefined,
+      );
+    }
     this.#held.set(result);
     this.#shown.set({ result, page, args });
     if (untracked(this.#opening).from !== null) {

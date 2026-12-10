@@ -6,25 +6,29 @@
 import { ChangeDetectionStrategy, Component, computed, inject, Injector, input, untracked, ViewEncapsulation, type InputSignal, type Signal } from '@angular/core';
 import {
   TmDisplayNames,
+  TmEntities,
   TmLocalization,
   type TmJson,
   type TmJsonObject,
+  type TmPathResolution,
   type TmReportColumn,
   type TmReportCubeCell,
   type TmReportCubeMember,
   type TmReportResult,
 } from '@tellma/core';
-import { TmL10n } from '@tellma/core-ui';
+import { TM_UI_TRANSLATE, TmL10n } from '@tellma/core-ui';
 import { TmPivot, type TmPivotCell, type TmPivotMember, type TmPivotModel, type TmPivotWidths } from '@tellma/core-ui/pivot';
 
 import { injectTmReportHost, type TmReportExpansion } from './tm-report-context';
+import { ɵtmReportDimensionKey, ɵtmReportDimensions, ɵtmReportInitialExpansion, type ɵTmReportDimension } from './tm-report-cube';
 import { ɵtmReportDrill, type ɵTmReportDrillMember } from './tm-report-drill';
 import { ɵTmReportFormat } from './tm-report-format';
 
 // The Pivot renderer (spec 0034 §6.5, §6.6): a result's cube on a tm-pivot.
 // Members map from the cube's two axes, labelled through the report's
 // formats; siblings sort as spec 0033 §9.3 orders them, again on a language
-// switch, with the same ids, so the expansion sets survive. Cells sit in one
+// switch, with the same ids, so the expansion sets survive. A dimension is
+// named by its axis and its position on it, as the server numbers it. Cells sit in one
 // Map keyed by row × stride + column, and the pivot formats only the cells
 // it renders. Every subtotal and total is the server's: nothing here
 // aggregates. A value cell drills through its members and its measure's
@@ -34,6 +38,8 @@ import { ɵTmReportFormat } from './tm-report-format';
 
 /** One axis of the cube, indexed. */
 interface TmCubeAxis {
+  /** The axis: 0 rows, 1 columns. */
+  readonly axis: number;
   /** The members, as the server sent them. */
   readonly members: readonly TmReportCubeMember[];
   /** Each member by its id. */
@@ -50,8 +56,10 @@ interface TmCubeFacts {
   readonly rows: TmCubeAxis;
   /** The column axis. */
   readonly columns: TmCubeAxis;
-  /** Each dimension's result column, by its dimension index. */
-  readonly dimensions: ReadonlyMap<number, { readonly column: TmReportColumn; readonly index: number }>;
+  /** Each dimension's result column, by its axis and position. */
+  readonly dimensions: ReadonlyMap<number, ɵTmReportDimension>;
+  /** A text dimension's slots' camel-cased names, by its axis and position; `null` when its path does not resolve. */
+  readonly slots: ReadonlyMap<number, readonly string[] | null>;
   /** The measure columns, in order, with their positions among the result's columns. */
   readonly measures: readonly { readonly column: TmReportColumn; readonly index: number }[];
   /** The row axis's attribute columns, in order. */
@@ -78,10 +86,11 @@ const RANKS: Readonly<Record<TmReportCubeMember['kind'], number>> = { Phantom: 0
 /**
  * Indexes one axis: members by id, children by parent, the deepest members.
  *
+ * @param axis - The axis: 0 rows, 1 columns.
  * @param members - The axis's members.
  * @returns The axis.
  */
-function axisOf(members: readonly TmReportCubeMember[]): TmCubeAxis {
+function axisOf(axis: number, members: readonly TmReportCubeMember[]): TmCubeAxis {
   const byId = new Map(members.map((member) => [member.id, member]));
   const children = new Map<number, TmReportCubeMember[]>();
   for (const member of members) {
@@ -95,7 +104,7 @@ function axisOf(members: readonly TmReportCubeMember[]): TmCubeAxis {
     }
   }
   const deepest = new Set(members.filter((member) => !children.has(member.id)).map((member) => member.id));
-  return { members, byId, children, deepest };
+  return { axis, members, byId, children, deepest };
 }
 
 /**
@@ -125,23 +134,28 @@ function negative(value: TmJson | undefined): boolean {
 
 /**
  * The cube's facts that hold across language switches: its axes, its
- * dimension and measure columns, its cells and each measure's widest value.
+ * dimension and measure columns, its text dimensions' slots, its cells and
+ * each measure's widest value.
  *
  * @param result - A pivot result.
+ * @param resolve - Reads a column's path against the result's root.
  * @returns The facts.
  */
-function factsOf(result: TmReportResult): TmCubeFacts {
+function factsOf(result: TmReportResult, resolve: (path: string) => TmPathResolution | null): TmCubeFacts {
   const cube = result.cube ?? { rowLevels: [], columnLevels: [], rowMembers: [], columnMembers: [], cells: [] };
-  const dimensions = new Map<number, { readonly column: TmReportColumn; readonly index: number }>();
-  const measures: { readonly column: TmReportColumn; readonly index: number }[] = [];
-  result.columns.forEach((column, index) => {
-    if (column.role === 'Dimension' && column.dimension !== undefined) {
-      dimensions.set(column.dimension, { column, index });
-    } else if (column.role === 'Measure') {
-      measures.push({ column, index });
+  const dimensions = ɵtmReportDimensions(result);
+  const measures = result.columns.flatMap((column, index) => (column.role === 'Measure' ? [{ column, index }] : []));
+  // Attributes show beside the rows' one dimension.
+  const attributes = result.columns.filter((column) => column.role === 'Attribute' && column.axis !== 1);
+
+  // --- A text dimension's slots, by their names as a display row carries them ---
+  const slots = new Map<number, readonly string[] | null>();
+  for (const [key, { column }] of dimensions) {
+    if (column.kind === 'Text' && column.path !== undefined) {
+      const end = resolve(column.path)?.end;
+      slots.set(key, end?.kind === 'text' ? end.slots.map((slot) => slot.name.charAt(0).toLowerCase() + slot.name.slice(1)) : null);
     }
-  });
-  const attributes = result.columns.filter((column) => column.role === 'Attribute' && dimensions.get(column.dimension ?? -1)?.column.axis !== 1);
+  }
 
   // --- The cells in one map, and each measure's widest exact value, in one scan ---
   const stride = cube.columnMembers.reduce((most, member) => Math.max(most, member.id), 0) + 1;
@@ -158,24 +172,28 @@ function factsOf(result: TmReportResult): TmCubeFacts {
       }
     }
   }
-  return { rows: axisOf(cube.rowMembers), columns: axisOf(cube.columnMembers), dimensions, measures, attributes, cells, stride, widest };
+  return { rows: axisOf(0, cube.rowMembers), columns: axisOf(1, cube.columnMembers), dimensions, measures, attributes, slots, cells, stride, widest };
 }
 
 /**
- * The values of a text member: its display row's slots in order, or its key.
+ * The values of a text member, in slot order: its display row's array, or
+ * its object's members under the slots' names (in its own order, less an
+ * id, when the names are unknown); else its key.
  *
- * @param member - The member.
+ * @param key - The member's key.
+ * @param display - The member's display row.
+ * @param names - The slots' camel-cased names; `null` when unknown.
  * @returns The slots' values.
  */
-function slotsOf(member: TmReportCubeMember): readonly TmJson[] {
-  const display = member.display;
+function slotsOf(key: TmJson | undefined, display: TmJson | undefined, names: readonly string[] | null | undefined): readonly TmJson[] {
   if (Array.isArray(display)) {
     return display;
   }
   if (display !== null && typeof display === 'object') {
-    return Object.values(display);
+    const row = display as TmJsonObject;
+    return names ? names.map((name) => row[name] ?? null) : Object.entries(row).flatMap(([name, value]) => (name === 'id' ? [] : [value]));
   }
-  return [member.key ?? null];
+  return [key ?? null];
 }
 
 /**
@@ -226,11 +244,16 @@ export class ɵTmReportPivot {
   readonly #injector = inject(Injector);
   readonly #format = inject(ɵTmReportFormat);
   readonly #names = inject(TmDisplayNames);
+  readonly #entities = inject(TmEntities);
+  readonly #translate = inject(TM_UI_TRANSLATE);
   readonly #localization = inject(TmLocalization);
   readonly #l10n = inject(TmL10n);
 
   /** The cube's facts, once per result. */
-  readonly #facts: Signal<TmCubeFacts> = computed(() => factsOf(this.result()));
+  readonly #facts: Signal<TmCubeFacts> = computed(() => {
+    const result = this.result();
+    return factsOf(result, (path) => (result.root === undefined ? null : this.#entities.resolve(result.root, path)));
+  });
 
   /** The pivot's accessible name: the report's title. */
   protected readonly label: Signal<string> = computed(() => this.result().title ?? '');
@@ -246,18 +269,8 @@ export class ɵTmReportPivot {
    * member with children opens when its dimension's `expand` is not false.
    */
   protected readonly expanded: Signal<{ readonly rows: ReadonlySet<number>; readonly columns: ReadonlySet<number> }> = computed(() => {
-    const expansion = this.#host.expansion();
-    if (expansion !== undefined) {
-      return { rows: new Set(expansion.rows), columns: new Set(expansion.columns) };
-    }
-    const facts = this.#facts();
-    const initial = (axis: TmCubeAxis): ReadonlySet<number> =>
-      new Set(
-        axis.members
-          .filter((member) => member.kind !== 'Total' && axis.children.has(member.id) && facts.dimensions.get(member.dimension)?.column.expand !== false)
-          .map((member) => member.id),
-      );
-    return { rows: initial(facts.rows), columns: initial(facts.columns) };
+    const expansion = this.#host.expansion() ?? ɵtmReportInitialExpansion(this.result());
+    return { rows: new Set(expansion.rows), columns: new Set(expansion.columns) };
   });
 
   /**
@@ -286,6 +299,13 @@ export class ɵTmReportPivot {
         }
         return known;
       };
+      // Navigations and text by label, values as the server ordered them; the phantom first, "(None)" last.
+      const order = (siblings: readonly TmReportCubeMember[]): TmReportCubeMember[] =>
+        [...siblings].sort((a, b) => {
+          const kind = facts.dimensions.get(ɵtmReportDimensionKey(axis.axis, a.dimension))?.column.kind;
+          const byLabel = a.dimension === b.dimension && a.kind === 'Member' && b.kind === 'Member' && (kind === 'Navigation' || kind === 'Text');
+          return RANKS[a.kind] - RANKS[b.kind] || (byLabel ? collator.compare(text(a), text(b)) : 0);
+        });
       const members: TmPivotMember[] = [];
       const visit = (member: TmReportCubeMember): void => {
         members.push({
@@ -295,32 +315,25 @@ export class ɵTmReportPivot {
           label: text(member),
           ...(rows && member.kind === 'Member' && facts.attributes.length > 0 && { attributes: this.#attributes(member, facts) }),
         });
-        const children = axis.children.get(member.id);
-        if (children !== undefined) {
-          // Navigations and text by label, values as the server ordered them; the phantom first, "(None)" last.
-          const sorted = [...children].sort((a, b) => {
-            const kind = facts.dimensions.get(a.dimension)?.column.kind;
-            const byLabel = a.dimension === b.dimension && a.kind === 'Member' && b.kind === 'Member' && (kind === 'Navigation' || kind === 'Text');
-            return RANKS[a.kind] - RANKS[b.kind] || (byLabel ? collator.compare(text(a), text(b)) : 0);
-          });
-          sorted.forEach(visit);
-        }
+        order(axis.children.get(member.id) ?? []).forEach(visit);
       };
-      axis.members.filter((member) => member.parent === undefined || !axis.byId.has(member.parent)).forEach(visit);
+      // The roots sort as siblings too: with no total, an axis's first-level members are its roots.
+      order(axis.members.filter((member) => member.parent === undefined || !axis.byId.has(member.parent))).forEach(visit);
       return { members, labels };
     };
     const rows = layout(facts.rows, true);
     const columns = layout(facts.columns, false);
 
     // --- The corner, the column levels (a dimension named on its first level only) and the attributes ---
-    const byAxis = (axis: number): TmReportColumn[] =>
-      [...facts.dimensions.entries()]
-        .filter(([, { column }]) => (column.axis ?? 0) === axis)
-        .sort(([a], [b]) => a - b)
-        .map(([, { column }]) => column);
+    const rowDimensions = [...facts.dimensions.entries()]
+      .filter(([key]) => key < ɵtmReportDimensionKey(1, 0))
+      .sort(([a], [b]) => a - b)
+      .map(([, { column }]) => column);
     const levels = result.cube?.columnLevels ?? [];
     const columnLevelLabels = levels.map((level, index) =>
-      levels.findIndex((other) => other.dimension === level.dimension) === index ? label(facts.dimensions.get(level.dimension)?.column ?? ({} as TmReportColumn)) : '',
+      levels.findIndex((other) => other.dimension === level.dimension) === index
+        ? label(facts.dimensions.get(ɵtmReportDimensionKey(1, level.dimension))?.column ?? ({} as TmReportColumn))
+        : '',
     );
 
     // --- Each measure's widest value, formatted once: it sizes the measure's columns ---
@@ -332,7 +345,7 @@ export class ɵTmReportPivot {
       rows: rows.members,
       columns: columns.members,
       measures: facts.measures.map(({ column }) => label(column)),
-      rowLabel: byAxis(0).map(label).join(' / '),
+      rowLabel: rowDimensions.map(label).join(' / '),
       columnLevelLabels,
       attributeLabels: facts.attributes.map(label),
       text: (row: number, column: number, measure: number): string | null => {
@@ -388,12 +401,13 @@ export class ɵTmReportPivot {
     ] as const) {
       // Up the chain: the first member met of each dimension is its deepest.
       for (let member = axis.byId.get(id); member !== undefined; member = member.parent === undefined ? undefined : axis.byId.get(member.parent)) {
-        const dimension = facts.dimensions.get(member.dimension);
-        if (member.kind === 'Total' || dimension === undefined || seen.has(member.dimension)) {
+        const key = ɵtmReportDimensionKey(axis.axis, member.dimension);
+        const dimension = facts.dimensions.get(key);
+        if (member.kind === 'Total' || dimension === undefined || seen.has(key)) {
           continue;
         }
-        seen.add(member.dimension);
-        members.push(this.#drillMember(member, axis, dimension, labels.get(member.id) ?? ''));
+        seen.add(key);
+        members.push(this.#drillMember(member, axis, dimension, labels.get(member.id) ?? '', facts.slots.get(key)));
       }
     }
     members.sort((a, b) => a.column - b.column);
@@ -405,25 +419,27 @@ export class ɵTmReportPivot {
    * A member as a drill names it: a navigation by its node's id (the
    * phantom's is its parent's node), with its subtree when it has children
    * of its own dimension; a text term by its slots; anything else by its
-   * value; "(None)" by null.
+   * value; "(None)" by null. Its chip reads it as the pivot shows it: a
+   * phantom with "(direct)".
    *
    * @param member - The member.
    * @param axis - Its axis.
    * @param dimension - Its dimension's column.
    * @param text - Its label.
+   * @param slots - A text dimension's slots' names.
    * @returns The drill's member.
    */
-  #drillMember(member: TmReportCubeMember, axis: TmCubeAxis, dimension: { readonly column: TmReportColumn; readonly index: number }, text: string): ɵTmReportDrillMember {
+  #drillMember(member: TmReportCubeMember, axis: TmCubeAxis, dimension: ɵTmReportDimension, text: string, slots: readonly string[] | null | undefined): ɵTmReportDrillMember {
     const { column, index } = dimension;
     if (member.kind === 'None') {
       return { column: index, values: column.kind === 'Text' ? [null, null, null] : [null], text };
     }
     if (column.kind === 'Text') {
-      return { column: index, values: slotsOf(member), text };
+      return { column: index, values: slotsOf(member.key, member.display, slots), text };
     }
     if (member.kind === 'Phantom') {
       const parent = member.parent === undefined ? undefined : axis.byId.get(member.parent);
-      return { column: index, values: [member.key ?? parent?.key ?? null], text };
+      return { column: index, values: [member.key ?? parent?.key ?? null], text: `${text} ${untracked(this.#translate('pivot.direct'))}` };
     }
     const subtree = column.kind === 'Navigation' && (axis.children.get(member.id) ?? []).some((child) => child.dimension === member.dimension);
     return { column: index, values: [member.key ?? null], ...(subtree && { subtree }), text };
@@ -452,11 +468,12 @@ export class ɵTmReportPivot {
         return parent === undefined ? none : this.#memberText(parent, axis, facts, none, total);
       }
       default: {
-        const column = facts.dimensions.get(member.dimension)?.column;
+        const key = ɵtmReportDimensionKey(axis.axis, member.dimension);
+        const column = facts.dimensions.get(key)?.column;
         if (column === undefined) {
           return String(member.key ?? '');
         }
-        return this.#valueText(column, member.key, member.display) || none;
+        return this.#valueText(column, member.key, member.display, facts.slots.get(key)) || none;
       }
     }
   }
@@ -468,9 +485,10 @@ export class ɵTmReportPivot {
    * @param column - The column.
    * @param key - The id or the value.
    * @param display - A navigation's or a text term's display row.
+   * @param slots - A text term's slots' names.
    * @returns The text; empty for none.
    */
-  #valueText(column: TmReportColumn, key: TmJson | undefined, display: TmJson | undefined): string {
+  #valueText(column: TmReportColumn, key: TmJson | undefined, display: TmJson | undefined, slots?: readonly string[] | null): string {
     if (column.kind === 'Navigation') {
       if (display !== null && typeof display === 'object' && !Array.isArray(display) && column.entity !== undefined) {
         return this.#names.of(column.entity, display as TmJsonObject)();
@@ -478,7 +496,7 @@ export class ɵTmReportPivot {
       return key === null || key === undefined ? '' : `#${String(key)}`;
     }
     if (column.kind === 'Text') {
-      return this.#format.text(column, slotsOf({ key, display } as TmReportCubeMember));
+      return this.#format.text(column, slotsOf(key, display, slots));
     }
     return this.#format.value(column, key);
   }
@@ -494,7 +512,7 @@ export class ɵTmReportPivot {
   #attributes(member: TmReportCubeMember, facts: TmCubeFacts): string[] {
     let own = 0;
     return facts.attributes.map((column) => {
-      if (column.dimension !== member.dimension) {
+      if ((column.dimension ?? member.dimension) !== member.dimension) {
         return '';
       }
       const value = member.attributes?.[own++];

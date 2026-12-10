@@ -10,7 +10,7 @@ import { TmOutcomeToasts } from '@tellma/core/attention';
 import { TmErrorPresenter } from '@tellma/core/errors';
 import { tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 
-import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle } from '../../src/routes/tm-app.testing.util';
 import { TmReportHost } from './tm-report-host';
 
@@ -20,7 +20,9 @@ import { TmReportHost } from './tm-report-host';
 // server's name; a download over the row limit starts in the background
 // once when the server names that remedy; Cancel says nothing; any other
 // failure is presented; each export is recorded with its kind, mode and
-// outcome.
+// outcome. A coded report that writes its own export downloads even a
+// capped count and presents a refusal over the row limit; one that exports
+// nothing, or a host whose run returned too much data, exports nothing.
 
 /** A host showing a held result. */
 @Component({
@@ -58,6 +60,32 @@ function result(kind: 'List' | 'Summary' | 'Pivot', capped = false): TmReportRes
 }
 
 /**
+ * The rig options that declare a coded list report with its own route,
+ * whose export is written as given.
+ *
+ * @param exported - Who writes its export.
+ * @returns The options.
+ */
+function coded(exported: 'Custom' | 'None'): TmEntityRigOptions {
+  return {
+    metadata: {
+      codedReports: [
+        {
+          key: 'acme-aging',
+          feature: 'acme',
+          route: 'acme-reports/aging',
+          securable: ['acme.Customer', 'Read'],
+          kind: 'List',
+          titleKey: 'Acme_Report_CreditExposure',
+          export: exported,
+          parameters: [],
+        },
+      ],
+    },
+  };
+}
+
+/**
  * The server's refusal of a download over its row limit.
  *
  * @param remedy - The route the server names as the remedy; `null` for none.
@@ -87,10 +115,11 @@ interface TmMounted {
  *
  * @param held - The result.
  * @param report - The report; stored report 42 when absent.
+ * @param options - The rig's options.
  * @returns What the test reads.
  */
-async function mount(held: TmReportResult, report?: TmReportRef): Promise<TmMounted> {
-  const rig = await tmEntityRig({ access: { isSystem: true } });
+async function mount(held: TmReportResult, report?: TmReportRef, options: TmEntityRigOptions = {}): Promise<TmMounted> {
+  const rig = await tmEntityRig({ access: { isSystem: true }, ...options });
   const fixture = TestBed.createComponent(TmReportExportTest);
   fixture.componentRef.setInput('result', held);
   if (report !== undefined) {
@@ -211,5 +240,51 @@ describe('a report export', () => {
       { kind: 'list', mode: 'sync', outcome: 'error' },
       { kind: 'list', mode: 'sync', outcome: 'cancelled' },
     ]);
+  });
+
+  it("downloads a coded report's own export even past the capped count, and presents its refusal over the row limit", async () => {
+    const mounted = await mount(result('List', true), { key: 'acme-aging' }, coded('Custom'));
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    expect(mounted.test.host().ɵexportable()).toBe(true);
+    mounted.rig.api.respond('reports/export', { fileName: 'Aging.xlsx', contentType: 'application/octet-stream', blob: new Blob(['x']) });
+    await mounted.test.host().export();
+    expect(mounted.saved).toEqual(['Aging.xlsx']);
+    expect(mounted.rig.api.calls().find((call) => call.route === 'reports/export')?.body).toEqual({ key: 'acme-aging', arguments: {} });
+
+    // The row limit's remedy is the platform's background export, which a report's own export has not.
+    mounted.rig.api.respond('reports/export', () => {
+      throw rowLimit('reports/export/start');
+    });
+    await mounted.test.host().export();
+    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer' });
+    expect(calls(mounted.rig)).toEqual([
+      { kind: 'download', route: 'reports/export' },
+      { kind: 'download', route: 'reports/export' },
+    ]);
+    expect(exports(mounted.rig)).toEqual([
+      { kind: 'list', mode: 'sync', outcome: 'ok' },
+      { kind: 'list', mode: 'sync', outcome: 'error' },
+    ]);
+  });
+
+  it('exports nothing for a coded report that exports nothing, nor while a run returned too much data', async () => {
+    const none = await mount(result('List'), { key: 'acme-aging' }, coded('None'));
+    expect(none.test.host().ɵexportable()).toBe(false);
+    await none.test.host().export();
+    expect(calls(none.rig)).toEqual([]);
+    expect(exports(none.rig)).toEqual([]);
+    TestBed.resetTestingModule();
+
+    const tooMuch = await mount(result('List'));
+    expect(tooMuch.test.host().ɵexportable()).toBe(true);
+    tooMuch.rig.api.respond('reports/run', () =>
+      Promise.reject(new TmApiError({ kind: 'limit', status: 413, code: 'limit-exceeded', problem: { code: 'limit-exceeded', instance: 't', status: 413, arguments: { limit: 'Report.TooManyRows' } } })),
+    );
+    tooMuch.test.host().run();
+    await tmSettle();
+    expect(tooMuch.test.host().result()).toBeDefined();
+    expect(tooMuch.test.host().ɵexportable()).toBe(false);
+    await tooMuch.test.host().export();
+    expect(calls(tooMuch.rig)).toEqual([]);
   });
 });

@@ -3,12 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, Location } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmUrls, type TmReportDrill, type TmReportResult } from '@tellma/core';
-import { tmReportResultFixture } from '@tellma/core-testing';
+import { TmPageContexts, TmUrls, type TmJsonObject, type TmReportDrill, type TmReportResult } from '@tellma/core';
+import { tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import type { MockInstance } from 'vitest';
 
@@ -22,7 +22,9 @@ import { TmReportHost } from './tm-report-host';
 // source page and the chips in the history entry's state or opens a new
 // tab, a listener or an assistant's answer keeps it from navigating, a
 // filter past the list's limit is refused in the notice strip, and under
-// leavesOnly the totals row opens nothing.
+// leavesOnly the totals row opens nothing. The source page's title is never
+// empty, and the `#d=` payload reaches the list's read intact through the
+// router.
 
 /** The platform's Mod key, for a click that opens a new tab. */
 const MOD: PointerEventInit = tmIsApplePlatform() ? { metaKey: true } : { ctrlKey: true };
@@ -104,21 +106,27 @@ function byCurrency(drill: Partial<TmReportDrill> = {}): TmReportResult {
 }
 
 /**
- * Renders a summary in the rig, with the router's navigations and the
- * window's opens mocked.
+ * Renders a summary in the rig, with the window's opens mocked, and the
+ * router's navigations too unless they are to happen.
  *
  * @param result - The result.
  * @param inputs - The test host's other inputs.
+ * @param navigates - Whether the router's navigations happen, watched rather than mocked.
  * @returns What the test reads.
  */
-async function render(result: TmReportResult, inputs: { mode?: TmReportHostMode; drillable?: boolean; prevent?: boolean } = {}): Promise<TmRendered> {
+async function render(
+  result: TmReportResult,
+  inputs: { mode?: TmReportHostMode; drillable?: boolean; prevent?: boolean } = {},
+  navigates = false,
+): Promise<TmRendered> {
   const rig = await tmEntityRig({ access: { isSystem: true } });
   const fixture = TestBed.createComponent(TmReportSummaryDrillTest);
   fixture.componentRef.setInput('result', result);
   for (const [name, value] of Object.entries(inputs)) {
     fixture.componentRef.setInput(name, value);
   }
-  const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+  const router = TestBed.inject(Router);
+  const navigate = navigates ? vi.spyOn(router, 'navigateByUrl') : vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
   const open = vi.spyOn(TestBed.inject(DOCUMENT).defaultView!, 'open').mockReturnValue(null);
   await tmSettle();
   return { root: fixture.nativeElement as HTMLElement, test: fixture.componentInstance, rig, navigate, open };
@@ -242,5 +250,46 @@ describe('a summary row drill-through', () => {
     await activate(off, 0);
     expect(off.navigate).not.toHaveBeenCalled();
     expect(off.test.drilled).toEqual([]);
+  });
+
+  it("names the source page by the result's title, then the document's, when the page's own title is empty", async () => {
+    const rendered = await render(byCurrency());
+    vi.spyOn(TestBed.inject(TmPageContexts), 'current').mockReturnValue({ title: () => '' } as never);
+    await activate(rendered, 0);
+    expect(rendered.navigate.mock.calls[0]?.[1]).toEqual({ state: { tmDrill: expect.objectContaining({ fromTitle: 'Exposure' }) } });
+    TestBed.resetTestingModule();
+
+    const untitled = await render({ ...byCurrency(), title: undefined });
+    vi.spyOn(TestBed.inject(TmPageContexts), 'current').mockReturnValue(null);
+    TestBed.inject(DOCUMENT).title = 'Acme';
+    await activate(untitled, 0);
+    expect(untitled.navigate.mock.calls[0]?.[1]).toEqual({ state: { tmDrill: expect.objectContaining({ fromTitle: 'Acme' }) } });
+  });
+
+  it("opens the list, through the router, on the very filter the drill wrote, with the source page in the entry's state", async () => {
+    const value = "O'Brien #1 & 50% ü/?=";
+    const result = tmReportResultFixture('Summary', {
+      root: 'acme.Customer',
+      title: 'By code',
+      columns: [
+        { path: 'Code', label: 'Code' },
+        { role: 'Measure', type: 'Numeric', label: 'Amount' },
+      ],
+      rows: [[value, '10']],
+      drill: { segment: 'customers', terms: [null, 'CreditLimit > 0'], columns: [], leavesOnly: false },
+    });
+    // The list's code loads up front, so the wait below spends no cold fetch of it.
+    await import('@tellma/core/search' as string);
+    const rendered = await render(result, {}, true);
+    rendered.rig.api.respond('customers/query', (call: TmFakeApiCall) => {
+      const terms = String((call.body as TmJsonObject)['select']).split(',');
+      return { rows: { columns: terms.map((name) => ({ name, type: 'String', nullable: true, groupingKey: false, path: name.split('.') })), rows: [] }, count: 0 } as unknown as TmJsonObject;
+    });
+    await activate(rendered, 0);
+    const filter = "Code = 'O''Brien #1 & 50% ü/?=' and (CreditLimit > 0)";
+    await tmSettleUntil(() => rendered.rig.api.calls().some((call) => call.route === 'customers/query'), 'the list reads');
+    expect(rendered.rig.api.calls().find((call) => call.route === 'customers/query')?.body).toEqual(expect.objectContaining({ filters: [filter] }));
+    expect(TestBed.inject(Router).url).toBe(TestBed.inject(TmUrls).list('customers', { filter }));
+    expect((TestBed.inject(Location).getState() as { readonly tmDrill?: { readonly fromTitle?: string } }).tmDrill?.fromTitle).toBe('Home');
   });
 });

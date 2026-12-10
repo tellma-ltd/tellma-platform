@@ -294,7 +294,9 @@ export function ɵtmReportDrill(host: TmReportHost, injector: Injector, target: 
   const report = untracked(host.report);
   const mode = untracked(host.mode);
   const router = injector.get(Router);
-  const fromTitle = mode === 'page' ? (result.title ?? '') : (untracked(() => injector.get(TmPageContexts, null)?.current()?.title()) ?? '');
+  // The crumb's title is never empty: an untitled page context falls back to the result's title, then the document's.
+  const document = injector.get(DOCUMENT);
+  const fromTitle = (mode === 'page' ? undefined : untracked(() => injector.get(TmPageContexts, null)?.current()?.title())) || result.title || document.title;
   const state = {
     tmDrill: { from: 'id' in report ? report.id : 'key' in report ? report.key : null, fromUrl: router.url, fromTitle, chips },
   };
@@ -319,7 +321,7 @@ export function ɵtmReportDrill(host: TmReportHost, injector: Injector, target: 
     return;
   }
   if (target.newTab) {
-    injector.get(DOCUMENT).defaultView?.open(url, '_blank', 'noopener');
+    document.defaultView?.open(url, '_blank', 'noopener');
   } else {
     void router.navigateByUrl(url, { state });
   }

@@ -19,7 +19,7 @@ import {
   type Signal,
 } from '@angular/core';
 import { TmDecimals, TmLocalization, TmTelemetry, type TmJson, type TmReportColumn, type TmReportResult } from '@tellma/core';
-import { TmChart, ɵTM_CHART_ENGINE_LOADER, type TmChartMember, type TmChartPointActivation, type TmChartRow, type TmChartSpec, type TmChartType } from '@tellma/core-ui/chart';
+import { TmChart, ɵTM_CHART_ENGINE, type TmChartMember, type TmChartPointActivation, type TmChartRow, type TmChartSpec, type TmChartType } from '@tellma/core-ui/chart';
 
 import { injectTmReportHost } from './tm-report-context';
 import { ɵtmReportDrill, type ɵTmReportDrillMember } from './tm-report-drill';
@@ -65,29 +65,45 @@ const loads = new WeakMap<object, Promise<void>>();
 
 /**
  * Starts loading the chart engine, once per app, and records how long it
- * took and whether its files came from the cache. Internal: the report host
- * calls it as soon as it knows its report is a chart.
+ * took and whether its scripts came from the cache. Internal: the report
+ * host calls it as soon as it knows its report is a chart.
  *
  * @param injector - An injector that reaches the app's services.
  */
 export function ɵtmReportChartPrefetch(injector: Injector): void {
-  const loader = injector.get(ɵTM_CHART_ENGINE_LOADER);
+  const loader = injector.get(ɵTM_CHART_ENGINE);
   if (loads.has(loader)) {
     return;
   }
+  // The scripts fetched while it loads, observed from before the load: an observer is not bound by the
+  // resource timing buffer, which an ordinary session fills.
+  const scripts: PerformanceResourceTiming[] = [];
+  const watch = (entries: PerformanceEntryList): void => {
+    for (const entry of entries) {
+      if (/\.m?js(?:[?#]|$)/.test(entry.name)) {
+        scripts.push(entry as PerformanceResourceTiming);
+      }
+    }
+  };
+  const observer = typeof PerformanceObserver === 'function' ? new PerformanceObserver((list) => watch(list.getEntries())) : null;
+  observer?.observe({ type: 'resource' });
   const start = performance.now();
   loads.set(
     loader,
     loader().then(
       () => {
-        // The scripts fetched while it loaded; none, or none over the network, is a cached load.
-        const scripts = performance
-          .getEntriesByType('resource')
-          .filter((entry): entry is PerformanceResourceTiming => entry.startTime >= start && /\.m?js(?:[?#]|$)/.test(entry.name));
-        const cached = scripts.every((entry) => entry.transferSize === 0);
-        injector.get(TmTelemetry).timing('tm.report.engine-loaded', performance.now() - start, { cached });
+        watch(observer?.takeRecords() ?? []);
+        observer?.disconnect();
+        // Cached only when every script fetched came without a transfer and with its timings visible: a
+        // cross-origin script without Timing-Allow-Origin reports no transfer either, and a load that fetched
+        // nothing, or could not be watched, tells nothing, so neither is recorded.
+        if (scripts.length > 0 && scripts.every((entry) => entry.responseStart > 0)) {
+          const cached = scripts.every((entry) => entry.transferSize === 0);
+          injector.get(TmTelemetry).timing('tm.report.engine-loaded', performance.now() - start, { cached });
+        }
       },
       () => {
+        observer?.disconnect();
         loads.delete(loader);
       },
     ),

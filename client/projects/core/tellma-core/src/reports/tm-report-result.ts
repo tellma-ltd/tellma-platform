@@ -75,7 +75,11 @@ export interface TmReportColumn {
   readonly format?: TmReportFormat;
   /** The blob kind an image's or a file's ids belong to. */
   readonly blobKind?: string;
-  /** A pivot's dimension index. */
+  /**
+   * A pivot dimension's position among its axis's dimensions, from 0 on
+   * each axis: a row and a column dimension may both be 0, so the pair of
+   * `axis` and `dimension` names a dimension.
+   */
   readonly dimension?: number;
   /** A pivot dimension's axis: 0 rows, 1 columns. */
   readonly axis?: number;
@@ -119,7 +123,7 @@ export interface TmReportTable {
 
 /** One level a pivot axis's members sit at. */
 export interface TmReportCubeLevel {
-  /** The dimension. */
+  /** The dimension's position on the level's axis. */
   readonly dimension: number;
   /** The tree level, from 1; 0 in a flat dimension. */
   readonly level: number;
@@ -138,13 +142,18 @@ export interface TmReportCubeMember {
   readonly depth: number;
   /** What the member is. */
   readonly kind: TmReportCubeMemberKind;
-  /** The dimension it belongs to. */
+  /** Its dimension's position on the member's axis, as the dimension's column's `dimension` gives it. */
   readonly dimension: number;
   /** Its tree level. */
   readonly level: number;
   /** The id or the value; absent for (None). */
   readonly key?: TmJson;
-  /** A navigation's or a text term's display row. */
+  /**
+   * A navigation's display row: its target's display-name members under
+   * their camel-cased names, such as `name` and `code`. A text term's slots:
+   * an array in slot order, or an object under the slots' camel-cased names,
+   * such as `name`, `name2` and `name3`. Absent otherwise.
+   */
   readonly display?: TmJson;
   /** Parallel to the dimension's attributes. */
   readonly attributes?: readonly TmJson[];

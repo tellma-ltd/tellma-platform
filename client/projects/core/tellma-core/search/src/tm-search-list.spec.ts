@@ -8,8 +8,9 @@ import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
+import { TmApiError, TmLocalization, TmUrls, type TmEntityDeclarationInput, type TmJson, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
+import { TmFormats } from '@tellma/core/entity';
 import { TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 
@@ -23,8 +24,9 @@ import { tmSearchTestPayload } from './tm-search.testing.util';
 // with its `#d=` payload: the fixed leaf, sent with inactive rows, and no
 // Active only switch; a malformed payload; the crumb back to the page the
 // drill came from, kept across the list's own changes, or to the reports
-// for a bare link; the chips that say what the list is filtered by, the
-// drill's own or the server's parse of a bare link's filter; the way to the
+// for a bare link, in the current language; the chips that say what the
+// list is filtered by, the drill's own or the server's parse of a bare
+// link's filter, asked for once across a selection; the way to the
 // entity's own search page, which a selection or a refused filter hides;
 // a child entity's rows, which read once the owner's code has landed
 // and open their owner on the row, or read without their owner's links when
@@ -296,6 +298,15 @@ describe('the drill-through list and the search hatch', () => {
       expect([crumb()?.textContent?.trim(), crumb()?.getAttribute('href')]).toEqual(['Back', '/17/list/customers?x=1#y']);
     });
 
+    it("names a bare link's crumb in the current language", async () => {
+      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, { languages: 2, labels: { ar: { Core_Report_Plural: 'التقارير' } } });
+      const crumb = (): string | undefined => host()!.querySelector('[data-tm-crumb]')?.textContent?.trim();
+      const english = crumb();
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettleUntil(() => crumb() === 'التقارير', 'the crumb follows the language');
+      expect(english).not.toBe('التقارير');
+    });
+
     it("shows the drill's own chips, as plain text, and asks the server for none", async () => {
       const chips = [
         { label: 'Currency', value: 'SAR\u202e' },
@@ -348,6 +359,39 @@ describe('the drill-through list and the search hatch', () => {
       expect(rig.api.calls().filter((call) => call.route === 'queryex/discover').map((call) => call.body)).toEqual([
         { root: 'acme.Customer', filters: ['IsActive = true'], conjuncts: true },
       ]);
+    });
+
+    it("names a key by its record, formats a date and strips verbatim text's bidi controls, and parses once across a selection", async () => {
+      const { rig, page } = await open(
+        () => `/17/list/customers${tmSearchTestPayload({ filter: 'CurrencyId = 7' })}`,
+        {},
+        undefined,
+        (rig) => {
+          rig.names.remember('acme.Currency', [{ id: 7, code: 'SAR' }]);
+          rig.api.respond('queryex/discover', {
+            diagnostics: [],
+            parameters: [],
+            usesAggregation: false,
+            paths: [],
+            conjuncts: [
+              { filter: 0, path: 'CurrencyId', op: '=', value: 7, type: 'Numeric' },
+              { filter: 0, expression: 'date(CreatedAt)', op: '>=', value: '2026-03-01', type: 'Date' },
+              { filter: 0, path: 'Code', op: '=', value: 'C-‮001', type: 'String' },
+            ],
+          });
+        },
+      );
+      const date = TestBed.inject(TmFormats).text('2026-03-01', { type: 'date', nullable: true });
+      await tmSettleUntil(() => chipTexts().length === 3, 'the chips show');
+      expect(chipTexts()).toEqual(['Currency: SAR', `date(CreatedAt): ≥ ${date}`, 'Code: C-001']);
+      expect(date).not.toBe('2026-03-01');
+
+      // A selection takes the row's place; with none, the row comes back without asking again.
+      await page.toggleRowSelected(0);
+      await tmSettleUntil(() => chipTexts().length === 0, 'the selection hides the chips');
+      await page.clearSelection();
+      await tmSettleUntil(() => chipTexts().length === 3, 'the chips return');
+      expect(rig.api.calls().filter((call) => call.route === 'queryex/discover')).toHaveLength(1);
     });
 
     it('opens a child entity’s row on its owner, with the row as the child in view', async () => {

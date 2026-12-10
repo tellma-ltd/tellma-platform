@@ -216,10 +216,14 @@ again.
 
 A pivot shows its cube on `tm-pivot`: members labelled as the report formats them, siblings of a
 navigation or a text term by label with the parent's own rows first and "(None)" last, every
-subtotal the server's, and its first expansion from each dimension's `expand`. A chart lays its
+subtotal the server's, and its first expansion from each dimension's `expand`. A dimension is
+named by its axis and its position on it, as the server numbers each axis from 0. Member ids name
+one cube's members: a run with other arguments returns to the first expansion, and a refresh with
+the same arguments carries the expansion to the new cube by each member's identity. A chart lays its
 rows out for `tm-chart`, each member once in the order it first appears, with the type and
 options its layout or a studio's overlay names; the host starts loading the chart engine as soon
-as it knows its report is a chart, and records a `tm.report.engine-loaded` timing. A summary
+as it knows its report is a chart, and records a `tm.report.engine-loaded` timing when it can
+tell whether the engine's scripts came from the cache. A summary
 row, a pivot value cell, a chart point, a chart table's row and a card drill through to
 `/{t}/list/{segment}#d=…`: the result's bound filter, each member's condition and the measure's,
 built through `tmQx`, never by concatenation. Under `leavesOnly` only leaf cells and summary rows

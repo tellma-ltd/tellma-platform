@@ -29,7 +29,7 @@ import { TmGrid, TmGridColumn, type TmGridRowActivation } from '@tellma/core-ui/
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { tmFormatNumber } from '@tellma/core-ui/l10n';
 import { ɵTmChartEnvironment } from './internal/chart-environment';
-import { ɵTM_CHART_ENGINE_LOADER } from './internal/chart-loader';
+import { ɵTM_CHART_ENGINE } from './internal/chart-loader';
 import {
   ɵTM_CHART_LABEL_SLOT,
   ɵTM_CHART_SHARE_SLOT,
@@ -294,7 +294,7 @@ export class TmChart {
     },
   );
   /** Loads the engine chunk. */
-  private readonly loadEngine = inject(ɵTM_CHART_ENGINE_LOADER);
+  private readonly loadEngine = inject(ɵTM_CHART_ENGINE);
   /**
    * Set when the engine chunk failed to load: the spec shows as a table. A
    * new spec clears it, and the chunk is asked for again, so a moment
