@@ -386,6 +386,30 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-508: report export spec notes for Ahmad (PC-191)
+
+- **Coded report export permission.** Spec 0033 §2.2's route table requires `core.Report` Read on `reports/export` for coded keys. The invoker also checks the report's own securable. So a user who holds only a coded report's securable sees Export in the client but gets a 403. PC-191 keeps the route as the spec has it.
+  - For Ahmad: keep it, or drop `core.Report` Read for coded keys and rely on the report's own securable.
+- **Spec text, from PC-191's accepted deviations:**
+  - §12.3: the compact pivot writes a measures header row when there are no column levels, so add "or no column level".
+  - §2.2: both export routes are hidden from MCP, as spec 0016 §11.6 already forces for custom export actions, so the route table should say so.
+
+## D-507: an unreadable stored report on a dashboard is Fk.NotFound, not ReportInvisible (PC-202)
+
+Spec 0035 §5.2 rule 3 and §13.6 have the server answer `ReportInvisible` when a dashboard widget names a report the saver can't read. PC-202 answers `Fk.NotFound` at `Widgets[i].ReportId` for a stored report, and keeps `ReportInvisible` for a coded report key only. Review 1 preferred this, because a separate code would tell the caller that the report exists. The same review found the save validator leaking parameter keys, labels and types of unreadable reports (a blocking finding under D-503). PC-202 fix1 makes an unreadable stored report give exactly one `Fk.NotFound`, indistinguishable from a missing one.
+- For Ahmad: amend spec 0035 §5.2 rule 3 and §13.6 to `Fk.NotFound` for stored reports.
+- Carry to PC-204: the client maps `Fk.NotFound` at `Widgets[i].ReportId` to the "report not readable" message.
+- Addendum (PC-202 Review 2): spec 0035 §5.3 rule 3 allows a fixed `null` binding on a required report parameter that has a default, but spec 0033 §4.4 refuses `null` for any required parameter, so every run of such a tile would get a 422. PC-202 fix2 refuses it at save.
+  - For Ahmad: align 0035 §5.3 rule 3 and §10.1 with 0033 §4.4.
+
+## D-506: report studio questions for Ahmad (PC-199)
+
+- **Save announcement.** Spec 0034 §12.9 announces "Report saved." when a create lands. Spec 0031 §8.3 has the host announce "Saved" after every save. On a create's landing, screen readers heard both. Interim: on that one save, only "Report saved." is announced; ordinary saves keep the host's "Saved".
+  - For Ahmad: pick one announcement and amend the other spec.
+- **`./details` budget.** PC-199 raised `./details` from 29 to 29.25 KB (measured 29.05), above D-414's 28.75 KB cap (1.25 × spec 0031's 23 KB). D-450 requires savings or a product-owner ruling. fix1 is seeking savings first; if it can't reach 28.75, the interim stays at 29.25.
+  - For Ahmad: accept a cap above 28.75, or ask for the details hatch code to be re-split.
+  - Addendum (PC-199 fix1): no savings found. `./details` measures 29.11 KB. The implementer reports the entry was already 28.92 KB before PC-199, which is itself above 28.75, so getting under the cap would mean taking code out of earlier checkpoints. PC-199's own share is about 0.19 KB. Interim: 29.25.
+
 ## D-505: report and sharing budget caps go to Ahmad (PC-198)
 
 PC-198 routes coded reports through `/reports`, so the ECharts engine chunk now ships in every app's build. It measures 199.83 KB, against spec 0024 §12's 170 KB cap. Review 1 confirmed trimming can't fix it: the engine imports only the ECharts modules it needs, tree-shaken, and uses every one it registers. Interim: the engine budget is 200 KB, with a note. Nothing waits on the ruling.
