@@ -31,6 +31,9 @@ namespace Tellma.Core.Reports
         /// <summary>The most characters a title holds.</summary>
         public const int MaxLength = 255;
 
+        /// <summary>The most characters a description holds.</summary>
+        public const int MaxDescriptionLength = 1024;
+
         /// <summary>The most content slots a multilingual text group has.</summary>
         public const int MaxSlots = 3;
 
@@ -81,18 +84,42 @@ namespace Tellma.Core.Reports
             }
         }
 
+        /// <summary>A standard report's description: its description key's text in one content slot's tenant language.</summary>
+        /// <param name="descriptionKey">The string resource key of the description.</param>
+        /// <param name="settings">The tenant's settings, whose languages name each slot's language; null for the current culture.</param>
+        /// <param name="slot">The zero-based content slot.</param>
+        /// <returns>The description, at most 1024 characters; the key itself when no resource has it.</returns>
+        public string KeyedDescription(string descriptionKey, TenantSettings? settings, int slot)
+        {
+            ArgumentNullException.ThrowIfNull(descriptionKey);
+            ArgumentOutOfRangeException.ThrowIfNegative(slot);
+            using (Enter(settings, slot))
+            {
+                return Cut(texts.Render(descriptionKey) ?? descriptionKey, MaxDescriptionLength);
+            }
+        }
+
         /// <summary>Cuts a text to a title's length, never between the two halves of a surrogate pair.</summary>
         /// <param name="text">The text.</param>
         /// <returns>The text, at most 255 characters.</returns>
         internal static string Cut(string text)
         {
+            return Cut(text, MaxLength);
+        }
+
+        /// <summary>Cuts a text to a length, never between the two halves of a surrogate pair.</summary>
+        /// <param name="text">The text.</param>
+        /// <param name="maxLength">The most characters the result holds.</param>
+        /// <returns>The text, at most <paramref name="maxLength" /> characters.</returns>
+        private static string Cut(string text, int maxLength)
+        {
             ArgumentNullException.ThrowIfNull(text);
-            if (text.Length <= MaxLength)
+            if (text.Length <= maxLength)
             {
                 return text;
             }
 
-            int length = char.IsHighSurrogate(text[MaxLength - 1]) ? MaxLength - 1 : MaxLength;
+            int length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
             return text[..length];
         }
 

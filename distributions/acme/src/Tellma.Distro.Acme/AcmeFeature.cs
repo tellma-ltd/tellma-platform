@@ -6,6 +6,7 @@
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Distro.Acme.Development;
 using Tellma.Distro.Acme.Entities;
+using Tellma.Distro.Acme.Reports;
 using Tellma.Distro.Acme.Services;
 using Tellma.Module.Gl;
 
@@ -15,13 +16,13 @@ namespace Tellma.Distro.Acme
     // entities' annotations produce their tables, and the stacks' descriptors their securables and
     // routes. The invoices are assignable (spec 0028 §3.5), and their assign action emails the
     // assignee through acme.invoice.assigned (§3.6). The credit exposure report is spec 0033 §11's
-    // coded report; the report seed joins with spec 0033 §13.
+    // coded report, and acme.sales-by-center its §13 seed, which every tenant keeps with no owner.
     /// <summary>
     ///     Acme's own feature, named <c>acme</c>: the feature its client app's declarations belong to.
     ///     It contributes the currencies, customers and sales invoices with their actions and the
-    ///     invoices' related-documents extra, the credit exposure report, Acme's settings, the notice
-    ///     an invoice's assignee receives, and the development tenants' sample data, which replaces
-    ///     GL's default center tree with Acme's own.
+    ///     invoices' related-documents extra, the credit exposure report, the sales-by-center standard
+    ///     report, Acme's settings, the notice an invoice's assignee receives, and the development
+    ///     tenants' sample data, which replaces GL's default center tree with Acme's own.
     /// </summary>
     /// <remarks>
     ///     It requires GL, whose centers the invoice lines are analysed by; the composition substitutes
@@ -61,6 +62,9 @@ namespace Tellma.Distro.Acme
                 .ApiService<AcmeReports>()
                 .SettingKeys(typeof(AcmeSettings))
                 .NotificationType(AcmeNotifications.InvoiceAssigned);
+
+            // --- The standard reports: each a step of its own, after the sample data creates their roles ---
+            _ = contribution.ReportSeed(AcmeReportSeeds.SalesByCenter);
 
             // --- Development data: Acme's center tree in place of GL's default, then the step after GL's ---
             _ = contribution

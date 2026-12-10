@@ -29,6 +29,7 @@ using Tellma.Core.AspNetCore;
 using Tellma.Core.Migrator;
 using Tellma.Distro.Acme.Development;
 using Tellma.Distro.Acme.Entities;
+using Tellma.Distro.Acme.Reports;
 using Tellma.Distro.Acme.Services;
 using Tellma.Distro.Acme.TestSupport;
 using Tellma.Identity.TestSupport;
@@ -43,7 +44,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
     ///     close, assign and post actions, the invoices' related documents, read by the platform
     ///     and by members of filtered and denied invoice reads, and the credit exposure report, run
     ///     by members with and without its grant and the reads beneath it, and exported by its key,
-    ///     synchronously and in the background; and a stored report of every kind exported both ways.
+    ///     synchronously and in the background; a stored report of every kind exported both ways; and
+    ///     the standard sales-by-center report, shared with the sales role and run by its member.
     /// </summary>
     /// <remarks>
     ///     The class migrates one deployment for all its tests but the one outside Development. The
@@ -898,6 +900,75 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         /// <summary>
+        ///     The standard sales-by-center report is provisioned into the tenant without an owner and
+        ///     shared with the <c>Sales</c> role to view, and a member of that role alone runs it as a
+        ///     pivot of centers by quarter whose grand total is the year's lines' sum and count, every
+        ///     center of those lines a row member.
+        /// </summary>
+        /// <returns>A task that completes when the report is checked.</returns>
+        [Fact]
+        public async Task The_standard_sales_by_center_report_is_shared_with_sales_and_runs_as_its_pivot_for_a_member()
+        {
+            string db = development.Acme.TenantConnectionString(Sandbox);
+
+            // --- The row: no owner, a pivot over the invoice lines, its one grant the Sales role's view ---
+            Assert.Equal(
+                "-1|Pivot|acme.SalesInvoiceLine|Sales by center",
+                await ScalarAsync<string>(db, $"SELECT CONCAT(ISNULL([OwnerId], -1), '|', [Kind], '|', [Root], '|', [Title]) FROM [core].[Reports] WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}';"));
+            int reportId = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Reports] WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}';");
+            Assert.Equal(
+                [$"{AcmeSampleData.SalesRoleCode}|View|{WellKnownIds.SystemUserId}"],
+                await ColumnAsync(db, string.Create(CultureInfo.InvariantCulture, $"""
+                    SELECT CONCAT([R].[Code], '|', [S].[Access], '|', [S].[SharedById])
+                    FROM [core].[ReportShares] AS [S] JOIN [core].[Roles] AS [R] ON [R].[Id] = [S].[RoleId]
+                    WHERE [S].[ReportId] = {reportId} AND [S].[UserId] IS NULL;
+                    """)));
+
+            // --- A member of Sales and of no other role ---
+            int member;
+            await using (TenantScope system = await SystemScopeAsync(development.Host, Sandbox))
+            {
+                int sales = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Roles] WHERE [Code] = N'{AcmeSampleData.SalesRoleCode}';");
+                EntitiesResult<User> user = await system.Services.GetRequiredService<EntityService<User, int>>().SaveAsync(
+                    [new User { Kind = UserKind.Individual, Email = "sales.viewer@example.com", Name = "Sales viewer", RoleMemberships = [new RoleMembership { RoleId = sales }] }],
+                    new SaveOptions { ReturnEntities = false },
+                    Token);
+                member = checked((int)Assert.Single(user.Ids));
+            }
+
+            // --- What the year of the latest posting adds up to, from the tenant's own rows ---
+            int year = await ScalarAsync<int>(db, "SELECT YEAR(MAX([PostingDate])) FROM [acme].[SalesInvoices];");
+            string expected = await ScalarAsync<string>(db, string.Create(CultureInfo.InvariantCulture, $"""
+                SELECT CONCAT(FORMAT(SUM([L].[Amount]), '0.0000', 'en-US'), '|', COUNT(*))
+                FROM [acme].[SalesInvoiceLines] AS [L] JOIN [acme].[SalesInvoices] AS [I] ON [I].[Id] = [L].[InvoiceId]
+                WHERE YEAR([I].[PostingDate]) = {year};
+                """));
+            List<string> centers = await ColumnAsync(db, string.Create(CultureInfo.InvariantCulture, $"""
+                SELECT DISTINCT CONCAT([L].[CenterId], '')
+                FROM [acme].[SalesInvoiceLines] AS [L] JOIN [acme].[SalesInvoices] AS [I] ON [I].[Id] = [L].[InvoiceId]
+                WHERE YEAR([I].[PostingDate]) = {year};
+                """));
+
+            // --- The run: a pivot of the year's centers by quarter, its grand total the lines' sum and count ---
+            await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, member);
+            Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal) { ["Year"] = JsonSerializer.SerializeToElement(year) };
+            ReportResult result = Assert.IsType<ReportResult>(await ReportsActionAsync(scope, "run", new ReportRunRequest(reportId, null, arguments)));
+            Assert.Equal((ReportKind.Pivot, "Sales by center"), (result.Kind, result.Title));
+            ReportCube cube = Assert.IsType<ReportCube>(result.Cube);
+            CubeCell total = Assert.Single(cube.Cells, static cell => cell.Row == 0 && cell.Column == 0);
+            Assert.Equal(
+                expected,
+                string.Create(CultureInfo.InvariantCulture, $"{Number(total.Values[0]):0.0000}|{Number(total.Values[1]):0}"));
+            // Every center the year's lines name is a row member; a tree's ancestors may add more.
+            Assert.Subset(
+                cube.RowMembers.Where(static row => row.Key is not null).Select(static row => row.Key!.Value.GetRawText()).ToHashSet(StringComparer.Ordinal),
+                centers.ToHashSet(StringComparer.Ordinal));
+            Assert.All(
+                cube.ColumnMembers.Where(static column => column.Kind == CubeMemberKind.Member),
+                static column => Assert.InRange(Number(column.Key), 1m, 4m));
+        }
+
+        /// <summary>
         ///     A stored report of every kind exports through the reports' export and through its start in
         ///     a job the worker runs, as its owner: each workbook is named by the report's title and holds
         ///     the rows the synchronous one does, and a list's rows are the customers in its order.
@@ -1080,6 +1151,17 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 Convert.ToDecimal(Cell(2, row), CultureInfo.InvariantCulture),
                 Convert.ToDecimal(Cell(3, row), CultureInfo.InvariantCulture),
                 Convert.ToBoolean(Cell(4, row), CultureInfo.InvariantCulture)))];
+        }
+
+        /// <summary>A pivot's numeric value as the wire writes it: a decimal as a string, any other number as a number.</summary>
+        /// <param name="value">The value.</param>
+        /// <returns>The number.</returns>
+        private static decimal Number(JsonElement? value)
+        {
+            JsonElement element = Assert.NotNull(value);
+            return element.ValueKind == JsonValueKind.String
+                ? decimal.Parse(element.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture)
+                : element.GetDecimal();
         }
 
         /// <summary>Saves a role with some grants, and an active individual holding it alone.</summary>

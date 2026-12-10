@@ -6,6 +6,8 @@
 using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Localization;
+using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Abstractions.Sharing;
 
 namespace Tellma.Core.Abstractions.Tests.Composition
 {
@@ -42,6 +44,17 @@ namespace Tellma.Core.Abstractions.Tests.Composition
                 new ShapeRequirementContributionItem(typeof(Service), typeof(IService)),
             ];
             Assert.Equal(expected, contribution.Items);
+        }
+
+        [Fact]
+        public void The_report_seed_sugar_records_its_item_and_refuses_null()
+        {
+            ReportSeed seed = new("acme.sales", "acme.Line", ReportKind.Pivot, "Acme.sales.json", "Acme_Sales", null, [("Sales", ShareAccess.View)], 1);
+
+            FeatureContribution contribution = new FeatureContribution().ReportSeed(seed);
+
+            Assert.Equal(new ReportSeedContributionItem(seed), Assert.Single(contribution.Items));
+            _ = Assert.Throws<ArgumentNullException>(() => contribution.ReportSeed(null!));
         }
 
         [Fact]

@@ -198,6 +198,7 @@ namespace Tellma.Core.Tests.Composition
                 ["core.client-events"] = false,
                 ["core.widget-types"] = false,
                 ["core.coded-reports"] = false,
+                ["core.report-seeds"] = false,
                 ["core.securables"] = false,
                 ["core.cacheable-entities"] = false,
                 ["core.time-zones"] = true,

@@ -35,6 +35,12 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The nodes' resource.</summary>
         public const string Nodes = "fixture.Node";
 
+        /// <summary>The widgets' parts' resource, a child query surface.</summary>
+        public const string Parts = "fixture.WidgetPart";
+
+        /// <summary>The parts' notes' resource, a grandchild query surface.</summary>
+        public const string PartNotes = "fixture.WidgetPartNote";
+
         /// <summary>The links' resource.</summary>
         public const string Links = "fixture.Link";
 
@@ -45,6 +51,8 @@ namespace Tellma.Core.IntegrationTests.Reports
         ///     N1 (1) with N11 (2) below it, N111 (3) below N11 and N12 (5) below N1; the roots N2 (4)
         ///     and N3 (6), which no link names. Then eight links, each on one node pointing at another:
         ///     N1 at N2 and at N111, N11 at N111, N111 at N12, N111 and N2, N12 at N1, and N2 at N11.
+        ///     Then the widgets' parts: a (11) and b (12) of W1, c (21) of W2, d (31) of W3 and e (41)
+        ///     of W4; and the parts' notes: n1 (111) and n2 (112) of a, n3 (211) of c and n4 (311) of d.
         /// </summary>
         private static readonly string[] SeedA =
         [
@@ -66,6 +74,8 @@ namespace Tellma.Core.IntegrationTests.Reports
                 "(5, 'N12', N'Twig', '/1/2/', 1)",
                 "(6, 'N3', N'Unused', '/3/', NULL)"),
             "INSERT INTO [fixture].[Links] ([Id], [NodeId], [OtherNodeId]) VALUES (1, 1, 4), (2, 2, 3), (3, 3, 5), (4, 3, 3), (5, 5, 1), (6, 4, 2), (7, 1, 3), (8, 3, 4);",
+            "INSERT INTO [fixture].[WidgetParts] ([Id], [WidgetId], [Ordinal], [Notes]) VALUES (11, 1, 1, N'a'), (12, 1, 2, N'b'), (21, 2, 1, N'c'), (31, 3, 1, N'd'), (41, 4, 1, N'e');",
+            "INSERT INTO [fixture].[WidgetPartNotes] ([Id], [WidgetPartId], [Text]) VALUES (111, 11, N'n1'), (112, 11, N'n2'), (211, 21, N'n3'), (311, 31, N'n4');",
         ];
 
         /// <summary>The second tenant's widgets, under the first tenant's ids: B1 and B2, both Plain, priced 7 and 8.</summary>

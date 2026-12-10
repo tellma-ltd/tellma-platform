@@ -69,5 +69,27 @@ namespace Tellma.Core.Reports
             Level = LogLevel.Warning,
             Message = "Coded report {Report} applied a default to its parameter {Parameter}, which its arguments record declares without one; the client and the agents are told no default applies.")]
         public static partial void DefaultUndeclared(ILogger logger, string report, string parameter);
+
+        /// <summary>A standard report's seed publishes to a role the tenant lacks, so that grant was skipped.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="report">The report's code.</param>
+        /// <param name="role">The role's code.</param>
+        [LoggerMessage(
+            EventId = ReportEvents.SeedRoleMissing,
+            EventName = nameof(ReportEvents.SeedRoleMissing),
+            Level = LogLevel.Warning,
+            Message = "Standard report {Report} was inserted without its grant to role {Role}, which the tenant lacks.")]
+        public static partial void SeedRoleMissing(ILogger logger, string report, string role);
+
+        /// <summary>The report that holds a standard report's code has an owner, so its seed wrote nothing.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="report">The report's code.</param>
+        /// <param name="id">The id of the owned report that holds it.</param>
+        [LoggerMessage(
+            EventId = ReportEvents.SeedCodeTaken,
+            EventName = nameof(ReportEvents.SeedCodeTaken),
+            Level = LogLevel.Warning,
+            Message = "Standard report {Report} was not written: report {Id}, which holds its code, has an owner and stays as it is.")]
+        public static partial void SeedCodeTaken(ILogger logger, string report, int id);
     }
 }
