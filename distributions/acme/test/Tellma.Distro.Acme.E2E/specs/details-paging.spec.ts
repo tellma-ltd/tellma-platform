@@ -69,6 +69,8 @@ test.describe('details paging', () => {
     await openTenant(page, cast.user);
     await page.setViewportSize({ width: 1440, height: 900 });
 
+    // Each position is polled before the page is checked at rest: right after a step the previous
+    // record can still be at rest, so a one-shot read may come before the pager moves.
     // --- The last customer of the search page's first page ---
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid'));
     const list = page.url();
@@ -77,32 +79,32 @@ test.describe('details paging', () => {
       .nth(rows - 1)
       .click();
     await expect(page.locator(DETAILS.next)).toBeVisible();
+    await expect.poll(() => pagerPosition(page)).toBe(rows);
     await landed(page);
     const last = page.url();
-    expect(await pagerPosition(page)).toBe(rows);
 
     // --- Next crosses the edge: the next page's first record, one history entry on ---
     await page.locator(DETAILS.next).click();
     await expect(page).not.toHaveURL(last);
+    await expect.poll(() => pagerPosition(page)).toBe(rows + 1);
     await landed(page);
-    expect(await pagerPosition(page)).toBe(rows + 1);
     const crossed = page.url();
 
     // --- And one more within the new page ---
     await page.locator(DETAILS.next).click();
     await expect(page).not.toHaveURL(crossed);
+    await expect.poll(() => pagerPosition(page)).toBe(rows + 2);
     await landed(page);
-    expect(await pagerPosition(page)).toBe(rows + 2);
 
     // --- Back walks the records, across the edge again, then returns to the list ---
     await page.goBack();
     await expect(page).toHaveURL(crossed);
+    await expect.poll(() => pagerPosition(page)).toBe(rows + 1);
     await landed(page);
-    expect(await pagerPosition(page)).toBe(rows + 1);
     await page.goBack();
     await expect(page).toHaveURL(last);
+    await expect.poll(() => pagerPosition(page)).toBe(rows);
     await landed(page);
-    expect(await pagerPosition(page)).toBe(rows);
     await page.goBack();
     await expect(page).toHaveURL(list);
     await expect(gridRows(page)).toHaveCount(rows);
