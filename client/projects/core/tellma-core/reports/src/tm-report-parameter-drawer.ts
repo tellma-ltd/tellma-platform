@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, signal, ViewEncapsulation, type Signal } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, inject, signal, viewChildren, ViewEncapsulation, type Signal } from '@angular/core';
 import { TmLocalization, type TmJson, type TmReportArgs, type TmReportParameter } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TM_MODAL_DATA, TmModalFooter, TmModalRef } from '@tellma/core-ui/modal';
@@ -20,6 +20,8 @@ import { TmReportParameterField } from './tm-report-parameter-field';
 export interface ɵTmReportParameterDrawerData {
   /** The host whose parameters it edits. */
   readonly host: TmReportHost;
+  /** The keys a run waits for, whose first field takes the focus, as "Fill in" opens it; none otherwise. */
+  readonly focus?: readonly string[];
 }
 
 /**
@@ -41,6 +43,7 @@ export interface ɵTmReportParameterDrawerData {
         [parameter]="parameter"
         [value]="valueOf(parameter)"
         [effective]="effectiveOf(parameter)"
+        [error]="errorOf(parameter)"
         (committed)="hold(parameter, $event)"
       />
     }
@@ -63,9 +66,13 @@ export interface ɵTmReportParameterDrawerData {
   `,
 })
 export class ɵTmReportParameterDrawer {
-  readonly #host = inject<ɵTmReportParameterDrawerData>(TM_MODAL_DATA).host;
+  readonly #data = inject<ɵTmReportParameterDrawerData>(TM_MODAL_DATA);
+  readonly #host = this.#data.host;
   readonly #ref = inject(TmModalRef);
   readonly #localization = inject(TmLocalization);
+
+  /** The fields on screen. */
+  private readonly shownFields = viewChildren(TmReportParameterField);
 
   /** The changes held until Apply, by the parameters' keys. */
   readonly #held = signal<TmReportArgs>({});
@@ -77,6 +84,17 @@ export class ɵTmReportParameterDrawer {
   protected readonly cancelText = this.#localization.ɵtext('tm.report.cancel');
   /** "Apply". */
   protected readonly applyText = this.#localization.ɵtext('tm.report.parameters.apply');
+  /** The invalid-value message. */
+  readonly #invalidText = this.#localization.ɵtext('tm.report.parameters.invalid');
+
+  /** Focuses the first field a run waits for, when "Fill in" opened the drawer. */
+  constructor() {
+    const keys = (this.#data.focus ?? []).map((key) => key.toLowerCase());
+    if (keys.length > 0) {
+      // The dialog takes its own first focus once rendered too; the field takes it after, in the next task.
+      afterNextRender(() => setTimeout(() => this.shownFields().find((field) => keys.includes(field.parameter().key.toLowerCase()))?.focus()));
+    }
+  }
 
   /**
    * A field's value: its held change, else the one supplied.
@@ -97,6 +115,16 @@ export class ɵTmReportParameterDrawer {
    */
   protected effectiveOf(parameter: TmReportParameter): TmJson | undefined {
     return ɵtmReportValueOf(this.#host.ɵeffective(), parameter.key);
+  }
+
+  /**
+   * The error a run reported for a parameter's value.
+   *
+   * @param parameter - The parameter.
+   * @returns The message; empty for none.
+   */
+  protected errorOf(parameter: TmReportParameter): string {
+    return this.#host.ɵinvalid().includes(parameter.key.toLowerCase()) ? this.#invalidText() : '';
   }
 
   /**

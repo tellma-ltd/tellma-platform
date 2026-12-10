@@ -6,7 +6,9 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import type { TmJson, TmReportParameter } from '@tellma/core';
+import { By } from '@angular/platform-browser';
+import { TmLocalization, type TmJson, type TmReportParameter } from '@tellma/core';
+import { TmDatePicker } from '@tellma/core-ui/date-picker';
 import { TmSelectHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -178,5 +180,27 @@ describe('TmReportParameterField', () => {
 
     const region = await mount({ key: 'Region', type: 'String', display: 'enum', format: { choices: [{ value: 'East' }] } }, 'east');
     expect(await (await select(region.fixture)).getTriggerText()).toBe('East');
+  });
+
+  it("commits a picked day as a date, a date-time at the day's start, and an instant as the day's first instant in the display zone", async () => {
+    const picks: [TmReportParameter, TmJson][] = [
+      [{ key: 'AsOf', type: 'Date' }, '2026-10-01'],
+      [{ key: 'At', type: 'DateTime' }, '2026-10-01T00:00:00'],
+      // Riyadh is three hours ahead of UTC, so its midnight is 21:00 the day before.
+      [{ key: 'Since', type: 'DateTimeOffset' }, '2026-09-30T21:00:00+00:00'],
+    ];
+    for (const [parameter, committed] of picks) {
+      const { page, fixture } = await mount(parameter);
+      expect(TestBed.inject(TmLocalization).timeZone()).toBe('Asia/Riyadh');
+      (fixture.debugElement.query(By.directive(TmDatePicker)).componentInstance as TmDatePicker).value.set('2026-10-01');
+      await tmSettle();
+      expect({ key: parameter.key, commits: page.commits }).toEqual({ key: parameter.key, commits: [committed] });
+      TestBed.resetTestingModule();
+    }
+  });
+
+  it('shows an instant by its day in the display zone', async () => {
+    const { fixture } = await mount({ key: 'Since', type: 'DateTimeOffset' }, '2026-09-30T21:00:00+00:00');
+    expect((fixture.debugElement.query(By.directive(TmDatePicker)).componentInstance as TmDatePicker).value()).toBe('2026-10-01');
   });
 });

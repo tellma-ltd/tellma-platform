@@ -12,7 +12,6 @@ import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import CirclePause from 'lucide/dist/esm/icons/circle-pause.mjs';
 import FilePlus from 'lucide/dist/esm/icons/file-plus.mjs';
 import Inbox from 'lucide/dist/esm/icons/inbox.mjs';
-import SlidersHorizontal from 'lucide/dist/esm/icons/sliders-horizontal.mjs';
 import Wrench from 'lucide/dist/esm/icons/wrench.mjs';
 import X from 'lucide/dist/esm/icons/x.mjs';
 
@@ -24,7 +23,6 @@ const ICONS: Readonly<Record<string, TmIconSource>> = {
   'circle-pause': CirclePause,
   'file-plus': FilePlus,
   inbox: Inbox,
-  'sliders-horizontal': SlidersHorizontal,
   wrench: Wrench,
   x: X,
 };

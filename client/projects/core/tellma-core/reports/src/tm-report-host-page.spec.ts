@@ -215,6 +215,31 @@ function address(): string {
   return TestBed.inject(Location).path(true);
 }
 
+/**
+ * A report's remembered values.
+ *
+ * @param name - The report's id or key.
+ * @returns The stored values.
+ */
+function remembered(name: string | number): { v: 1; args: TmReportArgs } {
+  return TestBed.inject(TmPreferences).get(tmPreferenceKey<{ v: 1; args: TmReportArgs }>(`report.${name}.params`, 'write-behind', { v: 1, args: {} }))();
+}
+
+/**
+ * A 422 that refuses a value as invalid.
+ *
+ * @param key - The parameter's key.
+ * @returns The error.
+ */
+function argumentInvalid(key: string): TmApiError {
+  return new TmApiError({
+    kind: 'validation',
+    status: 422,
+    code: 'validation',
+    problem: { code: 'validation', instance: 't', status: 422, errors: [{ code: 'Report.ArgumentInvalid', path: `arguments.${key}`, arguments: { key, type: 'Bool' } }] },
+  });
+}
+
 describe('TmReportHost in page mode', () => {
   beforeEach(() => {
     now = Date.UTC(2026, 11, 9, 10, 0);
@@ -266,26 +291,73 @@ describe('TmReportHost in page mode', () => {
       expect(host.args()).toEqual({ Posted: 'false', Customer: '7' });
       expect(calls(on).length).toBe(2);
       expect(argsOf(calls(on)[1])).toEqual({ Posted: 'false', Customer: '7' });
+      // A followed link's arguments are its own: the remembered values stay as they were.
+      expect(remembered(42)).toEqual({ v: 1, args: {} });
+    });
+
+    it("keeps the arguments and the remembered values on the report's own link, and writes them back to the address", async () => {
+      const on = await rig();
+      on.api.respond('reports/run', echoing());
+      const host = await open(on);
+      host.setArgs({ Customer: 7 });
+      await tmSettle();
+      expect(address()).toBe(`${PATH}?p.Customer=7`);
+      const runs = calls(on).length;
+
+      // --- The menu's link to this report: no p.* ---
+      expect(await open(on, PATH)).toBe(host);
+      expect(host.args()).toEqual({ Customer: 7 });
+      expect(remembered(42)).toEqual({ v: 1, args: { Customer: 7 } });
+      expect(calls(on).length).toBe(runs);
+      await tmSettleUntil(() => address() === `${PATH}?p.Customer=7`, 'the address shows the arguments again');
+    });
+
+    it('keeps the restored arguments on a navigation to a fragment of the page', async () => {
+      const on = await rig();
+      on.api.respond('reports/run', echoing());
+      const first = await open(on);
+      first.setArgs({ Customer: 7 });
+      await tmSettle();
+      await on.router.navigateByUrl('/17');
+      TestBed.inject(TmPreferences).reset(tmPreferenceKey('report.42.params', 'write-behind', { v: 1, args: {} }));
+
+      // --- Back with no p.*: the page state, whose arguments the address shows ---
+      const host = await open(on, PATH);
+      const runs = calls(on).length;
+      expect(host.args()).toEqual({ Customer: 7 });
+      await tmSettleUntil(() => address() === `${PATH}?p.Customer=7`, 'the address shows the restored arguments');
+
+      expect(await open(on, `${PATH}#totals`)).toBe(host);
+      expect(host.args()).toEqual({ Customer: 7 });
+      expect(calls(on).length).toBe(runs);
+      expect(host.result()).toBeDefined();
     });
 
     it("marks a field whose text a 422 Report.ArgumentInvalid refused, and waits", async () => {
       const on = await rig();
-      on.api.respond('reports/run', () =>
-        Promise.reject(
-          new TmApiError({
-            kind: 'validation',
-            status: 422,
-            code: 'validation',
-            problem: { code: 'validation', instance: 't', status: 422, errors: [{ code: 'Report.ArgumentInvalid', path: 'arguments.Posted', arguments: { key: 'Posted', type: 'Bool' } }] },
-          }),
-        ),
-      );
+      on.api.respond('reports/run', () => Promise.reject(argumentInvalid('Posted')));
       const host = await open(on, `${PATH}?p.Posted=maybe`);
       expect(host.status()).toBe('waiting');
       expect(host.ɵinvalid()).toEqual(['posted']);
       const field = root(on).querySelector('tm-report-parameter-field[data-key="Posted"]')!;
       await tmSettleUntil(() => field.textContent!.includes('This value is not valid.'), "the field's error");
       expect(root(on).querySelector('tm-report-parameter-field[data-key="From"]')!.textContent).not.toContain('This value is not valid.');
+    });
+
+    it("checks the address's keys against the opening run's echo only, not a later run's", async () => {
+      shown.declarations.set(undefined);
+      const on = await rig();
+      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 1, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
+      on.api.respond('reports/run', () => Promise.reject(argumentInvalid('Posted')));
+      const host = await open(on, `${PATH}?p.Posted=maybe`);
+      expect(host.status()).toBe('waiting');
+
+      // --- Reset runs with no Posted; its echo leaves it out, which is no unknown key ---
+      on.api.respond('reports/run', echoing());
+      host.ɵreset();
+      await tmSettle();
+      expect(host.status()).toBe('ready');
+      expect(events(on, 'tm.report.arg-dropped')).toEqual([]);
     });
   });
 
@@ -369,6 +441,21 @@ describe('TmReportHost in page mode', () => {
     });
   });
 
+  describe('below sm, waiting', () => {
+    it("opens the drawer on Fill in, its refused field marked and focused", async () => {
+      wide.set(false);
+      const on = await rig();
+      on.api.respond('reports/run', () => Promise.reject(argumentInvalid('Posted')));
+      await open(on, `${PATH}?p.Posted=maybe`);
+      await tmSettleUntil(() => root(on).querySelector('tm-report-parameter-bar button') !== null, 'the bar loads');
+      root(on).querySelector<HTMLButtonElement>('tm-empty-state[data-state="waiting"] button')!.click();
+      const field = (): Element | null => document.querySelector('tm-report-parameter-drawer tm-report-parameter-field[data-key="Posted"]');
+      await tmSettleUntil(() => field()?.textContent?.includes('This value is not valid.') === true, "the drawer's field shows the error");
+      await tmSettleUntil(() => field()!.contains(document.activeElement), 'the refused field takes the focus');
+      expect(document.querySelector('tm-report-parameter-drawer tm-report-parameter-field[data-key="From"]')!.textContent).not.toContain('This value is not valid.');
+    });
+  });
+
   describe('precedence', () => {
     it('opens over the URL, else the page state, else the remembered values; the URL defines every argument', async () => {
       const on = await rig();
@@ -384,6 +471,7 @@ describe('TmReportHost in page mode', () => {
       expect(calls(on).length).toBe(runs);
       expect(restored.args()).toEqual({ Posted: true });
       expect(restored.result()).toBeDefined();
+      await tmSettleUntil(() => address() === `${PATH}?p.Posted=true`, 'the address shows the restored arguments');
 
       // --- A link with p.*: its arguments whole, over the page state ---
       await on.router.navigateByUrl('/17');
@@ -511,6 +599,118 @@ describe('TmReportHost in page mode', () => {
       expect(events(on, 'tm.report.restored')).toEqual([{ stale: true }, { stale: true }]);
       const restores = on.telemetry.recent().filter((item) => item.kind === 'timing' && item.name === 'tm.report.run' && item.props['trigger'] === 'restore');
       expect(restores.length).toBe(2);
+    });
+
+    it('restores under an address with the same p.*, an omission the writer leaves out included, with no run', async () => {
+      const on = await rig();
+      on.api.respond('reports/run', echoing());
+      const host = await open(on);
+      host.setArgs({ Posted: null, Customer: 7 });
+      await tmSettle();
+      expect(address()).toBe(`${PATH}?p.Customer=7`);
+
+      // --- Back over the address the commit wrote, with the parameters declared ---
+      await on.router.navigateByUrl('/17');
+      let runs = calls(on).length;
+      const back = await open(on, `${PATH}?p.Customer=7`);
+      expect(calls(on).length).toBe(runs);
+      expect(back.args()).toEqual({ Posted: null, Customer: 7 });
+      expect(back.result()).toBeDefined();
+
+      // --- The same, with the parameters unknown until the record lands ---
+      shown.declarations.set(undefined);
+      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 1, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
+      await on.router.navigateByUrl('/17');
+      runs = calls(on).length;
+      const raw = await open(on, `${PATH}?p.Customer=7`);
+      expect(calls(on).length).toBe(runs);
+      expect(raw.result()).toBeDefined();
+      expect(events(on, 'tm.report.restored')).toEqual([{ stale: false }, { stale: false }]);
+    });
+
+    describe('remembers only the arguments the held result answers', () => {
+      /**
+       * Opens the page, lands a result over no arguments, then commits
+       * `Posted: false` whose run does not land, and leaves.
+       *
+       * @param after - What becomes of the commit's run.
+       * @returns The rig.
+       */
+      async function commitAndLeave(after: 'pending' | 'failed' | 'cancelled'): Promise<TmEntityRig> {
+        const on = await rig();
+        on.api.respond('reports/run', echoing());
+        const host = await open(on);
+        on.api.respond('reports/run', () => (after === 'failed' ? Promise.reject(argumentInvalid('Posted')) : new Promise<never>(() => undefined)));
+        host.setArgs({ Posted: false });
+        await tmSettle();
+        if (after === 'cancelled') {
+          host.cancel();
+          await tmSettle();
+        }
+        expect(address()).toBe(`${PATH}?p.Posted=false`);
+        expect(host.result()).toBeDefined();
+        await on.router.navigateByUrl('/17');
+        on.api.respond('reports/run', echoing());
+        return on;
+      }
+
+      for (const after of ['pending', 'failed', 'cancelled'] as const) {
+        it(`with the commit's run ${after}: Back runs the committed arguments, and a return with no p.* shows the result's own`, async () => {
+          const on = await commitAndLeave(after);
+
+          // --- Back to the committed address: no remembered result answers it, so it runs ---
+          let runs = calls(on).length;
+          const back = await open(on, `${PATH}?p.Posted=false`);
+          expect(calls(on).length).toBe(runs + 1);
+          expect(argsOf(calls(on).at(-1))).toEqual({ Posted: 'false' });
+          expect(back.args()).toEqual({ Posted: 'false' });
+          expect(events(on, 'tm.report.restored')).toEqual([]);
+          TestBed.resetTestingModule();
+
+          // --- A return with no p.*: the held result under the arguments it answers ---
+          const again = await commitAndLeave(after);
+          runs = calls(again).length;
+          const restored = await open(again, PATH);
+          expect(calls(again).length).toBe(runs);
+          expect(restored.args()).toEqual({});
+          expect(restored.result()).toBeDefined();
+          expect(address()).toBe(PATH);
+        });
+      }
+    });
+
+    it('discards a restored state whose modifiedAt changes once the record lands, running afresh from the first row', async () => {
+      const on = await rig();
+      const result = echoing()({ route: 'reports/run', body: { arguments: {} } } as unknown as TmFakeApiCall);
+      TestBed.inject(TmPageState).remember(KEY, {
+        report: 'id:42',
+        args: {},
+        result,
+        page: { skip: 400, take: 200 },
+        scroll: { top: 80, left: 0 },
+        expansion: { rows: [3], columns: [] },
+        widths: { Name: 240 },
+        asTable: true,
+        modifiedAt: '2026-12-01T00:00:00Z',
+        savedAt: now,
+      });
+      on.api.respond('reports/run', echoing());
+      const host = await open(on);
+      expect(calls(on).length).toBe(0);
+      expect(host.asTable()).toBe(true);
+
+      // --- The record lands with another modifiedAt ---
+      shown.modifiedAt.set('2026-12-09T09:00:00Z');
+      await tmSettle();
+      expect(calls(on).length).toBe(1);
+      expect(calls(on)[0]!.body).not.toHaveProperty('skip');
+      expect(host.expansion()).toBeUndefined();
+      expect(host.ɵwidths()).toBeUndefined();
+      expect(host.ɵscroll()).toBeNull();
+      expect(host.asTable()).toBe(false);
+      expect(host.args()).toEqual({});
+      const timings = on.telemetry.recent().filter((item) => item.kind === 'timing' && item.name === 'tm.report.run');
+      expect(timings.at(-1)?.props['trigger']).toBe('open');
     });
 
     it("discards the state when the stored report's modifiedAt changed, and forgets it after a refusal", async () => {

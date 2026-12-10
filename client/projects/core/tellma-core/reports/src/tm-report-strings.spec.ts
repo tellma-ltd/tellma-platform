@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { TmStringTree } from '@tellma/core';
-import { TM_DASHBOARDS_STRINGS_AR } from '@tellma/locale-ar/dashboards-strings';
+import { TM_REPORTS_STRINGS_AR } from '@tellma/locale-ar/reports-strings';
 
 import { TM_REPORT_STRINGS_EN } from './tm-report-strings';
 
@@ -47,7 +47,7 @@ function argumentsOf(message: string | undefined): string[] {
 describe("the report host's strings", () => {
   it('have their Arabic under the same keys, each message with the English arguments', () => {
     const english = messages(TM_REPORT_STRINGS_EN);
-    const arabic = messages(TM_DASHBOARDS_STRINGS_AR['report'] as TmStringTree);
+    const arabic = messages(TM_REPORTS_STRINGS_AR['report'] as TmStringTree);
 
     expect([...arabic.keys()].sort()).toEqual([...english.keys()].sort());
     for (const [path, message] of english) {

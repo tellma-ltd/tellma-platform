@@ -134,6 +134,8 @@ interface TmRunRequest {
   readonly report: TmReportRef;
   /** The arguments sent: the supplied ones under the bound ones. */
   readonly args: TmReportArgs;
+  /** The supplied arguments alone, which a page remembers beside the result. */
+  readonly supplied: TmReportArgs;
   /** The generation, so the same arguments run again. */
   readonly generation: number;
   /** The rows skipped, for a list or a summary. */
@@ -176,7 +178,7 @@ interface TmRememberedValues {
 interface TmReportSnapshot {
   /** Which report it shows, so another report under the same key starts afresh. */
   readonly report: string;
-  /** The supplied arguments. */
+  /** The supplied arguments the held result answers. */
   readonly args: TmReportArgs;
   /** The held result. */
   readonly result: TmReportResult;
@@ -210,10 +212,12 @@ interface TmOpening {
   readonly raw: readonly string[] | null;
   /** The page's key, whose address the host writes; `null` outside page mode. */
   readonly from: TmPageStateKey | null;
+  /** The address's `p.*` parameters as the writer spells them; `null` when it has none. */
+  readonly address: TmReportArgs | null;
 }
 
 /** A host that opens over nothing: outside page mode. */
-const CLOSED: TmOpening = { args: {}, restored: null, stale: false, dropped: [], raw: null, from: null };
+const CLOSED: TmOpening = { args: {}, restored: null, stale: false, dropped: [], raw: null, from: null, address: null };
 
 /** A renderer's scroll offsets, in pixels. Internal. */
 export interface ɵTmReportScroll {
@@ -256,6 +260,18 @@ function rememberedValues(value: unknown): value is TmRememberedValues {
  */
 function encodeQuery(text: string): string {
   return encodeURIComponent(text).replace(/%2C/gi, ',').replace(/%3A/gi, ':').replace(/%40/gi, '@');
+}
+
+/**
+ * An address's `p.*` query parameters as written, by key without the
+ * prefix, with their text.
+ *
+ * @param path - The address.
+ * @returns The parameters; `null` when it has none.
+ */
+function addressOf(path: string): TmReportArgs | null {
+  const pairs = [...new URL(path, BASE).searchParams].filter(([name]) => name.startsWith('p.'));
+  return pairs.length === 0 ? null : Object.fromEntries(pairs.map(([name, text]) => [name.slice(2), text]));
 }
 
 /**
@@ -918,12 +934,19 @@ export class TmReportHost {
       source.held ?? (previous === undefined || previous.source.identity !== source.identity ? untracked(this.#opening).restored?.result : undefined),
   });
 
-  /** The page the held result shows, beside the result it belongs to; `null` before a run lands or a result is restored. */
-  readonly #shown = linkedSignal<string, { readonly result: TmReportResult; readonly page: TmPage | undefined } | null>({
+  /**
+   * The page the held result shows and the supplied arguments it answers,
+   * beside the result they belong to; `null` before a run lands or a result
+   * is restored.
+   */
+  readonly #shown = linkedSignal<
+    string,
+    { readonly result: TmReportResult; readonly page: TmPage | undefined; readonly args: TmReportArgs } | null
+  >({
     source: this.#identity,
     computation: () => {
       const restored = untracked(this.#opening).restored;
-      return restored === null ? null : { result: restored.result, page: restored.page };
+      return restored === null ? null : { result: restored.result, page: restored.page, args: restored.args };
     },
   });
 
@@ -933,8 +956,12 @@ export class TmReportHost {
   /** The opening whose URL text the first echo has yet to check for keys no parameter has. */
   #unchecked: TmOpening | null = null;
 
-  /** The address the host last wrote, normalized, so the navigation of its own write is not followed. */
-  #written: string | null = null;
+  /**
+   * The page's address's `p.*` parameters as the writer spells them, as the
+   * host last opened, wrote or followed it, so a navigation that leaves
+   * them as they were is not followed; `null` when it had none.
+   */
+  #address: TmReportArgs | null = null;
 
   /**
    * What the last failed run means, while it shows; dropped when another
@@ -1089,6 +1116,7 @@ export class TmReportHost {
       return {
         report: this.#report(),
         args: this.#sent(),
+        supplied: this.#args(),
         generation: this.#generation(),
         skip: paging.skip,
         take: paging.take,
@@ -1120,7 +1148,7 @@ export class TmReportHost {
       try {
         const result = await this.#fetch(params, page, abortSignal);
         if (!abortSignal.aborted) {
-          this.#settle(result, page);
+          this.#settle(result, page, params.supplied);
         }
         return result;
       } catch (error) {
@@ -1623,11 +1651,12 @@ export class TmReportHost {
 
   /**
    * Commits arguments: a new run from the first page; in page mode, the URL
-   * and the remembered values follow.
+   * and the remembered values follow a commit of the user's.
    *
    * @param next - The arguments after the commit, from those before.
+   * @param remember - Whether the URL and the remembered values follow; a followed link's are its own.
    */
-  #apply(next: (args: TmReportArgs) => TmReportArgs): void {
+  #apply(next: (args: TmReportArgs) => TmReportArgs, remember = true): void {
     this.#args.update(next);
     this.#paging.set({ skip: 0, take: undefined });
     this.#trigger.set({ quiet: false, background: false, name: 'arguments' });
@@ -1635,7 +1664,11 @@ export class TmReportHost {
     this.#problem.set(null);
     this.#armed.set(true);
     this.#landed.set(null);
-    this.#remember();
+    // Only the opening's own run checks the address's keys against its echo.
+    this.#unchecked = null;
+    if (remember) {
+      this.#remember();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1675,11 +1708,13 @@ export class TmReportHost {
     }
 
     // --- The arguments: the URL's whole, else the page state's, else the remembered values ---
+    const parameters = this.#parametersKnown() ? this.#parameterList() : [];
     let args: TmReportArgs;
     let restored: TmReportSnapshot | null = null;
     if (read.args !== null) {
-      args = read.args;
-      restored = snapshot !== undefined && ɵtmReportSameArgs(snapshot.args, read.args) ? snapshot : null;
+      // The address's arguments, or the restored result's own, which the writer spells alike.
+      restored = snapshot !== undefined && this.#sameAddress(snapshot.args, read.args, parameters) ? snapshot : null;
+      args = restored?.args ?? read.args;
     } else if (snapshot !== undefined) {
       args = snapshot.args;
       restored = snapshot;
@@ -1695,7 +1730,38 @@ export class TmReportHost {
       dropped: read.dropped,
       raw: raw && read.args !== null ? Object.keys(read.args) : null,
       from: tmPageStateKey(path),
+      address: addressOf(path),
     };
+  }
+
+  /**
+   * Whether remembered arguments are the ones an address defines: whether
+   * the writer spells them alike. While the parameters are unknown, an
+   * omission the address lacks is one the writer would leave out.
+   *
+   * @param remembered - The page state's arguments.
+   * @param linked - The address's arguments.
+   * @param parameters - The parameters the host knows; none while they are unknown.
+   * @returns Whether they are.
+   */
+  #sameAddress(remembered: TmReportArgs, linked: TmReportArgs, parameters: readonly TmReportParameter[]): boolean {
+    const kept =
+      parameters.length > 0
+        ? remembered
+        : Object.fromEntries(Object.entries(remembered).filter(([key, value]) => value !== null || ɵtmReportValueOf(linked, key) !== undefined));
+    return ɵtmReportSameArgs(this.#spelled(kept, parameters), this.#spelled(linked, parameters));
+  }
+
+  /**
+   * Arguments as the address spells them: each `p.*` parameter the writer
+   * writes, by key without the prefix, with its text.
+   *
+   * @param args - The arguments.
+   * @param parameters - The parameters the host knows.
+   * @returns The spelled arguments.
+   */
+  #spelled(args: TmReportArgs, parameters: readonly TmReportParameter[]): TmReportArgs {
+    return Object.fromEntries(tmReportArgsToUrl(args, parameters).map(([name, text]) => [name.slice(2), text]));
   }
 
   /**
@@ -1709,10 +1775,13 @@ export class TmReportHost {
       this.#telemetry.event('tm.report.arg-dropped', { reason });
     }
     this.#unchecked = opening.raw === null ? null : opening;
+    this.#address = opening.address;
     const restored = opening.restored;
     if (restored === null) {
       return;
     }
+    // The address follows the restored result's arguments, as it follows a run's.
+    this.#landed.set(restored.result);
     this.expansion.set(restored.expansion);
     this.asTable.set(restored.asTable);
     this.ɵwidths.set(restored.widths);
@@ -1724,7 +1793,8 @@ export class TmReportHost {
 
   /**
    * Drops a restored state whose stored report changed since: its result,
-   * expansion, widths and scroll; the report runs afresh.
+   * page, expansion, widths and scroll; the report runs afresh from its
+   * first row, as an opening runs, over the arguments opened with.
    *
    * @param restored - The restored state.
    */
@@ -1737,12 +1807,20 @@ export class TmReportHost {
     this.asTable.set(false);
     this.ɵwidths.set(undefined);
     this.ɵscroll.set(null);
-    this.run({ clear: true });
+    this.#held.set(undefined);
+    this.#shown.set(null);
+    this.#stale.set(false);
+    this.#paging.set({ skip: 0, take: undefined });
+    this.#trigger.set({ quiet: false, background: false, name: 'open' });
+    this.#cancelled.set(false);
+    this.#problem.set(null);
+    this.#armed.set(true);
   }
 
   /**
-   * Remembers the page's state as it leaves: the held
-   * result with what shows it; after a refusal or a missing report, nothing.
+   * Remembers the page's state as it leaves: the held result with the
+   * arguments it answers and what shows it; after a refusal or a missing
+   * report, nothing.
    */
   #leave(): void {
     const key = this.stateKey();
@@ -1758,9 +1836,14 @@ export class TmReportHost {
     if (result === undefined) {
       return;
     }
+    // The arguments the held result answers, never a commit whose run has not
+    // landed, failed or was stopped. A result no run of this host's answered,
+    // the held input's, is remembered as old, so a return runs it again.
+    const shown = this.#shown();
+    const answered = shown !== null && shown.result === result ? shown.args : null;
     const snapshot: TmReportSnapshot = {
       report: this.#identity(),
-      args: this.#args(),
+      args: answered ?? this.#args(),
       result,
       page: this.#shownPage(),
       scroll: this.ɵscroll(),
@@ -1768,7 +1851,7 @@ export class TmReportHost {
       widths: this.ɵwidths(),
       asTable: this.asTable(),
       modifiedAt: this.#modifiedKnown() ?? null,
-      savedAt: this.#now(),
+      savedAt: answered === null ? 0 : this.#now(),
     };
     // A write that marked the entry stale during this visit keeps it stale; the root's writes mark it too.
     this.#pageState.remember(key, snapshot, { keepStale: true, shows: result.root === undefined ? [] : [result.root] });
@@ -1834,6 +1917,15 @@ export class TmReportHost {
    * @param parameters - The parameters the host knows.
    */
   #writeUrl(args: TmReportArgs, parameters: readonly TmReportParameter[]): void {
+    this.#writeAddress(tmReportArgsToUrl(args, parameters));
+  }
+
+  /**
+   * Writes `p.*` query parameters to the address, replacing the entry.
+   *
+   * @param written - The query parameters, by name with their text.
+   */
+  #writeAddress(written: readonly (readonly [string, string])[]): void {
     const from = this.#opening().from;
     const path = this.#location.path(true);
     // Never while the app navigates away, which a write would cancel, nor over another page's address.
@@ -1846,40 +1938,52 @@ export class TmReportHost {
     const queryAt = beforeHash.indexOf('?');
     const pathname = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt);
     const others = queryAt < 0 ? [] : beforeHash.slice(queryAt + 1).split('&').filter((part) => part !== '' && !nameOf(part).startsWith('p.'));
-    const written = tmReportArgsToUrl(args, parameters).map(([name, text]) => `${encodeQuery(name)}=${encodeQuery(text)}`);
-    const query = [...others, ...written].join('&');
+    const query = [...others, ...written.map(([name, text]) => `${encodeQuery(name)}=${encodeQuery(text)}`)].join('&');
     const url = `${pathname}${query === '' ? '' : `?${query}`}${hash}`;
+    // The navigation of this write leaves the `p.*` parameters as written, so it is not followed.
+    this.#address = Object.fromEntries(written.map(([name, text]) => [name.slice(2), text]));
     if (this.#normalize(url) !== this.#normalize(path)) {
-      this.#written = this.#normalize(url);
       void this.#router.navigateByUrl(url, { replaceUrl: true });
     }
   }
 
   /**
-   * Applies the address's arguments after a navigation to this page that
-   * changed them; the navigation of the host's own write changes nothing.
+   * Applies the arguments of a navigation to this page whose `p.*`
+   * parameters differ from the address's before, as a link with other
+   * arguments does. One with none, such as the report's own link in the
+   * menu or a fragment, keeps the arguments and writes the address's
+   * before back. A followed link's arguments are its own: the remembered
+   * values stay.
    */
   #follow(): void {
     const from = untracked(this.#opening).from;
     const path = this.#location.path(true);
-    const written = this.#written;
-    this.#written = null;
-    if (from === null || tmPageStateKey(path) !== from || this.#normalize(path) === written) {
+    if (from === null || tmPageStateKey(path) !== from) {
       return;
     }
-    const report = untracked(this.#report);
-    const parameters = untracked(this.#parameterList);
-    const read = ɵtmReportArgsRead(new URL(path, BASE).searchParams, 'id' in report ? undefined : parameters);
-    const next = read.args ?? {};
-    // The arguments are the same when they write the same `p.*` parameters.
-    const spelled = (args: TmReportArgs): TmReportArgs => Object.fromEntries(tmReportArgsToUrl(args, parameters).map(([name, text]) => [name.slice(2), text]));
-    if (ɵtmReportSameArgs(spelled(this.#unbound(untracked(this.#args))), spelled(next))) {
-      return;
-    }
-    for (const { reason } of read.dropped) {
-      this.#telemetry.event('tm.report.arg-dropped', { reason });
-    }
-    untracked(() => this.#apply(() => next));
+    untracked(() => {
+      // --- No `p.*`: the arguments stay, and the address shows what it showed before; until a write, a run's echo writes it ---
+      const previous = this.#address;
+      const address = addressOf(path);
+      if (address === null) {
+        if (previous !== null) {
+          this.#writeAddress(Object.entries(previous).map(([key, text]) => [`p.${key}`, String(text)] as const));
+        }
+        return;
+      }
+
+      // --- The same `p.*` as before, such as the host's own write: nothing to follow ---
+      this.#address = address;
+      if (previous !== null && ɵtmReportSameArgs(previous, address)) {
+        return;
+      }
+      const read = ɵtmReportArgsRead(new URL(path, BASE).searchParams, 'id' in this.#report() ? undefined : this.#parameterList());
+      for (const { reason } of read.dropped) {
+        this.#telemetry.event('tm.report.arg-dropped', { reason });
+      }
+      const next = read.args ?? {};
+      this.#apply(() => next, false);
+    });
   }
 
   /**
@@ -2055,10 +2159,11 @@ export class TmReportHost {
    *
    * @param result - The result.
    * @param page - The page the run asked for.
+   * @param args - The supplied arguments the run sent.
    */
-  #settle(result: TmReportResult, page: TmPage | undefined): void {
+  #settle(result: TmReportResult, page: TmPage | undefined, args: TmReportArgs): void {
     this.#held.set(result);
-    this.#shown.set({ result, page });
+    this.#shown.set({ result, page, args });
     if (untracked(this.#opening).from !== null) {
       this.#landed.set(result);
     }

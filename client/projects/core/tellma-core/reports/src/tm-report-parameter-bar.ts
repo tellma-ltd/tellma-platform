@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+/// <reference types="@tellma/core-tools/lucide-icons" />
+
 import {
   ChangeDetectionStrategy,
   Component,
@@ -20,7 +22,8 @@ import {
 import { TmDisplayNames, TmLocalization, type TmJson, type TmReportParameter } from '@tellma/core';
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
-import { TmIcon } from '@tellma/core-ui/icon';
+import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
+import SlidersHorizontal from 'lucide/dist/esm/icons/sliders-horizontal.mjs';
 
 import { ɵtmReportValueOf } from './tm-report-args-url';
 import { TM_REPORT_HOST } from './tm-report-context';
@@ -164,6 +167,11 @@ export class ɵTmReportParameterBar {
 
   /** Registers with the host, which asks it to fill in a field, and fetches the names its summary shows. */
   constructor() {
+    // --- The Parameters button's glyph, unless the app registered the name ---
+    const registry = inject(TmIconRegistry);
+    if (registry.get('sliders-horizontal') === undefined) {
+      registry.register({ 'sliders-horizontal': SlidersHorizontal });
+    }
     effect((onCleanup) => {
       const host = this.#owner();
       untracked(() => host.ɵbar.set(this));
@@ -199,7 +207,7 @@ export class ɵTmReportParameterBar {
    */
   fillIn(keys: readonly string[]): void {
     if (!this.wide()) {
-      void this.open();
+      void this.open(keys);
       return;
     }
     const wanted = keys.map((key) => key.toLowerCase());
@@ -268,14 +276,15 @@ export class ɵTmReportParameterBar {
   /**
    * Opens the drawer, whose Apply commits every field at once.
    *
+   * @param focus - The keys a run waits for, whose first field takes the focus.
    * @returns A promise that settles once the drawer is open.
    */
-  protected async open(): Promise<void> {
+  protected async open(focus: readonly string[] = []): Promise<void> {
     const [{ TmModal }, { ɵTmReportParameterDrawer }] = await Promise.all([import('@tellma/core-ui/modal'), import('./tm-report-parameter-drawer')]);
     this.#injector.get(TmModal).open(ɵTmReportParameterDrawer, {
       placement: 'end',
       title: this.titleText(),
-      data: { host: this.#owner() },
+      data: { host: this.#owner(), focus },
     });
   }
 

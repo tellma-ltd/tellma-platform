@@ -1,9 +1,8 @@
 /**
- * The Arabic of the platform's home page, dashboard grid and report host,
- * of @tellma/locale-ar: the home page's title, greeting and grid label under
- * `tm.home`, the grid's tile states and built-in widgets under
- * `tm.dashboard`, and the report host's states, calculation errors and
- * footer under `tm.report`. A Tellma app's `tmArabic()` loads this entry point on the
+ * The Arabic of the platform's home page and dashboard grid, of
+ * @tellma/locale-ar: the home page's title, greeting and grid label under
+ * `tm.home`, and the grid's tile states and built-in widgets under
+ * `tm.dashboard`. A Tellma app's `tmArabic()` loads this entry point on the
  * first switch to Arabic, beside the other tables, and merges it into the
  * platform's table.
  *

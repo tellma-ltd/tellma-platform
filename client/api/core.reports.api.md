@@ -4,7 +4,6 @@
 
 ```ts
 
-import { Calendar } from '@internationalized/date';
 import * as i0 from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { InputSignalWithTransform } from '@angular/core';
@@ -150,35 +149,15 @@ export interface TmReportOverlay {
 // @public
 export class TmReportParameterField {
     constructor();
-    protected readonly ariaLabel: Signal<string | null>;
-    protected readonly calendar: Signal<_tellma_core_ui_types_tellma_core_ui_l10n.TmCalendar | undefined>;
-    protected choose(key: string): void;
-    protected commit(value: TmJson | null): void;
-    protected commitDay(day: string | null): void;
     readonly committed: OutputEmitterRef<TmJson | null>;
-    protected readonly control: Signal<TmParameterControl>;
-    protected readonly dayValue: Signal<string | null>;
-    protected readonly decimals: Signal<number | undefined>;
-    protected readonly defaulted: Signal<boolean>;
-    protected readonly defaultText: Signal<string>;
-    protected draft: TmJson | undefined;
     readonly effective: InputSignal<TmJson | undefined>;
     readonly error: InputSignal<string>;
     flush(): void;
     focus(): void;
-    protected readonly idValue: Signal<TmId | null>;
     protected readonly label: Signal<string>;
     readonly labelInside: InputSignalWithTransform<boolean, unknown>;
-    protected readonly message: Signal<string>;
-    protected readonly numberValue: Signal<number | null>;
-    protected onKey(event: KeyboardEvent): void;
-    protected readonly options: Signal<readonly TmParameterOption[]>;
     readonly parameter: InputSignal<TmReportParameter>;
-    protected readonly placeholder: Signal<string>;
-    protected readonly required: Signal<boolean>;
-    protected readonly selected: Signal<string | undefined>;
     readonly size: InputSignal<TmControlSize | undefined>;
-    protected readonly textValue: Signal<string>;
     readonly value: InputSignal<TmJson | undefined>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmReportParameterField, "tm-report-parameter-field", never, { "parameter": { "alias": "parameter"; "required": true; "isSignal": true; }; "value": { "alias": "value"; "required": false; "isSignal": true; }; "effective": { "alias": "effective"; "required": false; "isSignal": true; }; "size": { "alias": "size"; "required": false; "isSignal": true; }; "labelInside": { "alias": "labelInside"; "required": false; "isSignal": true; }; "error": { "alias": "error"; "required": false; "isSignal": true; }; }, { "committed": "committed"; }, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmReportParameterField, never>;
