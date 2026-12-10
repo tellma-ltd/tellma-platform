@@ -409,6 +409,11 @@ Spec 0035 §5.2 rule 3 and §13.6 have the server answer `ReportInvisible` when 
 - **`./details` budget.** PC-199 raised `./details` from 29 to 29.25 KB (measured 29.05), above D-414's 28.75 KB cap (1.25 × spec 0031's 23 KB). D-450 requires savings or a product-owner ruling. fix1 is seeking savings first; if it can't reach 28.75, the interim stays at 29.25.
   - For Ahmad: accept a cap above 28.75, or ask for the details hatch code to be re-split.
   - Addendum (PC-199 fix1): no savings found. `./details` measures 29.11 KB. The implementer reports the entry was already 28.92 KB before PC-199, which is itself above 28.75, so getting under the cap would mean taking code out of earlier checkpoints. PC-199's own share is about 0.19 KB. Interim: 29.25.
+  - Addendum (PC-199 Review 2): verified. The cap was crossed at PC-B07 (cd523c5d, D-464), which raised `./details` to 29 with 28.92 measured and didn't note that it passed 28.75.
+- **core-ui `./switch` budget.** PC-199 raised it twice, 2.39 → 2.65 → 2.88 KB (measured 2.78), to show a disabled switch's reason as a tooltip. Spec 0023 estimates 1 KB, so the raise is above D-414's 1.25 × ceiling.
+  - For Ahmad: accept it, or set a ceiling.
+- **Read-only studio panel.** Spec 0034 §12.1 makes the read-only definition panel `inert`, which also hides the whole definition from screen readers. PC-199 follows the spec.
+  - For Ahmad: keep `inert`, or make it read-only but still readable by assistive technology.
 
 ## D-505: report and sharing budget caps go to Ahmad (PC-198)
 
