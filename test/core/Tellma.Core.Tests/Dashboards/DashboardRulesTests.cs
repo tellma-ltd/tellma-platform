@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Dashboards;
 using Tellma.Core.Abstractions.Errors;
@@ -193,6 +194,20 @@ namespace Tellma.Core.Tests.Dashboards
                 """;
 
             Assert.Empty(Check(Row(parameters: json)));
+
+            // The type accepted in any case is stored as the vocabulary spells it.
+            Assert.Equal(["Date", "Numeric", "Numeric", "String", "String"], TypesOf(DashboardRules.CanonicalParameters(json)));
+        }
+
+        [Fact]
+        public void A_parameters_document_already_canonical_or_malformed_is_stored_as_given()
+        {
+            const string Canonical = /*lang=json,strict*/ """[ { "key": "AsOf", "type": "Date" } ]""";
+            const string Malformed = /*lang=json,strict*/ """[ { "key": "AsOf", "type": "date" }, { "key": "Bad", "type": "Money" } ]""";
+
+            Assert.Same(Canonical, DashboardRules.CanonicalParameters(Canonical));
+            Assert.Same(Malformed, DashboardRules.CanonicalParameters(Malformed));
+            Assert.Null(DashboardRules.CanonicalParameters(null));
         }
 
         // -----------------------------------------------------------------------------------------
@@ -386,7 +401,8 @@ namespace Tellma.Core.Tests.Dashboards
         {
             Dashboard row = Row(Widget(ReportType, reportId: DefaultedId, settings: Bound("AsOf", binding)), parameters: /*lang=json,strict*/ """[ { "key": "Period", "type": "Date" } ]""");
 
-            List<(string Path, string Code)> errors = Codes(Check(row));
+            // The shape alone: what a sound binding then feeds is the bindings' rules' to judge.
+            List<(string Path, string Code)> errors = [.. Codes(Check(row)).Where(static error => error.Code == DashboardValidationCodes.SettingsInvalid)];
 
             Assert.Equal(refused ? [("[0].Widgets[0].SettingsJson", DashboardValidationCodes.SettingsInvalid)] : [], errors);
         }
@@ -394,7 +410,8 @@ namespace Tellma.Core.Tests.Dashboards
         [Theory]
         [InlineData(/*lang=json,strict*/ """{ "Bindings": { "AsOf": { "parameter": "Period", "value": "2026-01-01" } } }""")]
         [InlineData(/*lang=json,strict*/ """{ "bindings": { "AsOf": { "Unbound": false } } }""")]
-        public void Settings_bind_only_as_the_camel_case_wire_spells_them(string settings)
+        [InlineData(/*lang=json,strict*/ """{ "bindings": { "AsOf": { "value": "2026-01-01" }, "asof": { "unbound": true } } }""")]
+        public void Settings_bind_only_as_the_camel_case_wire_spells_them_with_each_key_once(string settings)
         {
             Dashboard row = Row(Widget(ReportType, reportId: DefaultedId, settings: settings), parameters: /*lang=json,strict*/ """[ { "key": "Period", "type": "Date" } ]""");
 
@@ -444,6 +461,26 @@ namespace Tellma.Core.Tests.Dashboards
             Dashboard row = Row(Subject(coded, Bound("AsOf", /*lang=json,strict*/ """{ "value": null }""")));
 
             Assert.Equal([("[0].Widgets[0].SettingsJson", DashboardValidationCodes.WidgetParameterRequired)], Codes(Check(row)));
+        }
+
+        [Fact]
+        public void A_fixed_null_on_a_stored_reports_required_parameter_is_refused_though_it_has_a_default()
+        {
+            // Since is required with a default: a stored report's run refuses a sent null all the same.
+            Dashboard row = Row(Subject(coded: false, Bound(("AsOf", /*lang=json,strict*/ """{ "value": "2026-12-31" }"""), ("Since", /*lang=json,strict*/ """{ "value": null }"""))));
+
+            ValidationError error = Assert.Single(Check(row));
+
+            Assert.Equal(("[0].Widgets[0].SettingsJson", DashboardValidationCodes.WidgetParameterRequired, "Since"), (error.Path.ToString(), error.Code, error.Arguments["key"]));
+        }
+
+        [Fact]
+        public void A_fixed_null_on_a_coded_reports_required_parameter_with_a_default_is_kept()
+        {
+            // From is required with a default: a coded report's run lets it be null.
+            Dashboard row = Row(Subject(coded: true, Bound(("AsOf", /*lang=json,strict*/ """{ "value": "2026-12-31" }"""), ("From", /*lang=json,strict*/ """{ "value": null }"""))));
+
+            Assert.Empty(Check(row));
         }
 
         [Theory]
@@ -691,6 +728,15 @@ namespace Tellma.Core.Tests.Dashboards
             ValidationErrors errors = new();
             rules.Check(errors, ValidationPath.Root.Index(0), row, before, facts, stored);
             return [.. errors.Items];
+        }
+
+        /// <summary>The types of a parameters document's items, as stored.</summary>
+        /// <param name="json">The document.</param>
+        /// <returns>Each item's type.</returns>
+        private static List<string?> TypesOf(string? json)
+        {
+            using var document = JsonDocument.Parse(json!);
+            return [.. document.RootElement.EnumerateArray().Select(static item => item.GetProperty("type").GetString())];
         }
 
         /// <summary>The errors' paths and codes.</summary>

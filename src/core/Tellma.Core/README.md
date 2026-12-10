@@ -3093,9 +3093,10 @@ grants live in `core.DashboardShares`, beside the row, so a share never stamps i
 notifies its grantee with `core.dashboard.shared`. `Tellma:Dashboards` binds `DashboardOptions`:
 `MinRefreshMinutes`, 1 to 60, the shortest interval a save accepts.
 
-- **Save.** An empty title takes "Untitled dashboard" in each of the tenant's content slots.
-  `DashboardValidator` loads the stored reports the widgets show by id twice in the save's first
-  round trip, unfiltered and under the saver's read grant, decides the saver's coded report
+- **Save.** An empty title takes "Untitled dashboard" in each of the tenant's content slots, and
+  each parameter's type is stored in its canonical spelling. `DashboardValidator` loads the stored
+  reports the widgets show in the save's first round trip under the saver's read grant, and the
+  ones a widget keeps (a stored widget of the same id already shows them) unfiltered too, decides the saver's coded report
   securables from the cached permission set, and runs `DashboardRules` over each row: the refresh
   intervals, the parameters (their keys, entities and displays by the report validator's own
   parameter rules), each widget's type, subject, coded report key, grid cell, overlap and settings
@@ -3105,7 +3106,9 @@ notifies its grantee with `core.dashboard.shared`. `Tellma:Dashboards` binds `Da
   enforces (`Fk.NotFound`); a coded one must be registered and its securable held
   (`Dashboard.ReportInvisible`). A reference the stored dashboard already held stays valid. The
   bindings are judged only against a report the widget keeps or the saver may read or run, so an
-  unreadable report is refused exactly as a missing one, with nothing of its parameters told. A
+  unreadable report is refused exactly as a missing one, at the same cost and with nothing of its
+  parameters told. A fixed null on a stored report's required parameter is refused, default or
+  not, as its run refuses one; two binding keys that differ only in case are refused. A
   save that leaves the widgets out keeps them; when it changes the parameters, the stored widgets
   load in the same round trip and their bindings are judged as kept, their reports read in a
   second one.

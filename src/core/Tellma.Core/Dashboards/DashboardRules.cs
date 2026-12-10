@@ -190,6 +190,28 @@ namespace Tellma.Core.Dashboards
             }
         }
 
+        /// <summary>
+        ///     A parameters document with each item's type in its canonical spelling, as the report
+        ///     parameters' vocabulary spells it, the way a report's document is stored.
+        /// </summary>
+        /// <param name="json">The document; null for none.</param>
+        /// <returns>The document rewritten when an item's type was spelled otherwise; else the document as given, a malformed one included.</returns>
+        internal static string? CanonicalParameters(string? json)
+        {
+            Parse(json, out List<(int Index, DashboardParameter Parameter)> parameters, out List<int> invalid);
+            if (json is null || invalid.Count > 0)
+            {
+                return json;
+            }
+
+            // --- Rewritten only when a spelling differs, so a canonical document is kept byte for byte ---
+            using var document = JsonDocument.Parse(json);
+            bool spelled = document.RootElement.EnumerateArray()
+                .Zip(parameters)
+                .Any(static pair => !string.Equals(pair.First.GetProperty("type").GetString(), pair.Second.Parameter.Type, StringComparison.Ordinal));
+            return spelled ? JsonSerializer.Serialize(parameters.Select(static entry => entry.Parameter).ToList(), TellmaJson.Options) : json;
+        }
+
         /// <summary>A refresh interval is null, or from the configured minimum to a day.</summary>
         /// <param name="errors">The save's errors.</param>
         /// <param name="path">The interval's path.</param>
@@ -482,7 +504,8 @@ namespace Tellma.Core.Dashboards
 
         /// <summary>
         ///     Whether each binding of a report widget's settings holds exactly one of its three
-        ///     members, a null value counted as present, and an unbound member only as true.
+        ///     members, a null value counted as present, an unbound member only as true and a
+        ///     parameter member only as a name, and no two bindings' keys differ only in case.
         /// </summary>
         /// <param name="root">The settings' root.</param>
         /// <returns>True when every binding is sound; a shape the record refuses is left to the binding.</returns>
@@ -495,9 +518,11 @@ namespace Tellma.Core.Dashboards
                 return true;
             }
 
+            // A report parameter's key is matched ignoring case, so two keys that differ only in case bind it twice.
+            HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
             foreach (JsonProperty binding in bindings.EnumerateObject())
             {
-                if (binding.Value.ValueKind != JsonValueKind.Object)
+                if (binding.Value.ValueKind != JsonValueKind.Object || !keys.Add(binding.Name))
                 {
                     return false;
                 }
@@ -579,8 +604,11 @@ namespace Tellma.Core.Dashboards
                     errors.Add(path, DashboardValidationCodes.BindingValueInvalid, Arguments(("key", reportParameter.Key)));
                 }
 
-                // A required parameter without a default needs a value or a required dashboard parameter.
-                if (reportParameter.Required && !reportParameter.HasDefault && !nonNull && feeding is not { Required: true })
+                // A required parameter without a default needs a value or a required dashboard
+                // parameter; one whose report refuses a sent null refuses a fixed null, default or not.
+                bool unfed = !reportParameter.HasDefault && !nonNull && feeding is not { Required: true };
+                bool nulled = fixedValue && !nonNull && reportParameter.RefusesNull;
+                if (reportParameter.Required && (unfed || nulled))
                 {
                     errors.Add(path, DashboardValidationCodes.WidgetParameterRequired, Arguments(("key", reportParameter.Key), ("label", reportParameter.Label)));
                 }
@@ -636,6 +664,7 @@ namespace Tellma.Core.Dashboards
                     parameter.Entity,
                     parameter.Required == true,
                     HasDefault: !string.IsNullOrWhiteSpace(parameter.Default),
+                    RefusesNull: true,
                     Label(parameter, facts)))];
         }
 
@@ -652,6 +681,7 @@ namespace Tellma.Core.Dashboards
                 parameter.Entity,
                 parameter.Required,
                 parameter.HasDefault,
+                RefusesNull: false,
                 facts.Render(parameter.LabelKey) ?? parameter.Key))];
         }
 
@@ -734,8 +764,12 @@ namespace Tellma.Core.Dashboards
         /// <param name="Entity">The entity whose key it holds; null for none.</param>
         /// <param name="Required">Whether a run needs a value.</param>
         /// <param name="HasDefault">Whether the report applies a default to an omitted value.</param>
+        /// <param name="RefusesNull">
+        ///     Whether a run refuses a null sent for it when it is required, default or not, as a stored
+        ///     report's run does; a coded report's lets a member with a default be null.
+        /// </param>
         /// <param name="Label">Its label, for a refusal's message.</param>
-        private sealed record BoundParameter(string Key, string? Type, bool Integer, string? Entity, bool Required, bool HasDefault, string Label);
+        private sealed record BoundParameter(string Key, string? Type, bool Integer, string? Entity, bool Required, bool HasDefault, bool RefusesNull, string Label);
     }
 
     /// <summary>What a dashboard's rules read beyond the payload: the stored reports its widgets show, and what the saver holds.</summary>

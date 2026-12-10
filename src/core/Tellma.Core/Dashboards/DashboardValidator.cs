@@ -8,6 +8,7 @@ using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Dashboards;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Localization;
@@ -16,14 +17,16 @@ using Tellma.Core.Reports;
 
 namespace Tellma.Core.Dashboards
 {
-    // Spec 0035 §5: the dashboards' save rules run in the save's first round trip. The stored
-    // reports the payload's widgets show load with it twice: by id without the saver's filter, so a
-    // report the saver reads only through this dashboard still has a kept widget's bindings judged,
-    // and by id under the saver's read grant, so an added or changed widget's bindings are judged
-    // only against a report the saver reads directly; any other is the platform's reference check's
-    // Fk.NotFound alone, as a report that does not exist is (spec 0015 §6). An update that leaves its
+    // Spec 0035 §5: the dashboards' save rules run in the save's first round trip, which reads the
+    // stored reports the payload's widgets show in two ways. Every id reads under the saver's read
+    // grant, with every property, which says both which reports the saver reads and what they
+    // declare. Only the reports a widget keeps (a stored widget of the same id and dashboard already
+    // shows the report) read unfiltered as well, so a kept widget's bindings are judged though the
+    // saver reads its report only through this dashboard. No other report the saver cannot read has
+    // its row read at all, so refusing one costs what refusing a missing id costs, and its refusal
+    // is the platform's reference check's Fk.NotFound alone (spec 0015 §6). An update that leaves its
     // widgets out loads its stored widgets in the same round; when it changes the parameters, their
-    // bindings are judged as kept, their reports loading in a second round. The saver's decisions on
+    // bindings are judged as kept, their reports read in a second round. The saver's decisions on
     // the coded reports' securables come from the cached permission set.
     /// <summary>The dashboards' save rules: the refresh intervals, the parameters, and each widget's type, subject, access, cell, settings and bindings.</summary>
     /// <param name="types">The registered widget types.</param>
@@ -51,18 +54,13 @@ namespace Tellma.Core.Dashboards
         {
             ArgumentNullException.ThrowIfNull(context);
 
-            // --- Round 1: the stored reports the widgets show, unfiltered and as the saver reads them ---
+            // --- Round 1: the stored reports the widgets show as the saver reads them, every property for the definitions ---
             int[] reportIds = Reports(context.Entities.SelectMany(static row => row.Widgets ?? []));
-            Dictionary<int, Report> loaded = [];
-            List<ContextRef<IReadOnlyDictionary<int, Report>>> unfiltered = [];
-            if (reportIds.Length > 0)
-            {
-                // Read with every property: the definition is a JSON column, which only such a read carries.
-                unfiltered.Add(context.Loader.ByIds<Report, int>(reportIds));
-            }
-
             List<ContextRef<IReadOnlyList<Report>>> visible = [.. reportIds.Chunk(IdsPerFilter)
-                .Select(chunk => context.Loader.Visible<Report>(IdIn(chunk), select: nameof(Report.Id)))];
+                .Select(chunk => context.Loader.Visible<Report>(IdIn(chunk), select: null))];
+
+            // --- Round 1: the reports the payload keeps, unfiltered: those a stored widget of the same id and dashboard already shows ---
+            ContextRef<RawResult>? keptReports = Kept(context);
 
             // --- Round 1: the stored widgets of every update that leaves its widgets out ---
             int[] omitting = [.. Enumerable.Range(0, context.Entities.Count)
@@ -74,6 +72,25 @@ namespace Tellma.Core.Dashboards
                 ? context.Loader.ByParentIds<DashboardWidget, int>(omitting)
                 : null;
             await context.Loader.LoadAsync().ConfigureAwait(false);
+
+            Dictionary<int, Report> loaded = [];
+            HashSet<int> readable = [];
+            foreach (Report report in visible.SelectMany(static read => read.Value))
+            {
+                loaded[report.Id] = report;
+                _ = readable.Add(report.Id);
+            }
+
+            if (keptReports is not null)
+            {
+                QueryRowSet rows = keptReports.Value.ResultSets[0];
+                int[] ids = (int[])rows.GetBuffer(0);
+                string[] definitions = (string[])rows.GetBuffer(1);
+                for (int row = 0; row < rows.RowCount; row++)
+                {
+                    _ = loaded.TryAdd(ids[row], new Report { Id = ids[row], DefinitionJson = definitions[row] });
+                }
+            }
 
             // --- Round 2, only when such an update changes the parameters: the reports its stored widgets show ---
             Dictionary<int, IReadOnlyList<DashboardWidget>> rejudged = [];
@@ -89,16 +106,14 @@ namespace Tellma.Core.Dashboards
                 }
             }
 
-            int[] keptIds = [.. Reports(rejudged.Values.SelectMany(static widgets => widgets)).Except(reportIds)];
-            if (keptIds.Length > 0)
+            // Every stored widget's report is a kept one, so it reads unfiltered.
+            int[] rejudgedIds = [.. Reports(rejudged.Values.SelectMany(static widgets => widgets)).Where(id => !loaded.ContainsKey(id))];
+            if (rejudgedIds.Length > 0)
             {
-                unfiltered.Add(context.Loader.ByIds<Report, int>(keptIds));
+                // Read with every property: the definition is a JSON column, which only such a read carries.
+                ContextRef<IReadOnlyDictionary<int, Report>> stored = context.Loader.ByIds<Report, int>(rejudgedIds);
                 await context.Loader.LoadAsync().ConfigureAwait(false);
-            }
-
-            foreach (ContextRef<IReadOnlyDictionary<int, Report>> read in unfiltered)
-            {
-                foreach ((int id, Report report) in read.Value)
+                foreach ((int id, Report report) in stored.Value)
                 {
                     loaded[id] = report;
                 }
@@ -118,7 +133,7 @@ namespace Tellma.Core.Dashboards
             // --- Every row's rules ---
             DashboardFacts facts = new(
                 loaded,
-                visible.SelectMany(static read => read.Value).Select(static report => report.Id).ToHashSet(),
+                readable,
                 securable => holds.GetValueOrDefault(securable),
                 key => texts.Render(key),
                 context.Context.ContentLanguageIndex);
@@ -132,6 +147,51 @@ namespace Tellma.Core.Dashboards
                     facts,
                     rejudged.GetValueOrDefault(index));
             }
+        }
+
+        /// <summary>
+        ///     Requests the definitions of the reports the payload's widgets keep: each a widget of an
+        ///     update shows under the id, in the dashboard, that a stored widget already shows it.
+        /// </summary>
+        /// <param name="context">The save's context.</param>
+        /// <returns>The pending load: one result set of report ids and definitions; null when no widget can keep a report.</returns>
+        private static ContextRef<RawResult>? Kept(SaveContext<Dashboard> context)
+        {
+            // The (widget, dashboard, report) triples the payload claims, as a JSON array of integers only.
+            List<string> triples = [];
+            for (int index = 0; index < context.Entities.Count; index++)
+            {
+                Dashboard row = context.Entities[index];
+                if (context.IsNew(index))
+                {
+                    continue;
+                }
+
+                foreach (DashboardWidget widget in row.Widgets ?? [])
+                {
+                    if (widget.Id > 0 && widget.ReportId is int reportId && reportId > 0)
+                    {
+                        triples.Add(string.Create(CultureInfo.InvariantCulture, $"[{widget.Id},{row.Id},{reportId}]"));
+                    }
+                }
+            }
+
+            if (triples.Count == 0)
+            {
+                return null;
+            }
+
+            // Only a report a stored widget already shows is read; any other id reads no row of it.
+            string claimed = "[" + string.Join(',', triples) + "]";
+            return context.Loader.Sql(
+                $"""
+                SELECT [r].[Id], [r].[DefinitionJson] FROM [core].[Reports] AS [r]
+                WHERE [r].[Id] IN (
+                    SELECT [w].[ReportId]
+                    FROM OPENJSON({claimed}) WITH ([WidgetId] int '$[0]', [DashboardId] int '$[1]', [ReportId] int '$[2]') AS [c]
+                    INNER JOIN [core].[DashboardWidgets] AS [w] ON [w].[Id] = [c].[WidgetId] AND [w].[DashboardId] = [c].[DashboardId] AND [w].[ReportId] = [c].[ReportId]);
+                """,
+                new SqlOptions(resultSets: 1));
         }
 
         /// <summary>The distinct ids of the stored reports some widgets show, in order.</summary>

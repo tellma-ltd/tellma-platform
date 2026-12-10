@@ -125,7 +125,7 @@ namespace Tellma.Core.Dashboards
             return await _audiences.ResolveAsync(new AudienceQuery(resource, dashboardId, data, null, null), cancellationToken).ConfigureAwait(false);
         }
 
-        /// <summary>Stamps the owners, then fills each empty title with the default one in every empty configured slot.</summary>
+        /// <summary>Stamps the owners, spells each parameter's type canonically, then fills each empty title with the default one in every empty configured slot.</summary>
         /// <param name="context">The save's context.</param>
         /// <returns>A task that completes when the rows are filled.</returns>
         protected override async Task PreprocessAsync(SaveContext<Dashboard> context)
@@ -134,11 +134,13 @@ namespace Tellma.Core.Dashboards
             await base.PreprocessAsync(context).ConfigureAwait(false);
 
             // An empty title fills every empty configured slot, each in its tenant language; a slot
-            // the caller typed keeps its text.
+            // the caller typed keeps its text. Each parameter's type is stored in its canonical
+            // spelling, as a report's are, so the client's parameter bar reads its own vocabulary.
             TenantSettings? settings = context.Context.TenantSettings;
             int slots = ReportTitles.Slots(settings);
             foreach (Dashboard row in context.Entities)
             {
+                row.ParametersJson = DashboardRules.CanonicalParameters(row.ParametersJson);
                 if (!string.IsNullOrWhiteSpace(row.Title))
                 {
                     continue;

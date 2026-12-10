@@ -20,10 +20,11 @@ namespace Tellma.Core.Dashboards
     // the caller may see and what each stored report is. It is two statements of the details batch
     // over the visible dashboards' ids. The first reads every widget with its report's summary
     // columns through the widget's navigation, with no access filter on the reports, since reading
-    // the dashboard authorises them (spec 0033 §8.2); the reports stay with the extra, never among
-    // the read's related entities. The second reads, under the caller's Read decision on the
-    // reports, which of those reports the caller reads directly; an unrestricted or a denied
-    // decision needs no statement. A tile's missing access is the caller's Read decision on its
+    // the dashboard authorises them (spec 0033 §8.2). The extra carries each report's summary; the
+    // stack's default details expansion (Widgets.Report) separately puts the same reports' related
+    // projection among the read's related entities, which reading the dashboard authorises
+    // likewise. The second reads, under the caller's Read decision on the reports, which of those
+    // reports the caller reads directly; an unrestricted or a denied decision needs no statement. A tile's missing access is the caller's Read decision on its
     // report's root, from the permission set the read was composed under; a child root composes
     // its owner's decision, and the pair named is the decision's own.
     /// <summary>

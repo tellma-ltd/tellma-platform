@@ -206,6 +206,23 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         }
 
         [Fact]
+        public async Task A_parameters_type_is_stored_in_its_canonical_spelling()
+        {
+            (_, string owner) = await fixture.SeedCallerAsync("Canonical owner");
+            int id;
+            await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(owner))
+            {
+                Dashboard board = new() { Title = "Board", ParametersJson = /*lang=json,strict*/ """[ { "key": "AsOf", "type": "date", "label": "As of" } ]""", Widgets = [] };
+                EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([board], new SaveOptions { ReturnEntities = false }, Token);
+                id = checked((int)Assert.Single(saved.Ids));
+            }
+
+            using var stored = JsonDocument.Parse((await ScalarAsync<string>($"SELECT [ParametersJson] FROM [core].[Dashboards] WHERE [Id] = {id}"))!);
+            JsonElement parameter = Assert.Single(stored.RootElement.EnumerateArray());
+            Assert.Equal(("AsOf", "Date", "As of"), (parameter.GetProperty("key").GetString(), parameter.GetProperty("type").GetString(), parameter.GetProperty("label").GetString()));
+        }
+
+        [Fact]
         public async Task An_empty_title_takes_the_default_in_each_of_the_tenants_content_slots()
         {
             // --- The first tenant: one content language ---
