@@ -1,0 +1,203 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import {
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  output,
+  ViewEncapsulation,
+  type InputSignal,
+  type InputSignalWithTransform,
+  type OutputEmitterRef,
+  type Signal,
+} from '@angular/core';
+import type { TmJson, TmReportColumn, TmReportParameter } from '@tellma/core';
+import type { TmControlSize } from '@tellma/core-ui';
+
+import { ɵtmReportArgText } from './tm-report-args-url';
+import { ɵTmReportFormat } from './tm-report-format';
+import { ɵTmReportParameterControl } from './tm-report-parameter-control';
+import { tmPrepareReports } from './tm-report-setup';
+
+// One typed field of the parameter bar (spec 0034 §4.1): the control its
+// parameter's type and display choose, in a 168 px form field. The control
+// is a lazy chunk the field renders in a deferred block, so a page that
+// shows a report without its bar, such as a details card, never downloads it
+// or the component library's editors. A field shows the value supplied,
+// else the run's effective value hinted "Default", and emits a commit on a
+// pick, Enter or blur.
+
+/**
+ * Whether a value is absent: `undefined`, `null` or empty text.
+ *
+ * @param value - The value.
+ * @returns Whether it is.
+ */
+export function ɵtmReportAbsent(value: TmJson | undefined): value is null | undefined | '' {
+  return value === undefined || value === null || value === '';
+}
+
+/**
+ * The column a parameter's value formats as: its type, display and format.
+ *
+ * @param parameter - The parameter.
+ * @returns The column.
+ */
+export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmReportColumn {
+  const { type, display, format, entity } = parameter;
+  return { role: 'Attribute', kind: 'Value', type: type ?? 'String', display, format, entity } as unknown as TmReportColumn;
+}
+
+/**
+ * One parameter's field: the control its type and display choose, its
+ * label, its required marker, and the run's effective value hinted
+ * "Default" while nothing is supplied. The parameter bar and a dashboard's
+ * bar compose it.
+ *
+ * @example
+ * ```html
+ * <tm-report-parameter-field [parameter]="asOf" [value]="args().AsOf" (committed)="host.setArgs({ AsOf: $event })" />
+ * ```
+ */
+@Component({
+  selector: 'tm-report-parameter-field',
+  imports: [ɵTmReportParameterControl],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  // The styles are prefixed with the component's own block, so they apply to its host and its children unscoped.
+  encapsulation: ViewEncapsulation.None,
+  host: { class: 'tm-report-parameter-field', '[attr.data-key]': 'parameter().key' },
+  template: `
+    <!-- The control loads with its chunk and the editors' code; until then, a box of the field's size -->
+    @defer (on immediate) {
+      <tm-report-parameter-control />
+    } @placeholder {
+      <!-- The label's line and the control's box, so the bar keeps its height as the control lands -->
+      <div class="tm-report-parameter-field__placeholder">
+        @if (!labelInside()) {
+          <span class="tm-report-parameter-field__label">{{ label() }}</span>
+        }
+        <span class="tm-report-parameter-field__box"></span>
+      </div>
+    }
+  `,
+  styles: `
+    .tm-report-parameter-field {
+      display: block;
+      inline-size: 168px;
+    }
+
+    .tm-report-parameter-field__placeholder {
+      display: flex;
+      flex-direction: column;
+      gap: var(--field-label-gap);
+    }
+
+    .tm-report-parameter-field__label {
+      overflow: hidden;
+      font-size: var(--field-label-font-size);
+      font-weight: var(--weight-medium);
+      white-space: nowrap;
+    }
+
+    .tm-report-parameter-field__box {
+      block-size: var(--field-height);
+    }
+  `,
+})
+export class TmReportParameterField {
+  // ---------------------------------------------------------------------------
+  // Inputs and outputs
+  // ---------------------------------------------------------------------------
+
+  /** The parameter. */
+  readonly parameter: InputSignal<TmReportParameter> = input.required<TmReportParameter>();
+
+  /** The value supplied; `undefined` while none is, `null` for an omission. */
+  readonly value: InputSignal<TmJson | undefined> = input<TmJson | undefined>(undefined);
+
+  /** The run's effective value, shown hinted "Default" while nothing is supplied. */
+  readonly effective: InputSignal<TmJson | undefined> = input<TmJson | undefined>(undefined);
+
+  /** The control's size; by default the form field's own. */
+  readonly size: InputSignal<TmControlSize | undefined> = input<TmControlSize | undefined>(undefined);
+
+  /** Whether the label sits inside the control, as its placeholder, as an assistant's answer shows it. */
+  readonly labelInside: InputSignalWithTransform<boolean, unknown> = input(false, { transform: booleanAttribute });
+
+  /** An error the run reported for the value, shown in the field's popover. */
+  readonly error: InputSignal<string> = input('');
+
+  /** Emits a commit: a pick, Enter or blur; `null` for a cleared field, which omits the parameter. */
+  readonly committed: OutputEmitterRef<TmJson | null> = output<TmJson | null>();
+
+  // ---------------------------------------------------------------------------
+  // State
+  // ---------------------------------------------------------------------------
+
+  readonly #format = inject(ɵTmReportFormat);
+  readonly #element: HTMLElement = inject(ElementRef).nativeElement;
+
+  /** Whether "Fill in" asked for the focus before the control landed. */
+  #focusWanted = false;
+
+  /** A typed value not yet committed; `undefined` while nothing is typed. Internal: the control writes it. */
+  ɵdraft: TmJson | undefined = undefined;
+
+  /** The value shown: the one supplied, else the effective one. Internal: the control shows it. */
+  readonly ɵshown: Signal<TmJson | undefined> = computed(() => (this.value() === undefined ? this.effective() : this.value()));
+
+  /** The label: the active slot's, else the label key's text, else the key. Internal: the control shows it. */
+  readonly ɵlabel: Signal<string> = computed(() => this.#format.parameterLabel(this.parameter()));
+
+  /** The label, as the placeholder shows it. */
+  protected readonly label: Signal<string> = this.ɵlabel;
+
+  /** Registers the strings. */
+  constructor() {
+    tmPrepareReports();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Methods
+  // ---------------------------------------------------------------------------
+
+  /** Focuses the field's control, as "Fill in" does; once it lands, when it is still loading. */
+  focus(): void {
+    const target = this.#element.querySelector<HTMLElement>('input, button, [tabindex="0"]');
+    this.#focusWanted = target === null;
+    target?.focus();
+  }
+
+  /** Takes the focus asked for while the control was loading. Internal: the control calls it once rendered. */
+  ɵlanded(): void {
+    if (this.#focusWanted) {
+      this.focus();
+    }
+  }
+
+  /**
+   * Commits what is typed, as Enter and blur do: once per change, never the
+   * effective value shown.
+   */
+  flush(): void {
+    const draft = this.ɵdraft;
+    this.ɵdraft = undefined;
+    if (draft === undefined) {
+      return;
+    }
+    // Empty text clears the field; a Guid commits in lower case.
+    const value = ɵtmReportAbsent(draft) ? null : this.parameter().type === 'Guid' ? String(draft).trim().toLowerCase() : draft;
+    const shown = this.ɵshown();
+    if (value === null ? this.value() === null : !ɵtmReportAbsent(shown) && ɵtmReportArgText(value) === ɵtmReportArgText(shown)) {
+      return;
+    }
+    this.committed.emit(value);
+  }
+}

@@ -3,10 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { TmApi } from '../api/tm-api';
 import { tmMarkDeclaration } from '../declarations/tm-declaration-registry';
 import type { TmLazyComponent, TmSecurableRef } from '../declarations/tm-declaration-types';
 import type { TmJson } from '../json/tm-json';
 import type { TmNavContext } from '../nav/tm-nav-declarations';
+import type { TmReportResult } from './tm-report-result';
 
 // Coded reports (spec 0033 §11.4, spec 0034 §2.2). The server declares every
 // coded report and publishes it in the Core chunk's `codedReports` section:
@@ -86,8 +88,8 @@ export interface TmReportParameter {
   readonly default?: string;
   /** Set on a coded report's parameter when the server applies a default. */
   readonly hasDefault?: boolean;
-  /** The value's type. */
-  readonly type: TmReportParameterType;
+  /** The value's type; a document may leave it for the server to infer from the parameter's uses. */
+  readonly type?: TmReportParameterType;
   /** The entity whose id the value holds. */
   readonly entity?: string;
   /** Set on a coded report's integer parameter. */
@@ -128,13 +130,16 @@ export interface TmCodedReportMetadata {
 
 /**
  * The client code that fetches a coded report the server has no route for.
- * Its first argument is the app's HTTP layer, through which it reads.
+ * It reads through the app's HTTP layer and passes `options` on to
+ * `TmApi.read`, so a run aborts with its host, a dashboard's runs take the
+ * low priority, and a background refresh, such as a dashboard tile's
+ * scheduled one, renews no session.
  */
 export type TmCodedReportRun = (
-  api: never,
+  api: TmApi,
   args: TmReportArgs,
-  options: { readonly signal: AbortSignal; readonly priority?: 'low' },
-) => Promise<unknown>;
+  options: { readonly signal: AbortSignal; readonly priority?: 'low'; readonly background?: boolean },
+) => Promise<TmReportResult>;
 
 /**
  * What a feature may set on a coded report: its launcher placement and its

@@ -123,7 +123,13 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // size gate's staticGraphExcludes keeps the entry point itself from
   // reaching `/details` or `/search`.
   './attention-pages': { load: 'lazy', imports: ['./details'] },
-  './reports': { load: 'lazy', imports: ['./memory', './expression-editor'] },
+  // Spec 0034 §1's report host and renderers: they import the entity
+  // kit, the search and details pages' parts, the error states, the tab's
+  // memory and the expression editor. The parameter field picks an entity
+  // with the edit side's entity field, in a deferred block, so a page that
+  // shows a report without its bar never loads the edit side; the size
+  // gate's staticGraphExcludes keeps the entry point itself from reaching it.
+  './reports': { load: 'lazy', imports: ['./entity', './entity-editing', './search', './details', './errors', './memory', './expression-editor'] },
   './report-studio': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },
   './dashboards': { load: 'lazy', imports: ['./recents'] },
   './config-check': { load: 'lazy', imports: [] },

@@ -60,6 +60,12 @@ export { type TmFakeDetails, type TmFakeDetailsCall, type TmFakeDetailsOptions, 
 export { type TmFakeSettingsDetailsOptions, type TmFakeSettingsDetailsView, tmFakeSettingsDetails } from './src/tm-fake-settings-details';
 export { tmFakeAssignmentsSummary, tmFakeInboxSummary } from './src/tm-fake-attention';
 export { TmBannerHostHarness } from './src/tm-banner-host-harness';
+export { TmReportHostHarness, type TmReportHostFooter, type TmReportHostView } from './src/tm-report-host-harness';
+export {
+  tmReportResultFixture,
+  type TmReportFixtureColumn,
+  type TmReportResultFixtureOptions,
+} from './src/tm-report-result-fixture';
 export {
   TmAttentionPanelHarness,
   TmBellPanelHarness,

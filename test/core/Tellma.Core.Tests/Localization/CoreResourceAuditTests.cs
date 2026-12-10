@@ -29,7 +29,6 @@ namespace Tellma.Core.Tests.Localization
             ["Access_Reason_share"] = "The permissions editor's label of a grant over the records shared with the user.",
 
             // --- Reports and dashboards (specs 0033, 0035, and the export job of spec 0019) ---
-            ["Core_Report_Synonyms"] = "The reports' search synonyms.",
             ["Core_Dashboard_Synonyms"] = "The dashboards' search synonyms.",
             ["Core_Dashboard_DefaultTitle"] = "A new dashboard's title.",
             ["Core_Job_ExportReport"] = "The report export job's label.",

@@ -149,10 +149,11 @@ export function tmRouteTestFeature(): TmFeature {
       }),
       tmEntity('acme.Customer', { details: tmLoadTestPage }),
       tmEntity('acme.Currency', {}),
-      // Stored reports and dashboards, whose details pages draw their own skeletons.
-      tmEntity('core.Report', { details: tmLoadTestPage }),
+      // Dashboards, whose details pages draw their own skeletons.
       tmEntity('core.Dashboard', { details: tmLoadTestPage }),
     ],
+    // Stored reports, which the core feature declares; their details pages draw their own skeletons.
+    overrides: [tmEntity('core.Report', { details: tmLoadTestPage })],
     pages: [
       tmPage('credit-review', { component: tmLoadTestPage, titleKey: 'Acme_CreditReview' }),
       tmPage('centers/:id/map', { component: tmLoadTestPage, titleKey: 'Acme_CenterMap' }),

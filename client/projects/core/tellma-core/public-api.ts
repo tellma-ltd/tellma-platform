@@ -232,6 +232,40 @@ export {
   type TmReportParameter,
   type TmReportParameterType,
 } from './src/reports/tm-coded-report';
+// A report's wire mirrors, types only: its definition document and a run's
+// answer. The report host and the studio live in lazy entry points.
+export type {
+  TmReportChart,
+  TmReportChartOptions,
+  TmReportChartType,
+  TmReportDimension,
+  TmReportDocument,
+  TmReportList,
+  TmReportOrder,
+  TmReportPivot,
+  TmReportSummary,
+  TmReportTerm,
+  TmReportThreshold,
+} from './src/reports/tm-report-document';
+export type {
+  TmReportArgumentSource,
+  TmReportArgumentValue,
+  TmReportChartLayout,
+  TmReportColumn,
+  TmReportColumnKind,
+  TmReportColumnRole,
+  TmReportCube,
+  TmReportCubeCell,
+  TmReportCubeLevel,
+  TmReportCubeMember,
+  TmReportCubeMemberKind,
+  TmReportDrill,
+  TmReportResult,
+  TmReportRowIdentity,
+  TmReportTable,
+  TmReportValueType,
+} from './src/reports/tm-report-result';
+export { tmInlineReport, type TmInlineReport, type TmReportRef } from './src/reports/tm-report-ref';
 export {
   tmWidget,
   type TmDashboardWidgetModel,
@@ -254,6 +288,7 @@ export {
   tmUsers,
 } from './src/admin/tm-admin-entities';
 export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
+export { tmReports } from './src/reports/tm-reports-declaration';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';
 

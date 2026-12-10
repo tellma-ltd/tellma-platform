@@ -10,12 +10,13 @@ import type { TmStringTree } from '@tellma/core';
 // platform's main one, so each one's ceiling holds; `tmArabic()` merges them
 // under `tm` on the first switch to Arabic. The merge is shallow, so the
 // `home` scope holds the home page's title too, which the primary reads
-// before the home page's chunk loads. Every string reads the same to either
-// gender: the empty state's line is passive and the grid's label a noun.
+// before the home page's chunk loads. The report host's Arabic is a table of
+// its own, ./reports-strings. Every string reads the same to either gender:
+// the empty state's line is passive and the grid's label a noun.
 
 /**
  * The Arabic of the home page and the dashboard grid, under `tm`: the home
- * page's title, its three greetings and its grid's label, and the grid's
+ * page's title, its three greetings and its grid's label; and the grid's
  * tile states, header and status line with the built-in widgets' titles,
  * empty and offline states. The same shape as their English.
  */

@@ -12,6 +12,7 @@ import {
   type TmLanguageDefinition,
   type TmLazyComponent,
   type TmMetadataLoaders,
+  type TmReportResult,
   type TmShellSlot,
   tmCodedReport,
   tmEntity,
@@ -330,9 +331,13 @@ describe('tmCheckAppConfig', () => {
       expect(pathProblems('roles/matrix')).toEqual([
         "reserved-path:'page:roles/matrix' starts with 'roles', the route segment of the entity 'core.Role', which the feature 'core' declares.",
       ]);
-      // `reports` is core.Report's segment; no feature declares it, and the entity's routes exist regardless.
+      // `reports` is core.Report's segment, which the core feature declares.
       expect(pathProblems('reports/board')).toEqual([
-        "reserved-path:'page:reports/board' starts with 'reports', the route segment of the entity 'core.Report', whose routes exist whether or not a feature declares it.",
+        "reserved-path:'page:reports/board' starts with 'reports', the route segment of the entity 'core.Report', which the feature 'core' declares.",
+      ]);
+      // `permissions` is core.Permission's; no feature declares it, and the entity's routes exist regardless.
+      expect(pathProblems('permissions/board')).toEqual([
+        "reserved-path:'page:permissions/board' starts with 'permissions', the route segment of the entity 'core.Permission', whose routes exist whether or not a feature declares it.",
       ]);
       // `customers` is acme.Customer's, which acme itself declares.
       expect(pathProblems('customers/map')).toEqual([]);
@@ -424,7 +429,7 @@ describe('tmCheckAppConfig', () => {
     });
 
     it('reports coded-report-source for a route with run, and a hatch with neither or both', () => {
-      const run = () => Promise.resolve(null);
+      const run = (): Promise<TmReportResult> => Promise.reject(new Error('Not run in this check.'));
       expect(lines(check(config([gl, { ...acme, reports: [tmCodedReport('acme-credit-exposure', { run })] }])))).toEqual([
         'coded-report-source report:acme-credit-exposure acme',
       ]);
@@ -530,7 +535,7 @@ describe('tmCheckAppConfig', () => {
       ]);
       expect(blob.map((problem) => problem.code)).toEqual(['operation-missing', 'operation-missing', 'entity-not-routable']);
 
-      // core.Report, which no feature declares, here offers no query.
+      // core.Report, which the core feature declares with a section, columns and tabs, here offers no query.
       const reports = tmTestMetadata().entities.map((summary) =>
         summary.name === 'core.Report' ? { ...summary, operations: ['details' as const] } : summary,
       );
@@ -538,11 +543,15 @@ describe('tmCheckAppConfig', () => {
         entity.name === 'core.Report' ? { ...entity, operations: ['details' as const] } : entity,
       );
       const noQuery = check(
-        config([gl, { ...acme, entities: [...(acme.entities ?? []), tmEntity('core.Report', { section: 'sales' })] }]),
+        config([gl, acme]),
         { entities: reports },
         { entities: reportMetadata },
       );
-      expect(noQuery.map((problem) => problem.message)).toEqual(["'entity:core.Report' sets a section, but the entity has no 'query' operation."]);
+      expect(noQuery.map((problem) => problem.message)).toEqual([
+        "'entity:core.Report' sets 'columns', which needs the 'query' operation the entity lacks.",
+        "'entity:core.Report' sets 'tabs', which needs the 'query' operation the entity lacks.",
+        "'entity:core.Report' sets a section, but the entity has no 'query' operation.",
+      ]);
     });
   });
 

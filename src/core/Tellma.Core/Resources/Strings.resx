@@ -1589,6 +1589,15 @@
   <data name="Core_Report_Action_Run_IncludeCount" xml:space="preserve">
     <value>Count the rows</value>
   </data>
+  <data name="Core_Report_Tab_All" xml:space="preserve">
+    <value>All reports</value>
+  </data>
+  <data name="Core_Report_Tab_Mine" xml:space="preserve">
+    <value>My reports</value>
+  </data>
+  <data name="Core_Report_Tab_Shared" xml:space="preserve">
+    <value>Shared with me</value>
+  </data>
   <data name="Report_UnknownMember" xml:space="preserve">
     <value>The report’s definition has a member that isn’t recognized or has the wrong shape, at {pointer}.</value>
   </data>
