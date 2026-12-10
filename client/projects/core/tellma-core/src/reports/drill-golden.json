@@ -15,6 +15,22 @@
         "terms": [null, null],
         "columns": [],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "Kind = 'Plain'"
+          },
+          {
+            "members": [{ "column": 0, "values": [null] }],
+            "measures": [1],
+            "filter": "Kind = null"
+          },
+          { "members": [], "measures": [1], "filter": null }
+        ]
       }
     },
     {
@@ -34,6 +50,17 @@
         "terms": [null, null],
         "columns": [],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Fancy"] }],
+            "measures": [1],
+            "filter": "(DueOn >= cast('2026-03-01', 'date')) and Kind = 'Fancy'"
+          },
+          { "members": [], "measures": [1], "filter": "(DueOn >= cast('2026-03-01', 'date'))" }
+        ]
       }
     },
     {
@@ -53,6 +80,16 @@
         "terms": [null, null],
         "columns": [],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "(IsActive = true) and Kind = 'Plain'"
+          }
+        ]
       }
     },
     {
@@ -72,6 +109,17 @@
         "terms": [null, null],
         "columns": [],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "Kind = 'Plain'"
+          },
+          { "members": [], "measures": [1], "filter": null }
+        ]
       }
     },
     {
@@ -92,6 +140,20 @@
         "terms": ["Price * 2", "(Kind = 'Plain')"],
         "columns": [],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [
+          { "kind": "Expression", "expression": "Price * @Rate", "type": "Numeric" },
+          { "role": "Measure", "type": "Numeric" }
+        ],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["24"] }],
+            "measures": [1],
+            "filter": "(Price * 2) = 24 and (Kind = 'Plain')"
+          },
+          { "members": [], "measures": [1], "filter": "(Kind = 'Plain')" }
+        ]
       }
     },
     {
@@ -115,6 +177,30 @@
         "terms": [null, "(Kind = 'Plain') or (IsActive = true)", null],
         "columns": [],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [
+          { "path": "Kind" },
+          { "role": "Measure", "type": "Numeric" },
+          { "role": "Measure", "type": "Numeric" }
+        ],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "Kind = 'Plain' and ((Kind = 'Plain') or (IsActive = true))"
+          },
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1, 2],
+            "filter": "Kind = 'Plain'"
+          },
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [2],
+            "filter": "Kind = 'Plain'"
+          }
+        ]
       }
     },
     {
@@ -133,6 +219,16 @@
         "terms": [null, null],
         "columns": [],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "Kind = 'Plain'"
+          }
+        ]
       }
     },
     {
@@ -153,6 +249,16 @@
         "terms": [null, null],
         "columns": [],
         "leavesOnly": true
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "Kind = 'Plain'"
+          }
+        ]
       }
     },
     {
@@ -170,6 +276,16 @@
         "terms": [null, null],
         "columns": [],
         "leavesOnly": true
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "Kind = 'Plain'"
+          }
+        ]
       }
     },
     {
@@ -193,7 +309,104 @@
         "terms": [null, "(IsActive = true)"],
         "columns": ["Code", "Name"],
         "leavesOnly": false
+      },
+      "client": {
+        "columns": [{ "path": "Kind" }, { "role": "Measure", "type": "Numeric" }],
+        "cases": [
+          {
+            "members": [{ "column": 0, "values": ["Plain"] }],
+            "measures": [1],
+            "filter": "Kind = 'Plain' and (IsActive = true)"
+          },
+          {
+            "members": [{ "column": 0, "values": [null] }],
+            "measures": [1],
+            "filter": "Kind = null and (IsActive = true)"
+          }
+        ]
       }
+    }
+  ],
+  "clientVectors": [
+    {
+      "name": "each kind of pivot coordinate gives its condition, and the clicked measure its own",
+      "root": "fixture.Line",
+      "kind": "Pivot",
+      "paths": {
+        "Customer": { "fkPath": "CustomerId", "kind": "navigation" },
+        "Center": { "fkPath": "CenterId", "kind": "navigation" },
+        "Name": { "kind": "text", "slots": ["Name", "Name2"] }
+      },
+      "columns": [
+        { "kind": "Navigation", "path": "Customer", "entity": "fixture.Customer" },
+        { "kind": "Navigation", "path": "Center", "entity": "fixture.Center" },
+        { "path": "Region" },
+        { "path": "Invoice.PostingDate", "type": "Date" },
+        { "kind": "Text", "path": "Name" },
+        { "kind": "Expression", "expression": "quarter(Invoice.PostingDate)", "type": "Numeric" },
+        { "role": "Measure", "type": "Numeric" }
+      ],
+      "drill": {
+        "segment": "lines",
+        "filter": null,
+        "terms": [null, null, null, null, null, "quarter(Invoice.PostingDate)", "(Kind = 'Plain')"],
+        "columns": [],
+        "leavesOnly": false
+      },
+      "cases": [
+        {
+          "members": [{ "column": 0, "values": [1012] }],
+          "measures": [],
+          "filter": "CustomerId = 1012"
+        },
+        {
+          "members": [{ "column": 1, "values": [10], "subtree": true }],
+          "measures": [],
+          "filter": "descendantOf(Center.Id, 10)"
+        },
+        { "members": [{ "column": 1, "values": [11] }], "measures": [], "filter": "CenterId = 11" },
+        { "members": [{ "column": 1, "values": [10] }], "measures": [], "filter": "CenterId = 10" },
+        {
+          "members": [{ "column": 1, "values": [null] }],
+          "measures": [],
+          "filter": "CenterId = null"
+        },
+        {
+          "members": [{ "column": 2, "values": ["East"] }],
+          "measures": [],
+          "filter": "Region = 'East'"
+        },
+        {
+          "members": [{ "column": 3, "values": ["2026-03-01"] }],
+          "measures": [],
+          "filter": "Invoice.PostingDate = cast('2026-03-01', 'date')"
+        },
+        {
+          "members": [{ "column": 4, "values": ["Jeddah", "جدة"] }],
+          "measures": [],
+          "filter": "Name = 'Jeddah' and Name2 = 'جدة'"
+        },
+        {
+          "members": [{ "column": 4, "values": ["Jeddah", ""] }],
+          "measures": [],
+          "filter": "Name = 'Jeddah' and Name2 = null"
+        },
+        {
+          "members": [{ "column": 5, "values": ["3"] }],
+          "measures": [],
+          "filter": "(quarter(Invoice.PostingDate)) = 3"
+        },
+        { "members": [], "measures": [], "filter": null },
+        { "members": [], "measures": [6], "filter": "(Kind = 'Plain')" },
+        {
+          "members": [
+            { "column": 1, "values": [11] },
+            { "column": 2, "values": ["East"] }
+          ],
+          "measures": [6],
+          "filter": "CenterId = 11 and Region = 'East' and (Kind = 'Plain')"
+        }
+      ]
     }
   ]
 }

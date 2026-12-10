@@ -3,14 +3,23 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmPathResolution, TmReportDrill, TmReportResult } from '@tellma/core';
+import type { TmJson, TmPathResolution, TmReportDrill, TmReportKind, TmReportResult } from '@tellma/core';
 import { tmReportResultFixture, type TmReportFixtureColumn } from '@tellma/core-testing';
 
+// The drill vectors are checked in once, beside the result types, and the server's tests read the
+// same file; a fixture, not a dependency on that entry point's code.
+// eslint-disable-next-line tm/core-import-boundary -- the one file both sides are held to
+import golden from '../../src/reports/drill-golden.json';
 import { ɵtmReportDrillFilter, ɵtmReportDrillRowMembers, type ɵTmReportDrillMember } from './tm-report-drill';
 
 // The drill-through filter, as a pure function of the result, the
 // coordinate and the paths' resolutions: each member's condition by its
-// column's kind, the measures' `or`, and the bound filter first.
+// column's kind, the measures' `or`, and the bound filter first. The
+// shared drill vectors pin it to the server's drill facts: each server
+// vector's drill, as its C# test asserts it, with the coordinates the
+// client prints over it; and a client-only vector for the coordinates a
+// summary's server vectors cannot reach (a pivot's navigation, tree,
+// phantom, "(None)", text, expression and Total members).
 
 /** The resolutions the tests read: a foreign key's path for a navigation, the slots for a text term. */
 const RESOLUTIONS: Readonly<Record<string, Partial<TmPathResolution>>> = {
@@ -56,6 +65,105 @@ function summary(dimensions: readonly TmReportFixtureColumn[], drill: Partial<Tm
 function member(values: readonly (string | number | boolean | null)[], subtree?: boolean): ɵTmReportDrillMember {
   return { column: 0, values, text: '', ...(subtree !== undefined && { subtree }) };
 }
+
+/** A coordinate of a shared drill vector and the filter the client prints for it. */
+interface TmGoldenCase {
+  /** The members, each its column and values, and whether it stands for its subtree. */
+  readonly members: readonly { readonly column: number; readonly values: readonly TmJson[]; readonly subtree?: boolean }[];
+  /** The measure columns whose conditions apply. */
+  readonly measures: readonly number[];
+  /** The filter the client prints. */
+  readonly filter: string | null;
+}
+
+/** A path's resolution in a client-only vector: a navigation's foreign key, or a text term's slots. */
+interface TmGoldenPath {
+  /** What the path ends in. */
+  readonly kind: 'navigation' | 'text';
+  /** A navigation's foreign key path. */
+  readonly fkPath?: string;
+  /** A text term's slot names, in order. */
+  readonly slots?: readonly string[];
+}
+
+/** A vector of the shared file, as the client reads it. */
+interface TmGoldenVector {
+  /** What the vector shows. */
+  readonly name: string;
+  /** The report's root. */
+  readonly root: string;
+  /** The report's kind. */
+  readonly kind: TmReportKind;
+  /** The drill facts, as the server sends them. */
+  readonly drill: TmReportDrill;
+}
+
+/** The shared file: the server's vectors, each with its client half, and the client-only vectors. */
+interface TmGolden {
+  /** The vectors both sides run. */
+  readonly vectors: readonly (TmGoldenVector & { readonly client: { readonly columns: readonly TmReportFixtureColumn[]; readonly cases: readonly TmGoldenCase[] } })[];
+  /** The vectors only the client runs, each with its own columns and paths. */
+  readonly clientVectors: readonly (TmGoldenVector & {
+    readonly columns: readonly TmReportFixtureColumn[];
+    readonly paths: Readonly<Record<string, TmGoldenPath>>;
+    readonly cases: readonly TmGoldenCase[];
+  })[];
+}
+
+/** The shared drill vectors. */
+const GOLDEN = golden as unknown as TmGolden;
+
+/**
+ * Runs a vector's coordinates through the filter.
+ *
+ * @param vector - The vector.
+ * @param columns - The result's columns.
+ * @param cases - The coordinates.
+ * @param paths - The paths that resolve to a navigation or a text term; every other path is a scalar.
+ * @returns Each coordinate's printed filter beside the expected one, for one comparison per vector.
+ */
+function printed(
+  vector: TmGoldenVector,
+  columns: readonly TmReportFixtureColumn[],
+  cases: readonly TmGoldenCase[],
+  paths: Readonly<Record<string, TmGoldenPath>> = {},
+): { readonly actual: (string | null)[]; readonly expected: (string | null)[] } {
+  const result = tmReportResultFixture(vector.kind, { root: vector.root, columns, drill: vector.drill });
+  const resolveGolden = (path: string): TmPathResolution => {
+    const entry = paths[path];
+    const end = entry === undefined ? { kind: 'scalar' } : entry.kind === 'text' ? { kind: 'text', slots: (entry.slots ?? []).map((name) => ({ name })) } : { kind: 'navigation' };
+    return { ...(entry?.fkPath !== undefined && { fkPath: entry.fkPath }), end } as unknown as TmPathResolution;
+  };
+  return {
+    actual: cases.map((coordinate) =>
+      ɵtmReportDrillFilter(
+        result,
+        coordinate.members.map((one) => ({ ...one, text: '' })),
+        coordinate.measures,
+        resolveGolden,
+      ),
+    ),
+    expected: cases.map((coordinate) => coordinate.filter),
+  };
+}
+
+describe('the shared drill vectors', () => {
+  it("prints each server vector's coordinates over the drill facts the server answers", () => {
+    expect(GOLDEN.vectors.length).toBeGreaterThan(0);
+    for (const vector of GOLDEN.vectors) {
+      const { actual, expected } = printed(vector, vector.client.columns, vector.client.cases);
+      expect({ name: vector.name, filters: actual }).toEqual({ name: vector.name, filters: expected });
+    }
+  });
+
+  it('prints each kind of pivot coordinate, the Total and the clicked measure', () => {
+    expect(GOLDEN.clientVectors.length).toBeGreaterThan(0);
+    for (const vector of GOLDEN.clientVectors) {
+      const { actual, expected } = printed(vector, vector.columns, vector.cases, vector.paths);
+      expect({ name: vector.name, filters: actual }).toEqual({ name: vector.name, filters: expected });
+    }
+  });
+});
 
 describe('the drill-through filter', () => {
   it('compares a flat navigation member by its foreign key, and "(None)" with null', () => {
