@@ -9,7 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { TmLocalization, TmUrls, type TmJsonObject, type TmReportCube, type TmReportCubeMember, type TmReportDrill, type TmReportResult } from '@tellma/core';
-import { tmReportResultFixture } from '@tellma/core-testing';
+import { tmReportResultFixture, tmTestEntities } from '@tellma/core-testing';
 import { TmPivot } from '@tellma/core-ui/pivot';
 import { TmPivotHarness } from '@tellma/core-ui-testing';
 
@@ -387,6 +387,29 @@ describe('the pivot renderer', () => {
     await click(pivot, 'أ', 0);
     expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = 'Gamma' and Name2 = 'أ' and (Id > 0)" })]);
     expect(test.drilled[0]?.chips[0]).toEqual({ label: 'Name', value: 'أ' });
+  });
+
+  it("drills a text member by its slots' wire names, an acronym's leading capitals all lowercased", async () => {
+    // A multilingual SKUName group: the server names its slots skuName and skuName2, not sKUName.
+    const { chunk } = tmTestEntities();
+    const customer = chunk.entities.find((entity) => entity.name === 'acme.Customer')!;
+    const sku = (slot: 1 | 2, json: string): (typeof customer.properties)[number] => ({
+      ...customer.properties.find((property) => property.name === (slot === 1 ? 'Name' : 'Name2'))!,
+      name: slot === 1 ? 'SKUName' : 'SKUName2',
+      json,
+      multilingual: { group: 'SKUName', slot },
+    });
+    const patched = { ...chunk, entities: chunk.entities.map((entity) => (entity === customer ? { ...customer, properties: [...customer.properties, sku(1, 'skuName'), sku(2, 'skuName2')] } : entity)) };
+    const base = byName();
+    const result: TmReportResult = {
+      ...base,
+      columns: [{ ...base.columns[0]!, path: 'SKUName', label: 'SKU' }, base.columns[1]!],
+      cube: { ...base.cube!, rowMembers: [member(1, undefined, 1, 'Member', 0, { key: 'A-1', display: { skuName: 'A-1', skuName2: 'أ-1' } })], cells: [[1, 0, '3']] },
+    };
+    const { pivot } = await render(result, { languages: 2, chunk: patched });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    await click(pivot, 'A-1', 0);
+    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "SKUName = 'A-1' and SKUName2 = 'أ-1' and (Id > 0)" })]);
   });
 
   it("sizes each measure's columns by its widest value: the most integer digits, a negative one on a tie", async () => {

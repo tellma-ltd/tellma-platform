@@ -30,6 +30,7 @@ import { NavigationEnd, Router } from '@angular/router';
 import {
   TmApiError,
   TmDisplayNames,
+  TmEntities,
   TmLocalization,
   TmServerText,
   type TmActionFieldDescriptor,
@@ -50,7 +51,7 @@ import { TmAlert } from '@tellma/core-ui/alert';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmReference } from '@tellma/core-ui/copy';
-import { TM_MODAL_DATA, TmModal, TmModalFooter, TmModalRef } from '@tellma/core-ui/modal';
+import { TM_MODAL_DATA, TmModal, TmModalFooter, TmModalRef, type TmModalSize } from '@tellma/core-ui/modal';
 
 import { ɵtmRunAction } from './tm-action-run';
 import {
@@ -201,8 +202,10 @@ export async function ɵtmOpenActionDialog(
       : null;
   const ran: TmActionDialogData['ran'] = { outcome: null };
   const guard: TmActionDialogData['guard'] = { check: null };
+  // A declared dialog may name its own size with a static `ɵtmModalSize`, such as a one-field dialog's `sm`.
+  const size = (component as { readonly ɵtmModalSize?: TmModalSize } | null)?.ɵtmModalSize ?? 'md';
   const ref = injector.get(TmModal).open<TmEntityActionOutcome | null>(ɵTmActionDialog, {
-    size: 'md',
+    size,
     title: action.label(),
     data: { entity, action, ids, options, component, field, ran, guard } satisfies TmActionDialogData,
     // The declared dialog's guard, read at each dismissal, so it may set or drop it at any time.
@@ -290,6 +293,7 @@ export class ɵTmActionDialog {
   readonly #localization = inject(TmLocalization);
   readonly #serverText = inject(TmServerText);
   readonly #names = inject(TmDisplayNames);
+  readonly #entities = inject(TmEntities);
   readonly #running = signal(false);
   readonly #failure = signal<TmShownFailure | null>(null);
 
@@ -430,7 +434,10 @@ export class ɵTmActionDialog {
    * @returns The outcome; `null` when errors show.
    */
   async #run<A>(args: A, options: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null> {
-    const { entity, action, ids } = this.data;
+    const { entity, ids } = this.data;
+    // The action sent: the dialog's own, or another of the entity's that the run names.
+    const named = options.action === undefined ? undefined : this.#entities.get(entity).actions.find((candidate) => candidate.name === options.action);
+    const action = named ?? this.data.action;
     let sent: readonly TmId[] = options.ids ?? ids;
     // Every error of the last run clears as this one starts.
     this.#failure.set(null);
@@ -438,7 +445,7 @@ export class ɵTmActionDialog {
     this.#running.set(true);
     try {
       const outcome = await this.#busy.run(
-        ɵtmRunAction(this.#injector, entity, action.name, options.ids ?? ids, { ...this.data.options, arguments: args as TmJsonObject }, (rows) => (sent = rows)),
+        ɵtmRunAction(this.#injector, entity, options.action ?? action.name, options.ids ?? ids, { ...this.data.options, arguments: args as TmJsonObject }, (rows) => (sent = rows)),
       );
       // A declined warning keeps the dialog open, as it was; a success is reported however the dialog closes.
       if (outcome.kind !== 'declined') {
@@ -475,7 +482,7 @@ export class ɵTmActionDialog {
           return null;
         }
       }
-      await this.#show(error, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent);
+      await this.#show(error, options.form as FieldTree<unknown> | undefined, args as Readonly<Record<string, unknown>>, sent, action);
       return null;
     } finally {
       this.#running.set(false);
@@ -490,9 +497,16 @@ export class ɵTmActionDialog {
    * @param tree - The form the argument errors land on.
    * @param args - The arguments the run sent, whose values the generated form's errors are recorded for.
    * @param sent - The rows the last send carried, which a row error's index points into.
+   * @param action - The action the run sent, whose fields its argument errors name.
    */
-  async #show(error: unknown, tree: FieldTree<unknown> | undefined, args: Readonly<Record<string, unknown>>, sent: readonly TmId[]): Promise<void> {
-    const { entity, action } = this.data;
+  async #show(
+    error: unknown,
+    tree: FieldTree<unknown> | undefined,
+    args: Readonly<Record<string, unknown>>,
+    sent: readonly TmId[],
+    action: TmEntityActionDescriptor,
+  ): Promise<void> {
+    const { entity } = this.data;
     const problem = error instanceof TmApiError ? error.problem : null;
     const generated = this.data.component === null;
     const placed: ValidationError.WithFieldTree[] = [];

@@ -289,6 +289,7 @@ export {
 } from './src/admin/tm-admin-entities';
 export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
 export { tmReports } from './src/reports/tm-reports-declaration';
+export { tmShareDialog, tmTransferDialog } from './src/sharing/tm-sharing-dialogs';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';
 

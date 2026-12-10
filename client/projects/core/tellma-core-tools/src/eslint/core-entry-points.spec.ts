@@ -133,6 +133,16 @@ describe('the @tellma/core entry-point table', () => {
     }
   });
 
+  it('lets the sharing dialogs pick with the edit side, and keeps them apart from the reports and the page hosts', () => {
+    expect(TM_CORE_ENTRY_POINTS['./sharing']).toEqual({ load: 'lazy', imports: ['./entity', './entity-editing'] });
+    for (const other of ['./reports', './search', './details', './dashboards']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './sharing').has(other)).toBe(false);
+    }
+    for (const other of ['.', './attention', './shell', './entity', './reports']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./sharing')).toBe(false);
+    }
+  });
+
   it('keeps the edit side out of the entity entry point and the page hosts, for an editing page or dialog to load', () => {
     expect(TM_CORE_ENTRY_POINTS['./entity-editing']).toEqual({ load: 'lazy', imports: ['./entity', './uploads'] });
     for (const other of ['.', './attention', './shell', './entity', './search', './details']) {

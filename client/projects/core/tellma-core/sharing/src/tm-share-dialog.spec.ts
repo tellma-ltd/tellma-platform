@@ -1,0 +1,433 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { TestBed } from '@angular/core/testing';
+import { TmApiError, type TmAccessSummary, type TmJsonObject } from '@tellma/core';
+import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
+import { TmShareDialogHarness, type TmFakeApiCall } from '@tellma/core-testing';
+
+import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import type { TmShareAudience, TmShareGrantView, TmShareList } from './tm-sharing-wire';
+
+// The share dialog over a stored report on the recorded entity model, with
+// a scripted server: the open reads (the row with the `shares` extra beside
+// `permissions`, and the audience); staged grants saved as at most one
+// `share` and one `publish`, each only when its grants changed, and a
+// Publish-only caller's roles saved with no `share`; Add people searching
+// active individual members only; the Everyone switch from its row; a
+// failing second call, which keeps the first's effect and the dialog open;
+// the warnings from `cannotRead` with Show who, the badge and its chip;
+// Inactive and Service account; a capped audience; the members hidden from
+// a caller who may not read roles; and Cancel's question.
+
+/** The report the dialog shares: a summary of customers that Ahmad owns. */
+const REPORT: TmJsonObject = {
+  id: 5,
+  title: 'Sales by region',
+  kind: 'Summary',
+  root: 'acme.Customer',
+  ownerId: 1,
+  isActive: true,
+  modifiedAt: '2026-12-01T08:00:00.0000000+00:00',
+};
+
+/** The users and roles the reads name. */
+const RELATED: Readonly<Record<string, readonly TmJsonObject[]>> = {
+  'core.User': [
+    { id: 1, name: 'Ahmad', kind: 'Individual' },
+    { id: 2, name: 'Omar', kind: 'Individual' },
+    { id: 3, name: 'Farah', kind: 'Individual' },
+    { id: 4, name: 'Nightly sync', kind: 'Service' },
+  ],
+  'core.Role': [
+    { id: 10, name: 'Sales' },
+    { id: 11, name: 'Finance' },
+  ],
+};
+
+/**
+ * A grant on the report.
+ *
+ * @param id - The grant's id.
+ * @param grantee - The user or role it names; neither for Everyone.
+ * @param access - The access.
+ * @returns The grant.
+ */
+function grant(id: number, grantee: { readonly userId?: number; readonly roleId?: number }, access: 'View' | 'Edit' = 'View'): TmShareGrantView {
+  return { id, ...grantee, access, sharedById: 1, sharedAt: '2026-10-12T08:00:00Z' };
+}
+
+/** Omar can view. */
+const OMAR = grant(100, { userId: 2 });
+
+/** Sales can edit. */
+const SALES = grant(101, { roleId: 10 }, 'Edit');
+
+/**
+ * The report's audience: Ahmad owns it, Omar was shared it and can't read
+ * customers, Sales' 9 members include 2 who can't, and Nightly sync, a
+ * service account, reads it through Finance's permission.
+ *
+ * @param overrides - What a test changes.
+ * @returns The audience.
+ */
+function audience(overrides: Partial<TmShareAudience> = {}): TmShareAudience {
+  return {
+    total: 4,
+    capped: false,
+    cannotRead: [1],
+    members: [
+      { userId: 1, access: 'Owner', reasons: [{ kind: 'Owner', access: 'Owner', filtered: false }], cannotRead: [] },
+      { userId: 2, access: 'View', reasons: [{ kind: 'UserShare', access: 'View', sharedById: 1, sharedAt: '2026-10-12T08:00:00Z', filtered: false }], cannotRead: [0] },
+      { userId: 3, access: 'Edit', reasons: [{ kind: 'RoleShare', access: 'Edit', roleId: 10, filtered: false }], cannotRead: [] },
+      { userId: 4, access: 'View', reasons: [{ kind: 'Permission', access: 'View', roleId: 11, filtered: false }], cannotRead: [] },
+    ],
+    grants: [
+      { kind: 'UserShare', userId: 2, access: 'View', members: 1, cannotRead: [1], dependsOnViewer: false },
+      { kind: 'RoleShare', roleId: 10, access: 'Edit', members: 9, cannotRead: [2], dependsOnViewer: false },
+    ],
+    related: RELATED,
+    ...overrides,
+  };
+}
+
+/**
+ * The report read with its grants and its refusals, as `get` and each action return it.
+ *
+ * @param grants - The grants on the row.
+ * @returns The result.
+ */
+function read(grants: readonly TmShareGrantView[] = [OMAR, SALES]): TmJsonObject {
+  const shares: TmShareList = { id: 5, grants };
+  return { entities: [REPORT], related: RELATED, extras: { shares: [shares], permissions: [{ id: 5, refused: {} }] } } as unknown as TmJsonObject;
+}
+
+/**
+ * A picker's query answer: the columns it selects, from each row's id and name.
+ *
+ * @param call - The picker's query.
+ * @param rows - The rows, as an id and a name.
+ * @returns The answer.
+ */
+function named(call: TmFakeApiCall, ...rows: readonly (readonly [number, string])[]): TmJsonObject {
+  const select = String((call.body as TmJsonObject)['select']).split(',');
+  return {
+    rows: {
+      columns: select.map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: name !== 'Id', path: [name], groupingKey: false })),
+      rows: rows.map(([id, name]) => select.map((column) => (column === 'Id' ? id : column === 'Name' ? name : null))),
+    },
+  } as unknown as TmJsonObject;
+}
+
+/** How a test opens the dialog. */
+interface TmShareOpen {
+  /** The caller's grants; a system user when omitted. */
+  readonly access?: Partial<TmAccessSummary>;
+  /** The audience the server answers. */
+  readonly audience?: TmShareAudience;
+}
+
+describe('the share dialog', () => {
+  let rig: TmEntityRig;
+  let dialog: TmShareDialogHarness;
+  let outcome: Promise<TmEntityActionOutcome | null>;
+
+  /**
+   * Starts the app, scripts the reads and opens the dialog on report 5 as
+   * its `share` action does.
+   *
+   * @param options - The caller's grants and the audience.
+   */
+  async function open(options: TmShareOpen = {}): Promise<void> {
+    rig = await tmEntityRig({ access: options.access ?? { isSystem: true } });
+    rig.api.respond('reports/get', () => read());
+    rig.api.respond('reports/audience', () => options.audience ?? audience());
+    outcome = TestBed.inject(TmEntityActions).dialog('core.Report', 'share', [5]);
+    await tmSettleUntil(() => document.querySelector('tm-share-dialog-body[data-tm-state="ready"]') !== null, 'the dialog reads the row');
+    await tmSettle();
+    dialog = await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmShareDialogHarness);
+  }
+
+  /**
+   * The calls to a route.
+   *
+   * @param route - The route.
+   * @returns The calls, oldest first.
+   */
+  function calls(route: string): readonly TmFakeApiCall[] {
+    return rig.api.calls().filter((call) => call.route === route);
+  }
+
+  /**
+   * The arguments of each call to an action.
+   *
+   * @param action - `share` or `publish`.
+   * @returns Each call's arguments, oldest first.
+   */
+  function sent(action: 'share' | 'publish'): unknown[] {
+    return calls(`reports/${action}`).map((call) => (call.body as TmJsonObject)['arguments']);
+  }
+
+  /** Clicks Save and waits for the save to land: the audience read again, or a failure shown. */
+  async function save(): Promise<void> {
+    const before = calls('reports/audience').length;
+    await dialog.save();
+    await tmSettleUntil(() => calls('reports/audience').length > before || document.querySelector('.tm-action-dialog__failure') !== null, 'the save lands');
+    await tmSettle();
+  }
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('reads the row with the shares extra beside its own, and the audience, at once', async () => {
+    await open();
+    expect(calls('reports/get').map((call) => call.body)).toEqual([expect.objectContaining({ id: 5, include: ['shares', 'permissions'] })]);
+    expect(calls('reports/audience').map((call) => call.body)).toEqual([{ id: 5 }]);
+    expect(await dialog.getTabs()).toEqual(['Sharing', 'Who can see this']);
+    expect(await dialog.getOwner()).toBe('Ahmad');
+    expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can view', inactive: false }]);
+    expect(await dialog.getGrants('roles')).toEqual([{ name: 'Sales', access: 'Can edit', inactive: false }]);
+    expect(await dialog.isSaveEnabled()).toBe(false);
+    expect(await dialog.getCancelLabel()).toBe('Close');
+  });
+
+  it('saves the staged grants as one share and one publish with only what changed, and stays open', async () => {
+    await open();
+    rig.api.respond('reports/share', () => read([grant(102, { userId: 3 }, 'Edit'), SALES]));
+    rig.api.respond('reports/publish', () => read([grant(102, { userId: 3 }, 'Edit'), grant(103, { roleId: 11 })]));
+    rig.api.respond('users/query', (call: TmFakeApiCall) => named(call, [3, 'Farah']));
+    rig.api.respond('roles/query', (call: TmFakeApiCall) => named(call, [11, 'Finance']));
+    // Omar goes, Farah joins and can edit; Sales goes, Finance joins.
+    await (await dialog.getGrant('people', 'Omar')).remove();
+    await dialog.add('people', 'Farah');
+    await tmSettle();
+    await (await dialog.getGrant('people', 'Farah')).setAccess('Can edit');
+    await (await dialog.getGrant('roles', 'Sales')).remove();
+    await dialog.add('roles', 'Finance');
+    await tmSettle();
+    expect(await dialog.getCancelLabel()).toBe('Cancel');
+    await save();
+
+    expect(sent('share')).toEqual([{ set: [{ userId: 3, access: 'Edit' }], remove: [2] }]);
+    expect(sent('publish')).toEqual([{ set: [{ roleId: 11, access: 'View' }], remove: [10] }]);
+    // The audience is read again, and the dialog stays open with nothing staged.
+    expect(calls('reports/audience')).toHaveLength(2);
+    expect(await dialog.getGrants('people')).toEqual([{ name: 'Farah', access: 'Can edit', inactive: false }]);
+    expect(await dialog.getGrants('roles')).toEqual([{ name: 'Finance', access: 'Can view', inactive: false }]);
+    expect(await dialog.isSaveEnabled()).toBe(false);
+    expect(
+      rig.telemetry
+        .recent()
+        .filter((item) => item.kind === 'event' && item.name === 'tm.report.share-saved')
+        .map((item) => item.props),
+    ).toEqual([{ users: '1', roles: '1', everyone: 'false' }]);
+
+    // Close reports the last run, and says so politely rather than with a toast.
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+    await dialog.cancel();
+    expect((await outcome)?.kind).toBe('entities');
+    await tmSettle();
+    expect(announce).toHaveBeenCalledWith('Sharing updated.', 'polite');
+    expect(document.querySelector('tm-toast')).toBeNull();
+  });
+
+  it('sends only a publish when only the roles changed, and only a share when only the users did', async () => {
+    await open();
+    rig.api.respond('reports/publish', () => read([OMAR, { ...SALES, access: 'View' }]));
+    await (await dialog.getGrant('roles', 'Sales')).setAccess('Can view');
+    await save();
+    expect(sent('share')).toEqual([]);
+    expect(sent('publish')).toEqual([{ set: [{ roleId: 10, access: 'View' }] }]);
+
+    rig.api.respond('reports/share', () => read([{ ...OMAR, access: 'Edit' }, { ...SALES, access: 'View' }]));
+    await (await dialog.getGrant('people', 'Omar')).setAccess('Can edit');
+    await save();
+    expect(sent('share')).toEqual([{ set: [{ userId: 2, access: 'Edit' }] }]);
+    expect(sent('publish')).toHaveLength(1);
+  });
+
+  it('lets a caller who holds Publish but not Share save roles with no share, and reads no audience', async () => {
+    await open({
+      access: {
+        securables: [
+          { resource: 'core.Report', action: 'Read', hasFilter: false },
+          { resource: 'core.Report', action: 'Publish', hasFilter: false },
+        ],
+      },
+    });
+    expect(calls('reports/audience')).toEqual([]);
+    expect(await dialog.hasSection('people')).toBe(false);
+    expect(await dialog.hasSection('roles')).toBe(true);
+    expect(await dialog.getTabs()).toEqual(['Sharing']);
+    rig.api.respond('reports/publish', () => read([OMAR]));
+    await (await dialog.getGrant('roles', 'Sales')).remove();
+    await dialog.save();
+    await tmSettleUntil(() => calls('reports/publish').length > 0, 'the publish lands');
+    await tmSettle();
+    expect(sent('share')).toEqual([]);
+    expect(sent('publish')).toEqual([{ remove: [10] }]);
+    expect(await dialog.isSaveEnabled()).toBe(false);
+  });
+
+  it('offers active individual members only in Add people', async () => {
+    await open();
+    rig.api.respond('users/query', (call: TmFakeApiCall) => named(call));
+    await (await dialog.getPicker('people')).search('Far');
+    await tmSettleUntil(() => calls('users/query').length > 0, 'the picker searches');
+    const body = JSON.stringify(calls('users/query').at(-1)!.body);
+    expect(body).toContain("Kind = 'Individual'");
+    // A query leaves inactive rows out unless it asks for them.
+    expect(body).not.toMatch(/"includeInactive":true/);
+  });
+
+  it('turns the Everyone grant on from its switch, which reflects the row', async () => {
+    await open();
+    const everyone = (await dialog.getEveryone())!;
+    expect(await everyone.isChecked()).toBe(false);
+    expect(await everyone.getLabelText()).toContain('Everyone in');
+    rig.api.respond('reports/publish', () => read([OMAR, SALES, grant(104, {})]));
+    await everyone.toggle();
+    await save();
+    expect(sent('publish')).toEqual([{ everyone: true }]);
+    expect(await everyone.isChecked()).toBe(true);
+    expect(await dialog.isSaveEnabled()).toBe(false);
+  });
+
+  it('keeps the share applied and the dialog open with the error when the publish fails', async () => {
+    await open();
+    rig.api.respond('reports/share', () => read([SALES]));
+    rig.api.respond('reports/publish', () => {
+      throw new TmApiError({ kind: 'server', status: 500, code: 'server', traceId: 'trace-9' });
+    });
+    await (await dialog.getGrant('people', 'Omar')).remove();
+    await (await dialog.getGrant('roles', 'Sales')).remove();
+    await save();
+    expect(sent('share')).toEqual([{ remove: [2] }]);
+    expect(sent('publish')).toEqual([{ remove: [10] }]);
+    // The failure shows in the dialog, which stays open with only the role change staged.
+    expect(await dialog.getFailure()).not.toBeNull();
+    expect(await dialog.getGrants('people')).toEqual([]);
+    expect(await dialog.getGrants('roles')).toEqual([]);
+    expect(await dialog.isSaveEnabled()).toBe(true);
+    expect(calls('reports/audience')).toHaveLength(1);
+
+    // Saving again sends only the publish.
+    rig.api.respond('reports/publish', () => read([]));
+    await save();
+    expect(sent('share')).toHaveLength(1);
+    expect(sent('publish')).toEqual([{ remove: [10] }, { remove: [10] }]);
+    expect(await dialog.isSaveEnabled()).toBe(false);
+  });
+
+  it("warns who can't read the data, and Show who opens the members with the chip on", async () => {
+    await open();
+    expect(await dialog.getWarnings()).toEqual(["Omar can't read Customers and will see an empty report.", "2 of 9 members of Sales can't read Customers."]);
+    await dialog.showWho();
+    await tmSettle();
+    expect(await dialog.getSelectedTab()).toBe('Who can see this');
+    expect(await dialog.getTotal()).toBe("4 people, 1 of them can't read Customers");
+    expect(await dialog.getCannotReadChip()).toEqual({ text: "Can't read the data (1)", pressed: true });
+    expect(await dialog.getMembers()).toEqual([
+      { name: 'Omar', line: expect.stringMatching(/^Can view · Shared by Ahmad on /) as unknown as string, service: false, cannotRead: "Can't read Customers" },
+    ]);
+
+    // With the chip off every member shows, each with the reasons.
+    await dialog.toggleCannotRead();
+    await tmSettle();
+    expect((await dialog.getMembers()).map(({ name, line }) => [name, line])).toEqual([
+      ['Ahmad', 'Owner · Owner'],
+      ['Omar', expect.stringMatching(/^Can view · Shared by Ahmad on /)],
+      ['Farah', 'Can edit · Member of Sales (can edit)'],
+      ['Nightly sync', 'Can view · Finance role permission'],
+    ]);
+    await dialog.search('far');
+    await tmSettle();
+    expect((await dialog.getMembers()).map(({ name }) => name)).toEqual(['Farah']);
+  });
+
+  it("drops a grant's warning once the grant is staged for removal", async () => {
+    await open();
+    await (await dialog.getGrant('people', 'Omar')).remove();
+    await tmSettle();
+    expect(await dialog.getWarnings()).toEqual(["2 of 9 members of Sales can't read Customers."]);
+  });
+
+  it('marks a grant that reaches no active member Inactive, and a service user Service account', async () => {
+    await open({
+      audience: audience({
+        grants: [
+          { kind: 'UserShare', userId: 2, access: 'View', members: 0, cannotRead: [0], dependsOnViewer: false },
+          { kind: 'RoleShare', roleId: 10, access: 'Edit', members: 9, cannotRead: [0], dependsOnViewer: false },
+        ],
+      }),
+    });
+    expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can view', inactive: true }]);
+    expect(await dialog.getGrants('roles')).toEqual([{ name: 'Sales', access: 'Can edit', inactive: false }]);
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect((await dialog.getMembers()).filter((member) => member.service).map(({ name }) => name)).toEqual(['Nightly sync']);
+  });
+
+  it('says how many people a capped audience lists', async () => {
+    await open({ audience: audience({ total: 2431, capped: true }) });
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect(await dialog.getTotal()).toMatch(/^2,431 people/);
+    expect(await dialog.getCapped()).toBe('Showing 4 of 2,431 people');
+  });
+
+  it('shows a caller who may not read roles the total but no members, and no Show who', async () => {
+    await open({ audience: audience({ members: null }) });
+    expect(await dialog.getWarnings()).toHaveLength(2);
+    expect(await dialog.hasShowWho()).toBe(false);
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect(await dialog.getTotal()).toBe("4 people, 1 of them can't read Customers");
+    expect(await dialog.getHidden()).toBe('Only someone who may read roles sees who these people are.');
+    expect(await dialog.getMembers()).toEqual([]);
+    expect(await dialog.getCannotReadChip()).toBeNull();
+  });
+
+  it('asks before Cancel drops staged changes, and keeps them when the user stays', async () => {
+    await open();
+    await (await dialog.getGrant('people', 'Omar')).remove();
+    await tmSettle();
+    await dialog.cancel();
+    await tmSettleUntil(() => document.body.textContent.includes('Discard changes?'), 'the question opens');
+    // The question's own Cancel keeps the dialog and what it stages.
+    const stay = [...document.querySelectorAll<HTMLButtonElement>('tm-modal-shell button')].find(
+      (button) => button.textContent.trim() === 'Cancel' && !button.hasAttribute('data-tm-cancel'),
+    )!;
+    stay.click();
+    await tmSettle();
+    expect(document.querySelector('tm-share-dialog')).not.toBeNull();
+    expect(await dialog.getGrants('people')).toEqual([]);
+    expect(await dialog.isSaveEnabled()).toBe(true);
+  });
+
+  it('shows a failed read with Try again, which reads both again', async () => {
+    rig = await tmEntityRig({ access: { isSystem: true } });
+    let fail = true;
+    rig.api.respond('reports/get', () => {
+      if (fail) {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server' });
+      }
+      return read();
+    });
+    rig.api.respond('reports/audience', () => audience());
+    outcome = TestBed.inject(TmEntityActions).dialog('core.Report', 'share', [5]);
+    await tmSettleUntil(() => document.querySelector('tm-share-dialog-body[data-tm-state="error"]') !== null, 'the read fails');
+    dialog = await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmShareDialogHarness);
+    expect(await dialog.getState()).toBe('error');
+    fail = false;
+    [...document.querySelectorAll<HTMLButtonElement>('tm-share-dialog-body button')].find((button) => button.textContent.trim() === 'Try again')!.click();
+    await tmSettleUntil(() => document.querySelector('tm-share-dialog-body[data-tm-state="ready"]') !== null, 'the read lands');
+    expect(await dialog.getState()).toBe('ready');
+    expect(calls('reports/get')).toHaveLength(2);
+    expect(calls('reports/audience')).toHaveLength(2);
+  });
+});

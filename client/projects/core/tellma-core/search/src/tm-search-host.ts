@@ -2215,7 +2215,8 @@ export class TmSearchHost implements OnInit {
     }
     event.preventDefault();
     // The drill navigated here with its state, which the list's own address writes keep (spec 0034 §8.3).
-    if (this.#drillState() && (this.#window?.history.length ?? 0) > 1) {
+    // A click comes from a browser's document, so the window is there.
+    if (this.#drillState() && this.#window!.history.length > 1) {
       this.#location.back();
     } else {
       void this.#router.navigateByUrl(this.#crumbUrl!);
@@ -3141,18 +3142,19 @@ export class TmSearchHost implements OnInit {
 
   /**
    * The drill state the history entry carries in a drill-through list: the
-   * page the drill came from, which its crumb returns to.
+   * page the drill came from, which its crumb returns to, and the report
+   * it came from.
    *
    * @returns The state, or `null` outside a list or for an entry with none.
    */
-  #drillState(): { readonly fromUrl: string; readonly fromTitle: string } | null {
+  #drillState(): { readonly fromUrl: string; readonly fromTitle: string; readonly from?: TmJson } | null {
     // The entry's `tmDrill` (spec 0034 §8.2).
     const entry = this.mode === 'list' ? (this.#location.getState() as { readonly tmDrill?: unknown } | null) : null;
     const drill = entry?.tmDrill as { readonly fromUrl?: unknown; readonly fromTitle?: unknown } | undefined;
     // Only an app path returns: a single "/" with no backslash or control character after it, since a
     // browser reads a backslash as "/" and drops a tab or a newline, either of which could make a URL that
     // leaves the app.
-    return typeof drill?.fromUrl === 'string' && /^\/(?!\/)[^\\\p{Cc}]*$/u.test(drill.fromUrl) && typeof drill.fromTitle === 'string' && drill.fromTitle !== ''
+    return typeof drill?.fromUrl === 'string' && /^\/(?!\/)[^\\\p{Cc}]*$/u.test(drill.fromUrl) && typeof drill.fromTitle === 'string' && drill.fromTitle
       ? (drill as { readonly fromUrl: string; readonly fromTitle: string })
       : null;
   }
@@ -3380,7 +3382,11 @@ export class TmSearchHost implements OnInit {
     );
   }
 
-  /** The page context's state: the query, the view, the list choice and the selection. */
+  /**
+   * The page context's state: the query, the view, the list choice and the
+   * selection; on a drill-through list, also the report the drill came
+   * from, by its id or key, `null` from a bare link or an inline report.
+   */
   #contextState(): TmJson {
     const setting = this.#setting();
     const query = this.state().query;
@@ -3392,6 +3398,9 @@ export class TmSearchHost implements OnInit {
       list: tmSearchIsTree(setting.descriptor) && !effective.tree,
       selectedIds: selection.slice(0, CONTEXT_SELECTED_IDS),
       selectedCount: selection.length,
+      // A drill-through list's `from` (spec 0034 §13): the id or key the report's drill row wrote to the
+      // entry's `tmDrill`, an in-app value like the rest of the entry's state.
+      ...(this.mode === 'list' && { from: this.#drill?.from ?? null }),
     };
   }
 

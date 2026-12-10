@@ -17,6 +17,7 @@ export const TM_REPORT_STRINGS_EN = {
   stillRunning: 'Still running…',
   cancel: 'Cancel',
   dismiss: 'Dismiss',
+  edit: 'Edit',
   total: 'Total',
   none: '(None)',
   waiting: {

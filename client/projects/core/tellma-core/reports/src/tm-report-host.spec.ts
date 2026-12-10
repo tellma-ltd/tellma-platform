@@ -128,6 +128,7 @@ function invalid(item: TmJsonObject): TmApiError {
       [held]="held()"
       [refresh]="refresh()"
       [stateScope]="scope()"
+      [showParameters]="showParameters()"
       [(expansion)]="expansion"
     />
     @if (second(); as other) {
@@ -146,6 +147,7 @@ class TmReportHostTest {
   readonly scope = signal<string | undefined>(undefined);
   readonly second = signal<string | undefined>(undefined);
   readonly expansion = signal<TmReportExpansion | undefined>(undefined);
+  readonly showParameters = signal<boolean | undefined>(undefined);
   readonly host = viewChild.required(TmReportHost);
 }
 
@@ -969,6 +971,65 @@ describe('TmReportHost', () => {
       const harness = await harnessOf();
       expect(await harness.getState()).toBe('needs-fixing');
       expect(rig.telemetry.errors().length).toBe(1);
+    });
+  });
+
+  describe("the page's Edit and its own bar", () => {
+    it('offers Edit in the too-much, needs-fixing and measure states while the page sets one, and runs it', async () => {
+      const failures = [
+        new TmApiError({ kind: 'limit', status: 413, code: 'limit', problem: { code: 'limit', status: 413, instance: 'trace-6', arguments: { limit: 'Report.TooManyRows' } } }),
+        new TmApiError({ kind: 'query-invalid', status: 400, code: 'query-invalid' }),
+        invalid({ code: 'Report.MeasureFailed', arguments: { reason: 'divide-by-zero', pointer: '/summary/columns/1' } }),
+      ];
+      for (const [index, failure] of failures.entries()) {
+        TestBed.resetTestingModule();
+        const edit = vi.fn();
+        const { page, harness: harnessOf, fixture } = await mount((page, rig) => {
+          rig.api.respond('reports/run', () => Promise.reject(failure));
+          page.document.set(SUMMARY_DOCUMENT);
+        });
+        const harness = await harnessOf();
+        expect(await harness.getState(), String(index)).toBe(['too-much', 'needs-fixing', 'measure'][index]);
+        const button = (): HTMLButtonElement | null => (fixture.nativeElement as HTMLElement).querySelector('[data-tm-edit]');
+        expect(button(), String(index)).toBeNull();
+
+        page.host().ɵedit.set(edit);
+        await tmSettle();
+        expect(button()!.textContent.trim()).toBe('Edit');
+        button()!.click();
+        expect(edit).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it("offers no Edit for a named inline report's document, which only a developer fixes", async () => {
+      const { page, fixture, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', () => Promise.reject(invalid({ code: 'Report.PathUnknown', path: 'inline.document', arguments: { pointer: '/summary/columns/0' } })));
+        page.report.set(SALES);
+        page.parameters.set({ From: '2026-01-01' });
+      });
+      page.host().ɵedit.set(() => undefined);
+      await tmSettle();
+      expect(await (await harnessOf()).getState()).toBe('needs-fixing');
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-tm-edit]')).toBeNull();
+    });
+
+    it("offers Fill in that reaches a bar the page placed elsewhere, while the host shows none of its own", async () => {
+      const fillIn = vi.fn();
+      const { page, harness: harnessOf } = await mount((page, rig) => {
+        rig.api.respond('reports/run', LIST);
+        page.showParameters.set(false);
+        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date', required: true }]);
+      });
+      const harness = await harnessOf();
+      const action = (): string | null => document.querySelector('tm-report-host tm-empty-state[data-state] button')?.textContent.trim() ?? null;
+      expect(await harness.getState()).toBe('waiting');
+      expect(action()).toBeNull();
+
+      page.host().ɵbar.set({ fillIn });
+      await tmSettle();
+      expect(action()).toBe('Fill in');
+      await harness.clickStateAction();
+      expect(fillIn).toHaveBeenCalledWith(['From']);
     });
   });
 

@@ -3,9 +3,11 @@
  * a stored, coded or inline report and renders its parameter bar, output,
  * states and footer in every placement (a report page, a details card, a
  * dashboard tile, an assistant's answer); the parameter field and the URL
- * codec of a report's arguments, which a dashboard's bar shares; and the
- * report cell, which renders one value as the report tables do. It loads with the first page that shows a report,
- * never on the first frame.
+ * codec of a report's arguments, which a dashboard's bar shares; the report
+ * cell, which renders one value as the report tables do; and the report
+ * pages: a stored report's page, a coded report's page and the reports
+ * page's results, each a thin shell over a chunk of its own. It loads with
+ * the first page that shows a report, never on the first frame.
  *
  * @packageDocumentation
  */
@@ -28,4 +30,8 @@ export {
   type TmReportRefresh,
 } from './src/tm-report-context';
 export { TmReportCell } from './src/tm-report-cell';
+
+// The report pages: the core.Report declaration's details and search hatches, and the coded report route's page.
+export { TmCodedReportPage, TmReportPage } from './src/tm-report-page';
+export { TmReportsPage } from './src/tm-reports-page';
 

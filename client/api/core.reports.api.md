@@ -4,17 +4,49 @@
 
 ```ts
 
+import { ActivatedRouteSnapshot } from '@angular/router';
+import { AfterViewInit } from '@angular/core';
+import { ApplicationConfig } from '@angular/core';
+import { ApplicationRef } from '@angular/core';
+import { CanActivateFn } from '@angular/router';
+import { DestroyableInjector } from '@angular/core';
+import { DestroyRef } from '@angular/core';
+import { EnvironmentProviders } from '@angular/core';
+import { ErrorHandler } from '@angular/core';
+import { FieldTree } from '@angular/forms/signals';
 import * as i0 from '@angular/core';
+import { InjectionToken } from '@angular/core';
+import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { InputSignalWithTransform } from '@angular/core';
+import { LogicFn } from '@angular/forms/signals';
+import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
+import { Observable } from 'rxjs';
+import { OnInit } from '@angular/core';
 import { OutputEmitterRef } from '@angular/core';
+import { PathKind } from '@angular/forms/signals';
+import { Provider } from '@angular/core';
+import { RouterStateSnapshot } from '@angular/router';
+import { SchemaPath } from '@angular/forms/signals';
+import { SchemaPathRules } from '@angular/forms/signals';
+import { SchemaPathTree } from '@angular/forms/signals';
 import { Signal } from '@angular/core';
+import { TemplateRef } from '@angular/core';
+import { TitleStrategy } from '@angular/router';
 import { Type } from '@angular/core';
+import { ValidationError } from '@angular/forms/signals';
 import { WritableSignal } from '@angular/core';
 
 // @public
 export function injectTmReportHost(): TmReportHost;
+
+// @public
+export class TmCodedReportPage {
+    readonly key: InputSignal<string>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmCodedReportPage, "tm-coded-report-page", never, { "key": { "alias": "key"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmCodedReportPage, never>;
+}
 
 // @public
 export function tmReportArgsFromUrl(params: URLSearchParams, parameters?: readonly TmReportParameter[]): TmReportArgs | null;
@@ -71,6 +103,8 @@ export class TmReportHost {
     readonly document: InputSignal<TmReportDocument | undefined>;
     readonly drill: OutputEmitterRef<TmReportDrillEvent>;
     readonly drillable: InputSignal<boolean>;
+    protected edit(): void;
+    protected readonly editText: Signal<string>;
     readonly error: Signal<TmApiError | null>;
     protected readonly errorView: Signal<TmErrorView | null>;
     readonly executedAt: Signal<string | null>;
@@ -124,7 +158,7 @@ export class TmReportHost {
         readonly icon: string;
         readonly heading: string;
         readonly message: string;
-        readonly action: "fill-in" | "run-again" | null;
+        readonly action: "edit" | "fill-in" | "run-again" | null;
     } | null>;
     readonly status: Signal<'error' | 'loading' | 'ready' | 'waiting'>;
     protected readonly stillRunningText: Signal<string>;
@@ -147,6 +181,13 @@ export interface TmReportOverlay {
 }
 
 // @public
+export class TmReportPage {
+    protected readonly details: _tellma_core_details.TmDetailsContext<_tellma_core.TmJsonObject>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmReportPage, "tm-report-page", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmReportPage, never>;
+}
+
+// @public
 export class TmReportParameterField {
     constructor();
     readonly committed: OutputEmitterRef<TmJson | null>;
@@ -165,5 +206,11 @@ export class TmReportParameterField {
 
 // @public
 export type TmReportRefresh = 'silent' | 'spinner';
+
+// @public
+export class TmReportsPage {
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmReportsPage, "tm-reports-page", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmReportsPage, never>;
+}
 
 ```

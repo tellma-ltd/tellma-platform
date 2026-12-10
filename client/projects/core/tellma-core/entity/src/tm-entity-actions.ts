@@ -93,6 +93,8 @@ export interface TmActionDialogRunOptions<A> {
   readonly keepOpen?: boolean;
   /** The rows to run the action on, such as a subset to retry; the dialog's own rows by default. */
   readonly ids?: readonly TmId[];
+  /** Another of the entity's actions to send in the dialog's own place, such as a share dialog's `publish`; the dialog's own action by default. */
+  readonly action?: string;
   /** The failures that reject with their `TmApiError`, for the dialog to read, rather than listing in the dialog's alert. */
   readonly rethrow?: readonly TmApiErrorKind[];
   /**

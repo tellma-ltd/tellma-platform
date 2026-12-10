@@ -535,7 +535,7 @@ describe('tmCheckAppConfig', () => {
       ]);
       expect(blob.map((problem) => problem.code)).toEqual(['operation-missing', 'operation-missing', 'entity-not-routable']);
 
-      // core.Report, which the core feature declares with a section, columns and tabs, here offers no query.
+      // core.Report, which the core feature declares with a section, a search layout, columns and tabs, here offers no query.
       const reports = tmTestMetadata().entities.map((summary) =>
         summary.name === 'core.Report' ? { ...summary, operations: ['details' as const] } : summary,
       );
@@ -548,6 +548,7 @@ describe('tmCheckAppConfig', () => {
         { entities: reportMetadata },
       );
       expect(noQuery.map((problem) => problem.message)).toEqual([
+        "'entity:core.Report' sets 'search', which needs the 'query' operation the entity lacks.",
         "'entity:core.Report' sets 'columns', which needs the 'query' operation the entity lacks.",
         "'entity:core.Report' sets 'tabs', which needs the 'query' operation the entity lacks.",
         "'entity:core.Report' sets a section, but the entity has no 'query' operation.",

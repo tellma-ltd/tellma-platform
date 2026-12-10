@@ -148,12 +148,12 @@ function factsOf(result: TmReportResult, resolve: (path: string) => TmPathResolu
   // Attributes show beside the rows' one dimension.
   const attributes = result.columns.filter((column) => column.role === 'Attribute' && column.axis !== 1);
 
-  // --- A text dimension's or attribute's slots, by their names as a display row carries them ---
+  // --- A text dimension's or attribute's slots, by the wire names a display row carries them under ---
   const slots = new Map<TmReportColumn, readonly string[] | null>();
   for (const column of [...[...dimensions.values()].map((dimension) => dimension.column), ...attributes]) {
     if (column.kind === 'Text' && column.path !== undefined) {
       const end = resolve(column.path)?.end;
-      slots.set(column, end?.kind === 'text' ? end.slots.map((slot) => slot.name.charAt(0).toLowerCase() + slot.name.slice(1)) : null);
+      slots.set(column, end?.kind === 'text' ? end.slots.map((slot) => slot.json) : null);
     }
   }
 
@@ -183,7 +183,7 @@ function factsOf(result: TmReportResult, resolve: (path: string) => TmPathResolu
  *
  * @param key - The member's key.
  * @param display - The display row.
- * @param names - The slots' camel-cased names; `null` when unknown.
+ * @param names - The slots' wire names; `null` when unknown.
  * @returns The slots' values.
  */
 function slotsOf(key: TmJson | undefined, display: TmJson | undefined, names: readonly string[] | null | undefined): readonly TmJson[] {

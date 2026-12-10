@@ -72,6 +72,7 @@ import { TmPageActionBarView } from './tm-page-action-bar-view';
           [variant]="look(action)"
           [disabled]="!live || !action.enabled()"
           [attr.aria-label]="label(action)"
+          [attr.aria-pressed]="action.pressed?.() ?? null"
           [attr.data-tm-action]="live ? action.id : null"
           (click)="invoke(action.id)"
         >
