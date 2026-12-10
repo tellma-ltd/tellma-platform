@@ -29412,7 +29412,7 @@
               "null",
               "string"
             ],
-            "description": "The name of a report a page declares in code, which only a developer can fix; null for\nthe studio's and the assistant's, which their user can."
+            "description": "The name of a report a page declares in code, which only a developer can fix, cut to 255\ncharacters where it names the run in telemetry and logs; null for the studio's and the\nassistant's, which their user can."
           },
           "title": {
             "type": [
