@@ -176,6 +176,20 @@ namespace Tellma.Core.Reports
                 problems.AddRange(Unselectable(statement, selected));
             }
 
+            // --- A pivot's member statements, as a run compiles them; a member already at fault is not reported again ---
+            foreach (ReportMemberPlan members in plan.Members)
+            {
+                QueryexResult<CompiledQuery> tree = _engine.CompileQuery(members.Spec, new QueryCompilationOptions
+                {
+                    Schema = schema,
+                    QueryexVersion = plan.QueryexVersion,
+                    Parameters = parameters,
+                    Limits = QueryexProfiles.ReportLimits,
+                });
+                ReportProblem[] found = [.. tree.Diagnostics.Where(Reported).Select(members.Problem), .. tree.Value is CompiledQuery read ? Unselectable(members, read) : []];
+                problems.AddRange(found.Where(problem => !problems.Any(seen => seen.Pointer == problem.Pointer)));
+            }
+
             // --- Rule 6: a summary has a grouping key or a measure; constants alone list nothing. A term left out reported its own problem ---
             if (plan.Kind == ReportKind.Summary && plan.Complete && compiled.Value is CompiledQuery query)
             {
@@ -203,6 +217,21 @@ namespace Tellma.Core.Reports
             ArgumentNullException.ThrowIfNull(statement);
             ArgumentNullException.ThrowIfNull(query);
             return Distinct(QueryPlanner.Unselectable(query, statement.Spec.Select).Select(statement.Problem));
+        }
+
+        /// <summary>
+        ///     The select items of a compiled member statement that no page can carry, each at the
+        ///     attribute that selects it: a tree's members carry their attributes as read, so a
+        ///     geography attribute has no encoding there either.
+        /// </summary>
+        /// <param name="members">The member statement.</param>
+        /// <param name="query">The statement, compiled.</param>
+        /// <returns>The problems, each once; empty when every item can be carried.</returns>
+        internal static IReadOnlyList<ReportProblem> Unselectable(ReportMemberPlan members, CompiledQuery query)
+        {
+            ArgumentNullException.ThrowIfNull(members);
+            ArgumentNullException.ThrowIfNull(query);
+            return Distinct(QueryPlanner.Unselectable(query, members.Spec.Select).Select(members.Problem));
         }
 
         /// <summary>Whether an engine code is one of a call site's ceilings, which stop the text at fault and the ones after it.</summary>

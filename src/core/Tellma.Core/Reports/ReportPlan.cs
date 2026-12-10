@@ -71,6 +71,8 @@ namespace Tellma.Core.Reports
             _defaultTake = parts.DefaultTake;
             _chartProbe = parts.ChartProbe;
             _pivotProbe = parts.PivotProbe;
+            Cube = parts.Cube;
+            Members = parts.Members;
         }
 
         /// <summary>The report's kind.</summary>
@@ -124,6 +126,19 @@ namespace Tellma.Core.Reports
 
         /// <summary>How a list's row opens its record; null for the other kinds.</summary>
         public ReportPlanIdentity? Identity { get; }
+
+        /// <summary>
+        ///     Where a pivot's dimensions and attributes sit among its leaf rows' and member rows'
+        ///     columns, as the cube builder reads them; null for the other kinds, and for a pivot with
+        ///     a term left out for a problem of its own.
+        /// </summary>
+        public CubeLayout? Cube { get; }
+
+        /// <summary>
+        ///     A pivot's member statements, one per tree dimension in the order the layout names them,
+        ///     each run beside the leaf statement in the same batch; empty for the other kinds.
+        /// </summary>
+        public IReadOnlyList<ReportMemberPlan> Members { get; }
 
         /// <summary>
         ///     What the document's expressions refer to: the statement's clauses and the attributes a
@@ -235,7 +250,8 @@ namespace Tellma.Core.Reports
         public ReportProblem Problem(QueryexDiagnostic diagnostic, bool restricted = false)
         {
             ArgumentNullException.ThrowIfNull(diagnostic);
-            (string pointer, QueryexSpan span) = Overlong(diagnostic) ?? Locate(diagnostic.Location, diagnostic.Span, restricted);
+            (string pointer, QueryexSpan span) = (Clause(diagnostic.Location) is ReportClause clause ? Overlong(clause, diagnostic) : null)
+                ?? Locate(diagnostic.Location, diagnostic.Span, restricted);
             return Invalid(diagnostic, pointer, span);
         }
 
@@ -310,22 +326,34 @@ namespace Tellma.Core.Reports
             return (string.Empty, default);
         }
 
+        /// <summary>Locates a diagnostic of a statement that selects one composed clause, such as a member statement, in the document.</summary>
+        /// <param name="select">The statement's select list.</param>
+        /// <param name="diagnostic">The engine's diagnostic.</param>
+        /// <returns>
+        ///     The pointer and span of the member the select item at fault came from; the clause's
+        ///     owner with no span for anything else.
+        /// </returns>
+        internal static (string Pointer, QueryexSpan Span) Locate(ReportClause select, QueryexDiagnostic diagnostic)
+        {
+            ArgumentNullException.ThrowIfNull(select);
+            ArgumentNullException.ThrowIfNull(diagnostic);
+            return diagnostic.Location is string location && Under(location, "Select")
+                ? Overlong(select, diagnostic) ?? select.Locate(diagnostic.Span)
+                : (select.Owner, default);
+        }
+
         /// <summary>
         ///     Locates a composed clause past its length or token ceiling at the item that crosses the
         ///     ceiling: the item the author can shorten or move, since a shorter clause compiles.
         /// </summary>
+        /// <param name="clause">The clause the diagnostic's location names.</param>
         /// <param name="diagnostic">The engine's diagnostic.</param>
         /// <returns>
         ///     The pointer and span of the member whose item crosses; null when the diagnostic is not
         ///     a composed clause's ceiling, or the token that crosses is in an item the usual way locates.
         /// </returns>
-        private (string Pointer, QueryexSpan Span)? Overlong(QueryexDiagnostic diagnostic)
+        private static (string Pointer, QueryexSpan Span)? Overlong(ReportClause clause, QueryexDiagnostic diagnostic)
         {
-            if (Clause(diagnostic.Location) is not ReportClause clause)
-            {
-                return null;
-            }
-
             // --- Past the length: the engine spans the whole clause, so the item is the one the ceiling falls in ---
             if (diagnostic.Code == ReportCompiler.MaxInputLength)
             {
@@ -389,6 +417,8 @@ namespace Tellma.Core.Reports
     /// <param name="PivotProbe">A pivot leaf statement's take.</param>
     /// <param name="Complete">Whether every term of the document is planned and discovery read every text.</param>
     /// <param name="ReadInFull">Whether discovery read every text, no ceiling stopping it.</param>
+    /// <param name="Cube">A pivot's layout among its rows' columns; null for the other kinds.</param>
+    /// <param name="Members">A pivot's member statements, one per tree dimension; empty for the other kinds.</param>
     internal sealed record ReportPlanParts(
         ReportKind Kind,
         EntityDescriptor Root,
@@ -410,7 +440,9 @@ namespace Tellma.Core.Reports
         int ChartProbe,
         int PivotProbe,
         bool Complete,
-        bool ReadInFull);
+        bool ReadInFull,
+        CubeLayout? Cube,
+        IReadOnlyList<ReportMemberPlan> Members);
 
     /// <summary>One run's statement of a plan.</summary>
     /// <param name="Plan">The plan.</param>
@@ -427,6 +459,37 @@ namespace Tellma.Core.Reports
         public ReportProblem Problem(QueryexDiagnostic diagnostic)
         {
             return Plan.Problem(diagnostic, Restricted);
+        }
+    }
+
+    // Spec 0033 §8.5 step 5: a tree dimension's members come from a statement over the tree entity
+    // with no row filter. Its key and its parent's key are structural; its display columns are the
+    // tree's related projection, which any viewer may read through a navigation; its attributes are
+    // the document's, made relative to the tree. Because the statement reads them on every node,
+    // the ones the viewer's filter hides included, §8.2's "a report never widens access" decides
+    // over step 5's "like every other path": every run checks their paths as a navigation into the
+    // tree reads them, under the viewer's own decision on the tree entity, with no child surface's
+    // owner counting as the root. The cube builder keeps only the nodes a leaf row needs.
+    /// <summary>A pivot's member statement: one tree's nodes, each with its parent, its display columns and its attributes.</summary>
+    /// <param name="Root">The tree entity.</param>
+    /// <param name="Select">
+    ///     The select list: the node's key, its parent's key, its display columns, then each attribute's
+    ///     items made relative to the tree; owned by the dimension's member.
+    /// </param>
+    /// <param name="Under">The dimension's navigations from the report's root, which lead to the tree entity.</param>
+    /// <param name="Reads">Every path the attributes' items read, from the tree entity, each at its attribute's text.</param>
+    internal sealed record ReportMemberPlan(EntityDescriptor Root, ReportClause Select, IReadOnlyList<string> Under, IReadOnlyList<PathUse> Reads)
+    {
+        /// <summary>The statement: every node of the tree, unordered and with no row filter.</summary>
+        public QuerySpec Spec { get; } = new() { Root = Root, Select = Select.Text };
+
+        /// <summary>Locates a diagnostic of the statement in the document, as a problem.</summary>
+        /// <param name="diagnostic">The engine's diagnostic.</param>
+        /// <returns>The problem: <c>Report.InvalidExpression</c> at the attribute whose item is at fault, else at the dimension.</returns>
+        public ReportProblem Problem(QueryexDiagnostic diagnostic)
+        {
+            (string pointer, QueryexSpan span) = ReportPlan.Locate(Select, diagnostic);
+            return ReportPlan.Invalid(diagnostic, pointer, span);
         }
     }
 

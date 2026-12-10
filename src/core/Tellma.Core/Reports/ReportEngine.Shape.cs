@@ -10,6 +10,7 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Data;
 using Tellma.Core.Queryex;
 
@@ -23,6 +24,9 @@ namespace Tellma.Core.Reports
         {
             /// <summary>The pointer of a summary's measures as a whole, where a failure no one measure owns is reported.</summary>
             private const string SummaryMeasures = "/summary/columns";
+
+            /// <summary>The pointer of a pivot's measures as a whole, where a partial that overflowed rolling up is reported.</summary>
+            private const string PivotMeasures = "/pivot/measures";
 
             // Spec 0033 §9: the effective arguments, a column per term, and the table: the page's rows
             // with the partial columns dropped, a summary's totals row when the page holds every row,
@@ -67,6 +71,7 @@ namespace Tellma.Core.Reports
                         ? (Math.Min(counted, cap), Plan.Top is null && counted > cap)
                         : ((int?)null, false);
 
+                Rows = rows.RowCount;
                 ReportTable table = new(
                     rows,
                     Plan.ColumnOrdinals,
@@ -91,6 +96,75 @@ namespace Tellma.Core.Reports
                     Drill(sorted),
                     engine._accessor.Current.Now);
             }
+
+            // Spec 0033 §8.5, §8.6 and §9.3: a pivot's leaf rows past its cap are refused; the rest, with
+            // its trees' member rows, roll up into the cube in C#. A measure that fails in a cell names
+            // the cell by its members' captions (§8.11).
+            /// <summary>Shapes what a pivot's statements read into the result.</summary>
+            /// <param name="sorted">The run's arguments.</param>
+            /// <param name="executed">What the leaf statement and the member statements read.</param>
+            /// <param name="cancellationToken">Cancels the roll-up.</param>
+            /// <returns>The result, with its cube.</returns>
+            /// <exception cref="LimitExceededException">The pivot has more leaf rows, members or cells than its caps.</exception>
+            private ReportResult ShapePivot(ReportArguments sorted, Executed executed, CancellationToken cancellationToken)
+            {
+                ReportsOptions options = engine.Options;
+                QueryRowSet read = executed.Rows.Value.Rows;
+
+                // --- The probe (§8.5 step 6): a row past the cap refuses the pivot ---
+                if (read.RowCount > options.MaxPivotRows)
+                {
+                    throw LimitExceeded(ReportLimitNames.TooManyRows, read.RowCount, options.MaxPivotRows);
+                }
+
+                // --- The roll-up, under the run's evaluator and the request's culture ---
+                CompiledMeasures measures = executed.Measures ?? throw new InvalidOperationException("A pivot's statement compiled no measures.");
+                CubeLayout layout = Plan.Cube ?? throw new InvalidOperationException("A complete pivot plan has no layout.");
+                IReadOnlyList<QueryRowSet> members = [.. executed.Members.Select(static member => member.Value.Rows)];
+                MeasureEvaluator evaluator = Evaluator(read, sorted, measures);
+                RequestContext request = engine._accessor.Current;
+                ReportCube cube;
+                try
+                {
+                    cube = CubeBuilder.Build(
+                        layout,
+                        read,
+                        members,
+                        measures,
+                        evaluator,
+                        new CubeLimits(options.MaxPivotRowMembers, options.MaxPivotColumnMembers, options.MaxPivotCells, options.MaxPivotCellPartials),
+                        new CubeCulture(engine._collaborators.DisplayNames, request.ContentLanguageIndex, request.CultureInfo, request.CalendarSystem),
+                        cancellationToken);
+                }
+                catch (LimitExceededException failure)
+                {
+                    // Logged as every limit of a run is.
+                    throw LimitExceeded(failure.Limit, failure.Actual, failure.Maximum);
+                }
+                catch (CubeMeasureFailedException failure)
+                {
+                    // A partial that overflowed rolling up belongs to the measures as a whole.
+                    string pointer = failure.Measure is int measure ? Measures[measure].Pointer : PivotMeasures;
+                    throw MeasureFailed(failure.Reason, pointer, failure.Row, failure.Column, failure.InnerException ?? failure);
+                }
+
+                Rows = read.RowCount;
+                return new ReportResult(
+                    _id,
+                    Kind!.Value,
+                    _root,
+                    _title,
+                    sorted.Echo(),
+                    PivotColumns(read, members, measures, evaluator),
+                    Table: null,
+                    cube,
+                    Chart: null,
+                    Drill(sorted),
+                    request.Now);
+            }
+
+            /// <summary>The plan's measures, in document order.</summary>
+            private ReportPlannedTerm[] Measures => [.. Plan.Terms.Where(static term => term.Role == ReportTermRole.Measure)];
 
             // Spec 0033 §8.4 and §8.10: C# folds the partials of every returned row into one cell and
             // evaluates each measure over it, under the reader's decimal types, the run's arguments
@@ -121,16 +195,8 @@ namespace Tellma.Core.Reports
                         $"The summary's statement read {read.Columns.Count} columns, which its {Plan.SelectCount} select items and the partials of its measures do not account for.");
                 }
 
-                // --- The evaluator of this run: the reader's decimal types, the run's arguments, the statement's context ---
-                QueryexContextValues context = engine._database.Context;
-                MeasureEvaluator evaluator = measures.Prepare(new MeasureContext(
-                    [.. measures.Partials.Select(partial => read.Columns[partial.Ordinal] is { Precision: int precision, Scale: int scale }
-                        ? new QueryexNumericType((byte)precision, (byte)scale)
-                        : (QueryexNumericType?)null)],
-                    sorted.Values,
-                    context.Today,
-                    context.Now,
-                    context.UserId));
+                // --- The evaluator of this run ---
+                MeasureEvaluator evaluator = Evaluator(read, sorted, measures);
 
                 // --- One cell over every shown row's partials; an absent value contributes nothing ---
                 PartialTable table = evaluator.CreateTable(1);
@@ -173,6 +239,27 @@ namespace Tellma.Core.Reports
                 }
 
                 return QueryRowSet.SingleRow(shape, values);
+            }
+
+            /// <summary>
+            ///     The run's evaluator of a statement's measures: the reader's decimal types, the run's
+            ///     arguments, and the statement's clock and user.
+            /// </summary>
+            /// <param name="read">The rows as read, the partial columns included.</param>
+            /// <param name="sorted">The run's arguments.</param>
+            /// <param name="measures">The statement's measures.</param>
+            /// <returns>The evaluator.</returns>
+            private MeasureEvaluator Evaluator(QueryRowSet read, ReportArguments sorted, CompiledMeasures measures)
+            {
+                QueryexContextValues context = engine._database.Context;
+                return measures.Prepare(new MeasureContext(
+                    [.. measures.Partials.Select(partial => read.Columns[partial.Ordinal] is { Precision: int precision, Scale: int scale }
+                        ? new QueryexNumericType((byte)precision, (byte)scale)
+                        : (QueryexNumericType?)null)],
+                    sorted.Values,
+                    context.Today,
+                    context.Now,
+                    context.UserId));
             }
 
             /// <summary>A measure's value as a cell of its column: of the buffer's element type, or null.</summary>
@@ -235,15 +322,80 @@ namespace Tellma.Core.Reports
                 };
                 return terms.Count != Plan.Terms.Count
                     ? throw new InvalidOperationException($"The report's {terms.Count} terms were planned as {Plan.Terms.Count}.")
-                    : [.. Plan.Terms.Select((planned, index) => Column(planned, terms[index], rows))];
+                    : [.. Plan.Terms.Select((planned, index) => Column(planned, terms[index], planned.Ordinals.Count > 0 ? rows.Columns[planned.Ordinals[0]] : null))];
+            }
+
+            // Spec 0033 §9.1: a pivot's columns follow its document: the dimensions, rows then columns,
+            // each with its position on its own axis, its axis and its expansion; then the only row
+            // dimension's attributes, on that dimension; then the measures, typed as the evaluator
+            // computes them.
+            /// <summary>A pivot's columns: its dimensions, its attributes and its measures, in document order.</summary>
+            /// <param name="read">The leaf rows.</param>
+            /// <param name="members">The member statements' rows.</param>
+            /// <param name="measures">The measures.</param>
+            /// <param name="evaluator">The run's evaluator, which types the measures' results.</param>
+            /// <returns>The columns.</returns>
+            private List<ReportColumn> PivotColumns(QueryRowSet read, IReadOnlyList<QueryRowSet> members, CompiledMeasures measures, MeasureEvaluator evaluator)
+            {
+                ReportPivot pivot = Document.Pivot!;
+                CubeLayout layout = Plan.Cube!;
+                IReadOnlyList<ReportTerm> attributes = pivot.Rows is [ReportDimension only] ? only.Attributes ?? [] : [];
+                int dimensions = pivot.Rows.Count + pivot.Columns.Count;
+                if (Plan.Terms.Count != dimensions + attributes.Count + pivot.Measures.Count)
+                {
+                    throw new InvalidOperationException($"The pivot's {dimensions + attributes.Count + pivot.Measures.Count} terms were planned as {Plan.Terms.Count}.");
+                }
+
+                List<ReportColumn> columns = [];
+                for (int index = 0; index < Plan.Terms.Count; index++)
+                {
+                    ReportPlannedTerm planned = Plan.Terms[index];
+                    if (index < dimensions)
+                    {
+                        // --- A dimension: its key column, its place on its axis ---
+                        (int axis, int position) = index < pivot.Rows.Count ? (0, index) : (1, index - pivot.Rows.Count);
+                        ReportDimension dimension = axis == 0 ? pivot.Rows[position] : pivot.Columns[position];
+                        columns.Add(Column(planned, dimension, read.Columns[planned.Ordinals[0]]) with { Dimension = position, Axis = axis, Expand = dimension.Expand ?? true });
+                    }
+                    else if (index < dimensions + attributes.Count)
+                    {
+                        // --- An attribute: a flat dimension's in the leaf rows, a tree's in its member rows ---
+                        int attribute = index - dimensions;
+                        QueryColumn first = planned.Ordinals.Count > 0
+                            ? read.Columns[planned.Ordinals[0]]
+                            : Attribute(layout.Rows[0], attribute, members);
+                        columns.Add(Column(planned, attributes[attribute], first) with { Dimension = 0, Axis = 0 });
+                    }
+                    else
+                    {
+                        // --- A measure: typed as the evaluator computes it ---
+                        int measure = index - dimensions - attributes.Count;
+                        columns.Add(Column(planned, pivot.Measures[measure], first: null, (measures.Items[measure].Type, evaluator.ResultTypes[measure]?.Scale)));
+                    }
+                }
+
+                return columns;
+            }
+
+            /// <summary>The member rows' first column of a tree dimension's attribute.</summary>
+            /// <param name="dimension">The tree dimension.</param>
+            /// <param name="attribute">The attribute's position.</param>
+            /// <param name="members">The member statements' rows.</param>
+            /// <returns>The column.</returns>
+            private static QueryColumn Attribute(CubeDimension dimension, int attribute, IReadOnlyList<QueryRowSet> members)
+            {
+                CubeTree tree = dimension.Tree ?? throw new InvalidOperationException("A pivot attribute reads no column of the leaf rows, but its dimension is no tree.");
+                CubeAttribute laid = dimension.Attributes[attribute];
+                return members[tree.Statement].Columns[laid.Ordinal ?? laid.Display!.Ordinals[0]];
             }
 
             /// <summary>One term's column.</summary>
             /// <param name="planned">The planned term.</param>
             /// <param name="term">The document's term.</param>
-            /// <param name="rows">The page's rows.</param>
+            /// <param name="first">The term's first column as read; null for a pivot measure, which no column holds.</param>
+            /// <param name="measured">A pivot measure's type and scale, as the evaluator computes it; null otherwise.</param>
             /// <returns>The column.</returns>
-            private ReportColumn Column(ReportPlannedTerm planned, ReportTerm term, QueryRowSet rows)
+            private ReportColumn Column(ReportPlannedTerm planned, ReportTerm term, QueryColumn? first, (QueryexType Type, int? Scale)? measured = null)
             {
                 // A summary's grouping key carries the dimension role, so the client links none of its cells as a record's.
                 ReportColumnRole role = planned.Role switch
@@ -266,13 +418,13 @@ namespace Tellma.Core.Reports
                     _ => throw new InvalidOperationException($"The term kind {planned.Kind} has no column kind."),
                 };
 
-                // --- The type as read: a value path's declared type, else its first column's ---
-                QueryColumn? first = planned.Ordinals.Count > 0 ? rows.Columns[planned.Ordinals[0]] : null;
+                // --- The type as read: a value path's declared type, else its first column's, else the evaluator's ---
                 QueryexType type = (planned.Kind == ReportTermKind.Value ? planned.Path?.Type : null)
                     ?? first?.Type
+                    ?? measured?.Type
                     ?? throw new InvalidOperationException($"The term at '{planned.Pointer}' occupies no column.");
                 int? scale = type == QueryexType.QxNumeric && planned.Kind is ReportTermKind.Value or ReportTermKind.Expression
-                    ? planned.Path?.Scale ?? first?.Scale
+                    ? planned.Path?.Scale ?? first?.Scale ?? measured?.Scale
                     : null;
 
                 // --- The display in effect: stated, else inferred from the outermost call, else the type's ---
@@ -304,12 +456,12 @@ namespace Tellma.Core.Reports
             // Spec 0033 §9.4: the drill list's filter is the document's, its arguments written in as
             // literals and its omitted atoms folded, so it is self-contained; each expression
             // dimension's text is bound the same way, and each measure gives the rows it aggregates.
-            /// <summary>How a summary's row or a chart's point opens the rows behind it; null for a list, or a root no list shows.</summary>
+            /// <summary>How a summary's row, a pivot's cell or a chart's point opens the rows behind it; null for a list, or a root no list shows.</summary>
             /// <param name="sorted">The run's arguments.</param>
             /// <returns>The drill; null when there is none, or a text does not bind.</returns>
             private ReportDrill? Drill(ReportArguments sorted)
             {
-                if (Kind is not (ReportKind.Summary or ReportKind.Chart)
+                if (Kind is not (ReportKind.Summary or ReportKind.Pivot or ReportKind.Chart)
                     || (engine._collaborators.Stacks.Find(_root)?.ResourceSegment ?? engine._collaborators.Stacks.FindChildQuery(_root)?.ResourceSegment) is not string segment)
                 {
                     return null;
@@ -340,7 +492,7 @@ namespace Tellma.Core.Reports
                     filter = bound == "true" ? null : bound;
                 }
 
-                // --- Each term: an expression key's bound text, a measure's rows, else nothing ---
+                // --- Each term: an expression key's bound text, a measure's rows, else nothing; an attribute never filters ---
                 List<string?> terms = [];
                 foreach (ReportPlannedTerm planned in Plan.Terms)
                 {
@@ -353,7 +505,7 @@ namespace Tellma.Core.Reports
 
                         terms.Add(rows.Condition);
                     }
-                    else if (planned is { Kind: ReportTermKind.Expression, Expression: string expression })
+                    else if (planned is { Kind: ReportTermKind.Expression, Expression: string expression, Role: not ReportTermRole.Attribute })
                     {
                         if (engine._collaborators.Engine.BindParameters(expression, Binding(QueryexMode.Value)).Value is not string bound)
                         {
@@ -368,7 +520,7 @@ namespace Tellma.Core.Reports
                     }
                 }
 
-                // Only leaf rows drill when a having or a summary's top hides rows a subtotal would count.
+                // Only leaf rows and cells drill when a having or a summary's top hides rows a subtotal would count.
                 return new ReportDrill(segment, filter, terms, Document.DrillColumns ?? [], Plan.Having is not null || (Kind == ReportKind.Summary && Plan.Top is not null));
             }
 

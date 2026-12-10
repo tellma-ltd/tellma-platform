@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
 
@@ -11,8 +12,9 @@ namespace Tellma.Core.Reports
 {
     /// <summary>
     ///     The process-wide collaborators of the report engine: the compiler and its plan cache, the
-    ///     documents' validator, the default titles, the query language engine, and the stacks and
-    ///     query surfaces that name a root's segment and count cap. One per process.
+    ///     documents' validator, the default titles, the query language engine, the stacks and
+    ///     query surfaces that name a root's segment and count cap, and the display names a pivot's
+    ///     members render. One per process.
     /// </summary>
     /// <param name="compiler">The report compiler.</param>
     /// <param name="plans">The plan cache.</param>
@@ -21,6 +23,7 @@ namespace Tellma.Core.Reports
     /// <param name="stacks">The stack registry, which names a root's query segment.</param>
     /// <param name="surfaces">The query surfaces, which hold a root's count cap.</param>
     /// <param name="time">The clock the access decisions are made at.</param>
+    /// <param name="displayNames">The renderer of display names, which captions a pivot's navigation members.</param>
     internal sealed class ReportEngineCollaborators(
         ReportCompiler compiler,
         ReportPlanCache plans,
@@ -28,7 +31,8 @@ namespace Tellma.Core.Reports
         QueryexEngine engine,
         IStackRegistry stacks,
         QuerySurfaces surfaces,
-        TimeProvider time)
+        TimeProvider time,
+        IDisplayNames displayNames)
     {
         /// <summary>The report compiler.</summary>
         public ReportCompiler Compiler { get; } = compiler ?? throw new ArgumentNullException(nameof(compiler));
@@ -53,5 +57,8 @@ namespace Tellma.Core.Reports
 
         /// <summary>The clock.</summary>
         public TimeProvider Time { get; } = time ?? throw new ArgumentNullException(nameof(time));
+
+        /// <summary>The renderer of display names.</summary>
+        public IDisplayNames DisplayNames { get; } = displayNames ?? throw new ArgumentNullException(nameof(displayNames));
     }
 }

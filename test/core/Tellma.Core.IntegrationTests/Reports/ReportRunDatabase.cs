@@ -19,7 +19,8 @@ namespace Tellma.Core.IntegrationTests.Reports
     /// <summary>
     ///     The two tenant databases of <see cref="ConnectDatabase" />, served by the real connect
     ///     prologue, runner, evaluator and report engine, each seeded once with its own widgets: five
-    ///     in the first tenant and two in the second. Each test seeds its own callers, roles and
+    ///     in the first tenant and two in the second. The first tenant also holds a tree of nodes and
+    ///     the links between them that the pivots read. Each test seeds its own callers, roles and
     ///     reports.
     /// </summary>
     /// <param name="sql">The SQL Server the databases are created on.</param>
@@ -31,10 +32,19 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The reports' resource.</summary>
         public const string Reports = "core.Report";
 
+        /// <summary>The nodes' resource.</summary>
+        public const string Nodes = "fixture.Node";
+
+        /// <summary>The links' resource.</summary>
+        public const string Links = "fixture.Link";
+
         /// <summary>
         ///     The first tenant's widgets: W1 to W5, of kinds Plain, Fancy, Plain, Fancy and Plain,
         ///     priced 10.5, none, 30, 40 and 0, due on 2026-01-15, 2026-02-20, 2026-03-10, never and
-        ///     2026-04-05, and of the optional kinds Plain, none, Fancy, none and Plain.
+        ///     2026-04-05, and of the optional kinds Plain, none, Fancy, none and Plain. Then its nodes:
+        ///     N1 (1) with N11 (2) below it, N111 (3) below N11 and N12 (5) below N1; the roots N2 (4)
+        ///     and N3 (6), which no link names. Then eight links, each on one node pointing at another:
+        ///     N1 at N2 and at N111, N11 at N111, N111 at N12, N111 and N2, N12 at N1, and N2 at N11.
         /// </summary>
         private static readonly string[] SeedA =
         [
@@ -46,6 +56,16 @@ namespace Tellma.Core.IntegrationTests.Reports
                 "(3, 'W3', 'Plain', N'Gamma', N'r3', 30, '2026-03-10', 'Fancy')",
                 "(4, 'W4', 'Fancy', N'Delta', N'r4', 40, NULL, NULL)",
                 "(5, 'W5', 'Plain', N'Epsilon', N'r5', 0, '2026-04-05', 'Plain')"),
+            DataQueryDatabase.Stamped(
+                "[fixture].[Nodes]",
+                "[Id], [Code], [Name], [Node], [ParentId]",
+                "(1, 'N1', N'Root', '/1/', NULL)",
+                "(2, 'N11', N'Branch', '/1/1/', 1)",
+                "(3, 'N111', N'Leaf', '/1/1/1/', 2)",
+                "(4, 'N2', N'Other', '/2/', NULL)",
+                "(5, 'N12', N'Twig', '/1/2/', 1)",
+                "(6, 'N3', N'Unused', '/3/', NULL)"),
+            "INSERT INTO [fixture].[Links] ([Id], [NodeId], [OtherNodeId]) VALUES (1, 1, 4), (2, 2, 3), (3, 3, 5), (4, 3, 3), (5, 5, 1), (6, 4, 2), (7, 1, 3), (8, 3, 4);",
         ];
 
         /// <summary>The second tenant's widgets, under the first tenant's ids: B1 and B2, both Plain, priced 7 and 8.</summary>

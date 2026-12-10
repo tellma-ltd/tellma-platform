@@ -1,5 +1,6 @@
 -- version 1, skip 0, take 250001, probe, measured
 -- terms 0,1 | 2 | 3 | - | -
+-- cube rows Navigation keys 0 display core.User(Id@0, Name@1) attributes 3; columns Value keys 2; totals -,-
 SELECT
     [P1].[Id] AS [c0],
     MAX([P1].[Name]) AS [c1],

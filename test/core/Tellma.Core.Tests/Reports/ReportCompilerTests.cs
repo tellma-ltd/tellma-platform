@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
@@ -341,6 +342,55 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal("[Parent].[Id]", fixture.Plan("fixture.Node", ReportKind.Pivot, json).Select);
             // A node's display name is its code, its natural key.
             Assert.Equal("[Parent].[Id], max([Parent].[Code]), max([Parent].[Code])", fixture.Plan("fixture.Node", ReportKind.Pivot, flat).Select);
+        }
+
+        [Fact]
+        public void A_tree_dimension_plans_a_member_statement_over_its_tree_with_its_attributes_made_relative_to_it()
+        {
+            string json = /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "pivot": {
+                    "rows": [ { "path": "Parent", "order": "desc", "attributes": [ { "path": "Parent.Name" }, { "expr": "Parent.Id * 2 + Parent.Parent.Id" }, { "path": "Parent.Parent" } ] } ],
+                    "columns": [ { "path": "Code" } ],
+                    "measures": [ { "expr": "count()" } ],
+                    "rowTotals": true
+                  }
+                }
+                """;
+
+            ReportPlan plan = fixture.Plan("fixture.Node", ReportKind.Pivot, json);
+
+            // --- The structural keys, the display name, then each attribute read from the tree's own rows, with no filter ---
+            ReportMemberPlan members = Assert.Single(plan.Members);
+            Assert.Equal(("fixture.Node", "[Id], [ParentId], [Code], [Name], [Id] * 2 + [Parent].[Id], [Parent].[Id], [Parent].[Code]"), (members.Root.Name, members.Spec.Select));
+            Assert.Null(members.Spec.Filter);
+
+            // --- The layout: the tree's key in the leaf rows, its parent map and display row in the member rows ---
+            CubeLayout cube = plan.Cube!;
+            CubeDimension tree = Assert.Single(cube.Rows);
+            Assert.Equal((ReportTermKind.Navigation, 0, new CubeTree(0, 0, 1), true), (tree.Kind, Assert.Single(tree.Keys), tree.Tree, tree.Descending));
+            Assert.Equal(("fixture.Node", "Id,Code", "0,2"), (tree.Display!.Entity, string.Join(',', tree.Display.Columns), string.Join(',', tree.Display.Ordinals)));
+            Assert.Equal(["3", "4", "fixture.Node 5,6"], tree.Attributes.Select(static attribute => attribute.Display is CubeDisplay display ? display.Entity + " " + string.Join(',', display.Ordinals) : attribute.Ordinal!.Value.ToString(CultureInfo.InvariantCulture)));
+            CubeDimension code = Assert.Single(cube.Columns);
+            Assert.Equal((ReportTermKind.Value, 1, null, null), (code.Kind, Assert.Single(code.Keys), code.Display, code.Tree));
+            Assert.Equal((true, false), (cube.RowTotals, cube.ColumnTotals));
+        }
+
+        [Fact]
+        public void A_flat_pivot_plans_no_member_statement_and_a_term_at_fault_plans_no_cube()
+        {
+            ReportPlan flat = fixture.Plan("fixture.Node", ReportKind.Pivot, /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "tree": false } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""");
+            Assert.True(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent" } ], "columns": [ { "path": "Nope" } ], "measures": [ { "expr": "count()" } ] } }""", out ReportDocument? faulty, out _));
+
+            ReportPlanning planning = fixture.Compiler.Plan(new ReportPlanRequest("fixture.Node", ReportKind.Pivot, faulty!, MultilingualShape.All, 1, QueryexLanguage.Version));
+
+            Assert.Empty(flat.Members);
+            Assert.Equal(ReportTermKind.Navigation, Assert.Single(flat.Cube!.Rows).Kind);
+            Assert.Null(Assert.Single(flat.Cube.Rows).Tree);
+            Assert.NotEmpty(planning.Problems);
+            Assert.Null(planning.Plan!.Cube);
+            Assert.Empty(planning.Plan.Members);
         }
 
         // --- The filter, and where a problem lands ---

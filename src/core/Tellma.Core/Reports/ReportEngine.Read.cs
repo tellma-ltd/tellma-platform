@@ -110,8 +110,9 @@ namespace Tellma.Core.Reports
 
             // Spec 0033 §8.3 steps 4-6: the plan's statement under the root decision's filter, its paths
             // checked by the traversal rule, compiled with the run's arguments, then read with its
-            // capped count in one Read round trip. A refusal raised in the composition is re-checked
-            // once, as a query's is, since no prologue compared the caller's tags for it.
+            // capped count, and a pivot's member statements, in one Read round trip. A refusal raised
+            // in the composition is re-checked once, as a query's is, since no prologue compared the
+            // caller's tags for it.
             /// <summary>Reads the report's statement.</summary>
             /// <param name="sorted">The run's arguments, its defaults bound.</param>
             /// <param name="asked">The page.</param>
@@ -194,6 +195,20 @@ namespace Tellma.Core.Reports
                     throw new ForbiddenException(ForbiddenCode, first.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', first.Path.Segments));
                 }
 
+                // --- A tree's attributes, which its member statement reads on every node: as a navigation into the
+                // tree reads them, under the viewer's own decision on it, so no node the viewer cannot read shows
+                // more than the tree's related projection (§8.2). A refusal names the path as the document wrote it ---
+                foreach (ReportMemberPlan member in Plan.Members)
+                {
+                    IReadOnlyList<TraversalRefusal> reached = engine._traversal.CheckReached(schema, member.Root.Name, member.Reads, Decided);
+                    if (reached.Count > 0)
+                    {
+                        TraversalRefusal first = reached[0];
+                        refusedBy(first.Entity);
+                        throw new ForbiddenException(ForbiddenCode, first.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', [.. member.Under, .. first.Path.Segments]));
+                    }
+                }
+
                 // --- The statement: the page within the top; a page past the top reads the first row's shape only ---
                 ReportStatement? paged = Plan.Statement(root.Filter, asked.Skip, asked.Take, whole: Coded);
                 ReportStatement statement = paged
@@ -231,7 +246,36 @@ namespace Tellma.Core.Reports
                     ? statement.CountCap ?? engine._collaborators.Surfaces.Root(Plan.Root.Name)?.Limits.CountCap ?? StackLimits.Default.CountCap
                     : null;
                 BatchResult<RowPage> rows = batch.Rows(statement.Spec, arguments, new RowQueryOptions { CountCap = countCap, QueryexVersion = Plan.QueryexVersion });
-                return new Executed(statement, paged is null, query.Measures, rows);
+
+                // --- A pivot's member statements, beside it in the same round trip (§8.5 step 5): no row filter and
+                // no traversal check of their structural keys; their attributes' paths were checked above ---
+                List<BatchResult<RowPage>> members = [];
+                foreach (ReportMemberPlan member in Plan.Members)
+                {
+                    QueryexResult<CompiledQuery> tree = engine._collaborators.Engine.CompileQuery(member.Spec, new QueryCompilationOptions
+                    {
+                        Schema = schema,
+                        QueryexVersion = Plan.QueryexVersion,
+                        Parameters = arguments?.Declarations ?? [],
+                        OmittedParameters = arguments?.Omitted ?? [],
+                        HasUser = engine._database.Context.UserId is not null,
+                        Limits = QueryexProfiles.ReportLimits,
+                    });
+                    if (tree.Value is not CompiledQuery read)
+                    {
+                        throw Invalid([.. ReportCompiler.Distinct(tree.Diagnostics.Select(member.Problem))]);
+                    }
+
+                    IReadOnlyList<ReportProblem> refused = ReportCompiler.Unselectable(member, read);
+                    if (refused.Count > 0)
+                    {
+                        throw Invalid(refused);
+                    }
+
+                    members.Add(batch.Rows(member.Spec, arguments, new RowQueryOptions { QueryexVersion = Plan.QueryexVersion }));
+                }
+
+                return new Executed(statement, paged is null, query.Measures, rows, members);
             }
 
             /// <summary>The connected user's decision on reading an entity.</summary>
@@ -281,6 +325,7 @@ namespace Tellma.Core.Reports
         /// <param name="Beyond">Whether the page starts at or past the report's top, so it shows no row.</param>
         /// <param name="Measures">The statement's measures; null when it carries none.</param>
         /// <param name="Rows">The page, its count when one was asked for.</param>
-        private sealed record Executed(ReportStatement Statement, bool Beyond, CompiledMeasures? Measures, BatchResult<RowPage> Rows);
+        /// <param name="Members">A pivot's member statements' rows, one per tree dimension; empty for the other kinds.</param>
+        private sealed record Executed(ReportStatement Statement, bool Beyond, CompiledMeasures? Measures, BatchResult<RowPage> Rows, IReadOnlyList<BatchResult<RowPage>> Members);
     }
 }

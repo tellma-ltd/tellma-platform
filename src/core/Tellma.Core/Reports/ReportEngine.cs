@@ -116,7 +116,7 @@ namespace Tellma.Core.Reports
             {
                 ReportResult result = await run.ExecuteAsync(activity, cancellationToken).ConfigureAwait(false);
                 _metrics.RecordRun(result.Kind, sourceTag, ReportMetrics.Ok, Stopwatch.GetElapsedTime(started));
-                _metrics.RecordRows(result.Kind, result.Table?.Rows.RowCount ?? 0);
+                _metrics.RecordRows(result.Kind, run.Rows);
                 return result;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

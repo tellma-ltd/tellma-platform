@@ -51,7 +51,7 @@ namespace Tellma.Core.Reports
 
             Meter meter = meterFactory.Create(ReportTelemetryNames.MeterName);
             _duration = meter.CreateHistogram<double>(ReportTelemetryNames.RunDuration, "s", "Duration of each report run, by kind, source and outcome.");
-            _rows = meter.CreateHistogram<long>(ReportTelemetryNames.Rows, "{row}", "Rows each report run returned, by kind.");
+            _rows = meter.CreateHistogram<long>(ReportTelemetryNames.Rows, "{row}", "Rows each report run read, by kind: a table's rows, or a pivot's leaf rows.");
             _cancelled = meter.CreateCounter<long>(ReportTelemetryNames.Cancelled, "{run}", "Report runs the caller cancelled.");
         }
 

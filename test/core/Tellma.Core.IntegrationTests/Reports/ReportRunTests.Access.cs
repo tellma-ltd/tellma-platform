@@ -263,19 +263,25 @@ namespace Tellma.Core.IntegrationTests.Reports
         // --- Round trips (spec 0033 §8.3) ---
 
         [Theory]
-        [InlineData(false, false, 1)]
-        [InlineData(false, true, 2)]
-        [InlineData(true, false, 2)]
-        [InlineData(true, true, 3)]
-        public async Task A_run_takes_one_round_trip_plus_one_to_load_a_stored_report_and_one_to_evaluate_defaults(bool stored, bool defaults, int expected)
+        [InlineData(false, false, false, 1)]
+        [InlineData(false, true, false, 2)]
+        [InlineData(true, false, false, 2)]
+        [InlineData(true, true, false, 3)]
+        [InlineData(false, false, true, 1)]
+        [InlineData(true, false, true, 2)]
+        public async Task A_run_takes_one_round_trip_plus_one_to_load_a_stored_report_and_one_to_evaluate_defaults(bool stored, bool defaults, bool trees, int expected)
         {
-            (_, string subject) = await fixture.SeedCallerAsync("Round trips", ReadWidgets);
-            string document = defaults
-                ? /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "From", "type": "Date", "default": "startOfYear(today())" } ], "filter": "DueOn >= @From or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }"""
-                : Codes;
+            (_, string subject) = await fixture.SeedCallerAsync("Round trips", ReadWidgets, ReadLinks, ReadNodes);
+
+            // A pivot of links by their two trees reads each tree's member statement beside its leaf statement.
+            (ReportKind kind, string root, string document) = trees
+                ? (ReportKind.Pivot, ReportRunDatabase.Links, /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Node" } ], "columns": [ { "path": "OtherNode" } ], "measures": [ { "expr": "count()" } ] } }""")
+                : (ReportKind.List, Widgets, defaults
+                    ? /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "From", "type": "Date", "default": "startOfYear(today())" } ], "filter": "DueOn >= @From or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }"""
+                    : Codes);
             ReportRunRequest request = stored
-                ? new ReportRunRequest(await fixture.SaveAsync(subject, ReportKind.List, document), null, null)
-                : Inline(ReportKind.List, document);
+                ? new ReportRunRequest(await fixture.SaveAsync(subject, kind, document, root), null, null)
+                : Inline(kind, document, root: root);
 
             // The first scope warms the caller's connection and set, and the plan.
             _ = await fixture.RunAsync(subject, request);

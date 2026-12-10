@@ -64,6 +64,12 @@ namespace Tellma.Core.Reports
             /// <summary>A list's row identity.</summary>
             private ReportPlanIdentity? _identity;
 
+            /// <summary>A pivot's layout among its rows' columns, once laid out.</summary>
+            private CubeLayout? _cube;
+
+            /// <summary>A pivot's member statements, one per tree dimension.</summary>
+            private readonly List<ReportMemberPlan> _members = [];
+
             /// <summary>Whether the statement groups.</summary>
             private bool Aggregate => request.Kind != ReportKind.List;
 
@@ -151,7 +157,9 @@ namespace Tellma.Core.Reports
                     options.MaxChartPoints + 1,
                     options.MaxPivotRows + 1,
                     Complete: _problems.Count == 0,
-                    ReadInFull: true);
+                    ReadInFull: true,
+                    _cube,
+                    _members);
                 ReportPlan plan = new(parts);
 
                 // --- A ceiling that stopped discovery leaves references no check or run would see: the document's problem, where the text crosses it ---
@@ -259,10 +267,14 @@ namespace Tellma.Core.Reports
                 _top = Top(chart.Top);
             }
 
+            // Spec 0033 §8.5: a pivot reads its facts at leaf grain. Each dimension groups by one key, a
+            // tree by the fact's own node; a flat navigation's labels and its attributes read as max()
+            // beside its key, while a tree's come from its member statement; the measures go to the
+            // statement's measures, never to its select; the rows are ordered by the first key.
             /// <summary>
             ///     A pivot's leaf statement: one key per dimension, row dimensions first, with a flat
             ///     navigation's labels and its attributes as aggregates; its measures as the statement's
-            ///     measures; ordered by the first key.
+            ///     measures; ordered by the first key. Then its layout, with a member statement per tree.
             /// </summary>
             /// <param name="pivot">The block.</param>
             private void PlanPivot(ReportPivot pivot)
@@ -271,26 +283,34 @@ namespace Tellma.Core.Reports
                 Open(At, At, measures: At + "/measures");
 
                 // --- The dimensions: rows, then columns; a tree's labels come from its member statement ---
-                List<ReportPlannedTerm> dimensions = [];
+                List<PivotDimension> dimensions = [];
+                bool complete = true;
                 foreach ((string axis, IReadOnlyList<ReportDimension>? written) in (ReadOnlySpan<(string, IReadOnlyList<ReportDimension>?)>)[("rows", pivot.Rows), ("columns", pivot.Columns)])
                 {
                     for (int index = 0; index < (written?.Count ?? 0); index++)
                     {
                         string pointer = Child($"{At}/{axis}", index);
-                        if (written![index] is ReportDimension dimension
-                            && Plan(dimension, pointer, ReportTermRole.Dimension, labels: !IsTree(dimension)) is ReportPlannedTerm planned)
+                        bool tree = written![index] is ReportDimension candidate && IsTree(candidate);
+                        if (written[index] is ReportDimension dimension
+                            && Plan(dimension, pointer, ReportTermRole.Dimension, labels: !tree) is ReportPlannedTerm planned)
                         {
-                            dimensions.Add(planned);
+                            dimensions.Add(new PivotDimension(planned, dimension, axis == "rows", tree));
+                        }
+                        else
+                        {
+                            complete = false;
                         }
                     }
                 }
 
                 // --- The attributes of a pivot's only row dimension, each an aggregate beside it unless its tree's members carry it ---
-                if (pivot.Rows is [ReportDimension row] && row.Attributes is IReadOnlyList<ReportTerm> attributes)
+                List<ReportPlannedTerm?> attributes = [];
+                if (pivot.Rows is [ReportDimension row] && row.Attributes is IReadOnlyList<ReportTerm> terms)
                 {
-                    for (int index = 0; index < attributes.Count; index++)
+                    bool tree = IsTree(row);
+                    for (int index = 0; index < terms.Count; index++)
                     {
-                        _ = Plan(attributes[index], Child(At + "/rows/0/attributes", index), ReportTermRole.Attribute, labels: !IsTree(row));
+                        attributes.Add(Plan(terms[index], Child(At + "/rows/0/attributes", index), ReportTermRole.Attribute, labels: !tree));
                     }
                 }
 
@@ -303,10 +323,226 @@ namespace Tellma.Core.Reports
                 // --- Ordered by the first key, the leaf rows' grain ---
                 if (dimensions.Count > 0)
                 {
-                    OrderByKey(dimensions[0]);
+                    OrderByKey(dimensions[0].Term);
                 }
 
                 Having(pivot.Having, At + "/having");
+
+                // --- The layout the cube builder reads, with a member statement per tree; none while a term is at fault ---
+                if (complete && attributes.TrueForAll(static attribute => attribute is not null))
+                {
+                    _cube = Layout(pivot, dimensions, [.. attributes.OfType<ReportPlannedTerm>()]);
+                }
+            }
+
+            /// <summary>Lays a pivot's planned dimensions and attributes out for the cube builder, planning a member statement per tree.</summary>
+            /// <param name="pivot">The block.</param>
+            /// <param name="dimensions">The planned dimensions: rows, then columns.</param>
+            /// <param name="attributes">The planned attributes of the only row dimension; empty for none.</param>
+            /// <returns>The layout; null when an attribute of a tree is not under its dimension, which the document's rules refuse.</returns>
+            private CubeLayout? Layout(ReportPivot pivot, List<PivotDimension> dimensions, IReadOnlyList<ReportPlannedTerm> attributes)
+            {
+                List<CubeDimension> rows = [];
+                List<CubeDimension> columns = [];
+                foreach (PivotDimension dimension in dimensions)
+                {
+                    // Only a pivot's only row dimension has attributes (§3.4 rule 6).
+                    IReadOnlyList<ReportPlannedTerm> own = dimension.Row && pivot.Rows is [_] ? attributes : [];
+                    CubeDimension? laid = dimension.Tree ? TreeDimension(dimension, own) : FlatDimension(dimension, own);
+                    if (laid is null)
+                    {
+                        return null;
+                    }
+
+                    (dimension.Row ? rows : columns).Add(laid);
+                }
+
+                return new CubeLayout(rows, columns, pivot.RowTotals == true, pivot.ColumnTotals == true);
+            }
+
+            /// <summary>A flat dimension: its key, its display row and its attributes all among the leaf rows' columns.</summary>
+            /// <param name="dimension">The planned dimension.</param>
+            /// <param name="attributes">Its planned attributes, each read as an aggregate beside it.</param>
+            /// <returns>The dimension's layout.</returns>
+            private CubeDimension FlatDimension(PivotDimension dimension, IReadOnlyList<ReportPlannedTerm> attributes)
+            {
+                ReportPlannedTerm term = dimension.Term;
+                return new CubeDimension(
+                    term.Kind,
+                    term.Kind == ReportTermKind.Text ? term.Ordinals : [term.Ordinals[0]],
+                    Display(term, term.Ordinals),
+                    Tree: null,
+                    dimension.Written.Order == ReportSortOrder.Desc,
+                    [.. attributes.Select(attribute => Attribute(attribute, attribute.Ordinals))]);
+            }
+
+            /// <summary>
+            ///     A tree dimension: its key among the leaf rows' columns; its nodes, their display rows
+            ///     and their attributes from a member statement over the tree, planned here.
+            /// </summary>
+            /// <param name="dimension">The planned dimension.</param>
+            /// <param name="attributes">Its planned attributes, which its member statement reads relative to the tree.</param>
+            /// <returns>The dimension's layout; null when an attribute is not under the dimension.</returns>
+            private CubeDimension? TreeDimension(PivotDimension dimension, IReadOnlyList<ReportPlannedTerm> attributes)
+            {
+                ReportPlannedTerm term = dimension.Term;
+                ReportPath path = term.Path!;
+                EntityDescriptor target = path.Navigation!.Target;
+                if (map.Find(target)?.Tree is not TreeMetadata tree)
+                {
+                    throw new InvalidOperationException($"The tree entity {target.Name} has no tree metadata in the query schema.");
+                }
+
+                // --- The structural keys, read without a traversal check (§8.5 step 5) ---
+                Clause select = new(term.Member);
+                int id = select.Add(Path([target.Key.Name]), ReportSegmentSource.Platform, term.Member, 0);
+                int parent = select.Add(Path([tree.ParentKey.Name]), ReportSegmentSource.Platform, term.Member, 0);
+
+                // --- The display columns: the tree's related projection, which any viewer may read through a navigation ---
+                IReadOnlyList<string> names = DisplayNames(target);
+                List<int> display = [];
+                foreach (string name in names)
+                {
+                    display.Add(string.Equals(name, target.Key.Name, StringComparison.Ordinal)
+                        ? id
+                        : select.Add(Path(name.Split('.')), ReportSegmentSource.Platform, term.Member, 0));
+                }
+
+                // --- The attributes, made relative to the tree, with the paths they read on it, which every run checks
+                // as a navigation into the tree (§8.2) ---
+                List<CubeAttribute> laid = [];
+                List<PathUse> reads = [];
+                foreach (ReportPlannedTerm attribute in attributes)
+                {
+                    if (RelativeItems(attribute, path.Names, reads) is not List<string> items)
+                    {
+                        return null;
+                    }
+
+                    List<int> ordinals = [.. items.Select(item => select.Add(item, ReportSegmentSource.Derived, attribute.Member, attribute.Text.Length))];
+                    laid.Add(Attribute(attribute, ordinals));
+                }
+
+                int statement = _members.Count;
+                _members.Add(new ReportMemberPlan(target, select.Build()!, path.Names, reads));
+                return new CubeDimension(
+                    ReportTermKind.Navigation,
+                    [term.Ordinals[0]],
+                    new CubeDisplay(map.Find(target)?.Name, names, display),
+                    new CubeTree(statement, id, parent),
+                    dimension.Written.Order == ReportSortOrder.Desc,
+                    laid);
+            }
+
+            /// <summary>An attribute's layout over the columns that hold its items.</summary>
+            /// <param name="attribute">The planned attribute.</param>
+            /// <param name="ordinals">The columns of its items, in the order its kind selects them.</param>
+            /// <returns>The attribute: a display row for a navigation or a text, else one value.</returns>
+            private CubeAttribute Attribute(ReportPlannedTerm attribute, IReadOnlyList<int> ordinals)
+            {
+                return Display(attribute, ordinals) is CubeDisplay display
+                    ? new CubeAttribute(Ordinal: null, display)
+                    : new CubeAttribute(ordinals[0], Display: null);
+            }
+
+            /// <summary>The display row of a navigation or a text term over the columns that hold its items.</summary>
+            /// <param name="term">The term.</param>
+            /// <param name="ordinals">The columns: a navigation's key and display-name columns, or a text's twins.</param>
+            /// <returns>The display row; null for a value or an expression.</returns>
+            private CubeDisplay? Display(ReportPlannedTerm term, IReadOnlyList<int> ordinals)
+            {
+                return term.Path switch
+                {
+                    { Kind: ReportTermKind.Navigation, Navigation: NavigationDescriptor navigation } => new CubeDisplay(map.Find(navigation.Target)?.Name, DisplayNames(navigation.Target), ordinals),
+                    { Kind: ReportTermKind.Text } text => new CubeDisplay(Entity: null, text.Twins, ordinals),
+                    _ => null,
+                };
+            }
+
+            /// <summary>
+            ///     An attribute's items made relative to its tree dimension's entity, as the member
+            ///     statement selects them: <c>Center.Code</c> becomes <c>Code</c>.
+            /// </summary>
+            /// <param name="attribute">The planned attribute.</param>
+            /// <param name="under">The dimension's navigations from the root, in the schema's spelling.</param>
+            /// <param name="reads">Receives each path the items read, from the tree entity.</param>
+            /// <returns>The items; null when a path of the attribute is not under the dimension.</returns>
+            private List<string>? RelativeItems(ReportPlannedTerm attribute, IReadOnlyList<string> under, List<PathUse> reads)
+            {
+                // --- A path: the items a list reads, without the dimension's navigations ---
+                if (attribute.Path is ReportPath path)
+                {
+                    if (!Under(path.Names, under, allowEqual: path.Kind == ReportTermKind.Navigation))
+                    {
+                        return null;
+                    }
+
+                    string[] relative = [.. path.Names.Skip(under.Count)];
+                    List<string[]>? segments = path.Kind switch
+                    {
+                        ReportTermKind.Value => [relative],
+                        ReportTermKind.Text => [.. path.Twins.Select(twin => (string[])[.. relative[..^1], twin])],
+                        ReportTermKind.Navigation => [.. DisplayNames(path.Navigation!.Target).Select(column => (string[])[.. relative, .. column.Split('.')])],
+                        ReportTermKind.Image or ReportTermKind.File or ReportTermKind.Expression or _ => null,
+                    };
+                    if (segments is null)
+                    {
+                        return null;
+                    }
+
+                    QueryexTextSite site = new(attribute.Member, new QueryexSpan(0, attribute.Text.Length));
+                    reads.AddRange(segments.Select(read => new PathUse(read, site)));
+                    return [.. segments.Select(static read => Path(read))];
+                }
+
+                // --- An expression: each path it reads, rewritten in place, the last first so earlier spans hold ---
+                string text = attribute.Expression!;
+                DiscoveryResult discovered = compiler._engine.Discover(text, new DiscoveryOptions
+                {
+                    Schema = map.Schema,
+                    Root = _root,
+                    Mode = QueryexMode.Value,
+                    QueryexVersion = request.QueryexVersion,
+                    Limits = QueryexProfiles.ReportLimits,
+                });
+
+                // A hierarchy predicate reports its key path twice, at one site; the first is the path as written.
+                PathUse[] uses = [.. discovered.Paths.DistinctBy(static use => use.Site.Span).OrderByDescending(static use => use.Site.Span.Start)];
+                StringBuilder rewritten = new(text);
+                foreach (PathUse use in uses)
+                {
+                    if (!Under(use.Segments, under, allowEqual: false))
+                    {
+                        return null;
+                    }
+
+                    _ = rewritten.Remove(use.Site.Span.Start, use.Site.Span.Length)
+                        .Insert(use.Site.Span.Start, Path(use.Segments.Skip(under.Count)));
+                }
+
+                // Every path it reads, a hierarchy predicate's tree position included, from the tree entity.
+                foreach (PathUse use in discovered.Paths)
+                {
+                    if (!Under(use.Segments, under, allowEqual: false))
+                    {
+                        return null;
+                    }
+
+                    reads.Add(new PathUse([.. use.Segments.Skip(under.Count)], use.Site));
+                }
+
+                return [rewritten.ToString()];
+            }
+
+            /// <summary>Whether a path starts with a dimension's navigations, ignoring case as the query language matches names.</summary>
+            /// <param name="names">The path's segments.</param>
+            /// <param name="under">The dimension's navigations.</param>
+            /// <param name="allowEqual">Whether the path may be the dimension itself.</param>
+            /// <returns>True when it does.</returns>
+            private static bool Under(IReadOnlyList<string> names, IReadOnlyList<string> under, bool allowEqual)
+            {
+                return (names.Count > under.Count || (allowEqual && names.Count == under.Count))
+                    && under.Select((name, index) => string.Equals(name, names[index], StringComparison.OrdinalIgnoreCase)).All(static same => same);
             }
 
             /// <summary>Plans one term: resolves it, adds its items where its role puts them, and records it.</summary>
@@ -544,11 +780,17 @@ namespace Tellma.Core.Reports
             /// <returns>The columns' paths, the key first.</returns>
             private List<string> DisplayColumns(ReportPath path)
             {
-                EntityDescriptor target = path.Navigation!.Target;
-                IReadOnlyList<string> columns = map.Find(target) is EntityMetadata entity
+                return [.. DisplayNames(path.Navigation!.Target).Select(column => Path([.. path.Names, .. column.Split('.')]))];
+            }
+
+            /// <summary>An entity's key and display-name columns, as the display names' renderer lists them for the tenant's shape.</summary>
+            /// <param name="target">The entity.</param>
+            /// <returns>The columns' names, dotted past a navigation, the key first.</returns>
+            private IReadOnlyList<string> DisplayNames(EntityDescriptor target)
+            {
+                return map.Find(target) is EntityMetadata entity
                     ? compiler._displayNames.Columns(entity.Name, map.Shape)
                     : [target.Key.Name];
-                return [.. columns.Select(column => Path([.. path.Names, .. column.Split('.')]))];
             }
 
             /// <summary>The orderings as written: each column's ordering items, or an expression.</summary>
@@ -750,6 +992,13 @@ namespace Tellma.Core.Reports
                 return string.Join('.', names.Select(static name => $"[{name}]"));
             }
         }
+
+        /// <summary>One planned dimension of a pivot.</summary>
+        /// <param name="Term">The planned term.</param>
+        /// <param name="Written">The dimension as the document writes it.</param>
+        /// <param name="Row">Whether it is a row dimension; false for a column dimension.</param>
+        /// <param name="Tree">Whether it is shown as a tree.</param>
+        private sealed record PivotDimension(ReportPlannedTerm Term, ReportDimension Written, bool Row, bool Tree);
 
         /// <summary>A clause being composed: its items, separated by commas, and where each came from.</summary>
         /// <param name="owner">The pointer a problem of the clause as a whole is reported at.</param>

@@ -25646,31 +25646,6 @@
         },
         "description": "The answer of the users' `issue-credentials` action: the service account's new client\nid and its secret, which crosses the wire once, in this answer, and is stored nowhere."
       },
-      "CubeCell": {
-        "required": [
-          "row",
-          "column",
-          "values"
-        ],
-        "type": "object",
-        "properties": {
-          "row": {
-            "type": "integer",
-            "description": "The row member's id.",
-            "format": "int32"
-          },
-          "column": {
-            "type": "integer",
-            "description": "The column member's id.",
-            "format": "int32"
-          },
-          "values": {
-            "type": "array",
-            "description": "The measures' values; a null for a measure with no value."
-          }
-        },
-        "description": "One cell of a pivot: its row and column members, and its measures' values in measure order."
-      },
       "CubeLevel": {
         "required": [
           "dimension",
@@ -25680,7 +25655,7 @@
         "properties": {
           "dimension": {
             "type": "integer",
-            "description": "The dimension's position on its axis.",
+            "description": "The dimension's position among its own axis's dimensions, from 0.",
             "format": "int32"
           },
           "level": {
@@ -25707,7 +25682,7 @@
         "properties": {
           "id": {
             "type": "integer",
-            "description": "The member's id within its axis; the axis total is 0.",
+            "description": "The member's id within its axis and this result, numbered in pre-order after the members\nare sorted: the axis total is 0, and the other members count from 1. Another run may\nnumber the same member otherwise; across runs, a member is its chain of dimension, kind\nand key.",
             "format": "int32"
           },
           "parent": {
@@ -25715,7 +25690,7 @@
               "null",
               "integer"
             ],
-            "description": "The member one level up; null for the axis total.",
+            "description": "The member one level up; null for the axis total, and for a first-level member of an axis without one.",
             "format": "int32"
           },
           "depth": {
@@ -25729,12 +25704,12 @@
           },
           "dimension": {
             "type": "integer",
-            "description": "The member's dimension on its axis.",
+            "description": "The member's dimension: its position among its own axis's dimensions, from 0; 0 for the axis total.",
             "format": "int32"
           },
           "level": {
             "type": "integer",
-            "description": "The member's level in its dimension.",
+            "description": "The member's level in its dimension: a tree node's depth in its tree, 1 at a root, and a\nnode's own rows one deeper than the node; 1 for a tree's (None); 0 in a flat dimension and\nfor the axis total.",
             "format": "int32"
           },
           "key": {
@@ -25743,7 +25718,7 @@
                 "type": "null"
               },
               {
-                "description": "The member's id or value; null for (None).",
+                "description": "The member's id or value; null for (None) and the axis total.",
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
@@ -25754,7 +25729,7 @@
                 "type": "null"
               },
               {
-                "description": "A navigation's or a text term's display row; null otherwise.",
+                "description": "A navigation's or a text term's display row, an object named in camelCase with its\nabsent values left out: a navigation's id and display-name columns, or a text's slots;\nnull otherwise.",
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
@@ -29201,7 +29176,7 @@
               "null",
               "integer"
             ],
-            "description": "A pivot dimension's position among its axis's dimensions; null otherwise.",
+            "description": "A pivot dimension's position among its own axis's dimensions, counted from 0 on each axis,\nso a row dimension and a column dimension can both be 0; a pivot attribute's dimension's,\nwhich is 0, the only row dimension; null otherwise.",
             "format": "int32"
           },
           "axis": {
@@ -29209,7 +29184,7 @@
               "null",
               "integer"
             ],
-            "description": "A pivot dimension's axis: 0 for rows, 1 for columns; null otherwise.",
+            "description": "A pivot dimension's or attribute's axis: 0 for rows, 1 for columns; null otherwise.",
             "format": "int32"
           },
           "expand": {
@@ -29243,35 +29218,32 @@
             "items": {
               "$ref": "#/components/schemas/CubeLevel"
             },
-            "description": "The row axis's levels present in the data."
+            "description": "The row axis's levels present in the data, by dimension, then level."
           },
           "columnLevels": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CubeLevel"
             },
-            "description": "The column axis's levels present in the data."
+            "description": "The column axis's levels present in the data, by dimension, then level."
           },
           "rowMembers": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CubeMember"
             },
-            "description": "The row axis's members, each linked to its parent."
+            "description": "The row axis's members in pre-order, each linked to its parent: a member, then its children in display order."
           },
           "columnMembers": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CubeMember"
             },
-            "description": "The column axis's members, each linked to its parent."
+            "description": "The column axis's members in pre-order, each linked to its parent."
           },
           "cells": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CubeCell"
-            },
-            "description": "The cells with surviving facts; a cell absent has none."
+            "description": "The cells with surviving facts, by row member, then column member, each one array of its row\nmember's id, its column member's id and its measures' values; a cell absent has none."
           }
         },
         "description": "A pivot's result: one member tree per axis, and its sparse cells."

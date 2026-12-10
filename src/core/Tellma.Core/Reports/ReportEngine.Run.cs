@@ -36,6 +36,9 @@ namespace Tellma.Core.Reports
             /// <summary>The report's kind; null until the report is loaded.</summary>
             public ReportKind? Kind { get; private set; }
 
+            /// <summary>The rows the run read: a table's rows, or a pivot's leaf rows; 0 until shaped.</summary>
+            public int Rows { get; private set; }
+
             /// <summary>The stored report's id; null for an inline or a coded report.</summary>
             private int? _id;
 
@@ -95,10 +98,6 @@ namespace Tellma.Core.Reports
                 // --- 1. The report: who may see it, its document, its plan ---
                 await LoadAsync(cancellationToken).ConfigureAwait(false);
                 _ = activity?.SetTag(ReportTelemetryNames.KindActivityTag, ReportMetrics.KindName(Kind!.Value));
-                if (Kind == ReportKind.Pivot)
-                {
-                    throw new InvalidOperationException("This server does not run pivot reports yet.");
-                }
 
                 // --- The root's grant: a run never reads what its caller may not ---
                 _ = await engine._evaluator.RequireAsync(_root, AccessActions.Read, cancellationToken).ConfigureAwait(false);
@@ -113,8 +112,10 @@ namespace Tellma.Core.Reports
                 // --- 4-6. The statement under the caller's filter, compiled and executed in one round trip ---
                 Executed executed = await ReadAsync(sorted, asked, cancellationToken).ConfigureAwait(false);
 
-                // --- The answer ---
-                return Shape(sorted, asked, executed);
+                // --- The answer: a pivot's cube, rolled up in C#; any other kind's table ---
+                return Kind == ReportKind.Pivot
+                    ? ShapePivot(sorted, executed, cancellationToken)
+                    : Shape(sorted, asked, executed);
             }
 
             /// <summary>The page the run returns: a coded report's one page of the most rows, else the request's, else the default.</summary>

@@ -15,16 +15,18 @@ using Tellma.Core.Reports;
 namespace Tellma.Core.Tests.Reports
 {
     /// <summary>
-    ///     The SQL each report kind compiles to, and the SQL of each query language feature a report
-    ///     leans on: an omitted parameter, a constant statement of defaults, the Umm al-Qura and
-    ///     Ethiopic calendars, the start of a quarter, and a statement's measures and their partials.
+    ///     The SQL each report kind compiles to, a pivot's member statements over its trees among it,
+    ///     and the SQL of each query language feature a report leans on: an omitted parameter, a
+    ///     constant statement of defaults, the Umm al-Qura and Ethiopic calendars, the start of a
+    ///     quarter, and a statement's measures and their partials.
     /// </summary>
     /// <remarks>
     ///     <para>
     ///         Each case is checked and normalized as a save would, planned, and its statement compiled
     ///         as a run compiles it; the stored file holds the statement's shape, the SQL, the
-    ///         parameter table, the result columns and any measures. A change in planning then arrives
-    ///         as a diff somebody reads.
+    ///         parameter table, the result columns and any measures, then a pivot's cube layout and
+    ///         each of its member statements. A change in planning then arrives as a diff somebody
+    ///         reads.
     ///     </para>
     ///     <para>
     ///         Setting <c>TELLMA_UPDATE_GOLDENS=1</c> rewrites the files and then fails on purpose, so a
@@ -89,6 +91,22 @@ namespace Tellma.Core.Tests.Reports
                     "columns": [ { "path": "Kind" } ],
                     "measures": [ { "expr": "sum(Price)" }, { "expr": "sum(Price) / count()" } ],
                     "having": "count() > 1"
+                  }
+                }
+                """),
+            ["pivot-tree"] = new(
+                "fixture.Link",
+                ReportKind.Pivot,
+                /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "parameters": [ { "key": "Under", "type": "Numeric" } ],
+                  "pivot": {
+                    "rows": [ { "path": "Node", "order": "desc", "attributes": [ { "path": "Node.Name" }, { "path": "Node.Parent" }, { "expr": "descendantOf(Node.Id, @Under)" } ] } ],
+                    "columns": [ { "path": "OtherNode" }, { "path": "OtherNode.Code", "expand": false } ],
+                    "measures": [ { "expr": "count()" }, { "expr": "max(OtherNode.Name)" } ],
+                    "rowTotals": true,
+                    "columnTotals": true
                   }
                 }
                 """),
@@ -174,7 +192,21 @@ namespace Tellma.Core.Tests.Reports
                         Limits = QueryexProfiles.ReportLimits,
                     });
                 Assert.Empty(compiled.Diagnostics);
-                rendered = Header(plan, statement) + Render(compiled.Value!);
+                StringBuilder all = new(Header(plan, statement) + Render(compiled.Value!));
+
+                // --- A pivot's member statements, each compiled as the run compiles it beside the leaf ---
+                for (int index = 0; index < plan.Members.Count; index++)
+                {
+                    ReportMemberPlan members = plan.Members[index];
+                    QueryexResult<CompiledQuery> tree = fixture.Engine.CompileQuery(
+                        members.Spec,
+                        new QueryCompilationOptions { Schema = schema, QueryexVersion = plan.QueryexVersion, Parameters = declared, Limits = QueryexProfiles.ReportLimits });
+                    Assert.Empty(tree.Diagnostics);
+                    _ = all.Append("\n-- members ").Append(index.ToString(CultureInfo.InvariantCulture)).Append(" over ").Append(members.Root.Name).Append('\n')
+                        .Append(Render(tree.Value!));
+                }
+
+                rendered = all.ToString();
             }
 
             Check(name, rendered);
@@ -232,7 +264,60 @@ namespace Tellma.Core.Tests.Reports
                 _ = rendered.Append('\n');
             }
 
+            if (plan.Cube is CubeLayout cube)
+            {
+                _ = rendered.Append("-- cube rows ").Append(Dimensions(cube.Rows))
+                    .Append("; columns ").Append(Dimensions(cube.Columns))
+                    .Append("; totals ").Append(cube.RowTotals ? "rows" : "-").Append(',').Append(cube.ColumnTotals ? "columns" : "-")
+                    .Append('\n');
+            }
+
             return rendered.ToString();
+        }
+
+        /// <summary>Renders an axis of a pivot's cube layout: each dimension's kind, keys, tree, display row, order and attributes.</summary>
+        /// <param name="dimensions">The axis's dimensions.</param>
+        /// <returns>The rendered axis.</returns>
+        private static string Dimensions(IReadOnlyList<CubeDimension> dimensions)
+        {
+            return dimensions.Count == 0 ? "-" : string.Join(" | ", dimensions.Select(static dimension =>
+            {
+                StringBuilder rendered = new();
+                _ = rendered.Append(dimension.Kind).Append(" keys ").Append(string.Join(',', dimension.Keys));
+                if (dimension.Tree is CubeTree tree)
+                {
+                    _ = rendered.Append(" tree ").Append(tree.Statement.ToString(CultureInfo.InvariantCulture))
+                        .Append(" (id ").Append(tree.Id.ToString(CultureInfo.InvariantCulture))
+                        .Append(", parent ").Append(tree.Parent.ToString(CultureInfo.InvariantCulture)).Append(')');
+                }
+
+                if (dimension.Display is CubeDisplay display)
+                {
+                    _ = rendered.Append(" display ").Append(Display(display));
+                }
+
+                if (dimension.Descending)
+                {
+                    _ = rendered.Append(" desc");
+                }
+
+                if (dimension.Attributes.Count > 0)
+                {
+                    _ = rendered.Append(" attributes ").Append(string.Join(", ", dimension.Attributes.Select(static attribute => attribute.Display is CubeDisplay shown
+                        ? Display(shown)
+                        : attribute.Ordinal!.Value.ToString(CultureInfo.InvariantCulture))));
+                }
+
+                return rendered.ToString();
+            }));
+        }
+
+        /// <summary>Renders a display row's layout: its entity, then each column at its ordinal.</summary>
+        /// <param name="display">The display row's layout.</param>
+        /// <returns>The rendered layout.</returns>
+        private static string Display(CubeDisplay display)
+        {
+            return (display.Entity ?? "text") + "(" + string.Join(", ", display.Columns.Zip(display.Ordinals, static (column, ordinal) => column + "@" + ordinal.ToString(CultureInfo.InvariantCulture))) + ")";
         }
 
         /// <summary>Renders a compiled statement: the SQL, the parameter table, the columns and any measures.</summary>
