@@ -386,6 +386,27 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-510 — Report pivot performance budget: which runs it applies to
+
+- **Context:** spec 0033 §15 gives a 2 s budget for the pivot at its caps "on the CI SQL tier", but no spec defines that tier, or says anything about warm-up, repeated runs or an override. PC-192's nightly test first held the best of three warm runs. Its first review judged that too lenient.
+- **Ruling (interim):**
+  - Every warm run must be within 2 s.
+  - The cold first run is reported but not asserted.
+  - `TELLMA_REPORT_PIVOT_BUDGET_MS` can override the budget.
+  - PC-192 declares this as a deviation. Locally the best warm run took 430 ms, and the heap peaked at 443 MB of the 512 MB budget.
+- **For Ahmad:** define "the CI SQL tier" in 0033 §15, or replace it with the nightly runner, and say whether warm runs, the cold run or both count.
+
+## D-509 — Pinned-list integration tests join the local integration checks
+
+- **Context:** PC-191's and PC-202's first integrate CI runs both failed on integration tests that pin a whole list. The tests broke only because those checkpoints added a route, a table or a securable:
+  - ProjectedRouteTests, for projected routes;
+  - DataBatchTests, for change-tracked tables;
+  - AccessSchemaTests, for system-versioned tables;
+  - AccessEvaluationTests, for securables and actions.
+
+  The local integration checks ran only the checkpoint's own classes, so they missed these tests.
+- **Ruling (orchestrator judgement; PROCESS is silent):** when a checkpoint adds a route, a table or a securable, its local checks before integrating include these list-pinning classes. That means the four above plus any others found by grepping for the list literals. Each class runs on the PR-tier filter. Briefs from PC-192 on carry this line, and running a whole integration project is still not required.
+
 ## D-508: report export spec notes for Ahmad (PC-191)
 
 - **Coded report export permission.** Spec 0033 §2.2's route table requires `core.Report` Read on `reports/export` for coded keys. The invoker also checks the report's own securable. So a user who holds only a coded report's securable sees Export in the client but gets a 403. PC-191 keeps the route as the spec has it.
