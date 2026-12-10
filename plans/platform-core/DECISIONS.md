@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-499: @tellma/core primary ceiling 57.5 to 58 at PC-195's integration (2026-12-09)
+
+PC-195's merge with platform-core measured the `@tellma/core` primary at 57.53 KB, 0.03 over its 57.5 ceiling. PC-195 adds 0.26 KB of it: the `tmReports` declaration and `tmInlineReport`, which spec 0034 requires on the primary. Platform-core's new code since the last raise adds about 0.05. The implementer found no saving, since everything else for reports already loads inside `/reports`. It raised the ceiling to 58 (the measurement rounded up to the next 0.5 KB), with a budgetNotes entry. The gzip-9 cap is unchanged at 57.43 of 57.5.
+
+Ruling: accepted under D-031, because the bytes are spec'd and not accidental growth. I checked the measurement against the integration report. The raise landed in a commit with no ": integrate", so CI skipped it; an empty "PC-195: integrate (primary ceiling under D-031)" commit runs CI on the final tree. Acme initialJs is 244.15 of 245.
+
 ## D-498: report client spec gaps go to Ahmad (PC-195)
 
 PC-195's second review (0/2/8) found two gaps that the specs leave open; neither blocks.

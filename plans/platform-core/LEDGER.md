@@ -161,7 +161,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-F172 | The app's CSP applies inside `blob:` frames: WebKit refuses the email body frame (and likely the PDF preview frame, `tm-file-preview-content.ts` ~417, which also still binds a bypassed `src` through Angular's `angular#unsafe-bypass` policy) under `frame-ancestors 'none'`, and `font-src 'self'` blocks email `data:` fonts in every engine; needs Ahmad's ruling (D-496: widen SpaHosting CSP, `srcdoc` + Trusted HTML, or server-served email document), then unskip the outgoing-emails frame steps in firefox/webkit | open (ruling) | | | PC-215 fix3 |
 | PC-F173 | Pages answered by the service worker may run without the app's CSP: in Playwright a worker-answered navigation carries no `Content-Security-Policy` header (`fromServiceWorker` true) while the server's `index.html` response does; verify outside Playwright and, if confirmed, make the worker keep (or re-apply) the policy on navigations | open (security) | | | PC-215 fix3 |
 | PC-F174 | e2e `openPanel` (support/entity.ts ~144) toggle race: the Columns/Filters buttons toggle their panel, and a re-press that lands after the 3 s per-press wait but before the lazy chunk opens the panel (chunks queue ~3 s behind the service worker's prefetch) closes it again, so the helper can return a closing panel. Fix: a per-press wait longer than the chunk stall, then confirm the panel is still shown a few frames later; then un-quarantine entity-axe.spec.ts :84 and re-check the quarantined path-picker-rtl :129/:209 and expression-editor :88 'closed' flows | open | | | PC-185 CI |
-| PC-195 | pc-2 | pc/PC-195 | integrating | held at fix2 89b8c23d (R2 10/10 fixed; background flag = deviation 11 for D-498; ./reports 14.34/14.5; initialJs 244.11; merge-tree: expected core-testing README conflict only); R2 0/2/8 (R2-1 inline report identity reset on every studio edit; R2-2 summary key links depend on unspecified server role -> List only, carry PC-186, D-498; R2-3 Refresh shrinks first page; R2-5 case-insensitive arg keys; R2-9 background flag for coded hatches -> D-498); fix1 dfa09fc2 (R1 16/16 answered; Arabic tm.report in ./dashboards-strings 1->1.5; ./reports 13.5->14.5; initialJs 244.12; merge-tree conflict in core-testing README row vs PC-215, keep both at integration); R2 aa869158dc8d39b8f xhigh (escalated); R1 0/4/12 -> escalated to R2 (inherit xhigh; >=4 major): R1-1 first run of unknown kind sends no take/includeCount (conform to 0034 §3.2: take 1000, includeCount); R1-2 footer layout shift; R1-3 Arabic tm.report strings now in this checkpoint; R1-4 untested rules; carries to PC-198/PC-199/PC-188; impl f3df1405 (7 deviations: share/transfer + /sharing, page hatches, studio, Arabic tm.report deferred; ./reports 13.11/13.5 new budget; initialJs 244.12; primary 57.48/57.5); R1 a53a0ef3e7133f602 high | aa4d1af7e0361e4f1 | 2026-12-09 |
+| PC-186 | pc-3 | pc/PC-186 | impl | xhigh; two-review list (R2 inherit xhigh); carry PC-195 R2-2 summary key role | a03459723460e1f06 | 2026-12-09 |
 
 ## Fix items
 
@@ -489,6 +489,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | Acme e2e settings.spec.ts :266 "replaces a secret without ever showing it, then clears it" [chromium-ar, ubuntu]: chunk ERR_ABORTED after the worker-answered document, ChunkLoadError, offline view (CI 48327976067) | quarantined by PC-183 49eaecaa | PC-F141 | 2026-12-09 |
 | Acme e2e transfer-pages.spec.ts :34 Imports page follow [chromium-ar, ubuntu]: one-shot running fake overtaken by a real re-read on job.changed (CI 48327976067) | fixed by PC-183 49eaecaa (fake holds until released) | - | 2026-12-09 |
 | acme e2e [chromium-ar] entity-axe.spec.ts:84 dark 'the column editor, the Filters popup ... pass axe': column editor closed before the Add expression click, 60 s timeout, retry passed (CI 48425921764, shard 2); quarantined light+dark in 063709fc | 2026-12-09 | PC-F174 |
+| acme e2e [chromium-ar] details-paging.spec.ts:65: pagerPosition read 33 not 34 at :95 (CI 48439103304, shard 2); landed() passed on the previous record before Next's load began | 2026-12-09 | fixed in PC-195 0470cf89 (polling reads) |
 
 ## Deferred tests
 
@@ -691,7 +692,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-183 | 0033-b | 3 | done (49eaecaa; pc 48335850176 green; fast-forward; transfer-pages:34 fake held until released; settings:266 quarantined under PC-F141) | | | |
 | PC-184 | 0033-c | 3 | done f2177fe3 | | | |
 | PC-185 | 0033-d | 3 | done 063709fc (integrate 3eba10a9 + CI fixes; CI 48431379231 green; entity-axe :84 quarantined under PC-F174) | | | |
-| PC-186 | 0033-e | 3 | todo | | | carry (PC-195 R2-2): a summary result's key columns must carry a role the client won't link (not `Column`; spec 0033 is silent, D-498) |
+| PC-186 | 0033-e | 3 | in progress (pc-3) | | | carry (PC-195 R2-2): a summary result's key columns must carry a role the client won't link (not `Column`; spec 0033 is silent, D-498) |
 | PC-187 | 0033-f | 3 | todo | | | |
 | PC-188 | 0033-g | 3 | todo | | | carry (PC-195 R1-14): the server's codedReports emitter sends `route` as a TmApi route (e.g. `acme-reports/credit-exposure`) |
 | PC-189 | 0016-g | 3 | done (5db6ce36; pc 45106690719 green on 5db6ce36; the earlier run 45094742817 was cancelled by the Windows timeout fixed in PC-F74) | ecede97, ed5d0ed, 22dfbd3, 905e9f4, 0e1aed8, 5db6ce3 (pc/PC-189) | | |
@@ -700,7 +701,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-192 | 0033-i | 3 | todo | | | |
 | PC-193 | 0034-a | 3 | done (94ac0b22; CI 44024306068 green) | 0e2ea82, 5a16ff3, 141953f, 94ac0b2 (pc/PC-193) | | carry (D-102): if PC-F50 integrated first, move tiles.loadFailed into ./tiles-tree's own string registration via the new seam, with its Arabic string and the parity test |
 | PC-194 | 0034-b | 3 | done (a3fc777e; CI 44086742988 red → PC-F55; green 44100453494 on ae550897) | 7f81317, 307999b, 650bf34, 9ee401c, defdad0, 66f3e37, a3fc777 (pc/PC-194) | | |
-| PC-195 | 0034-c | 3 | in progress (pc-2) | | | |
+| PC-195 | 0034-c | 3 | done 477b1c79 (integrate 925c0f74 + primary 57.5->58 D-499 + CI fixes 0470cf89; CI 48444868880 green) | | | |
 | PC-196 | 0034-d | 3 | todo | | | |
 | PC-197 | 0034-e | 3 | todo | | | |
 | PC-198 | 0034-f | 3 | todo | | | carry (PC-195 R1-14): tmShareDialog/tmTransferDialog loaders from @tellma/core/sharing and their wiring into tmReports actions; tmReports search/details hatches |
