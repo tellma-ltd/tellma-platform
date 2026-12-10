@@ -47,7 +47,7 @@ namespace Tellma.Core.Tests.Sharing
             Metadata = _services.GetRequiredService<IEntityMetadataProvider>();
             StackDescriptor descriptor = _services.GetRequiredService<IStackRegistry>().Find("core.Report")
                 ?? throw new InvalidOperationException("The composition has no reports' stack.");
-            Service = new ReportsUnderTest(new DescriptorPipelines(descriptor), Commands, Dashboards, new UnusedAudiences(), _services.GetRequiredService<ReportServiceDependencies>());
+            Service = new ReportsUnderTest(new DescriptorPipelines(descriptor), Commands, Dashboards, new UnusedAudiences(), Engine, _services.GetRequiredService<ReportServiceDependencies>());
         }
 
         /// <summary>The model's entity metadata.</summary>
@@ -64,6 +64,9 @@ namespace Tellma.Core.Tests.Sharing
 
         /// <summary>The loader, which answers what the test scripts.</summary>
         public ScriptedLoader Loader { get; } = new();
+
+        /// <summary>The report engine, which records each run.</summary>
+        public RecordingEngine Engine { get; } = new();
 
         /// <summary>The service under test.</summary>
         public ReportsUnderTest Service { get; }
@@ -192,10 +195,16 @@ namespace Tellma.Core.Tests.Sharing
     /// <param name="commands">The sharing commands.</param>
     /// <param name="dashboards">The dashboards' read-through.</param>
     /// <param name="audiences">The audience resolver.</param>
+    /// <param name="engine">The report engine.</param>
     /// <param name="dependencies">The platform's collaborators.</param>
     internal sealed class ReportsUnderTest(
-        IEntityPipelineFactory factory, IShareCommands<Report> commands, IDashboardReadThrough dashboards, IAudienceResolver audiences, ReportServiceDependencies dependencies)
-        : ReportService(factory, commands, dashboards, audiences, dependencies)
+        IEntityPipelineFactory factory,
+        IShareCommands<Report> commands,
+        IDashboardReadThrough dashboards,
+        IAudienceResolver audiences,
+        IReportEngine engine,
+        ReportServiceDependencies dependencies)
+        : ReportService(factory, commands, dashboards, audiences, engine, dependencies)
     {
         /// <summary>Why a row refuses an ability, as the permissions extra asks.</summary>
         /// <param name="row">The row.</param>
@@ -204,6 +213,14 @@ namespace Tellma.Core.Tests.Sharing
         public string? Refuse(Report row, string ability)
         {
             return RefuseOnRecord(row, ability);
+        }
+
+        /// <summary>Runs a report, as the invoker does once the run's securable is evaluated.</summary>
+        /// <param name="request">The request.</param>
+        /// <returns>The result.</returns>
+        public Task<ReportResult> RunReportAsync(ReportRunRequest request)
+        {
+            return RunAsync(request, TestContext.Current.CancellationToken);
         }
 
         /// <summary>Runs the share action over a context the test built.</summary>
@@ -305,6 +322,24 @@ namespace Tellma.Core.Tests.Sharing
         public Task<ShareAudience> ResolveAsync(AudienceQuery query, CancellationToken cancellationToken = default)
         {
             throw new InvalidOperationException("The audience is resolved on real SQL, by the integration tests.");
+        }
+    }
+
+    /// <summary>A report engine that records each run it is asked for and answers an empty result.</summary>
+    internal sealed class RecordingEngine : IReportEngine
+    {
+        /// <summary>Each run's source, arguments and page, in order.</summary>
+        public List<(ReportSource Source, IReadOnlyDictionary<string, JsonElement>? Arguments, ReportPage? Page)> Runs { get; } = [];
+
+        /// <inheritdoc />
+        public Task<ReportResult> RunAsync(
+            ReportSource source,
+            IReadOnlyDictionary<string, JsonElement>? arguments,
+            ReportPage? page,
+            CancellationToken cancellationToken = default)
+        {
+            Runs.Add((source, arguments, page));
+            return Task.FromResult(new ReportResult(null, ReportKind.List, "core.User", null, [], [], null, null, null, null, SharingKit.Now));
         }
     }
 

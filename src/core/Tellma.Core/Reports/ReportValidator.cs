@@ -167,6 +167,25 @@ namespace Tellma.Core.Reports
         }
 
         /// <summary>
+        ///     Checks a bound document as a run checks an inline one: every rule, against the tenant's
+        ///     schema, under the current query language version; nothing is stored, so the stored
+        ///     form's size is not checked.
+        /// </summary>
+        /// <param name="root">The report's root entity.</param>
+        /// <param name="kind">The report's kind.</param>
+        /// <param name="document">The bound document.</param>
+        /// <param name="shape">The tenant's multilingual shape, whose schema the document is checked against.</param>
+        /// <returns>The document, normalized when it has no problem; its problems; and the version it was checked under.</returns>
+        public ReportValidation Validate(string root, ReportKind kind, ReportDocument document, MultilingualShape shape)
+        {
+            ArgumentNullException.ThrowIfNull(root);
+            ArgumentNullException.ThrowIfNull(document);
+            Run run = new(this, _schemas.Map(shape), root, kind, document, before: null);
+            run.Check();
+            return new ReportValidation(run.Document, run.Problems, Rewritten: null, run.QueryexVersion);
+        }
+
+        /// <summary>
         ///     The Queryex version a save stores a document under: the stored one when no expression
         ///     changed, else the current one. The stored one is never stamped anew, so a version this
         ///     engine does not compile, older or newer, keeps its meaning for an engine that does.

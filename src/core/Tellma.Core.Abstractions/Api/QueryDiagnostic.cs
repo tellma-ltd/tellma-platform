@@ -13,7 +13,9 @@ namespace Tellma.Core.Abstractions.Api
     /// <param name="Clause">
     ///     The request clause the diagnostic concerns, a closed list: <c>select</c>,
     ///     <c>filters[i]</c>, <c>namedFilters[i]</c>, <c>orderBy</c>, <c>having</c> and
-    ///     <c>measures</c>.
+    ///     <c>measures</c>; or, for a stored report's document that no longer compiles, the JSON
+    ///     pointer of the member at fault, such as <c>/summary/columns/1/expr</c>, empty for the
+    ///     document itself.
     /// </param>
     /// <param name="Code">
     ///     The diagnostic code: a compiler code such as <c>QX3001</c>, one of the pipeline's

@@ -12767,6 +12767,135 @@
         }
       }
     },
+    "/{tenantId}/api/web/reports/run": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReportRunRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResult"
+                }
+              }
+            }
+          }
+        },
+        "x-tellma-securable": {
+          "resource": "core.Report",
+          "action": "Read"
+        }
+      }
+    },
     "/{tenantId}/api/web/centers/query": {
       "post": {
         "tags": [
@@ -25517,6 +25646,132 @@
         },
         "description": "The answer of the users' `issue-credentials` action: the service account's new client\nid and its secret, which crosses the wire once, in this answer, and is stored nowhere."
       },
+      "CubeCell": {
+        "required": [
+          "row",
+          "column",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "description": "The row member's id.",
+            "format": "int32"
+          },
+          "column": {
+            "type": "integer",
+            "description": "The column member's id.",
+            "format": "int32"
+          },
+          "values": {
+            "type": "array",
+            "description": "The measures' values; a null for a measure with no value."
+          }
+        },
+        "description": "One cell of a pivot: its row and column members, and its measures' values in measure order."
+      },
+      "CubeLevel": {
+        "required": [
+          "dimension",
+          "level"
+        ],
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "type": "integer",
+            "description": "The dimension's position on its axis.",
+            "format": "int32"
+          },
+          "level": {
+            "type": "integer",
+            "description": "The level: 1 and deeper in a tree dimension, 0 in a flat one.",
+            "format": "int32"
+          }
+        },
+        "description": "One level of an axis present in a pivot's data."
+      },
+      "CubeMember": {
+        "required": [
+          "id",
+          "parent",
+          "depth",
+          "kind",
+          "dimension",
+          "level",
+          "key",
+          "display",
+          "attributes"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The member's id within its axis; the axis total is 0.",
+            "format": "int32"
+          },
+          "parent": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The member one level up; null for the axis total.",
+            "format": "int32"
+          },
+          "depth": {
+            "type": "integer",
+            "description": "0 for the axis total, 1 for the first level, and so on.",
+            "format": "int32"
+          },
+          "kind": {
+            "description": "A member, a tree node's own rows, the (None) member, or the axis total.",
+            "$ref": "#/components/schemas/CubeMemberKind"
+          },
+          "dimension": {
+            "type": "integer",
+            "description": "The member's dimension on its axis.",
+            "format": "int32"
+          },
+          "level": {
+            "type": "integer",
+            "description": "The member's level in its dimension.",
+            "format": "int32"
+          },
+          "key": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The member's id or value; null for (None).",
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "display": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "A navigation's or a text term's display row; null otherwise.",
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "attributes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "description": "The member's attribute values, parallel to its dimension's attributes; null for none."
+          }
+        },
+        "description": "One member of a pivot axis."
+      },
+      "CubeMemberKind": {
+        "description": "What a pivot axis's member stands for."
+      },
       "Currency": {
         "type": "object",
         "properties": {
@@ -27979,7 +28234,7 @@
         "properties": {
           "clause": {
             "type": "string",
-            "description": "The request clause the diagnostic concerns, a closed list: `select`,\n`filters[i]`, `namedFilters[i]`, `orderBy`, `having` and\n`measures`."
+            "description": "The request clause the diagnostic concerns, a closed list: `select`,\n`filters[i]`, `namedFilters[i]`, `orderBy`, `having` and\n`measures`; or, for a stored report's document that no longer compiles, the JSON\npointer of the member at fault, such as `/summary/columns/1/expr`, empty for the\ndocument itself."
           },
           "code": {
             "type": "string",
@@ -28378,7 +28633,9 @@
         },
         "description": "A half-open character range within the text of one expression."
       },
-      "QueryexType": {},
+      "QueryexType": {
+        "description": "The static type of an expression."
+      },
       "QueryRequest": {
         "type": "object",
         "properties": {
@@ -28468,6 +28725,9 @@
           }
         },
         "description": "The body of a stack's or a child query surface's `query`: Queryex clauses, paging and\nthe options of the one round trip that answers it with a page of columnar rows."
+      },
+      "QueryRowSet": {
+        "description": "The rows of a query result in columnar form: one typed buffer per column and a null mask, with\nno per-row objects. What a rows query returns and the wire serialises column by column."
       },
       "RelatedEntities": {
         "description": "The related entities a read carries beside its main entities, one typed set per entity name, each\nrestricted to that entity's related projection. Serialised as entity name to array."
@@ -28622,8 +28882,868 @@
           ]
         }
       },
+      "ReportArgumentSource": {
+        "description": "Where a parameter's effective value came from."
+      },
+      "ReportArgumentValue": {
+        "required": [
+          "key",
+          "value",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The parameter's key, as the document declares it."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The value in the platform's scalar encoding of its type; null for an omitted parameter.",
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "source": {
+            "description": "Whether the request supplied the value, the default gave it, or the parameter is omitted.",
+            "$ref": "#/components/schemas/ReportArgumentSource"
+          }
+        },
+        "description": "One parameter's effective value in a run, and where it came from."
+      },
+      "ReportChartLayout": {
+        "required": [
+          "type",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "The chart's type as the document spells it, such as `column` or `line`."
+          },
+          "options": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How it draws; null for the defaults.",
+                "$ref": "#/components/schemas/ReportChartOptions"
+              }
+            ]
+          }
+        },
+        "description": "How a chart draws: the document's type and options."
+      },
+      "ReportChartOptions": {
+        "required": [
+          "stack",
+          "legend",
+          "markers",
+          "labels",
+          "palette",
+          "min",
+          "max",
+          "thresholds"
+        ],
+        "type": "object",
+        "properties": {
+          "stack": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How the series of a two-dimension chart stack.",
+                "$ref": "#/components/schemas/ReportStack"
+              }
+            ]
+          },
+          "legend": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Where the legend shows.",
+                "$ref": "#/components/schemas/ReportLegend"
+              }
+            ]
+          },
+          "markers": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Whether a line or area chart marks its points."
+          },
+          "labels": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Whether the points show their values."
+          },
+          "palette": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The palette the series take.",
+                "$ref": "#/components/schemas/ReportPalette"
+              }
+            ]
+          },
+          "min": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "The value axis's lower bound; null for automatic.",
+            "format": "double"
+          },
+          "max": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "The value axis's upper bound; null for automatic.",
+            "format": "double"
+          },
+          "thresholds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReportThreshold"
+            },
+            "description": "The lines drawn across the value axis."
+          }
+        },
+        "additionalProperties": false,
+        "description": "How a chart draws."
+      },
+      "ReportChoice": {
+        "required": [
+          "value",
+          "label",
+          "label2",
+          "label3",
+          "labelKey"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "The term's value: a string, a number or a boolean.",
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The label in content slot 1."
+          },
+          "label2": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The label in content slot 2."
+          },
+          "label3": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The label in content slot 3."
+          },
+          "labelKey": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A string resource key instead of the three labels."
+          }
+        },
+        "additionalProperties": false,
+        "description": "One value's label under an `enum` display."
+      },
+      "ReportColumn": {
+        "required": [
+          "role",
+          "kind",
+          "type",
+          "scale",
+          "label",
+          "label2",
+          "label3",
+          "labelKey",
+          "path",
+          "expression",
+          "entity",
+          "display",
+          "format",
+          "blobKind",
+          "dimension",
+          "axis",
+          "expand"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "description": "What the term is in the result: a list's column, a grouping dimension, a pivot's attribute, or a measure.",
+            "$ref": "#/components/schemas/ReportColumnRole"
+          },
+          "kind": {
+            "description": "What the term reads: a value, a text, a navigation, an image, a file, or an expression.",
+            "$ref": "#/components/schemas/ReportColumnKind"
+          },
+          "type": {
+            "description": "The term's query language type; a navigation's, an image's and a file's is its key's.",
+            "$ref": "#/components/schemas/QueryexType"
+          },
+          "scale": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "A numeric value's or expression's scale; null otherwise.",
+            "format": "int32"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The label in content slot 1, as stored; all labels null to derive one from the path, else the expression."
+          },
+          "label2": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The label in content slot 2."
+          },
+          "label3": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The label in content slot 3."
+          },
+          "labelKey": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A string resource key instead of the three labels."
+          },
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The term's column key, for derived labels and drill conditions; null for an expression."
+          },
+          "expression": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "An expression term's text as stored: the header when nothing else names it; null for a path."
+          },
+          "entity": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A navigation's target entity, such as `acme.Customer`; null otherwise."
+          },
+          "display": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The effective display: the stated one, else the inferred or the type's default; null for a navigation, an image or a file.",
+                "$ref": "#/components/schemas/ReportDisplay"
+              }
+            ]
+          },
+          "format": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The effective display's parameters; null when none is set.",
+                "$ref": "#/components/schemas/ReportFormat"
+              }
+            ]
+          },
+          "blobKind": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "An image's or a file's blob kind, which its ids belong to; null otherwise."
+          },
+          "dimension": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "A pivot dimension's position among its axis's dimensions; null otherwise.",
+            "format": "int32"
+          },
+          "axis": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "A pivot dimension's axis: 0 for rows, 1 for columns; null otherwise.",
+            "format": "int32"
+          },
+          "expand": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Whether a pivot dimension opens expanded; null otherwise."
+          }
+        },
+        "description": "One column of a report's result: a term of its document, with what it reads and how it displays."
+      },
+      "ReportColumnKind": {
+        "description": "What a term reads."
+      },
+      "ReportColumnRole": {
+        "description": "What a term is in a report's result."
+      },
+      "ReportCube": {
+        "required": [
+          "rowLevels",
+          "columnLevels",
+          "rowMembers",
+          "columnMembers",
+          "cells"
+        ],
+        "type": "object",
+        "properties": {
+          "rowLevels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CubeLevel"
+            },
+            "description": "The row axis's levels present in the data."
+          },
+          "columnLevels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CubeLevel"
+            },
+            "description": "The column axis's levels present in the data."
+          },
+          "rowMembers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CubeMember"
+            },
+            "description": "The row axis's members, each linked to its parent."
+          },
+          "columnMembers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CubeMember"
+            },
+            "description": "The column axis's members, each linked to its parent."
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CubeCell"
+            },
+            "description": "The cells with surviving facts; a cell absent has none."
+          }
+        },
+        "description": "A pivot's result: one member tree per axis, and its sparse cells."
+      },
+      "ReportDateStyle": {},
+      "ReportDisplay": {},
+      "ReportDrill": {
+        "required": [
+          "segment",
+          "filter",
+          "terms",
+          "columns",
+          "leavesOnly"
+        ],
+        "type": "object",
+        "properties": {
+          "segment": {
+            "type": "string",
+            "description": "The root's query segment, a child root's included."
+          },
+          "filter": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The document's filter with the arguments bound and the omitted atoms folded; null when it has none, or it folds to true."
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Parallel to the result's columns: an expression dimension's bound text; a measure's bound\ncondition, null when it aggregates every row; null for every other column."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The columns the list shows; empty for the root's default columns."
+          },
+          "leavesOnly": {
+            "type": "boolean",
+            "description": "Whether only leaf cells, summary rows and chart points drill: under a having clause, or a summary's top."
+          }
+        },
+        "description": "How a summary row, a pivot cell or a chart point opens the list of the rows behind its\nnumber: the root's list, filtered by the document's filter with the run's arguments bound,\nand by the clicked coordinate's and measure's conditions. Every text is self-contained:\nno parameter, no omitted atom."
+      },
+      "ReportFormat": {
+        "required": [
+          "decimals",
+          "grouping",
+          "dateStyle",
+          "calendar",
+          "enum",
+          "choices"
+        ],
+        "type": "object",
+        "properties": {
+          "decimals": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The fraction digits of a numeric display.",
+            "format": "int32"
+          },
+          "grouping": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Whether a numeric display groups its digits; null for true unless inferred otherwise."
+          },
+          "dateStyle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The style of a date display.",
+                "$ref": "#/components/schemas/ReportDateStyle"
+              }
+            ]
+          },
+          "calendar": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The calendar of a month, quarter, year or month-name display: `gc`, `uq` or `et`."
+          },
+          "enum": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The named enum whose labels an `enum` display shows."
+          },
+          "choices": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReportChoice"
+            },
+            "description": "The inline labels an `enum` display shows instead."
+          }
+        },
+        "additionalProperties": false,
+        "description": "The parameters of a display."
+      },
+      "ReportInline": {
+        "required": [
+          "root",
+          "kind",
+          "document",
+          "name",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "description": "The entity the report reads, such as `acme.SalesInvoiceLine`."
+          },
+          "kind": {
+            "description": "What the report shows.",
+            "$ref": "#/components/schemas/ReportKind"
+          },
+          "document": {
+            "description": "The definition document, as a stored report holds it.",
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name of a report a page declares in code, which only a developer can fix; null for\nthe studio's and the assistant's, which their user can."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The title in the request's content slot, cut to 255 characters; null for the default title."
+          }
+        },
+        "description": "A report that is run from its document rather than stored: the studio's, the assistant's, or one a page declares."
+      },
       "ReportKind": {
         "description": "What a report shows, which names the one block its document holds."
+      },
+      "ReportLegend": {},
+      "ReportPalette": {},
+      "ReportResult": {
+        "required": [
+          "id",
+          "kind",
+          "root",
+          "title",
+          "arguments",
+          "columns",
+          "table",
+          "cube",
+          "chart",
+          "drill",
+          "executedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The stored report's id; null for an inline or a coded report.",
+            "format": "int32"
+          },
+          "kind": {
+            "description": "What the report shows.",
+            "$ref": "#/components/schemas/ReportKind"
+          },
+          "root": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The entity the report reads; null for a coded report without one."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The title in the request's content slot; never empty for a stored or an inline report."
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportArgumentValue"
+            },
+            "description": "Every declared parameter, effective, in document order."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportColumn"
+            },
+            "description": "One per term in document order: a pivot's dimensions, attributes, then measures."
+          },
+          "table": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The rows of a list, a summary or a chart; null for a pivot.",
+                "$ref": "#/components/schemas/ReportTable"
+              }
+            ]
+          },
+          "cube": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The members and cells of a pivot; null otherwise.",
+                "$ref": "#/components/schemas/ReportCube"
+              }
+            ]
+          },
+          "chart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "A chart's type and options; null otherwise.",
+                "$ref": "#/components/schemas/ReportChartLayout"
+              }
+            ]
+          },
+          "drill": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How a summary row, a pivot cell or a chart point opens the rows behind it; null for a list.",
+                "$ref": "#/components/schemas/ReportDrill"
+              }
+            ]
+          },
+          "executedAt": {
+            "description": "When the run executed: the request's now, which `now()` and `today()` read.",
+            "format": "date-time"
+          }
+        },
+        "description": "The answer of every run, stored, inline or coded: the effective arguments, labelled\ncolumns, and a table or a cube. A renderer and an export read nothing else."
+      },
+      "ReportRowIdentity": {
+        "required": [
+          "idOrdinal",
+          "entity",
+          "ownerIdOrdinal",
+          "ownerEntity",
+          "collection",
+          "childIdOrdinal"
+        ],
+        "type": "object",
+        "properties": {
+          "idOrdinal": {
+            "type": "integer",
+            "description": "The row-set column of the root's id.",
+            "format": "int32"
+          },
+          "entity": {
+            "type": "string",
+            "description": "The root entity."
+          },
+          "ownerIdOrdinal": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "A child root's top-level owner's id column; null for a top-level root.",
+            "format": "int32"
+          },
+          "ownerEntity": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A child root's top-level owner entity; null for a top-level root."
+          },
+          "collection": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A child root's collection in the owner's link; null for a top-level root."
+          },
+          "childIdOrdinal": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "A grandchild root's parent id column, which the owner's link opens; null otherwise.",
+            "format": "int32"
+          }
+        },
+        "description": "How a list's row opens its record: its root's id column, and a child root's owner."
+      },
+      "ReportRunRequest": {
+        "required": [
+          "id",
+          "inline",
+          "arguments"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "A stored report's id; null for an inline report.",
+            "format": "int32"
+          },
+          "inline": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "An inline report; null for a stored one.",
+                "$ref": "#/components/schemas/ReportInline"
+              }
+            ]
+          },
+          "arguments": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "description": "Each parameter's value by key, in the platform's scalar encoding of its type (a boolean also\nas the text `true` or `false`, a number also as a JSON number); a JSON null\nleaves an optional parameter omitted. Null for none."
+          },
+          "dashboardId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The dashboard the stored report is shown on, through which a viewer may see it; null for none.",
+            "format": "int32"
+          },
+          "skip": {
+            "type": "integer",
+            "description": "The rows of a list or a summary to skip; zero or more.",
+            "format": "int32",
+            "default": 0
+          },
+          "take": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The rows of a list or a summary to return; null for the default page.",
+            "format": "int32"
+          },
+          "includeCount": {
+            "type": "boolean",
+            "description": "Whether a list or a summary also counts its rows, up to its top.",
+            "default": false
+          }
+        },
+        "description": "The body of `reports/run`: a stored or an inline report, its arguments and the page of a list or a summary."
+      },
+      "ReportStack": {},
+      "ReportTable": {
+        "required": [
+          "rows",
+          "columnOrdinals",
+          "identity",
+          "totals",
+          "totalsOmitted",
+          "count",
+          "countCapped"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "description": "The page's rows: the terms' columns only, a list's identity columns first.",
+            "$ref": "#/components/schemas/QueryRowSet"
+          },
+          "columnOrdinals": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              }
+            },
+            "description": "Parallel to the result's columns: the row-set columns each reads."
+          },
+          "identity": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How a list's row opens its record; null for a summary or a chart.",
+                "$ref": "#/components/schemas/ReportRowIdentity"
+              }
+            ]
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "A summary's totals row over the columns of QueryRowSet ReportTable.Rows: each measure's total over\nevery row, every other cell null; null unless the summary shows totals and the page holds\nevery row.",
+                "$ref": "#/components/schemas/QueryRowSet"
+              }
+            ]
+          },
+          "totalsOmitted": {
+            "type": "boolean",
+            "description": "Whether the summary shows totals but the page does not hold every row, so they are left out."
+          },
+          "count": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The rows of a list or the groups of a summary, up to the report's top or the count cap; null unless asked for.",
+            "format": "int32"
+          },
+          "countCapped": {
+            "type": "boolean",
+            "description": "Whether there are more than int? ReportTable.Count."
+          }
+        },
+        "description": "The rows of a list, a summary or a chart, with how each result column reads them."
+      },
+      "ReportThreshold": {
+        "required": [
+          "value",
+          "tone"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "description": "Where the line is drawn.",
+            "format": "double"
+          },
+          "tone": {
+            "description": "The line's tone.",
+            "$ref": "#/components/schemas/ReportTone"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A line drawn across a chart's value axis."
+      },
+      "ReportTone": {
+        "description": "The tone of a chart's threshold line."
       },
       "Role": {
         "type": "object",

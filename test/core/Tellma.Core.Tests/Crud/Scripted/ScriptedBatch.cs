@@ -114,6 +114,22 @@ namespace Tellma.Core.Tests.Crud.Scripted
         } = QueryexLimits.Default;
 
         /// <inheritdoc />
+        public TimeSpan? CommandTimeout
+        {
+            get;
+            set
+            {
+                if (value is TimeSpan timeout)
+                {
+                    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero, nameof(value));
+                }
+
+                EnsureComposing();
+                field = value;
+            }
+        }
+
+        /// <inheritdoc />
         public IReadOnlySet<TableName> WrittenTables => _written;
 
         /// <inheritdoc />

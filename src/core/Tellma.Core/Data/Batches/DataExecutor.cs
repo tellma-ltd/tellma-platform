@@ -740,7 +740,7 @@ namespace Tellma.Core.Data.Batches
                 await using SqlCommand command = connection.CreateCommand();
                 command.CommandType = CommandType.Text;
                 command.CommandText = assembly.Text;
-                command.CommandTimeout = CommandTimeoutSeconds(batch.Purpose, run.Options);
+                command.CommandTimeout = batch.CommandTimeout is TimeSpan own ? TimeoutSeconds(own) : CommandTimeoutSeconds(batch.Purpose, run.Options);
                 command.Transaction = transaction;
                 foreach (BatchParameter parameter in assembly.Parameters)
                 {

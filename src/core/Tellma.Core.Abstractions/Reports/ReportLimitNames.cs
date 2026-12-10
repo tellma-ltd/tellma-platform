@@ -1,0 +1,17 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+namespace Tellma.Core.Abstractions.Reports
+{
+    /// <summary>
+    ///     The limits a report run refuses with beyond the platform's own, each the <c>limit</c>
+    ///     argument of a <c>413 limit-exceeded</c> problem, which clients match on.
+    /// </summary>
+    public static class ReportLimitNames
+    {
+        /// <summary>A chart without a top has more points than the configured cap.</summary>
+        public const string TooManyPoints = "Report.TooManyPoints";
+    }
+}

@@ -1,0 +1,374 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+using System.Data.SqlTypes;
+using System.Text.Json;
+using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Data;
+using Tellma.Core.Queryex;
+
+namespace Tellma.Core.Reports
+{
+    /// <summary>The report engine: a run's answer.</summary>
+    internal sealed partial class ReportEngine
+    {
+        /// <summary>One run: its answer.</summary>
+        private sealed partial class Run
+        {
+            /// <summary>The pointer of a summary's measures as a whole, where a failure no one measure owns is reported.</summary>
+            private const string SummaryMeasures = "/summary/columns";
+
+            // Spec 0033 §9: the effective arguments, a column per term, and the table: the page's rows
+            // with the partial columns dropped, a summary's totals row when the page holds every row,
+            // the capped count, a list's identity; a chart's layout; a summary's or chart's drill.
+            /// <summary>Shapes what the statement read into the result.</summary>
+            /// <param name="sorted">The run's arguments.</param>
+            /// <param name="asked">The page.</param>
+            /// <param name="executed">What the statement read.</param>
+            /// <returns>The result.</returns>
+            /// <exception cref="LimitExceededException">A chart has more points than its most, or a coded report more rows than a page holds.</exception>
+            private ReportResult Shape(ReportArguments sorted, ReportPage asked, Executed executed)
+            {
+                ReportsOptions options = engine.Options;
+                RowPage page = executed.Rows.Value;
+                QueryRowSet read = page.Rows;
+                ReportStatement statement = executed.Statement;
+
+                // --- The probe (§8.4): a row past the page proves there are more ---
+                int shown = statement.Probe ? statement.Spec.Take!.Value - 1 : read.RowCount;
+                bool more = read.RowCount > shown;
+                if (more && Kind == ReportKind.Chart)
+                {
+                    throw LimitExceeded(ReportLimitNames.TooManyPoints, read.RowCount, options.MaxChartPoints);
+                }
+
+                if (more && Coded)
+                {
+                    throw LimitExceeded(LimitNames.MaxTake, read.RowCount, options.MaxTake);
+                }
+
+                // --- The rows the page shows, the partial columns dropped once the totals are folded ---
+                int kept = executed.Beyond ? 0 : Math.Min(read.RowCount, shown);
+                QueryRowSet rows = read.Slice(kept, Plan.SelectCount);
+                QueryRowSet? totals = Plan.Totals && statement.Measured && asked.Skip == 0 && !executed.Beyond && !more
+                    ? Totals(read, kept, rows, sorted, executed.Measures ?? throw new InvalidOperationException("A statement that carries its measures compiled none."))
+                    : null;
+
+                // --- The count: capped at the top, else at the root's cap; a coded report's is its rows ---
+                (int? count, bool capped) = Coded
+                    ? (kept, false)
+                    : page is { Count: int counted, CountCap: int cap }
+                        ? (Math.Min(counted, cap), Plan.Top is null && counted > cap)
+                        : ((int?)null, false);
+
+                ReportTable table = new(
+                    rows,
+                    Plan.ColumnOrdinals,
+                    Plan.Identity is ReportPlanIdentity identity
+                        ? new ReportRowIdentity(identity.IdOrdinal, identity.Entity, identity.OwnerIdOrdinal, identity.OwnerEntity, identity.Collection, identity.ChildIdOrdinal)
+                        : null,
+                    totals,
+                    Plan.Totals && totals is null,
+                    Kind == ReportKind.Chart ? null : count,
+                    capped);
+
+                return new ReportResult(
+                    _id,
+                    Kind!.Value,
+                    _root,
+                    _title,
+                    sorted.Echo(),
+                    Columns(rows),
+                    table,
+                    Cube: null,
+                    Document.Chart is ReportChart chart && Kind == ReportKind.Chart ? new ReportChartLayout(Spelled(chart.Type), chart.Options) : null,
+                    Drill(sorted),
+                    engine._accessor.Current.Now);
+            }
+
+            // Spec 0033 §8.4 and §8.10: C# folds the partials of every returned row into one cell and
+            // evaluates each measure over it, under the reader's decimal types, the run's arguments
+            // and the statement's clock and user, so the totals agree with SQL digit for digit.
+            /// <summary>The totals row of a summary whose page holds every row.</summary>
+            /// <param name="read">The rows as read, the partial columns included.</param>
+            /// <param name="kept">The rows the page shows.</param>
+            /// <param name="shape">The rows the page shows, whose columns and buffer types the totals row takes.</param>
+            /// <param name="sorted">The run's arguments.</param>
+            /// <param name="measures">The statement's measures, one per aggregating term in term order.</param>
+            /// <returns>The totals row: each measure's total in its term's column, every other cell null.</returns>
+            private QueryRowSet Totals(QueryRowSet read, int kept, QueryRowSet shape, ReportArguments sorted, CompiledMeasures measures)
+            {
+                ReportPlannedTerm[] aggregating = [.. Plan.Terms.Where(static term => term.Aggregates)];
+                if (aggregating.Length != measures.Items.Count)
+                {
+                    throw new InvalidOperationException($"The summary has {aggregating.Length} aggregating terms but its statement {measures.Items.Count} measures.");
+                }
+
+                // --- The evaluator of this run: the reader's decimal types, the run's arguments, the statement's context ---
+                QueryexContextValues context = engine._database.Context;
+                MeasureEvaluator evaluator = measures.Prepare(new MeasureContext(
+                    [.. measures.Partials.Select(partial => read.Columns[partial.Ordinal] is { Precision: int precision, Scale: int scale }
+                        ? new QueryexNumericType((byte)precision, (byte)scale)
+                        : (QueryexNumericType?)null)],
+                    sorted.Values,
+                    context.Today,
+                    context.Now,
+                    context.UserId));
+
+                // --- One cell over every shown row's partials; an absent value contributes nothing ---
+                PartialTable table = evaluator.CreateTable(1);
+                int cell = table.AddCell();
+                string pointer = SummaryMeasures;
+                object?[] values = new object?[shape.Columns.Count];
+                try
+                {
+                    for (int partial = 0; partial < measures.Partials.Count; partial++)
+                    {
+                        int column = measures.Partials[partial].Ordinal;
+                        Array buffer = read.GetBuffer(column);
+                        for (int row = 0; row < kept; row++)
+                        {
+                            if (!read.IsNull(column, row))
+                            {
+                                table.Add(cell, partial, buffer, row);
+                            }
+                        }
+                    }
+
+                    // --- Each measure's total, in its term's column, as the column's buffer holds it ---
+                    for (int measure = 0; measure < aggregating.Length; measure++)
+                    {
+                        pointer = aggregating[measure].Pointer;
+                        int ordinal = aggregating[measure].Ordinals[0];
+                        values[ordinal] = Cell(evaluator.Evaluate(table, cell, measure), shape.GetBuffer(ordinal).GetType().GetElementType()!);
+                    }
+                }
+                catch (QueryexEvaluationException failure)
+                {
+                    // A totals row names no member: its row lists none and it has no column (§8.11).
+                    string reason = failure.Code == QueryexEvaluationException.DivisionByZero ? ArithmeticFailureException.DivideByZero : ArithmeticFailureException.Overflow;
+                    throw MeasureFailed(reason, pointer, row: [], column: null, failure);
+                }
+                catch (OverflowException failure)
+                {
+                    // A total its column's CLR type cannot hold overflows as SQL would converting it.
+                    throw MeasureFailed(ArithmeticFailureException.Overflow, pointer, row: [], column: null, failure);
+                }
+
+                return QueryRowSet.SingleRow(shape, values);
+            }
+
+            /// <summary>A measure's value as a cell of its column: of the buffer's element type, or null.</summary>
+            /// <param name="value">The value.</param>
+            /// <param name="element">The column buffer's element type.</param>
+            /// <returns>The cell.</returns>
+            /// <exception cref="OverflowException">A number does not fit the element type.</exception>
+            private static object? Cell(MeasureValue value, Type element)
+            {
+                return value.IsNull ? null : value.Type switch
+                {
+                    QueryexType.QxNumeric => Number(value.Number, element),
+                    QueryexType.QxBool => value.Boolean,
+                    QueryexType.QxDate => value.Date,
+                    QueryexType.QxDateTime => value.DateTime,
+                    QueryexType.QxDateTimeOffset => value.DateTimeOffset,
+                    QueryexType.QxString or QueryexType.QxHierarchyId => value.Text,
+
+                    // An identifier or a place is no measure's result: only its presence is ever aggregated.
+                    QueryexType.QxGuid or QueryexType.QxGeography => throw new InvalidOperationException($"A measure of type {value.Type} has no cell."),
+                    _ => throw new InvalidOperationException($"A measure of type {value.Type} has no cell."),
+                };
+            }
+
+            /// <summary>A number as a cell of its column: the decimal's value in the column's numeric width.</summary>
+            /// <param name="number">The number.</param>
+            /// <param name="element">The column buffer's element type.</param>
+            /// <returns>The cell.</returns>
+            /// <exception cref="OverflowException">The number does not fit the element type.</exception>
+            private static object Number(SqlDecimal number, Type element)
+            {
+                // The cell must be of the buffer's exact element type. The arms share no common type,
+                // so the switch takes the return's and boxes each value as its own; a chain of
+                // conditionals would instead widen every integer to the double arm's type.
+                decimal exact = number.Value;
+                return element switch
+                {
+                    _ when element == typeof(decimal) => exact,
+                    _ when element == typeof(long) => decimal.ToInt64(exact),
+                    _ when element == typeof(int) => decimal.ToInt32(exact),
+                    _ when element == typeof(short) => decimal.ToInt16(exact),
+                    _ when element == typeof(byte) => decimal.ToByte(exact),
+                    _ when element == typeof(double) => (double)exact,
+                    _ => throw new InvalidOperationException($"A numeric measure has no cell in a column of {element.Name}."),
+                };
+            }
+
+            /// <summary>The result's columns: one per term, in document order, each with its effective display.</summary>
+            /// <param name="rows">The page's rows, which give each term's type as read.</param>
+            /// <returns>The columns.</returns>
+            private IReadOnlyList<ReportColumn> Columns(QueryRowSet rows)
+            {
+                IReadOnlyList<ReportTerm> terms = Kind switch
+                {
+                    ReportKind.List => Document.List!.Columns,
+                    ReportKind.Summary => Document.Summary!.Columns,
+                    ReportKind.Chart => [.. Document.Chart!.Dimensions, Document.Chart.Measure],
+                    ReportKind.Pivot or null => throw new InvalidOperationException($"A {Kind} report has no table."),
+                    _ => throw new InvalidOperationException($"A {Kind} report has no table."),
+                };
+                return terms.Count != Plan.Terms.Count
+                    ? throw new InvalidOperationException($"The report's {terms.Count} terms were planned as {Plan.Terms.Count}.")
+                    : [.. Plan.Terms.Select((planned, index) => Column(planned, terms[index], rows))];
+            }
+
+            /// <summary>One term's column.</summary>
+            /// <param name="planned">The planned term.</param>
+            /// <param name="term">The document's term.</param>
+            /// <param name="rows">The page's rows.</param>
+            /// <returns>The column.</returns>
+            private ReportColumn Column(ReportPlannedTerm planned, ReportTerm term, QueryRowSet rows)
+            {
+                // A summary's grouping key carries the dimension role, so the client links none of its cells as a record's.
+                ReportColumnRole role = planned.Role switch
+                {
+                    ReportTermRole.Column => ReportColumnRole.Column,
+                    ReportTermRole.Group => planned.Aggregates ? ReportColumnRole.Measure : ReportColumnRole.Dimension,
+                    ReportTermRole.Dimension => ReportColumnRole.Dimension,
+                    ReportTermRole.Attribute => ReportColumnRole.Attribute,
+                    ReportTermRole.Measure => ReportColumnRole.Measure,
+                    _ => throw new InvalidOperationException($"The term role {planned.Role} has no column role."),
+                };
+                ReportColumnKind kind = planned.Kind switch
+                {
+                    ReportTermKind.Value => ReportColumnKind.Value,
+                    ReportTermKind.Text => ReportColumnKind.Text,
+                    ReportTermKind.Navigation => ReportColumnKind.Navigation,
+                    ReportTermKind.Image => ReportColumnKind.Image,
+                    ReportTermKind.File => ReportColumnKind.File,
+                    ReportTermKind.Expression => ReportColumnKind.Expression,
+                    _ => throw new InvalidOperationException($"The term kind {planned.Kind} has no column kind."),
+                };
+
+                // --- The type as read: a value path's declared type, else its first column's ---
+                QueryColumn? first = planned.Ordinals.Count > 0 ? rows.Columns[planned.Ordinals[0]] : null;
+                QueryexType type = (planned.Kind == ReportTermKind.Value ? planned.Path?.Type : null)
+                    ?? first?.Type
+                    ?? throw new InvalidOperationException($"The term at '{planned.Pointer}' occupies no column.");
+                int? scale = type == QueryexType.QxNumeric && planned.Kind is ReportTermKind.Value or ReportTermKind.Expression
+                    ? planned.Path?.Scale ?? first?.Scale
+                    : null;
+
+                // --- The display in effect: stated, else inferred from the outermost call, else the type's ---
+                QueryexOutermost? outermost = planned is { Kind: ReportTermKind.Expression, Expression: string text }
+                    ? engine._collaborators.Engine.Outermost(text, QueryexProfiles.ReportLimits)
+                    : null;
+                (ReportDisplay? display, ReportFormat? format) = ReportDisplays.Effective(planned.Kind, type, scale, planned.Path?.NamedEnum, outermost, term.Display, term.Format);
+
+                return new ReportColumn(
+                    role,
+                    kind,
+                    type,
+                    scale,
+                    term.Label,
+                    term.Label2,
+                    term.Label3,
+                    term.LabelKey,
+                    term.Path,
+                    term.Expr,
+                    planned.Kind == ReportTermKind.Navigation ? planned.Path?.Navigation?.Target.Name : null,
+                    display,
+                    format,
+                    planned.Kind is ReportTermKind.Image or ReportTermKind.File ? planned.Path?.BlobKind : null,
+                    Dimension: null,
+                    Axis: null,
+                    Expand: null);
+            }
+
+            // Spec 0033 §9.4: the drill list's filter is the document's, its arguments written in as
+            // literals and its omitted atoms folded, so it is self-contained; each expression
+            // dimension's text is bound the same way, and each measure gives the rows it aggregates.
+            /// <summary>How a summary's row or a chart's point opens the rows behind it; null for a list, or a root no list shows.</summary>
+            /// <param name="sorted">The run's arguments.</param>
+            /// <returns>The drill; null when there is none, or a text does not bind.</returns>
+            private ReportDrill? Drill(ReportArguments sorted)
+            {
+                if (Kind is not (ReportKind.Summary or ReportKind.Chart)
+                    || (engine._collaborators.Stacks.Find(_root)?.ResourceSegment ?? engine._collaborators.Stacks.FindChildQuery(_root)?.ResourceSegment) is not string segment)
+                {
+                    return null;
+                }
+
+                ParameterBindingOptions Binding(QueryexMode mode)
+                {
+                    return new()
+                    {
+                        Mode = mode,
+                        QueryexVersion = Plan.QueryexVersion,
+                        Parameters = sorted.Declarations,
+                        Values = sorted.Values,
+                        Omitted = sorted.Omitted,
+                        Limits = QueryexProfiles.ReportLimits,
+                    };
+                }
+
+                // --- The document's filter, bound; one that folds away entirely restricts nothing ---
+                string? filter = null;
+                if (Plan.Filter is string text)
+                {
+                    if (engine._collaborators.Engine.BindParameters(text, Binding(QueryexMode.Filter)).Value is not string bound)
+                    {
+                        return null;
+                    }
+
+                    filter = bound == "true" ? null : bound;
+                }
+
+                // --- Each term: an expression key's bound text, a measure's rows, else nothing ---
+                List<string?> terms = [];
+                foreach (ReportPlannedTerm planned in Plan.Terms)
+                {
+                    if (planned is { Aggregates: true } or { Role: ReportTermRole.Measure })
+                    {
+                        if (engine._collaborators.Engine.MeasureCondition(planned.Text, Binding(QueryexMode.Aggregate)).Value is not MeasureRows rows)
+                        {
+                            return null;
+                        }
+
+                        terms.Add(rows.Condition);
+                    }
+                    else if (planned is { Kind: ReportTermKind.Expression, Expression: string expression })
+                    {
+                        if (engine._collaborators.Engine.BindParameters(expression, Binding(QueryexMode.Value)).Value is not string bound)
+                        {
+                            return null;
+                        }
+
+                        terms.Add(bound);
+                    }
+                    else
+                    {
+                        terms.Add(null);
+                    }
+                }
+
+                // Only leaf rows drill when a having or a summary's top hides rows a subtotal would count.
+                return new ReportDrill(segment, filter, terms, Document.DrillColumns ?? [], Plan.Having is not null || (Kind == ReportKind.Summary && Plan.Top is not null));
+            }
+
+            /// <summary>A chart type as a document spells it.</summary>
+            /// <param name="type">The type.</param>
+            /// <returns>The spelling.</returns>
+            private static string Spelled(ReportChartType type)
+            {
+                return JsonSerializer.SerializeToElement(type, TellmaJson.Options).GetString()
+                    ?? throw new InvalidOperationException($"The chart type {type} has no spelling.");
+            }
+        }
+    }
+}

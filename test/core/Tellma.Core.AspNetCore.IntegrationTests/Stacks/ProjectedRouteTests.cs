@@ -46,7 +46,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             "roles/query", "roles/get", "roles/get-by-ids", "roles/save", "roles/delete", "roles/activate", "roles/deactivate",
             "role-memberships/query", "permissions/query",
             "reports/query", "reports/get", "reports/get-by-ids", "reports/save", "reports/delete", "reports/activate", "reports/deactivate",
-            "reports/share", "reports/publish", "reports/transfer", "reports/audience",
+            "reports/share", "reports/publish", "reports/transfer", "reports/audience", "reports/run",
             "centers/export", "centers/export-for-import", "users/export", "users/export-for-import", "roles/export", "roles/export-for-import",
             "permissions/export", "role-memberships/export",
             "centers/export/start", "centers/export-for-import/start", "users/export/start", "users/export-for-import/start",
