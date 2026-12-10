@@ -465,15 +465,20 @@ namespace Tellma.Core.Reports
     // Spec 0033 §8.5 step 5: a tree dimension's members come from a statement over the tree entity
     // with no row filter. Its key and its parent's key are structural; its display columns are the
     // tree's related projection, which any viewer may read through a navigation; its attributes are
-    // the document's, made relative to the tree, and pass the traversal rule as the document's paths
-    // through the dimension. The cube builder keeps only the nodes a leaf row needs.
+    // the document's, made relative to the tree. Because the statement reads them on every node,
+    // the ones the viewer's filter hides included, §8.2's "a report never widens access" decides
+    // over step 5's "like every other path": every run checks their paths as a navigation into the
+    // tree reads them, under the viewer's own decision on the tree entity, with no child surface's
+    // owner counting as the root. The cube builder keeps only the nodes a leaf row needs.
     /// <summary>A pivot's member statement: one tree's nodes, each with its parent, its display columns and its attributes.</summary>
     /// <param name="Root">The tree entity.</param>
     /// <param name="Select">
     ///     The select list: the node's key, its parent's key, its display columns, then each attribute's
     ///     items made relative to the tree; owned by the dimension's member.
     /// </param>
-    internal sealed record ReportMemberPlan(EntityDescriptor Root, ReportClause Select)
+    /// <param name="Under">The dimension's navigations from the report's root, which lead to the tree entity.</param>
+    /// <param name="Reads">Every path the attributes' items read, from the tree entity, each at its attribute's text.</param>
+    internal sealed record ReportMemberPlan(EntityDescriptor Root, ReportClause Select, IReadOnlyList<string> Under, IReadOnlyList<PathUse> Reads)
     {
         /// <summary>The statement: every node of the tree, unordered and with no row filter.</summary>
         public QuerySpec Spec { get; } = new() { Root = Root, Select = Select.Text };

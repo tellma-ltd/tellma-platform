@@ -408,11 +408,13 @@ namespace Tellma.Core.Reports
                         : select.Add(Path(name.Split('.')), ReportSegmentSource.Platform, term.Member, 0));
                 }
 
-                // --- The attributes, made relative to the tree; their paths pass the traversal rule as the document's ---
+                // --- The attributes, made relative to the tree, with the paths they read on it, which every run checks
+                // as a navigation into the tree (§8.2) ---
                 List<CubeAttribute> laid = [];
+                List<PathUse> reads = [];
                 foreach (ReportPlannedTerm attribute in attributes)
                 {
-                    if (RelativeItems(attribute, path.Names) is not List<string> items)
+                    if (RelativeItems(attribute, path.Names, reads) is not List<string> items)
                     {
                         return null;
                     }
@@ -422,7 +424,7 @@ namespace Tellma.Core.Reports
                 }
 
                 int statement = _members.Count;
-                _members.Add(new ReportMemberPlan(target, select.Build()!));
+                _members.Add(new ReportMemberPlan(target, select.Build()!, path.Names, reads));
                 return new CubeDimension(
                     ReportTermKind.Navigation,
                     [term.Ordinals[0]],
@@ -463,8 +465,9 @@ namespace Tellma.Core.Reports
             /// </summary>
             /// <param name="attribute">The planned attribute.</param>
             /// <param name="under">The dimension's navigations from the root, in the schema's spelling.</param>
+            /// <param name="reads">Receives each path the items read, from the tree entity.</param>
             /// <returns>The items; null when a path of the attribute is not under the dimension.</returns>
-            private List<string>? RelativeItems(ReportPlannedTerm attribute, IReadOnlyList<string> under)
+            private List<string>? RelativeItems(ReportPlannedTerm attribute, IReadOnlyList<string> under, List<PathUse> reads)
             {
                 // --- A path: the items a list reads, without the dimension's navigations ---
                 if (attribute.Path is ReportPath path)
@@ -475,13 +478,21 @@ namespace Tellma.Core.Reports
                     }
 
                     string[] relative = [.. path.Names.Skip(under.Count)];
-                    return path.Kind switch
+                    List<string[]>? segments = path.Kind switch
                     {
-                        ReportTermKind.Value => [Path(relative)],
-                        ReportTermKind.Text => [.. path.Twins.Select(twin => Path([.. relative[..^1], twin]))],
-                        ReportTermKind.Navigation => [.. DisplayNames(path.Navigation!.Target).Select(column => Path([.. relative, .. column.Split('.')]))],
+                        ReportTermKind.Value => [relative],
+                        ReportTermKind.Text => [.. path.Twins.Select(twin => (string[])[.. relative[..^1], twin])],
+                        ReportTermKind.Navigation => [.. DisplayNames(path.Navigation!.Target).Select(column => (string[])[.. relative, .. column.Split('.')])],
                         ReportTermKind.Image or ReportTermKind.File or ReportTermKind.Expression or _ => null,
                     };
+                    if (segments is null)
+                    {
+                        return null;
+                    }
+
+                    QueryexTextSite site = new(attribute.Member, new QueryexSpan(0, attribute.Text.Length));
+                    reads.AddRange(segments.Select(read => new PathUse(read, site)));
+                    return [.. segments.Select(static read => Path(read))];
                 }
 
                 // --- An expression: each path it reads, rewritten in place, the last first so earlier spans hold ---
@@ -507,6 +518,17 @@ namespace Tellma.Core.Reports
 
                     _ = rewritten.Remove(use.Site.Span.Start, use.Site.Span.Length)
                         .Insert(use.Site.Span.Start, Path(use.Segments.Skip(under.Count)));
+                }
+
+                // Every path it reads, a hierarchy predicate's tree position included, from the tree entity.
+                foreach (PathUse use in discovered.Paths)
+                {
+                    if (!Under(use.Segments, under, allowEqual: false))
+                    {
+                        return null;
+                    }
+
+                    reads.Add(new PathUse([.. use.Segments.Skip(under.Count)], use.Site));
                 }
 
                 return [rewritten.ToString()];

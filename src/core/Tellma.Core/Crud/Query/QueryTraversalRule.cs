@@ -64,7 +64,44 @@ namespace Tellma.Core.Crud.Query
         /// <exception cref="Abstractions.Errors.IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
         internal IReadOnlyList<TraversalRefusal> Check(QueryexSchema schema, string root, DiscoveryResult discovery, Func<string, AccessDecision> decisions)
         {
-            (List<TraversalRefusal> refusals, HashSet<string> fullReads) = Walk(schema, root, discovery, decisions);
+            ArgumentNullException.ThrowIfNull(discovery);
+            return Check(schema, root, discovery.Paths, decisions, reached: false);
+        }
+
+        // Spec 0033 §8.2: a report never widens access. A pivot's member statement reads a tree's
+        // attributes on every node, the nodes the viewer's filter hides included, so its paths are
+        // checked as a navigation into the tree reads them: from a position that is never root-like,
+        // under the viewer's own decision on the tree entity.
+        /// <summary>
+        ///     Checks paths read on an entity reached by a navigation, as if each were written after
+        ///     that navigation: every segment beyond the entity's related projection, the first
+        ///     included, needs the caller's unrestricted decision on the entity it is read on, with no
+        ///     owner of a child surface counting as the root. Then, when none is refused, asks for the
+        ///     step-up of each sensitive entity a path reads beyond its projection.
+        /// </summary>
+        /// <param name="schema">The schema the paths resolve in.</param>
+        /// <param name="entity">The reached entity's name, which the paths read from.</param>
+        /// <param name="paths">The paths, each from the reached entity.</param>
+        /// <param name="decisions">The caller's read decision per entity name.</param>
+        /// <returns>One refusal per path the decisions do not admit, in order.</returns>
+        /// <exception cref="ArgumentException">The schema has no entity named <paramref name="entity" />.</exception>
+        /// <exception cref="StepUpRequiredException">No path is refused, and one reads a sensitive entity beyond its projection below the step-up bar.</exception>
+        /// <exception cref="Abstractions.Errors.IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
+        internal IReadOnlyList<TraversalRefusal> CheckReached(QueryexSchema schema, string entity, IReadOnlyList<PathUse> paths, Func<string, AccessDecision> decisions)
+        {
+            return Check(schema, entity, paths, decisions, reached: true);
+        }
+
+        /// <summary>Checks paths from an entity, then asks for the step-up their full reads need.</summary>
+        /// <param name="schema">The schema the paths resolve in.</param>
+        /// <param name="root">The entity the paths read from.</param>
+        /// <param name="paths">The paths.</param>
+        /// <param name="decisions">The caller's read decision per entity name.</param>
+        /// <param name="reached">Whether the entity is reached by a navigation rather than being the query's root.</param>
+        /// <returns>One refusal per path the decisions do not admit, in order.</returns>
+        private List<TraversalRefusal> Check(QueryexSchema schema, string root, IReadOnlyList<PathUse> paths, Func<string, AccessDecision> decisions, bool reached)
+        {
+            (List<TraversalRefusal> refusals, HashSet<string> fullReads) = Walk(schema, root, paths, decisions, reached);
 
             // --- The step-up, as a direct read asks for it: only once nothing is refused, and never of the platform's own work ---
             RequestContext context = accessor.Current;
@@ -95,22 +132,24 @@ namespace Tellma.Core.Crud.Query
         /// <exception cref="ArgumentException">The schema has no entity named <paramref name="root" />.</exception>
         internal IReadOnlyList<TraversalRefusal> Refusals(QueryexSchema schema, string root, DiscoveryResult discovery, Func<string, AccessDecision> decisions)
         {
-            return Walk(schema, root, discovery, decisions).Refusals;
+            ArgumentNullException.ThrowIfNull(discovery);
+            return Walk(schema, root, discovery.Paths, decisions, reached: false).Refusals;
         }
 
         /// <summary>Walks every path a query's text traverses.</summary>
         /// <param name="schema">The schema the paths resolve in.</param>
-        /// <param name="root">The query's root entity name.</param>
-        /// <param name="discovery">What discovering the query's text found.</param>
+        /// <param name="root">The entity the paths read from.</param>
+        /// <param name="paths">The paths.</param>
         /// <param name="decisions">The caller's read decision per entity name.</param>
-        /// <returns>The refusals, in discovery order, and every entity past the root a passing path reads beyond its projection.</returns>
+        /// <param name="reached">Whether the entity is reached by a navigation rather than being the query's root.</param>
+        /// <returns>The refusals, in order, and every entity a passing path reads beyond its projection, the root aside unless reached.</returns>
         /// <exception cref="ArgumentException">The schema has no entity named <paramref name="root" />.</exception>
         private (List<TraversalRefusal> Refusals, HashSet<string> FullReads) Walk(
-            QueryexSchema schema, string root, DiscoveryResult discovery, Func<string, AccessDecision> decisions)
+            QueryexSchema schema, string root, IReadOnlyList<PathUse> paths, Func<string, AccessDecision> decisions, bool reached)
         {
             ArgumentNullException.ThrowIfNull(schema);
             ArgumentException.ThrowIfNullOrWhiteSpace(root);
-            ArgumentNullException.ThrowIfNull(discovery);
+            ArgumentNullException.ThrowIfNull(paths);
             ArgumentNullException.ThrowIfNull(decisions);
             EntityDescriptor entity = schema.FindEntity(root)
                 ?? throw new ArgumentException($"The tenant's schema has no entity named '{root}'.", nameof(root));
@@ -118,9 +157,9 @@ namespace Tellma.Core.Crud.Query
             // --- Every path walked: its refusal, or the entities it reads beyond their projection ---
             List<TraversalRefusal> refusals = [];
             HashSet<string> fullReads = new(StringComparer.OrdinalIgnoreCase);
-            foreach (PathUse path in discovery.Paths)
+            foreach (PathUse path in paths)
             {
-                if (Refuser(entity, path.Segments, decisions, fullReads) is string refuser)
+                if (Refuser(entity, path.Segments, decisions, fullReads, reached) is string refuser)
                 {
                     refusals.Add(new TraversalRefusal(refuser, path));
                 }
@@ -132,24 +171,26 @@ namespace Tellma.Core.Crud.Query
         /// <summary>
         ///     Walks one path from the root: each segment read past the root must be in its entity's
         ///     related projection, or be read on a root-like owner, or be admitted by the caller's
-        ///     unrestricted decision on its entity.
+        ///     unrestricted decision on its entity. From a reached entity, its own segments are read
+        ///     past the root too, and nothing is root-like.
         /// </summary>
-        /// <param name="root">The root.</param>
-        /// <param name="segments">The path's segments, from the root.</param>
+        /// <param name="root">The entity the path reads from.</param>
+        /// <param name="segments">The path's segments, from that entity.</param>
         /// <param name="decisions">The caller's read decision per entity name.</param>
         /// <param name="fullReads">Receives each entity past the root read beyond its projection.</param>
+        /// <param name="reached">Whether the entity is reached by a navigation rather than being the query's root.</param>
         /// <returns>The name of the entity that refuses the path; null when the path passes.</returns>
-        private string? Refuser(EntityDescriptor root, IReadOnlyList<string> segments, Func<string, AccessDecision> decisions, HashSet<string> fullReads)
+        private string? Refuser(EntityDescriptor root, IReadOnlyList<string> segments, Func<string, AccessDecision> decisions, HashSet<string> fullReads, bool reached)
         {
             EntityDescriptor at = root;
-            bool rootLike = true;
+            bool rootLike = !reached;
             for (int index = 0; index < segments.Count; index++)
             {
                 // A segment is a hop when a navigation has its name; the last one is usually a column.
                 NavigationDescriptor? navigation = SchemaLookup.Navigation(at, segments[index]);
 
                 // --- Past the root, beyond the projection: the owner of a root-like child, or the entity's own unrestricted read ---
-                if (index > 0 && !Projects(at, segments[index], navigation))
+                if ((index > 0 || reached) && !Projects(at, segments[index], navigation))
                 {
                     if (!rootLike && decisions(at.Name).Outcome != AccessOutcome.Unrestricted)
                     {

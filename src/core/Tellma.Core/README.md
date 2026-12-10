@@ -1661,7 +1661,9 @@ rule itself asks for the step-up of each sensitive entity a path reads beyond it
 direct `Read` of it asks (`StepUpRequiredException`, or `IndividualRequiredException` for a service
 account), never for the platform's own work, so no consumer of the public contract can skip it.
 Its `Refusals` walks the same paths without the step-up, for an authoring tool: a step-up is the
-session's to satisfy, not the text's to fix.
+session's to satisfy, not the text's to fix. Its `CheckReached` walks paths read on an entity
+reached by a navigation, as if written after it: their first segment is checked too, and nothing is
+root-like, so only the caller's unrestricted `Read` of that entity reads beyond its projection.
 
 `QueryWireDiagnostics` carries a located diagnostic, or a located discovery site, to the wire's
 `QueryDiagnostic` and `QueryexSite`: the request clause (`select`, `filters[i]`, `namedFilters[i]`,
@@ -2167,7 +2169,11 @@ list, a summary, a chart or a pivot under the caller's permissions and shapes th
   or a chart's dimension never compiles one, since a grouping key must be comparable. A pivot's
   member statements read in the same batch as its leaf statement, under no filter: a tree's
   ancestors show their display rows even where the caller's own filter on the tree hides them, and
-  the cube drops every node that is neither a leaf row's node nor an ancestor of one.
+  the cube drops every node that is neither a leaf row's node nor an ancestor of one. Since they
+  read the tree's attributes on every node, every run first checks the attributes' paths with
+  `CheckReached` from the tree entity, under the caller's own decision on it: an attribute past the
+  tree's related projection is `403 forbidden` (`restricted-path`, the path as written) unless that
+  decision is unrestricted, even where the leaf statement reaches the tree as a child surface's owner.
   A run is one round trip, one more to load a stored report, one more to evaluate defaults.
 - **The answer.** A row past the page proves more rows: a chart is then refused as
   `Report.TooManyPoints` and a coded report as `MaxTake`. The partial columns are dropped from the

@@ -195,6 +195,20 @@ namespace Tellma.Core.Reports
                     throw new ForbiddenException(ForbiddenCode, first.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', first.Path.Segments));
                 }
 
+                // --- A tree's attributes, which its member statement reads on every node: as a navigation into the
+                // tree reads them, under the viewer's own decision on it, so no node the viewer cannot read shows
+                // more than the tree's related projection (§8.2). A refusal names the path as the document wrote it ---
+                foreach (ReportMemberPlan member in Plan.Members)
+                {
+                    IReadOnlyList<TraversalRefusal> reached = engine._traversal.CheckReached(schema, member.Root.Name, member.Reads, Decided);
+                    if (reached.Count > 0)
+                    {
+                        TraversalRefusal first = reached[0];
+                        refusedBy(first.Entity);
+                        throw new ForbiddenException(ForbiddenCode, first.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', [.. member.Under, .. first.Path.Segments]));
+                    }
+                }
+
                 // --- The statement: the page within the top; a page past the top reads the first row's shape only ---
                 ReportStatement? paged = Plan.Statement(root.Filter, asked.Skip, asked.Take, whole: Coded);
                 ReportStatement statement = paged
@@ -234,7 +248,7 @@ namespace Tellma.Core.Reports
                 BatchResult<RowPage> rows = batch.Rows(statement.Spec, arguments, new RowQueryOptions { CountCap = countCap, QueryexVersion = Plan.QueryexVersion });
 
                 // --- A pivot's member statements, beside it in the same round trip (§8.5 step 5): no row filter and
-                // no traversal check of their structural keys; their attributes' paths were checked above as the document's ---
+                // no traversal check of their structural keys; their attributes' paths were checked above ---
                 List<BatchResult<RowPage>> members = [];
                 foreach (ReportMemberPlan member in Plan.Members)
                 {

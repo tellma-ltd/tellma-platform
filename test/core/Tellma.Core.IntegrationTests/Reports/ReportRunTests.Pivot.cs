@@ -22,8 +22,9 @@ namespace Tellma.Core.IntegrationTests.Reports
     ///     The pivots: two trees rolled up cell by cell as SQL Server reads the same rows, the same
     ///     members and ids from two runs with the same arguments, a text member's display row, a tree
     ///     attribute that reads a parameter, a measure failing in a subtotal named by its captions as
-    ///     a 422 or in the log of a 500, a tree shown whole under a filtered read of it, and the leaf
-    ///     rows' cap.
+    ///     a 422 or in the log of a 500, a tree shown whole under a filtered read of it, a tree
+    ///     attribute past the tree's projection refused to a viewer who reads the tree filtered, and the
+    ///     leaf rows' cap.
     /// </summary>
     public sealed partial class ReportRunTests
     {
@@ -229,6 +230,28 @@ namespace Tellma.Core.IntegrationTests.Reports
             // --- The tree's counts reconcile: N1's subtree holds seven of the eight links ---
             Assert.Equal("8", Text(cube.Cells.Single(static cell => cell.Row == 0).Values[0]));
             Assert.Equal("7", Text(cube.Cells.Single(cell => cell.Row == root.Id).Values[0]));
+        }
+
+        [Fact]
+        public async Task A_tree_attribute_past_the_trees_projection_is_a_restricted_path_for_a_viewer_who_reads_the_tree_filtered()
+        {
+            // No grant on links: they take the nodes' filtered decision, and their node is a root-like owner.
+            (_, string subject) = await fixture.SeedCallerAsync("Hidden ancestor", (ReportRunDatabase.Nodes, AccessActions.Read, "Code != 'N1'"));
+            const string Stamped = /*lang=json,strict*/ """
+                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.CreatedAt" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
+                """;
+            const string Coded = /*lang=json,strict*/ """
+                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
+                """;
+
+            // --- N1, which the filter hides, heads its subtree: a column past the projection would show it, so the run is refused ---
+            ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => fixture.RunAsync(subject, Inline(ReportKind.Pivot, Stamped, root: ReportRunDatabase.Links)));
+            Assert.Equal((ForbiddenReason.RestrictedPath, ReportRunDatabase.Nodes, AccessActions.Read, "Node.CreatedAt"), (refused.Reason, refused.Resource, refused.Action, refused.Path));
+
+            // --- Within the projection the same pivot runs, and N1 shows only what any navigation to it shows ---
+            ReportResult coded = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, Coded, root: ReportRunDatabase.Links));
+            CubeMember hidden = coded.Cube!.RowMembers.Single(static member => member is { Kind: CubeMemberKind.Member, Level: 1 } && member.Key!.Value.GetInt32() == 1);
+            Assert.Equal("N1", hidden.Attributes![0]!.Value.GetString());
         }
 
         [Fact]
