@@ -97,7 +97,8 @@ function centers(drill: Partial<TmReportDrill> = {}, columnDimension = 0): TmRep
       rowMembers: [
         member(0, undefined, 0, 'Total', 0),
         member(1, 0, 1, 'Member', 0, { key: 1, display: { id: 1, code: 'Beta' } }),
-        member(2, 1, 2, 'Phantom', 0),
+        // A phantom repeats its node's key and display row.
+        member(2, 1, 2, 'Phantom', 0, { key: 1, display: { id: 1, code: 'Beta' } }),
         member(3, 1, 2, 'Member', 0, { key: 3, display: { id: 3, code: 'Beta 2' } }),
         member(4, 0, 1, 'Member', 0, { key: 4, display: { id: 4, code: 'Alpha' } }),
         member(5, 0, 1, 'None', 0),
@@ -142,7 +143,7 @@ function ran(args: TmJsonObject, ids: readonly [number, number, number, number, 
     rowMembers: [
       member(0, undefined, 0, 'Total', 0),
       member(beta, 0, 1, 'Member', 0, { key: 1, display: { id: 1, code: 'Beta' } }),
-      member(phantom, beta, 2, 'Phantom', 0),
+      member(phantom, beta, 2, 'Phantom', 0, { key: 1, display: { id: 1, code: 'Beta' } }),
       member(beta2, beta, 2, 'Member', 0, { key: 3, display: { id: 3, code: 'Beta 2' } }),
       member(alpha, 0, 1, 'Member', 0, { key: 4, display: { id: 4, code: 'Alpha' } }),
       member(none, 0, 1, 'None', 0),
@@ -162,7 +163,7 @@ function ran(args: TmJsonObject, ids: readonly [number, number, number, number, 
  */
 function byName(): TmReportResult {
   const name = (id: number, english: string, arabic: string): TmReportCubeMember =>
-    member(id, undefined, 1, 'Member', 0, { key: english, display: { id, name: english, name2: arabic } });
+    member(id, undefined, 1, 'Member', 0, { key: english, display: { name: english, name2: arabic } });
   return tmReportResultFixture('Pivot', {
     root: 'acme.Customer',
     title: 'Names',
@@ -337,6 +338,43 @@ describe('the pivot renderer', () => {
     expect(await pivot.getRowLabels()).toEqual(['Alpha', 'Beta', 'Delta', 'Delta 2', '(None)', 'Total']);
   });
 
+  it('carries the expansion to the same members when a member is inserted before them and the later ids are renumbered', async () => {
+    // Pre-order ids, as the server numbers them after sorting: a parent, then its children.
+    const run = (members: readonly TmReportCubeMember[]): TmReportResult => {
+      const base = ran({ Year: 2025 }, [1, 2, 3, 4, 5]);
+      return { ...base, cube: { ...base.cube!, rowMembers: [member(0, undefined, 0, 'Total', 0), ...members] } };
+    };
+    const node = (id: number, parent: number, depth: number, key: number, code: string): TmReportCubeMember =>
+      member(id, parent, depth, 'Member', 0, { key, display: { id: key, code } });
+    const answers = [
+      run([node(1, 0, 1, 4, 'Alpha'), node(2, 1, 2, 6, 'Alpha 2'), node(3, 0, 1, 8, 'Gamma'), node(4, 3, 2, 9, 'Gamma 2')]),
+      // Beta arrives between them; Gamma, 3 before, is now 5.
+      run([node(1, 0, 1, 4, 'Alpha'), node(2, 1, 2, 6, 'Alpha 2'), node(3, 0, 1, 1, 'Beta'), node(4, 3, 2, 3, 'Beta 2'), node(5, 0, 1, 8, 'Gamma'), node(6, 5, 2, 9, 'Gamma 2')]),
+    ];
+    const { test, pivot } = await render(undefined, {}, (rig) => rig.api.respond('reports/run', () => answers.shift()!));
+    await (await pivot.getCell({ role: 'rowheader', text: /^Alpha$/ })).toggle();
+    await tmSettle();
+    expect(test.expansion()).toEqual({ rows: [3], columns: [] });
+
+    test.host().run();
+    await tmSettleUntil(() => answers.length === 0 && test.expansion()?.rows.length === 2, 'the refresh lands');
+    // Alpha stays shut, Gamma (id 5 now) stays open, and Beta, new, opens as it would at first.
+    expect(test.expansion()).toEqual({ rows: [3, 5], columns: [] });
+    await tmSettle();
+    expect(await pivot.getRowLabels()).toEqual(['Alpha', 'Beta', 'Beta 2', 'Gamma', 'Gamma 2', 'Total']);
+  });
+
+  it("reads a text member's slot that its display row leaves out as null, and labels it by a slot it has", async () => {
+    const base = byName();
+    const arabicOnly = member(4, undefined, 1, 'Member', 0, { key: 'ض', display: { name2: 'ض' } });
+    const result: TmReportResult = { ...base, cube: { ...base.cube!, rowMembers: [...base.cube!.rowMembers, arabicOnly], cells: [...base.cube!.cells, [4, 0, '1']] } };
+    const { pivot } = await render(result, { languages: 2 });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    expect(await pivot.getRowLabels()).toContain('ض');
+    await click(pivot, 'ض', 0);
+    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = null and Name2 = 'ض' and (Id > 0)" })]);
+  });
+
   it('sorts first-level members with no total by label, again on a language switch, and drills a text member by its slots', async () => {
     const { test, pivot } = await render(byName(), { languages: 2 });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
@@ -345,7 +383,7 @@ describe('the pivot renderer', () => {
     TestBed.inject(TmLocalization).setLanguage('ar');
     await tmSettleUntil(() => document.querySelector('tm-pivot')?.textContent?.includes('أ') === true, 'the labels follow the language');
     expect(await pivot.getRowLabels()).toEqual(['أ', 'ب', 'ت']);
-    // The display row's id is not a slot: each slot is read by its name.
+    // Each slot is read by its name.
     await click(pivot, 'أ', 0);
     expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = 'Gamma' and Name2 = 'أ' and (Id > 0)" })]);
     expect(test.drilled[0]?.chips[0]).toEqual({ label: 'Name', value: 'أ' });

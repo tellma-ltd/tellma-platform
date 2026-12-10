@@ -134,9 +134,14 @@ export type TmReportCubeMemberKind = 'Member' | 'Phantom' | 'None' | 'Total';
 
 /** One member of a pivot axis. */
 export interface TmReportCubeMember {
-  /** The member's id, unique on its axis; the axis total is 0. */
+  /**
+   * The member's id on its axis, numbered in pre-order after the members
+   * are sorted: the axis total is 0, the others count from 1. It names the
+   * member in this result only: a run that adds or removes a member, or
+   * sorts in another language, numbers the members after it again.
+   */
   readonly id: number;
-  /** The member one level up; absent at the axis total. */
+  /** The member one level up; absent at the axis total, and at a first-level member of an axis without one. */
   readonly parent?: number;
   /** The depth: 0 the axis total, 1 the first level. */
   readonly depth: number;
@@ -146,16 +151,20 @@ export interface TmReportCubeMember {
   readonly dimension: number;
   /** Its tree level. */
   readonly level: number;
-  /** The id or the value; absent for (None). */
+  /**
+   * The id or the value, a text term's first slot with a value; a phantom
+   * repeats its node's. Absent for (None) and the axis total.
+   */
   readonly key?: TmJson;
   /**
-   * A navigation's display row: its target's display-name members under
-   * their camel-cased names, such as `name` and `code`. A text term's slots:
-   * an array in slot order, or an object under the slots' camel-cased names,
-   * such as `name`, `name2` and `name3`. Absent otherwise.
+   * A navigation's display row: `id`, then its target's display-name
+   * members under their camel-cased names, such as `code` and `name`. A text
+   * term's: its slots under their camel-cased names, such as `name`, `name2`
+   * and `name3`, in slot order. Either leaves out a member with no value. A
+   * phantom repeats its node's. Absent otherwise.
    */
   readonly display?: TmJson;
-  /** Parallel to the dimension's attributes. */
+  /** Parallel to the dimension's attributes: a navigation's or a text term's display row, any other's value. */
   readonly attributes?: readonly TmJson[];
 }
 

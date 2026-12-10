@@ -58,8 +58,8 @@ interface TmCubeFacts {
   readonly columns: TmCubeAxis;
   /** Each dimension's result column, by its axis and position. */
   readonly dimensions: ReadonlyMap<number, ɵTmReportDimension>;
-  /** A text dimension's slots' camel-cased names, by its axis and position; `null` when its path does not resolve. */
-  readonly slots: ReadonlyMap<number, readonly string[] | null>;
+  /** A text dimension's or attribute's slots' camel-cased names, by its column; `null` when its path does not resolve. */
+  readonly slots: ReadonlyMap<TmReportColumn, readonly string[] | null>;
   /** The measure columns, in order, with their positions among the result's columns. */
   readonly measures: readonly { readonly column: TmReportColumn; readonly index: number }[];
   /** The row axis's attribute columns, in order. */
@@ -134,7 +134,7 @@ function negative(value: TmJson | undefined): boolean {
 
 /**
  * The cube's facts that hold across language switches: its axes, its
- * dimension and measure columns, its text dimensions' slots, its cells and
+ * dimension and measure columns, its text columns' slots, its cells and
  * each measure's widest value.
  *
  * @param result - A pivot result.
@@ -148,12 +148,12 @@ function factsOf(result: TmReportResult, resolve: (path: string) => TmPathResolu
   // Attributes show beside the rows' one dimension.
   const attributes = result.columns.filter((column) => column.role === 'Attribute' && column.axis !== 1);
 
-  // --- A text dimension's slots, by their names as a display row carries them ---
-  const slots = new Map<number, readonly string[] | null>();
-  for (const [key, { column }] of dimensions) {
+  // --- A text dimension's or attribute's slots, by their names as a display row carries them ---
+  const slots = new Map<TmReportColumn, readonly string[] | null>();
+  for (const column of [...[...dimensions.values()].map((dimension) => dimension.column), ...attributes]) {
     if (column.kind === 'Text' && column.path !== undefined) {
       const end = resolve(column.path)?.end;
-      slots.set(key, end?.kind === 'text' ? end.slots.map((slot) => slot.name.charAt(0).toLowerCase() + slot.name.slice(1)) : null);
+      slots.set(column, end?.kind === 'text' ? end.slots.map((slot) => slot.name.charAt(0).toLowerCase() + slot.name.slice(1)) : null);
     }
   }
 
@@ -176,22 +176,20 @@ function factsOf(result: TmReportResult, resolve: (path: string) => TmPathResolu
 }
 
 /**
- * The values of a text member, in slot order: its display row's array, or
- * its object's members under the slots' names (in its own order, less an
- * id, when the names are unknown); else its key.
+ * The values of a text member or attribute, in slot order: its display
+ * row's members under the slots' names, an empty slot (which the row leaves
+ * out) as null; the row's members in its own order when the names are
+ * unknown; else its key, the first slot with a value.
  *
  * @param key - The member's key.
- * @param display - The member's display row.
+ * @param display - The display row.
  * @param names - The slots' camel-cased names; `null` when unknown.
  * @returns The slots' values.
  */
 function slotsOf(key: TmJson | undefined, display: TmJson | undefined, names: readonly string[] | null | undefined): readonly TmJson[] {
-  if (Array.isArray(display)) {
-    return display;
-  }
-  if (display !== null && typeof display === 'object') {
+  if (display !== null && typeof display === 'object' && !Array.isArray(display)) {
     const row = display as TmJsonObject;
-    return names ? names.map((name) => row[name] ?? null) : Object.entries(row).flatMap(([name, value]) => (name === 'id' ? [] : [value]));
+    return names ? names.map((name) => row[name] ?? null) : Object.values(row);
   }
   return [key ?? null];
 }
@@ -407,7 +405,7 @@ export class ɵTmReportPivot {
           continue;
         }
         seen.add(key);
-        members.push(this.#drillMember(member, axis, dimension, labels.get(member.id) ?? '', facts.slots.get(key)));
+        members.push(this.#drillMember(member, axis, dimension, labels.get(member.id) ?? '', facts.slots.get(dimension.column)));
       }
     }
     members.sort((a, b) => a.column - b.column);
@@ -473,7 +471,7 @@ export class ɵTmReportPivot {
         if (column === undefined) {
           return String(member.key ?? '');
         }
-        return this.#valueText(column, member.key, member.display, facts.slots.get(key)) || none;
+        return this.#valueText(column, member.key, member.display, facts.slots.get(column)) || none;
       }
     }
   }
@@ -496,7 +494,9 @@ export class ɵTmReportPivot {
       return key === null || key === undefined ? '' : `#${String(key)}`;
     }
     if (column.kind === 'Text') {
-      return this.#format.text(column, slotsOf(key, display, slots));
+      // The active slot, else the first; a name with neither shows its first slot with a value.
+      const values = slotsOf(key, display, slots);
+      return this.#format.text(column, values) || String(values.find((value) => value !== null && value !== '') ?? '');
     }
     return this.#format.value(column, key);
   }
@@ -516,7 +516,8 @@ export class ɵTmReportPivot {
         return '';
       }
       const value = member.attributes?.[own++];
-      return value === null || value === undefined ? '' : this.#valueText(column, value, value);
+      // A navigation's or a text term's attribute is its display row; any other, its value.
+      return value === null || value === undefined ? '' : this.#valueText(column, value, value, facts.slots.get(column));
     });
   }
 }
