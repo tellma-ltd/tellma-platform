@@ -97,6 +97,23 @@ export class TmEntityNameCell {
 }
 
 // @public
+export class TmJsonField {
+    constructor();
+    protected descriptorOf(property: unknown): TmValueDescriptor | null;
+    protected readonly expanded: i0.WritableSignal<boolean>;
+    protected long(text: string): boolean;
+    readonly path: InputSignal<string>;
+    readonly readonly: InputSignalWithTransform<boolean, unknown>;
+    protected readonly showAll: i0.Signal<string>;
+    protected readonly showLess: i0.Signal<string>;
+    readonly span: InputSignal<1 | 2 | undefined>;
+    protected textField(field: FieldTree<unknown>): FieldTree<string>;
+    protected textOf(value: unknown): string | null;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmJsonField, "tm-json-field", never, { "path": { "alias": "path"; "required": true; "isSignal": true; }; "span": { "alias": "span"; "required": false; "isSignal": true; }; "readonly": { "alias": "readonly"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmJsonField, never>;
+}
+
+// @public
 export class TmLanguageField extends ɵTmLocaleField {
     protected readonly fallback: Signal<string | null>;
     protected readonly nameKey = "language";

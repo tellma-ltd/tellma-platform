@@ -15,12 +15,13 @@ import type { TmEntityType } from '../entity/tm-entity-types';
 // orders), its search defaults and its promoted actions. They are data in
 // the eager primary; everything they render loads lazily. The layouts, the
 // dialogs, the custom cells and the access page's body ship in
-// @tellma/core/admin as their pages land (spec 0032 §4 to §11): the users'
-// layout and their Invite, Issue credentials and Preferences dialogs, the
-// roles' layout, the access page, and the exports' and imports' layouts and
-// Resource cell have landed; until the rest do, such an entity has its
-// search page only, an action opens the generated dialog its metadata
-// describes, and a column renders its value's own cell.
+// @tellma/core/admin (spec 0032 §4 to §11): the users' layout and their
+// Invite, Issue credentials and Preferences dialogs, the roles' layout, the
+// access page, the schedules' layout and Job cell, the outgoing emails'
+// layout, and the exports' and imports' layouts and Resource cell. An
+// action without a dialog of its own opens the generated dialog its
+// metadata describes, and a column without a cell of its own renders its
+// value's own cell.
 
 /** The parts of @tellma/core/admin the declarations load, by their exported names; the primary names the entry point by a string, so its code stays out of the primary's bundle. */
 interface TmAdminParts {
@@ -41,8 +42,14 @@ interface TmAdminParts {
   readonly TmAccessPage: Type<unknown>;
   /** The cell that shows a stored entity name as the entity's plural label. */
   readonly TmEntityNameCell: Type<unknown>;
-  /** The loaders of the layouts that load in a chunk of their own. */
+  /** The loaders of the layouts and cells that load in a chunk of their own. */
   readonly ɵTM_ADMIN_LAYOUTS: {
+    /** Loads the schedule page's layout. */
+    readonly schedule: () => Promise<Type<unknown>>;
+    /** Loads the schedules' Job cell. */
+    readonly jobHandlerCell: () => Promise<Type<unknown>>;
+    /** Loads the outgoing email page's layout. */
+    readonly outgoingEmail: () => Promise<Type<unknown>>;
     /** Loads the export page's layout. */
     readonly export: () => Promise<Type<unknown>>;
     /** Loads the import page's layout. */
@@ -177,16 +184,26 @@ export function tmJsonTextSchema<T = TmJsonObject>(member: Extract<keyof T, stri
 }
 
 /**
- * The schedules' page: Run now, Take over for a schedule another user's
- * jobs run as, and Deactivate, all but Run now hidden on a built-in
- * schedule, whose arguments the JSON check guards.
+ * The schedules' page: each schedule's job as its handler's label; Run
+ * now, Take over for a schedule another user's jobs run as, and
+ * Deactivate, all but Run now hidden on a built-in schedule; and the
+ * schedule's layout, whose arguments the JSON check guards.
  */
 export const tmSchedules: TmEntityDeclaration = tmEntity('core.Schedule', {
   section: 'administration',
   order: 50,
   icon: 'calendar-clock',
-  columns: ['Name', 'HandlerKey', 'CronExpression', 'RunAsUser', 'PausedReason', 'IsActive'],
+  columns: [
+    'Name',
+    // The job, as its handler's label.
+    { path: 'HandlerKey', display: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.jobHandlerCell()) },
+    'CronExpression',
+    'RunAsUser',
+    'PausedReason',
+    'IsActive',
+  ],
   orderBy: 'Name',
+  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.schedule()),
   // Spec 0032 §9: the arguments are JSON text.
   validate: tmJsonTextSchema<TmEntityType<'core.Schedule'>>('argumentsJson'),
   actions: [
@@ -203,8 +220,8 @@ export const tmSchedules: TmEntityDeclaration = tmEntity('core.Schedule', {
 
 /**
  * The outgoing emails' page, newest first, with a filter for the emails
- * that need attention, Retry while a send may still run or failed, and
- * Cancel while one waits.
+ * that need attention, Retry while a send may still run or failed, Cancel
+ * while one waits, and the email's layout with its sandboxed body.
  */
 export const tmOutgoingEmails: TmEntityDeclaration = tmEntity('core.OutgoingEmail', {
   section: 'administration',
@@ -233,6 +250,7 @@ export const tmOutgoingEmails: TmEntityDeclaration = tmEntity('core.OutgoingEmai
     },
     { name: 'cancel', visible: (email) => facts<TmOutgoingEmailFacts>(email).state === 'Pending' },
   ],
+  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.outgoingEmail()),
 });
 
 /** The column of an export's or an import's entity, shown as the entity's plural label; its text filter matches the stored name. */

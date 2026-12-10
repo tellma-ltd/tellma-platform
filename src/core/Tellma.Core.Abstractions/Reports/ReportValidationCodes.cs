@@ -134,6 +134,13 @@ namespace Tellma.Core.Abstractions.Reports
         public const string AttributeNotOfDimension = "Report.AttributeNotOfDimension";
 
         /// <summary>
+        ///     An attribute of a pivot's row dimension that is not a tree has a type whose values have
+        ///     no order, such as an identifier: such a row shows the greatest of an attribute's values
+        ///     beside its dimension's key. Arguments: <c>pointer</c>; <c>type</c>, the attribute's type.
+        /// </summary>
+        public const string AttributeNotOrderable = "Report.AttributeNotOrderable";
+
+        /// <summary>
         ///     A dimension has attributes, but it is not the only row dimension of a pivot. Argument:
         ///     <c>pointer</c>.
         /// </summary>
@@ -162,6 +169,42 @@ namespace Tellma.Core.Abstractions.Reports
         ///     <c>pointer</c>; <c>entity</c>, the entity as written.
         /// </summary>
         public const string ParameterEntityInvalid = "Report.ParameterEntityInvalid";
+
+        /// <summary>
+        ///     A referenced parameter states no type, and its uses leave its type unconstrained.
+        ///     Arguments: <c>pointer</c>, the parameter's, or the first use's when the document does not
+        ///     list it; <c>key</c>, the parameter's key.
+        /// </summary>
+        public const string ParameterTypeRequired = "Report.ParameterTypeRequired";
+
+        /// <summary>
+        ///     A parameter's stated type is not the type its uses infer. Arguments: <c>pointer</c>;
+        ///     <c>key</c>, the parameter's key; <c>type</c>, the stated type; <c>inferred</c>, the
+        ///     inferred one.
+        /// </summary>
+        public const string ParameterTypeIncompatible = "Report.ParameterTypeIncompatible";
+
+        /// <summary>
+        ///     A parameter's stated entity is not the entity whose key its comparison reads.
+        ///     Arguments: <c>pointer</c>; <c>key</c>, the parameter's key; <c>entity</c>, the stated
+        ///     entity; <c>inferred</c>, the implied one.
+        /// </summary>
+        public const string ParameterEntityIncompatible = "Report.ParameterEntityIncompatible";
+
+        /// <summary>
+        ///     The query engine refuses an expression of the document, or the statement the document
+        ///     compiles to. Arguments: <c>pointer</c>, the member whose text the span indexes;
+        ///     <c>code</c>, the engine's diagnostic code; <c>start</c> and <c>length</c>, the span
+        ///     within that member's text; and the diagnostic's own arguments.
+        /// </summary>
+        public const string InvalidExpression = "Report.InvalidExpression";
+
+        /// <summary>
+        ///     No expression of the document changed, so it keeps the query language version it is
+        ///     stored under, and this server does not compile that version. Arguments:
+        ///     <c>pointer</c>, empty; <c>version</c>, the stored version.
+        /// </summary>
+        public const string QueryexVersionUnsupported = "Report.QueryexVersionUnsupported";
 
         /// <summary>
         ///     A code that starts with a composed feature's name and a dot is reserved to that feature's

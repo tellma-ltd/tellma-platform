@@ -182,23 +182,24 @@ namespace Tellma.Core.Reports
                 Report? before = context.IsNew(index) ? null : context.Before(index);
 
                 // --- The document, checked against the tenant's schema and stored normalized; its version follows its expressions ---
-                ReportDocument? document = null;
+                int version = QueryexLanguage.Version;
                 if (row.DefinitionJson is string json)
                 {
-                    ReportValidation validation = _dependencies.Validator.Validate(row.Root ?? string.Empty, row.Kind, json, shape);
+                    (string, int)? stored = before is { DefinitionJson: string storedJson } ? (storedJson, before.QueryexVersion) : null;
+                    ReportValidation validation = _dependencies.Validator.Validate(row.Root ?? string.Empty, row.Kind, json, shape, stored);
                     foreach (ReportProblem problem in validation.Problems)
                     {
                         context.Errors.Add(index, static x => x.DefinitionJson, problem.Code, problem.Arguments);
                     }
 
-                    document = validation.Document;
+                    version = validation.QueryexVersion;
                     if (validation.Rewritten is string normalized)
                     {
                         row.DefinitionJson = normalized;
                     }
                 }
 
-                row.QueryexVersion = Version(document, before);
+                row.QueryexVersion = version;
 
                 // --- The default titles, derived again where a slot still holds the before image's ---
                 if (before is not null && (!string.Equals(before.Root, row.Root, StringComparison.Ordinal) || before.Kind != row.Kind))
@@ -255,25 +256,6 @@ namespace Tellma.Core.Reports
                     ReportValidationCodes.InUse,
                     Arguments(("dashboards", string.Join(", ", titles)), ("others", shown.Length - titles.Length), ("named", titles.Length)));
             }
-        }
-
-        /// <summary>
-        ///     The query language version a row is stored under: the current one when the row is new
-        ///     or any of its expressions changed, else the stored one.
-        /// </summary>
-        /// <param name="document">The row's bound document, normalized; null when it failed to bind, which the save then refuses.</param>
-        /// <param name="before">The row's before image; null for a new row.</param>
-        /// <returns>The version.</returns>
-        internal static int Version(ReportDocument? document, Report? before)
-        {
-            // A new row, a document that failed to bind, or a before image whose document does not
-            // bind any more: the current version. Otherwise the stored one, unless an expression changed.
-            return document is not null
-                && before is { DefinitionJson: string stored }
-                && ReportDocuments.TryParse(stored, out ReportDocument? old, out _)
-                && ReportDocuments.Expressions(document).SequenceEqual(ReportDocuments.Expressions(old!), StringComparer.Ordinal)
-                ? before.QueryexVersion
-                : QueryexLanguage.Version;
         }
 
         /// <summary>A title's text in one content slot.</summary>

@@ -22,24 +22,27 @@ namespace Tellma.Core.Reports
     // with no database round trip. This class owns the binding, the root, the kind block, the
     // counts, the terms' paths and kinds, trees, having and top, the chart's dimensions and
     // measure, the displays and formats (§3.2, rule 11), the drill-through columns and the
-    // parameters' keys, types, entities and displays (§4.5, §4.6). Expressions are only typed
-    // here, under the parameters whose type is stated: a term whose expression does not type is
-    // left to the compile check (rule 5), which reports why. Save also stores a bare-path
-    // expression as the path it is (§3.1) and a parameter type in its canonical spelling.
-    /// <summary>Checks a stored report's definition document against the tenant's schema and normalizes its spelling.</summary>
+    // parameters' keys, types, entities and displays (§4.5, §4.6). The parameters are typed by
+    // their uses (§4.2), read from the statement the compiler plans; each default compiles as a
+    // constant (§4.3); and the statement compiles as a run's would (rule 5), whose diagnostics
+    // say why an expression fails. Save stores a bare-path expression as the path it is (§3.1),
+    // and the parameters as the expressions use them: typed, added and removed (§4.2).
+    /// <summary>Checks a stored report's definition document against the tenant's schema and normalizes it.</summary>
     /// <param name="stacks">The stack registry, which says which roots and entities serve queries.</param>
     /// <param name="schemas">The query schemas, one per multilingual shape.</param>
-    /// <param name="engine">The query language engine, which types expressions.</param>
+    /// <param name="engine">The query language engine, which types expressions and compiles defaults.</param>
     /// <param name="enums">The composition's C# enums, each under its name.</param>
     /// <param name="valueSets">The composition's value sets.</param>
     /// <param name="metadata">The entity metadata, which says which entities are top-level.</param>
+    /// <param name="compiler">The report compiler, which plans the statement and checks that it compiles.</param>
     internal sealed partial class ReportValidator(
         IStackRegistry stacks,
         QueryexSchemaProvider schemas,
         QueryexEngine engine,
         NamedEnums enums,
         IValueSetRegistry valueSets,
-        IEntityMetadataProvider metadata)
+        IEntityMetadataProvider metadata,
+        ReportCompiler compiler)
     {
         /// <summary>
         ///     A parameter key's grammar as JSON Schema spells it: a letter, then up to 63 letters,
@@ -114,16 +117,24 @@ namespace Tellma.Core.Reports
         /// <summary>The entity metadata.</summary>
         private readonly IEntityMetadataProvider _metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
 
-        /// <summary>Checks a document and normalizes its spelling.</summary>
+        /// <summary>The report compiler.</summary>
+        private readonly ReportCompiler _compiler = compiler ?? throw new ArgumentNullException(nameof(compiler));
+
+        /// <summary>Checks a document and normalizes it.</summary>
         /// <param name="root">The report's root entity, as stored.</param>
         /// <param name="kind">The report's kind.</param>
         /// <param name="json">The document's JSON.</param>
         /// <param name="shape">The tenant's multilingual shape, whose schema the document is checked against.</param>
+        /// <param name="before">
+        ///     The stored document the save replaces and its Queryex version, which the document keeps
+        ///     when none of its expressions changed; null for a new report.
+        /// </param>
         /// <returns>
         ///     The bound document, normalized when it has no problem; its problems, the stored form
-        ///     over the size limit among them; and its JSON when normalizing changed it and it fits.
+        ///     over the size limit among them; its JSON when normalizing changed it and it fits; and
+        ///     the Queryex version it was checked and is stored under.
         /// </returns>
-        public ReportValidation Validate(string root, ReportKind kind, string json, MultilingualShape shape)
+        public ReportValidation Validate(string root, ReportKind kind, string json, MultilingualShape shape, (string Json, int QueryexVersion)? before = null)
         {
             ArgumentNullException.ThrowIfNull(root);
             ArgumentNullException.ThrowIfNull(json);
@@ -131,11 +142,16 @@ namespace Tellma.Core.Reports
             // --- The binding: a document that does not bind has that one problem ---
             if (!ReportDocuments.TryParse(json, out ReportDocument? document, out ReportProblem? problem))
             {
-                return new ReportValidation(null, [problem!], null);
+                return new ReportValidation(null, [problem!], null, QueryexLanguage.Version);
             }
 
+            // --- The stored document the save replaces, when it still binds: a version is kept only for expressions it holds ---
+            (ReportDocument, int)? stored = before is (string storedJson, int version) && ReportDocuments.TryParse(storedJson, out ReportDocument? old, out _)
+                ? (old!, version)
+                : null;
+
             // --- The rules, over the document as written; then its stored form ---
-            Run run = new(this, _schemas.Map(shape), root, kind, document!);
+            Run run = new(this, _schemas.Map(shape), root, kind, document!, stored);
             run.Check();
             string? rewritten = run.Changed ? JsonSerializer.Serialize(run.Document, TellmaJson.Options) : null;
 
@@ -145,8 +161,41 @@ namespace Tellma.Core.Reports
                 ? new ReportValidation(
                     run.Document,
                     [.. run.Problems, ReportProblem.Of(ReportValidationCodes.TooLarge, string.Empty, ("size", size), ("max", ReportDocuments.MaxSize))],
-                    null)
-                : new ReportValidation(run.Document, run.Problems, rewritten);
+                    null,
+                    run.QueryexVersion)
+                : new ReportValidation(run.Document, run.Problems, rewritten, run.QueryexVersion);
+        }
+
+        /// <summary>
+        ///     The Queryex version a save stores a document under: the stored one when no expression
+        ///     changed, else the current one. The stored one is never stamped anew, so a version this
+        ///     engine does not compile, older or newer, keeps its meaning for an engine that does.
+        /// </summary>
+        /// <param name="stored">The version of the stored form the save replaces; null for a new report.</param>
+        /// <param name="same">Whether the save changes no expression.</param>
+        /// <param name="current">The version this engine writes.</param>
+        /// <param name="supported">Whether this engine compiles a version.</param>
+        /// <returns>The version; null when no expression changed and this engine does not compile the stored version, which refuses the save.</returns>
+        internal static int? KeptVersion(int? stored, bool same, int current, Func<int, bool> supported)
+        {
+            ArgumentNullException.ThrowIfNull(supported);
+            return stored is not int version || !same ? current
+                : supported(version) ? version
+                : null;
+        }
+
+        /// <summary>
+        ///     Whether a document's stored form holds the expressions of the one it replaces, in order
+        ///     and spelled alike: its filter, having, term and ordering expressions and its defaults.
+        /// </summary>
+        /// <param name="stored">The stored document the save replaces.</param>
+        /// <param name="normalized">The document as it is stored.</param>
+        /// <returns>True when no expression changed, so the stored Queryex version still reads them.</returns>
+        internal static bool SameExpressions(ReportDocument stored, ReportDocument normalized)
+        {
+            ArgumentNullException.ThrowIfNull(stored);
+            ArgumentNullException.ThrowIfNull(normalized);
+            return ReportDocuments.Expressions(normalized).SequenceEqual(ReportDocuments.Expressions(stored), StringComparer.Ordinal);
         }
 
         /// <summary>A parameter type by its name, ignoring case.</summary>

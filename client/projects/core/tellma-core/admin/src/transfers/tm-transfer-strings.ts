@@ -7,20 +7,17 @@ import type { TmLocalization, TmStringTree } from '@tellma/core';
 
 // The English strings of the Exports and Imports pages' details (spec 0032
 // §11), under `tm.admin.exports`, `tm.admin.imports` and, for what both
-// pages and the JSON field share, `tm.admin.transfers`. The pages' chunks
+// pages share, `tm.admin.transfers`. The pages' chunks
 // register them, so the admin entry point, which every admin page loads,
 // carries none of them; the empty states' copy, which the search page
 // shows before any of these chunks loads, is the server's (`Core_Export_Empty`,
 // `Core_Import_Empty`), so no bundle carries it. A language's table that
 // holds a key wins over them.
 
-/** What both pages and the JSON field share, under `tm.admin.transfers`. */
+/** What both pages share, under `tm.admin.transfers`. */
 export const TM_TRANSFER_STRINGS_EN = {
   // The collapsed card that holds the request as the server stored it.
   request: 'Request',
-  // A JSON value longer than its collapsed height, and its way back.
-  showAll: 'Show all',
-  showLess: 'Show less',
 } as const satisfies TmStringTree;
 
 /** The export page's own strings, under `tm.admin.exports`. */

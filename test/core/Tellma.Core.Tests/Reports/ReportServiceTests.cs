@@ -203,6 +203,34 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Fact]
+        public async Task Save_stores_each_referenced_parameter_with_its_inferred_type_and_entity()
+        {
+            Report row = SharingKit.Row();
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "Unused", "type": "String" } ], "filter": "Id = @Who and Name = @Name", "list": { "columns": [ { "path": "Name" } ] } }""";
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Empty(AccessRulesHarness.Errors(context.Errors));
+            ReportDocument stored = JsonSerializer.Deserialize<ReportDocument>(row.DefinitionJson, TellmaJson.Options)!;
+            Assert.Equal(
+                [("Who", "Numeric", "core.User"), ("Name", "String", null)],
+                stored.Parameters!.Select(static parameter => (parameter.Key, parameter.Type, parameter.Entity)));
+        }
+
+        [Fact]
+        public async Task Save_refuses_a_document_whose_statement_does_not_compile()
+        {
+            Report row = SharingKit.Row();
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "expr": "count()" } ] } }""";
+            SaveContext<Report> context = _kit.Save(system: false, (row, null));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Equal([("[0].DefinitionJson", ReportValidationCodes.InvalidExpression)], AccessRulesHarness.Errors(context.Errors));
+        }
+
+        [Fact]
         public async Task A_bound_document_saves_and_a_new_row_takes_the_current_query_language_version()
         {
             Report row = SharingKit.Row();
@@ -222,16 +250,71 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "expr": "Email" } ] } }""", false)]
         public async Task An_update_keeps_its_stored_version_unless_an_expression_changed(string json, bool changed)
         {
+            const string Stored = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
             Report before = SharingKit.Row(id: 5);
-            before.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
-            before.QueryexVersion = 0;
+            before.DefinitionJson = Stored;
+            before.QueryexVersion = QueryexLanguage.Version;
             Report row = SharingKit.Row(id: 5);
             row.DefinitionJson = json;
             SaveContext<Report> context = _kit.Save(system: false, (row, before));
 
             await _kit.Hooks.ValidateAsync(context);
 
-            Assert.Equal(changed ? QueryexLanguage.Version : 0, row.QueryexVersion);
+            // The engine compiles one version, so whether the stored one is kept shows in the stored form's expressions.
+            Assert.Empty(AccessRulesHarness.Errors(context.Errors));
+            Assert.True(ReportDocuments.TryParse(Stored, out ReportDocument? stored, out _));
+            Assert.True(ReportDocuments.TryParse(row.DefinitionJson!, out ReportDocument? saved, out _));
+            Assert.Equal(!changed, ReportValidator.SameExpressions(stored!, saved!));
+            Assert.Equal(QueryexLanguage.Version, row.QueryexVersion);
+        }
+
+        [Theory]
+        [InlineData(QueryexLanguage.Minimum - 1)]
+        [InlineData(QueryexLanguage.Version + 1)]
+        public async Task An_unchanged_save_under_a_stored_version_the_engine_does_not_compile_is_refused_and_keeps_the_version(int version)
+        {
+            Report before = SharingKit.Row(id: 5);
+            before.QueryexVersion = version;
+            Report row = SharingKit.Row(id: 5);
+            SaveContext<Report> context = _kit.Save(system: false, (row, before));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            // An older engine after a rollback, or a newer one past a dropped version: the text keeps the meaning it was stored with.
+            Assert.Equal([("[0].DefinitionJson", ReportValidationCodes.QueryexVersionUnsupported)], AccessRulesHarness.Errors(context.Errors));
+            Assert.Equal(version, context.Errors.Items.Single().Arguments["version"]);
+            Assert.Equal(version, row.QueryexVersion);
+        }
+
+        [Fact]
+        public async Task A_save_that_changes_an_expression_takes_the_current_version_over_a_stored_one_the_engine_does_not_compile()
+        {
+            Report before = SharingKit.Row(id: 5);
+            before.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 1", "list": { "columns": [ { "path": "Name" } ] } }""";
+            before.QueryexVersion = QueryexLanguage.Version + 1;
+            Report row = SharingKit.Row(id: 5);
+            row.DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Id > 2", "list": { "columns": [ { "path": "Name" } ] } }""";
+            SaveContext<Report> context = _kit.Save(system: false, (row, before));
+
+            await _kit.Hooks.ValidateAsync(context);
+
+            Assert.Empty(AccessRulesHarness.Errors(context.Errors));
+            Assert.Equal(QueryexLanguage.Version, row.QueryexVersion);
+        }
+
+        [Theory]
+        [InlineData(null, true, 2)]
+        [InlineData(1, true, 1)]
+        [InlineData(2, true, 2)]
+        [InlineData(1, false, 2)]
+        [InlineData(0, true, null)]
+        [InlineData(3, true, null)]
+        [InlineData(0, false, 2)]
+        [InlineData(3, false, 2)]
+        public void A_save_keeps_the_stored_version_unless_an_expression_changed_and_never_stamps_an_unsupported_one_anew(int? stored, bool same, int? expected)
+        {
+            // An engine that writes version 2 and still compiles version 1: kept, current, or refused.
+            Assert.Equal(expected, ReportValidator.KeptVersion(stored, same, current: 2, static version => version is >= 1 and <= 2));
         }
 
         [Fact]

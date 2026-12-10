@@ -387,8 +387,9 @@ namespace Tellma.Core.Queryex
         }
 
         /// <summary>
-        ///     Reads the outermost form of a one-item expression from its syntax alone: a bare path,
-        ///     a function call with its string-literal arguments, or neither.
+        ///     Reads the outermost form of a one-item expression from its syntax alone, under the
+        ///     default ceilings: a bare path, a function call with its string-literal arguments, or
+        ///     neither.
         /// </summary>
         /// <param name="text">The expression text.</param>
         /// <returns>
@@ -403,11 +404,37 @@ namespace Tellma.Core.Queryex
         /// </remarks>
         public QueryexOutermost? Outermost(string text)
         {
+            return Outermost(text, QueryexLimits.Default);
+        }
+
+        /// <summary>
+        ///     Reads the outermost form of a one-item expression from its syntax alone, under a call
+        ///     site's ceilings: a bare path, a function call with its string-literal arguments, or
+        ///     neither.
+        /// </summary>
+        /// <param name="text">The expression text.</param>
+        /// <param name="limits">
+        ///     The ceilings the text is scanned and parsed under: the ones its call site discovers and
+        ///     compiles it under, so a text those admit always has a form.
+        /// </param>
+        /// <returns>
+        ///     The form; null when the text does not scan or parse under the ceilings, holds more
+        ///     than one item, or carries a direction suffix.
+        /// </returns>
+        /// <exception cref="ArgumentNullException"><paramref name="text" /> or <paramref name="limits" /> is null.</exception>
+        /// <remarks>
+        ///     Nothing is bound, so the answer depends on the text alone and holds under every schema:
+        ///     <c>Amount</c> is a path whether or not a root declares it, and <c>month(d, 'uq')</c> is
+        ///     a call to <c>month</c> with a literal second argument whether or not <c>d</c> resolves.
+        /// </remarks>
+        public QueryexOutermost? Outermost(string text, QueryexLimits limits)
+        {
             ArgumentNullException.ThrowIfNull(text);
+            ArgumentNullException.ThrowIfNull(limits);
 
             // --- One parsed item without a direction, or no answer ---
             DiagnosticSink sink = new();
-            if (!_compiler.TryParse(text, QueryexLimits.Default, sink, DiagnosticLocation.None, out ExpressionListSyntax? list)
+            if (!_compiler.TryParse(text, limits, sink, DiagnosticLocation.None, out ExpressionListSyntax? list)
                 || list is not { Items: [ExpressionItemSyntax { Direction: QueryexDirection.None } item] })
             {
                 return null;

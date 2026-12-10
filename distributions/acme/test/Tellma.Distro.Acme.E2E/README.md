@@ -28,6 +28,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/session.ts       # the session testers' sign-in, renewed with a code when the kept one fails
 ├── support/support.ts       # the support tools' texts, the fake screen capture, the ways into the support dialog
 ├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers, background starts
+├── support/emails.ts        # the outgoing email page's routed email: its body's traps, the held read, the frame's probes
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -160,7 +161,9 @@ the development host on `ACME_WEB` or with another worktree.
 
 - Import `test` and `expect` from `support/acme.ts`. Every context, the test's own and each one
   `newContext()` opens, runs under a watch of the content security policy, and a test fails on any
-  `securitypolicyviolation`. The test's own page runs under `tmWatchPage`: a failed test prints,
+  `securitypolicyviolation` but those of the policy the outgoing email page's body frame carries in
+  its own document, which refuses every remote load by design; the app's policy in that frame, and
+  in any other `blob:` frame, still counts. The test's own page runs under `tmWatchPage`: a failed test prints,
   with its error, what the page and the service worker did (navigations, loads, errors, failed and
   unanswered requests, the current document's apart from those an earlier document left behind,
   the app's telemetry) and what the page, the store and the worker held at the end, so a failure on

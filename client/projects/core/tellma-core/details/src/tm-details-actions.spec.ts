@@ -545,13 +545,14 @@ describe("the details page's record actions", () => {
       expect(await menu.getDisabledReason('Clone')).toBe('Acme Trading is under maintenance.');
     });
 
-    it("give the record's own refusals: outside-filter names the permission, a rule key says the server's text", async () => {
+    it("give the record's own refusals: outside-filter names the permission, a rule's code says its resource's text", async () => {
       await start(
         {
           access: { securables: ['Read', 'Save', 'Delete', 'Activate', 'SetCreditLimit'].map(grant) },
           labels: { en: { Acme_Rule_Closed: 'The period is closed.' } },
         },
-        (id) => customer(id, {}, { delete: 'outside-filter', 'action:set-credit-limit': 'Acme_Rule_Closed' }),
+        // The server sends a rule's code, dotted; its resource is the code with `.` as `_`.
+        (id) => customer(id, {}, { delete: 'outside-filter', 'action:set-credit-limit': 'Acme.Rule.Closed' }),
       );
       const page = await openCustomer(5);
 
