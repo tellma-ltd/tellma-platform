@@ -20,6 +20,8 @@
 // The report host and what renders inside it.
 export { TmReportHost, type ɵTmReportBarSeam, type ɵTmReportScroll, type ɵTmReportWidths } from './src/tm-report-host';
 export { TmReportParameterField } from './src/tm-report-parameter-field';
+export { type ɵTmReportBarSource } from './src/tm-report-parameter-bar';
+export { ɵtmReportParameterBar } from './src/tm-report-parameter-bar-loader';
 export { tmReportArgsFromUrl, tmReportArgsToUrl } from './src/tm-report-args-url';
 export {
   injectTmReportHost,

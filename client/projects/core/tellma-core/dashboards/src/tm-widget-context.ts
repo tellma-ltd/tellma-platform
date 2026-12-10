@@ -3,15 +3,18 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { inject, InjectionToken, type Signal } from '@angular/core';
+import { inject, InjectionToken, type Signal, type WritableSignal } from '@angular/core';
 import type { TmApiError, TmJson, TmReportArgs, TmWidgetSize } from '@tellma/core';
+
+import type { TmTileReport, ɵTmReportTileCommands } from './tm-dashboard-context';
 
 // What a widget type's body reads from its tile (spec 0035 §9.3): its own
 // key, type and settings, the dashboard's supplied arguments, the mode, its
 // size in cells, and the tick that asks it to refresh. The body reports its
 // run back through `report`, which feeds the tile's status line and the
 // tile's state in the grid's `tiles`. A body that never reports is live:
-// only a forced refresh ticks it.
+// only a forced refresh ticks it. A report tile's body also reads the report
+// its grid resolved, and offers the tile's menu its Open and Export.
 
 /** A request to refresh, which a body keys its read on. */
 export interface TmWidgetTick {
@@ -25,8 +28,8 @@ export interface TmWidgetTick {
 
 /** A body's run, as it reports it to its tile. */
 export interface TmWidgetRun {
-  /** Where the run is. */
-  readonly status: 'loading' | 'ready' | 'error';
+  /** Where the run is: `waiting` while a value it needs is missing, so nothing runs. */
+  readonly status: 'loading' | 'ready' | 'error' | 'waiting';
   /** When the server computed the numbers shown, as ISO 8601; `null` or absent before the first result. */
   readonly executedAt?: string | null;
   /** The run's failure, when it failed. */
@@ -58,6 +61,10 @@ export interface TmWidgetContext {
    * @param state - The run's state.
    */
   report(state: TmWidgetRun): void;
+  /** The report a `core.report` tile shows; `null` for any other type. Internal: the report widget reads it. */
+  readonly ɵreport: Signal<TmTileReport | null>;
+  /** What a report tile's body offers its tile; `null` until it offers anything. Internal: the report widget sets it. */
+  readonly ɵcommands: WritableSignal<ɵTmReportTileCommands | null>;
 }
 
 /** The context a tile gives its body. Internal: bodies read it through {@link injectTmWidget}. */

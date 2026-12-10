@@ -79,7 +79,7 @@ function numberOf(value: TmJson | undefined): number | null {
             [invalid]="message() !== ''"
             [value]="idValue()"
             [placeholder]="placeholder()"
-            [aria-label]="placeholder() || null"
+            [aria-label]="ariaLabel()"
             (valueChange)="field.committed.emit($event)"
           />
         }
@@ -95,7 +95,7 @@ function numberOf(value: TmJson | undefined): number | null {
             [percent]="field.parameter().display === 'percent'"
             [grouping]="field.parameter().format?.grouping ?? true"
             [placeholder]="placeholder()"
-            [attr.aria-label]="placeholder() || null"
+            [attr.aria-label]="ariaLabel()"
             (valueChange)="hold($event)"
             (keydown)="$event.key === 'Enter' && field.flush()"
             (blur)="field.flush()"
@@ -108,7 +108,7 @@ function numberOf(value: TmJson | undefined): number | null {
             [required]="required()"
             [invalid]="message() !== ''"
             [placeholder]="placeholder()"
-            [aria-label]="placeholder() || null"
+            [aria-label]="ariaLabel()"
             (selectionChange)="choose($event)"
           >
             @for (option of options(); track option.key) {
@@ -126,7 +126,7 @@ function numberOf(value: TmJson | undefined): number | null {
             [required]="required()"
             [invalid]="message() !== ''"
             [placeholder]="placeholder()"
-            [attr.aria-label]="placeholder() || null"
+            [attr.aria-label]="ariaLabel()"
             (valueChange)="hold($event)"
             (keydown)="$event.key === 'Enter' && field.flush()"
             (blur)="field.flush()"
@@ -140,7 +140,7 @@ function numberOf(value: TmJson | undefined): number | null {
             [required]="required()"
             [invalid]="message() !== ''"
             [placeholder]="placeholder()"
-            [aria-label]="placeholder() || null"
+            [aria-label]="ariaLabel()"
             (valueChange)="commitDay($event)"
           />
         }
@@ -209,8 +209,11 @@ export class ɵTmReportParameterControl {
   /** Whether a run needs a value. */
   protected readonly required: Signal<boolean> = computed(() => this.field.parameter().required === true);
 
-  /** The placeholder, which also names the control: the label, when it sits inside; else empty. */
-  protected readonly placeholder: Signal<string> = computed(() => (this.field.labelInside() ? this.label() : ''));
+  /** The placeholder: the field's own, else the label when it sits inside; else empty. */
+  protected readonly placeholder: Signal<string> = computed(() => this.field.placeholder() || (this.field.labelInside() ? this.label() : ''));
+
+  /** The control's name when the label sits inside it, where no form field's label names it. */
+  protected readonly ariaLabel: Signal<string | null> = computed(() => (this.field.labelInside() ? this.label() : null));
 
   /** Whether the value shown is the run's effective one, hinted "Default". */
   protected readonly defaulted: Signal<boolean> = computed(() => this.field.value() === undefined && !ɵtmReportAbsent(this.field.effective()));

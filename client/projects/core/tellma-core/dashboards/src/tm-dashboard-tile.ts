@@ -30,6 +30,7 @@ import {
   type TmJson,
   type TmLazyComponent,
   type TmReportArgs,
+  type TmReportResult,
   type TmSecurableRef,
   type TmWidgetSize,
 } from '@tellma/core';
@@ -42,6 +43,7 @@ import { TmMenu, TmMenuTrigger, type TmMenuEntry } from '@tellma/core-ui/menu';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 
+import { ɵTM_DASHBOARD, type TmHeldTile, type TmTileReport, type ɵTmReportTileCommands } from './tm-dashboard-context';
 import type { TmTileList } from './tm-list-tiles';
 import type { TmPlacement } from './tm-pack-dashboard';
 import { TM_WIDGET_CONTEXT, type TmWidgetContext, type TmWidgetRun, type TmWidgetTick } from './tm-widget-context';
@@ -55,7 +57,10 @@ import { TM_WIDGET_CONTEXT, type TmWidgetContext, type TmWidgetRun, type TmWidge
 // type whose permission the user lacks is denied and never loads its body.
 // Otherwise the body loads from its type's declaration, behind five
 // skeleton rows, reads its context through injectTmWidget(), and reports
-// its runs back, which the status line shows.
+// its runs back, which the status line shows. The tile keeps when its
+// body's last run ended and whether one is under way, which the scheduler
+// times its next refresh by (spec 0035 §11.1), and its menu offers what a
+// report tile's body offers: Open report and Export to Excel (§8.4).
 
 /** What a tile shows in its body. */
 export type TmTileView = 'loading' | 'ready' | 'error' | 'denied' | 'unavailable';
@@ -82,6 +87,10 @@ export interface TmTileModel {
   readonly size: TmWidgetSize;
   /** The type's settings, parsed; `null` when the widget has none. */
   readonly settings: TmJson | null;
+  /** The report a `core.report` tile shows; `null` for any other type. */
+  readonly report: TmTileReport | null;
+  /** How often the tile refreshes on its own, in minutes: its own interval, else its dashboard's; `null` for never. */
+  readonly refreshMinutes: number | null;
 }
 
 /** Whether a tile's grid is the home page's, whose lists report the home's telemetry. Internal. */
@@ -315,6 +324,9 @@ export class TmDashboardTile {
   /** Whether the dashboard is presented, which shows no menu; default `false`. */
   readonly presenting = input(false);
 
+  /** Whether the dashboard is viewed or edited, which the body reads; default `'view'`. */
+  readonly mode = input<'view' | 'edit'>('view');
+
   /** The grid's refresh requests; each new value ticks the body. */
   readonly tick = input<TmWidgetTick>(FIRST_TICK);
 
@@ -332,6 +344,15 @@ export class TmDashboardTile {
 
   /** Whether the held numbers are stale: a run failed over them, and none has succeeded since. */
   readonly #stale = signal(false);
+
+  /** Whether a tick asked for a run the body has not reported yet. */
+  readonly #pending = signal(false);
+
+  /** When the body's last run ended, in epoch milliseconds: a return's held tile's; `null` before one, and while it waits. */
+  readonly #endedAt = signal<number | null>(null);
+
+  /** What the body offers the menu: a report tile's Open report and Export to Excel. */
+  readonly #commands = signal<ɵTmReportTileCommands | null>(null);
 
   /** The generation whose clear has dropped the held numbers, so a later run in it keeps the next ones. */
   #cleared = -1;
@@ -357,10 +378,12 @@ export class TmDashboardTile {
     type: '',
     settings: computed(() => this.tile().settings),
     parameters: computed(() => this.parameters()),
-    mode: signal<'view' | 'edit'>('view').asReadonly(),
+    mode: computed(() => this.mode()),
     size: computed(() => this.tile().size, { equal: (a, b) => a.w === b.w && a.h === b.h }),
     tick: this.#tick.asReadonly(),
     report: (state) => this.#report(state),
+    ɵreport: computed(() => this.tile().report),
+    ɵcommands: this.#commands,
   };
 
   /** The injector the body is created in, which provides its context. */
@@ -390,6 +413,18 @@ export class TmDashboardTile {
   /** When the numbers the tile shows were computed; `null` before the first result. */
   readonly executedAt: Signal<string | null> = this.#executedAt.asReadonly();
 
+  /** Whether a run failed over the numbers shown. Internal: the grid's tile states read it. */
+  readonly ɵstale: Signal<boolean> = this.#stale.asReadonly();
+
+  /** When the body's last run ended, in epoch milliseconds; `null` before one and while it waits. Internal: the scheduler reads it. */
+  readonly ɵendedAt: Signal<number | null> = this.#endedAt.asReadonly();
+
+  /** A report tile's shown result; `undefined` for any other tile, and before a result. Internal: the dashboard page reads its defaults. */
+  readonly ɵresult: Signal<TmReportResult | undefined> = computed(() => this.#commands()?.held()?.result);
+
+  /** Whether a run is asked for or under way. Internal: the scheduler never ticks a running tile. */
+  readonly ɵrunning: Signal<boolean> = computed(() => this.#pending() || this.run()?.status === 'loading');
+
   /** Whether the tile is busy: its body's chunk, or its body's first run, is loading. */
   protected readonly busy = computed(() => this.view() === 'loading' || (this.run()?.status === 'loading' && this.#executedAt() === null));
 
@@ -412,9 +447,10 @@ export class TmDashboardTile {
   /** The options menu's accessible name: "Widget options for {title}". */
   protected readonly optionsLabel: Signal<string> = computed(() => this.#l10n.ɵtext('tm.dashboard.options', { title: this.tile().title })());
 
-  /** The options menu's commands in view mode. */
+  /** The options menu's commands in view mode: Refresh, then what a report tile's body adds (Open report, Export to Excel). */
   protected readonly menu: Signal<readonly TmMenuEntry[]> = computed(() => [
     { id: 'refresh', label: this.#l10n.ɵtext('tm.dashboard.refresh')(), icon: 'refresh-cw', action: () => this.refresh() },
+    ...(this.#commands()?.menu() ?? []),
   ]);
 
   /** "View all". */
@@ -423,8 +459,8 @@ export class TmDashboardTile {
   /** "View all"'s accessible name, which names its list. */
   protected readonly viewAllLabel: Signal<string> = computed(() => this.#l10n.ɵtext('tm.dashboard.viewAllOf', { title: this.tile().title })());
 
-  /** Whether the status line still waits for the body's first result: a failed first run leaves it empty. */
-  protected readonly statusPending = computed(() => this.run()?.status !== 'error');
+  /** Whether the status line still waits for the body's first result: a failed first run, or a wait for a value, leaves it empty. */
+  protected readonly statusPending = computed(() => this.run()?.status !== 'error' && this.run()?.status !== 'waiting');
 
   /** The status line's time, its stale marker and its omitted-totals note, once a result exists. */
   protected readonly updated: Signal<{
@@ -475,9 +511,15 @@ export class TmDashboardTile {
   /** The failed load's action. */
   protected readonly retryLabel = this.#l10n.ɵtext('tm.errors.retry');
 
-  /** Loads the body whenever the tile shows one that has not loaded. */
+  /** Loads the body whenever the tile shows one that has not loaded, and takes a return's held run end. */
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.#destroyed = true));
+    // A return's held tile shows at once; its due time counts from its held run's end (spec 0035 §11.4).
+    const dashboard = inject(ɵTM_DASHBOARD, { optional: true });
+    effect(() => {
+      const held = dashboard?.held()[this.tile().key];
+      untracked(() => this.#endedAt() === null && held !== undefined && this.#endedAt.set(held.endedAt));
+    });
     effect(() => {
       const component = this.tile().component;
       if (component !== undefined && this.view() === 'loading') {
@@ -488,7 +530,33 @@ export class TmDashboardTile {
 
   /** Refreshes the body, clearing what it shows first: a user's refresh always clears. */
   refresh(): void {
-    this.#tick.update((tick) => ({ generation: tick.generation + 1, clear: true, background: false }));
+    this.ɵtick(true, false);
+    if (!this.#home) {
+      this.#telemetry.event('tm.dashboard.refreshed', { trigger: 'tile', tiles: '1' });
+    }
+  }
+
+  /**
+   * Asks the body to read again. Internal: the scheduler ticks a due tile.
+   *
+   * @param clear - Whether the body drops what it shows first.
+   * @param background - Whether the read is a background one, which renews no session.
+   */
+  ɵtick(clear: boolean, background: boolean): void {
+    this.#pending.set(true);
+    this.#tick.update((tick) => ({ generation: tick.generation + 1, clear, background }));
+  }
+
+  /**
+   * What a report tile shows, to remember for a return: its result and view,
+   * and its last run's end. Internal: the grid collects it.
+   *
+   * @returns The held tile; `undefined` for any other tile, and before a result.
+   */
+  ɵheld(): TmHeldTile | undefined {
+    const held = untracked(this.#commands)?.held();
+    const endedAt = untracked(this.#endedAt);
+    return held === undefined || endedAt === null ? undefined : { ...held, endedAt };
   }
 
   /** Tries the failed body's load again. */
@@ -535,6 +603,17 @@ export class TmDashboardTile {
   #report(state: TmWidgetRun): void {
     if (this.#destroyed) {
       return;
+    }
+    // --- The run's end, which times the next refresh: a run that ended, or a first result shown with no held end ---
+    const previous = untracked(this.#run);
+    if (state.status === 'waiting') {
+      this.#endedAt.set(null);
+    } else if (state.status !== 'loading' && (previous?.status === 'loading' || untracked(this.#endedAt) === null)) {
+      this.#endedAt.set(this.#now());
+    }
+    // A tick's run has begun or ended once the body reports anything but the result it already showed.
+    if (state.status !== 'ready' || state.executedAt !== previous?.executedAt) {
+      this.#pending.set(false);
     }
     this.#run.set(state);
     const tick = untracked(this.#tick);

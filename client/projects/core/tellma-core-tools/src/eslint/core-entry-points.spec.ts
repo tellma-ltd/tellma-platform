@@ -133,6 +133,18 @@ describe('the @tellma/core entry-point table', () => {
     }
   });
 
+  it("lets the dashboards' page and report widget sit on the details host, the tab's memory and the report host", () => {
+    for (const other of ['./recents', './entity', './details', './memory', './reports']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './dashboards').has(other)).toBe(true);
+    }
+    for (const other of ['./search', './sharing', './entity-editing']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, './dashboards').has(other)).toBe(false);
+    }
+    for (const other of ['./reports', './details', './memory', './entity']) {
+      expect(tmAllowedImports(TM_CORE_ENTRY_POINTS, other).has('./dashboards')).toBe(false);
+    }
+  });
+
   it('lets the sharing dialogs pick with the edit side, and keeps them apart from the reports and the page hosts', () => {
     expect(TM_CORE_ENTRY_POINTS['./sharing']).toEqual({ load: 'lazy', imports: ['./entity', './entity-editing'] });
     for (const other of ['./reports', './search', './details', './dashboards']) {

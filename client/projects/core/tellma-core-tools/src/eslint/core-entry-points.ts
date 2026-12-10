@@ -137,7 +137,13 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // gate's staticGraphExcludes keeps the entry point itself from reaching it.
   './reports': { load: 'lazy', imports: ['./entity', './entity-editing', './search', './details', './errors', './memory', './expression-editor'] },
   './report-studio': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },
-  './dashboards': { load: 'lazy', imports: ['./recents'] },
+  // Spec 0035 §1.1's dashboards: the stored dashboard's page, a chunk the
+  // entity declaration loads with import(), sits on the details host's
+  // header band and record, the entity's actions and the tab's memory; the
+  // report widget's chunk shows the report host in a deferred block. The
+  // size gate's staticGraphExcludes keeps the entry point itself, which the
+  // home route loads, from reaching any of them.
+  './dashboards': { load: 'lazy', imports: ['./recents', './entity', './details', './memory', './reports'] },
   './config-check': { load: 'lazy', imports: [] },
   // Spec 0025's tab memory, drafts, recent pages and leader election, which
   // spec 0025 §1 places in the primary; they load with the page hosts and

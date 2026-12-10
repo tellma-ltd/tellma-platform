@@ -198,9 +198,10 @@ export class TmReportParameterField {
     protected readonly label: Signal<string>;
     readonly labelInside: InputSignalWithTransform<boolean, unknown>;
     readonly parameter: InputSignal<TmReportParameter>;
+    readonly placeholder: InputSignal<string>;
     readonly size: InputSignal<TmControlSize | undefined>;
     readonly value: InputSignal<TmJson | undefined>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmReportParameterField, "tm-report-parameter-field", never, { "parameter": { "alias": "parameter"; "required": true; "isSignal": true; }; "value": { "alias": "value"; "required": false; "isSignal": true; }; "effective": { "alias": "effective"; "required": false; "isSignal": true; }; "size": { "alias": "size"; "required": false; "isSignal": true; }; "labelInside": { "alias": "labelInside"; "required": false; "isSignal": true; }; "error": { "alias": "error"; "required": false; "isSignal": true; }; }, { "committed": "committed"; }, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmReportParameterField, "tm-report-parameter-field", never, { "parameter": { "alias": "parameter"; "required": true; "isSignal": true; }; "value": { "alias": "value"; "required": false; "isSignal": true; }; "effective": { "alias": "effective"; "required": false; "isSignal": true; }; "size": { "alias": "size"; "required": false; "isSignal": true; }; "placeholder": { "alias": "placeholder"; "required": false; "isSignal": true; }; "labelInside": { "alias": "labelInside"; "required": false; "isSignal": true; }; "error": { "alias": "error"; "required": false; "isSignal": true; }; }, { "committed": "committed"; }, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmReportParameterField, never>;
 }
 

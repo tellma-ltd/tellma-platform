@@ -3242,8 +3242,8 @@ export class TmSearchHost implements OnInit {
       return {
         kind: 'no-data',
         create: create !== null && create.reason === null ? { href: create.href, label: create.label } : null,
-        // What the entity's declaration says of where its rows come from, else the generic invitation to add one.
-        messageKey: this.#declared().emptyKey ?? 'tm.search.noDataMessage',
+        // What the tab's, else the entity's, declaration says of where its rows come from, else the generic invitation to add one.
+        messageKey: tmSearchEffective(this.#setting(), query).tab?.emptyKey ?? this.#declared().emptyKey ?? 'tm.search.noDataMessage',
       };
     }
     return { kind: 'no-matches', clear: filtered || query.inactive === true ? 'filters' : query.q !== undefined ? 'search' : null };

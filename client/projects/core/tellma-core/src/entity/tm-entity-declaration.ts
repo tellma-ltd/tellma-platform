@@ -319,6 +319,8 @@ export interface TmTabDeclaration {
   readonly queryex?: string;
   /** The stack's named filter the tab applies. */
   readonly named?: string;
+  /** The string key of the tab's message when it has no rows; the entity's `emptyKey` by default. */
+  readonly emptyKey?: string;
 }
 
 /**
