@@ -84,7 +84,7 @@ namespace Tellma.Core.IntegrationTests.Migrator
             Assert.Equal([(readers, "View", 1)], await GrantsAsync(tenant, first.Id));
             Assert.Equal([(readers, "Edit", 1)], await GrantsAsync(tenant, (await RowAsync(tenant, Second)).Id));
             CapturedLogEntry missing = Assert.Single(logs.Entries, static entry => entry.EventId.Id == ReportEvents.SeedRoleMissing);
-            Assert.Equal((LogLevel.Warning, "Standard report seeds.first was inserted without its grant to role Auditors, which the tenant lacks."), (missing.Level, missing.Message));
+            Assert.Equal((LogLevel.Warning, "Standard report seeds.first was inserted, and its grant to role Auditors was skipped because the tenant has no such role."), (missing.Level, missing.Message));
 
             // The user's report holding a seed's code: untouched, ungranted, and warned about.
             ReportRow mine = await RowAsync(tenant, Taken);

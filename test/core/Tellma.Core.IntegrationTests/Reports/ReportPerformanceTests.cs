@@ -14,6 +14,8 @@ namespace Tellma.Core.IntegrationTests.Reports
 {
     // Spec 0033 §15 "Performance": a pivot over a million lines with a six-level tree and two column
     // dimensions runs under two seconds, and a pivot at the caps keeps the managed heap under 512 MB.
+    // "Runs" is read as every warm run: the plan cache (§8.10) makes a warm run the steady state, so
+    // the cold first run is reported but not held to the budget.
     /// <summary>
     ///     The reports' performance over a generated million lines, run nightly and alone on the
     ///     server: the time a pivot over a six-level tree and two column dimensions takes, and the
@@ -22,8 +24,8 @@ namespace Tellma.Core.IntegrationTests.Reports
     /// <remarks>
     ///     The time budget is two seconds unless the environment variable
     ///     <c>TELLMA_REPORT_PIVOT_BUDGET_MS</c> names another, in milliseconds, for a server slower or
-    ///     faster than the one the budget was set on. The best of several warm runs is held to it, so
-    ///     a first run's compilation and one stray stall do not count.
+    ///     faster than the one the budget was set on. Every one of several warm runs is held to it;
+    ///     the cold first run, which compiles and fills the caches, is reported but not held.
     /// </remarks>
     /// <param name="fixture">The tenant databases with their generated load.</param>
     [Trait("Category", "Integration")]
@@ -40,7 +42,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The managed heap a pivot at the caps must stay under.</summary>
         private const long HeapBudget = 512L * 1024 * 1024;
 
-        /// <summary>The timed runs after the warm-up, the best of which is held to the budget.</summary>
+        /// <summary>The timed runs after the cold first run, each of which is held to the budget.</summary>
         private const int TimedRuns = 3;
 
         /// <summary>The measures of the pivot at the caps: ten aggregations, each one distinct partial.</summary>
@@ -76,27 +78,31 @@ namespace Tellma.Core.IntegrationTests.Reports
                 """;
             ReportRunRequest request = Inline(Document);
 
-            // --- A warm-up run compiles and caches; its cube is checked against the load's shape ---
+            // --- The cold first run compiles and caches: timed and reported, and its cube checked against the load's shape ---
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
+            long coldStarted = Stopwatch.GetTimestamp();
             ReportCube cube = Assert.IsType<ReportCube>((await ReportRunDatabase.RunAsync(scope, request)).Cube);
+            TimeSpan cold = Stopwatch.GetElapsedTime(coldStarted);
             CubeCell total = Assert.Single(cube.Cells, static cell => cell.Row == 0 && cell.Column == 0);
             Assert.Equal(ReportLoadDatabase.Lines, Number(total.Values[0]));
             Assert.Equal(1 + ReportLoadDatabase.Nodes + ReportLoadDatabase.InnerNodes, cube.RowMembers.Count);
             Assert.Equal(1 + 7 + (7 * 5), cube.ColumnMembers.Count);
 
-            // --- The timed runs: the best is held to the budget ---
-            TimeSpan best = TimeSpan.MaxValue;
+            // --- The warm runs: every one is held to the budget ---
+            List<TimeSpan> warm = [];
             for (int run = 0; run < TimedRuns; run++)
             {
                 long started = Stopwatch.GetTimestamp();
                 _ = await ReportRunDatabase.RunAsync(scope, request);
-                TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
-                best = elapsed < best ? elapsed : best;
+                warm.Add(Stopwatch.GetElapsedTime(started));
             }
 
             TimeSpan budget = Budget();
-            TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Pivot over {ReportLoadDatabase.Lines} lines: best of {TimedRuns} warm runs {best.TotalMilliseconds:0} ms, budget {budget.TotalMilliseconds:0} ms."));
-            Assert.True(best < budget, string.Create(CultureInfo.InvariantCulture, $"The best of {TimedRuns} warm runs took {best.TotalMilliseconds:0} ms, over the budget of {budget.TotalMilliseconds:0} ms."));
+            string timings = string.Create(
+                CultureInfo.InvariantCulture,
+                $"cold {cold.TotalMilliseconds:0} ms, warm {string.Join(", ", warm.Select(static elapsed => elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture)))} ms, budget {budget.TotalMilliseconds:0} ms");
+            TestContext.Current.SendDiagnosticMessage($"Pivot over {ReportLoadDatabase.Lines.ToString(CultureInfo.InvariantCulture)} lines: {timings}.");
+            Assert.True(warm.TrueForAll(elapsed => elapsed < budget), $"A warm run took longer than the budget: {timings}.");
         }
 
         /// <summary>

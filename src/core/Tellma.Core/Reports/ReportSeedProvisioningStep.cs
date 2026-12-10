@@ -106,9 +106,10 @@ namespace Tellma.Core.Reports
             EnlistedSave<Report> saved = await this.EnlistSaveAsync(host, [row], new EnlistSaveOptions { Source = SaveSource.System }).ConfigureAwait(false);
 
             // --- On insert only: the grants to the roles the tenant has, by one statement in the frame ---
+            List<string> missing = [];
             if (existing is null)
             {
-                List<(int RoleId, ShareAccess Access)> grants = Grants(definition, roles?.Value.Entities ?? [], logger);
+                (List<(int RoleId, ShareAccess Access)> grants, missing) = Grants(definition, roles?.Value.Entities ?? []);
                 if (grants.Count > 0)
                 {
                     int reportId = saved.Rows[0].Id;
@@ -118,6 +119,12 @@ namespace Tellma.Core.Reports
             }
 
             _ = await host.PersistAsync().ConfigureAwait(false);
+
+            // --- Once the insert persisted: each grant skipped for a role the tenant lacks ---
+            foreach (string role in missing)
+            {
+                ReportsLog.SeedRoleMissing(logger, definition.Code, role);
+            }
         }
 
         /// <summary>The seed's row: its code, root, kind and document, and its titles and descriptions in each tenant language.</summary>
@@ -157,12 +164,11 @@ namespace Tellma.Core.Reports
             };
         }
 
-        /// <summary>The grants of the seed's roles the tenant has; each one it lacks is logged and skipped.</summary>
+        /// <summary>The grants of the seed's roles the tenant has, and the codes of those it lacks, which are skipped.</summary>
         /// <param name="definition">The seed.</param>
         /// <param name="roles">The tenant's roles of the seed's codes.</param>
-        /// <param name="logger">The logger.</param>
-        /// <returns>The grants, in the seed's order.</returns>
-        internal static List<(int RoleId, ShareAccess Access)> Grants(ReportSeed definition, IReadOnlyList<Role> roles, ILogger logger)
+        /// <returns>The grants and the missing roles' codes, each in the seed's order.</returns>
+        internal static (List<(int RoleId, ShareAccess Access)> Grants, List<string> Missing) Grants(ReportSeed definition, IReadOnlyList<Role> roles)
         {
             ArgumentNullException.ThrowIfNull(definition);
             ArgumentNullException.ThrowIfNull(roles);
@@ -178,6 +184,7 @@ namespace Tellma.Core.Reports
             }
 
             List<(int RoleId, ShareAccess Access)> grants = [];
+            List<string> missing = [];
             foreach ((string roleCode, ShareAccess access) in definition.PublishTo)
             {
                 if (byCode.TryGetValue(roleCode, out int roleId))
@@ -186,11 +193,11 @@ namespace Tellma.Core.Reports
                 }
                 else
                 {
-                    ReportsLog.SeedRoleMissing(logger, definition.Code, roleCode);
+                    missing.Add(roleCode);
                 }
             }
 
-            return grants;
+            return (grants, missing);
         }
 
         // The statement mirrors a share's insert: the grant row's id from the share table's sequence,

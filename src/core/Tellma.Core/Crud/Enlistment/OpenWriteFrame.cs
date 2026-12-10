@@ -206,7 +206,7 @@ namespace Tellma.Core.Crud.Enlistment
         /// <typeparam name="TResult">What the work returns.</typeparam>
         /// <param name="work">The work.</param>
         /// <returns>What the work returned.</returns>
-        /// <exception cref="InvalidOperationException">The frame ran already, or the work completed with enlisted writes it never persisted.</exception>
+        /// <exception cref="InvalidOperationException">The frame ran already, or the work completed with enlisted writes or added statements it never persisted.</exception>
         public async Task<TResult> RunAsync<TResult>(Func<Task<TResult>> work)
         {
             ArgumentNullException.ThrowIfNull(work);
@@ -328,7 +328,7 @@ namespace Tellma.Core.Crud.Enlistment
         /// <param name="work">The work.</param>
         /// <param name="started">Receives the work's task.</param>
         /// <returns>A task that completes when the work completed or left the rounds.</returns>
-        /// <exception cref="InvalidOperationException">The work completed with enlisted writes it never persisted.</exception>
+        /// <exception cref="InvalidOperationException">The work completed with enlisted writes or added statements it never persisted.</exception>
         private async Task WorkAsync<TResult>(Func<Task<TResult>> work, TaskCompletionSource<Task<TResult>> started)
         {
             _work = Rounds.Scheduler.CurrentTask;
@@ -349,12 +349,13 @@ namespace Tellma.Core.Crud.Enlistment
                 return;
             }
 
-            // --- Completed inside the rounds: its failure is the rounds', and an unpersisted write an authoring bug ---
+            // --- Completed inside the rounds: its failure is the rounds', and an unpersisted write or
+            // statement an authoring bug ---
             _ = await flow.ConfigureAwait(false);
-            if (Groups.Count > 0 && !_persisting)
+            if ((Groups.Count > 0 || HasStatements) && !_persisting)
             {
                 throw new InvalidOperationException(
-                    $"The work of {Operation} returned with writes enlisted with its frame that it never persisted. Await PersistAsync on the injected IOpenWriteHost before returning.");
+                    $"The work of {Operation} returned with writes enlisted with its frame, or statements added to it, that it never persisted. Await PersistAsync on the injected IOpenWriteHost before returning.");
             }
         }
 

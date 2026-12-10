@@ -900,8 +900,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         /// <summary>
-        ///     The standard sales-by-center report is provisioned into the tenant without an owner and
-        ///     shared with the <c>Sales</c> role to view, and a member of that role alone runs it as a
+        ///     The standard sales-by-center report is provisioned into the tenant without an owner,
+        ///     titled and described in English and Arabic, and shared with the <c>Sales</c> role to view, and a member of that role alone runs it as a
         ///     pivot of centers by quarter whose grand total is the year's lines' sum and count, every
         ///     center of those lines a row member.
         /// </summary>
@@ -911,10 +911,25 @@ namespace Tellma.Distro.Acme.IntegrationTests
         {
             string db = development.Acme.TenantConnectionString(Sandbox);
 
-            // --- The row: no owner, a pivot over the invoice lines, its one grant the Sales role's view ---
+            // --- The row: no owner, a pivot over the invoice lines, titled and described in each of
+            // the tenant's two languages, its one grant the Sales role's view ---
             Assert.Equal(
-                "-1|Pivot|acme.SalesInvoiceLine|Sales by center",
-                await ScalarAsync<string>(db, $"SELECT CONCAT(ISNULL([OwnerId], -1), '|', [Kind], '|', [Root], '|', [Title]) FROM [core].[Reports] WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}';"));
+                "-1|Pivot|acme.SalesInvoiceLine",
+                await ScalarAsync<string>(db, $"SELECT CONCAT(ISNULL([OwnerId], -1), '|', [Kind], '|', [Root]) FROM [core].[Reports] WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}';"));
+            Assert.Equal(
+                [
+                    "Sales by center",
+                    "المبيعات حسب المركز",
+                    "(none)",
+                    "Sales by center and quarter for a year, with row and column totals.",
+                    "المبيعات حسب المركز والربع لسنة، مع إجماليات الصفوف والأعمدة.",
+                    "(none)",
+                ],
+                await ColumnAsync(db, $"""
+                    SELECT ISNULL([Text], N'(none)') FROM [core].[Reports]
+                    CROSS APPLY (VALUES (1, [Title]), (2, [Title2]), (3, [Title3]), (4, [Description]), (5, [Description2]), (6, [Description3])) AS [T]([Slot], [Text])
+                    WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}' ORDER BY [Slot];
+                    """));
             int reportId = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Reports] WHERE [Code] = N'{AcmeReportSeeds.SalesByCenterCode}';");
             Assert.Equal(
                 [$"{AcmeSampleData.SalesRoleCode}|View|{WellKnownIds.SystemUserId}"],
