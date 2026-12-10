@@ -5,11 +5,14 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using System.Text;
+using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Client;
 using Tellma.Core.Abstractions.Composition;
+using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Composition;
+using Tellma.Core.Crud;
 using Tellma.Core.Reports;
 using Tellma.Core.Tests.Crud;
 using Tellma.Core.Tests.Infrastructure;
@@ -204,10 +207,62 @@ namespace Tellma.Core.Tests.Reports
                     "The parameter 'Dated' of the coded report 'sm-members' has a display or format the report rules refuse: Report.DisplayIncompatible at 'display' (display: date, type: Numeric).",
                     "The parameter 'Owner' of the coded report 'sm-members' names the entity 'sm.Nothing', which is not a top-level entity whose stack serves queries.",
                     "The parameter 'code' of the arguments Tellma.Core.Tests.Reports.CaseArguments of the coded report 'sm-cases' has a key that differs from another parameter's only in case.",
+                    "The arguments Tellma.Core.Tests.Reports.ManyArguments of the coded report 'sm-many' declare 21 parameters, more than the 20 a report takes.",
+                    "The parameter 'Größe' of the arguments Tellma.Core.Tests.Reports.AccentedArguments of the coded report 'sm-accented' has a key that is not a letter followed by up to 63 letters, digits and underscores.",
                     "The coded report 'sm-unexported' exports through Tellma.Core.Tests.Reports.BrokenReports.NotAnAction, which is no API action the platform runs.",
                     "The coded report 'sm-misexported' exports through the API action 'sm-broken/bad-export' (Tellma.Core.Tests.Reports.BrokenReports.BadExportAsync), which is not declared Mutation = false, Idempotent = true and Long = true; is not hidden from the agents' tools; does not return an ExportOutcome; does not take the report's arguments, Tellma.Core.Tests.Reports.NoArguments; is not secured by the report's resource and action, sm.Broken and Read.",
                 ],
                 problems.From(Check).Select(static problem => problem.Problem));
+        }
+
+        [Fact]
+        public async Task A_report_on_the_entitys_own_service_passes_and_is_routed_under_the_entity()
+        {
+            IReadOnlyList<CompositionProblem> problems = await CheckAsync<ReportingGadgetService>(static _ => { });
+            await using ServiceProvider provider = Compose<ReportingGadgetService>(static _ => { }).BuildServiceProvider(validateScopes: true);
+
+            Assert.Empty(problems);
+            CodedReportDescriptor report = Assert.Single(provider.GetRequiredService<ICodedReportRegistry>().Reports);
+            Assert.Equal(("sm-gadget-totals", "sm", "gadgets/gadget-totals", new SecurableRef("sm.SmGadget", "Totals")), (report.Key, report.Feature, report.Route, report.Securable));
+        }
+
+        [Fact]
+        public async Task A_refused_report_is_left_out_of_the_list_its_lookups_its_actions_and_the_metadata()
+        {
+            // --- Two well-declared reports beside a refusal of every kind: placement, contract, key, parameters, export ---
+            await using ServiceProvider provider = Compose(static contribution => contribution
+                .ApiService<SmReports>()
+                .ApiService<MisplacedReports>()
+                .ApiService<KeyedReports>()
+                .ApiService<BrokenReports>()
+                .EntityCompanion<SmGadget, ReportingCompanion<SmGadget>>()
+                .CodedReport<NoArguments>("sm-repeated", "Sm_Keys", ReportKind.List, ("sm.Keys", "Read"))
+                .CodedReport<BrokenArguments>("sm-registered", "Sm_Registered", ReportKind.List, ("sm.Registered", "Read")))
+                .BuildServiceProvider(validateScopes: true);
+            CodedReportRegistry registry = provider.GetRequiredService<CodedReportRegistry>();
+
+            // --- Only the two are listed or found; every refused key, a repeated one's every declaration included, is not ---
+            Assert.NotEmpty(registry.Problems);
+            Assert.Equal(["sm-exposure", "sm-aging"], registry.Reports.Select(static report => report.Key));
+            Assert.All(
+                ["sm-gadget-report", "sm-member-only", "sm-broken", "exposure", "signed-out", "support-requests", "sm-repeated", "sm-class", "sm-members", "sm-cases", "sm-many", "sm-accented", "sm-unexported", "sm-misexported", "sm-registered"],
+                key => Assert.Null(registry.Find(key)));
+
+            // --- The interceptor meets only the two actions ---
+            StackRegistry stacks = provider.GetRequiredService<StackRegistry>();
+            Assert.Equal(
+                ["sm-exposure", "sm-aging"],
+                stacks.Services.SelectMany(static service => service.Actions)
+                    .Concat(stacks.Stacks.SelectMany(static stack => stack.Actions.OfType<ApiActionDescriptor>()))
+                    .Select(registry.Of)
+                    .OfType<CodedReportDescriptor>()
+                    .Select(static report => report.Key));
+
+            // --- The client metadata carries the two alone ---
+            ClientAssetContext context = new(provider);
+            provider.GetServices<IClientAssetContributor>().OfType<CodedReportClientAssetContributor>().Single().Contribute(context);
+            using var section = JsonDocument.Parse(Assert.Single(context.Sections).Json);
+            Assert.Equal(["sm-exposure", "sm-aging"], section.RootElement.EnumerateArray().Select(static report => report.GetProperty("key").GetString()));
         }
 
         [Fact]
@@ -245,7 +300,17 @@ namespace Tellma.Core.Tests.Reports
         /// <returns>The composed services.</returns>
         private static IServiceCollection Compose(Action<FeatureContribution> contribute)
         {
-            return TestComposition.Compose(tellma => Feature(tellma, contribute));
+            return Compose<GadgetService<SmGadget>>(contribute);
+        }
+
+        /// <summary>Composes the gadget feature, <c>sm</c>, under a gadget service of the test's, with what the test adds.</summary>
+        /// <typeparam name="TService">The gadget's service.</typeparam>
+        /// <param name="contribute">What the test adds to the feature.</param>
+        /// <returns>The composed services.</returns>
+        private static IServiceCollection Compose<TService>(Action<FeatureContribution> contribute)
+            where TService : class
+        {
+            return TestComposition.Compose(tellma => Feature<TService>(tellma, contribute));
         }
 
         /// <summary>Runs every check over the gadget feature, <c>sm</c>, with what the test adds.</summary>
@@ -253,15 +318,27 @@ namespace Tellma.Core.Tests.Reports
         /// <returns>The problems.</returns>
         private static Task<IReadOnlyList<CompositionProblem>> CheckAsync(Action<FeatureContribution> contribute)
         {
-            return TestComposition.CheckAsync(tellma => Feature(tellma, contribute));
+            return CheckAsync<GadgetService<SmGadget>>(contribute);
         }
 
-        /// <summary>Adds the gadget feature: the gadget, the gizmo and the sprocket it references, and what the test adds.</summary>
+        /// <summary>Runs every check over the gadget feature, <c>sm</c>, under a gadget service of the test's, with what the test adds.</summary>
+        /// <typeparam name="TService">The gadget's service.</typeparam>
+        /// <param name="contribute">What the test adds to the feature.</param>
+        /// <returns>The problems.</returns>
+        private static Task<IReadOnlyList<CompositionProblem>> CheckAsync<TService>(Action<FeatureContribution> contribute)
+            where TService : class
+        {
+            return TestComposition.CheckAsync(tellma => Feature<TService>(tellma, contribute));
+        }
+
+        /// <summary>Adds the gadget feature: the gadget under its service, the gizmo and the sprocket it references, and what the test adds.</summary>
+        /// <typeparam name="TService">The gadget's service.</typeparam>
         /// <param name="tellma">The builder.</param>
         /// <param name="contribute">What the test adds to the feature.</param>
-        private static void Feature(TellmaBuilder tellma, Action<FeatureContribution> contribute)
+        private static void Feature<TService>(TellmaBuilder tellma, Action<FeatureContribution> contribute)
+            where TService : class
         {
-            _ = tellma.AddFeature(StackModel.Feature<GadgetService<SmGadget>>(contribution => contribute(contribution.Entity<SmGizmo>().Entity<SmSprocket>())));
+            _ = tellma.AddFeature(StackModel.Feature<TService>(contribution => contribute(contribution.Entity<SmGizmo>().Entity<SmSprocket>())));
         }
     }
 }

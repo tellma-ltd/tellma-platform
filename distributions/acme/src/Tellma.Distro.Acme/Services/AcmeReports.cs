@@ -20,7 +20,7 @@ namespace Tellma.Distro.Acme.Services
     // today(), in the tenant's time zone, which the engine echoes as a default.
     /// <summary>
     ///     Acme's coded reports, routed under <c>acme-reports</c>: the credit exposure of each
-    ///     customer with open invoices.
+    ///     customer with open posted invoices.
     /// </summary>
     /// <param name="results">Runs the reports' documents under the viewer's permissions.</param>
     [ApiRoute("acme-reports")]
@@ -42,7 +42,8 @@ namespace Tellma.Distro.Acme.Services
         private const string Root = "acme.SalesInvoiceLine";
 
         /// <summary>
-        ///     The report's document: the open invoice lines posted on or before the date, of the one
+        ///     The report's document: the lines of the open invoices posted on or before the date (a
+        ///     draft invoice, not yet posted, is no exposure), of the one
         ///     customer when one is given, summed per customer beside the customer's credit limit, the
         ///     headroom left and whether the customer is over the limit, least headroom first.
         /// </summary>
@@ -53,7 +54,7 @@ namespace Tellma.Distro.Acme.Services
                 Parameter(nameof(CreditExposureArguments.AsOf), "Date", required: true, @default: "today()", entity: null),
                 Parameter(nameof(CreditExposureArguments.Customer), "Numeric", required: false, @default: null, entity: CustomerEntity),
             ],
-            Filter: "Invoice.IsClosed = false and Invoice.PostingDate <= @AsOf and Invoice.CustomerId = @Customer",
+            Filter: "Invoice.IsClosed = false and Invoice.IsPosted = true and Invoice.PostingDate <= @AsOf and Invoice.CustomerId = @Customer",
             List: null,
             Summary: new ReportSummary(
                 Columns:

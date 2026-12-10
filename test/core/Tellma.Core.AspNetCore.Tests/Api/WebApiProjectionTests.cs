@@ -122,6 +122,24 @@ namespace Tellma.Core.AspNetCore.Tests.Api
             }
         }
 
+        [Fact]
+        public async Task A_coded_report_and_the_reports_run_take_the_reports_policy_in_the_lane_the_callers_priority_chooses()
+        {
+            await using TellmaTestHost host = await StartAsync(static options =>
+                options.Compose = static tellma => tellma.AddFeature(ProjectionModel.Feature(static contribution => contribution.ApiService<PjCodedReportService>())));
+            List<RouteEndpoint> projected = Projected(host);
+
+            // --- A [CodedReport] action names no policy, yet takes the reports' own, ahead of the web group's ---
+            RateChainSpec coded = RatePolicies.Resolve(Assert.Single(projected, static endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/pj-coded/exposure", StringComparison.Ordinal)).Metadata);
+            Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], coded.Policies.Select(static policy => policy.Name));
+            Assert.True(coded.HonorsPriority);
+
+            // --- The stored and inline reports' run likewise: a tile's low-priority run takes the batch lane ---
+            RateChainSpec run = RatePolicies.Resolve(Assert.Single(projected, static endpoint => endpoint.RoutePattern.RawText!.EndsWith("/api/web/reports/run", StringComparison.Ordinal)).Metadata);
+            Assert.Equal([TellmaRatePolicies.Reports, RatePolicies.UserAcrossTenants, TellmaRatePolicies.User, TellmaRatePolicies.Tenant], run.Policies.Select(static policy => policy.Name));
+            Assert.True(run.HonorsPriority);
+        }
+
         /// <summary>The projection table: each route kind's grant, tenant facts, contract, timeout, polling and step-up metadata.</summary>
         /// <returns>The route, its securable (null for a member route), whether it mutates, whether a read-only tenant admits it, whether it runs long, whether it stamps no activity, whether it asks for step-up, and its kind.</returns>
         public static TheoryData<string, string?, bool, bool, bool, bool, bool, string> Table()

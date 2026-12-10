@@ -20,7 +20,9 @@ namespace Tellma.Core.Reports
     // Spec 0033 §11.2: the registry's contents and every refusal of core.coded-reports. The actions
     // are read from the stack registry's descriptors, never from the attributes alone, so a report
     // action is exactly the action the invoker runs; the registrations are read from the composition
-    // record. A report the gate refuses stays out of the list, so the client never meets it.
+    // record. A report the gate refuses for any reason (its key, its parameters, its export, a
+    // companion, member-only or the action's contract) stays out of the list, the lookups and the
+    // interceptor, so a composition that skips the gate never publishes or runs it.
     /// <summary>The coded reports of a composition, as declared, with the problems of their declarations.</summary>
     internal sealed partial class CodedReportDeclarations
     {
@@ -42,8 +44,8 @@ namespace Tellma.Core.Reports
         /// <summary>The problems found.</summary>
         private readonly List<CompositionProblem> _problems = [];
 
-        /// <summary>Each declared key with what declared it, in declaration order, for the uniqueness rule.</summary>
-        private readonly List<(string Key, string Declarer, string Feature)> _keys = [];
+        /// <summary>Each declaration, in declaration order: judged one by one, then by its key, then listed unless refused.</summary>
+        private readonly List<Declaration> _declarations = [];
 
         /// <summary>Creates empty contents.</summary>
         /// <param name="stacks">The stack registry.</param>
@@ -98,6 +100,7 @@ namespace Tellma.Core.Reports
             }
 
             contents.CheckKeys();
+            contents.List();
             return contents;
         }
 
@@ -169,7 +172,8 @@ namespace Tellma.Core.Reports
             }
 
             // --- Where a report action may sit: not on a companion, which every stack projects, and not member-only ---
-            _keys.Add((coded.Key, described, site.Feature));
+            Declaration declaration = new(coded.Key, described, site.Feature);
+            _declarations.Add(declaration);
             if (site.Companion)
             {
                 Report(
@@ -221,15 +225,18 @@ namespace Tellma.Core.Reports
                 return;
             }
 
-            // --- The parameters, then the export ---
+            // --- The parameters, then the export: the report is listed only if neither adds a problem ---
+            int problems = _problems.Count;
             IReadOnlyList<CodedReportParameter> parameters = CodedReportArguments.Read(action.RequestType!, coded.Key, coded.TitleKey, Validator, _problems);
             (CodedReportExport export, string? exportRoute) = coded.ExportAction is string name
                 ? Export(coded.Key, (site.Method.Handler, name), action.RequestType!, securable)
                 : (CodedReportExport.Platform, null);
-            CodedReportDescriptor report = new(
-                coded.Key, site.Feature, site.Route, securable, coded.Kind, coded.TitleKey, coded.DescriptionKey, parameters, export, exportRoute);
-            _byAction[action] = report;
-            Add(report);
+            if (_problems.Count == problems)
+            {
+                declaration.Report = new(
+                    coded.Key, site.Feature, site.Route, securable, coded.Kind, coded.TitleKey, coded.DescriptionKey, parameters, export, exportRoute);
+                declaration.Action = action;
+            }
         }
 
         /// <summary>Refuses a <see cref="CodedReportAttribute" /> on a method of a service or companion that no API action describes.</summary>
@@ -256,12 +263,19 @@ namespace Tellma.Core.Reports
         {
             CodedReportContributionItem item = contributed.Item;
             string feature = contributed.Owner.Name;
-            _keys.Add((item.Key, $"The registration of the feature '{feature}'", feature));
+            Declaration declaration = new(item.Key, $"The registration of the feature '{feature}'", feature);
+            _declarations.Add(declaration);
+
+            // --- The parameters, then the export: the report is listed only if neither adds a problem ---
+            int problems = _problems.Count;
             IReadOnlyList<CodedReportParameter> parameters = CodedReportArguments.Read(item.ArgumentsType, item.Key, item.TitleKey, Validator, _problems);
             (CodedReportExport export, string? exportRoute) = item.ExportAction is (Type handler, string method)
                 ? Export(item.Key, (handler, method), item.ArgumentsType, item.Securable)
                 : (CodedReportExport.None, null);
-            Add(new CodedReportDescriptor(item.Key, feature, null, item.Securable, item.Kind, item.TitleKey, item.DescriptionKey, parameters, export, exportRoute));
+            if (_problems.Count == problems)
+            {
+                declaration.Report = new(item.Key, feature, null, item.Securable, item.Kind, item.TitleKey, item.DescriptionKey, parameters, export, exportRoute);
+            }
         }
 
         /// <summary>A report's custom export: an API action with the report's arguments and securable, returning an export outcome.</summary>
@@ -324,7 +338,8 @@ namespace Tellma.Core.Reports
 
         /// <summary>
         ///     Every key: well formed, at most 64 characters, not a path the platform's routes
-        ///     reserve or another feature's entity's segment, and declared once.
+        ///     reserve or another feature's entity's segment, and declared once. A declaration whose
+        ///     key breaks a rule is refused, and every declaration of a repeated key is.
         /// </summary>
         private void CheckKeys()
         {
@@ -332,45 +347,61 @@ namespace Tellma.Core.Reports
             HashSet<string> reserved = new(
                 [.. TellmaRoutes.ServerFirstSegments, .. TellmaRoutes.ServerTenantSegments, .. TellmaRoutes.SpaFirstSegments, .. TellmaRoutes.SpaTenantSegments, TellmaRoutes.NewSegment],
                 StringComparer.Ordinal);
-            foreach ((string key, string declarer, string feature) in _keys)
+            foreach (Declaration declaration in _declarations)
             {
+                (string key, string declarer, string feature) = (declaration.Key, declaration.Declarer, declaration.Feature);
                 if (key.Length > MaxKeyLength || !KeyPattern().IsMatch(key))
                 {
+                    declaration.Refused = true;
                     Report(
                         $"{declarer} declares the coded report '{key}', whose key is not lower-case words of letters and digits joined by single hyphens, at most {MaxKeyLength} characters.",
                         "Key the report as at least two words joined by hyphens, starting with a letter, such as 'acme-credit-exposure'.");
                 }
                 else if (reserved.Contains(key))
                 {
+                    declaration.Refused = true;
                     Report($"{declarer} declares the coded report '{key}', whose key is a path the platform's routes reserve.", "Choose another key, such as one starting with the feature's name.");
                 }
                 else if (Stacks.Stacks.FirstOrDefault(stack => string.Equals(stack.ResourceSegment, key, StringComparison.Ordinal)) is StackDescriptor stack
                     && !string.Equals(stack.Feature, feature, StringComparison.Ordinal))
                 {
+                    declaration.Refused = true;
                     Report(
                         $"{declarer} declares the coded report '{key}', whose key is the path of the entity {stack.Resource} of the feature '{stack.Feature}'.",
                         "Choose another key, such as one starting with the feature's name.");
                 }
             }
 
-            // --- Each key once ---
-            foreach (IGrouping<string, (string Key, string Declarer, string Feature)> clash in _keys
-                .GroupBy(static key => key.Key, StringComparer.Ordinal)
+            // --- Each key once: no declaration of a repeated key is listed, since none is the report the key names ---
+            foreach (IGrouping<string, Declaration> clash in _declarations
+                .GroupBy(static declaration => declaration.Key, StringComparer.Ordinal)
                 .Where(static group => group.Count() > 1))
             {
+                foreach (Declaration declaration in clash)
+                {
+                    declaration.Refused = true;
+                }
+
                 Report(
-                    $"The coded report '{clash.Key}' is declared more than once: {string.Join("; ", clash.Select(static key => key.Declarer))}.",
+                    $"The coded report '{clash.Key}' is declared more than once: {string.Join("; ", clash.Select(static declaration => declaration.Declarer))}.",
                     "Declare each coded report once, under a key of its own.");
             }
         }
 
-        /// <summary>Lists a report: a repeated key keeps its first declaration.</summary>
-        /// <param name="report">The report.</param>
-        private void Add(CodedReportDescriptor report)
+        /// <summary>Lists every report whose declaration nothing refused, and indexes it by key and by action.</summary>
+        private void List()
         {
-            if (_byKey.TryAdd(report.Key, report))
+            foreach (Declaration declaration in _declarations.Where(static declaration => !declaration.Refused))
             {
-                _reports.Add(report);
+                if (declaration.Report is CodedReportDescriptor report)
+                {
+                    _reports.Add(report);
+                    _byKey.Add(report.Key, report);
+                    if (declaration.Action is ApiActionDescriptor action)
+                    {
+                        _byAction.Add(action, report);
+                    }
+                }
             }
         }
 
@@ -380,6 +411,31 @@ namespace Tellma.Core.Reports
         private void Report(string problem, string fix)
         {
             _problems.Add(new CompositionProblem(CoreCheckNames.CodedReports, problem, fix));
+        }
+
+        /// <summary>One declaration of a coded report: what declared it, and the report unless its declaration was refused.</summary>
+        /// <param name="key">The report's key.</param>
+        /// <param name="declarer">What declared it, as a problem names it.</param>
+        /// <param name="feature">The feature that declared it.</param>
+        private sealed class Declaration(string key, string declarer, string feature)
+        {
+            /// <summary>The report's key.</summary>
+            public string Key { get; } = key;
+
+            /// <summary>What declared it, as a problem names it.</summary>
+            public string Declarer { get; } = declarer;
+
+            /// <summary>The feature that declared it.</summary>
+            public string Feature { get; } = feature;
+
+            /// <summary>The report; null when its placement, contract, parameters or export were refused.</summary>
+            public CodedReportDescriptor? Report { get; set; }
+
+            /// <summary>The report action, the stack registry's own descriptor; null for a registration.</summary>
+            public ApiActionDescriptor? Action { get; set; }
+
+            /// <summary>Whether its key was refused: malformed, reserved, another feature's entity's path, or repeated.</summary>
+            public bool Refused { get; set; }
         }
 
         /// <summary>An API action, where the stack registry describes it.</summary>

@@ -21,8 +21,9 @@ namespace Tellma.Core.Reports
     ///     action. A singleton, built once on first use; immutable.
     /// </summary>
     /// <remarks>
-    ///     The registry keeps a report whose declaration it refuses out of its list, and a repeated
-    ///     key once, as its first declaration has it; the startup check reports every problem.
+    ///     The registry keeps every report whose declaration it refuses out of its list and its
+    ///     lookups, every declaration of a repeated key included; the startup check reports every
+    ///     problem.
     /// </remarks>
     /// <param name="record">The realised composition, whose features registered reports without an action.</param>
     /// <param name="stacks">The stack registry, which describes every API action and names the method behind it.</param>

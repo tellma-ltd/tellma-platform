@@ -16,8 +16,9 @@ namespace Tellma.Core.Reports
     ///     and no API action but the reports' run answers a report result without declaring a report.
     /// </summary>
     /// <remarks>
-    ///     Reads the composition alone. The registry keeps what it refuses out of its list, so that
-    ///     this check, and not a failing constructor, is where a malformed declaration surfaces.
+    ///     Reads the composition alone. The registry keeps every report it refuses out of its list and
+    ///     lookups, so that this check, and not a failing constructor, is where a malformed
+    ///     declaration surfaces.
     /// </remarks>
     internal sealed class CodedReportsCheck : IStartupCheck
     {

@@ -128,8 +128,10 @@ namespace Tellma.Core.Reports
                     $"Keep the arguments record to at most {ReportValidator.MaxParameters} members.");
             }
 
-            // --- Each entity, display and format, judged as a document's parameter is ---
-            foreach (ReportProblem problem in validator.CheckDeclaredParameters(judged))
+            // --- Each entity, display and format, judged as a document's parameter is; the count is
+            // reported above, so the validator's own refusal of it is not reported twice ---
+            foreach (ReportProblem problem in validator.CheckDeclaredParameters(judged)
+                .Where(static problem => !(problem.Code == ReportValidationCodes.TermCount && problem.Pointer == "/parameters")))
             {
                 ReportProblems(problem, declared, report, problems);
             }

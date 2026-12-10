@@ -4,10 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using System.Data;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
@@ -18,6 +21,7 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Queryex;
+using Tellma.Core.Reports;
 using Tellma.Testing.Entities;
 
 namespace Tellma.Core.IntegrationTests.Reports
@@ -34,8 +38,28 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The coded reports' securable resource, which a role grants with Read.</summary>
         private const string ReportResource = "coded.WidgetReport";
 
+        /// <summary>The name of the test's own span source.</summary>
+        private const string TestActivitiesName = "Tellma.Core.IntegrationTests.Reports.CodedReportTests";
+
+        /// <summary>The test's own span source, whose span parents the runs a test makes.</summary>
+        private static readonly ActivitySource TestActivities = new(TestActivitiesName);
+
         /// <summary>The test's cancellation.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+        // --- The composition: every report the suite runs is one the gate admits ---
+
+        [Fact]
+        public async Task The_suites_reports_are_declared_with_no_problem_and_all_listed()
+        {
+            await using ServiceProvider instance = CreateInstance();
+            CodedReportRegistry registry = instance.GetRequiredService<CodedReportRegistry>();
+
+            Assert.Empty(registry.Problems);
+            Assert.Equal(
+                ["coded-widgets", "coded-loose", "coded-wrong-kind", "coded-every", "coded-broken", "coded-table"],
+                registry.Reports.Select(static report => report.Key));
+        }
 
         // --- The interceptor: required arguments, defaults, titles and kinds (spec 0033 §11.3) ---
 
@@ -49,6 +73,22 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             ValidationError error = Assert.Single(refused.Errors);
             Assert.Equal(("Kind", ReportValidationCodes.ArgumentRequired, "Kind"), (error.Path.ToString(), error.Code, error.Arguments["key"]));
+        }
+
+        [Fact]
+        public async Task A_missing_required_argument_is_timed_as_a_failed_coded_run_under_the_reports_span()
+        {
+            await using ServiceProvider instance = CreateInstance();
+            string subject = await CallerAsync("Missing kind timed", (ReportResource, AccessActions.Read, null), (ReportRunDatabase.Widgets, AccessActions.Read, null));
+            using Telemetry telemetry = new(instance);
+
+            _ = await Assert.ThrowsAsync<ValidationException>(() => telemetry.RunAsync(() => InvokeAsync(instance, subject, "widgets", new WidgetArguments(null, null))));
+
+            // --- One failed run of the report's kind, as a stored or inline run's missing argument is; no rows ---
+            Assert.Equal([("summary", ReportMetrics.CodedSource, ReportMetrics.Error)], telemetry.Durations());
+            Assert.Empty(telemetry.Rows());
+            Activity span = Assert.Single(telemetry.Spans());
+            Assert.Equal(("coded-widgets", ActivityStatusCode.Error), (span.GetTagItem(ReportTelemetryNames.KeyActivityTag) as string, span.Status));
         }
 
         [Fact]
@@ -146,6 +186,39 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Contains("coded-broken", record.Message, StringComparison.Ordinal);
         }
 
+        // --- Telemetry (spec 0033 §14): the interceptor times and spans the run, the engine within it reads rows alone ---
+
+        [Fact]
+        public async Task A_document_run_is_timed_and_spanned_once_as_a_coded_run_and_its_rows_counted_once()
+        {
+            await using ServiceProvider instance = CreateInstance();
+            string subject = await CallerAsync("Timed document", (ReportResource, AccessActions.Read, null), (ReportRunDatabase.Widgets, AccessActions.Read, null));
+            using Telemetry telemetry = new(instance);
+
+            _ = await telemetry.RunAsync(() => InvokeAsync(instance, subject, "widgets", new WidgetArguments(new DateOnly(2026, 3, 31), "Plain")));
+
+            // --- The engine's nested run adds neither a duration nor a span of its own ---
+            Assert.Equal([("summary", ReportMetrics.CodedSource, ReportMetrics.Ok)], telemetry.Durations());
+            Assert.Equal([1L], telemetry.Rows());
+            Activity span = Assert.Single(telemetry.Spans());
+            Assert.Equal(("coded-widgets", "summary", ActivityStatusCode.Unset), (span.GetTagItem(ReportTelemetryNames.KeyActivityTag) as string, span.GetTagItem(ReportTelemetryNames.KindActivityTag) as string, span.Status));
+        }
+
+        [Fact]
+        public async Task A_table_run_is_timed_and_spanned_once_as_a_coded_run_and_its_rows_counted_once()
+        {
+            await using ServiceProvider instance = CreateInstance();
+            string subject = await CallerAsync("Timed table", (ReportResource, AccessActions.Read, null));
+            using Telemetry telemetry = new(instance);
+
+            _ = await telemetry.RunAsync(() => InvokeAsync(instance, subject, "table", new TableArguments(2, null)));
+
+            Assert.Equal([("list", ReportMetrics.CodedSource, ReportMetrics.Ok)], telemetry.Durations());
+            Assert.Equal([2L], telemetry.Rows());
+            Activity span = Assert.Single(telemetry.Spans());
+            Assert.Equal(("coded-table", "list"), (span.GetTagItem(ReportTelemetryNames.KeyActivityTag) as string, span.GetTagItem(ReportTelemetryNames.KindActivityTag) as string));
+        }
+
         // --- A table of rows the method read itself (spec 0033 §11.3) ---
 
         [Fact]
@@ -185,7 +258,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             await using ServiceProvider instance = CreateInstance();
             string subject = await CallerAsync($"Table as {kind}", (ReportResource, AccessActions.Read, null));
 
-            InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => InvokeAsync(instance, subject, "table", new TableArguments(1, kind)));
+            InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => InvokeAsync(instance, subject, "table", new TableArguments(1, kind.ToString())));
 
             Assert.StartsWith($"A coded table is a list or a summary, not a {kind}", refused.Message, StringComparison.Ordinal);
         }
@@ -250,6 +323,102 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             return [.. instance.GetFakeLogCollector().GetSnapshot().Where(record => record.Id.Id == id)];
         }
+
+        /// <summary>
+        ///     The reports' durations and rows an instance records, and the report spans a test's runs
+        ///     start: each run is parented by a span of the test's own, so the spans of runs other
+        ///     suites make at the same time are left out.
+        /// </summary>
+        private sealed class Telemetry : IDisposable
+        {
+            /// <summary>The runs' durations.</summary>
+            private readonly MetricCollector<double> _durations;
+
+            /// <summary>The runs' rows.</summary>
+            private readonly MetricCollector<long> _rows;
+
+            /// <summary>The listener to the reports' spans and the test's own.</summary>
+            private readonly ActivityListener _listener;
+
+            /// <summary>The report spans stopped, of every trace.</summary>
+            private readonly List<Activity> _spans = [];
+
+            /// <summary>The trace of the test's runs, once one ran.</summary>
+            private ActivityTraceId? _trace;
+
+            /// <summary>Starts collecting.</summary>
+            /// <param name="instance">The instance whose instruments are collected.</param>
+            public Telemetry(IServiceProvider instance)
+            {
+                IMeterFactory meters = instance.GetRequiredService<IMeterFactory>();
+                _durations = new(meters, ReportTelemetryNames.MeterName, ReportTelemetryNames.RunDuration);
+                _rows = new(meters, ReportTelemetryNames.MeterName, ReportTelemetryNames.Rows);
+                _listener = new()
+                {
+                    // By name: reading the test's source here could create it inside the listener's
+                    // own registration, which would then never sample it.
+                    ShouldListenTo = static source => source.Name is ReportTelemetryNames.ActivitySourceName or TestActivitiesName,
+                    Sample = static (ref _) => ActivitySamplingResult.AllDataAndRecorded,
+                    ActivityStopped = activity =>
+                    {
+                        if (activity.OperationName == ReportTelemetryNames.RunActivity)
+                        {
+                            lock (_spans)
+                            {
+                                _spans.Add(activity);
+                            }
+                        }
+                    },
+                };
+                ActivitySource.AddActivityListener(_listener);
+            }
+
+            /// <summary>Runs a call under a span of the test's own, whose trace the report spans are kept from.</summary>
+            /// <typeparam name="T">The call's result.</typeparam>
+            /// <param name="call">The call.</param>
+            /// <returns>The call's result.</returns>
+            public async Task<T> RunAsync<T>(Func<Task<T>> call)
+            {
+                using Activity parent = TestActivities.StartActivity("coded report test") ?? throw new InvalidOperationException("The test's span was not sampled.");
+                _trace = parent.TraceId;
+                return await call();
+            }
+
+            /// <summary>Each duration's kind, source and outcome, in order.</summary>
+            /// <returns>The tags.</returns>
+            public (string?, string?, string?)[] Durations()
+            {
+                return [.. _durations.GetMeasurementSnapshot().Select(static measurement => (
+                    measurement.Tags[ReportTelemetryNames.KindTag] as string,
+                    measurement.Tags[ReportTelemetryNames.SourceTag] as string,
+                    measurement.Tags[ReportTelemetryNames.OutcomeTag] as string))];
+            }
+
+            /// <summary>Each rows measurement, in order.</summary>
+            /// <returns>The values.</returns>
+            public long[] Rows()
+            {
+                return [.. _rows.GetMeasurementSnapshot().Select(static measurement => measurement.Value)];
+            }
+
+            /// <summary>The report spans of the test's runs.</summary>
+            /// <returns>The spans.</returns>
+            public Activity[] Spans()
+            {
+                lock (_spans)
+                {
+                    return [.. _spans.Where(span => span.TraceId == _trace)];
+                }
+            }
+
+            /// <inheritdoc />
+            public void Dispose()
+            {
+                _listener.Dispose();
+                _rows.Dispose();
+                _durations.Dispose();
+            }
+        }
     }
 
     /// <summary>The widget report's arguments: the date its method defaults, and the required kind.</summary>
@@ -266,8 +435,8 @@ namespace Tellma.Core.IntegrationTests.Reports
 
     /// <summary>A table's arguments: how many rows to build, and the kind to answer.</summary>
     /// <param name="Rows">The rows.</param>
-    /// <param name="Kind">The kind to answer; a list when omitted.</param>
-    public sealed record TableArguments(int? Rows, ReportKind? Kind);
+    /// <param name="Kind">The name of the kind to answer, such as <c>Pivot</c>; a list when omitted.</param>
+    public sealed record TableArguments(int? Rows, string? Kind);
 
     /// <summary>A report's arguments with no parameter.</summary>
     public sealed record NoArguments;
@@ -416,7 +585,7 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             // --- The columns, and the result ---
             ReportResult result = results.Table(
-                arguments.Kind ?? ReportKind.List,
+                arguments.Kind is string kind ? Enum.Parse<ReportKind>(kind) : ReportKind.List,
                 builder.Build(),
                 [
                     new ReportColumnSpec("Coded_Table_Code", ReportColumnRole.Column, ReportColumnKind.Text, [0]),

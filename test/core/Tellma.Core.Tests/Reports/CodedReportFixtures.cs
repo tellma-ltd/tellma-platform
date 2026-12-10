@@ -218,6 +218,72 @@ namespace Tellma.Core.Tests.Reports
     [SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "The fixture's keys differ only in case on purpose.")]
     public sealed record CaseArguments(string? Code, string? code);
 
+    /// <summary>Arguments of one parameter more than a report takes.</summary>
+    /// <param name="P1">A parameter.</param>
+    /// <param name="P2">A parameter.</param>
+    /// <param name="P3">A parameter.</param>
+    /// <param name="P4">A parameter.</param>
+    /// <param name="P5">A parameter.</param>
+    /// <param name="P6">A parameter.</param>
+    /// <param name="P7">A parameter.</param>
+    /// <param name="P8">A parameter.</param>
+    /// <param name="P9">A parameter.</param>
+    /// <param name="P10">A parameter.</param>
+    /// <param name="P11">A parameter.</param>
+    /// <param name="P12">A parameter.</param>
+    /// <param name="P13">A parameter.</param>
+    /// <param name="P14">A parameter.</param>
+    /// <param name="P15">A parameter.</param>
+    /// <param name="P16">A parameter.</param>
+    /// <param name="P17">A parameter.</param>
+    /// <param name="P18">A parameter.</param>
+    /// <param name="P19">A parameter.</param>
+    /// <param name="P20">A parameter.</param>
+    /// <param name="P21">A parameter.</param>
+    public sealed record ManyArguments(
+        int? P1,
+        int? P2,
+        int? P3,
+        int? P4,
+        int? P5,
+        int? P6,
+        int? P7,
+        int? P8,
+        int? P9,
+        int? P10,
+        int? P11,
+        int? P12,
+        int? P13,
+        int? P14,
+        int? P15,
+        int? P16,
+        int? P17,
+        int? P18,
+        int? P19,
+        int? P20,
+        int? P21);
+
+    /// <summary>Arguments whose key is no parameter key: it is not ASCII.</summary>
+    /// <param name="Größe">A key with letters outside ASCII.</param>
+    public sealed record AccentedArguments(int? Größe);
+
+    /// <summary>The gadget's own service, deriving the suite's, with a report action of its own.</summary>
+    /// <param name="factory">The pipeline factory.</param>
+    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "The fixture's actions are instance methods by contract.")]
+    [SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "The signature is what the fixture declares; the platform reads it, never runs it.")]
+    public sealed class ReportingGadgetService(IEntityPipelineFactory factory) : GadgetService<SmGadget>(factory)
+    {
+        /// <summary>A report on the entity's own service, secured by the gadget's resource and an action of its own.</summary>
+        /// <param name="arguments">The arguments.</param>
+        /// <returns>The result.</returns>
+        [ApiAction("gadget-totals", Action = "Totals", Mutation = false, Idempotent = true, Long = true)]
+        [CodedReport("sm-gadget-totals", "Sm_GadgetTotals", ReportKind.Summary)]
+        public Task<ReportResult> TotalsAsync(NoArguments arguments)
+        {
+            return Fixture.Never<ReportResult>();
+        }
+    }
+
     /// <summary>Reports whose arguments break their rules, and exports that break theirs.</summary>
     [ApiRoute("sm-broken")]
     [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "The fixture's actions are instance methods by contract.")]
@@ -250,6 +316,26 @@ namespace Tellma.Core.Tests.Reports
         [ApiAction("cases", Resource = "sm.Broken", Action = "Read", Mutation = false, Idempotent = true, Long = true)]
         [CodedReport("sm-cases", "Sm_Cases", ReportKind.List)]
         public Task<ReportResult> CasesAsync(CaseArguments arguments)
+        {
+            return Fixture.Never<ReportResult>();
+        }
+
+        /// <summary>Arguments of one parameter more than a report takes.</summary>
+        /// <param name="arguments">The arguments.</param>
+        /// <returns>The result.</returns>
+        [ApiAction("many", Resource = "sm.Broken", Action = "Read", Mutation = false, Idempotent = true, Long = true)]
+        [CodedReport("sm-many", "Sm_Many", ReportKind.List)]
+        public Task<ReportResult> ManyAsync(ManyArguments arguments)
+        {
+            return Fixture.Never<ReportResult>();
+        }
+
+        /// <summary>Arguments whose key is no parameter key.</summary>
+        /// <param name="arguments">The arguments.</param>
+        /// <returns>The result.</returns>
+        [ApiAction("accented", Resource = "sm.Broken", Action = "Read", Mutation = false, Idempotent = true, Long = true)]
+        [CodedReport("sm-accented", "Sm_Accented", ReportKind.List)]
+        public Task<ReportResult> AccentedAsync(AccentedArguments arguments)
         {
             return Fixture.Never<ReportResult>();
         }

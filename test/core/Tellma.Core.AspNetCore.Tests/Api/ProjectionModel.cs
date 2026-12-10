@@ -13,6 +13,7 @@ using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Excel;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Composition;
 using Tellma.Core.Tests.Infrastructure;
@@ -21,7 +22,8 @@ namespace Tellma.Core.AspNetCore.Tests.Api
 {
     // The projection suite's model: an activatable tree with a child collection and an action of
     // every shape, a stack keyed by long with a member of every ownership, a cacheable stack, and a routed service whose export and
-    // report actions name their rate policies. Its services run on the
+    // report actions name their rate policies, beside a coded report's service a scenario adds,
+    // whose attribute alone names its policy. Its services run on the
     // recording pipeline, so a request reaches the platform's binding and nothing behind it.
 
     /// <summary>Composes the projection suite's model.</summary>
@@ -321,6 +323,27 @@ namespace Tellma.Core.AspNetCore.Tests.Api
         public Task<int> PurgeAsync()
         {
             return Task.FromResult(0);
+        }
+    }
+
+    /// <summary>A coded report's arguments.</summary>
+    /// <param name="AsOf">The date the report runs as of.</param>
+    public sealed record PjExposureArguments(DateOnly? AsOf);
+
+    /// <summary>A routed service with a coded report, whose attribute alone names its rate policy.</summary>
+    [ApiRoute("pj-coded")]
+    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "An action is an instance method by contract; the registry refuses a static one.")]
+    [SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "A report action takes its arguments record as its body; the suite never runs it.")]
+    public sealed class PjCodedReportService
+    {
+        /// <summary>A coded report, which names no rate policy of its own.</summary>
+        /// <param name="arguments">The arguments.</param>
+        /// <returns>The result; the suite maps the action and never runs it.</returns>
+        [ApiAction("exposure", Resource = "pj.Exposure", Action = "Read", Mutation = false, Idempotent = true, Long = true)]
+        [CodedReport("pj-exposure", "Pj_Exposure", ReportKind.List)]
+        public Task<ReportResult> ExposureAsync(PjExposureArguments arguments)
+        {
+            return Task.FromException<ReportResult>(new NotSupportedException("The suite maps the coded report and never runs it."));
         }
     }
 

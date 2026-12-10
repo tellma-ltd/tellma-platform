@@ -738,8 +738,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         // --- The credit exposure report ---
 
         /// <summary>
-        ///     The credit exposure report sums each customer's open invoice lines posted by the date
-        ///     beside the credit limit, least headroom first, as the tenant's own rows add up; the
+        ///     The credit exposure report sums the lines of each customer's open invoices posted by the
+        ///     date beside the credit limit, least headroom first, as the tenant's own rows add up, and
+        ///     leaves out a customer whose open invoices are all unposted; the
         ///     date omitted is the document's today, echoed as a default; one customer narrows it to
         ///     that customer's row.
         /// </summary>
@@ -749,9 +750,17 @@ namespace Tellma.Distro.Acme.IntegrationTests
         {
             int member;
             int customerId;
+            int unposted;
             await using (TenantScope system = await SystemScopeAsync(development.Host, Sandbox))
             {
                 customerId = Assert.Single(await IdsAsync(system.Services.GetRequiredService<EntityService<Customer, int>>(), "Code", "C-003"));
+
+                // The sample posts no invoice: open invoices 10 and 11 (customers C-002 and C-003)
+                // are posted here, which no other test reads; C-004's one open invoice, 12, stays a
+                // draft (its others are closed), so C-004 has no exposure.
+                unposted = Assert.Single(await IdsAsync(system.Services.GetRequiredService<EntityService<Customer, int>>(), "Code", "C-004"));
+                EntityService<SalesInvoice, int> invoices = system.Services.GetRequiredService<EntityService<SalesInvoice, int>>();
+                _ = await invoices.ExecuteActionAsync(SalesInvoiceService.PostAction, [.. await IdsAsync(invoices, "SerialNumber", 10, 11)], null, new ActionOptions(), Token);
                 member = await MemberAsync(
                     system,
                     "ExposureReaders",
@@ -761,7 +770,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     new Permission { Resource = "acme.Customer", Action = AccessActions.Read });
             }
 
-            // --- What the tenant's own rows add up to, per customer with open lines ---
+            // --- What the tenant's own rows add up to, per customer with open posted lines ---
             DateOnly asOf = new(2100, 1, 1);
             List<string> expected = await ColumnAsync(
                 development.Acme.TenantConnectionString(Sandbox),
@@ -770,14 +779,14 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 FROM [acme].[SalesInvoiceLines] AS [L]
                 JOIN [acme].[SalesInvoices] AS [I] ON [I].[Id] = [L].[InvoiceId]
                 JOIN [acme].[Customers] AS [C] ON [C].[Id] = [I].[CustomerId]
-                WHERE [I].[IsClosed] = 0 AND [I].[PostingDate] <= '2100-01-01'
+                WHERE [I].[IsClosed] = 0 AND [I].[IsPosted] = 1 AND [I].[PostingDate] <= '2100-01-01'
                 GROUP BY [C].[Id], [C].[CreditLimit];
                 """);
             Assert.NotEmpty(expected);
 
             await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, member);
 
-            // --- Every customer with open lines, least headroom first, its flag the limit's breach ---
+            // --- Every customer with open posted lines, least headroom first, its flag the limit's breach; no draft counts ---
             ReportResult all = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null));
             Assert.Equal((ReportKind.Summary, "Credit exposure"), (all.Kind, all.Title));
             List<(int Customer, decimal Limit, decimal Open, decimal Headroom, bool Over)> rows = ExposureRows(all);
@@ -786,6 +795,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 rows.Select(static row => string.Create(CultureInfo.InvariantCulture, $"{row.Customer}|{row.Limit:0.0000}|{row.Open:0.0000}")).Order(StringComparer.Ordinal));
             Assert.All(rows, static row => Assert.Equal((row.Limit - row.Open, row.Open > row.Limit), (row.Headroom, row.Over)));
             Assert.Equal(rows.Select(static row => row.Headroom).Order(), rows.Select(static row => row.Headroom));
+            Assert.Contains(rows, row => row.Customer == customerId);
+            Assert.DoesNotContain(rows, row => row.Customer == unposted);
 
             // --- The date omitted: today, a default; the customer given: that customer's row alone ---
             ReportResult one = await CreditExposureAsync(scope, new CreditExposureArguments(null, customerId));

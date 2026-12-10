@@ -2215,7 +2215,8 @@ list, a summary, a chart or a pivot under the caller's permissions and shapes th
 A coded report is declared once on the server. Usually it is `[CodedReport(key, titleKey, kind)]`
 on an `[ApiAction]` of a routed service or of an entity's own service, never on a companion. The
 action is read-only, idempotent and long, takes one positional arguments record and returns
-`Task<ReportResult>`; its own `Resource` and `Action` are the report's securable. A report whose
+`Task<ReportResult>`; its own `Resource` and `Action` are the report's securable (on an entity's
+service, which names no `Resource`, the entity's resource and the action's `Action`). A report whose
 client code fetches it is registered in composition with `contribution.CodedReport<TArguments>(...)`,
 which also registers its securable. Both forms meet in `CodedReportRegistry`
 (`ICodedReportRegistry`), built on first use from the stack registry's action descriptors and the
@@ -2233,6 +2234,10 @@ composition record, actions first. The `core.coded-reports` check reports every 
 - a custom export that is no action, or that is not read-only, idempotent, long and hidden from the
   agents, returning an `ExportOutcome` over the report's arguments under the report's securable.
 
+A report the check refuses for any of these reasons, every declaration of a repeated key included,
+is left out of the registry's list and lookups, so a composition that skips the check neither
+publishes it to the client nor intercepts its action.
+
 A parameter's key is its member's name, its label key `{titleKey}_{key}` unless
 `[ReportParameter(LabelKey = ...)]` names one, and `HasDefault` says the method fills it when it is
 omitted. `CodedReportClientAssetContributor` publishes the registry as the Core chunk's
@@ -2240,7 +2245,8 @@ omitted. `CodedReportClientAssetContributor` publishes the registry as the Core 
 
 `CodedReportInterceptor` wraps every report action after the securable check. It refuses each
 required argument the method does not default as `Report.ArgumentRequired` at its member, spans and
-times the run with the report's key, warns (`DefaultUndeclared`) when the result echoes a default
+times the run with the report's key (a refused argument as an `error` run, as a stored or inline
+run's is), warns (`DefaultUndeclared`) when the result echoes a default
 the record does not declare, titles an untitled result from the title key, and fails a result of
 another kind. A method builds its result with `IReportResults`: `Table` wraps rows it read, a list
 or a summary of at most `MaxTake` rows, each column described from its row-set columns; `RunAsync`

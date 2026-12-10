@@ -17,6 +17,7 @@ namespace Tellma.Core.Reports
     // §11.3), so a report action's required arguments are refused only for a caller who may run
     // it, and before its method reads anything. The run is timed and spanned here (§14), with the
     // report's key, whether the method reads its rows itself or runs a document through the engine.
+    // A refused argument is timed too, as an error, as a stored or inline run's is in the engine.
     /// <summary>
     ///     Wraps every coded report's action: refuses a missing required argument the method does
     ///     not default, times the run, warns of a default the arguments record does not declare,
@@ -66,9 +67,6 @@ namespace Tellma.Core.Reports
                 return await next().ConfigureAwait(false);
             }
 
-            // --- The required arguments the method does not default, refused before it reads anything ---
-            RefuseMissing(report, body);
-
             // --- The run, spanned with the report's key and kind and timed as a coded source ---
             using Activity? activity = Activities.StartActivity(ReportTelemetryNames.RunActivity);
             _ = activity?.SetTag(ReportTelemetryNames.KeyActivityTag, report.Key);
@@ -77,6 +75,8 @@ namespace Tellma.Core.Reports
             var run = CodedReportRun.Enter(report);
             try
             {
+                // --- The required arguments the method does not default, refused before it reads anything ---
+                RefuseMissing(report, body);
                 ReportResult result = Checked(report, await next().ConfigureAwait(false));
 
                 // --- A default the record does not declare is the client's surprise: warned, never refused ---
