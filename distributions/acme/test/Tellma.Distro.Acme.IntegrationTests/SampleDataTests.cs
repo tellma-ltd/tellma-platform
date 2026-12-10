@@ -18,6 +18,7 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Hosting;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.AspNetCore;
@@ -34,8 +35,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
     ///     Acme's development data as <c>migrate</c> writes it from a fresh checkout, and the
     ///     feature's actions and related-documents extra over it: the counts in both seed tenants,
     ///     the principals bound and signing in, none of it outside Development, the set-credit-limit,
-    ///     close, assign and post actions, and the invoices' related documents, read by the platform
-    ///     and by members of filtered and denied invoice reads.
+    ///     close, assign and post actions, the invoices' related documents, read by the platform
+    ///     and by members of filtered and denied invoice reads, and the credit exposure report, run
+    ///     by members with and without its grant and the reads beneath it.
     /// </summary>
     /// <remarks>
     ///     The class migrates one deployment for all its tests but the one outside Development. The
@@ -733,6 +735,104 @@ namespace Tellma.Distro.Acme.IntegrationTests
             }
         }
 
+        // --- The credit exposure report ---
+
+        /// <summary>
+        ///     The credit exposure report sums each customer's open invoice lines posted by the date
+        ///     beside the credit limit, least headroom first, as the tenant's own rows add up; the
+        ///     date omitted is the document's today, echoed as a default; one customer narrows it to
+        ///     that customer's row.
+        /// </summary>
+        /// <returns>A task that completes when the report is checked.</returns>
+        [Fact]
+        public async Task The_credit_exposure_report_sums_each_customers_open_invoices_against_the_limit()
+        {
+            int member;
+            int customerId;
+            await using (TenantScope system = await SystemScopeAsync(development.Host, Sandbox))
+            {
+                customerId = Assert.Single(await IdsAsync(system.Services.GetRequiredService<EntityService<Customer, int>>(), "Code", "C-003"));
+                member = await MemberAsync(
+                    system,
+                    "ExposureReaders",
+                    "exposure.readers@example.com",
+                    new Permission { Resource = AcmeReports.CreditExposureResource, Action = AccessActions.Read },
+                    new Permission { Resource = "acme.SalesInvoice", Action = AccessActions.Read },
+                    new Permission { Resource = "acme.Customer", Action = AccessActions.Read });
+            }
+
+            // --- What the tenant's own rows add up to, per customer with open lines ---
+            DateOnly asOf = new(2100, 1, 1);
+            List<string> expected = await ColumnAsync(
+                development.Acme.TenantConnectionString(Sandbox),
+                """
+                SELECT CONCAT([C].[Id], '|', FORMAT([C].[CreditLimit], '0.0000', 'en-US'), '|', FORMAT(SUM([L].[Amount]), '0.0000', 'en-US'))
+                FROM [acme].[SalesInvoiceLines] AS [L]
+                JOIN [acme].[SalesInvoices] AS [I] ON [I].[Id] = [L].[InvoiceId]
+                JOIN [acme].[Customers] AS [C] ON [C].[Id] = [I].[CustomerId]
+                WHERE [I].[IsClosed] = 0 AND [I].[PostingDate] <= '2100-01-01'
+                GROUP BY [C].[Id], [C].[CreditLimit];
+                """);
+            Assert.NotEmpty(expected);
+
+            await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, member);
+
+            // --- Every customer with open lines, least headroom first, its flag the limit's breach ---
+            ReportResult all = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null));
+            Assert.Equal((ReportKind.Summary, "Credit exposure"), (all.Kind, all.Title));
+            List<(int Customer, decimal Limit, decimal Open, decimal Headroom, bool Over)> rows = ExposureRows(all);
+            Assert.Equal(
+                expected.Order(StringComparer.Ordinal),
+                rows.Select(static row => string.Create(CultureInfo.InvariantCulture, $"{row.Customer}|{row.Limit:0.0000}|{row.Open:0.0000}")).Order(StringComparer.Ordinal));
+            Assert.All(rows, static row => Assert.Equal((row.Limit - row.Open, row.Open > row.Limit), (row.Headroom, row.Over)));
+            Assert.Equal(rows.Select(static row => row.Headroom).Order(), rows.Select(static row => row.Headroom));
+
+            // --- The date omitted: today, a default; the customer given: that customer's row alone ---
+            ReportResult one = await CreditExposureAsync(scope, new CreditExposureArguments(null, customerId));
+            Assert.Equal(
+                [(nameof(CreditExposureArguments.AsOf), ReportArgumentSource.Default), (nameof(CreditExposureArguments.Customer), ReportArgumentSource.Supplied)],
+                one.Arguments.Select(static argument => (argument.Key, argument.Source)));
+            Assert.All(ExposureRows(one), row => Assert.Equal(customerId, row.Customer));
+        }
+
+        /// <summary>
+        ///     The report never widens access: a member without its grant is refused by the action's
+        ///     securable, and a member with its grant alone is refused the invoices it reads.
+        /// </summary>
+        /// <returns>A task that completes when the refusals are checked.</returns>
+        [Fact]
+        public async Task The_credit_exposure_report_needs_its_grant_and_the_reads_beneath_it()
+        {
+            int unreported;
+            int unread;
+            await using (TenantScope system = await SystemScopeAsync(development.Host, Sandbox))
+            {
+                unreported = await MemberAsync(
+                    system,
+                    "ExposureUngranted",
+                    "exposure.ungranted@example.com",
+                    new Permission { Resource = "acme.SalesInvoice", Action = AccessActions.Read },
+                    new Permission { Resource = "acme.Customer", Action = AccessActions.Read });
+                unread = await MemberAsync(
+                    system,
+                    "ExposureUnread",
+                    "exposure.unread@example.com",
+                    new Permission { Resource = AcmeReports.CreditExposureResource, Action = AccessActions.Read });
+            }
+
+            await using (TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, unreported))
+            {
+                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => CreditExposureAsync(scope, new CreditExposureArguments(null, null)));
+                Assert.Equal(AcmeReports.CreditExposureResource, refused.Resource);
+            }
+
+            await using (TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, unread))
+            {
+                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => CreditExposureAsync(scope, new CreditExposureArguments(null, null)));
+                Assert.NotEqual(AcmeReports.CreditExposureResource, refused.Resource);
+            }
+        }
+
         // --- Helpers ---
 
         /// <summary>The code of the one role the sample data gives a development individual.</summary>
@@ -824,6 +924,37 @@ namespace Tellma.Distro.Acme.IntegrationTests
             }
 
             return ids;
+        }
+
+        /// <summary>Runs the credit exposure report's action through the invoker, as its route does.</summary>
+        /// <param name="scope">The member's scope.</param>
+        /// <param name="arguments">The arguments.</param>
+        /// <returns>The result.</returns>
+        private static async Task<ReportResult> CreditExposureAsync(TenantScope scope, CreditExposureArguments arguments)
+        {
+            ApiActionDescriptor action = scope.Services.GetRequiredService<IStackRegistry>().Services
+                .Single(static service => service.Route == "acme-reports")
+                .Actions.Single(static candidate => candidate.Name == "credit-exposure");
+            return Assert.IsType<ReportResult>(await scope.Services.GetRequiredService<IApiActionInvoker>().InvokeAsync(action, arguments, Token));
+        }
+
+        /// <summary>The credit exposure report's rows: each customer's id, credit limit, open amount, headroom and over-limit flag.</summary>
+        /// <param name="result">The result.</param>
+        /// <returns>The rows, in the result's order.</returns>
+        private static List<(int Customer, decimal Limit, decimal Open, decimal Headroom, bool Over)> ExposureRows(ReportResult result)
+        {
+            ReportTable table = result.Table!;
+            object? Cell(int column, int row)
+            {
+                return table.Rows.GetBuffer(table.ColumnOrdinals[column][0]).GetValue(row);
+            }
+
+            return [.. Enumerable.Range(0, table.Rows.RowCount).Select(row => (
+                Convert.ToInt32(Cell(0, row), CultureInfo.InvariantCulture),
+                Convert.ToDecimal(Cell(1, row), CultureInfo.InvariantCulture),
+                Convert.ToDecimal(Cell(2, row), CultureInfo.InvariantCulture),
+                Convert.ToDecimal(Cell(3, row), CultureInfo.InvariantCulture),
+                Convert.ToBoolean(Cell(4, row), CultureInfo.InvariantCulture)))];
         }
 
         /// <summary>Saves a role with some grants, and an active individual holding it alone.</summary>

@@ -24,7 +24,8 @@ namespace Tellma.Core.Reports
     // source has its own report check: a stored report loads under the caller's Read decision on the
     // reports, widened through a dashboard the caller may read; an inline document is validated in
     // full; a document built in code is validated the same way, its problems a developer's defect.
-    // §14: every run is timed by kind, source and outcome, under a "report run" span.
+    // §14: every run is timed by kind, source and outcome, under a "report run" span; a document a
+    // coded report's action runs is timed and spanned once, as that action's run, by the interceptor.
     /// <summary>The report engine: runs stored, inline and coded reports under the caller's permissions. Scoped.</summary>
     /// <param name="evaluator">The caller's access decisions.</param>
     /// <param name="securables">The registered securables.</param>
@@ -97,6 +98,17 @@ namespace Tellma.Core.Reports
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(source);
+
+            // --- A document a coded report's action runs is part of that action's run, which the
+            // interceptor spans and times: this run records only the rows it read ---
+            if (source is ReportSource.Code && CodedReportRun.Current is CodedReportRun coded)
+            {
+                Run nested = new(this, source, arguments, page);
+                ReportResult answered = await nested.ExecuteAsync(activity: null, cancellationToken).ConfigureAwait(false);
+                _metrics.RecordRows(answered.Kind, nested.Rows);
+                coded.RowsRecorded = true;
+                return answered;
+            }
 
             // --- The span, tagged with what names the report: an unnamed inline report by an empty name,
             // so its span is told apart from a coded report's, which names none ---

@@ -382,15 +382,17 @@ namespace Tellma.Core.Composition
                 .NotificationType(JobNotices.SchedulePausedDescriptor)
                 .ClientEvent(JobNotices.ChangedEvent);
 
-            // --- Stored reports and their grants (spec 0033 §2, §5, §7) ---
+            // --- Stored reports and their grants (spec 0033 §2, §5, §7), and the coded reports' metadata (§11.4) ---
             // The reports' stack is shareable: its share table, criteria, commands, shares extra,
             // shared-with-me filter and the core.report.shared notice all come with the declaration.
-            // The grants merge through the share-grant table type.
+            // The grants merge through the share-grant table type. The client metadata publishes
+            // every coded report the composition declares.
             _ = contribution
                 .Entity<Report, ReportService>()
                 .Shareable<Report, ReportShare>(ReportNotices.SharedType)
                 .Model<ReportConfiguration>()
-                .TableType<ShareGrantList>();
+                .TableType<ShareGrantList>()
+                .Singleton<IClientAssetContributor, CodedReportClientAssetContributor>();
 
             // --- Dashboards: the widget types the platform registers (spec 0035 §4) ---
             // The registry lists every feature's types, Core's first, and the client metadata writes

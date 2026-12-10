@@ -75,11 +75,12 @@ namespace Tellma.Core.Reports
             /// </summary>
             private bool DeveloperOwned { get; set; }
 
-            /// <summary>How the logs name the report: its id, an inline report's name, or its root.</summary>
+            /// <summary>How the logs name the report: its id, an inline report's name, the key of the coded report whose action runs it, or its root.</summary>
             private string Label => source switch
             {
                 ReportSource.Stored stored => stored.Id.ToString(CultureInfo.InvariantCulture),
                 ReportSource.Inline { Name: string name } => name,
+                ReportSource.Code when CodedReportRun.Current is CodedReportRun coded => coded.Report.Key,
                 _ => _root,
             };
 

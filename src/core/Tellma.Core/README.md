@@ -2207,7 +2207,45 @@ list, a summary, a chart or a pivot under the caller's permissions and shapes th
   counts its rows (a pivot's leaf rows) and its cancellations, and runs under a `report run` span tagged with the report's
   id or inline name and its kind. An unnamed inline report's name is empty, which tells it from a
   coded report, and a request's name is cut to a title's 255 characters before it tags a span or
-  labels a log.
+  labels a log. A coded report's run is spanned and timed once, by its interceptor, tagged with
+  the report's key: a document its method runs records only its rows, and its logs name the key.
+
+## Coded reports
+
+A coded report is declared once on the server. Usually it is `[CodedReport(key, titleKey, kind)]`
+on an `[ApiAction]` of a routed service or of an entity's own service, never on a companion. The
+action is read-only, idempotent and long, takes one positional arguments record and returns
+`Task<ReportResult>`; its own `Resource` and `Action` are the report's securable. A report whose
+client code fetches it is registered in composition with `contribution.CodedReport<TArguments>(...)`,
+which also registers its securable. Both forms meet in `CodedReportRegistry`
+(`ICodedReportRegistry`), built on first use from the stack registry's action descriptors and the
+composition record, actions first. The `core.coded-reports` check reports every refusal:
+
+- a report action on a companion, a member-only one, or one that breaks the action contract;
+- a `[CodedReport]` method no action describes, and an action answering a `ReportResult` that
+  declares no report (the reports' own `run` excepted);
+- a key that is not two or more lower-case words joined by hyphens of at most 64 characters, one
+  the routes reserve, another feature's entity's path, or one declared twice;
+- an arguments record that is not positional, a member that cannot be omitted or no parameter type
+  holds, a renamed member, a key repeated ignoring case, more than 20 parameters, an entity on a
+  member that is not numeric or that no picker reads, and a display, format or choices the report
+  document rules refuse for the member's type;
+- a custom export that is no action, or that is not read-only, idempotent, long and hidden from the
+  agents, returning an `ExportOutcome` over the report's arguments under the report's securable.
+
+A parameter's key is its member's name, its label key `{titleKey}_{key}` unless
+`[ReportParameter(LabelKey = ...)]` names one, and `HasDefault` says the method fills it when it is
+omitted. `CodedReportClientAssetContributor` publishes the registry as the Core chunk's
+`codedReports` section, without the export's route.
+
+`CodedReportInterceptor` wraps every report action after the securable check. It refuses each
+required argument the method does not default as `Report.ArgumentRequired` at its member, spans and
+times the run with the report's key, warns (`DefaultUndeclared`) when the result echoes a default
+the record does not declare, titles an untitled result from the title key, and fails a result of
+another kind. A method builds its result with `IReportResults`: `Table` wraps rows it read, a list
+or a summary of at most `MaxTake` rows, each column described from its row-set columns; `RunAsync`
+runs a document through the engine as `ReportSource.Code`, under the viewer's own permissions, so a
+report never reads more than its viewer may.
 
 ## The route model
 
@@ -3277,7 +3315,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
 | `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke `Read` criterion makes everyone a reader); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
 | `Dashboards/` | Internally: the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
-| `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`), the dashboards' null read-through and the composition step that binds `Tellma:Reports`. |
+| `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`), the dashboards' null read-through and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. |
 | `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |
 | `Client/` | Internally: the client entity model, its data types, the action arguments' fields and schema, the declarations writer and the client-asset contributor; and `ClientSyncService`, the `client/sync` route. |
 | `Localization/` | `LanguageCatalog`, `LanguageDeclaration`, `LocalizationNegotiator`, `ValueSetRegistry`, `IcuStringLocalizerFactory`, `ConventionalStringKeys`; internally the catalogue's data, the declaration's resolution, the `Accept-Language` reader, the negotiated cultures, the pinned culture data with its reader, writer and generator source, the localizer's resource reader, ICU renderer, calendar formatter, argument reader and missing-key telemetry, the string-pack composer with its resource sources and client-asset contributor, the label provider, the label key chains, the named enums, the key conventions and the name humanizer. |

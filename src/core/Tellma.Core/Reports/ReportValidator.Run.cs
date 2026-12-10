@@ -114,6 +114,12 @@ namespace Tellma.Core.Reports
                 }
             }
 
+            /// <summary>Runs the parameters' rules alone, for parameters declared in code rather than in a document.</summary>
+            public void CheckDeclaredParameters()
+            {
+                CheckParameters();
+            }
+
             /// <summary>The root is a stack that serves queries, or a child query surface.</summary>
             private void CheckRoot()
             {

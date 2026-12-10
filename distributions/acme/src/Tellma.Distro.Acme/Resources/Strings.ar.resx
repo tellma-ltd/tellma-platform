@@ -132,6 +132,31 @@
   <data name="Acme_CreditReview_Failed" xml:space="preserve">
     <value>تعذّر تشغيل المراجعة.</value>
   </data>
+  <!-- The credit exposure report: its securable, title, parameters and columns -->
+  <data name="Securable_acme_CreditExposureReport" xml:space="preserve">
+    <value>تقرير التعرض الائتماني</value>
+  </data>
+  <data name="Acme_Report_CreditExposure" xml:space="preserve">
+    <value>التعرض الائتماني</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_AsOf" xml:space="preserve">
+    <value>حتى تاريخ</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Customer" xml:space="preserve">
+    <value>العميل</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_CreditLimit" xml:space="preserve">
+    <value>حد الائتمان</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Open" xml:space="preserve">
+    <value>الفواتير المفتوحة</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_Headroom" xml:space="preserve">
+    <value>الهامش المتبقي</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_OverLimit" xml:space="preserve">
+    <value>متجاوز للحد</value>
+  </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
     <value>فاتورة المبيعات</value>

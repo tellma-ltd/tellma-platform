@@ -44,6 +44,9 @@ namespace Tellma.Core.Reports
         ReportServiceDependencies dependencies)
         : ShareableService<Report, ReportShare>(factory, commands)
     {
+        /// <summary>The name of the action that runs a stored or an inline report, the one action besides the coded reports' that answers a report result.</summary>
+        internal const string RunAction = "run";
+
         /// <summary>The property of a delete's targets, under which a target's error sits.</summary>
         private const string IdsProperty = "Ids";
 
@@ -157,8 +160,8 @@ namespace Tellma.Core.Reports
         /// </exception>
         /// <exception cref="InvalidQueryException">The stored report's document no longer compiles.</exception>
         /// <exception cref="LimitExceededException">The page, or the chart's points, exceed their limit.</exception>
-        [ApiAction("run", Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true)]
-        [RatePolicy(TellmaRatePolicies.Reports)]
+        [ApiAction(RunAction, Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true)]
+        [RatePolicy(TellmaRatePolicies.Reports, HonorsPriority = true)]
         public async Task<ReportResult> RunAsync(ReportRunRequest request, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);

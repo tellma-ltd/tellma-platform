@@ -58,5 +58,16 @@ namespace Tellma.Core.Reports
             EventName = nameof(ReportEvents.MeasureFailed),
             Message = "A measure of report {Report} at '{Pointer}' failed: {Reason}{Cell}.")]
         public static partial void MeasureFailed(ILogger logger, LogLevel level, string report, string pointer, string reason, string cell, Exception exception);
+
+        /// <summary>A coded report's method echoed a default for a parameter its arguments record declares without one.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="report">The report's key.</param>
+        /// <param name="parameter">The parameter's key.</param>
+        [LoggerMessage(
+            EventId = ReportEvents.DefaultUndeclared,
+            EventName = nameof(ReportEvents.DefaultUndeclared),
+            Level = LogLevel.Warning,
+            Message = "Coded report {Report} applied a default to its parameter {Parameter}, which its arguments record declares without one; the client and the agents are told no default applies.")]
+        public static partial void DefaultUndeclared(ILogger logger, string report, string parameter);
     }
 }

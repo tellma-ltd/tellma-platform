@@ -186,6 +186,26 @@ namespace Tellma.Core.Reports
         }
 
         /// <summary>
+        ///     Checks the parameters a coded report declares in code, each with its type stated and
+        ///     its keys already judged: each entity names a top-level entity that serves queries,
+        ///     and each display and format suits its parameter's type, as a document's parameters
+        ///     are checked. Nothing references them, so no type is inferred.
+        /// </summary>
+        /// <param name="parameters">The parameters, each with a well-formed key, unique ignoring case, and a stated type.</param>
+        /// <returns>The problems, each at its parameter's pointer, <c>/parameters/{index}</c>.</returns>
+        internal IReadOnlyList<ReportProblem> CheckDeclaredParameters(IReadOnlyList<ReportParameter> parameters)
+        {
+            ArgumentNullException.ThrowIfNull(parameters);
+
+            // A document of the parameters alone: no expression references them, and a parameter's
+            // rules read no schema, so the root and the kind are placeholders the run never checks.
+            ReportDocument document = new(1, parameters, Filter: null, List: null, Summary: null, Pivot: null, Chart: null, DrillColumns: null);
+            Run run = new(this, _schemas.Map(MultilingualShape.Primary), string.Empty, ReportKind.List, document, before: null);
+            run.CheckDeclaredParameters();
+            return run.Problems;
+        }
+
+        /// <summary>
         ///     The Queryex version a save stores a document under: the stored one when no expression
         ///     changed, else the current one. The stored one is never stamped anew, so a version this
         ///     engine does not compile, older or newer, keeps its meaning for an engine that does.
@@ -252,7 +272,7 @@ namespace Tellma.Core.Reports
         /// <summary>A parameter's key: a letter, then up to 63 letters, digits and underscores.</summary>
         /// <returns>The pattern.</returns>
         [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant)]
-        private static partial Regex ParameterKey();
+        internal static partial Regex ParameterKey();
 
         /// <summary>A plain identifier: a path segment that a column key can hold.</summary>
         /// <returns>The pattern.</returns>

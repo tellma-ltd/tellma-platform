@@ -4,9 +4,11 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
@@ -168,6 +170,26 @@ namespace Tellma.Core.Tests.Localization
             AssertAdds(expected, new With(_provider, typeof(IStackRegistry), new OneStack(Stack(widget, "retitle", typeof(RetitleArguments)))));
         }
 
+        [Fact]
+        public void A_composed_coded_report_derives_its_title_description_and_parameter_label_keys()
+        {
+            CodedReportDescriptor report = new(
+                "fixture-exposure",
+                "fixture",
+                "fixture-reports/exposure",
+                new SecurableRef("fixture.Exposure", "Read"),
+                ReportKind.Summary,
+                "Fixture_Exposure",
+                "Fixture_Exposure_Description",
+                [new CodedReportParameter("AsOf", "Date", false, null, true, true, "Fixture_Exposure_AsOf", null, null)],
+                CodedReportExport.Platform,
+                null);
+
+            AssertAdds(
+                ["Fixture_Exposure", "Fixture_Exposure_Description", "Fixture_Exposure_AsOf"],
+                new With(_provider, typeof(ICodedReportRegistry), new OneReport(report)));
+        }
+
         /// <summary>
         ///     Asserts that the conventional keys of a composition with one more registry are those of
         ///     the fixture composition plus exactly the expected keys.
@@ -247,6 +269,20 @@ namespace Tellma.Core.Tests.Localization
             public IReadOnlyList<SettingKeyDescriptor> Describe()
             {
                 return [];
+            }
+        }
+
+        /// <summary>A coded-report registry of one report.</summary>
+        /// <param name="report">The report.</param>
+        private sealed class OneReport(CodedReportDescriptor report) : ICodedReportRegistry
+        {
+            /// <inheritdoc />
+            public IReadOnlyList<CodedReportDescriptor> Reports { get; } = [report];
+
+            /// <inheritdoc />
+            public CodedReportDescriptor? Find(string key)
+            {
+                return string.Equals(key, report.Key, StringComparison.Ordinal) ? report : null;
             }
         }
 

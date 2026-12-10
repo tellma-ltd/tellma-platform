@@ -88,6 +88,14 @@ namespace Tellma.Core.Composition.Checks
         public const string WidgetTypes = "core.widget-types";
 
         /// <summary>
+        ///     Coded reports are declared once under well-formed, unreserved keys, by report actions
+        ///     that keep the report action's contract or by registrations, over arguments records whose
+        ///     members are parameters, with export actions that match their reports; and no other API
+        ///     action but the reports' run returns a report result.
+        /// </summary>
+        public const string CodedReports = "core.coded-reports";
+
+        /// <summary>
         ///     The securables compose without conflict, their names follow the grammar, their filter
         ///     roots are query entities, a child's owner is reached through its navigation, owner
         ///     chains end, and every securable belongs to a composed feature.
