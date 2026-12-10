@@ -62,6 +62,14 @@ export { tmFakeAssignmentsSummary, tmFakeInboxSummary } from './src/tm-fake-atte
 export { TmBannerHostHarness } from './src/tm-banner-host-harness';
 export { TmReportHostHarness, type TmReportHostFooter, type TmReportHostView } from './src/tm-report-host-harness';
 export {
+  TmReportStudioHarness,
+  type TmReportStudioColumn,
+  TmReportStudioItemHarness,
+  type TmReportStudioItemSelect,
+  type TmReportStudioItemSwitch,
+  type TmReportStudioList,
+} from './src/tm-report-studio-harness';
+export {
   type TmShareDialogState,
   TmShareDialogHarness,
   TmShareGrantHarness,

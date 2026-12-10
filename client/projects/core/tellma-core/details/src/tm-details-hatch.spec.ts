@@ -192,6 +192,33 @@ class TmTestStudioPage {
   readonly layout: typeof TmTestStudioLayout = TmTestStudioLayout;
 }
 
+/** A studio's page that renders its layout as a hatch, with a crumb back to the customer's own page. */
+@Component({
+  selector: 'tm-test-studio-hatch-page',
+  imports: [TmDetailsPage],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<tm-details-page [source]="source" [layout]="layout" hatch [crumb]="crumb()" />`,
+})
+class TmTestStudioHatchPage {
+  /** The customer's id, from the route. */
+  readonly id: InputSignal<string> = input.required<string>();
+
+  /** The customer, read and written as its routed page does. */
+  readonly source: TmDetailsSource<unknown> = tmEntitySource(
+    inject(TmEntities).get('acme.Customer'),
+    computed(() => Number(this.id())),
+  ) as TmDetailsSource<unknown>;
+
+  /** The layout. */
+  readonly layout: typeof TmTestStudioLayout = TmTestStudioLayout;
+
+  /** The app's URLs. */
+  readonly #urls = inject(TmUrls);
+
+  /** The crumb: the customer's own page, labelled with its title. */
+  readonly crumb = computed(() => ({ url: this.#urls.details('acme.Customer', Number(this.id())) }));
+}
+
 /** How many times the plain page's actions ran, by id. */
 const ran: string[] = [];
 
@@ -333,6 +360,7 @@ describe("the details page's hatch", () => {
       customer: { details: { page: tmLoadTestPage, ...details } },
       pages: [
         tmPage('customer-studio/:id', { component: () => Promise.resolve(TmTestStudioPage), titleKey: 'Name' }),
+        tmPage('customer-hatch/:id', { component: () => Promise.resolve(TmTestStudioHatchPage), titleKey: 'Name' }),
         tmPage('aging', { component: () => Promise.resolve(TmTestPlainPage), titleKey: 'Name' }),
       ],
     });
@@ -795,6 +823,29 @@ describe("the details page's hatch", () => {
       await tmSettleUntil(() => TmTestReportHatch.latest?.details.entity()?.['id'] === 9 && TmTestReportHatch.latest.details.mode() === 'view', 'the saved record shows');
       await tmSettleUntil(() => document.activeElement?.matches('[tmPageTitle]') === true, 'focus moves to the title');
       expect(await page.getButton('edit')).toBeNull();
+    });
+
+    it("renders a source page's hatch as the whole body region, under a crumb back to the record's own page", async () => {
+      await start({ edit: 'page' });
+      await TestBed.inject(Router).navigateByUrl('/17/customer-hatch/5');
+      await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+
+      expect(document.querySelector('.tm-details__band--hatch .tm-test-studio')).not.toBeNull();
+      expect([await page.getCrumb(), await page.getCrumbHref()]).toEqual([await page.getTitle(), '/17/customers/5']);
+    });
+
+    it('enters edit mode quietly when the layout asks: nothing announced, and focus left where it was', async () => {
+      await start({ edit: 'page' });
+      await TestBed.inject(Router).navigateByUrl('/17/customer-hatch/5');
+      await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+      const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness);
+      const before = document.activeElement;
+      const status = await page.getStatus();
+
+      TmTestStudioLayout.latest!.details.edit({ quiet: true });
+      await tmSettle();
+      expect([TmTestStudioLayout.latest!.details.mode(), await page.getStatus(), document.activeElement]).toEqual(['edit', status, before]);
     });
 
     it('still enters edit mode in a source page over the same entity on another route', async () => {

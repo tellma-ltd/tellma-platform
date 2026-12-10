@@ -20,15 +20,14 @@ namespace Tellma.Core.Reports
     /// <summary>
     ///     Registers what the stored reports' stack needs beyond <see cref="CoreFeature" />'s
     ///     contribution: its options, bound from <c>Tellma:Reports</c> and validated by the startup
-    ///     gate; the read-through into dashboards, empty unless the dashboards' feature registers its
-    ///     own; the report compiler and its plan cache; the service's collaborators, the
+    ///     gate; the report compiler and its plan cache; the service's collaborators, the
     ///     definition documents' validator among them; the report engine with its instruments; and
     ///     the coded reports' registry, results and interceptor; and the exports' layout, workbook
     ///     writer and exporter.
     /// </summary>
     internal static class ReportsComposition
     {
-        /// <summary>Registers the options, the read-through, the service's collaborators, the engine, the coded reports' runtime and the exports.</summary>
+        /// <summary>Registers the options, the service's collaborators, the engine, the coded reports' runtime and the exports.</summary>
         /// <param name="services">The composition's services.</param>
         /// <param name="record">The realised composition, whose features' names reserve the seeds' codes.</param>
         /// <param name="options">The options registrar, whose bindings the startup gate validates.</param>
@@ -40,9 +39,6 @@ namespace Tellma.Core.Reports
 
             // --- The options, through the gate's validation: a value out of range fails startup ---
             options.Bind<ReportsOptions>(ReportsOptions.SectionPath, CoreFeature.FeatureName);
-
-            // --- No dashboard shows a report until the dashboards' feature says otherwise ---
-            services.TryAddScoped<IDashboardReadThrough, NullDashboardReadThrough>();
 
             // --- The compiler and its plan cache, one per process: a plan holds no viewer's part ---
             services.TryAddSingleton<ReportCompiler>();

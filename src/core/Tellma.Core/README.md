@@ -2150,8 +2150,8 @@ list, a summary, a chart or a pivot under the caller's permissions and shapes th
 
 - **Sources.** A stored report (`ReportSource.Stored`) loads in one Read round trip under the
   caller's Read decision on the reports; with a dashboard named, a filtered decision is widened by
-  `or` with `IDashboardReadThrough`'s tree, so a report the caller sees on a dashboard they read
-  loads too. A report the caller cannot see is `404`. An inline document (`ReportSource.Inline`) is
+  `or` with `IDashboardReadThrough`'s tree ([Stored dashboards](#stored-dashboards)), so a report
+  the caller sees on a dashboard they read loads too. A report the caller cannot see is `404`. An inline document (`ReportSource.Inline`) is
   validated in full on every run, its problems answered at `inline.document`; a document built in
   code (`ReportSource.Code`) is validated the same way, its problems a developer's defect (`500`),
   and its one page must hold every row.
@@ -3146,7 +3146,9 @@ A feature registers each dashboard widget type it ships with `contribution.Widge
 feature's name, a dot, then a hyphenated lower-case name, such as `acme.cash-position`.
 `WidgetTypeRegistry` (`IWidgetTypeRegistry`) lists the types in realisation order, `CoreFeature`'s
 first, each with its feature, its settings class and its subject: only `core.report` shows a
-report. Core registers `core.recents`, the recently visited pages. `WidgetTypeClientAssetContributor`
+report. Core registers the three built-in lists, `core.assignments-to-me`, `core.assignments-by-me`
+and `core.recents`, then `core.report`, whose settings are `ReportWidgetSettings`: a binding per
+report parameter, each exactly one of `parameter`, `value` or `unbound: true`. `WidgetTypeClientAssetContributor`
 writes every key into the `widgetTypes` section of the client metadata's Core chunk, so the client's
 build refuses a widget it declares that the server does not register. The client declares how each
 type renders; the server never renders a widget.
@@ -3154,6 +3156,53 @@ type renders; the server never renders a widget.
 | Check | Fails when | Needs infrastructure |
 |---|---|---|
 | `core.widget-types` | a key breaks the grammar, or its first segment is not the registering feature's name; a key is registered twice; a settings type is not a concrete, closed class | no |
+
+## Stored dashboards
+
+`DashboardService` (route `dashboards`) is the stored dashboards' stack: query, details, save,
+delete, activate and deactivate, with the shareable's `share`, `publish` and `transfer` actions and
+an `audience` action. A dashboard (`core.Dashboards`, temporal) holds a title in three content
+slots, an optional refresh interval, a parameters document (`ParametersJson`, an array of
+`DashboardParameter`) and at most 24 widgets (`core.DashboardWidgets`, temporal), each a type, at
+most one stored or coded report, a box on twelve columns, an optional refresh and settings. Its
+grants live in `core.DashboardShares`, beside the row, so a share never stamps it, and a new grant
+notifies its grantee with `core.dashboard.shared`. `Tellma:Dashboards` binds `DashboardOptions`:
+`MinRefreshMinutes`, 1 to 60, the shortest interval a save accepts.
+
+- **Save.** An empty title takes "Untitled dashboard" in each of the tenant's content slots, and
+  each parameter's type is stored in its canonical spelling. `DashboardValidator` loads the stored
+  reports the widgets show in the save's first round trip under the saver's read grant, and the
+  ones a widget keeps (a stored widget of the same id already shows them) unfiltered too, decides the saver's coded report
+  securables from the cached permission set, and runs `DashboardRules` over each row: the refresh
+  intervals, the parameters (their keys, entities and displays by the report validator's own
+  parameter rules), each widget's type, subject, coded report key, grid cell, overlap and settings
+  (bound strictly and case-sensitively to the type's settings class within 8 KB, then their
+  annotations), and a report widget's bindings against its report's parameters. A stored report a
+  widget adds or changes must be one the saver reads, which the platform's reference check
+  enforces (`Fk.NotFound`); a coded one must be registered and its securable held
+  (`Dashboard.ReportInvisible`). A reference the stored dashboard already held stays valid. The
+  bindings are judged only against a report the widget keeps or the saver may read or run, so an
+  unreadable report is refused exactly as a missing one, at the same cost and with nothing of its
+  parameters told. A fixed null on a stored report's required parameter is refused, default or
+  not, as its run refuses one; two binding keys that differ only in case are refused. A
+  save that leaves the widgets out keeps them; when it changes the parameters, the stored widgets
+  load in the same round trip and their bindings are judged as kept, their reports read in a
+  second one.
+- **View extra.** The `view` details extra (`DashboardViewContributor`) adds two statements to the
+  details batch: every widget of the visible dashboards with its stored report's summary, read
+  through the widget with no access filter on the reports, and, under the caller's `Read` decision
+  on the reports, which of them the caller reads directly. Each tile's `MissingAccess` is the
+  caller's denied `Read` decision on its report's root, a child root composing its owner's.
+- **Read-through.** `DashboardReadThrough` (`IDashboardReadThrough`, scoped) answers the reports'
+  run with the tree that admits a report a widget of the named dashboard shows, under the caller's
+  `Read` filter on the dashboards, memoized per scope; it is never an access criterion on the
+  reports, and the report's data stays under the viewer's own grants. `DashboardsUsing` answers a
+  report's delete and audience with the dashboards that show it, at most 20 per report, each titled
+  when the caller reads it.
+- **Audience.** The `audience` action (`Share`, long, idempotent, the `tellma-reports` rate policy)
+  resolves the dashboard's audience with one data securable per distinct tile data: a stored
+  report's root under `Read`, a coded report's own securable, in the order of each one's first
+  widget.
 
 ## Support requests
 
@@ -3396,8 +3445,8 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Assignments/` | The assignments' stack service (`AssignmentService`) and its dependencies bundle; internally: the assignment table's model configuration, the self-scope criterion, the writer behind `IAssignments` and the summary's and seen mark's fixed statements, instruments and log events, the `[Assignable]` realizer's trail extra and delete effect, the `assignments` check and the composition step that binds the options. |
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
 | `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke `Read` criterion makes everyone a reader); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
-| `Dashboards/` | Internally: the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
-| `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`), the dashboards' null read-through and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. The standard reports: the seeds' realizer, their provisioning step `core.report-seeds/<code>` and the `core.report-seeds` check. |
+| `Dashboards/` | `DashboardService`, the dashboards' stack service with its sharing and `audience` actions, and `DashboardServiceDependencies`; internally the dashboards' model configuration, `DashboardValidator` and `DashboardRules`, the `view` extra's contributor, `DashboardReadThrough`, the share notice's type and the composition step that binds `Tellma:Dashboards` ([Stored dashboards](#stored-dashboards)); the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
+| `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`) and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. The standard reports: the seeds' realizer, their provisioning step `core.report-seeds/<code>` and the `core.report-seeds` check. |
 | `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |
 | `Client/` | Internally: the client entity model, its data types, the action arguments' fields and schema, the declarations writer and the client-asset contributor; and `ClientSyncService`, the `client/sync` route. |
 | `Localization/` | `LanguageCatalog`, `LanguageDeclaration`, `LocalizationNegotiator`, `ValueSetRegistry`, `IcuStringLocalizerFactory`, `ConventionalStringKeys`; internally the catalogue's data, the declaration's resolution, the `Accept-Language` reader, the negotiated cultures, the pinned culture data with its reader, writer and generator source, the localizer's resource reader, ICU renderer, calendar formatter, argument reader and missing-key telemetry, the string-pack composer with its resource sources and client-asset contributor, the label provider, the label key chains, the named enums, the key conventions and the name humanizer. |

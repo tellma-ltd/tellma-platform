@@ -54,5 +54,8 @@ export const TM_DASHBOARDS_STRINGS_AR: TmStringTree = {
       title: 'الصفحات الأخيرة',
       empty: 'تظهر هنا الصفحات التي تمت زيارتها',
     },
+    report: {
+      title: 'تقرير',
+    },
   },
 };

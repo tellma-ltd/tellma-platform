@@ -20,6 +20,7 @@ import {
   type TmDetailsRecord,
   type TmDetailsSource,
   type TmDetailsStatus,
+  type TmDetailsUpdateOptions,
   ɵTM_DETAILS_CONTEXT,
   ɵTM_DETAILS_RECORD,
   ɵtmDetailsCreateModel,
@@ -166,18 +167,22 @@ class TmFakeDetailsHost<T> implements ɵTmDetailsHostView<T> {
   }
 
   /**
-   * Writes the working copy, in edit and create mode.
+   * Writes the working copy, in edit and create mode; a seed in create mode moves the base with it, as the host does.
    *
    * @param recipe - The next value from the current one.
+   * @param options - `seed` for a new record's starting values, which leave it clean.
    * @throws Error in view mode, as the host does in development.
    */
-  update(recipe: (model: T) => T): void {
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void {
     this.#call('update');
     const record = this.#record();
     if (untracked(record.mode) === 'view') {
       throw new Error('A details record takes update() in edit and create mode only: call edit() first.');
     }
     record.model.update(recipe);
+    if (options?.seed === true && untracked(record.mode) === 'create') {
+      record.base.set(untracked(record.model));
+    }
   }
 
   /**
@@ -303,11 +308,11 @@ export function tmFakeDetails<T = TmJsonObject>(options: TmFakeDetailsOptions<T>
     calls: host.calls.asReadonly(),
     refreshes: host.refreshes.asReadonly(),
     providers: [],
-    edit: () => record.edit(),
+    edit: (options) => record.edit(options),
     cancel: () => record.cancel(),
     save: () => record.save(),
     refresh: (refresh) => record.refresh(refresh),
-    update: (recipe) => record.update(recipe),
+    update: (recipe, options) => record.update(recipe, options),
     // An omitted destroyRef stays omitted, so the record takes the caller's own.
     registerField: (path, field, destroyRef) => record.registerField(path, field, destroyRef),
     registerCollection: (name, collection, destroyRef) => record.registerCollection(name, collection, destroyRef),

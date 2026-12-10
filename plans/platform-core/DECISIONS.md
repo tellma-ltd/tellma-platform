@@ -386,6 +386,27 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-510 — Report pivot performance budget: which runs it applies to
+
+- **Context:** spec 0033 §15 gives a 2 s budget for the pivot at its caps "on the CI SQL tier", but no spec defines that tier, or says anything about warm-up, repeated runs or an override. PC-192's nightly test first held the best of three warm runs. Its first review judged that too lenient.
+- **Ruling (interim):**
+  - Every warm run must be within 2 s.
+  - The cold first run is reported but not asserted.
+  - `TELLMA_REPORT_PIVOT_BUDGET_MS` can override the budget.
+  - PC-192 declares this as a deviation. Locally the best warm run took 430 ms, and the heap peaked at 443 MB of the 512 MB budget.
+- **For Ahmad:** define "the CI SQL tier" in 0033 §15, or replace it with the nightly runner, and say whether warm runs, the cold run or both count.
+
+## D-509 — Pinned-list integration tests join the local integration checks
+
+- **Context:** PC-191's and PC-202's first integrate CI runs both failed on integration tests that pin a whole list. The tests broke only because those checkpoints added a route, a table or a securable:
+  - ProjectedRouteTests, for projected routes;
+  - DataBatchTests, for change-tracked tables;
+  - AccessSchemaTests, for system-versioned tables;
+  - AccessEvaluationTests, for securables and actions.
+
+  The local integration checks ran only the checkpoint's own classes, so they missed these tests.
+- **Ruling (orchestrator judgement; PROCESS is silent):** when a checkpoint adds a route, a table or a securable, its local checks before integrating include these list-pinning classes. That means the four above plus any others found by grepping for the list literals. Each class runs on the PR-tier filter. Briefs from PC-192 on carry this line, and running a whole integration project is still not required.
+
 ## D-508: report export spec notes for Ahmad (PC-191)
 
 - **Coded report export permission.** Spec 0033 §2.2's route table requires `core.Report` Read on `reports/export` for coded keys. The invoker also checks the report's own securable. So a user who holds only a coded report's securable sees Export in the client but gets a 403. PC-191 keeps the route as the spec has it.
@@ -409,6 +430,11 @@ Spec 0035 §5.2 rule 3 and §13.6 have the server answer `ReportInvisible` when 
 - **`./details` budget.** PC-199 raised `./details` from 29 to 29.25 KB (measured 29.05), above D-414's 28.75 KB cap (1.25 × spec 0031's 23 KB). D-450 requires savings or a product-owner ruling. fix1 is seeking savings first; if it can't reach 28.75, the interim stays at 29.25.
   - For Ahmad: accept a cap above 28.75, or ask for the details hatch code to be re-split.
   - Addendum (PC-199 fix1): no savings found. `./details` measures 29.11 KB. The implementer reports the entry was already 28.92 KB before PC-199, which is itself above 28.75, so getting under the cap would mean taking code out of earlier checkpoints. PC-199's own share is about 0.19 KB. Interim: 29.25.
+  - Addendum (PC-199 Review 2): verified. The cap was crossed at PC-B07 (cd523c5d, D-464), which raised `./details` to 29 with 28.92 measured and didn't note that it passed 28.75.
+- **core-ui `./switch` budget.** PC-199 raised it twice, 2.39 → 2.65 → 2.88 KB (measured 2.78), to show a disabled switch's reason as a tooltip. Spec 0023 estimates 1 KB, so the raise is above D-414's 1.25 × ceiling.
+  - For Ahmad: accept it, or set a ceiling.
+- **Read-only studio panel.** Spec 0034 §12.1 makes the read-only definition panel `inert`, which also hides the whole definition from screen readers. PC-199 follows the spec.
+  - For Ahmad: keep `inert`, or make it read-only but still readable by assistive technology.
 
 ## D-505: report and sharing budget caps go to Ahmad (PC-198)
 

@@ -301,6 +301,34 @@ stack core.Report
   action run: api core.Report:Read body ReportRunRequest handler ReportService; idempotent, long; result ReportResult; mcp Full, revision 0; -
   action export: api core.Report:Read body ReportExportRequest handler ReportService; idempotent, long; result ExportOutcome; mcp Hidden, revision 0; -
   action export/start: api core.Report:Read body ReportExportRequest handler ReportService; mutation, read-only-ok; result JobAccepted; mcp Hidden, revision 0; -
+stack core.Dashboard
+  segment: dashboards
+  entity: Tellma.Core.Abstractions.Dashboards.Dashboard
+  service: Tellma.Core.Dashboards.DashboardService
+  key: int
+  description: Stored dashboards
+  operations: Query, Details, Save, Delete
+  capabilities: activatable, temporal, multilingual, searchable
+  properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, Code:Editable, Title:Editable, Title2:Editable, Title3:Editable, RefreshMinutes:Editable, ParametersJson:Editable, OwnerId:ServerOwned, BasedOnId:WriteOnce, IsActive:ServerOwned
+  children: Widgets(DashboardWidget by DashboardId, max 24)
+  searchable: Title:Contains
+  natural-keys: Code
+  default-select: Id, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById
+  related-select: Id, Title, Title2, Title3, Code
+  details-expand: CreatedBy, ModifiedBy, Owner, Widgets.Report
+  default-order-by: -
+  display-name: Title group Title prefix -
+  extras: shares, view, permissions
+  named-filters: shared-with-me=and[or[(OwnerId is null), (OwnerId != me())], exists core.DashboardShare.Dashboard or[(UserId is null and RoleId is null), (UserId = me()), via Role and[(IsActive = true), or[(IsPublic = true), exists core.RoleMembership.Role and[(UserId = me()), ((StartsAt is null or StartsAt <= now()) and (EndsAt is null or EndsAt > now()))]]]]]
+  limits: default
+  mcp: Full, revision 0
+  feature: core
+  action activate: entity Activate built-in filtered args -; mutation, idempotent; result EntitiesResult<Dashboard>; mcp Full, revision 0; -
+  action deactivate: entity Activate built-in filtered args -; mutation, idempotent; result EntitiesResult<Dashboard>; mcp Full, revision 0; -
+  action share: entity Share filtered args ShareArguments; mutation; result EntitiesResult<Dashboard>; mcp Full, revision 0; Shares dashboards with users.
+  action publish: entity Publish filtered args PublishArguments; mutation; result EntitiesResult<Dashboard>; mcp Full, revision 0; Shares dashboards with roles or everyone.
+  action transfer: entity Transfer filtered args TransferArguments; mutation; result EntitiesResult<Dashboard>; mcp Full, revision 0; Changes the owner of dashboards.
+  action audience: api core.Dashboard:Share body IdRequest handler DashboardService; idempotent, long; result ShareAudience; mcp Full, revision 0; -
 stack sm.SmGadget
   segment: gadgets
   entity: Tellma.Core.Tests.Crud.SmGadget
@@ -432,6 +460,17 @@ child core.OutgoingEmailAttachment
   exportable: no
   limits: default
   mcp: ReadOnly
+child core.DashboardWidget
+  segment: dashboard-widgets
+  entity: Tellma.Core.Abstractions.Dashboards.DashboardWidget
+  owner: core.Dashboard through Dashboard, collection Widgets
+  searchable: -
+  default-select: Id, DashboardId
+  related-select: Id
+  default-order-by: Id desc
+  exportable: no
+  limits: default
+  mcp: Full
 child sm.SmGadgetPart
   segment: gadget-parts
   entity: Tellma.Core.Tests.Crud.SmGadgetPart

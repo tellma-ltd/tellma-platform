@@ -136,7 +136,11 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // shows a report without its bar never loads the edit side; the size
   // gate's staticGraphExcludes keeps the entry point itself from reaching it.
   './reports': { load: 'lazy', imports: ['./entity', './entity-editing', './search', './details', './errors', './memory', './expression-editor'] },
-  './report-studio': { load: 'lazy', imports: ['./drafts', './expression-editor', './path-picker'] },
+  // Spec 0034 §1's report studio: the details host's body in both modes, so
+  // it imports the details kit and its source, the drafts' key, the report
+  // host of its preview, the entity kit's share dialog and lexer, and the
+  // expression editor and the path picker of its panel.
+  './report-studio': { load: 'lazy', imports: ['./entity', './details', './drafts', './reports', './expression-editor', './path-picker'] },
   './dashboards': { load: 'lazy', imports: ['./recents'] },
   './config-check': { load: 'lazy', imports: [] },
   // Spec 0025's tab memory, drafts, recent pages and leader election, which
