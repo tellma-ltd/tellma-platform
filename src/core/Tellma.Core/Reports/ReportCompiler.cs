@@ -170,6 +170,12 @@ namespace Tellma.Core.Reports
                 .Where(entry => entry.Measure || !located.Any(other => other.Measure && SameSite(other.Problem, entry.Problem)))
                 .Select(static entry => entry.Problem));
 
+            // --- A select item no page can carry, refused at its term as a query's select item is ---
+            if (compiled.Value is CompiledQuery selected)
+            {
+                problems.AddRange(Unselectable(statement, selected));
+            }
+
             // --- Rule 6: a summary has a grouping key or a measure; constants alone list nothing. A term left out reported its own problem ---
             if (plan.Kind == ReportKind.Summary && plan.Complete && compiled.Value is CompiledQuery query)
             {
@@ -181,6 +187,22 @@ namespace Tellma.Core.Reports
             }
 
             return Distinct(problems);
+        }
+
+        /// <summary>
+        ///     The select items of a compiled statement that no page can carry, each at the member of
+        ///     the term that selects it: a geography value has no JSON encoding, so a list's column
+        ///     cannot read one, as a query's select item cannot. A grouped kind never compiles one,
+        ///     since a grouping key must be comparable.
+        /// </summary>
+        /// <param name="statement">The statement.</param>
+        /// <param name="query">The statement, compiled.</param>
+        /// <returns>The problems, each once; empty when every item can be carried.</returns>
+        internal static IReadOnlyList<ReportProblem> Unselectable(ReportStatement statement, CompiledQuery query)
+        {
+            ArgumentNullException.ThrowIfNull(statement);
+            ArgumentNullException.ThrowIfNull(query);
+            return Distinct(QueryPlanner.Unselectable(query, statement.Spec.Select).Select(statement.Problem));
         }
 
         /// <summary>Whether an engine code is one of a call site's ceilings, which stop the text at fault and the ones after it.</summary>

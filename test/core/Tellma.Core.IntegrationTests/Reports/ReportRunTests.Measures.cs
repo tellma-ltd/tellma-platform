@@ -16,6 +16,7 @@ using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Data;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.Reports;
 
 namespace Tellma.Core.IntegrationTests.Reports
 {
@@ -143,6 +144,51 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             Assert.Equal(2, runs.Length);
             Assert.All(runs, static span => Assert.Equal("list", span.GetTagItem(ReportTelemetryNames.KindActivityTag)));
+        }
+
+        [Fact]
+        public async Task An_unnamed_inline_run_is_named_empty_on_its_span_and_an_overlong_name_is_cut_to_a_titles_length_on_its_span_and_log()
+        {
+            await using ServiceProvider instance = fixture.Connect.CreateInstance(static services => services.AddFakeLogging());
+            (_, string subject) = await fixture.SeedCallerAsync("Inline names", ReadWidgets);
+            string overlong = new('n', ReportTitles.MaxLength + 45);
+            string cut = overlong[..ReportTitles.MaxLength];
+            List<Activity> spans = [];
+            using ActivityListener listener = new()
+            {
+                ShouldListenTo = static source => source.Name == ReportTelemetryNames.ActivitySourceName,
+                Sample = static (ref _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity =>
+                {
+                    if (activity.OperationName == ReportTelemetryNames.RunActivity)
+                    {
+                        lock (spans)
+                        {
+                            spans.Add(activity);
+                        }
+                    }
+                },
+            };
+            ActivitySource.AddActivityListener(listener);
+
+            // --- Both runs under a trace of this test's own, which tells their spans from other tests' ---
+            using Activity trace = new Activity("Inline names").Start();
+            _ = await fixture.RunAsync(subject, Inline(ReportKind.List, Codes), services: instance);
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.RunAsync(subject, Inline(ReportKind.Summary, ZeroDivisor, name: overlong), services: instance));
+            trace.Stop();
+
+            // --- The unnamed run's span names it empty, unlike a coded run's, which names no inline report ---
+            object?[] names;
+            lock (spans)
+            {
+                names = [.. spans.Where(span => span.TraceId == trace.TraceId).Select(static span => span.GetTagItem(ReportTelemetryNames.InlineActivityTag))];
+            }
+
+            Assert.Equal([string.Empty, cut], names);
+
+            // --- The named run's measure failure is logged under the name as its span carries it ---
+            FakeLogRecord failure = Assert.Single(MeasureFailures(instance));
+            Assert.Equal(cut, failure.GetStructuredStateValue("Report"));
         }
 
         /// <summary>The measure failures an instance logged, in order.</summary>

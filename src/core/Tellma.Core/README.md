@@ -2149,8 +2149,12 @@ list, a summary or a chart under the caller's permissions and shapes the `Report
   report's own Queryex version with the arguments bound and the omitted parameters folded, and
   reads its page and its capped count in one guarded Read batch, compiled under the same version
   (`RowQueryOptions.QueryexVersion`), under `ReportsOptions.CommandTimeout`. A stored report that no
-  longer compiles is `400 query-invalid` at its members' pointers, logged at Warning. A run is one round trip, one more to load
-  a stored report, one more to evaluate defaults.
+  longer compiles is `400 query-invalid` at its members' pointers, logged at Warning. A list column
+  that reads a geography value, which no page can carry, is refused at its term with the query's
+  code `Query.GeographyNotSelectable`: inside `Report.InvalidExpression` on a save or an inline
+  run, and as the `400 query-invalid` diagnostic itself on a stored report's run. A summary's key
+  or a chart's dimension never compiles one, since a grouping key must be comparable.
+  A run is one round trip, one more to load a stored report, one more to evaluate defaults.
 - **The answer.** A row past the page proves more rows: a chart is then refused as
   `Report.TooManyPoints` and a coded report as `MaxTake`. The partial columns are dropped from the
   rows. A summary whose page holds every row has a totals row, each measure folded in C# from its
@@ -2163,7 +2167,9 @@ list, a summary or a chart under the caller's permissions and shapes the `Report
   one) it is a `500`, logged at Error with the failing cell.
 - **Telemetry.** Every run is timed by kind, source and outcome (`tellma.reports.run.duration`),
   counts its rows and its cancellations, and runs under a `report run` span tagged with the report's
-  id or inline name and its kind.
+  id or inline name and its kind. An unnamed inline report's name is empty, which tells it from a
+  coded report, and a request's name is cut to a title's 255 characters before it tags a span or
+  labels a log.
 
 ## The route model
 

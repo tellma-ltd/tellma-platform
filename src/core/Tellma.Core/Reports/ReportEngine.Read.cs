@@ -216,6 +216,14 @@ namespace Tellma.Core.Reports
                     throw Invalid([.. ReportCompiler.Distinct(compiled.Diagnostics.Select(statement.Problem))]);
                 }
 
+                // A stored document saved before its column became one no page can carry is refused as
+                // the save would now refuse it, never read into a defect.
+                IReadOnlyList<ReportProblem> unselectable = ReportCompiler.Unselectable(statement, query);
+                if (unselectable.Count > 0)
+                {
+                    throw Invalid(unselectable);
+                }
+
                 // --- The read, with its count capped at the top, else at the root's cap, when a list or a summary asks ---
                 // Compiled under the report's own version, as the check above was (spec 0033 §8.3 steps 3
                 // and 5), so the partial columns the totals fold sit where the check's measures say.

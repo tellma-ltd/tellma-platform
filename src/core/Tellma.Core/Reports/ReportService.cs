@@ -184,9 +184,11 @@ namespace Tellma.Core.Reports
                 return await _engine.RunAsync(new ReportSource.Stored(request.Id!.Value, request.DashboardId), request.Arguments, page, cancellationToken).ConfigureAwait(false);
             }
 
-            // --- An inline report: its document bound strictly; a dashboard never shows one ---
+            // --- An inline report: its document bound strictly; a dashboard never shows one. Its name
+            // tags the run's span and labels its logs, so it is cut to a title's length as its title is ---
             ReportDocument document = InlineDocument(inline);
-            return await _engine.RunAsync(new ReportSource.Inline(inline.Root, inline.Kind, document, inline.Name, inline.Title), request.Arguments, page, cancellationToken).ConfigureAwait(false);
+            string? name = inline.Name is string named ? ReportTitles.Cut(named) : null;
+            return await _engine.RunAsync(new ReportSource.Inline(inline.Root, inline.Kind, document, name, inline.Title), request.Arguments, page, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>Stamps the owners, then fills each empty title with the default one in every empty configured slot.</summary>

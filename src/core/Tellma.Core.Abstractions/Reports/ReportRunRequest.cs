@@ -39,8 +39,9 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Kind">What the report shows.</param>
     /// <param name="Document">The definition document, as a stored report holds it.</param>
     /// <param name="Name">
-    ///     The name of a report a page declares in code, which only a developer can fix; null for
-    ///     the studio's and the assistant's, which their user can.
+    ///     The name of a report a page declares in code, which only a developer can fix, cut to 255
+    ///     characters where it names the run in telemetry and logs; null for the studio's and the
+    ///     assistant's, which their user can.
     /// </param>
     /// <param name="Title">The title in the request's content slot, cut to 255 characters; null for the default title.</param>
     public sealed record ReportInline(string Root, ReportKind Kind, JsonElement Document, string? Name, string? Title);

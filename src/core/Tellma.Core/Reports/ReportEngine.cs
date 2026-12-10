@@ -98,12 +98,13 @@ namespace Tellma.Core.Reports
         {
             ArgumentNullException.ThrowIfNull(source);
 
-            // --- The span, tagged with what names the report ---
+            // --- The span, tagged with what names the report: an unnamed inline report by an empty name,
+            // so its span is told apart from a coded report's, which names none ---
             using Activity? activity = Activities.StartActivity(ReportTelemetryNames.RunActivity);
             string sourceTag = source switch
             {
                 ReportSource.Stored stored => Tag(activity, ReportTelemetryNames.IdActivityTag, stored.Id, ReportMetrics.StoredSource),
-                ReportSource.Inline inline => Tag(activity, ReportTelemetryNames.InlineActivityTag, inline.Name, ReportMetrics.InlineSource),
+                ReportSource.Inline inline => Tag(activity, ReportTelemetryNames.InlineActivityTag, inline.Name ?? string.Empty, ReportMetrics.InlineSource),
                 ReportSource.Code => ReportMetrics.CodedSource,
                 _ => throw new ArgumentException($"The source {source.GetType().Name} is not a report source.", nameof(source)),
             };
@@ -160,16 +161,12 @@ namespace Tellma.Core.Reports
         /// <summary>Tags the span with what names the report, and answers the source tag.</summary>
         /// <param name="activity">The span; null when nothing listens.</param>
         /// <param name="tag">The tag's name.</param>
-        /// <param name="value">The tag's value; null for none, as an unnamed inline report has.</param>
+        /// <param name="value">The tag's value: a stored report's id, or an inline report's name, empty when it has none.</param>
         /// <param name="source">The source tag.</param>
         /// <returns><paramref name="source" />.</returns>
-        private static string Tag(Activity? activity, string tag, object? value, string source)
+        private static string Tag(Activity? activity, string tag, object value, string source)
         {
-            if (value is not null)
-            {
-                _ = activity?.SetTag(tag, value);
-            }
-
+            _ = activity?.SetTag(tag, value);
             return source;
         }
     }
