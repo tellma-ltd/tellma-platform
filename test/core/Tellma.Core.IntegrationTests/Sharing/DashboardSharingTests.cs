@@ -5,11 +5,13 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using System.Globalization;
+using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Dashboards;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Sharing;
 using Tellma.Core.IntegrationTests.Access;
@@ -107,6 +109,27 @@ namespace Tellma.Core.IntegrationTests.Sharing
         }
 
         [Fact]
+        public async Task Publishing_and_transferring_need_their_role_grants_though_the_owner_shares()
+        {
+            (_, string ownerSubject) = await fixture.SeedCallerAsync("Owner seven");
+            (int heir, _) = await fixture.SeedCallerAsync("Heir seven");
+            int role = await fixture.SeedRoleAsync();
+            int id = await CreateAsync(ownerSubject);
+
+            // --- The owner shares with a user without any grant, but neither publishes nor transfers ---
+            await ActAsync(ownerSubject, ShareableNames.ShareAction, [id], new ShareArguments([new UserGrant(heir, ShareAccess.View)], null));
+            ForbiddenException publish = await Assert.ThrowsAsync<ForbiddenException>(() => ActAsync(ownerSubject, ShareableNames.PublishAction, [id], new PublishArguments([new RoleGrant(role, ShareAccess.View)], null, null)));
+            ForbiddenException everyone = await Assert.ThrowsAsync<ForbiddenException>(() => ActAsync(ownerSubject, ShareableNames.PublishAction, [id], new PublishArguments(null, null, Everyone: true)));
+            ForbiddenException transfer = await Assert.ThrowsAsync<ForbiddenException>(() => ActAsync(ownerSubject, ShareableNames.TransferAction, [id], new TransferArguments(heir)));
+
+            Assert.Equal(
+                [(Resource, AccessActions.Publish), (Resource, AccessActions.Publish), (Resource, AccessActions.Transfer)],
+                new[] { publish, everyone, transfer }.Select(static refused => (refused.Resource, refused.Action)));
+            Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM [core].[DashboardShares] WHERE [DashboardId] = {id} AND [UserId] IS NULL"));
+            Assert.NotEqual(heir, await ScalarAsync<int>($"SELECT [OwnerId] FROM [core].[Dashboards] WHERE [Id] = {id}"));
+        }
+
+        [Fact]
         public async Task A_transfer_stamps_the_row_and_drops_the_new_owners_grant_and_a_delete_removes_the_grants_and_notices()
         {
             (_, string ownerSubject) = await fixture.SeedCallerAsync("Owner four");
@@ -156,6 +179,43 @@ namespace Tellma.Core.IntegrationTests.Sharing
                 Token);
 
             Assert.Equal([theirs], Column(page.Rows));
+        }
+
+        [Fact]
+        public async Task The_shares_extra_lists_the_grants_of_the_rows_the_caller_may_share_with_their_grantees_as_related_entities()
+        {
+            (int owner, string ownerSubject) = await fixture.SeedCallerAsync("Owner eight");
+            (int bea, string beaSubject) = await fixture.SeedCallerAsync("Bea eight");
+            (int ada, _) = await fixture.SeedCallerAsync("Ada eight");
+            int role = await fixture.SeedRoleAsync();
+            string publisher = await PublisherAsync(ownerSubject);
+            int id = await CreateAsync(publisher);
+            await ActAsync(publisher, ShareableNames.PublishAction, [id], new PublishArguments([new RoleGrant(role, ShareAccess.Edit)], null, Everyone: true));
+            await ActAsync(publisher, ShareableNames.ShareAction, [id], new ShareArguments([new UserGrant(bea, ShareAccess.Edit), new UserGrant(ada, ShareAccess.View)], null));
+
+            // --- The owner: users, then the role, then everyone, with the users and the role related ---
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(publisher))
+            {
+                EntitiesResult<Dashboard> read = await Dashboards(scope).GetByIdAsync(id, new DetailsRequest { Include = [ShareableNames.SharesExtra] }, Token);
+                JsonElement entry = Assert.Single(read.Extras![ShareableNames.SharesExtra].EnumerateArray());
+                Assert.Equal(id, entry.GetProperty("id").GetInt32());
+                JsonElement[] grants = [.. entry.GetProperty("grants").EnumerateArray()];
+                Assert.Equal(
+                    [(bea, null, "Edit"), (ada, null, "View"), (null, role, "Edit"), (null, null, "View")],
+                    grants.Select(static grant => (Int(grant, "userId"), Int(grant, "roleId"), grant.GetProperty("access").GetString())));
+                Assert.All(grants, grant => Assert.Equal(owner, grant.GetProperty("sharedById").GetInt32()));
+                Assert.Superset(new HashSet<int> { bea, ada }, RelatedIds<User>(read, "core.User").ToHashSet());
+                Assert.Contains(role, RelatedIds<Role>(read, "core.Role"));
+            }
+
+            // --- An Edit grantee may not share: the extra answers nothing for the row, and no grantee is related ---
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(beaSubject))
+            {
+                EntitiesResult<Dashboard> read = await Dashboards(scope).GetByIdAsync(id, new DetailsRequest { Include = [ShareableNames.SharesExtra] }, Token);
+                Assert.Equal(0, read.Extras![ShareableNames.SharesExtra].GetArrayLength());
+                Assert.DoesNotContain(ada, RelatedIds<User>(read, "core.User"));
+                Assert.Empty(RelatedIds<Role>(read, "core.Role"));
+            }
         }
 
         [Fact]
@@ -261,6 +321,26 @@ namespace Tellma.Core.IntegrationTests.Sharing
         {
             int[] buffer = (int[])rows.GetBuffer(0);
             return [.. buffer.Take(rows.RowCount)];
+        }
+
+        /// <summary>The ids of an entity's related rows of a read.</summary>
+        /// <typeparam name="T">The related entity's type.</typeparam>
+        /// <param name="read">The read.</param>
+        /// <param name="entity">The related entity's name.</param>
+        /// <returns>The ids; none when the read relates none.</returns>
+        private static IEnumerable<int> RelatedIds<T>(EntitiesResult<Dashboard> read, string entity)
+            where T : Entity<int>
+        {
+            return read.Related is not null && read.Related.Sets.TryGetValue(entity, out RelatedEntitySet? set) ? set.Entities.Cast<T>().Select(static instance => instance.Id) : [];
+        }
+
+        /// <summary>An integer member of a JSON object, null when it is absent or null.</summary>
+        /// <param name="element">The object.</param>
+        /// <param name="name">The member.</param>
+        /// <returns>The integer.</returns>
+        private static int? Int(JsonElement element, string name)
+        {
+            return element.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null ? value.GetInt32() : null;
         }
 
         /// <summary>A scalar from tenant A.</summary>

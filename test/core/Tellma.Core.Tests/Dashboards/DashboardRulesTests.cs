@@ -88,6 +88,8 @@ namespace Tellma.Core.Tests.Dashboards
         [Theory]
         [InlineData(/*lang=json,strict*/ """{ "key": "AsOf" }""")]
         [InlineData(/*lang=json,strict*/ """{ "type": "Date" }""")]
+        [InlineData(/*lang=json,strict*/ """{ "key": null, "type": "Date" }""")]
+        [InlineData(/*lang=json,strict*/ """{ "Key": "AsOf", "type": "Date" }""")]
         [InlineData(/*lang=json,strict*/ """{ "key": "AsOf", "type": "Money" }""")]
         [InlineData(/*lang=json,strict*/ """{ "key": "AsOf", "type": "Date", "colour": "red" }""")]
         [InlineData(/*lang=json,strict*/ """{ "key": "AsOf", "type": "Date", "required": "yes" }""")]
@@ -375,6 +377,10 @@ namespace Tellma.Core.Tests.Dashboards
         [InlineData(/*lang=json,strict*/ """{ "value": "2026-12-31", "unbound": true }""", true)]
         [InlineData(/*lang=json,strict*/ """{ "unbound": false }""", true)]
         [InlineData(/*lang=json,strict*/ """{ "parameter": "Period", "colour": "red" }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "parameter": null }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "parameter": 5 }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "Unbound": false }""", true)]
+        [InlineData(/*lang=json,strict*/ """{ "Value": "2026-12-31" }""", true)]
         [InlineData(/*lang=json,strict*/ """ "2026-12-31" """, true)]
         public void A_binding_holds_exactly_one_member_on_the_json(string binding, bool refused)
         {
@@ -383,6 +389,16 @@ namespace Tellma.Core.Tests.Dashboards
             List<(string Path, string Code)> errors = Codes(Check(row));
 
             Assert.Equal(refused ? [("[0].Widgets[0].SettingsJson", DashboardValidationCodes.SettingsInvalid)] : [], errors);
+        }
+
+        [Theory]
+        [InlineData(/*lang=json,strict*/ """{ "Bindings": { "AsOf": { "parameter": "Period", "value": "2026-01-01" } } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "bindings": { "AsOf": { "Unbound": false } } }""")]
+        public void Settings_bind_only_as_the_camel_case_wire_spells_them(string settings)
+        {
+            Dashboard row = Row(Widget(ReportType, reportId: DefaultedId, settings: settings), parameters: /*lang=json,strict*/ """[ { "key": "Period", "type": "Date" } ]""");
+
+            Assert.Equal([("[0].Widgets[0].SettingsJson", DashboardValidationCodes.SettingsInvalid)], Codes(Check(row)));
         }
 
         // -----------------------------------------------------------------------------------------
@@ -586,6 +602,67 @@ namespace Tellma.Core.Tests.Dashboards
         }
 
         // -----------------------------------------------------------------------------------------
+        // Which reports' parameters a save may read
+        // -----------------------------------------------------------------------------------------
+
+        [Fact]
+        public void An_added_stored_report_the_saver_does_not_read_has_its_bindings_left_unjudged()
+        {
+            Dashboard row = Row(Widget(ReportType, reportId: OverdueId, settings: Bound("Guess", /*lang=json,strict*/ """{ "value": 1 }""")));
+
+            // The reference check refuses the report; nothing of its parameters is told.
+            Assert.Empty(Check(row, readable: new HashSet<int>()));
+            Assert.Equal(
+                [("[0].Widgets[0].SettingsJson", DashboardValidationCodes.BindingUnknown), ("[0].Widgets[0].SettingsJson", DashboardValidationCodes.WidgetParameterRequired)],
+                Codes(Check(row)));
+        }
+
+        [Fact]
+        public void A_kept_stored_report_has_its_bindings_judged_though_the_saver_does_not_read_it()
+        {
+            Dashboard before = Row(Widget(ReportType, id: 3, reportId: OverdueId));
+            Dashboard row = Row(Widget(ReportType, id: 3, reportId: OverdueId, w: 4));
+
+            List<ValidationError> errors = Check(row, before: before, readable: new HashSet<int>());
+
+            ValidationError error = Assert.Single(errors);
+            Assert.Equal(("[0].Widgets[0].SettingsJson", DashboardValidationCodes.WidgetParameterRequired, "AsOf"), (error.Path.ToString(), error.Code, error.Arguments["key"]));
+        }
+
+        [Fact]
+        public void A_stored_report_changed_on_a_kept_widget_is_judged_as_added()
+        {
+            Dashboard before = Row(Widget(ReportType, id: 3, reportId: DefaultedId));
+            Dashboard row = Row(Widget(ReportType, id: 3, reportId: OverdueId));
+
+            Assert.Empty(Check(row, before: before, readable: new HashSet<int> { DefaultedId }));
+        }
+
+        [Fact]
+        public void An_added_coded_report_the_saver_may_not_run_has_its_bindings_left_unjudged()
+        {
+            ValidationError error = Assert.Single(Check(Row(Widget(ReportType, reportKey: SecretKey, settings: Bound("Guess", /*lang=json,strict*/ """{ "value": 1 }""")))));
+
+            Assert.Equal(("[0].Widgets[0].ReportKey", DashboardValidationCodes.ReportInvisible), (error.Path.ToString(), error.Code));
+        }
+
+        [Fact]
+        public void A_parameters_change_that_leaves_the_widgets_out_rejudges_their_bindings_as_kept()
+        {
+            DashboardWidget fed = Widget(ReportType, id: 3, reportId: OverdueId, settings: Bound("AsOf", /*lang=json,strict*/ """{ "parameter": "Period" }"""));
+            DashboardWidget list = Widget(ListType, id: 4, x: 4);
+            Dashboard row = new() { Title = "Board", ParametersJson = /*lang=json,strict*/ """[ { "key": "Period", "type": "Date" } ]""" };
+
+            // --- The parameter made optional: the stored tile's required parameter is fed nothing, though the saver reads the report only through the dashboard ---
+            ValidationError error = Assert.Single(Check(row, readable: new HashSet<int>(), stored: [fed, list]));
+            Assert.Equal(("[0].Widgets[0].SettingsJson", DashboardValidationCodes.WidgetParameterRequired, "AsOf"), (error.Path.ToString(), error.Code, error.Arguments["key"]));
+
+            // --- Kept required, the tile is still fed ---
+            row.ParametersJson = /*lang=json,strict*/ """[ { "key": "Period", "type": "Date", "required": true } ]""";
+            Assert.Empty(Check(row, readable: new HashSet<int>(), stored: [fed, list]));
+        }
+
+        // -----------------------------------------------------------------------------------------
         // Helpers
         // -----------------------------------------------------------------------------------------
 
@@ -593,8 +670,10 @@ namespace Tellma.Core.Tests.Dashboards
         /// <param name="row">The payload row.</param>
         /// <param name="before">Its before image; null for a new row.</param>
         /// <param name="minRefreshMinutes">The configured minimum refresh.</param>
+        /// <param name="readable">The stored reports the saver reads directly; null for both.</param>
+        /// <param name="stored">The stored widgets of an update that leaves its widgets out and changes the parameters; null for none.</param>
         /// <returns>The errors, in the order the rules add them.</returns>
-        private List<ValidationError> Check(Dashboard row, Dashboard? before = null, int minRefreshMinutes = 1)
+        private List<ValidationError> Check(Dashboard row, Dashboard? before = null, int minRefreshMinutes = 1, IReadOnlySet<int>? readable = null, IReadOnlyList<DashboardWidget>? stored = null)
         {
             DashboardRules rules = new(Types, Coded, fixture.Validator, minRefreshMinutes);
             Dictionary<int, Report> reports = new()
@@ -605,11 +684,12 @@ namespace Tellma.Core.Tests.Dashboards
             };
             DashboardFacts facts = new(
                 reports,
+                readable ?? new HashSet<int> { OverdueId, DefaultedId },
                 static securable => securable.Resource == "sm.Exposure",
                 static key => key == "Sm_AsOf" ? "As of (coded)" : null,
                 ContentSlot: 1);
             ValidationErrors errors = new();
-            rules.Check(errors, ValidationPath.Root.Index(0), row, before, facts);
+            rules.Check(errors, ValidationPath.Root.Index(0), row, before, facts, stored);
             return [.. errors.Items];
         }
 

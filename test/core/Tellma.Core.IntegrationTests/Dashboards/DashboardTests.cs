@@ -11,6 +11,7 @@ using System.Globalization;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Dashboards;
 using Tellma.Core.Abstractions.Data;
@@ -46,6 +47,9 @@ namespace Tellma.Core.IntegrationTests.Dashboards
 
         /// <summary>A list of the widget parts' ordinals, a report over a child root.</summary>
         private const string Parts = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Ordinal" } ] } }""";
+
+        /// <summary>A list of widgets due by an <c>AsOf</c> that is required with no default.</summary>
+        private const string Dated = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "AsOf", "type": "Date", "required": true, "label": "As of" } ], "filter": "DueOn <= @AsOf or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }""";
 
         /// <summary>The coded report the composed feature declares, and its securable's resource.</summary>
         private const string CodedKey = "coded-widgets";
@@ -130,6 +134,75 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(editorSubject, id, "Board", [moved, Report(report, x: 8)]));
             ValidationError error = Assert.Single(refused.Errors);
             Assert.Equal(("[0].Widgets[1].ReportId", ValidationCodes.FkNotFound), (error.Path.ToString(), error.Code));
+        }
+
+        [Fact]
+        public async Task A_report_the_saver_cannot_read_is_refused_exactly_as_one_that_does_not_exist()
+        {
+            (_, string owner) = await fixture.SeedCallerAsync("Oracle owner", ReadWidgets);
+            (_, string prober) = await fixture.SeedCallerAsync("Oracle prober", ReadWidgets);
+            int hidden = await fixture.SaveAsync(owner, ReportKind.List, Dated);
+
+            // --- A guessed binding on a report with a required parameter, and on no report at all ---
+            ValidationError unreadable = await ProbeAsync(prober, hidden);
+            ValidationError missing = await ProbeAsync(prober, 999_999);
+
+            Assert.Equal(("[0].Widgets[0].ReportId", ValidationCodes.FkNotFound), (unreadable.Path.ToString(), unreadable.Code));
+            Assert.Equal(
+                (missing.Path.ToString(), missing.Code, string.Join(',', missing.Arguments.Keys.Order(StringComparer.Ordinal))),
+                (unreadable.Path.ToString(), unreadable.Code, string.Join(',', unreadable.Arguments.Keys.Order(StringComparer.Ordinal))));
+        }
+
+        [Fact]
+        public async Task A_kept_tile_of_a_report_the_saver_no_longer_reads_still_saves_and_has_its_bindings_judged()
+        {
+            (_, string owner) = await fixture.SeedCallerAsync("Lapsed owner", ReadWidgets);
+            (int builder, string builderSubject) = await fixture.SeedCallerAsync("Lapsed builder", ReadWidgets);
+            int report = await fixture.SaveAsync(owner, ReportKind.List, Dated);
+            await ShareReportAsync(owner, report, builder);
+            DashboardWidget tile = Report(report);
+            tile.SettingsJson = /*lang=json,strict*/ """{ "bindings": { "AsOf": { "value": "2026-12-31" } } }""";
+            int id = await CreateAsync(builderSubject, "Board", tile);
+
+            // --- The report's share withdrawn, the kept tile moves ---
+            await UnshareReportAsync(owner, report, builder);
+            DashboardWidget kept = Assert.Single((await GetAsync(builderSubject, id)).Widgets!);
+            DashboardWidget moved = Report(report, x: 4);
+            moved.Id = kept.Id;
+            moved.SettingsJson = kept.SettingsJson;
+            await SaveAsync(builderSubject, id, "Board", [moved]);
+            Assert.Equal(4, await ScalarAsync<int>($"SELECT [X] FROM [core].[DashboardWidgets] WHERE [Id] = {kept.Id}"));
+
+            // --- Its bindings are still judged: the required parameter left unbound is refused ---
+            moved.SettingsJson = null;
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(builderSubject, id, "Board", [moved]));
+            ValidationError error = Assert.Single(refused.Errors);
+            Assert.Equal(("[0].Widgets[0].SettingsJson", DashboardValidationCodes.WidgetParameterRequired), (error.Path.ToString(), error.Code));
+        }
+
+        [Fact]
+        public async Task A_parameters_change_that_leaves_the_widgets_out_rejudges_the_stored_tiles_bindings()
+        {
+            (_, string owner) = await fixture.SeedCallerAsync("Rebind owner", ReadWidgets);
+            int report = await fixture.SaveAsync(owner, ReportKind.List, Dated);
+            const string Required = /*lang=json,strict*/ """[ { "key": "Period", "type": "Date", "required": true } ]""";
+            const string Optional = /*lang=json,strict*/ """[ { "key": "Period", "type": "Date" } ]""";
+            DashboardWidget tile = Report(report);
+            tile.SettingsJson = /*lang=json,strict*/ """{ "bindings": { "AsOf": { "parameter": "Period" } } }""";
+            int id;
+            await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(owner))
+            {
+                EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title = "Board", ParametersJson = Required, Widgets = [tile] }], new SaveOptions { ReturnEntities = false }, Token);
+                id = checked((int)Assert.Single(saved.Ids));
+            }
+
+            // --- The parameters unchanged: a rename leaves the widgets out and saves ---
+            await SaveParametersAsync(owner, id, "Renamed", Required);
+
+            // --- The parameter made optional: the stored tile's required parameter would be fed nothing ---
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => SaveParametersAsync(owner, id, "Renamed", Optional));
+            ValidationError error = Assert.Single(refused.Errors);
+            Assert.Equal(("[0].Widgets[0].SettingsJson", DashboardValidationCodes.WidgetParameterRequired, "AsOf"), (error.Path.ToString(), error.Code, error.Arguments["key"]));
         }
 
         [Fact]
@@ -292,6 +365,33 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         }
 
         [Fact]
+        public async Task A_reader_of_every_dashboard_runs_a_report_through_any_that_shows_it()
+        {
+            (_, string owner) = await fixture.SeedCallerAsync("Unrestricted owner", ReadWidgets);
+            (int readerId, string reader) = await fixture.SeedCallerAsync("Unrestricted reader", ReadWidgets, (Resource, AccessActions.Read, null));
+            int shown = await fixture.SaveAsync(owner, ReportKind.List, Codes);
+            int other = await fixture.SaveAsync(owner, ReportKind.List, Codes);
+            int board = await CreateAsync(owner, "Unshared", Report(shown));
+
+            try
+            {
+                // --- No share of the dashboard is needed, but the dashboard must show the report ---
+                Assert.True(await AdmitsAsync(() => fixture.RunAsync(reader, new ReportRunRequest(shown, null, null, DashboardId: board))));
+                Assert.False(await AdmitsAsync(() => fixture.RunAsync(reader, new ReportRunRequest(other, null, null, DashboardId: board))));
+                Assert.False(await AdmitsAsync(() => fixture.RunAsync(reader, new ReportRunRequest(shown, null, null, DashboardId: null))));
+            }
+            finally
+            {
+                // A reader of every dashboard is in every dashboard's audience: the grant goes with the case.
+                await fixture.Connect.ExecuteAsync(
+                    ConnectDatabase.TenantA,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"DELETE FROM [core].[RoleMemberships] WHERE [UserId] = {readerId}; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Permissions}';"));
+            }
+        }
+
+        [Fact]
         public async Task A_dashboard_admits_its_reports_but_never_their_data_beyond_the_viewers_own_grants()
         {
             (_, string owner) = await fixture.SeedCallerAsync("Data owner", ReadWidgets);
@@ -336,8 +436,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             JsonElement missing = viewerView[0].GetProperty("missingAccess");
             Assert.Equal((ReportRunDatabase.Widgets, AccessActions.Read), (missing.GetProperty("resource").GetString(), missing.GetProperty("action").GetString()));
             JsonElement childMissing = viewerView[1].GetProperty("missingAccess");
-            Assert.Equal(AccessActions.Read, childMissing.GetProperty("action").GetString());
-            Assert.Contains(childMissing.GetProperty("resource").GetString(), new[] { "fixture.WidgetPart", ReportRunDatabase.Widgets });
+            Assert.Equal(("fixture.WidgetPart", AccessActions.Read), (childMissing.GetProperty("resource").GetString(), childMissing.GetProperty("action").GetString()));
             Assert.Null(Member(viewerView[2], "missingAccess"));
 
             // --- A reader of the widgets lacks nothing, though the reports stay unreadable to it directly ---
@@ -456,6 +555,31 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title = title, Widgets = widgets, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
         }
 
+        /// <summary>Saves a dashboard's title and parameters as a caller, leaving its widgets out, echoing its stamp.</summary>
+        /// <param name="subject">The caller's subject.</param>
+        /// <param name="id">The dashboard.</param>
+        /// <param name="title">Its title.</param>
+        /// <param name="parameters">Its parameters document.</param>
+        /// <returns>A task that completes when the save does.</returns>
+        private async Task SaveParametersAsync(string subject, int id, string title, string parameters)
+        {
+            DateTimeOffset stamp = await fixture.Connect.ScalarAsync<DateTimeOffset>(ConnectDatabase.TenantA, $"SELECT [ModifiedAt] FROM [core].[Dashboards] WHERE [Id] = {id}");
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
+            _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title = title, ParametersJson = parameters, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
+        }
+
+        /// <summary>Saves a new dashboard showing a report with a guessed binding, as a caller, and returns its one refusal.</summary>
+        /// <param name="subject">The caller's subject.</param>
+        /// <param name="reportId">The report.</param>
+        /// <returns>The refusal.</returns>
+        private async Task<ValidationError> ProbeAsync(string subject, int reportId)
+        {
+            DashboardWidget probe = Report(reportId);
+            probe.SettingsJson = /*lang=json,strict*/ """{ "bindings": { "Guess": { "value": 1 } } }""";
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => CreateAsync(subject, "Probe", probe));
+            return Assert.Single(refused.Errors);
+        }
+
         /// <summary>Reads a dashboard with its widgets as a caller.</summary>
         /// <param name="subject">The caller's subject.</param>
         /// <param name="id">The dashboard.</param>
@@ -502,6 +626,18 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
             _ = await scope.ServiceProvider.GetRequiredService<EntityService<Report, int>>()
                 .ExecuteActionAsync(ShareableNames.ShareAction, [report], new ShareArguments([new UserGrant(user, ShareAccess.View)], null), new ActionOptions(), Token);
+        }
+
+        /// <summary>Withdraws a user's share of a report, as its owner.</summary>
+        /// <param name="subject">The owner's subject.</param>
+        /// <param name="report">The report.</param>
+        /// <param name="user">The former grantee.</param>
+        /// <returns>A task that completes when the action does.</returns>
+        private async Task UnshareReportAsync(string subject, int report, int user)
+        {
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
+            _ = await scope.ServiceProvider.GetRequiredService<EntityService<Report, int>>()
+                .ExecuteActionAsync(ShareableNames.ShareAction, [report], new ShareArguments(null, [user]), new ActionOptions(), Token);
         }
 
         /// <summary>Runs a dashboards' action as a caller.</summary>

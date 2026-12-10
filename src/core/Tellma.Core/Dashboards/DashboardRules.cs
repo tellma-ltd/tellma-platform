@@ -24,9 +24,11 @@ namespace Tellma.Core.Dashboards
     // the refresh intervals, the parameters document and its displays (the report validator's own
     // rules, spec 0033 §4.6), each widget's type, subject, coded report key, grid cell, overlap and
     // settings, and a report widget's bindings against its report's parameters (§5.3). What a rule
-    // needs from the database (the stored reports the widgets show) or from the caller's permission
-    // set (whether the saver holds a coded report's securable) arrives as facts, so the rules run
-    // in memory and every failure is reported at its path in one pass.
+    // needs from the database (the stored reports the widgets show, and which the saver reads) or
+    // from the caller's permission set (whether the saver holds a coded report's securable) arrives
+    // as facts, so the rules run in memory and every failure is reported at its path in one pass. A
+    // binding is judged only against a report the widget keeps or the saver reads, since a
+    // dashboard never widens access, so the save is no oracle of another report's parameters.
     /// <summary>The rules of a dashboard's save, judged over the payload row, its before image and the facts the save loaded.</summary>
     /// <param name="types">The registered widget types.</param>
     /// <param name="coded">The coded reports.</param>
@@ -49,12 +51,19 @@ namespace Tellma.Core.Dashboards
         /// <summary>The member of a binding that binds nothing.</summary>
         private const string UnboundMember = "unbound";
 
+        /// <summary>The member of a binding that names a dashboard parameter.</summary>
+        private const string ParameterMember = "parameter";
+
         /// <summary>The property of a dashboard that holds its widgets.</summary>
         private const string WidgetsProperty = nameof(Dashboard.Widgets);
 
-        /// <summary>The options settings bind under: the platform's, refusing a member the settings do not declare.</summary>
+        /// <summary>
+        ///     The options parameters and settings bind under: the platform's, matching member names
+        ///     exactly as the camelCase wire spells them and refusing a member the record does not declare.
+        /// </summary>
         private static readonly JsonSerializerOptions StrictOptions = new(TellmaJson.Options)
         {
+            PropertyNameCaseInsensitive = false,
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         };
 
@@ -76,7 +85,11 @@ namespace Tellma.Core.Dashboards
         /// <param name="row">The payload row.</param>
         /// <param name="before">The row's before image, with its stored widgets when the payload carries widgets; null for a new row.</param>
         /// <param name="facts">What the save loaded and the caller holds.</param>
-        public void Check(ValidationErrors errors, ValidationPath at, Dashboard row, Dashboard? before, DashboardFacts facts)
+        /// <param name="storedWidgets">
+        ///     The stored widgets, in id order, of an update that leaves its widgets out and changes the
+        ///     parameters, whose bindings are judged as kept; null for any other row.
+        /// </param>
+        public void Check(ValidationErrors errors, ValidationPath at, Dashboard row, Dashboard? before, DashboardFacts facts, IReadOnlyList<DashboardWidget>? storedWidgets = null)
         {
             ArgumentNullException.ThrowIfNull(errors);
             ArgumentNullException.ThrowIfNull(at);
@@ -90,6 +103,9 @@ namespace Tellma.Core.Dashboards
             // --- Each widget: type, subject, key, access, grid, refresh, settings and bindings (§5.2, §5.3) ---
             if (row.Widgets is not IReadOnlyList<DashboardWidget> widgets)
             {
+                // The widgets left out stay as stored, but a change of the parameters may leave one
+                // of their reports' required parameters unfed: their bindings are judged again.
+                CheckStoredBindings(errors, at, storedWidgets ?? [], parameters, facts);
                 return;
             }
 
@@ -160,7 +176,7 @@ namespace Tellma.Core.Dashboards
                     {
                     }
 
-                    if (parameter is null || ReportValidator.ParameterType(parameter.Type) is not (string canonical, _))
+                    if (parameter?.Key is null || ReportValidator.ParameterType(parameter.Type) is not (string canonical, _))
                     {
                         invalid.Add(index);
                     }
@@ -344,13 +360,78 @@ namespace Tellma.Core.Dashboards
             // --- A report widget's bindings, against its report's parameters ---
             if (report && subject)
             {
-                IReadOnlyList<BoundParameter>? declared = widget.ReportId is int reportId
-                    ? facts.Reports.TryGetValue(reportId, out Report? stored) ? StoredParameters(stored, facts) : null
-                    : coded is not null ? CodedParameters(coded, facts) : null;
-                if (declared is not null)
+                CheckReportBindings(errors, settingsPath, widget, kept, coded, (settings as ReportWidgetSettings)?.Bindings, parameters, facts);
+            }
+        }
+
+        /// <summary>
+        ///     The bindings of the stored report widgets an update leaves out, each judged as kept
+        ///     against the changed parameters and reported at its position in id order.
+        /// </summary>
+        /// <param name="errors">The save's errors.</param>
+        /// <param name="at">The row's path.</param>
+        /// <param name="widgets">The stored widgets, in id order.</param>
+        /// <param name="parameters">The dashboard's sound parameters.</param>
+        /// <param name="facts">What the save loaded and the caller holds.</param>
+        private void CheckStoredBindings(ValidationErrors errors, ValidationPath at, IReadOnlyList<DashboardWidget> widgets, IReadOnlyList<DashboardParameter> parameters, DashboardFacts facts)
+        {
+            for (int index = 0; index < widgets.Count; index++)
+            {
+                // A stored widget that is no sound report widget any longer has nothing to rebind.
+                DashboardWidget widget = widgets[index];
+                if (widget.Type is string key
+                    && _types.Find(key) is { Subject: WidgetSubject.Report } type
+                    && (widget.ReportId is null) != (widget.ReportKey is null)
+                    && TryBindSettings(widget.SettingsJson, type, out object? settings))
                 {
-                    CheckBindings(errors, settingsPath, (settings as ReportWidgetSettings)?.Bindings, declared, parameters);
+                    CodedReportDescriptor? coded = widget.ReportKey is string reportKey ? _coded.Find(reportKey) : null;
+                    ValidationPath path = at.Property(WidgetsProperty).Index(index).Property(nameof(DashboardWidget.SettingsJson));
+                    CheckReportBindings(errors, path, widget, widget, coded, (settings as ReportWidgetSettings)?.Bindings, parameters, facts);
                 }
+            }
+        }
+
+        /// <summary>
+        ///     A report widget's bindings against its report's parameters, when the save may judge
+        ///     them: a stored report the widget keeps or the saver reads directly, a coded report the
+        ///     widget keeps or the saver may run. Any other report's parameters stay unread, so its
+        ///     refusal is the reference's alone and says nothing of what the report declares.
+        /// </summary>
+        /// <param name="errors">The save's errors.</param>
+        /// <param name="path">The settings' path.</param>
+        /// <param name="widget">The widget.</param>
+        /// <param name="kept">The stored widget of the same id; null for a new widget.</param>
+        /// <param name="coded">The coded report the widget names; null for none or an unknown key.</param>
+        /// <param name="bindings">The widget's bindings; null for none.</param>
+        /// <param name="parameters">The dashboard's sound parameters.</param>
+        /// <param name="facts">What the save loaded and the caller holds.</param>
+        private static void CheckReportBindings(
+            ValidationErrors errors,
+            ValidationPath path,
+            DashboardWidget widget,
+            DashboardWidget? kept,
+            CodedReportDescriptor? coded,
+            IReadOnlyDictionary<string, WidgetBinding>? bindings,
+            IReadOnlyList<DashboardParameter> parameters,
+            DashboardFacts facts)
+        {
+            IReadOnlyList<BoundParameter>? declared = null;
+            if (widget.ReportId is int reportId)
+            {
+                bool judged = kept?.ReportId == reportId || facts.Readable.Contains(reportId);
+                if (judged && facts.Reports.TryGetValue(reportId, out Report? stored))
+                {
+                    declared = StoredParameters(stored, facts);
+                }
+            }
+            else if (coded is not null && (string.Equals(kept?.ReportKey, widget.ReportKey, StringComparison.Ordinal) || facts.Holds(coded.Securable)))
+            {
+                declared = CodedParameters(coded, facts);
+            }
+
+            if (declared is not null)
+            {
+                CheckBindings(errors, path, bindings, declared, parameters);
             }
         }
 
@@ -427,7 +508,9 @@ namespace Tellma.Core.Dashboards
                     return false;
                 }
 
-                if (members[0] == UnboundMember && binding.Value.GetProperty(UnboundMember).ValueKind != JsonValueKind.True)
+                // An unbound member is true, and a parameter member names one.
+                JsonValueKind kind = binding.Value.GetProperty(members[0]).ValueKind;
+                if ((members[0] == UnboundMember && kind != JsonValueKind.True) || (members[0] == ParameterMember && kind != JsonValueKind.String))
                 {
                     return false;
                 }
@@ -657,11 +740,13 @@ namespace Tellma.Core.Dashboards
 
     /// <summary>What a dashboard's rules read beyond the payload: the stored reports its widgets show, and what the saver holds.</summary>
     /// <param name="Reports">The stored reports the payload's widgets show, by id, read without the saver's filter; a missing one is left to the reference check.</param>
+    /// <param name="Readable">The ids of those reports the saver reads directly.</param>
     /// <param name="Holds">Whether the saver holds a securable, such as a coded report's.</param>
     /// <param name="Render">Renders a string resource key in the request's language; null when no resource has it.</param>
     /// <param name="ContentSlot">The request's content slot: 1, 2 or 3.</param>
     internal sealed record DashboardFacts(
         IReadOnlyDictionary<int, Report> Reports,
+        IReadOnlySet<int> Readable,
         Func<SecurableRef, bool> Holds,
         Func<string, string?> Render,
         int ContentSlot);

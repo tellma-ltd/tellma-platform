@@ -3094,16 +3094,21 @@ notifies its grantee with `core.dashboard.shared`. `Tellma:Dashboards` binds `Da
 `MinRefreshMinutes`, 1 to 60, the shortest interval a save accepts.
 
 - **Save.** An empty title takes "Untitled dashboard" in each of the tenant's content slots.
-  `DashboardValidator` loads the stored reports the widgets show by id, unfiltered, with the save's
-  first round trip, decides the saver's coded report securables from the cached permission set, and
-  runs `DashboardRules` over each row: the refresh intervals, the parameters (their keys, entities
-  and displays by the report validator's own parameter rules), each widget's type, subject, coded
-  report key, grid cell, overlap and settings (bound strictly to the type's settings class within 8
-  KB, then their annotations), and a report widget's bindings against its report's parameters. A
-  stored report a widget adds or changes must be one the saver reads, which the platform's
-  reference check enforces (`Fk.NotFound`); a coded one must be registered and its securable held
-  (`Dashboard.ReportInvisible`). A reference the stored dashboard already held stays valid. A save
-  that leaves the widgets out keeps them and judges only the dashboard.
+  `DashboardValidator` loads the stored reports the widgets show by id twice in the save's first
+  round trip, unfiltered and under the saver's read grant, decides the saver's coded report
+  securables from the cached permission set, and runs `DashboardRules` over each row: the refresh
+  intervals, the parameters (their keys, entities and displays by the report validator's own
+  parameter rules), each widget's type, subject, coded report key, grid cell, overlap and settings
+  (bound strictly and case-sensitively to the type's settings class within 8 KB, then their
+  annotations), and a report widget's bindings against its report's parameters. A stored report a
+  widget adds or changes must be one the saver reads, which the platform's reference check
+  enforces (`Fk.NotFound`); a coded one must be registered and its securable held
+  (`Dashboard.ReportInvisible`). A reference the stored dashboard already held stays valid. The
+  bindings are judged only against a report the widget keeps or the saver may read or run, so an
+  unreadable report is refused exactly as a missing one, with nothing of its parameters told. A
+  save that leaves the widgets out keeps them; when it changes the parameters, the stored widgets
+  load in the same round trip and their bindings are judged as kept, their reports read in a
+  second one.
 - **View extra.** The `view` details extra (`DashboardViewContributor`) adds two statements to the
   details batch: every widget of the visible dashboards with its stored report's summary, read
   through the widget with no access filter on the reports, and, under the caller's `Read` decision
