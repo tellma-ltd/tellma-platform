@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-500: argument-error paths stay camelCased; spec 0033 §11.3 question to Ahmad (PC-186)
+
+Spec 0033 §11.3 spells a report argument's error path the way the report declares the key (`arguments.AsOf`). PC-186 emits it camelCased (`arguments.asOf`), because `ValidationPaths.Render` camelCases every segment. A `ValidationPath` also can't mark a segment as a key, and special-casing `arguments.` would change the entity-action, job and sharing paths that share it. A narrow fix needs a public key segment in `Tellma.Core.Abstractions`, such as `ValidationPath.Key(string)` with a flag or a new segment kind. That would change the public-API golden and every switch over segment kinds. No client is affected: PC-195's and PC-196's problem matching, host and parameter bar all match argument keys ignoring case, and each error's `key` argument carries the exact spelling.
+
+Ruling: keep camelCase. PC-186 lands with this recorded as its deviation 4.
+- For Ahmad: either amend §11.3 to say paths are camelCased like every other validation path, or ask for a key segment in the public path API, which I'd queue as a fix row.
+
 ## D-499: @tellma/core primary ceiling 57.5 to 58 at PC-195's integration (2026-12-09)
 
 PC-195's merge with platform-core measured the `@tellma/core` primary at 57.53 KB, 0.03 over its 57.5 ceiling. PC-195 adds 0.26 KB of it: the `tmReports` declaration and `tmInlineReport`, which spec 0034 requires on the primary. Platform-core's new code since the last raise adds about 0.05. The implementer found no saving, since everything else for reports already loads inside `/reports`. It raised the ceiling to 58 (the measurement rounded up to the next 0.5 KB), with a budgetNotes entry. The gzip-9 cap is unchanged at 57.43 of 57.5.
