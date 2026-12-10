@@ -81,9 +81,7 @@ test.describe('the entity parts under axe', () => {
         await releaseUserWrites(page);
       });
 
-      // Quarantined: the column editor, once shown, held no Add expression button for the click, in
-      // chromium-ar on the Linux runner.
-      test('the column editor, the Filters popup with its problems and a column filter pass axe @quarantine', async ({
+      test('the column editor, the Filters popup with its problems and a column filter pass axe', async ({
         page,
         lang,
       }) => {
