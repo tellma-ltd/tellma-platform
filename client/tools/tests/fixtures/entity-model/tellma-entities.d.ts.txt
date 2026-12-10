@@ -223,6 +223,78 @@ export interface CoreBlob {
   expiresAt?: string | null;
 }
 
+/** A row of the entity `core.Dashboard`, as the wire carries it. */
+export interface CoreDashboard {
+  /** The property `Id`. */
+  id: number;
+  /** The property `CreatedAt`. */
+  createdAt: string;
+  /** The property `CreatedById`. */
+  createdById: number;
+  /** The property `ModifiedAt`. */
+  modifiedAt: string;
+  /** The property `ModifiedById`. */
+  modifiedById: number;
+  /** The property `Code`. */
+  code?: string | null;
+  /** The property `Title`. */
+  title: string;
+  /** The property `Title2`. */
+  title2?: string | null;
+  /** The property `Title3`. */
+  title3?: string | null;
+  /** The property `RefreshMinutes`. */
+  refreshMinutes?: number | null;
+  /** The property `ParametersJson`. */
+  parametersJson?: TmJson | null;
+  /** The property `OwnerId`. */
+  ownerId?: number | null;
+  /** The property `BasedOnId`. */
+  basedOnId?: number | null;
+  /** The property `IsActive`. */
+  isActive: boolean;
+  /** The child collection `Widgets`. */
+  widgets?: CoreDashboardWidget[] | null;
+}
+
+/** A row of the entity `core.DashboardWidget`, as the wire carries it. */
+export interface CoreDashboardWidget {
+  /** The property `Id`. */
+  id: number;
+  /** The property `DashboardId`. */
+  dashboardId: number;
+  /** The property `Type`. */
+  type: string;
+  /** The property `ReportId`. */
+  reportId?: number | null;
+  /** The property `ReportKey`. */
+  reportKey?: string | null;
+  /** The property `Title`. */
+  title?: string | null;
+  /** The property `Title2`. */
+  title2?: string | null;
+  /** The property `Title3`. */
+  title3?: string | null;
+  /** The property `Description`. */
+  description?: string | null;
+  /** The property `Description2`. */
+  description2?: string | null;
+  /** The property `Description3`. */
+  description3?: string | null;
+  /** The property `X`. */
+  x: number;
+  /** The property `Y`. */
+  y: number;
+  /** The property `W`. */
+  w: number;
+  /** The property `H`. */
+  h: number;
+  /** The property `RefreshMinutes`. */
+  refreshMinutes?: number | null;
+  /** The property `SettingsJson`. */
+  settingsJson?: TmJson | null;
+}
+
 /** A row of the entity `core.Export`, as the wire carries it. */
 export interface CoreExport {
   /** The property `Id`. */
@@ -808,6 +880,10 @@ declare module '@tellma/core' {
     'core.Assignment': CoreAssignment;
     /** The entity `core.Blob`. */
     'core.Blob': CoreBlob;
+    /** The entity `core.Dashboard`. */
+    'core.Dashboard': CoreDashboard;
+    /** The entity `core.DashboardWidget`. */
+    'core.DashboardWidget': CoreDashboardWidget;
     /** The entity `core.Export`. */
     'core.Export': CoreExport;
     /** The entity `core.Import`. */
@@ -886,6 +962,20 @@ declare module '@tellma/core' {
       scalars: 'Id' | 'Kind' | 'State' | 'ContentType' | 'FileName' | 'Size' | 'Width' | 'Height' | 'Variants' | 'CreatedAt' | 'CreatedById' | 'CommittedAt' | 'ExpiresAt';
       groups: never;
       navigations: { CreatedBy: 'core.User' };
+      children: {};
+    };
+    /** The path shape of the entity `core.Dashboard`. */
+    'core.Dashboard': {
+      scalars: 'Id' | 'CreatedAt' | 'CreatedById' | 'ModifiedAt' | 'ModifiedById' | 'Code' | 'Title' | 'Title2' | 'Title3' | 'RefreshMinutes' | 'OwnerId' | 'BasedOnId' | 'IsActive';
+      groups: 'Title';
+      navigations: { CreatedBy: 'core.User'; ModifiedBy: 'core.User'; Owner: 'core.User' };
+      children: { Widgets: 'core.DashboardWidget' };
+    };
+    /** The path shape of the entity `core.DashboardWidget`. */
+    'core.DashboardWidget': {
+      scalars: 'Id' | 'DashboardId' | 'Type' | 'ReportId' | 'ReportKey' | 'Title' | 'Title2' | 'Title3' | 'Description' | 'Description2' | 'Description3' | 'X' | 'Y' | 'W' | 'H' | 'RefreshMinutes';
+      groups: 'Title' | 'Description';
+      navigations: { Dashboard: 'core.Dashboard'; Report: 'core.Report' };
       children: {};
     };
     /** The path shape of the entity `core.Export`. */

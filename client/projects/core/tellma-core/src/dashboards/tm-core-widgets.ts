@@ -14,10 +14,14 @@ import { tmWidget, type TmWidgetTypeDeclaration } from './tm-widget';
 // loader's specifier is cast so that the package build does not follow it:
 // the dashboards entry point imports this one, and the build would report
 // the import back as a cycle. The two assignment lists share one body,
-// which reads its party from its widget type.
+// which reads its party from its widget type. The report widget's body is
+// a stand-in that shows the unavailable state until the report host's
+// widget mode replaces it; its declaration is final.
 
 /** What `@tellma/core/dashboards` holds for the core widget types' bodies. Internal. */
 interface TmCoreWidgetBodies {
+  /** The body of `core.report`: a stored or a coded report. */
+  readonly ɵTmReportWidget: Type<unknown>;
   /** The body of `core.assignments-to-me` and `core.assignments-by-me`: the open assignments either way. */
   readonly ɵTmAssignmentsWidget: Type<unknown>;
   /** The body of `core.recents`: the pages the user last visited. */
@@ -49,5 +53,14 @@ export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [
     component: () => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then((m) => m.ɵTmRecentsWidget),
     defaultSize: { w: 5, h: 9 },
     minSize: { w: 3, h: 4 },
+  }),
+  // A stored or a coded report, the one type that shows a report, with a status line.
+  tmWidget('core.report', {
+    labelKey: 'tm.dashboard.report.title',
+    icon: 'chart-column',
+    component: () => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then((m) => m.ɵTmReportWidget),
+    defaultSize: { w: 6, h: 9 },
+    minSize: { w: 3, h: 5 },
+    status: true,
   }),
 ];

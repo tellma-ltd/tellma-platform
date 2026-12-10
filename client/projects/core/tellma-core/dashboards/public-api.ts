@@ -38,3 +38,4 @@ export { TM_WIDGET_CONTEXT as ɵTM_WIDGET_CONTEXT } from './src/tm-widget-contex
 // The core widget types' bodies, which the primary's declarations load; not for app code.
 export { ɵTmAssignmentsWidget } from './src/tm-assignments-widget';
 export { ɵTmRecentsWidget } from './src/tm-recents-widget';
+export { ɵTmReportWidget } from './src/tm-report-widget';

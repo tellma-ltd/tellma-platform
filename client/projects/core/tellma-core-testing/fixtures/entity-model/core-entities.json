@@ -123,6 +123,46 @@
     "kind": "readonly"
   },
   {
+    "name": "core.Dashboard",
+    "segment": "dashboards",
+    "labelKey": "Core_Dashboard",
+    "pluralLabelKey": "Core_Dashboard_Plural",
+    "newLabelKey": "Entity_New",
+    "operations": [
+      "query",
+      "details",
+      "save",
+      "delete"
+    ],
+    "capabilities": [
+      "activatable",
+      "multilingual",
+      "searchable",
+      "temporal"
+    ],
+    "displayName": {
+      "source": "Title",
+      "multilingual": true
+    },
+    "kind": "stack"
+  },
+  {
+    "name": "core.DashboardWidget",
+    "segment": "dashboard-widgets",
+    "labelKey": "Core_DashboardWidget",
+    "pluralLabelKey": "Core_DashboardWidget_Plural",
+    "newLabelKey": "Entity_New",
+    "operations": [
+      "query"
+    ],
+    "capabilities": [],
+    "displayName": {
+      "source": "Id",
+      "multilingual": false
+    },
+    "kind": "child"
+  },
+  {
     "name": "core.Export",
     "segment": "exports",
     "labelKey": "Core_Export",

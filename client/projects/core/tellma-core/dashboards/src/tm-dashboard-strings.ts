@@ -48,4 +48,7 @@ export const TM_DASHBOARD_STRINGS_EN = {
     title: 'Recently visited',
     empty: 'Pages you visit show up here',
   },
+  report: {
+    title: 'Report',
+  },
 } as const satisfies TmStringTree;

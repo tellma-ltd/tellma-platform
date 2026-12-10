@@ -30,9 +30,7 @@ namespace Tellma.Core.Tests.Localization
 
             // --- Reports and dashboards (specs 0033, 0035, and the export job of spec 0019) ---
             ["Core_Dashboard_Synonyms"] = "The dashboards' search synonyms.",
-            ["Core_Dashboard_DefaultTitle"] = "A new dashboard's title.",
             ["Core_Job_ExportReport"] = "The report export job's label.",
-            ["Notification_core_dashboard_shared"] = "The notification of a shared dashboard.",
         };
 
         /// <summary>
