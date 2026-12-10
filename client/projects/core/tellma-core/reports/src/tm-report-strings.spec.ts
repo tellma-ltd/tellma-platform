@@ -7,9 +7,11 @@ import type { TmStringTree } from '@tellma/core';
 import { TM_REPORTS_STRINGS_AR } from '@tellma/locale-ar/reports-strings';
 
 import { TM_REPORT_OUTPUT_STRINGS_EN } from './tm-report-output-strings';
+import { TM_REPORT_PAGE_STRINGS_EN } from './tm-report-page-strings';
 import { TM_REPORT_STRINGS_EN } from './tm-report-strings';
+import { TM_REPORTS_PAGE_STRINGS_EN } from './tm-reports-page-strings';
 
-// The report host's strings against the Arabic pack's part for them: a key
+// The report host's and the report pages' strings against the Arabic pack's part for them: a key
 // the pack lacks falls back to English mid-page, and an argument it drops
 // or invents deletes a value from the sentence or renders empty text.
 
@@ -49,6 +51,8 @@ describe("the report host's strings", () => {
   it.each([
     ['report', TM_REPORT_STRINGS_EN],
     ['reportOutput', TM_REPORT_OUTPUT_STRINGS_EN],
+    ['reportPage', TM_REPORT_PAGE_STRINGS_EN],
+    ['reportList', TM_REPORTS_PAGE_STRINGS_EN],
   ] as const)('have their Arabic under the same keys in %s, each message with the English arguments', (scope, strings) => {
     const english = messages(strings);
     const arabic = messages(TM_REPORTS_STRINGS_AR[scope] as TmStringTree);

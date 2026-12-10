@@ -37,6 +37,8 @@ interface TmBarButton {
   readonly reason: string | null;
   /** Its button's look: the primary one for a page's Edit and Save, as the details toolbar draws them. */
   readonly variant: 'primary' | 'secondary';
+  /** Whether a toggle is on, which its button's `aria-pressed` says; `null` for an action that is no toggle. */
+  readonly pressed: boolean | null;
 }
 
 /** The action bar's buttons and menu. Internal: `tm-page-action-bar` renders it in a deferred block. */
@@ -61,6 +63,7 @@ interface TmBarButton {
           [disabledReason]="action.reason"
           [pending]="running().has(action.id)"
           [attr.aria-label]="action.label"
+          [attr.aria-pressed]="action.pressed"
           (click)="invoke(action.id)"
         >
           @if (action.icon) {
@@ -80,6 +83,7 @@ interface TmBarButton {
           [disabledReason]="action.reason"
           [pending]="running().has(action.id)"
           [attr.aria-label]="action.label"
+          [attr.aria-pressed]="action.pressed"
           [tmTooltip]="action.label"
           (click)="invoke(action.id)"
         >
@@ -144,6 +148,7 @@ export class TmPageActionBarView {
         enabled,
         reason: enabled ? null : action.disabledReason(),
         variant: ɵTM_PRIMARY_LOOK.test(action.id) ? 'primary' : 'secondary',
+        pressed: action.pressed?.() ?? null,
       };
     }),
   );

@@ -94,7 +94,13 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   // so /entity's own measure never carries them.
   './expression-editor': { load: 'lazy', imports: ['./entity'] },
   './path-picker': { load: 'lazy', imports: ['./entity'] },
-  './sharing': { load: 'lazy', imports: [] },
+  // Spec 0034 §10.3 and §10.4's sharing dialogs: the share dialog and the
+  // Change owner dialog read through the entity kit and run through its
+  // action dialog, and pick users and roles with the edit side's entity
+  // fields, in deferred blocks; the size gate's staticGraphExcludes keeps the
+  // entry point itself from reaching the edit side. They never reach the
+  // reports, so a dialog loads without them.
+  './sharing': { load: 'lazy', imports: ['./entity', './entity-editing'] },
   // The page hosts load the tab's memory with them: the search page's state
   // and tree expansion, the details page's state, a report's state. The
   // hosts that edit records load the drafts: the details page, the stock

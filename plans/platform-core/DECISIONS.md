@@ -386,6 +386,26 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-505: report and sharing budget caps go to Ahmad (PC-198)
+
+PC-198 routes coded reports through `/reports`, so the ECharts engine chunk now ships in every app's build. It measures 199.83 KB, against spec 0024 §12's 170 KB cap. Review 1 confirmed trimming can't fix it: the engine imports only the ECharts modules it needs, tree-shaken, and uses every one it registers. Interim: the engine budget is 200 KB, with a note. Nothing waits on the ruling.
+- For Ahmad: amend spec 0024 §12's cap to 200 KB (recommended); or measure the engine by Brotli (168.86 KB); or try ECharts 5.6.x.
+
+Opening the share dialog loads about 9.5 KB: the `/sharing` entry at 1.99 KB, plus a 7.55 KB body chunk. Spec 0034 estimates 5 KB for `/sharing`. fix1 tries loading the "Who can see this" tab on demand, and will report the final number.
+- For Ahmad: accept that number, or set the estimate.
+
+The @tellma/core primary cap has now risen past D-031's three-raise re-split trigger (57.5 → 58 here). The primary can't be re-split.
+- For Ahmad: acknowledge the pattern, or set a hard primary cap.
+
+`tmShareDialog()` no longer takes a segment argument, because the dialog already knows its entity. Review 1 accepted this.
+- For Ahmad: amend spec 0034 §2.3 and spec 0035's `tmShareDialog('dashboards')` to `tmShareDialog()`.
+
+Addendum (PC-198 fix1):
+- Opening the share dialog measures 9.55 KB after fix2 (9.50 KB at fix1) (the `/sharing` entry at 2,031 B plus the 7,701 B body), and 10.50 KB while People or Roles shows its picker (10.46 KB at fix1). Loading the "Who can see this" list on demand would save at most 1.2 KB, and would tie the two tabs together, so it isn't split.
+- `./search` was raised from 30 to 30.5 KB under D-031. The 30 KB was our own ceiling, not a spec cap.
+- Spec 0034 §10.4 asks for an Inactive mark on grantees, and spec 0012 §2.5 gives the User and Role related rows no `IsActive`.
+- Withdrawn by PC-198 Review 2: spec 0033 §6.2 already keeps a deactivated user's grant in the audience with `Members: 0`. So PC-198 fix2 marks a person Inactive from that, and §10.4 asks for the mark on People only. Nothing for Ahmad here.
+
 ## D-504: NuGet advisories fixed inside PC-187's integration
 
 PC-187's integration CI (48508287347) went red because restore failed on new advisories, under warnings-as-errors: GHSA-jhxf-6qff-p2jg (high, `Microsoft.Bcl.Cryptography` 10.0.2, transitive through `Microsoft.IdentityModel.Tokens`) and GHSA-47j5-f64q-w7xc (moderate, `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.Extensions.Identity.Core` 10.0.11). Every later CI run would hit the same failure, so I had PC-187 fix it as its CI fix (PROCESS §5) rather than open a separate fix checkpoint.

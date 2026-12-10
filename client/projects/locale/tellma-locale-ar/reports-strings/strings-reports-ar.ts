@@ -6,8 +6,9 @@
 import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the report host and its parameter bar, which they read under
-// `tm.report`, and of a report's drill-through and export, under
-// `tm.reportOutput`. It is a table of its own beside the dashboards' one, so each
+// `tm.report`, of a report's drill-through and export, under
+// `tm.reportOutput`, of the report pages, under `tm.reportPage` and
+// `tm.reportList`, and of the sharing dialogs, under `tm.sharing`. It is a table of its own beside the dashboards' one, so each
 // one's ceiling holds; `tmArabic()` merges it under `tm` on the first switch
 // to Arabic. Every string reads the same to either gender: the remedies are
 // stated as what can be done, not as commands, and the bar's buttons are
@@ -17,8 +18,9 @@ import type { TmStringTree } from '@tellma/core';
  * The Arabic of the report host, under `tm`: its states, calculation
  * errors, footer and notice strip, and the parameter bar's title, Reset,
  * Apply, select options, hints and summary; and a refused drill-through,
- * the drill's "Measure" chip and an export's progress. The same shape as
- * their English.
+ * the drill's "Measure" chip and an export's progress; the report pages'
+ * About popover, action bar, empty states and launcher line; and the share
+ * and Change owner dialogs. The same shape as their English.
  */
 export const TM_REPORTS_STRINGS_AR: TmStringTree = {
   report: {
@@ -27,6 +29,7 @@ export const TM_REPORTS_STRINGS_AR: TmStringTree = {
     stillRunning: 'ما زال قيد التشغيل…',
     cancel: 'إلغاء',
     dismiss: 'إغلاق',
+    edit: 'تعديل',
     total: 'المجموع',
     none: '(لا شيء)',
     waiting: {
@@ -83,5 +86,101 @@ export const TM_REPORTS_STRINGS_AR: TmStringTree = {
     tooLong: 'هذا التحديد مفصّل أكثر من أن يُفتح كقائمة. يمكن تضييق نطاق التقرير أولًا.',
     measure: 'المقياس',
     received: 'تم استلام {size}',
+  },
+  reportPage: {
+    about: 'حول هذا التقرير',
+    kind: {
+      List: 'قائمة',
+      Summary: 'ملخص',
+      Pivot: 'جدول محوري',
+      Chart: 'مخطط',
+    },
+    standard: 'قياسي',
+    builtIn: 'مدمج',
+    roles: 'يُمنح الوصول إليه من خلال الأدوار.',
+    securable: 'الصلاحية: {name}',
+    whoHasThis: 'من لديه هذه الصلاحية',
+    share: 'مشاركة',
+    refresh: 'تحديث',
+    export: 'تصدير',
+    showAsTable: 'العرض كجدول',
+    edit: 'تعديل',
+    expandAll: 'توسيع الكل',
+    collapseAll: 'طي الكل',
+    copyLink: 'نسخ الرابط',
+    linkCopied: 'تم نسخ الرابط',
+    linkCopyFailed: 'تعذّر نسخ الرابط',
+  },
+  reportList: {
+    standard: 'قياسي',
+    empty: {
+      all: 'لا توجد تقارير بعد',
+      mine: 'لا توجد تقارير من إنشائك بعد',
+      shared: 'لم تتم مشاركة أي تقرير بعد',
+      newReport: 'تقرير جديد',
+    },
+    launcher: 'التقارير المدمجة موجودة في المشغّل',
+  },
+  sharing: {
+    tabs: {
+      sharing: 'المشاركة',
+      audience: 'من يمكنه رؤيته',
+    },
+    people: 'الأشخاص',
+    roles: 'الأدوار',
+    owner: 'المالك',
+    inactive: 'غير نشط',
+    canView: 'عرض فقط',
+    canEdit: 'عرض وتعديل',
+    accessOf: 'صلاحية {name}',
+    remove: 'إزالة {name}',
+    addPeople: 'إضافة أشخاص',
+    addRoles: 'إضافة أدوار',
+    everyone: 'الجميع في {tenant}',
+    loading: 'جارٍ تحميل من لديه حق الوصول',
+    failed: 'تعذّر تحميل المشاركة.',
+    retry: 'إعادة المحاولة',
+    save: 'حفظ',
+    close: 'إغلاق',
+    discard: {
+      title: 'تجاهل التغييرات؟',
+      message: 'لم تُحفظ تغييرات المشاركة.',
+      confirm: 'تجاهل',
+    },
+    saved: 'تم تحديث المشاركة.',
+    warning: {
+      user: 'لا يمكن لـ {name} قراءة {data}، وسيظهر التقرير فارغًا.',
+      role: '{n} من {total} من أعضاء {role} لا يمكنهم قراءة {data}.',
+      everyone: '{n} من {total} أشخاص لا يمكنهم قراءة {data}.',
+      showWho: 'عرض الأسماء',
+    },
+    audience: {
+      people: '{total, plural, zero {لا أحد} one {شخص واحد} two {شخصان} few {# أشخاص} many {# شخصًا} other {# شخص}}',
+      cannotReadOf: '{n} منهم لا يمكنهم قراءة {data}',
+      search: 'البحث عن الأشخاص',
+      cannotReadChip: 'لا يمكنهم قراءة البيانات ({n})',
+      cannotRead: 'لا صلاحية لقراءة {data}',
+      emptyReport: 'سيظهر لهم التقرير فارغًا',
+      service: 'حساب خدمة',
+      capped: 'عرض {shown} من {total} شخص',
+      hidden: 'لا يرى أسماء هؤلاء الأشخاص إلا من يمكنه قراءة الأدوار.',
+      noMatch: 'لا توجد نتائج مطابقة',
+      owner: 'المالك',
+      edit: 'عرض وتعديل',
+      view: 'عرض فقط',
+    },
+    reason: {
+      owner: 'المالك',
+      user: 'مشاركة من {name} في {date}',
+      role: 'عضو في {role}',
+      roleEdit: 'عضو في {role} (عرض وتعديل)',
+      everyone: 'الجميع',
+      permission: 'صلاحية الدور {role}',
+      through: 'من خلال {entity} {title}',
+    },
+    transfer: {
+      owner: 'المالك الجديد',
+      hint: 'يمكن للمالك الجديد المشاركة والتعديل والحذف.',
+    },
   },
 };

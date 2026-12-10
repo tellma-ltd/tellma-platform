@@ -1603,6 +1603,7 @@ export interface TmPageAction {
     readonly labelKey: string;
     readonly order?: number;
     readonly params?: TmJsonSchema;
+    readonly pressed?: Signal<boolean>;
     readonly shortcut?: TmKeys;
 }
 
@@ -2476,6 +2477,9 @@ export type TmSettingValueType = 'Boolean' | 'Date' | 'Decimal' | 'Enum' | 'Guid
 export type TmSettingVisibility = 'Client' | 'Secret' | 'Server';
 
 // @public
+export function tmShareDialog(): TmLazyComponent;
+
+// @public
 export class TmShell {
     constructor();
     readonly immersive: Signal<boolean>;
@@ -2733,6 +2737,9 @@ export class TmTitleStrategy extends TitleStrategy {
     static ɵfac: i0.ɵɵFactoryDeclaration<TmTitleStrategy, never>;
     static ɵprov: i0.ɵɵInjectableDeclaration<TmTitleStrategy>;
 }
+
+// @public
+export function tmTransferDialog(): TmLazyComponent;
 
 // @public
 export interface TmUploadOptions {

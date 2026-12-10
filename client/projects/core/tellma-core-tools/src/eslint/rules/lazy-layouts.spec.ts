@@ -62,6 +62,8 @@ describe('tm/lazy-layouts', () => {
         // Helpers named tm… are not declarations.
         { code: "tmFormatNumber(v, { display: 'short' });" },
         { code: "tmInlineReport('acme.sales', { component: Eager });" },
+        // The platform's sharing dialogs, whose loaders import their entry point.
+        { code: "tmEntity('core.Report', { actions: [{ name: 'share', dialog: tmShareDialog() }, { name: 'transfer', dialog: tmTransferDialog() }] });" },
       ],
       invalid: [
         {
@@ -79,6 +81,15 @@ describe('tm/lazy-layouts', () => {
         {
           code: "tmPage('x', { component: () => import(path), titleKey: 'X' });",
           errors: [{ messageId: 'notLazy' }],
+        },
+        // Only a dialog may name the sharing loaders, and only with no arguments; any other call is not lazy.
+        {
+          code: "tmPage('x', { component: tmShareDialog(), titleKey: 'X' });",
+          errors: [{ messageId: 'notLazy', data: { member: 'component' } }],
+        },
+        {
+          code: "tmEntity('acme.X', { actions: [{ name: 'share', dialog: tmShareDialog(load) }, { name: 'go', dialog: openDialog() }] });",
+          errors: [{ messageId: 'notLazy' }, { messageId: 'notLazy' }],
         },
         {
           code: "tmPage('x', { component: () => import(path as string), titleKey: 'X' });",

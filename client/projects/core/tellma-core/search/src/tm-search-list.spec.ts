@@ -252,8 +252,10 @@ describe('the drill-through list and the search hatch', () => {
       // The router follows the mock location's pops, as the app's does once it starts.
       TestBed.inject(Router).setUpLocationChangeListener();
       const list = `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`;
-      await TestBed.inject(Router).navigateByUrl(list, { state: { tmDrill: { fromUrl: '/17/customers?q=Customer', fromTitle: 'Sales by customer' } } });
+      await TestBed.inject(Router).navigateByUrl(list, { state: { tmDrill: { from: 42, fromUrl: '/17/customers?q=Customer', fromTitle: 'Sales by customer' } } });
       await tmSettleUntil(() => address() === list && settled(), 'the list settles');
+      // The page context names the report the drill came from.
+      expect(TestBed.inject(TmPageContextHarness).current()!.state).toEqual(expect.objectContaining({ from: 42 }));
       const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness);
       const crumb = (): HTMLAnchorElement | null => host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]');
       expect([crumb()?.textContent?.trim(), crumb()?.getAttribute('href')]).toEqual(['Sales by customer', '/17/customers?q=Customer']);
@@ -264,6 +266,7 @@ describe('the drill-through list and the search hatch', () => {
       await (await page.getGrid())!.sortBy('Name', 'desc');
       await tmSettleUntil(() => address().includes('order=') && settled(), 'the order lands');
       expect((TestBed.inject(Location).getState() as { readonly tmDrill?: unknown }).tmDrill).toEqual({
+        from: 42,
         fromUrl: '/17/customers?q=Customer',
         fromTitle: 'Sales by customer',
       });
@@ -281,6 +284,8 @@ describe('the drill-through list and the search hatch', () => {
       const crumb = (): HTMLAnchorElement | null => host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]');
       const reports = TestBed.inject(TmUrls).search('core.Report');
       expect([crumb()?.textContent?.trim(), crumb()?.getAttribute('href')]).toEqual([rig.entities.label('core.Report', true)(), reports]);
+      // A bare link names no report in the page context.
+      expect(TestBed.inject(TmPageContextHarness).current()!.state).toEqual(expect.objectContaining({ from: null }));
       crumb()!.click();
       await tmSettleUntil(() => address() === reports, 'the crumb opens the reports');
 

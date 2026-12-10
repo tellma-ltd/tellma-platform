@@ -9,7 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import { TmLocalization, TmUrls, type TmJsonObject, type TmReportCube, type TmReportCubeMember, type TmReportDrill, type TmReportResult } from '@tellma/core';
-import { tmReportResultFixture } from '@tellma/core-testing';
+import { tmReportResultFixture, tmTestEntities } from '@tellma/core-testing';
 import { TmPivot } from '@tellma/core-ui/pivot';
 import { TmPivotHarness } from '@tellma/core-ui-testing';
 
@@ -244,6 +244,62 @@ describe('the pivot renderer', () => {
     expect(await (await pivot.getValueCell('Total', 2)).getText()).toBe('1,215');
   });
 
+  it('lends the host what it shows, rows in the order drawn and the total last, which a collapse follows', async () => {
+    const { test, pivot } = await render(centers());
+    const visible = (): ReturnType<NonNullable<ReturnType<TmReportHost['ɵvisible']>>> => test.host().ɵvisible()!();
+    expect(visible().columns).toEqual([
+      { path: 'row', label: 'Parent' },
+      { path: '1.0', label: 'Profit' },
+      { path: '2.0', label: 'Cost' },
+      { path: '0.0', label: 'Total' },
+    ]);
+    expect(visible().rows.map((row) => row.cells['row'])).toEqual(await pivot.getRowLabels());
+    expect(visible().rows.find((row) => row.cells['row'] === 'Alpha')!.cells).toEqual({ row: 'Alpha', '1.0': null, '2.0': '1,200', '0.0': '1,200' });
+    expect([visible().total, visible().truncated]).toEqual([6, false]);
+
+    await (await pivot.getCell({ role: 'rowheader', text: /^Beta$/ })).toggle();
+    await tmSettle();
+    expect(visible().rows.map((row) => row.cells['row'])).toEqual(['Alpha', 'Beta', '(None)', 'Total']);
+  });
+
+  it('lends at most 200 rows by 50 columns, with the uncut total and the cut marked', async () => {
+    // 205 customers down the rows and 55 types across, beside each axis's total.
+    const pad = (n: number): string => String(n).padStart(3, '0');
+    const result = tmReportResultFixture('Pivot', {
+      root: 'acme.Customer',
+      title: 'Wide',
+      columns: [
+        { kind: 'Text', path: 'Name', label: 'Name', dimension: 0, axis: 0 },
+        { path: 'Type', label: 'Type', dimension: 1, axis: 1 },
+        { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+      ],
+      cube: {
+        rowLevels: [{ dimension: 0, level: 0 }],
+        columnLevels: [{ dimension: 1, level: 0 }],
+        rowMembers: [
+          member(0, undefined, 0, 'Total', 0),
+          ...Array.from({ length: 205 }, (_, index) => member(index + 1, 0, 1, 'Member', 0, { key: `C${pad(index + 1)}`, display: { name: `C${pad(index + 1)}` } })),
+        ],
+        columnMembers: [member(0, undefined, 0, 'Total', 1), ...Array.from({ length: 55 }, (_, index) => member(index + 1, 0, 1, 'Member', 1, { key: `T${pad(index + 1)}` }))],
+        cells: [
+          [0, 0, '205'],
+          [1, 1, '1'],
+        ],
+      },
+      drill: { segment: 'customers', terms: [null, null, 'Id > 0'], columns: [], leavesOnly: false },
+    });
+    const { test } = await render(result);
+    const visible = test.host().ɵvisible()!();
+    expect(visible.rows).toHaveLength(200);
+    expect(visible.columns).toHaveLength(50);
+    // Every row's cells are the columns kept, no more.
+    const paths = visible.columns.map((column) => column.path);
+    expect(visible.rows.every((row) => JSON.stringify(Object.keys(row.cells)) === JSON.stringify(paths))).toBe(true);
+    expect(visible.rows[0]!.cells['row']).toBe('C001');
+    // 205 members and the total row.
+    expect([visible.total, visible.truncated]).toEqual([206, true]);
+  });
+
   it("keeps its expansion in the host, which a collapse writes", async () => {
     const { test, pivot } = await render(centers());
     await (await pivot.getCell({ role: 'rowheader', text: /^Beta$/ })).toggle();
@@ -387,6 +443,29 @@ describe('the pivot renderer', () => {
     await click(pivot, 'أ', 0);
     expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = 'Gamma' and Name2 = 'أ' and (Id > 0)" })]);
     expect(test.drilled[0]?.chips[0]).toEqual({ label: 'Name', value: 'أ' });
+  });
+
+  it("drills a text member by its slots' wire names, an acronym's leading capitals all lowercased", async () => {
+    // A multilingual SKUName group: the server names its slots skuName and skuName2, not sKUName.
+    const { chunk } = tmTestEntities();
+    const customer = chunk.entities.find((entity) => entity.name === 'acme.Customer')!;
+    const sku = (slot: 1 | 2, json: string): (typeof customer.properties)[number] => ({
+      ...customer.properties.find((property) => property.name === (slot === 1 ? 'Name' : 'Name2'))!,
+      name: slot === 1 ? 'SKUName' : 'SKUName2',
+      json,
+      multilingual: { group: 'SKUName', slot },
+    });
+    const patched = { ...chunk, entities: chunk.entities.map((entity) => (entity === customer ? { ...customer, properties: [...customer.properties, sku(1, 'skuName'), sku(2, 'skuName2')] } : entity)) };
+    const base = byName();
+    const result: TmReportResult = {
+      ...base,
+      columns: [{ ...base.columns[0]!, path: 'SKUName', label: 'SKU' }, base.columns[1]!],
+      cube: { ...base.cube!, rowMembers: [member(1, undefined, 1, 'Member', 0, { key: 'A-1', display: { skuName: 'A-1', skuName2: 'أ-1' } })], cells: [[1, 0, '3']] },
+    };
+    const { pivot } = await render(result, { languages: 2, chunk: patched });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    await click(pivot, 'A-1', 0);
+    expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "SKUName = 'A-1' and SKUName2 = 'أ-1' and (Id > 0)" })]);
   });
 
   it("sizes each measure's columns by its widest value: the most integer digits, a negative one on a tie", async () => {

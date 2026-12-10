@@ -37,7 +37,8 @@ import { injectTmActionDialog, ɵtmLoad, TmEntityActions, type TmActionDialogCon
 // failures it rethrows, a dismissal after a success, a declined warning, the
 // guard on the user's ways of closing it, the outcome it reports in place of
 // a run's, the failures it is told of, a partial failure's kept results, a
-// step-up's sign-in over it, and a history move), the
+// step-up's sign-in over it, a history move, another action a run names,
+// and the size the dialog names), the
 // failure alert's reference and wording, a job an action starts, a chunk that
 // cannot load, and the default confirmation of a destructive action.
 
@@ -158,6 +159,16 @@ class TmStubInviteDialog {
   constructor() {
     invite = this.context;
   }
+}
+
+/** A declared dialog that names its modal's size. */
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<p class="stub-small">Small</p>`,
+})
+class TmStubSmallDialog {
+  /** The modal's size. */
+  static readonly ɵtmModalSize = 'sm';
 }
 
 /** Acme's customer action declarations, with the invite dialog. */
@@ -335,7 +346,7 @@ afterEach(() => {
 
 describe('TmEntityActions', () => {
   describe('the actions a page offers', () => {
-    it('offers its own actions that a dialog can take, declared ones first in their order, as visible admits them, and warns of the rest once', async () => {
+    it('offers its own actions that a dialog can take, declared ones first in their order, as visible admits them, and warns of the other entity actions once', async () => {
       const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const { actions } = await start();
       const names = (list: readonly { readonly name: string }[]): string[] => list.map((offered) => offered.name);
@@ -346,12 +357,13 @@ describe('TmEntityActions', () => {
       // A selection never offers a single-target action, and visible is not read.
       expect(names(actions.offered('acme.Customer', { bulk: true }))).toEqual(['set-credit-limit', 'invite', 'archive', 'hold']);
 
-      // Once per entity: merge and the API actions, none of them declared.
+      // Once per entity: merge, undeclared. The API actions, which the platform's code calls and no page offers, are never reported.
       actions.offered('acme.Customer');
       const reported = warnings.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('acme.Customer'));
       expect(reported.length).toBe(1);
       expect(reported[0]).toContain("'merge'");
-      expect(reported[0]).toContain("'statement'");
+      expect(reported[0]).not.toContain("'statement'");
+      expect(reported[0]).not.toContain("'ping'");
       expect(reported[0]).not.toContain("'set-credit-limit'");
       expect(reported[0]).not.toContain("'activate'");
       expect(reported[0]).not.toContain("'hold'");
@@ -366,9 +378,8 @@ describe('TmEntityActions', () => {
       // Invite, undeclared here, is offered through its generated dialog.
       expect(actions.offered('acme.Customer').map((offered) => offered.name)).toEqual(['set-credit-limit', 'archive', 'run-now', 'invite', 'hold']);
       expect(actions.offered('acme.Customer', { bulk: true }).map((offered) => offered.name)).toEqual(['archive', 'invite', 'hold']);
-      const reported = warnings.mock.calls.map(([message]) => String(message)).find((message) => message.includes('acme.Customer'))!;
-      expect(reported).not.toContain("'merge'");
-      expect(reported).toContain("'statement'");
+      // Merge, the one undeclared entity action no page offers, is listed, so nothing is reported.
+      expect(warnings.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('acme.Customer'))).toEqual([]);
     });
 
     it("offers no page the assignments' tray actions and never warns of them, since the core feature lists them", async () => {
@@ -379,6 +390,15 @@ describe('TmEntityActions', () => {
       expect(actions.offered('core.Assignment', { bulk: true })).toEqual([]);
       expect(actions.offered('core.Assignment')).toEqual([]);
       expect(warnings.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('core.Assignment'))).toEqual([]);
+    });
+
+    it("never warns of the stored reports' API actions, audience and run, which the declaration does not list", async () => {
+      const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await tmEntityRig({ access: { isSystem: true } });
+      const actions = TestBed.inject(TmEntityActions);
+
+      actions.offered('core.Report');
+      expect(warnings.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('core.Report'))).toEqual([]);
     });
   });
 
@@ -701,6 +721,38 @@ describe('TmEntityActions', () => {
       top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
       const outcome: TmEntityActionOutcome = { kind: 'own', result: { invited: 1 } };
       expect(await opened).toEqual(outcome);
+    });
+
+    it("sends another of the entity's actions that a run names, listing its argument errors by that action's labels", async () => {
+      const { rig, actions } = await start();
+      rig.api.respond('customers/hold', () => {
+        throw invalid({ path: 'arguments.notify', code: 'Required', message: 'Choose whether to notify.' });
+      });
+
+      const opened = actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      expect(await invite!.run({ notify: true } as never, { keepOpen: true, action: 'hold' })).toBeNull();
+      expect(callsTo(rig, 'customers/hold')[0]!.body).toEqual({ ids: [1], arguments: { notify: true } });
+      expect(callsTo(rig, 'customers/invite')).toEqual([]);
+      await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
+      expect(top().querySelector('tm-alert')!.textContent).toContain('Notify the customer: Choose whether to notify.');
+
+      invite!.close();
+      expect(await opened).toBeNull();
+    });
+
+    it('opens at the size the declared dialog names, else at md', async () => {
+      await start([...DECLARATIONS, { name: 'hold', dialog: () => Promise.resolve(TmStubSmallDialog) }]);
+      const actions = TestBed.inject(TmEntityActions);
+      void actions.dialog('acme.Customer', 'hold', [1]);
+      await tmSettleUntil(() => document.querySelector('.stub-small') !== null);
+      expect(document.querySelector('.tm-modal-panel')!.classList.contains('tm-modal-panel--sm')).toBe(true);
+      top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
+      await tmSettleUntil(() => modals().length === 0);
+
+      void actions.dialog('acme.Customer', 'invite', [1]);
+      await tmSettleUntil(() => invite !== null);
+      expect(document.querySelector('.tm-modal-panel')!.classList.contains('tm-modal-panel--md')).toBe(true);
     });
 
     it('marks its run running under the busy overlay, and reports a success after Escape', async () => {

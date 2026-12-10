@@ -54,6 +54,7 @@ import {
   type TmReportRef,
   type TmReportResult,
   type TmReportTerm,
+  type TmVisibleData,
 } from '@tellma/core';
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmErrorPresenter, TmErrorState, type TmErrorView } from '@tellma/core/errors';
@@ -245,6 +246,19 @@ export interface ɵTmReportBarSeam {
 }
 
 /**
+ * A result as the host holds it: a `null` root, which a coded report's
+ * route sends for a result read from no single entity, reads as no root,
+ * so every renderer and the page see one shape.
+ *
+ * @param result - The result as it arrived.
+ * @returns The result, without a `null` root.
+ */
+function rootless(result: TmReportResult): TmReportResult {
+  const { root, ...rest } = result;
+  return root === null ? rest : result;
+}
+
+/**
  * Whether stored values have the remembered values' shape.
  *
  * @param value - The stored value.
@@ -323,7 +337,7 @@ type TmHostView =
       readonly icon: string;
       readonly heading: string;
       readonly message: string;
-      readonly action: 'run-again' | 'fill-in' | null;
+      readonly action: 'run-again' | 'fill-in' | 'edit' | null;
     }
   | { readonly kind: 'error'; readonly view: TmErrorView };
 
@@ -544,6 +558,9 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
               <button tmButton type="button" (click)="run()">{{ runAgainText() }}</button>
             } @else if (state.action === 'fill-in') {
               <button tmButton type="button" (click)="fillIn()">{{ fillInText() }}</button>
+            } @else if (state.action === 'edit') {
+              <!-- The report page's Edit, which opens the studio -->
+              <button tmButton type="button" data-tm-edit (click)="edit()">{{ editText() }}</button>
             }
           </tm-empty-state>
         }
@@ -950,8 +967,10 @@ export class TmReportHost {
    */
   readonly #held = linkedSignal<{ readonly identity: string; readonly held: TmReportResult | undefined }, TmReportResult | undefined>({
     source: () => ({ identity: this.#identity(), held: this.held() }),
-    computation: (source, previous) =>
-      source.held ?? (previous === undefined || previous.source.identity !== source.identity ? untracked(this.#opening).restored?.result : undefined),
+    computation: (source, previous) => {
+      const held = source.held ?? (previous === undefined || previous.source.identity !== source.identity ? untracked(this.#opening).restored?.result : undefined);
+      return held && rootless(held);
+    },
   });
 
   /**
@@ -1166,7 +1185,7 @@ export class TmReportHost {
       // The page is fixed as the run starts, so the footer pages by what was asked.
       const page = this.#pageOf(params);
       try {
-        const result = await this.#fetch(params, page, abortSignal);
+        const result = rootless(await this.#fetch(params, page, abortSignal));
         if (!abortSignal.aborted) {
           this.#settle(result, page, params.supplied);
         }
@@ -1274,6 +1293,19 @@ export class TmReportHost {
 
   /** The parameter bar on screen, which "Fill in" brings the user to. Internal. */
   readonly ɵbar: WritableSignal<ɵTmReportBarSeam | null> = signal<ɵTmReportBarSeam | null>(null);
+
+  /**
+   * Opens the report for editing, which the too-much-data, needs-fixing
+   * and calculation-error states offer as Edit; `null` where no one may
+   * edit it. Internal: the report page sets it while `save` is not refused.
+   */
+  readonly ɵedit: WritableSignal<(() => void) | null> = signal<(() => void) | null>(null);
+
+  /**
+   * What a pivot shows, as the page context lists it, while a pivot
+   * renders: its renderer's, read only when the context is. Internal.
+   */
+  readonly ɵvisible: WritableSignal<Signal<TmVisibleData> | null> = signal<Signal<TmVisibleData> | null>(null);
 
   /** A pivot's column widths, the renderer's own; remembered with the page. Internal. */
   readonly ɵwidths: WritableSignal<ɵTmReportWidths | undefined> = signal<ɵTmReportWidths | undefined>(undefined);
@@ -1440,6 +1472,9 @@ export class TmReportHost {
   protected readonly dismissText = this.#localization.ɵtext('tm.report.dismiss');
   /** "Fill in". */
   protected readonly fillInText = this.#localization.ɵtext('tm.report.waiting.fillIn');
+
+  /** The problem states' Edit. */
+  protected readonly editText = this.#localization.ɵtext('tm.report.edit');
 
   /** "Reference", which names the stale marker's trace id. */
   readonly #referenceText = inject(TM_UI_TRANSLATE)('reference.label');
@@ -1690,6 +1725,11 @@ export class TmReportHost {
     this.#cancelled.set(false);
     this.#problem.set(null);
     this.#armed.set(true);
+  }
+
+  /** Opens the report for editing, as the problem states' Edit does. */
+  protected edit(): void {
+    this.ɵedit()?.();
   }
 
   /** Brings the user to the first field the run waits for, as the waiting state's "Fill in" does. */
@@ -2321,7 +2361,7 @@ export class TmReportHost {
     icon: string,
     heading: string,
     message: string,
-    action: 'run-again' | 'fill-in' | null,
+    action: 'run-again' | 'fill-in' | 'edit' | null,
   ): TmHostView {
     return { kind: 'state', state, icon, heading, message, action };
   }
@@ -2337,7 +2377,9 @@ export class TmReportHost {
       return this.#state('waiting', 'sliders-horizontal', this.#text('waiting.widget', { label: labels[0] ?? '' }), '', null);
     }
     const names = labels.length === 0 ? '' : this.#text('waiting.names', { names: labels.join(', ') });
-    return this.#state('waiting', 'sliders-horizontal', this.#text('waiting.title'), names, this.barShows() ? 'fill-in' : null);
+    // Fill in reaches the host's own bar, or the one a page placed elsewhere, such as in its header's band.
+    const bar = this.barShows() || this.ɵbar() !== null;
+    return this.#state('waiting', 'sliders-horizontal', this.#text('waiting.title'), names, bar ? 'fill-in' : null);
   }
 
   /**
@@ -2362,13 +2404,16 @@ export class TmReportHost {
    * @returns The view.
    */
   #problemView(problem: ɵTmReportProblem): TmHostView {
+    // Edit, where a page lets the user edit the report (spec 0034 §3.3).
+    const edit = this.ɵedit() === null ? null : 'edit';
     switch (problem.kind) {
       case 'too-much':
-        return this.#state('too-much', 'circle-alert', this.#text('tooMuch.title'), this.#text('tooMuch.hint'), null);
+        return this.#state('too-much', 'circle-alert', this.#text('tooMuch.title'), this.#text('tooMuch.hint'), edit);
       case 'needs-fixing':
-        return this.#state('needs-fixing', 'wrench', this.#text('needsFixing.title'), this.#text('needsFixing.hint'), null);
+        // A named inline report's document is a developer's, which no page edits.
+        return this.#state('needs-fixing', 'wrench', this.#text('needsFixing.title'), this.#text('needsFixing.hint'), problem.developer ? null : edit);
       case 'measure':
-        return this.#state('measure', 'circle-alert', this.#text('measureFailed.title'), this.#reason(problem.failure), null);
+        return this.#state('measure', 'circle-alert', this.#text('measureFailed.title'), this.#reason(problem.failure), edit);
       case 'cancelled':
         return this.#state('cancelled', 'circle-pause', this.#text('cancelled.title'), '', 'run-again');
       default: {

@@ -43,7 +43,9 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   `dashboards-strings/strings-dashboards-ar.ts`, the
   `@tellma/locale-ar/dashboards-strings` entry point, the report host's part,
   its states, calculation errors, footer, notice strip and parameter bar,
-  with its drill-through and Excel export, in
+  with its drill-through and Excel export, the report pages (the About
+  popover, the action bar, the reports page's empty states and launcher
+  line) and the share and Change owner dialogs, in
   `reports-strings/strings-reports-ar.ts`, the
   `@tellma/locale-ar/reports-strings` entry point, the Queryex tools' part,
   the expression editor's and the path picker's strings, in
@@ -111,7 +113,9 @@ Copy this package's structure:
    `home` and `dashboard` scopes the home page and the dashboard grid register in English,
    with the home page's `title` from the `tm` table; `reports-strings/strings-reports-xx.ts` — the
    `report` scope the report host and its parameter bar register in English, and the
-   `reportOutput` scope its drill-through and export register with their first use;
+   `reportOutput` scope its drill-through and export register with their first use, the
+   `reportPage` and `reportList` scopes the report pages register, and the `sharing` scope the
+   sharing dialogs register;
    `queryex-strings/strings-queryex-xx.ts` — the `queryex`
    and `pathPicker` scopes the expression editor and the path picker register in
    English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`,

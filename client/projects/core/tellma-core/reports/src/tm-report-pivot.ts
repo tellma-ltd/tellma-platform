@@ -3,7 +3,19 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, Injector, input, untracked, ViewEncapsulation, type InputSignal, type Signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  Injector,
+  input,
+  untracked,
+  ViewEncapsulation,
+  type InputSignal,
+  type Signal,
+} from '@angular/core';
 import {
   TmDisplayNames,
   TmEntities,
@@ -15,6 +27,7 @@ import {
   type TmReportCubeCell,
   type TmReportCubeMember,
   type TmReportResult,
+  type TmVisibleData,
 } from '@tellma/core';
 import { TM_UI_TRANSLATE, TmL10n } from '@tellma/core-ui';
 import { TmPivot, type TmPivotCell, type TmPivotMember, type TmPivotModel, type TmPivotWidths } from '@tellma/core-ui/pivot';
@@ -83,6 +96,67 @@ interface TmLabelledModel extends TmPivotModel {
 /** The pivot's ranks of siblings: the phantom first, "(None)" last. */
 const RANKS: Readonly<Record<TmReportCubeMember['kind'], number>> = { Phantom: 0, Member: 1, Total: 1, None: 2 };
 
+// The page context's caps on the visible rows and columns (spec 0026 §9.3).
+/** The most rows the page context lists. */
+const VISIBLE_ROWS = 200;
+/** The most columns the page context lists. */
+const VISIBLE_COLUMNS = 50;
+
+/** One shown member of an axis, in compact form: its own row or column, or an expanded parent's subtotal column. */
+interface TmShownMember {
+  /** The member. */
+  readonly member: TmPivotMember;
+  /** Whether this is an expanded parent's subtotal column, after its children. */
+  readonly subtotal: boolean;
+}
+
+/**
+ * An axis's shown members in compact form, as the pivot lays them out: each
+ * member, then its children while it is expanded, depth first in display
+ * order, and the total last. On the rows a parent's own row carries its
+ * subtotal; on the columns an expanded parent's subtotal column follows its
+ * children.
+ *
+ * @param members - The axis's members, in display order (pre-order).
+ * @param expanded - The expanded members.
+ * @param columns - Whether the axis is the columns'.
+ * @returns The shown members.
+ */
+function shownMembers(members: readonly TmPivotMember[], expanded: ReadonlySet<number>, columns: boolean): TmShownMember[] {
+  const ids = new Set(members.map((member) => member.id));
+  const totals = members.filter((member) => member.kind === 'total');
+  const parents = new Set(members.map((member) => member.parent));
+  const shown = new Set<number>();
+  const out: TmShownMember[] = [];
+  // The expanded column parents whose subtotal waits for their children.
+  const open: TmPivotMember[] = [];
+  for (const member of members) {
+    if (member.kind === 'total') {
+      continue;
+    }
+    // A first-level member hangs under nothing, an unknown parent or the total.
+    const parent = member.parent;
+    const root = parent === null || !ids.has(parent) || totals.some((total) => total.id === parent);
+    if (!root && !(shown.has(parent) && expanded.has(parent))) {
+      continue;
+    }
+    // The subtrees walked past close with their subtotals.
+    while (open.length > 0 && open[open.length - 1]!.id !== (root ? null : parent)) {
+      out.push({ member: open.pop()!, subtotal: true });
+    }
+    shown.add(member.id);
+    if (columns && parents.has(member.id) && expanded.has(member.id)) {
+      open.push(member);
+    } else {
+      out.push({ member, subtotal: false });
+    }
+  }
+  while (open.length > 0) {
+    out.push({ member: open.pop()!, subtotal: true });
+  }
+  return [...out, ...totals.map((member) => ({ member, subtotal: false }))];
+}
+
 /**
  * Indexes one axis: members by id, children by parent, the deepest members.
  *
@@ -148,12 +222,12 @@ function factsOf(result: TmReportResult, resolve: (path: string) => TmPathResolu
   // Attributes show beside the rows' one dimension.
   const attributes = result.columns.filter((column) => column.role === 'Attribute' && column.axis !== 1);
 
-  // --- A text dimension's or attribute's slots, by their names as a display row carries them ---
+  // --- A text dimension's or attribute's slots, by the wire names a display row carries them under ---
   const slots = new Map<TmReportColumn, readonly string[] | null>();
   for (const column of [...[...dimensions.values()].map((dimension) => dimension.column), ...attributes]) {
     if (column.kind === 'Text' && column.path !== undefined) {
       const end = resolve(column.path)?.end;
-      slots.set(column, end?.kind === 'text' ? end.slots.map((slot) => slot.name.charAt(0).toLowerCase() + slot.name.slice(1)) : null);
+      slots.set(column, end?.kind === 'text' ? end.slots.map((slot) => slot.json) : null);
     }
   }
 
@@ -183,7 +257,7 @@ function factsOf(result: TmReportResult, resolve: (path: string) => TmPathResolu
  *
  * @param key - The member's key.
  * @param display - The display row.
- * @param names - The slots' camel-cased names; `null` when unknown.
+ * @param names - The slots' wire names; `null` when unknown.
  * @returns The slots' values.
  */
 function slotsOf(key: TmJson | undefined, display: TmJson | undefined, names: readonly string[] | null | undefined): readonly TmJson[] {
@@ -356,6 +430,58 @@ export class ɵTmReportPivot {
       columnLabels: columns.labels,
     };
   });
+
+  /**
+   * What the pivot shows, as the page context lists it: the shown rows by
+   * the row header, the attributes and the shown columns (one per column
+   * group and measure), at most 200 rows by 50 columns. A cell holds its
+   * value's text.
+   */
+  readonly #visible: Signal<TmVisibleData> = computed(() => {
+    const model = this.model();
+    const expanded = this.expanded();
+    const total = this.#localization.ɵtext('tm.report.total')();
+    // A phantom reads as the pivot draws it: its parent's label with "(direct)".
+    const direct = this.#translate('pivot.direct')();
+    const labelOf = (member: TmPivotMember): string => (member.kind === 'phantom' ? `${member.label} ${direct}` : member.label);
+    const rows = shownMembers(model.rows, expanded.rows, false);
+    const measures = model.measures.length > 0 ? model.measures : [''];
+    // --- The columns: the row header, the attributes, then each shown column group by measure ---
+    const groups = shownMembers(model.columns, expanded.columns, true).flatMap(({ member, subtotal }) =>
+      measures.map((measure, index) => ({
+        path: `${member.id}${subtotal ? '.subtotal' : ''}.${index}`,
+        label: [labelOf(member), ...(subtotal ? [total] : []), ...(measures.length > 1 ? [measure] : [])].join(' / '),
+        member: member.id,
+        measure: index,
+      })),
+    );
+    const lead = [{ path: 'row', label: model.rowLabel }, ...model.attributeLabels.map((label, index) => ({ path: `attribute.${index}`, label }))];
+    const columns = [...lead, ...groups].slice(0, VISIBLE_COLUMNS);
+    const data = groups.slice(0, Math.max(0, VISIBLE_COLUMNS - lead.length));
+    return {
+      columns: columns.map(({ path, label }) => ({ path, label })),
+      rows: rows.slice(0, VISIBLE_ROWS).map(({ member }) => {
+        const cells: Record<string, TmJson> = { row: labelOf(member) };
+        model.attributeLabels.forEach((_, index) => (cells[`attribute.${index}`] = member.attributes?.[index] ?? null));
+        for (const column of data) {
+          cells[column.path] = model.text(member.id, column.member, column.measure);
+        }
+        return { id: null, cells };
+      }),
+      total: rows.length,
+      truncated: rows.length > VISIBLE_ROWS,
+    };
+  });
+
+  /** Lends the host what the pivot shows, for the page context, while it renders. */
+  constructor() {
+    this.#host.ɵvisible.set(this.#visible);
+    inject(DestroyRef).onDestroy(() => {
+      if (untracked(this.#host.ɵvisible) === this.#visible) {
+        this.#host.ɵvisible.set(null);
+      }
+    });
+  }
 
   /**
    * Writes an axis's expanded members to the host.

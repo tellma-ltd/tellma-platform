@@ -1229,6 +1229,66 @@ export class TmSettingsPageHarness extends ComponentHarness {
 }
 
 // @public
+export class TmShareDialogHarness extends ComponentHarness {
+    add(section: 'people' | 'roles', label: string): Promise<void>;
+    cancel(): Promise<void>;
+    getCancelLabel(): Promise<string>;
+    getCannotReadChip(): Promise<{
+        readonly text: string;
+        readonly pressed: boolean;
+    } | null>;
+    getCapped(): Promise<string | null>;
+    getEveryone(): Promise<TmSwitchHarness | null>;
+    getFailure(): Promise<string | null>;
+    getGrant(section: 'people' | 'roles', name: string): Promise<TmShareGrantHarness>;
+    getGrants(section: 'people' | 'roles'): Promise<TmShareGrantRow[]>;
+    getHidden(): Promise<string | null>;
+    getMembers(): Promise<TmShareMemberRow[]>;
+    getOwner(): Promise<string | null>;
+    getPicker(section: 'people' | 'roles'): Promise<TmEntityMultiFieldHarness>;
+    getSelectedTab(): Promise<string | null>;
+    getState(): Promise<TmShareDialogState>;
+    getTabs(): Promise<string[]>;
+    getTotal(): Promise<string | null>;
+    getWarnings(): Promise<string[]>;
+    hasSection(section: 'people' | 'roles'): Promise<boolean>;
+    hasShowWho(): Promise<boolean>;
+    static hostSelector: string;
+    isSaveEnabled(): Promise<boolean>;
+    save(): Promise<void>;
+    search(text: string): Promise<void>;
+    selectTab(label: string): Promise<void>;
+    showWho(): Promise<void>;
+    toggleCannotRead(): Promise<void>;
+}
+
+// @public
+export type TmShareDialogState = 'error' | 'loading' | 'ready';
+
+// @public
+export class TmShareGrantHarness extends ComponentHarness {
+    static hostSelector: string;
+    read(): Promise<TmShareGrantRow>;
+    remove(): Promise<void>;
+    setAccess(label: string): Promise<void>;
+}
+
+// @public
+export interface TmShareGrantRow {
+    readonly access: string;
+    readonly inactive: boolean;
+    readonly name: string;
+}
+
+// @public
+export interface TmShareMemberRow {
+    readonly cannotRead: string | null;
+    readonly line: string;
+    readonly name: string;
+    readonly service: boolean;
+}
+
+// @public
 export interface TmSupportDialogAlert {
     readonly heading: string | null;
     readonly reference: string | null;

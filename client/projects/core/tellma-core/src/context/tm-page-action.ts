@@ -64,6 +64,11 @@ export interface TmPageAction {
    */
   readonly disabledReason: Signal<string | null>;
   /**
+   * Whether a toggle action is on now, such as a chart's Show as table; a
+   * view marks its button pressed. Absent on an action that is no toggle.
+   */
+  readonly pressed?: Signal<boolean>;
+  /**
    * The confirmation it asks for; required when `destructive`. Its
    * arguments may also be a function of the invocation's, so the texts can
    * follow what is being confirmed, and it may name its cancel button.

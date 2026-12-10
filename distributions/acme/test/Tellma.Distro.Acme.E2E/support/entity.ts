@@ -124,30 +124,48 @@ export async function settleSearch(
  */
 export async function openColumnEditor(page: Page): Promise<Locator> {
   const editor = page.locator('tm-search-columns-form');
+  const button = page.locator('tm-search-host [data-tm-columns]');
+  // The button is active exactly while the editor is open.
   await openPanel(
-    page.locator('tm-search-host [data-tm-columns]'),
+    button,
+    () => button.evaluate((element) => element.classList.contains('tm-grid-header-action--active')),
     editor.locator('tm-path-picker [role="tree"]'),
   );
   return editor;
 }
 
 /**
- * Presses a search page button that opens a panel from a chunk of its own,
- * until the panel shows. The first press loads the chunk; a press while it
- * loads replaces the one before, so pressing again while the panel is not
- * shown never closes it, and a press the page took before it was ready is
- * pressed again.
+ * How long a press waits for its panel's content before the panel's state is
+ * read again: long enough for a cold boot, where the panel's chunks queue
+ * behind the service worker's prefetch.
+ */
+const PANEL_CONTENT_TIMEOUT = 15_000;
+
+/**
+ * Opens a search page panel that loads from a chunk of its own, and waits
+ * for its content. Each button toggles its panel, so a press on a panel that
+ * is open, or opening while its content renders, would close it: the button
+ * is pressed only while the page says the panel is closed, and a press then
+ * waits for the panel's content, not for a timer, before the state is read
+ * again. A press while the chunk loads replaces the one before, so pressing
+ * a panel the page still reads as closed never closes it; a press the page
+ * took before it was ready leaves the panel closed, and is pressed again.
  *
  * @param button - The button.
- * @param shown - A part of the open panel.
+ * @param open - Whether the page holds the panel open: read before every press.
+ * @param shown - A part of the open panel's content.
  */
-async function openPanel(button: Locator, shown: Locator): Promise<void> {
+async function openPanel(
+  button: Locator,
+  open: () => Promise<boolean>,
+  shown: Locator,
+): Promise<void> {
   await expect(async () => {
-    if (!(await shown.isVisible())) {
+    if (!(await open())) {
       await button.click();
     }
-    await expect(shown).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 20_000 });
+    await expect(shown).toBeVisible({ timeout: PANEL_CONTENT_TIMEOUT });
+  }).toPass({ timeout: 2 * PANEL_CONTENT_TIMEOUT });
 }
 
 /**
@@ -182,8 +200,10 @@ export function treeItem(editor: Locator, key: string): Locator {
  */
 export async function openFilters(page: Page): Promise<Locator> {
   const filters = page.locator('tm-search-filters-form');
+  const button = page.locator('tm-search-host [data-tm-filters]');
   await openPanel(
-    page.locator('tm-search-host [data-tm-filters]'),
+    button,
+    async () => (await button.getAttribute('aria-expanded')) === 'true',
     filters.locator('tm-expression-editor textarea'),
   );
   return filters;
@@ -198,10 +218,11 @@ export async function openFilters(page: Page): Promise<Locator> {
  */
 export async function openColumnFilter(page: Page, key: string): Promise<Locator> {
   const panel = page.locator('.tm-popover__panel:has(tm-column-filter)');
-  // The first press loads the filter's chunk, and a press the page took before it was ready is
-  // pressed again.
+  // The button's active state also means a filter applies, so the panel's own presence says it is
+  // open: its body is created as it opens.
   await openPanel(
     page.locator(`tm-search-host [data-tm-filter][data-key="${key}"]`),
+    async () => (await panel.count()) > 0,
     panel.locator('tm-column-filter'),
   );
   return panel;

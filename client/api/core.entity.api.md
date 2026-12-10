@@ -35,9 +35,11 @@ export interface TmActionDialogContext<A = TmJsonObject> {
 
 // @public
 export interface TmActionDialogRunOptions<A> {
+    readonly action?: string;
     readonly failed?: (error: unknown) => void;
     readonly form?: FieldTree<A>;
     readonly ids?: readonly TmId[];
+    readonly include?: readonly string[];
     readonly keepOpen?: boolean;
     readonly report?: (outcome: TmEntityActionOutcome) => TmEntityActionOutcome;
     readonly rethrow?: readonly TmApiErrorKind[];

@@ -195,6 +195,9 @@ class TmTestStudioPage {
 /** How many times the plain page's actions ran, by id. */
 const ran: string[] = [];
 
+/** Whether the plain page's Export, a toggle, is pressed. */
+const exportPressed = signal(false);
+
 /** A coded page outside the details host: its own header with the action bar over its own page context and actions, its menu ones unless the setup drops them. */
 @Component({
   selector: 'tm-test-plain-page',
@@ -233,6 +236,7 @@ class TmTestPlainPage {
         id: `report.${name}`,
         labelKey: `tm.testHatch.${name}`,
         ...(name === 'refresh' && { icon: 'refresh-cw' }),
+        ...(name === 'export' && { pressed: exportPressed }),
         group,
         order,
         enabled: signal(true),
@@ -844,6 +848,20 @@ describe("the details page's hatch", () => {
       await menu.clickItem('Share');
       await tmSettle();
       expect(ran).toEqual(['export', 'share']);
+    });
+
+    it("marks a toggle's button pressed, and leaves a plain button unmarked", async () => {
+      exportPressed.set(false);
+      await start({});
+      await TestBed.inject(Router).navigateByUrl('/17/aging');
+      await tmSettleUntil(() => document.querySelector('tm-page-action-bar-view') !== null, 'the bar loads');
+      const button = (id: string): HTMLElement => document.querySelector<HTMLElement>(`tm-page-action-bar-view [data-tm-action="${id}"]`)!;
+
+      expect(button('report.export').getAttribute('aria-pressed')).toBe('false');
+      expect(button('report.refresh').hasAttribute('aria-pressed')).toBe(false);
+      exportPressed.set(true);
+      await tmSettle();
+      expect(button('report.export').getAttribute('aria-pressed')).toBe('true');
     });
 
     it("keeps the More actions trigger's place, disabled, when the page has no menu actions", async () => {
