@@ -386,6 +386,17 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-502: pivot spec gaps go to Ahmad (PC-197)
+
+PC-197's first review raised two gaps in the pivot specs; neither blocks.
+
+- **Dimension numbering.** Spec 0033 §9.1 refers to "the dimension" in a way that reads both as one global index and as one per axis. The server docs that landed with PC-185 and PC-186 number per axis, so the client now keys dimensions by (axis, index). PC-187 was told to emit per-axis numbering and document it.
+  - For Ahmad: amend §9.1 to say per axis.
+- **Expansion across runs.** Spec 0034 doesn't say what happens to a pivot's expansion when it re-runs. PC-197 drops the expansion on a run with other arguments, because member ids mean other members. On a same-arguments run (Refresh, or the §3.7 stale return that restores a saved expansion and then runs), it carries the expansion over by member identity.
+  - For Ahmad: confirm, and add a line to 0034.
+- **§8.5 and §8.6 corrections** (addendum, PC-187 R1). §8.5 step 5's extra `Code` column in member statements has no consumer in §9.3's display row, and a tree entity without a `Code` could not plan. PC-187 leaves it out; a code still shows through a display-name prefix or as an attribute. §8.6's worked example can't come from real lines (a single 2,000 line can't be 500 corporate), so PC-187 pins the exact table as a unit vector.
+  - For Ahmad: drop `Code` from §8.5 step 5, and correct §8.6's example.
+
 ## D-501: D-031's revisit clause for `./reports` and core-ui `./chart` (PC-197)
 
 PC-197's first review counted a third raise on two ceilings.
