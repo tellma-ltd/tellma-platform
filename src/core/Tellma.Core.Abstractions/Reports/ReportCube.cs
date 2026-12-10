@@ -17,9 +17,13 @@ namespace Tellma.Core.Abstractions.Reports
     ///         row dimension and a column dimension can both be 0.
     ///     </para>
     ///     <para>
-    ///         Member ids are numbered after sorting, over the members the run's surviving facts
-    ///         produce: the same data gives the same ids, but a run whose arguments or data add or
-    ///         remove a member renumbers the members after it.
+    ///         Member ids are numbered in pre-order after sorting, over the members the run's
+    ///         surviving facts produce, and hold within one result only. Two runs number their
+    ///         members alike only for the same arguments, data, content language, culture and
+    ///         calendar: a member added or removed renumbers the members after it, and a
+    ///         navigation's or a text's members sort by their display text in the request's
+    ///         language, culture and calendar. To match members across runs, match each member's
+    ///         chain of dimension, kind and key from its axis's root.
     ///     </para>
     /// </remarks>
     /// <param name="RowLevels">The row axis's levels present in the data, by dimension, then level.</param>
@@ -44,8 +48,10 @@ namespace Tellma.Core.Abstractions.Reports
 
     /// <summary>One member of a pivot axis.</summary>
     /// <param name="Id">
-    ///     The member's id within its axis, numbered in pre-order after the members are sorted: the
-    ///     axis total is 0, and the other members count from 1.
+    ///     The member's id within its axis and this result, numbered in pre-order after the members
+    ///     are sorted: the axis total is 0, and the other members count from 1. Another run may
+    ///     number the same member otherwise; across runs, a member is its chain of dimension, kind
+    ///     and key.
     /// </param>
     /// <param name="Parent">The member one level up; null for the axis total, and for a first-level member of an axis without one.</param>
     /// <param name="Depth">0 for the axis total, 1 for the first level, and so on.</param>
@@ -57,7 +63,11 @@ namespace Tellma.Core.Abstractions.Reports
     ///     for the axis total.
     /// </param>
     /// <param name="Key">The member's id or value; null for (None) and the axis total.</param>
-    /// <param name="Display">A navigation's or a text term's display row; null otherwise.</param>
+    /// <param name="Display">
+    ///     A navigation's or a text term's display row, an object named in camelCase with its
+    ///     absent values left out: a navigation's id and display-name columns, or a text's slots;
+    ///     null otherwise.
+    /// </param>
     /// <param name="Attributes">The member's attribute values, parallel to its dimension's attributes; null for none.</param>
     public sealed record CubeMember(
         int Id,

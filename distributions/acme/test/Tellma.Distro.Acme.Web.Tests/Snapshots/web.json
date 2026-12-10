@@ -25682,7 +25682,7 @@
         "properties": {
           "id": {
             "type": "integer",
-            "description": "The member's id within its axis, numbered in pre-order after the members are sorted: the\naxis total is 0, and the other members count from 1.",
+            "description": "The member's id within its axis and this result, numbered in pre-order after the members\nare sorted: the axis total is 0, and the other members count from 1. Another run may\nnumber the same member otherwise; across runs, a member is its chain of dimension, kind\nand key.",
             "format": "int32"
           },
           "parent": {
@@ -25729,7 +25729,7 @@
                 "type": "null"
               },
               {
-                "description": "A navigation's or a text term's display row; null otherwise.",
+                "description": "A navigation's or a text term's display row, an object named in camelCase with its\nabsent values left out: a navigation's id and display-name columns, or a text's slots;\nnull otherwise.",
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]

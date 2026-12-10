@@ -5,6 +5,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using System.Globalization;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
@@ -19,15 +20,31 @@ namespace Tellma.Core.IntegrationTests.Reports
 {
     /// <summary>
     ///     The pivots: two trees rolled up cell by cell as SQL Server reads the same rows, the same
-    ///     members and ids from two runs with the same arguments, a text member's display row, a
-    ///     measure failing in a subtotal named by its captions, a tree shown whole under a filtered
-    ///     read of it, and the leaf rows' cap.
+    ///     members and ids from two runs with the same arguments, a text member's display row, a tree
+    ///     attribute that reads a parameter, a measure failing in a subtotal named by its captions as
+    ///     a 422 or in the log of a 500, a tree shown whole under a filtered read of it, and the leaf
+    ///     rows' cap.
     /// </summary>
     public sealed partial class ReportRunTests
     {
         /// <summary>The links' measures: a count, an integer sum, their ratio, and the greatest and least text.</summary>
         private const string LinkMeasures = /*lang=json,strict*/ """
             [ { "expr": "count()" }, { "expr": "sum(Id)" }, { "expr": "sum(Id) / count()" }, { "expr": "max(OtherNode.Code)" }, { "expr": "min(Node.Name)" } ]
+            """;
+
+        /// <summary>
+        ///     Widgets by kind and code, then by the year they are due: each widget's divisor is
+        ///     non-zero, but Plain's W1, W3 and W5 add 1, -2 and 1 in 2026.
+        /// </summary>
+        private const string PlainSubtotalFailure = /*lang=json,strict*/ """
+            {
+              "formatVersion": 1,
+              "pivot": {
+                "rows": [ { "path": "Kind" }, { "path": "Code" } ],
+                "columns": [ { "expr": "year(DueOn)" } ],
+                "measures": [ { "expr": "count()" }, { "expr": "count() / sum(if(Code = 'W3', -2, 1))" } ]
+              }
+            }
             """;
 
         /// <summary>A grant to read every link.</summary>
@@ -135,19 +152,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Pivot failure", ReadWidgets);
 
-            // Each widget's divisor is non-zero, but Plain's W1, W3 and W5 add 1, -2 and 1 in 2026.
-            const string Document = /*lang=json,strict*/ """
-                {
-                  "formatVersion": 1,
-                  "pivot": {
-                    "rows": [ { "path": "Kind" }, { "path": "Code" } ],
-                    "columns": [ { "expr": "year(DueOn)" } ],
-                    "measures": [ { "expr": "count()" }, { "expr": "count() / sum(if(Code = 'W3', -2, 1))" } ]
-                  }
-                }
-                """;
-
-            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => fixture.RunAsync(subject, Inline(ReportKind.Pivot, Document)));
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => fixture.RunAsync(subject, Inline(ReportKind.Pivot, PlainSubtotalFailure)));
 
             // --- Fancy and its widgets evaluate first; Plain's subtotal in 2026 fails, named by its one outer caption ---
             ValidationError error = Assert.Single(refused.Errors);
@@ -155,6 +160,53 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Equal((ArithmeticFailureException.DivideByZero, "/pivot/measures/1"), (error.Arguments["reason"], error.Arguments["pointer"]));
             Assert.Equal(["Plain"], Assert.IsAssignableFrom<IEnumerable<string?>>(error.Arguments["row"]));
             Assert.Equal(["2026"], Assert.IsAssignableFrom<IEnumerable<string?>>(error.Arguments["column"]));
+        }
+
+        [Fact]
+        public async Task The_same_pivot_failure_is_a_500_whose_error_log_names_the_measure_and_the_cell_for_a_document_only_a_developer_can_fix()
+        {
+            await using ServiceProvider instance = fixture.Connect.CreateInstance(static services => services.AddFakeLogging());
+            (_, string subject) = await fixture.SeedCallerAsync("Pivot developer", ReadWidgets);
+            int standard = await fixture.NextReportIdAsync();
+            await fixture.SeedStandardAsync(ConnectDatabase.TenantA, standard, ReportKind.Pivot, PlainSubtotalFailure);
+
+            // --- A standard report and a named inline report: the caller learns only of a server error ---
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.RunAsync(subject, new ReportRunRequest(standard, null, null), services: instance));
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.RunAsync(subject, Inline(ReportKind.Pivot, PlainSubtotalFailure, name: "widgets-by-year"), services: instance));
+
+            // --- Each logged at Error with the measure, the reason and the cell's row and column captions ---
+            Assert.Equal(
+                [
+                    (LogLevel.Error, "/pivot/measures/1", ArithmeticFailureException.DivideByZero, ", at row [Plain] and column [2026]"),
+                    (LogLevel.Error, "/pivot/measures/1", ArithmeticFailureException.DivideByZero, ", at row [Plain] and column [2026]"),
+                ],
+                MeasureFailures(instance).Select(static record => (
+                    record.Level,
+                    record.GetStructuredStateValue("Pointer"),
+                    record.GetStructuredStateValue("Reason"),
+                    record.GetStructuredStateValue("Cell"))));
+        }
+
+        [Fact]
+        public async Task A_tree_attribute_reads_its_parameter_in_the_member_statement_and_an_omitted_one_there_is_an_absent_key()
+        {
+            (_, string subject) = await fixture.SeedCallerAsync("Tree parameter", ReadLinks, ReadNodes);
+            const string Document = /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "parameters": [ { "key": "Under", "type": "Numeric" } ],
+                  "pivot": { "rows": [ { "path": "Node", "attributes": [ { "expr": "descendantOf(Node.Id, @Under)" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] }
+                }
+                """;
+
+            ReportResult supplied = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, Document, arguments: Arguments(("Under", "2")), root: ReportRunDatabase.Links));
+            ReportResult omitted = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, Document, root: ReportRunDatabase.Links));
+
+            // --- Supplied: the nodes at or below N11, each phantom as its node ---
+            Assert.Equal(["N1 out", "N1 (own) out", "N11 in", "N11 (own) in", "N111 in", "N12 out", "N2 out"], Below(supplied));
+
+            // --- Omitted: outside a filter, a having or a condition the parameter is an absent key, which identifies no node ---
+            Assert.Equal(["N1 out", "N1 (own) out", "N11 out", "N11 (own) out", "N111 out", "N12 out", "N2 out"], Below(omitted));
         }
 
         [Fact]
@@ -241,6 +293,14 @@ namespace Tellma.Core.IntegrationTests.Reports
                 CubeMemberKind.Phantom => member.Display!.Value.GetProperty("code").GetString() + " (own)",
                 CubeMemberKind.Member or CubeMemberKind.None or _ => member.Display?.GetProperty("code").GetString() ?? "(None)",
             };
+        }
+
+        /// <summary>Each row member's code, then whether its one attribute, a hierarchy predicate, holds.</summary>
+        /// <param name="result">The pivot's result.</param>
+        /// <returns>One line per row member: its caption, then <c>in</c> or <c>out</c>.</returns>
+        private static List<string> Below(ReportResult result)
+        {
+            return [.. result.Cube!.RowMembers.Select(static member => Caption(member) + (member.Attributes![0]!.Value.GetBoolean() ? " in" : " out"))];
         }
 
         /// <summary>A cell value as its text: a number's or a string's, without the JSON quotes.</summary>

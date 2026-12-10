@@ -29,6 +29,30 @@ namespace Tellma.Core.Reports
     /// <param name="Calendar">The request's calendar, which dates in a display name render in.</param>
     internal sealed record CubeCulture(IDisplayNames DisplayNames, int Slot, CultureInfo Culture, ICalendarSystem Calendar);
 
+    /// <summary>The phases of a cube's build, in the order it runs them.</summary>
+    internal enum CubePhase
+    {
+        /// <summary>Reading the rows into each axis's members.</summary>
+        Members,
+
+        /// <summary>Loading each leaf row into its cell.</summary>
+        Load,
+
+        /// <summary>Folding the cells up the row chains.</summary>
+        RowFold,
+
+        /// <summary>Folding the cells up the column chains.</summary>
+        ColumnFold,
+
+        /// <summary>Evaluating every cell's measures.</summary>
+        Evaluate,
+    }
+
+    /// <summary>A view into a build for tests: how often it looks at its cancellation token, and each phase as it starts.</summary>
+    /// <param name="CheckEvery">How many rows or cells pass between two looks at the token; a power of two.</param>
+    /// <param name="Entering">Called as each phase starts.</param>
+    internal sealed record CubeProbe(int CheckEvery, Action<CubePhase> Entering);
+
     // Spec 0033 §8.6 and §9.3: the cube builder rolls a pivot's leaf rows up in C#. It reads the
     // leaf rows in a canonical order (their exact keys), so nothing it emits depends on the order SQL
     // returned them in; builds each axis's member tree dimension by dimension; sorts and numbers the
@@ -68,6 +92,12 @@ namespace Tellma.Core.Reports
         /// <summary>The run's cancellation.</summary>
         private readonly CancellationToken _cancellationToken;
 
+        /// <summary>One less than the rows or cells between two looks at the cancellation token, a power of two.</summary>
+        private readonly int _checkMask;
+
+        /// <summary>The test's view into the build; null in a run.</summary>
+        private readonly CubeProbe? _probe;
+
         /// <summary>The rows and cells handled so far, which pace the looks at the cancellation token.</summary>
         private int _ticks;
 
@@ -82,6 +112,7 @@ namespace Tellma.Core.Reports
         /// <param name="evaluator">The run's evaluator.</param>
         /// <param name="limits">The caps.</param>
         /// <param name="culture">How members read in the request.</param>
+        /// <param name="probe">The test's view into the build; null in a run.</param>
         /// <param name="cancellationToken">The run's cancellation.</param>
         private CubeBuilder(
             CubeLayout layout,
@@ -91,6 +122,7 @@ namespace Tellma.Core.Reports
             MeasureEvaluator evaluator,
             CubeLimits limits,
             CubeCulture culture,
+            CubeProbe? probe,
             CancellationToken cancellationToken)
         {
             _layout = layout;
@@ -102,6 +134,8 @@ namespace Tellma.Core.Reports
             _culture = culture;
             _captions = new CubeColumn.TextOrder(culture.Culture.CompareInfo);
             _cancellationToken = cancellationToken;
+            _checkMask = (probe?.CheckEvery ?? CheckEvery) - 1;
+            _probe = probe;
         }
 
         /// <summary>Builds a pivot's cube.</summary>
@@ -112,10 +146,13 @@ namespace Tellma.Core.Reports
         /// <param name="evaluator">The run's evaluator of the measures.</param>
         /// <param name="limits">The caps.</param>
         /// <param name="culture">How members read in the request.</param>
-        /// <param name="cancellationToken">Cancels the build; observed every 4,096 rows or cells.</param>
+        /// <param name="cancellationToken">Cancels the build; observed every 4,096 rows or cells, in every phase.</param>
         /// <returns>The cube.</returns>
         /// <exception cref="LimitExceededException">An axis has more members, or the cube more cells or cells times partials, than its cap.</exception>
-        /// <exception cref="CubeMeasureFailedException">A measure divided by zero or overflowed in a cell, or a partial overflowed folding.</exception>
+        /// <exception cref="CubeMeasureFailedException">
+        ///     A measure divided by zero or overflowed in a cell, or a cell's partials overflowed
+        ///     loading or folding; the first such cell in member order.
+        /// </exception>
         /// <exception cref="OperationCanceledException">The build was cancelled.</exception>
         public static ReportCube Build(
             CubeLayout layout,
@@ -127,6 +164,38 @@ namespace Tellma.Core.Reports
             CubeCulture culture,
             CancellationToken cancellationToken)
         {
+            return Build(layout, leaf, members, measures, evaluator, limits, culture, probe: null, cancellationToken);
+        }
+
+        /// <summary>Builds a pivot's cube under a test's view into the build.</summary>
+        /// <param name="layout">The pivot's layout among the rows' columns.</param>
+        /// <param name="leaf">The leaf rows, each a combination of keys that survived the pivot's having, with its partials.</param>
+        /// <param name="members">The member statements' rows, one per tree dimension in the layout's order.</param>
+        /// <param name="measures">The pivot's measures, whose partials sit among the leaf rows' columns.</param>
+        /// <param name="evaluator">The run's evaluator of the measures.</param>
+        /// <param name="limits">The caps.</param>
+        /// <param name="culture">How members read in the request.</param>
+        /// <param name="probe">The test's view into the build; null for none.</param>
+        /// <param name="cancellationToken">Cancels the build; observed at the probe's interval, else every 4,096 rows or cells, in every phase.</param>
+        /// <returns>The cube.</returns>
+        /// <exception cref="LimitExceededException">An axis has more members, or the cube more cells or cells times partials, than its cap.</exception>
+        /// <exception cref="CubeMeasureFailedException">
+        ///     A measure divided by zero or overflowed in a cell, or a cell's partials overflowed
+        ///     loading or folding; the first such cell in member order.
+        /// </exception>
+        /// <exception cref="OperationCanceledException">The build was cancelled.</exception>
+        /// <exception cref="ArgumentException">The probe's interval is not a positive power of two.</exception>
+        public static ReportCube Build(
+            CubeLayout layout,
+            QueryRowSet leaf,
+            IReadOnlyList<QueryRowSet> members,
+            CompiledMeasures measures,
+            MeasureEvaluator evaluator,
+            CubeLimits limits,
+            CubeCulture culture,
+            CubeProbe? probe,
+            CancellationToken cancellationToken)
+        {
             ArgumentNullException.ThrowIfNull(layout);
             ArgumentNullException.ThrowIfNull(leaf);
             ArgumentNullException.ThrowIfNull(members);
@@ -134,7 +203,9 @@ namespace Tellma.Core.Reports
             ArgumentNullException.ThrowIfNull(evaluator);
             ArgumentNullException.ThrowIfNull(limits);
             ArgumentNullException.ThrowIfNull(culture);
-            return new CubeBuilder(layout, leaf, members, measures, evaluator, limits, culture, cancellationToken).Run();
+            return probe is not null && (probe.CheckEvery <= 0 || (probe.CheckEvery & (probe.CheckEvery - 1)) != 0)
+                ? throw new ArgumentException($"A cube probe looks at the cancellation token every {probe.CheckEvery} rows or cells; a positive power of two is needed.", nameof(probe))
+                : new CubeBuilder(layout, leaf, members, measures, evaluator, limits, culture, probe, cancellationToken).Run();
         }
 
         /// <summary>Runs the build.</summary>
@@ -148,6 +219,7 @@ namespace Tellma.Core.Reports
             }
 
             // --- The dimensions, the leaf rows in canonical order, and each row's member of each dimension ---
+            Enter(CubePhase.Members);
             Dimension[] rows = [.. _layout.Rows.Select(Open)];
             Dimension[] columns = [.. _layout.Columns.Select(Open)];
             _order = Canonical([.. rows, .. columns]);
@@ -174,10 +246,17 @@ namespace Tellma.Core.Reports
         /// <summary>Looks at the cancellation token every 4,096 rows or cells.</summary>
         private void Tick()
         {
-            if ((++_ticks & (CheckEvery - 1)) == 0)
+            if ((++_ticks & _checkMask) == 0)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
             }
+        }
+
+        /// <summary>Marks the start of a phase for a test's probe.</summary>
+        /// <param name="phase">The phase.</param>
+        private void Enter(CubePhase phase)
+        {
+            _probe?.Entering(phase);
         }
 
         // ---------------------------------------------------------------------------------------

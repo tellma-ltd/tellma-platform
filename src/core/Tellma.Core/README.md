@@ -2185,13 +2185,18 @@ list, a summary, a chart or a pivot under the caller's permissions and shapes th
   checked as members and cells appear (`413 Report.TooManyCells`), and the build observes the
   request's cancellation every 4,096 rows or cells. Members sort by kind (a phantom first, `(None)`
   last), then by value or by caption under the request's culture with digits compared as numbers,
-  and are numbered in pre-order per axis; the same rows in any order give byte-identical cubes. A
-  cell travels as one array, `[row, column, v0, v1, …]`.
+  and are numbered in pre-order per axis; the same rows in any order give byte-identical cubes. Ids
+  hold within one result: another run's arguments, data, language, culture or calendar can number
+  the same member otherwise, so a member is matched across runs by its chain of dimension, kind and
+  key. A cell travels as one array, `[row, column, v0, v1, …]`.
 - **Measure failures.** A division by zero or an overflow, raised by SQL or by the totals, is
   `422 Report.MeasureFailed` when the document's user can fix it (an owned stored report, an unnamed
   inline one), logged at Information; otherwise (a standard report, a named inline report, a coded
   one) it is a `500`, logged at Error with the failing cell. A pivot names the first failing cell
   in (row, column) order by its members' captions, outermost dimension first; a total names none.
+  A sum that passes 38 digits while loading or folding marks its cell and every cell it folds into,
+  and a marked cell fails as an overflow at `/pivot/measures` when the evaluation reaches it, so an
+  earlier cell's own failure still comes first.
 - **Telemetry.** Every run is timed by kind, source and outcome (`tellma.reports.run.duration`),
   counts its rows (a pivot's leaf rows) and its cancellations, and runs under a `report run` span tagged with the report's
   id or inline name and its kind. An unnamed inline report's name is empty, which tells it from a

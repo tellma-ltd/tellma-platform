@@ -19,16 +19,29 @@ namespace Tellma.Core.Reports
     /// <summary>The cube builder: the cells.</summary>
     internal sealed partial class CubeBuilder
     {
+        /// <summary>The cells whose partials overflowed, or that folded in a cell that did; null while none has.</summary>
+        private HashSet<int>? _overflowed;
+
+        /// <summary>The first overflow, which an overflowed cell fails with.</summary>
+        private QueryexEvaluationException? _overflow;
+
         // Spec 0033 §8.6 steps 3-6: each leaf row loads its partials into the cell of its deepest row
         // and column members; the cells fold into their parents up the row chains, then up the column
-        // chains, each fold once per cell and partial; then every cell evaluates every measure, in
-        // (row id, column id) order, so the first failure is the first failing cell in member order.
+        // chains, each fold once per cell and partial; then every cell evaluates every measure.
+        // §8.11 "Several failures": the run names the first failing cell in member order, so a sum
+        // that passes 38 digits while loading or folding does not fail at once. Its cell is marked,
+        // every cell that folds it in is marked with it (its own sum holds the overflowed one), and
+        // the evaluation, in (row id, column id) order, fails at the first cell that is marked or
+        // whose measure fails. Marking costs nothing until a sum overflows.
         /// <summary>Loads, folds and evaluates the cells.</summary>
         /// <param name="rows">The row axis, numbered.</param>
         /// <param name="columns">The column axis, numbered.</param>
         /// <returns>The cells, by row id, then column id.</returns>
         /// <exception cref="LimitExceededException">The cells, or the cells times the partials, pass their caps.</exception>
-        /// <exception cref="CubeMeasureFailedException">A partial overflows, or a measure divides by zero or overflows.</exception>
+        /// <exception cref="CubeMeasureFailedException">
+        ///     The first failing cell in member order: one whose partials overflowed, or whose measure
+        ///     divides by zero or overflows.
+        /// </exception>
         private List<CubeCell> Cells(Axis rows, Axis columns)
         {
             IReadOnlyList<MeasurePartial> partials = _measures.Partials;
@@ -38,6 +51,7 @@ namespace Tellma.Core.Reports
             int[] columnParents = Parents(columns);
 
             // --- Load: each leaf row's partials into its leaf cell; an absent partial contributes nothing ---
+            Enter(CubePhase.Load);
             Array[] buffers = [.. partials.Select(partial => _leaf.GetBuffer(partial.Ordinal))];
             for (int position = 0; position < _order.Length; position++)
             {
@@ -46,6 +60,11 @@ namespace Tellma.Core.Reports
                 int row = rows.Members[rows.Deepest[position]].Id;
                 int column = columns.Members[columns.Deepest[position]].Id;
                 int cell = map.GetOrAdd(row, column, out _);
+                if (Overflowed(cell))
+                {
+                    continue;
+                }
+
                 try
                 {
                     for (int partial = 0; partial < partials.Count; partial++)
@@ -58,11 +77,12 @@ namespace Tellma.Core.Reports
                 }
                 catch (QueryexEvaluationException failure)
                 {
-                    throw Failed(null, failure, rows, row, columns, column);
+                    Overflow(cell, failure);
                 }
             }
 
             // --- Fold up the rows: children before parents, since a child's id is greater ---
+            Enter(CubePhase.RowFold);
             for (int row = rowParents.Length - 1; row >= 0; row--)
             {
                 if (rowParents[row] is int parent and >= 0 && map.Columns(row) is List<int> present)
@@ -71,12 +91,13 @@ namespace Tellma.Core.Reports
                     {
                         Tick();
                         int column = present[index];
-                        Merge(map, table, (parent, column), (row, column), rows, columns);
+                        _ = Merge(map, table, (parent, column), (row, column));
                     }
                 }
             }
 
             // --- Fold up the columns, row by row: the greatest column id first, each parent as it appears ---
+            Enter(CubePhase.ColumnFold);
             PriorityQueue<int, int> pending = new();
             for (int row = 0; row < rowParents.Length; row++)
             {
@@ -96,7 +117,7 @@ namespace Tellma.Core.Reports
                     Tick();
                     if (columnParents[column] is int parent and >= 0)
                     {
-                        if (Merge(map, table, (row, parent), (row, column), rows, columns))
+                        if (Merge(map, table, (row, parent), (row, column)))
                         {
                             pending.Enqueue(parent, -parent);
                         }
@@ -104,33 +125,63 @@ namespace Tellma.Core.Reports
                 }
             }
 
+            Enter(CubePhase.Evaluate);
             return Evaluate(map, table, rows, columns);
         }
 
-        /// <summary>Merges one cell into another, adding the target when it is new.</summary>
+        /// <summary>
+        ///     Merges one cell into another, adding the target when it is new. An overflowed source
+        ///     overflows the target with it, and a sum that overflows merging marks the target.
+        /// </summary>
         /// <param name="map">The cells.</param>
         /// <param name="table">The partials.</param>
         /// <param name="target">The target's row and column ids.</param>
         /// <param name="source">The source's row and column ids.</param>
-        /// <param name="rows">The row axis.</param>
-        /// <param name="columns">The column axis.</param>
         /// <returns>Whether the target was new.</returns>
-        private bool Merge(CellMap map, PartialTable table, (int Row, int Column) target, (int Row, int Column) source, Axis rows, Axis columns)
+        private bool Merge(CellMap map, PartialTable table, (int Row, int Column) target, (int Row, int Column) source)
         {
             int into = map.GetOrAdd(target.Row, target.Column, out bool added);
+            int from = map.Find(source.Row, source.Column);
+            if (Overflowed(from) || Overflowed(into))
+            {
+                // A marked target's partials are no longer whole, so nothing more folds into them.
+                _ = _overflowed!.Add(into);
+                return added;
+            }
+
             try
             {
-                table.Merge(into, map.Find(source.Row, source.Column));
+                table.Merge(into, from);
             }
             catch (QueryexEvaluationException failure)
             {
-                throw Failed(null, failure, rows, target.Row, columns, target.Column);
+                Overflow(into, failure);
             }
 
             return added;
         }
 
-        /// <summary>Evaluates every cell's measures and writes the values into one document.</summary>
+        /// <summary>Whether a cell overflowed, or folded in one that did.</summary>
+        /// <param name="cell">The cell.</param>
+        /// <returns>Whether it is marked.</returns>
+        private bool Overflowed(int cell)
+        {
+            return _overflowed is not null && _overflowed.Contains(cell);
+        }
+
+        /// <summary>Marks a cell whose sum passed 38 digits, keeping the first overflow to fail with.</summary>
+        /// <param name="cell">The cell.</param>
+        /// <param name="failure">The overflow.</param>
+        private void Overflow(int cell, QueryexEvaluationException failure)
+        {
+            _ = (_overflowed ??= []).Add(cell);
+            _overflow ??= failure;
+        }
+
+        /// <summary>
+        ///     Evaluates every cell's measures in (row id, column id) order, failing at the first cell
+        ///     that overflowed or whose measure fails, and writes the values into one document.
+        /// </summary>
         /// <param name="map">The cells.</param>
         /// <param name="table">The partials.</param>
         /// <param name="rows">The row axis.</param>
@@ -156,6 +207,13 @@ namespace Tellma.Core.Reports
                     {
                         Tick();
                         int cell = map.Find(row, column);
+
+                        // An overflowed cell fails before its measures, which no one partial's overflow names.
+                        if (Overflowed(cell))
+                        {
+                            throw Failed(null, _overflow!, rows, row, columns, column);
+                        }
+
                         for (int measure = 0; measure < measures; measure++)
                         {
                             MeasureValue value;
@@ -209,7 +267,7 @@ namespace Tellma.Core.Reports
         }
 
         /// <summary>A measure's failure in a cell, with the cell's captions.</summary>
-        /// <param name="measure">The measure; null for a partial that overflowed loading or folding.</param>
+        /// <param name="measure">The measure; null for a cell whose partials overflowed loading or folding.</param>
         /// <param name="failure">The evaluator's failure.</param>
         /// <param name="rows">The row axis.</param>
         /// <param name="row">The cell's row id.</param>
@@ -391,8 +449,8 @@ namespace Tellma.Core.Reports
         }
     }
 
-    /// <summary>A pivot measure that failed in a cell, or a partial that overflowed rolling up.</summary>
-    /// <param name="measure">The measure's position; null for a partial that overflowed, which no one measure owns.</param>
+    /// <summary>A pivot measure that failed in a cell, or a cell whose partials overflowed rolling up.</summary>
+    /// <param name="measure">The measure's position; null for a cell whose partials overflowed, which no one measure owns.</param>
     /// <param name="reason">The reason: <c>divide-by-zero</c> or <c>overflow</c>.</param>
     /// <param name="row">The cell's row captions, outermost first; empty for the total.</param>
     /// <param name="column">The cell's column captions, outermost first; empty for the total.</param>
@@ -400,7 +458,7 @@ namespace Tellma.Core.Reports
     internal sealed class CubeMeasureFailedException(int? measure, string reason, IReadOnlyList<string?> row, IReadOnlyList<string?> column, Exception innerException)
         : Exception($"A pivot measure failed in a cell: {reason}.", innerException)
     {
-        /// <summary>The measure's position; null for a partial that overflowed.</summary>
+        /// <summary>The measure's position; null for a cell whose partials overflowed.</summary>
         public int? Measure { get; } = measure;
 
         /// <summary>The reason: <c>divide-by-zero</c> or <c>overflow</c>.</summary>

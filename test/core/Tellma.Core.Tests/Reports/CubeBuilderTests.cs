@@ -23,8 +23,9 @@ namespace Tellma.Core.Tests.Reports
     /// <summary>
     ///     The cube builder over hand-made leaf rows and member rows: the member chains, phantoms and
     ///     (None), several dimensions on one axis, every combine rule, composite measures over the
-    ///     rolled-up partials, the visual totals a having leaves, member order, every cap, the failing
-    ///     cell's captions, and output that does not depend on the order the rows arrive in.
+    ///     rolled-up partials, the visual totals a having leaves, member order, every cap, cancellation
+    ///     in every phase, the first failing cell in member order and its captions, and output that
+    ///     does not depend on the order the rows arrive in.
     /// </summary>
     /// <param name="fixture">The composed platform, whose engine compiles the measures.</param>
     public sealed class CubeBuilderTests(ReportValidatorFixture fixture) : IClassFixture<ReportValidatorFixture>
@@ -318,12 +319,33 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal((actual, maximum), (refused.Actual, refused.Maximum));
         }
 
-        [Fact]
-        public void A_cancelled_build_stops_while_reading_its_rows()
+        [Theory]
+        [InlineData("Members")]
+        [InlineData("Load")]
+        [InlineData("RowFold")]
+        [InlineData("ColumnFold")]
+        [InlineData("Evaluate")]
+        public void A_build_cancelled_as_a_phase_starts_stops_within_that_phase(string phase)
         {
-            Harness harness = new(fixture, keys: 1, "count()");
-            QueryRowSet leaf = harness.Leaf([Key("Quarter")], [.. Enumerable.Range(0, 5000).Select(static quarter => Row(quarter, 1L))]);
-            _ = Assert.Throws<OperationCanceledException>(() => harness.Build(new CubeLayout([Flat(0)], [], RowTotals: true, ColumnTotals: false), leaf, [], cancelled: true));
+            Harness harness = new(fixture, keys: 2, "count()");
+            QueryRowSet leaf = harness.Leaf([Key("Center"), Key("Quarter")], Row(11, 1, 1L), Row(12, 2, 1L));
+            CubePhase cancelled = Enum.Parse<CubePhase>(phase);
+            using CancellationTokenSource cancellation = new();
+            List<CubePhase> entered = [];
+            CubeProbe probe = new(CheckEvery: 1, entering =>
+            {
+                entered.Add(entering);
+                if (entering == cancelled)
+                {
+                    cancellation.Cancel();
+                }
+            });
+
+            _ = Assert.Throws<OperationCanceledException>(() => harness.Build(
+                new CubeLayout([Tree(0)], [Flat(1)], RowTotals: true, ColumnTotals: true), leaf, [Centers()], probe: probe, cancellation: cancellation));
+
+            // Looking at the token on every row and cell, the build stops before the next phase starts.
+            Assert.Equal(cancelled, entered[^1]);
         }
 
         // ---------------------------------------------------------------------------------------
@@ -409,6 +431,50 @@ namespace Tellma.Core.Tests.Reports
             Assert.Null(failed.Measure);
             Assert.Equal("overflow", failed.Reason);
             Assert.Empty(failed.Row);
+        }
+
+        [Theory]
+        [InlineData(true, "")]
+        [InlineData(false, "Head office")]
+        public void A_subtotal_whose_sum_passes_38_digits_fails_with_every_cell_that_folds_it_in_and_the_first_in_member_order_is_named(bool totals, string row)
+        {
+            Harness harness = new(fixture, keys: 1, "sum(Price)");
+            decimal big = 7_000_000_000_000_000_000_000_000_000m;
+            QueryRowSet leaf = harness.Leaf([Key("Center")], [Row(11, big), Row(12, big)], scale: 0);
+
+            CubeMeasureFailedException failed = Assert.Throws<CubeMeasureFailedException>(
+                () => harness.Build(new CubeLayout([Tree(0)], [], RowTotals: totals, ColumnTotals: false), leaf, [Centers()], sumScale: 10));
+
+            // Head office's sum overflows folding Riyadh and Jeddah in; the total folds Head office in, so it fails too, and comes first.
+            Assert.Equal((null, "overflow", row), (failed.Measure, failed.Reason, string.Join('/', failed.Row)));
+        }
+
+        [Fact]
+        public void An_earlier_cells_division_by_zero_is_named_before_a_later_cells_overflow()
+        {
+            Harness harness = new(fixture, keys: 2, "sum(Price) / sum(Price, Kind = 'Plain')");
+            decimal big = 7_000_000_000_000_000_000_000_000_000m;
+            QueryRowSet leaf = harness.Leaf([Key("Quarter"), Key("Customer")], [Row(1, 5, 4m, 0m), Row(2, 6, big, big), Row(2, 7, big, big)], scale: 0);
+
+            CubeMeasureFailedException failed = Assert.Throws<CubeMeasureFailedException>(
+                () => harness.Build(new CubeLayout([Flat(0), Flat(1)], [], RowTotals: false, ColumnTotals: false), leaf, [], sumScale: 10));
+
+            // The first quarter's plain sales are zero; the second quarter's sales overflow folding its customers in, a later cell.
+            Assert.Equal((0, "divide-by-zero", "1"), (failed.Measure, failed.Reason, string.Join('/', failed.Row)));
+        }
+
+        [Fact]
+        public void An_overflowed_cell_is_named_as_an_overflow_before_its_own_measures_fail()
+        {
+            Harness harness = new(fixture, keys: 2, "count() / sum(Price, Kind = 'Plain'), sum(Price)");
+            decimal big = 7_000_000_000_000_000_000_000_000_000m;
+            QueryRowSet leaf = harness.Leaf([Key("Quarter"), Key("Customer")], [Row(2, 6, 1L, 0m, big), Row(2, 7, 1L, 0m, big)], scale: 0);
+
+            CubeMeasureFailedException failed = Assert.Throws<CubeMeasureFailedException>(
+                () => harness.Build(new CubeLayout([Flat(0), Flat(1)], [], RowTotals: false, ColumnTotals: false), leaf, [], sumScale: 10));
+
+            // The quarter's first measure would divide by zero, but its sales overflowed: its partials are not whole, so the overflow is named.
+            Assert.Equal((null, "overflow", "2"), (failed.Measure, failed.Reason, string.Join('/', failed.Row)));
         }
 
         // ---------------------------------------------------------------------------------------
@@ -593,7 +659,8 @@ namespace Tellma.Core.Tests.Reports
             /// <param name="limits">The caps; generous when null.</param>
             /// <param name="slot">The content slot.</param>
             /// <param name="sumScale">The sums' scale, as the reader reports it.</param>
-            /// <param name="cancelled">Whether the build starts already cancelled; else the test's own token cancels it.</param>
+            /// <param name="probe">The view into the build; none when null.</param>
+            /// <param name="cancellation">The source that cancels the build; the test's own token when null.</param>
             /// <returns>The cube.</returns>
             public ReportCube Build(
                 CubeLayout layout,
@@ -602,7 +669,8 @@ namespace Tellma.Core.Tests.Reports
                 CubeLimits? limits = null,
                 int slot = 1,
                 int sumScale = 4,
-                bool cancelled = false)
+                CubeProbe? probe = null,
+                CancellationTokenSource? cancellation = null)
             {
                 MeasureEvaluator evaluator = Measures.Prepare(new MeasureContext(
                     [.. Measures.Partials.Select(partial => leaf.Columns[partial.Ordinal] is { Precision: int precision, Scale: int scale }
@@ -620,7 +688,8 @@ namespace Tellma.Core.Tests.Reports
                     evaluator,
                     limits ?? new CubeLimits(1000, 1000, 1000, 10_000),
                     new CubeCulture(new NamesInSlot(), slot, CultureInfo.GetCultureInfo("en-US"), new GregorianCalendarSystem()),
-                    cancelled ? new CancellationToken(canceled: true) : TestContext.Current.CancellationToken);
+                    probe,
+                    cancellation?.Token ?? TestContext.Current.CancellationToken);
             }
 
             /// <summary>The reader's field type of a query type.</summary>
