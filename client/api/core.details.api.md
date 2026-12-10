@@ -153,7 +153,7 @@ export interface TmDetailsContext<T = TmJsonObject> {
     } | null>;
     readonly descriptor: TmEntityDescriptor;
     readonly dirty: Signal<boolean>;
-    edit(): void;
+    edit(options?: TmDetailsEditOptions): void;
     readonly entity: Signal<T | undefined>;
     readonly error: Signal<TmApiError | null>;
     readonly extras: Signal<Readonly<Record<string, TmJson>>>;
@@ -175,12 +175,23 @@ export interface TmDetailsContext<T = TmJsonObject> {
 }
 
 // @public
+export interface TmDetailsCrumb {
+    readonly label?: string;
+    readonly url: string;
+}
+
+// @public
 export class TmDetailsDialogs {
     conflict(conflict: TmConflictInfo | null): Promise<'overwrite' | 'reload' | null>;
     deleted(): Promise<'discard' | null>;
     leave(): Promise<'discard' | 'stay'>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsDialogs, never>;
     static ɵprov: i0.ɵɵInjectableDeclaration<TmDetailsDialogs>;
+}
+
+// @public
+export interface TmDetailsEditOptions {
+    readonly quiet?: boolean;
 }
 
 // @public
@@ -235,9 +246,11 @@ export type TmDetailsMode = 'create' | 'edit' | 'view';
 // @public
 export class TmDetailsPage {
     constructor();
+    readonly crumb: InputSignal<TmDetailsCrumb | null>;
+    readonly hatch: InputSignalWithTransform<boolean, unknown>;
     readonly layout: InputSignal<TmLazyComponent | Type<unknown>>;
     readonly source: InputSignal<TmDetailsSource<unknown>>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; "hatch": { "alias": "hatch"; "required": false; "isSignal": true; }; "crumb": { "alias": "crumb"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsPage, never>;
 }
 

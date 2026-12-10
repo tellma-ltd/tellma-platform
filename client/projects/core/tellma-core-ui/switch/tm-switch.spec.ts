@@ -21,6 +21,7 @@ import { TmSwitch } from './tm-switch';
     <tm-switch
       [formField]="prefs.notify"
       [labelPosition]="position()"
+      [disabledReason]="reason()"
       style="--switch-track-width: 28px; --switch-track-height: 16px; --switch-knob-size: 12px; --switch-gap: 8px"
       >Notify me</tm-switch
     >
@@ -28,6 +29,7 @@ import { TmSwitch } from './tm-switch';
 })
 class Host {
   readonly position = signal<'start' | 'end'>('end');
+  readonly reason = signal<string | null>(null);
   readonly locked = signal(false);
   readonly off = signal(false);
   readonly mustBeOn = signal(false);
@@ -85,6 +87,25 @@ describe('tm-switch', () => {
     fixture.componentInstance.off.set(true);
     await fixture.whenStable();
     expect(await switcher.isDisabled()).toBe(true);
+  });
+
+  it('keeps focus but never toggles while unavailable for a reason, described by it', async () => {
+    const { fixture, switcher } = await setup();
+    fixture.componentInstance.reason.set('Add a measure first');
+    await fixture.whenStable();
+    const native = fixture.nativeElement.querySelector('input') as HTMLInputElement;
+    expect(native.disabled).toBe(false);
+    expect(native.getAttribute('aria-disabled')).toBe('true');
+    const described = (native.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim());
+    expect(described).toContain('Add a measure first');
+    await switcher.toggle();
+    expect(fixture.componentInstance.model().notify).toBe(false);
+    expect(await switcher.isChecked()).toBe(false);
+    fixture.componentInstance.reason.set(null);
+    await fixture.whenStable();
+    expect(native.hasAttribute('aria-disabled')).toBe(false);
+    await switcher.toggle();
+    expect(fixture.componentInstance.model().notify).toBe(true);
   });
 
   it('marks itself invalid once touched', async () => {

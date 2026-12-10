@@ -31,6 +31,8 @@ export {
   TM_DETAILS_CONTEXT as ɵTM_DETAILS_CONTEXT,
   type TmDetailsCollectionRef,
   type TmDetailsContext,
+  type TmDetailsCrumb,
+  type TmDetailsEditOptions,
   type TmDetailsFieldRef,
   type TmDetailsMode,
   type TmDetailsStatus,

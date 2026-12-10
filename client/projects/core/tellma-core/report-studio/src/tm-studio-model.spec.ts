@@ -1,0 +1,179 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import type { TmReportDocument, TmReportResult } from '@tellma/core';
+import type { TmPathNode } from '@tellma/core/path-picker';
+import { tmReportResultFixture } from '@tellma/core-testing';
+
+import {
+  ɵtmStudioAccepts,
+  ɵtmStudioAggregates,
+  ɵtmStudioColumn,
+  ɵtmStudioDefaultDisplay,
+  ɵtmStudioExprType,
+  ɵtmStudioFill,
+  ɵtmStudioParse,
+  ɵtmStudioTermOf,
+  ɵtmStudioTerms,
+  ɵtmStudioValues,
+  ɵtmStudioWithTerms,
+  ɵtmStudioWithText,
+  ɵtmStudioWritten,
+} from './tm-studio-model';
+
+// The studio's pure rules: which list takes which field and as what term,
+// the default displays, the text a term edits as, the save's pruned
+// document of the active kind alone, the order items that follow their
+// columns, the attributes a second row drops, and the Labels table's fill
+// from a preview's distinct values up to its cap.
+
+/**
+ * A field of the picker.
+ *
+ * @param key - Its path.
+ * @param type - Its value type.
+ * @param more - Its kind or date-part expression.
+ * @returns The node.
+ */
+function field(key: string, type: TmPathNode['type'], more: Partial<TmPathNode> = {}): TmPathNode {
+  return { key, kind: 'value', type, label: key, pathLabel: key, ...more } as TmPathNode;
+}
+
+describe("the studio's rules", () => {
+  describe('which list takes a field, and as what', () => {
+    it('adds a number as its sum and anything else as its count to a measure list, and a path or a date part elsewhere', () => {
+      expect(ɵtmStudioTermOf('measures', field('CreditLimit', 'decimal'), 'CreditLimit')).toEqual({ expr: 'sum(CreditLimit)' });
+      expect(ɵtmStudioTermOf('sum', field('CreditLimit', 'decimal'), 'CreditLimit')).toEqual({ expr: 'sum(CreditLimit)' });
+      expect(ɵtmStudioTermOf('measure', field('Name', 'string'), 'Name')).toEqual({ expr: 'count(Name)' });
+      expect(ɵtmStudioTermOf('measures', field('Currency', null, { kind: 'navigation' }), 'CurrencyId')).toEqual({ expr: 'count(CurrencyId)' });
+      expect(ɵtmStudioTermOf('columns', field('Name', 'string'), 'Name')).toEqual({ path: 'Name' });
+      const month = field('CreatedAt.month', 'date', { expr: 'startOfMonth(CreatedAt)' });
+      expect(ɵtmStudioTermOf('rows', month, 'startOfMonth(CreatedAt)')).toEqual({ expr: 'startOfMonth(CreatedAt)' });
+    });
+
+    it('refuses a date part in a measure list, and takes only the row dimension\'s own paths as attributes', () => {
+      const month = field('CreatedAt.month', 'date', { expr: 'startOfMonth(CreatedAt)' });
+      expect(ɵtmStudioAccepts('measures', month)).toBe(false);
+      expect(ɵtmStudioAccepts('measure', month)).toBe(false);
+      expect(ɵtmStudioAccepts('sum', month)).toBe(false);
+      expect(ɵtmStudioAccepts('rows', month)).toBe(true);
+      expect(ɵtmStudioAccepts('dimensions', month)).toBe(true);
+      expect(ɵtmStudioAccepts('attributes', field('Currency.Name', 'string'), { path: 'Currency' })).toBe(true);
+      expect(ɵtmStudioAccepts('attributes', field('Name', 'string'), { path: 'Currency' })).toBe(false);
+      expect(ɵtmStudioAccepts('attributes', field('Currency.Name', 'string'), { expr: 'startOfMonth(CreatedAt)' })).toBe(false);
+    });
+  });
+
+  describe('displays', () => {
+    it("takes a date part's own display, an enum's labels, else the type's first", () => {
+      expect(ɵtmStudioDefaultDisplay({ expr: 'startOfMonth(CreatedAt)' }, 'Date', false)).toBe('month');
+      expect(ɵtmStudioDefaultDisplay({ expr: 'startOfQuarter(CreatedAt)' }, 'Date', false)).toBe('quarter');
+      expect(ɵtmStudioDefaultDisplay({ expr: 'month(CreatedAt)' }, 'Numeric', false)).toBe('monthName');
+      expect(ɵtmStudioDefaultDisplay({ expr: 'weekday(CreatedAt)' }, 'Numeric', false)).toBe('weekdayName');
+      expect(ɵtmStudioDefaultDisplay({ expr: 'year(CreatedAt)' }, 'Numeric', false)).toBe('integer');
+      expect(ɵtmStudioDefaultDisplay({ path: 'CustomerType' }, 'String', true)).toBe('enum');
+      expect(ɵtmStudioDefaultDisplay({ path: 'CreditLimit' }, 'Numeric', false)).toBe('number');
+      expect(ɵtmStudioDefaultDisplay({ path: 'CreatedAt' }, 'DateTimeOffset', false)).toBe('instant');
+      expect(ɵtmStudioDefaultDisplay({ path: 'Id' }, null, false)).toBeNull();
+    });
+
+    it('types an expression by the call that wraps it whole', () => {
+      expect(ɵtmStudioExprType('startOfMonth(CreatedAt)')).toBe('Date');
+      expect(ɵtmStudioExprType('count(Id)')).toBe('Numeric');
+      expect(ɵtmStudioExprType('sum(CreditLimit) * 2')).toBeNull();
+      expect(ɵtmStudioExprType('Name')).toBeNull();
+    });
+  });
+
+  describe('terms', () => {
+    it('stores a bare path as a path and anything else as an expression, keeping the other members', () => {
+      expect(ɵtmStudioWithText({ expr: 'x', label: 'L' }, 'Currency.Name')).toEqual({ path: 'Currency.Name', label: 'L' });
+      expect(ɵtmStudioWithText({ path: 'Name', label: 'L' }, 'upper(Name)')).toEqual({ expr: 'upper(Name)', label: 'L' });
+    });
+
+    it('finds an aggregation anywhere in an expression', () => {
+      expect(ɵtmStudioAggregates('sum(CreditLimit) / 2')).toBe(true);
+      expect(ɵtmStudioAggregates('1 + Count(Id)')).toBe(true);
+      expect(ɵtmStudioAggregates('CreditLimit')).toBe(false);
+      expect(ɵtmStudioAggregates(undefined)).toBe(false);
+    });
+
+    it('keeps an order item on its column as the columns move, and drops it when its column goes', () => {
+      const a = { path: 'Name' };
+      const b = { path: 'Code' };
+      const c = { path: 'CreditLimit' };
+      const start: TmReportDocument = { formatVersion: 1, list: { columns: [a, b, c], orderBy: [{ term: 2, desc: true }, { term: 0 }, { expr: 'Id' }] } };
+      const moved = ɵtmStudioWithTerms(start, 'List', 'columns', [c, a, b]);
+      expect(moved.list?.orderBy).toEqual([{ term: 0, desc: true }, { term: 1 }, { expr: 'Id' }]);
+      const removed = ɵtmStudioWithTerms(start, 'List', 'columns', [b, c]);
+      expect(removed.list?.orderBy).toEqual([{ term: 1, desc: true }, { expr: 'Id' }]);
+    });
+
+    it('drops the attributes once a second row joins', () => {
+      const start: TmReportDocument = { formatVersion: 1, pivot: { rows: [{ path: 'Currency', attributes: [{ path: 'Currency.Name' }] }], columns: [], measures: [] } };
+      expect(ɵtmStudioTerms(start, 'Pivot', 'attributes')).toEqual([{ path: 'Currency.Name' }]);
+      const two = ɵtmStudioWithTerms(start, 'Pivot', 'rows', [...start.pivot!.rows, { path: 'CustomerType' }]);
+      expect(two.pivot?.rows).toEqual([{ path: 'Currency' }, { path: 'CustomerType' }]);
+    });
+
+    it("holds a chart's single measure as a list of at most one", () => {
+      const start = ɵtmStudioParse(undefined, 'Chart');
+      expect(ɵtmStudioTerms(start, 'Chart', 'measure')).toEqual([]);
+      const set = ɵtmStudioWithTerms(start, 'Chart', 'measure', [{ expr: 'count(Id)' }]);
+      expect(set.chart).toEqual({ type: 'column', dimensions: [], measure: { expr: 'count(Id)' } });
+      expect(ɵtmStudioWithTerms(set, 'Chart', 'measure', []).chart).toEqual({ type: 'column', dimensions: [] });
+    });
+  });
+
+  describe('the saved document', () => {
+    it("parses an unreadable definition as an empty one of the kind", () => {
+      expect(ɵtmStudioParse('{nope', 'Pivot')).toEqual({ formatVersion: 1, pivot: { rows: [], columns: [], measures: [] } });
+      expect(ɵtmStudioParse('{"formatVersion":1,"list":{"columns":[{"path":"Name"}]}}', 'List').list?.columns).toEqual([{ path: 'Name' }]);
+    });
+
+    it("writes the active kind's block alone, pruned, with drill-through columns for every kind but a list", () => {
+      const document: TmReportDocument = {
+        formatVersion: 1,
+        parameters: [],
+        filter: '  ',
+        list: { columns: [{ path: 'Name' }], orderBy: [] },
+        summary: { columns: [{ path: 'Code' }], having: ' ' },
+        drillColumns: ['Name'],
+      };
+      expect(ɵtmStudioWritten(document, 'List')).toEqual({ formatVersion: 1, list: { columns: [{ path: 'Name' }] } });
+      expect(ɵtmStudioWritten(document, 'Summary')).toEqual({ formatVersion: 1, summary: { columns: [{ path: 'Code' }] }, drillColumns: ['Name'] });
+    });
+  });
+
+  describe("the preview's values", () => {
+    /** A summary's run of customer types, one of them twice in other cases. */
+    const result = tmReportResultFixture('Summary', {
+      root: 'acme.Customer',
+      columns: [{ path: 'CustomerType' }, { role: 'Measure', type: 'Numeric', path: 'Count', scale: 0 }],
+      rows: [
+        ['Retail', '3'],
+        ['RETAIL', '1'],
+        ['Wholesale', '2'],
+      ],
+    }) as TmReportResult;
+
+    it("reads a term's column and its distinct values, folding case", () => {
+      const column = ɵtmStudioColumn(result, 'columns', 0);
+      expect(column?.path).toBe('CustomerType');
+      expect(ɵtmStudioValues(result, column)).toEqual(['Retail', 'Wholesale']);
+      expect(ɵtmStudioValues(undefined, column)).toEqual([]);
+    });
+
+    it('fills a row per new value, up to the 100 a report keeps', () => {
+      const filled = ɵtmStudioFill([{ value: 'retail', label: 'R' }], ['Retail', 'Wholesale']);
+      expect(filled).toEqual({ choices: [{ value: 'retail', label: 'R' }, { value: 'Wholesale' }], capped: false, added: 1 });
+      const many = Array.from({ length: 120 }, (_, index) => index);
+      const capped = ɵtmStudioFill([{ value: 1000 }], many);
+      expect(capped.choices.length).toBe(100);
+      expect(capped.capped).toBe(true);
+      expect(capped.added).toBe(99);
+    });
+  });
+});

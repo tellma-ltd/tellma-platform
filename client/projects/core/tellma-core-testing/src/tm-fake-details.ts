@@ -303,7 +303,7 @@ export function tmFakeDetails<T = TmJsonObject>(options: TmFakeDetailsOptions<T>
     calls: host.calls.asReadonly(),
     refreshes: host.refreshes.asReadonly(),
     providers: [],
-    edit: () => record.edit(),
+    edit: (options) => record.edit(options),
     cancel: () => record.cancel(),
     save: () => record.save(),
     refresh: (refresh) => record.refresh(refresh),

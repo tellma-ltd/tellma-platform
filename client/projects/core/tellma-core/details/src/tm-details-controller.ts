@@ -51,7 +51,7 @@ import {
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
 
-import type { TmDetailsMode, TmDetailsStatus } from './tm-details-context';
+import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsStatus } from './tm-details-context';
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
 import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
@@ -92,6 +92,8 @@ export interface TmDetailsSetup<T> {
   readonly declaration?: Signal<TmDetailsDeclaration<string> | null>;
   /** The routed page's query, which reaches a hatch's inputs; absent elsewhere. */
   readonly query?: Signal<Readonly<Record<string, string>>>;
+  /** A source page's crumb, which the routed page draws from its entity's list; absent or `null` for none. */
+  readonly crumb?: Signal<TmDetailsCrumb | null>;
   /** The entity picker's Create or Edit page the host runs in a modal; absent on a page. */
   readonly picker?: TmDetailsPickerSetup;
 }
@@ -321,6 +323,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     const declared = setup.declaration?.() ?? null;
     return { hatch: setup.hatch?.() ?? false, edit: declared?.edit === 'page', refresh: declared?.refresh === 'page', compact: declared?.header === 'compact' };
   });
+
+  /** A source page's own crumb, or `null` for none. Internal: the frame draws it. */
+  readonly ɵcrumb: Signal<TmDetailsCrumb | null> = computed(() => this.#setupOf().crumb?.() ?? null);
 
   /** The routed page's query, which a hatch takes as its inputs; empty elsewhere. Internal. */
   readonly ɵquery: Signal<Readonly<Record<string, string>>> = computed(() => this.#setupOf().query?.() ?? {});
@@ -1003,10 +1008,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   /**
    * Enters edit mode: no copy and no request; focus goes to the first
-   * editable field. A routed page whose hatch edits on its own route has no
-   * edit mode, so it does nothing there.
+   * editable field, and the mode is announced, unless the entry is quiet. A
+   * routed page whose hatch edits on its own route has no edit mode, so it
+   * does nothing there.
+   *
+   * @param options - `quiet` announces nothing and leaves focus where it is.
    */
-  edit(): void {
+  edit(options: TmDetailsEditOptions = {}): void {
     const record = this.#record();
     if (record === null || record.mode() !== 'view' || this.status() !== 'ready' || !record.can.edit() || this.ɵpage().edit) {
       return;
@@ -1014,6 +1022,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     // Spec 0031 §3.4, §4.2: the base is the server copy itself; the first write copies the root.
     record.base.set(record.entity() ?? null);
     record.mode.set('edit');
+    // A page that enters edit mode on its own, such as a studio, says nothing and moves no focus.
+    if (options.quiet === true) {
+      return;
+    }
     this.#announce(this.#l10n.ɵtext('tm.details.editing', { name: this.title().text })());
     afterNextRender(
       () => {

@@ -35,9 +35,17 @@ let nextUniqueId = 0;
  * and no `value`) plus the optional state inputs `[formField]` binds;
  * reports touch on blur. A readonly switch takes focus but never toggles.
  *
+ * A `disabledReason` disables the switch for a reason the user can act on,
+ * such as a setting that needs another one first: the switch keeps its
+ * focus, renders `aria-disabled="true"` with the disabled styling, never
+ * toggles, and carries the reason as its accessible description. Native
+ * `disabled` stays for states with no reason to give.
+ *
  * @tmGroup form-control
  * @tmA11yNotes A native checkbox with role="switch" (announced as on or
- *   off); Space toggles; a click anywhere on the label row toggles.
+ *   off); Space toggles; a click anywhere on the label row toggles. With a
+ *   `disabledReason` it stays a tab stop, announced as unavailable and
+ *   described by the reason.
  */
 @Component({
   selector: 'tm-switch',
@@ -54,6 +62,7 @@ let nextUniqueId = 0;
           [checked]="checked()"
           [disabled]="disabled()"
           [required]="required()"
+          [attr.aria-disabled]="reason() !== null ? 'true' : null"
           [attr.aria-label]="ariaLabel()"
           [attr.aria-readonly]="readonly() ? 'true' : null"
           [attr.aria-invalid]="showsInvalid() ? 'true' : null"
@@ -69,12 +78,16 @@ let nextUniqueId = 0;
       </span>
       <span class="tm-switch__label"><ng-content /></span>
     </label>
+    <!-- The reason a switch is unavailable: its description, hidden, which aria-describedby still reads. -->
+    @if (reason(); as reason) {
+      <span hidden [id]="reasonId()">{{ reason }}</span>
+    }
   `,
   styleUrl: './tm-switch.css',
   host: {
     class: 'tm-switch',
     '[class.tm-switch--checked]': 'checked()',
-    '[class.tm-switch--disabled]': 'disabled()',
+    '[class.tm-switch--disabled]': 'disabled() || reason() !== null',
     '[class.tm-switch--label-start]': 'labelPosition() === "start"',
     '[class.tm-switch--invalid]': 'showsInvalid()',
     // The name and description live on the native input; a role-less
@@ -120,9 +133,24 @@ export class TmSwitch implements TmFormFieldControl {
    * merged after them.
    */
   readonly ariaDescribedby = input<string | null>(null, { alias: 'aria-describedby' });
+  /**
+   * Why the switch is unavailable, for a fact the user can act on. Non-empty,
+   * the switch renders `aria-disabled="true"`, keeps focus, never toggles,
+   * and is described by the reason. Empty, `null` or unset, it is unaffected.
+   */
+  readonly disabledReason = input<string | null | undefined>(undefined);
 
   /** Stable generated id of the native input — the `<label for>` and aria wiring target. */
   readonly controlId = signal(`tm-switch-${nextUniqueId++}`).asReadonly();
+
+  /** The id of the reason's text, which describes the native input. */
+  protected readonly reasonId = computed(() => `${this.controlId()}-reason`);
+
+  /** The reason in force: a non-blank reason, else `null`. */
+  protected readonly reason = computed(() => {
+    const reason = this.disabledReason();
+    return typeof reason === 'string' && reason.trim() !== '' ? reason : null;
+  });
 
   private readonly native = viewChild.required<ElementRef<HTMLInputElement>>('native');
 
@@ -130,10 +158,11 @@ export class TmSwitch implements TmFormFieldControl {
   /** Renders its own track; an enclosing field adds only its label, hint and error. */
   readonly ownsChrome = true;
   private readonly fieldDescribedBy = signal<readonly string[]>([]);
-  /** Every exposed describedby id: author-supplied first, then the field's hint/error ids. */
+  /** Every exposed describedby id: author-supplied first, then the field's hint/error ids, then the reason's. */
   readonly describedByIds: Signal<readonly string[]> = computed(() => [
     ...(this.ariaDescribedby()?.split(/\s+/).filter(Boolean) ?? []),
     ...this.fieldDescribedBy(),
+    ...(this.reason() === null ? [] : [this.reasonId()]),
   ]);
   /** Already-localized error messages resolved from `errors` — read by the enclosing field. */
   readonly localizedErrors: () => readonly TmFieldError[] = tmResolveFieldErrors(
@@ -176,10 +205,10 @@ export class TmSwitch implements TmFormFieldControl {
     this.native().nativeElement.focus(options);
   }
 
-  /** Native change: reverted while readonly (a checkbox has no readonly), else written to `checked`. */
+  /** Native change: reverted while readonly (a checkbox has no readonly) or unavailable for a reason, else written to `checked`. */
   protected onNativeChange(event: Event): void {
     const native = event.target as HTMLInputElement;
-    if (this.readonly()) {
+    if (this.readonly() || this.reason() !== null) {
       native.checked = this.checked();
       return;
     }

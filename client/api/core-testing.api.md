@@ -1081,6 +1081,61 @@ export interface TmReportResultFixtureOptions {
 }
 
 // @public
+export type TmReportStudioColumn = 'definition' | 'fields';
+
+// @public
+export class TmReportStudioHarness extends ComponentHarness {
+    addField(key: string, target: string): Promise<void>;
+    canExport(): Promise<boolean>;
+    chooseRoot(label: string): Promise<void>;
+    getCopyHref(): Promise<string | null>;
+    readonly getFilter: () => Promise<TmExpressionEditorHarness | null>;
+    readonly getHaving: () => Promise<TmExpressionEditorHarness | null>;
+    readonly getItem: () => Promise<TmReportStudioItemHarness | null>;
+    getKind(): Promise<string | null>;
+    getList(list: TmReportStudioList): Promise<TmReorderListHarness | null>;
+    getNotice(): Promise<string | null>;
+    readonly getPicker: () => Promise<TmPathPickerHarness | null>;
+    readonly getPreview: () => Promise<TmReportHostHarness | null>;
+    getPreviewEmpty(): Promise<string | null>;
+    getRoot(): Promise<string>;
+    getRootOptions(): Promise<string[]>;
+    readonly getSplitter: () => Promise<TmSplitterHarness | null>;
+    getSwitch(label: string): Promise<TmSwitchHarness | null>;
+    getTerms(list: TmReportStudioList): Promise<string[]>;
+    getTermTexts(list: TmReportStudioList): Promise<string[]>;
+    hasShare(): Promise<boolean>;
+    static hostSelector: string;
+    isCollapsed(column: TmReportStudioColumn): Promise<boolean>;
+    isPanelInert(): Promise<boolean>;
+    openAddTo(key: string): Promise<TmMenuHarness>;
+    openTerm(list: TmReportStudioList, index: number): Promise<void>;
+    refresh(): Promise<void>;
+    removeTerm(list: TmReportStudioList, index: number): Promise<void>;
+    share(): Promise<void>;
+    switchKind(label: string): Promise<void>;
+    toggleColumn(column: TmReportStudioColumn): Promise<void>;
+}
+
+// @public
+export class TmReportStudioItemHarness extends ComponentHarness {
+    clickButton(name: string): Promise<void>;
+    getChoiceValues(): Promise<string[]>;
+    getDecimalsPlaceholder(): Promise<string | null>;
+    readonly getExpression: () => Promise<TmExpressionEditorHarness>;
+    getSelect(field: TmReportStudioItemSelect): Promise<TmSelectHarness | null>;
+    getStatus(): Promise<string>;
+    static hostSelector: string;
+    isButtonDisabled(name: string): Promise<boolean>;
+}
+
+// @public
+export type TmReportStudioItemSelect = 'calendar' | 'dateStyle' | 'display' | 'enumName' | 'grouping' | 'order';
+
+// @public
+export type TmReportStudioList = 'attributes' | 'columns' | 'dimensions' | 'measure' | 'measures' | 'pivotColumns' | 'rows';
+
+// @public
 export class TmRoleMembersHarness extends ComponentHarness {
     getEmptyText(): Promise<string | null>;
     getGrid(): Promise<TmGridHarness | null>;
