@@ -25,7 +25,7 @@ namespace Tellma.Core.IntegrationTests.Reports
     ///     dropped; a list's identity, columns and count; a chart's points and their limit; and the
     ///     envelope's stable encoding. The other parts of the class run the access checks, the plan
     ///     cache, the round trips, the abort, the measure failures, the documents that fail at run,
-    ///     what a run asks of its batches, and the drill payloads.
+    ///     what a run asks of its batches, the drill payloads, and the pivots.
     ///     The class has its own databases, so it alone seeds their callers and reports.
     /// </summary>
     /// <param name="fixture">The seeded tenant databases.</param>
@@ -523,6 +523,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <param name="take">The rows to take; null for the default page.</param>
         /// <param name="includeCount">Whether to count the rows.</param>
         /// <param name="dashboardId">The dashboard named, which an inline run ignores; null for none.</param>
+        /// <param name="root">The report's root.</param>
         /// <returns>The request.</returns>
         private static ReportRunRequest Inline(
             ReportKind kind,
@@ -532,10 +533,11 @@ namespace Tellma.Core.IntegrationTests.Reports
             int skip = 0,
             int? take = null,
             bool includeCount = false,
-            int? dashboardId = null)
+            int? dashboardId = null,
+            string root = Widgets)
         {
             using var parsed = JsonDocument.Parse(document);
-            return new ReportRunRequest(null, new ReportInline(Widgets, kind, parsed.RootElement.Clone(), name, null), arguments, dashboardId, skip, take, includeCount);
+            return new ReportRunRequest(null, new ReportInline(root, kind, parsed.RootElement.Clone(), name, null), arguments, dashboardId, skip, take, includeCount);
         }
 
         /// <summary>A request's arguments, each a key and its JSON text.</summary>

@@ -13,5 +13,14 @@ namespace Tellma.Core.Abstractions.Reports
     {
         /// <summary>A chart without a top has more points than the configured cap.</summary>
         public const string TooManyPoints = "Report.TooManyPoints";
+
+        /// <summary>A pivot reads more leaf rows than the configured cap.</summary>
+        public const string TooManyRows = "Report.TooManyRows";
+
+        /// <summary>
+        ///     A pivot has more row members, column members or cells than the configured caps, or more
+        ///     cells than its partials leave room for.
+        /// </summary>
+        public const string TooManyCells = "Report.TooManyCells";
     }
 }

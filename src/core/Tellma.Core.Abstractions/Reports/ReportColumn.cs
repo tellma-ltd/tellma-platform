@@ -22,8 +22,12 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Display">The effective display: the stated one, else the inferred or the type's default; null for a navigation, an image or a file.</param>
     /// <param name="Format">The effective display's parameters; null when none is set.</param>
     /// <param name="BlobKind">An image's or a file's blob kind, which its ids belong to; null otherwise.</param>
-    /// <param name="Dimension">A pivot dimension's position among its axis's dimensions; null otherwise.</param>
-    /// <param name="Axis">A pivot dimension's axis: 0 for rows, 1 for columns; null otherwise.</param>
+    /// <param name="Dimension">
+    ///     A pivot dimension's position among its own axis's dimensions, counted from 0 on each axis,
+    ///     so a row dimension and a column dimension can both be 0; a pivot attribute's dimension's,
+    ///     which is 0, the only row dimension; null otherwise.
+    /// </param>
+    /// <param name="Axis">A pivot dimension's or attribute's axis: 0 for rows, 1 for columns; null otherwise.</param>
     /// <param name="Expand">Whether a pivot dimension opens expanded; null otherwise.</param>
     public sealed record ReportColumn(
         ReportColumnRole Role,

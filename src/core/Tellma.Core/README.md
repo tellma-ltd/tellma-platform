@@ -2096,6 +2096,17 @@ shape, content slot, Queryex version).
   row reads each attribute as `max()` beside its key, so an attribute whose values have no order (an
   identifier) is refused there as `Report.AttributeNotOrderable`; a tree row's members carry its
   attributes, which the statement never selects but discovery still reads.
+- **Pivots.** A pivot's leaf statement groups by one key per dimension, rows first: a tree by the
+  fact's own node, a value or an expression as written, a text by every admitted twin. A flat
+  navigation's display-name columns and attributes read as `max()` beside its key; the measures go to
+  `QuerySpec.Measures`, the `having` is a plain `HAVING`, and the rows are ordered by the first key.
+  Each tree dimension adds a member statement over its tree entity, with no row filter: the node's
+  key and parent key (read without a traversal check), its display-name columns, then the tree row's
+  attributes made relative to the tree (`Center.Code` becomes `Code`, an expression's paths
+  rewritten in place). The plan's `CubeLayout` records where the cube builder finds each key, display
+  row and attribute, in the leaf rows or in a member statement's. Save compiles each member
+  statement too, so a ceiling only the members cross is the document's problem at the attribute that
+  crosses it.
 - **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name)`), a navigation
   by its prefix and then its name. With no ordering a list takes its root's default and a summary its
   first grouping key, ordered as that term orders: a navigation by its name and a text by its twin in
@@ -2129,7 +2140,7 @@ shape, content slot, Queryex version).
 
 `ReportService.RunAsync` (the reports' `run` action, `reports/run`) checks the request's shape and
 page, then hands a `ReportSource` to `IReportEngine` (scoped, internal `ReportEngine`), which runs a
-list, a summary or a chart under the caller's permissions and shapes the `ReportResult`.
+list, a summary, a chart or a pivot under the caller's permissions and shapes the `ReportResult`.
 
 - **Sources.** A stored report (`ReportSource.Stored`) loads in one Read round trip under the
   caller's Read decision on the reports; with a dashboard named, a filtered decision is widened by
@@ -2153,7 +2164,10 @@ list, a summary or a chart under the caller's permissions and shapes the `Report
   that reads a geography value, which no page can carry, is refused at its term with the query's
   code `Query.GeographyNotSelectable`: inside `Report.InvalidExpression` on a save or an inline
   run, and as the `400 query-invalid` diagnostic itself on a stored report's run. A summary's key
-  or a chart's dimension never compiles one, since a grouping key must be comparable.
+  or a chart's dimension never compiles one, since a grouping key must be comparable. A pivot's
+  member statements read in the same batch as its leaf statement, under no filter: a tree's
+  ancestors show their display rows even where the caller's own filter on the tree hides them, and
+  the cube drops every node that is neither a leaf row's node nor an ancestor of one.
   A run is one round trip, one more to load a stored report, one more to evaluate defaults.
 - **The answer.** A row past the page proves more rows: a chart is then refused as
   `Report.TooManyPoints` and a coded report as `MaxTake`. The partial columns are dropped from the
@@ -2161,12 +2175,25 @@ list, a summary or a chart under the caller's permissions and shapes the `Report
   partials by the statement's `MeasureEvaluator`, so totals agree with SQL digit for digit; else
   `TotalsOmitted` is set. A list carries its row identity; a summary or a chart its drill payload
   (the filter and each term's text with the arguments written in, each measure's row condition).
+- **The cube.** A pivot reads one leaf row past `MaxPivotRows`, which refuses it as
+  `413 Report.TooManyRows`. `CubeBuilder` then rolls the leaf rows up in C#: each row's chain on each
+  axis (a tree node, its ancestors, a phantom member for a node's own rows when it also has rows
+  below, `(None)` for a null key, the inner dimension under each deepest outer member), the
+  partials folded into rows first and then columns, and every measure evaluated in every cell by the
+  statement's `MeasureEvaluator`, so each subtotal divides its rolled-up sums as SQL Server would.
+  `MaxPivotRowMembers`, `MaxPivotColumnMembers`, `MaxPivotCells` and `MaxPivotCellPartials` are
+  checked as members and cells appear (`413 Report.TooManyCells`), and the build observes the
+  request's cancellation every 4,096 rows or cells. Members sort by kind (a phantom first, `(None)`
+  last), then by value or by caption under the request's culture with digits compared as numbers,
+  and are numbered in pre-order per axis; the same rows in any order give byte-identical cubes. A
+  cell travels as one array, `[row, column, v0, v1, …]`.
 - **Measure failures.** A division by zero or an overflow, raised by SQL or by the totals, is
   `422 Report.MeasureFailed` when the document's user can fix it (an owned stored report, an unnamed
   inline one), logged at Information; otherwise (a standard report, a named inline report, a coded
-  one) it is a `500`, logged at Error with the failing cell.
+  one) it is a `500`, logged at Error with the failing cell. A pivot names the first failing cell
+  in (row, column) order by its members' captions, outermost dimension first; a total names none.
 - **Telemetry.** Every run is timed by kind, source and outcome (`tellma.reports.run.duration`),
-  counts its rows and its cancellations, and runs under a `report run` span tagged with the report's
+  counts its rows (a pivot's leaf rows) and its cancellations, and runs under a `report run` span tagged with the report's
   id or inline name and its kind. An unnamed inline report's name is empty, which tells it from a
   coded report, and a request's name is cut to a title's 255 characters before it tags a span or
   labels a log.

@@ -134,11 +134,15 @@ namespace Tellma.Core.Tests.Reports
             Assert.True(ReportDocuments.TryParse(json, out ReportDocument? document, out _));
             ReportPlanning planning = fixture.Compiler.Plan(new ReportPlanRequest("fixture.Node", ReportKind.Pivot, document!, MultilingualShape.All, 1, QueryexLanguage.Version));
 
-            // The key, then the first 511 attributes: the next one crosses the ceiling. A parameter after it is not reported unknown.
-            ReportProblem problem = Assert.Single(validation.Problems);
+            // Discovery reads the key, then the first 511 attributes: the next one crosses the ceiling. The tree's member
+            // statement selects the id, the parent id and the display name before the same attributes, so it crosses
+            // three earlier. A parameter after either is not reported unknown.
             Assert.Equal(
-                ("/pivot/rows/0/attributes/511/expr", ReportValidationCodes.InvalidExpression, "QX5005"),
-                (problem.Pointer, problem.Code, problem.Arguments["code"]));
+                [
+                    ("/pivot/rows/0/attributes/511/expr", ReportValidationCodes.InvalidExpression, "QX5005"),
+                    ("/pivot/rows/0/attributes/509/expr", ReportValidationCodes.InvalidExpression, "QX5005"),
+                ],
+                validation.Problems.Select(static problem => (problem.Pointer, problem.Code, problem.Arguments["code"])));
             Assert.False(planning.Plan!.ReadInFull);
             Assert.False(planning.Plan.Complete);
         }
