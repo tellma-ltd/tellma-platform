@@ -24,13 +24,14 @@ import {
   ɵTmClientMetadataStore,
 } from '@tellma/core';
 import { TmBreakpoints, TmTheme, type TmThemeSetting } from '@tellma/core-ui';
-import { TmMenu, type TmMenuEntry, TmMenuHeaderDef, type TmMenuItem } from '@tellma/core-ui/menu';
+import { TmMenu, type TmMenuEntry, TmMenuHeaderDef, type TmMenuItem, type TmMenuSubmenu } from '@tellma/core-ui/menu';
 import BuildingComplex from 'lucide/dist/esm/icons/building-complex.mjs';
 import CalendarDays from 'lucide/dist/esm/icons/calendar-days.mjs';
 import Globe from 'lucide/dist/esm/icons/globe.mjs';
 import Info from 'lucide/dist/esm/icons/info.mjs';
 import Keyboard from 'lucide/dist/esm/icons/keyboard.mjs';
 import LifeBuoy from 'lucide/dist/esm/icons/life-buoy.mjs';
+import SunMoon from 'lucide/dist/esm/icons/sun-moon.mjs';
 import UserCog from 'lucide/dist/esm/icons/user-cog.mjs';
 
 import type { TmShellMarker } from '../app-bar/tm-shell-identity';
@@ -56,12 +57,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
   maintenance: 'tm.shellOverlays.menu.tenantMaintenance',
 };
 
-/** The theme choices, in order, with their labels' keys. */
-const THEMES: readonly (readonly [TmThemeSetting, string])[] = [
-  ['system', 'tm.shellOverlays.menu.themeSystem'],
-  ['light', 'tm.shellOverlays.menu.themeLight'],
-  ['dark', 'tm.shellOverlays.menu.themeDark'],
-];
+/** The theme choices, in display order, with their label keys. */
+const THEMES = { system: 'themeSystem', light: 'themeLight', dark: 'themeDark' } satisfies Record<TmThemeSetting, string>;
 
 /**
  * The tenant shell's session menu: who and where the user is, the culture
@@ -94,6 +91,11 @@ const THEMES: readonly (readonly [TmThemeSetting, string])[] = [
     .tm-menu__panel.tm-session-menu {
       box-sizing: border-box;
       inline-size: 268px;
+    }
+
+    /* Submenus are rendered under the session panel, so the same cursor applies at every level. */
+    .tm-session-menu .tm-menu__item:not([aria-disabled='true']) {
+      cursor: pointer;
     }
 
     /* Below sm: the viewport less 8 px gutters (tm-menu grows the rows to 44 px). */
@@ -179,18 +181,7 @@ export class TmSessionMenu {
       },
       ...this.#language(),
       ...this.#calendar(),
-      {
-        group: true,
-        label: this.#text('theme'),
-        items: THEMES.map(([setting, key]): TmMenuItem => ({
-          id: `theme-${setting}`,
-          label: this.#l10n.ɵtext(key)(),
-          role: 'radio',
-          checked: this.#theme.setting() === setting,
-          keepOpen: true,
-          action: () => this.#theme.set(setting),
-        })),
-      },
+      this.#themeMenu(),
       {
         id: 'shortcuts',
         label: this.#l10n.ɵtext('tm.shellOverlays.dialogs.shortcuts')(),
@@ -367,6 +358,30 @@ export class TmSessionMenu {
         ],
       },
     ];
+  }
+
+  /** The theme switch, with the selected setting on the parent row. */
+  #themeMenu(): TmMenuSubmenu {
+    const active = this.#theme.setting();
+    return {
+      id: 'theme',
+      label: this.#text('theme'),
+      icon: SunMoon,
+      detail: this.#text(THEMES[active]),
+      items: [
+        {
+          group: true,
+          items: (Object.keys(THEMES) as TmThemeSetting[]).map((setting): TmMenuItem => ({
+            id: `theme-${setting}`,
+            label: this.#text(THEMES[setting]),
+            role: 'radio',
+            checked: setting === active,
+            keepOpen: true,
+            action: () => this.#theme.set(setting),
+          })),
+        },
+      ],
+    };
   }
 
   /** The distribution's slots below sm, where the app bar has no room for them: each opens its panel as a drawer. */
