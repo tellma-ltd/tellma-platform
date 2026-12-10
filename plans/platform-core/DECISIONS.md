@@ -386,6 +386,17 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-504: NuGet advisories fixed inside PC-187's integration
+
+PC-187's integration CI (48508287347) went red because restore failed on new advisories, under warnings-as-errors: GHSA-jhxf-6qff-p2jg (high, `Microsoft.Bcl.Cryptography` 10.0.2, transitive through `Microsoft.IdentityModel.Tokens`) and GHSA-47j5-f64q-w7xc (moderate, `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.Extensions.Identity.Core` 10.0.11). Every later CI run would hit the same failure, so I had PC-187 fix it as its CI fix (PROCESS §5) rather than open a separate fix checkpoint.
+
+The fix, in 009823b7:
+- The whole 10.0.x ASP.NET Core / EF Core / Microsoft.Extensions family moved to 10.0.16, and `System.Security.Cryptography.Xml` / `.Pkcs` moved with it.
+- `Microsoft.Bcl.Cryptography` is now pinned centrally at 10.0.16.
+- `Microsoft.Data.SqlClient` moved 6.1.6 → 6.1.8, because EF Core 10.0.16 requires it.
+- `dotnet-ef` and the package-flow migrations host moved to 10.0.16.
+- No advisory is suppressed, and no model snapshot or migration changed.
+
 ## D-503: tree attributes and the traversal rule; spec 0033 §8.5 step 5 goes to Ahmad (PC-187)
 
 PC-187's second review found an access leak. When a pivot's root is a child surface (links under nodes) and the viewer has no grant on that child, the viewer inherits access through the owner. The traversal rule then checks a tree attribute path such as `Node.CreatedAt` with the child-root exemption, so it passes even when the viewer's Read on nodes is filtered. The member statement reads every node unfiltered, and the cube writes the attribute on the leaf nodes' ancestors. So a viewer filtered by `Code != 'N1'` could see N1's `CreatedAt`. No shipped tree has a child collection yet, so this is reachable only through the test fixture today. But any child collection on a tree would expose it.
