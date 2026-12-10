@@ -17,6 +17,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
@@ -37,7 +38,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
     ///     the principals bound and signing in, none of it outside Development, the set-credit-limit,
     ///     close, assign and post actions, the invoices' related documents, read by the platform
     ///     and by members of filtered and denied invoice reads, and the credit exposure report, run
-    ///     by members with and without its grant and the reads beneath it.
+    ///     by members with and without its grant and the reads beneath it, and exported by its key.
     /// </summary>
     /// <remarks>
     ///     The class migrates one deployment for all its tests but the one outside Development. The
@@ -842,6 +843,48 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => CreditExposureAsync(scope, new CreditExposureArguments(null, null)));
                 Assert.NotEqual(AcmeReports.CreditExposureResource, refused.Resource);
             }
+        }
+
+        /// <summary>
+        ///     The credit exposure report exports by its key through the reports' export: its action runs
+        ///     under its own securable with the arguments bound by key ignoring case, and the workbook,
+        ///     named by the report's title, holds the rows the report shows.
+        /// </summary>
+        /// <returns>A task that completes when the export is checked.</returns>
+        [Fact]
+        public async Task The_credit_exposure_report_exports_by_its_key_the_rows_it_shows()
+        {
+            int member;
+            await using (TenantScope system = await SystemScopeAsync(development.Host, Sandbox))
+            {
+                member = await MemberAsync(
+                    system,
+                    "ExposureExporters",
+                    "exposure.exporters@example.com",
+                    new Permission { Resource = AcmeReports.CreditExposureResource, Action = AccessActions.Read },
+                    new Permission { Resource = "acme.SalesInvoice", Action = AccessActions.Read },
+                    new Permission { Resource = "acme.Customer", Action = AccessActions.Read });
+            }
+
+            await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, member);
+            DateOnly asOf = new(2100, 1, 1);
+            ReportResult shown = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null));
+
+            // --- The export by key, its date's key in another case ---
+            ApiActionDescriptor export = scope.Services.GetRequiredService<IStackRegistry>().Find("core.Report")!.Actions
+                .OfType<ApiActionDescriptor>()
+                .Single(static candidate => candidate.Name == "export");
+            Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal) { ["asOf"] = JsonSerializer.SerializeToElement(asOf, TellmaJson.Options) };
+            object? answered = await scope.Services.GetRequiredService<IApiActionInvoker>().InvokeAsync(
+                export,
+                new ReportExportRequest(null, null, AcmeReports.CreditExposureKey, arguments),
+                Token);
+            await using ExportOutcome outcome = Assert.IsType<ExportOutcome>(answered);
+
+            Assert.Equal(shown.Table!.Rows.RowCount, outcome.Rows);
+            Assert.StartsWith(shown.Title + " ", outcome.FileName, StringComparison.Ordinal);
+            Assert.EndsWith(".xlsx", outcome.FileName, StringComparison.Ordinal);
+            Assert.Equal((byte)'P', (byte)outcome.Workbook.ReadByte());
         }
 
         // --- Helpers ---

@@ -96,6 +96,27 @@ namespace Tellma.Core.Reports
                 // --- The page, refused before any round trip ---
                 ReportPage asked = Asked();
 
+                // --- 1-3. The report, the root's grant, the arguments and their defaults ---
+                ReportArguments sorted = await PrepareAsync(activity, cancellationToken).ConfigureAwait(false);
+
+                // --- 4-6. The statement under the caller's filter, compiled and executed in one round trip ---
+                Executed executed = await ReadAsync(sorted, asked, exportCap: null, cancellationToken).ConfigureAwait(false);
+
+                // --- The answer: a pivot's cube, rolled up in C#; any other kind's table ---
+                return Kind == ReportKind.Pivot
+                    ? ShapePivot(sorted, executed, cancellationToken)
+                    : Shape(sorted, asked, executed);
+            }
+
+            /// <summary>
+            ///     Prepares the run's statements: loads and plans the report, checks the root's grant,
+            ///     sorts the arguments and evaluates their defaults.
+            /// </summary>
+            /// <param name="activity">The run's span; null when nothing listens.</param>
+            /// <param name="cancellationToken">Cancels the round trips.</param>
+            /// <returns>The sorted arguments, their defaults bound.</returns>
+            private async Task<ReportArguments> PrepareAsync(Activity? activity, CancellationToken cancellationToken)
+            {
                 // --- 1. The report: who may see it, its document, its plan ---
                 await LoadAsync(cancellationToken).ConfigureAwait(false);
                 _ = activity?.SetTag(ReportTelemetryNames.KindActivityTag, ReportMetrics.KindName(Kind!.Value));
@@ -110,13 +131,21 @@ namespace Tellma.Core.Reports
                     await DefaultsAsync(sorted, cancellationToken).ConfigureAwait(false);
                 }
 
-                // --- 4-6. The statement under the caller's filter, compiled and executed in one round trip ---
-                Executed executed = await ReadAsync(sorted, asked, cancellationToken).ConfigureAwait(false);
+                return sorted;
+            }
 
-                // --- The answer: a pivot's cube, rolled up in C#; any other kind's table ---
-                return Kind == ReportKind.Pivot
-                    ? ShapePivot(sorted, executed, cancellationToken)
-                    : Shape(sorted, asked, executed);
+            /// <summary>
+            ///     Loads the report and checks the root's grant without reading a row: what a background
+            ///     export checks before it is queued, so a job never starts for a report its caller cannot
+            ///     run.
+            /// </summary>
+            /// <param name="cancellationToken">Cancels the load.</param>
+            /// <returns>The report's kind and its title in the request's content slot; the title is null for a report built in code.</returns>
+            public async Task<(ReportKind Kind, string? Title)> DescribeAsync(CancellationToken cancellationToken)
+            {
+                await LoadAsync(cancellationToken).ConfigureAwait(false);
+                _ = await engine._evaluator.RequireAsync(_root, AccessActions.Read, cancellationToken).ConfigureAwait(false);
+                return (Kind!.Value, _title);
             }
 
             /// <summary>The page the run returns: a coded report's one page of the most rows, else the request's, else the default.</summary>

@@ -45,6 +45,40 @@ namespace Tellma.Core.Abstractions.Reports
             IReadOnlyDictionary<string, JsonElement>? arguments,
             ReportPage? page,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        ///     Runs a report for an export: a list or a summary as every page of the most rows a page
+        ///     holds, in order; a pivot, a chart or a report built in code as its one page.
+        /// </summary>
+        /// <remarks>
+        ///     The report is loaded, checked and its arguments sorted before the first page is read.
+        ///     The first page of a list or a summary carries the count of every row, up to the report's
+        ///     top or <paramref name="countCap" />, whichever is lower; it is capped when the rows exceed
+        ///     <paramref name="countCap" />, and the pages then stop at it. A summary with totals carries
+        ///     its totals on the last page only, over every page's rows. Every page reads under the
+        ///     caller's permissions, exactly as a run does.
+        /// </remarks>
+        /// <param name="source">The report: stored, inline or built in code.</param>
+        /// <param name="arguments">Each parameter's value by key, as <see cref="ReportRunRequest.Arguments" /> holds them; null for none.</param>
+        /// <param name="countCap">The most rows of a list or a summary the export writes; one or more.</param>
+        /// <param name="cancellationToken">Cancels the run between and during pages, and its statements on the server.</param>
+        /// <returns>The pages, in order.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="source" /> is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="countCap" /> is less than one.</exception>
+        /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
+        /// <exception cref="ForbiddenException">The caller may not read the report's root, or one of its paths.</exception>
+        /// <exception cref="ValidationException">
+        ///     An inline document is invalid; an argument is missing or does not convert; or a measure
+        ///     of a document its user can fix divided by zero or overflowed.
+        /// </exception>
+        /// <exception cref="InvalidQueryException">A stored report's document no longer compiles.</exception>
+        /// <exception cref="LimitExceededException">A chart's points or a pivot's rows, members or cells exceed their limit.</exception>
+        /// <exception cref="StepUpRequiredException">A path reads a sensitive entity below the step-up bar.</exception>
+        IAsyncEnumerable<ReportResult> PagesAsync(
+            ReportSource source,
+            IReadOnlyDictionary<string, JsonElement>? arguments,
+            int countCap,
+            CancellationToken cancellationToken = default);
     }
 
     /// <summary>The report a run executes: a stored one, an inline one, or one built in code.</summary>

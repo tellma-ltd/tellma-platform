@@ -22,5 +22,11 @@ namespace Tellma.Core.Abstractions.Reports
         ///     cells than its partials leave room for.
         /// </summary>
         public const string TooManyCells = "Report.TooManyCells";
+
+        /// <summary>
+        ///     A pivot's export lays out more columns or rows than one worksheet holds: 16,384 columns
+        ///     or 1,048,576 rows, its header rows included.
+        /// </summary>
+        public const string ExportTooWide = "Report.ExportTooWide";
     }
 }

@@ -26,6 +26,12 @@ namespace Tellma.Core.Abstractions.Reports
         /// <summary>Counter of the runs the caller cancelled.</summary>
         public const string Cancelled = "tellma.reports.cancelled";
 
+        /// <summary>Histogram of each completed export's duration in seconds, by kind and mode.</summary>
+        public const string ExportDuration = "tellma.reports.export.duration";
+
+        /// <summary>The tag of how an export ran: <c>sync</c> in its request, or <c>background</c> in a job.</summary>
+        public const string ModeTag = "mode";
+
         /// <summary>The tag of the report's kind: <c>list</c>, <c>summary</c>, <c>pivot</c> or <c>chart</c>.</summary>
         public const string KindTag = "kind";
 

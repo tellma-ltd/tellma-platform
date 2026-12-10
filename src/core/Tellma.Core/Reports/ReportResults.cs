@@ -9,8 +9,10 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Excel;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
@@ -20,7 +22,9 @@ namespace Tellma.Core.Reports
     // pivot or a chart is a document the engine runs as ReportSource.Code, one page of MaxTake rows
     // behind its take + 1 probe (§8.4). Each column describes itself as the engine's do (§9.2), its
     // type and scale read off the row set, and its display in effect as the type's default unless
-    // stated, so a renderer and an export read a coded table as they read a stored report's.
+    // stated, so a renderer and an export read a coded table as they read a stored report's. §12.1:
+    // a custom export writes its one page as the platform's export writes one, synchronously, its
+    // refusal past the cap naming no background route, since export/start never runs a custom one.
     /// <summary>Builds coded reports' results: wraps rows read in code, or runs a document built in code. Scoped.</summary>
     /// <param name="engine">The report engine, which runs a document under the caller's permissions.</param>
     /// <param name="reports">The reports' collaborators, whose titles render a title key.</param>
@@ -28,6 +32,9 @@ namespace Tellma.Core.Reports
     /// <param name="accessor">The request's context: the tenant's settings and the content slot.</param>
     /// <param name="options">The reports' limits: the most rows a page holds.</param>
     /// <param name="time">The clock a result is stamped by.</param>
+    /// <param name="workbooks">Writes a result as a workbook.</param>
+    /// <param name="contexts">Builds the workbook's context from the request's.</param>
+    /// <param name="excelOptions">The exports' limits: the most rows a synchronous export writes.</param>
     /// <param name="loggerFactory">Creates the logger, under the reports' category.</param>
     internal sealed class ReportResults(
         IReportEngine engine,
@@ -36,8 +43,20 @@ namespace Tellma.Core.Reports
         IRequestContextAccessor accessor,
         IOptions<ReportsOptions> options,
         TimeProvider time,
+        ReportWorkbooks workbooks,
+        ExcelContextFactory contexts,
+        IOptions<ExcelOptions> excelOptions,
         ILoggerFactory loggerFactory) : IReportResults
     {
+        /// <summary>The workbook writer.</summary>
+        private readonly ReportWorkbooks _workbooks = workbooks ?? throw new ArgumentNullException(nameof(workbooks));
+
+        /// <summary>The workbooks' contexts.</summary>
+        private readonly ExcelContextFactory _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
+
+        /// <summary>The exports' limits.</summary>
+        private readonly IOptions<ExcelOptions> _excelOptions = excelOptions ?? throw new ArgumentNullException(nameof(excelOptions));
+
         /// <summary>The report engine.</summary>
         private readonly IReportEngine _engine = engine ?? throw new ArgumentNullException(nameof(engine));
 
@@ -124,6 +143,32 @@ namespace Tellma.Core.Reports
             // The engine runs a coded source as one page of the most rows, its probe refusing more.
             ReportResult result = await _engine.RunAsync(new ReportSource.Code(root, kind, document), arguments, page: null, cancellationToken).ConfigureAwait(false);
             return titleKey is null ? result : result with { Title = Title(titleKey) };
+        }
+
+        /// <inheritdoc />
+        public async Task<ExportOutcome> ExportAsync(ReportResult result, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(result);
+
+            // --- The title: the result's, else the running coded report's ---
+            string? titleKey = CodedReportExporting.Current?.Report.TitleKey ?? CodedReportRun.Current?.Report.TitleKey;
+            ReportWorkbookRun run = new(
+                _contexts.Create(),
+                _excelOptions.Value.MaxSynchronousExportRows,
+                Remedy: null,
+                ReportMetrics.SyncMode,
+                string.IsNullOrWhiteSpace(result.Title) ? Title(titleKey) : null,
+                Progress: null);
+            return await _workbooks.WriteAsync(One(result), run, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>A result as the one page of an export.</summary>
+        /// <param name="result">The result.</param>
+        /// <returns>The page.</returns>
+        private static async IAsyncEnumerable<ReportResult> One(ReportResult result)
+        {
+            await Task.CompletedTask.ConfigureAwait(false);
+            yield return result;
         }
 
         /// <summary>One column of a table: its type and scale read off its first row-set column, its display in effect.</summary>

@@ -6,6 +6,7 @@
 using System.Text.Json;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Excel;
 
 namespace Tellma.Core.Abstractions.Reports
 {
@@ -65,6 +66,23 @@ namespace Tellma.Core.Abstractions.Reports
             IReadOnlyDictionary<string, JsonElement>? arguments,
             string? titleKey = null,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        ///     Writes the platform's workbook of a result: one sheet laid out as the report export lays
+        ///     out every result, titled and named by the result's title. A coded report's export action
+        ///     answers it, so it writes no workbook of its own.
+        /// </summary>
+        /// <remarks>
+        ///     A result without a title takes the title of the coded report whose export is running,
+        ///     in the request's content language. The caller owns the outcome and disposes it once the
+        ///     workbook is sent.
+        /// </remarks>
+        /// <param name="result">The result, one page that holds every row.</param>
+        /// <param name="cancellationToken">Cancels the write.</param>
+        /// <returns>The workbook, rewound, with its file name and the rows written.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="result" /> is null.</exception>
+        /// <exception cref="LimitExceededException">The result's rows or columns do not fit one worksheet.</exception>
+        Task<ExportOutcome> ExportAsync(ReportResult result, CancellationToken cancellationToken = default);
     }
 
     /// <summary>One column of a coded table: what it shows, over which of the row set's columns, and how it displays.</summary>

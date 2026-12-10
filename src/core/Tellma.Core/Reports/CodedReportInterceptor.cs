@@ -18,10 +18,13 @@ namespace Tellma.Core.Reports
     // it, and before its method reads anything. The run is timed and spanned here (§14), with the
     // report's key, whether the method reads its rows itself or runs a document through the engine.
     // A refused argument is timed too, as an error, as a stored or inline run's is in the engine.
+    // §12.1: a custom export action is wrapped too: its required arguments are refused the same
+    // way, and its report is ambient, so the workbook of a result without a title takes the report's.
     /// <summary>
     ///     Wraps every coded report's action: refuses a missing required argument the method does
     ///     not default, times the run, warns of a default the arguments record does not declare,
-    ///     titles a result that has no title, and fails a result of another kind. Scoped.
+    ///     titles a result that has no title, and fails a result of another kind. Wraps every custom
+    ///     export action too, refusing its missing arguments and making its report ambient. Scoped.
     /// </summary>
     /// <param name="registry">The coded reports, by their actions.</param>
     /// <param name="reports">The reports' collaborators, whose titles render a report's title key.</param>
@@ -60,6 +63,21 @@ namespace Tellma.Core.Reports
         {
             ArgumentNullException.ThrowIfNull(action);
             ArgumentNullException.ThrowIfNull(next);
+
+            // --- A custom export action: its required arguments refused, its report ambient for the workbook's title ---
+            if (_registry.ExportOf(action) is CodedReportDescriptor exported)
+            {
+                var export = CodedReportExporting.Enter(exported);
+                try
+                {
+                    RefuseMissing(exported, body);
+                    return await next().ConfigureAwait(false);
+                }
+                finally
+                {
+                    export.Leave();
+                }
+            }
 
             // --- Any other action passes through untouched ---
             if (_registry.Of(action) is not CodedReportDescriptor report)

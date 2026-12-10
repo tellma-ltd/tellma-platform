@@ -38,6 +38,15 @@ namespace Tellma.Core.Reports
         /// <summary>Each report action's report, by the stack registry's own descriptor.</summary>
         private readonly Dictionary<ApiActionDescriptor, CodedReportDescriptor> _byAction = new(ReferenceEqualityComparer.Instance);
 
+        /// <summary>Each report action, by its report's key; a registration has none.</summary>
+        private readonly Dictionary<string, ApiActionDescriptor> _actions = new(StringComparer.Ordinal);
+
+        /// <summary>Each custom export action, by its report's key.</summary>
+        private readonly Dictionary<string, ApiActionDescriptor> _exports = new(StringComparer.Ordinal);
+
+        /// <summary>Each custom export action's report, by the stack registry's own descriptor.</summary>
+        private readonly Dictionary<ApiActionDescriptor, CodedReportDescriptor> _byExport = new(ReferenceEqualityComparer.Instance);
+
         /// <summary>Every API action the registry describes, by the class it is reached through and its method's name.</summary>
         private readonly Dictionary<(Type Handler, string Method), ActionSite> _sites = [];
 
@@ -64,6 +73,15 @@ namespace Tellma.Core.Reports
 
         /// <summary>Each report action's report, by the stack registry's own descriptor.</summary>
         public IReadOnlyDictionary<ApiActionDescriptor, CodedReportDescriptor> ByAction => _byAction;
+
+        /// <summary>Each report action, by its report's key; a report a feature registered without an action has none.</summary>
+        public IReadOnlyDictionary<string, ApiActionDescriptor> Actions => _actions;
+
+        /// <summary>Each custom export action, by its report's key.</summary>
+        public IReadOnlyDictionary<string, ApiActionDescriptor> Exports => _exports;
+
+        /// <summary>Each custom export action's report, by the stack registry's own descriptor.</summary>
+        public IReadOnlyDictionary<ApiActionDescriptor, CodedReportDescriptor> ByExport => _byExport;
 
         /// <summary>The problems of the declarations.</summary>
         public IReadOnlyList<CompositionProblem> Problems => _problems;
@@ -228,14 +246,15 @@ namespace Tellma.Core.Reports
             // --- The parameters, then the export: the report is listed only if neither adds a problem ---
             int problems = _problems.Count;
             IReadOnlyList<CodedReportParameter> parameters = CodedReportArguments.Read(action.RequestType!, coded.Key, coded.TitleKey, Validator, _problems);
-            (CodedReportExport export, string? exportRoute) = coded.ExportAction is string name
+            (CodedReportExport export, string? exportRoute, ApiActionDescriptor? exportAction) = coded.ExportAction is string name
                 ? Export(coded.Key, (site.Method.Handler, name), action.RequestType!, securable)
-                : (CodedReportExport.Platform, null);
+                : (CodedReportExport.Platform, null, null);
             if (_problems.Count == problems)
             {
                 declaration.Report = new(
                     coded.Key, site.Feature, site.Route, securable, coded.Kind, coded.TitleKey, coded.DescriptionKey, parameters, export, exportRoute);
                 declaration.Action = action;
+                declaration.Export = exportAction;
             }
         }
 
@@ -269,12 +288,13 @@ namespace Tellma.Core.Reports
             // --- The parameters, then the export: the report is listed only if neither adds a problem ---
             int problems = _problems.Count;
             IReadOnlyList<CodedReportParameter> parameters = CodedReportArguments.Read(item.ArgumentsType, item.Key, item.TitleKey, Validator, _problems);
-            (CodedReportExport export, string? exportRoute) = item.ExportAction is (Type handler, string method)
+            (CodedReportExport export, string? exportRoute, ApiActionDescriptor? exportAction) = item.ExportAction is (Type handler, string method)
                 ? Export(item.Key, (handler, method), item.ArgumentsType, item.Securable)
-                : (CodedReportExport.None, null);
+                : (CodedReportExport.None, null, null);
             if (_problems.Count == problems)
             {
                 declaration.Report = new(item.Key, feature, null, item.Securable, item.Kind, item.TitleKey, item.DescriptionKey, parameters, export, exportRoute);
+                declaration.Export = exportAction;
             }
         }
 
@@ -283,8 +303,8 @@ namespace Tellma.Core.Reports
         /// <param name="named">The class the action is reached through, and its method's name.</param>
         /// <param name="arguments">The report's arguments record.</param>
         /// <param name="securable">The report's securable.</param>
-        /// <returns>A custom export and the action's route; a custom export without a route when the action is refused.</returns>
-        private (CodedReportExport Export, string? Route) Export(string report, (Type Handler, string Method) named, Type arguments, SecurableRef securable)
+        /// <returns>A custom export, the action's route and the action; a custom export without either when the action is refused.</returns>
+        private (CodedReportExport Export, string? Route, ApiActionDescriptor? Action) Export(string report, (Type Handler, string Method) named, Type arguments, SecurableRef securable)
         {
             string method = $"{TypeDisplay.Qualified(named.Handler)}.{named.Method}";
 
@@ -294,7 +314,7 @@ namespace Tellma.Core.Reports
                 Report(
                     $"The coded report '{report}' exports through {method}, which is no API action the platform runs.",
                     "Name a method marked [ApiAction] on a routed service or the report action's own class, which the composition registers.");
-                return (CodedReportExport.Custom, null);
+                return (CodedReportExport.Custom, null, null);
             }
 
             // --- The export action's contract, and the report's arguments and securable ---
@@ -330,10 +350,10 @@ namespace Tellma.Core.Reports
                 Report(
                     $"The coded report '{report}' exports through the API action '{site.Route}' ({method}), which {string.Join("; ", broken)}.",
                     "Declare the export action [ApiAction(name, Resource = <the report's>, Action = <the report's>, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)] returning Task<ExportOutcome>, taking the report's arguments record.");
-                return (CodedReportExport.Custom, null);
+                return (CodedReportExport.Custom, null, null);
             }
 
-            return (CodedReportExport.Custom, site.Route);
+            return (CodedReportExport.Custom, site.Route, action);
         }
 
         /// <summary>
@@ -388,7 +408,7 @@ namespace Tellma.Core.Reports
             }
         }
 
-        /// <summary>Lists every report whose declaration nothing refused, and indexes it by key and by action.</summary>
+        /// <summary>Lists every report whose declaration nothing refused, and indexes it, its report action and its export action.</summary>
         private void List()
         {
             foreach (Declaration declaration in _declarations.Where(static declaration => !declaration.Refused))
@@ -400,6 +420,13 @@ namespace Tellma.Core.Reports
                     if (declaration.Action is ApiActionDescriptor action)
                     {
                         _byAction.Add(action, report);
+                        _actions.Add(report.Key, action);
+                    }
+
+                    // An export action serves one report: its arguments record is the report's own.
+                    if (declaration.Export is ApiActionDescriptor export && _byExport.TryAdd(export, report))
+                    {
+                        _exports.Add(report.Key, export);
                     }
                 }
             }
@@ -433,6 +460,9 @@ namespace Tellma.Core.Reports
 
             /// <summary>The report action, the stack registry's own descriptor; null for a registration.</summary>
             public ApiActionDescriptor? Action { get; set; }
+
+            /// <summary>The custom export action, the stack registry's own descriptor; null for a platform export or none.</summary>
+            public ApiActionDescriptor? Export { get; set; }
 
             /// <summary>Whether its key was refused: malformed, reserved, another feature's entity's path, or repeated.</summary>
             public bool Refused { get; set; }

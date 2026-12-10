@@ -58,5 +58,32 @@ namespace Tellma.Core.Reports
             ArgumentNullException.ThrowIfNull(action);
             return _contents.Value.ByAction.GetValueOrDefault(action);
         }
+
+        /// <summary>A report's action, which runs it under its securable.</summary>
+        /// <param name="key">The report's key.</param>
+        /// <returns>The action; null for an unknown key, or a report a feature registered without an action.</returns>
+        public ApiActionDescriptor? ActionOf(string key)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            return _contents.Value.Actions.GetValueOrDefault(key);
+        }
+
+        /// <summary>A report's custom export action.</summary>
+        /// <param name="key">The report's key.</param>
+        /// <returns>The action; null for an unknown key, or a report whose export is the platform's or none.</returns>
+        public ApiActionDescriptor? ExportActionOf(string key)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            return _contents.Value.Exports.GetValueOrDefault(key);
+        }
+
+        /// <summary>The report a custom export action exports.</summary>
+        /// <param name="action">The action, as the stack registry describes it.</param>
+        /// <returns>The report; null when the action is no report's custom export.</returns>
+        public CodedReportDescriptor? ExportOf(ApiActionDescriptor action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            return _contents.Value.ByExport.GetValueOrDefault(action);
+        }
     }
 }

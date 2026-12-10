@@ -1589,6 +1589,24 @@
   <data name="Core_Report_Action_Run_IncludeCount" xml:space="preserve">
     <value>Count the rows</value>
   </data>
+  <data name="Core_Report_Action_Export_Inline" xml:space="preserve">
+    <value>Inline report</value>
+  </data>
+  <data name="Core_Report_Action_Export_Key" xml:space="preserve">
+    <value>Coded report</value>
+  </data>
+  <data name="Core_Report_Action_Export_DashboardId" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_Inline" xml:space="preserve">
+    <value>Inline report</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_Key" xml:space="preserve">
+    <value>Coded report</value>
+  </data>
+  <data name="Core_Report_Action_ExportStart_DashboardId" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
   <data name="Core_Report_Tab_All" xml:space="preserve">
     <value>All reports</value>
   </data>
@@ -1735,6 +1753,16 @@
   </data>
   <data name="Core_Dashboard_DefaultTitle" xml:space="preserve">
     <value>Untitled dashboard</value>
+  </data>
+  <!-- Report exports: the captions a sheet writes for a total, the (None) member and a member's own rows -->
+  <data name="Core_Report_ExportTotal" xml:space="preserve">
+    <value>Total</value>
+  </data>
+  <data name="Core_Report_ExportNone" xml:space="preserve">
+    <value>(None)</value>
+  </data>
+  <data name="Core_Report_ExportDirect" xml:space="preserve">
+    <value>{label} (direct)</value>
   </data>
   <data name="Core_Job_ExportReport" xml:space="preserve">
     <value>Exporting {title}</value>
