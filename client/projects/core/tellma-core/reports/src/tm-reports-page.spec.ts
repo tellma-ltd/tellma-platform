@@ -5,8 +5,10 @@
 
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { tmCodedReport, tmFeature, type TmJsonObject, type TmQueryRowSet } from '@tellma/core';
 import { TmLauncher } from '@tellma/core/shell';
+import { TmAvatar } from '@tellma/core-ui/avatar';
 import { TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { page as browser } from 'vitest/browser';
 
@@ -16,7 +18,7 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // The reports page over the stored reports, with a scripted server: each
 // tab's filter (Mine's Queryex, Shared's named filter), only stored reports
 // on every tab with a coded report declared, its columns with the Standard
-// badge, no Share or Publish in the selection's actions, the empty states,
+// badge and the owner's avatar keyed by the owner's record, no Share or Publish in the selection's actions, the empty states,
 // and the launcher line under the rows and in each empty state.
 
 /** A stored report's row, by the query's terms. */
@@ -153,6 +155,13 @@ describe('the reports page', () => {
     const links = [...document.querySelectorAll<HTMLAnchorElement>('tm-reports-page-body [data-tm-title] a')].map((link) => link.getAttribute('href'));
     expect(links).toEqual(['/17/reports/5', '/17/reports/6']);
     expect(document.querySelectorAll('tm-reports-page-body [data-tm-standard]')).toHaveLength(1);
+  });
+
+  it("colours the owner's avatar by the owner's record key", async () => {
+    await open();
+    const body = rig.router.fixture.debugElement.query(By.css('tm-reports-page-body'));
+    const avatars = body.queryAll(By.directive(TmAvatar)).map((avatar) => avatar.componentInstance as TmAvatar);
+    expect(avatars.map((avatar) => [avatar.name(), avatar.colorKey()])).toEqual([['Ahmad', 'core.User:1']]);
   });
 
   it('offers no Share or Publish among the selection actions, and offers Change owner', async () => {

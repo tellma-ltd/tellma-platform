@@ -9,6 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { TmApiError, type TmAccessSummary, type TmJsonObject } from '@tellma/core';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
 import { TmShareDialogHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmConfirmHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -20,9 +21,11 @@ import type { TmShareAudience, TmShareGrantView, TmShareList } from './tm-sharin
 // `share` and one `publish`, each only when its grants changed, and a
 // Publish-only caller's roles saved with no `share`; Add people searching
 // active individual members only; the Everyone switch from its row; a
-// failing second call, which keeps the first's effect and the dialog open;
-// the warnings from `cannotRead` with Show who, the badge and its chip;
-// Inactive and Service account; a capped audience; the members hidden from
+// failing second call, which keeps the first's effect and the dialog open,
+// reads the audience again and says so on close; a read-back without the
+// `shares` extra, which keeps what was sent; the warnings from `cannotRead`
+// with Show who, the badge and its chip; Inactive from the grantee's own
+// row, and Service account; a capped audience; the members hidden from
 // a caller who may not read roles; and Cancel's question.
 
 /** The report the dialog shares: a summary of customers that Ahmad owns. */
@@ -306,6 +309,7 @@ describe('the share dialog', () => {
     await (await dialog.getGrant('people', 'Omar')).remove();
     await (await dialog.getGrant('roles', 'Sales')).remove();
     await save();
+    await tmSettleUntil(() => calls('reports/audience').length === 2, 'the audience is read again');
     expect(sent('share')).toEqual([{ remove: [2] }]);
     expect(sent('publish')).toEqual([{ remove: [10] }]);
     // The failure shows in the dialog, which stays open with only the role change staged.
@@ -313,13 +317,45 @@ describe('the share dialog', () => {
     expect(await dialog.getGrants('people')).toEqual([]);
     expect(await dialog.getGrants('roles')).toEqual([]);
     expect(await dialog.isSaveEnabled()).toBe(true);
-    expect(calls('reports/audience')).toHaveLength(1);
 
     // Saving again sends only the publish.
     rig.api.respond('reports/publish', () => read([]));
     await save();
     expect(sent('share')).toHaveLength(1);
     expect(sent('publish')).toEqual([{ remove: [10] }, { remove: [10] }]);
+    expect(await dialog.isSaveEnabled()).toBe(false);
+  });
+
+  it('says sharing was updated on close after a save whose share landed and whose publish failed', async () => {
+    await open();
+    rig.api.respond('reports/share', () => read([SALES]));
+    rig.api.respond('reports/publish', () => {
+      throw new TmApiError({ kind: 'server', status: 500, code: 'server', traceId: 'trace-9' });
+    });
+    await (await dialog.getGrant('people', 'Omar')).remove();
+    await (await dialog.getGrant('roles', 'Sales')).remove();
+    await save();
+    await tmSettleUntil(() => calls('reports/audience').length === 2, 'the audience is read again');
+    expect(await dialog.getFailure()).not.toBeNull();
+
+    // Close drops the staged role change, reports the share's run and says sharing was updated.
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+    await dialog.cancel();
+    await tmSettleUntil(() => document.body.textContent.includes('Discard changes?'), 'Cancel asks first');
+    await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Discard');
+    expect((await outcome)?.kind).toBe('entities');
+    await tmSettle();
+    expect(announce).toHaveBeenCalledWith('Sharing updated.', 'polite');
+  });
+
+  it("asks each call for the shares extra, and keeps what it sent when the read-back carries none", async () => {
+    await open();
+    rig.api.respond('reports/share', () => ({ entities: [REPORT], related: RELATED, extras: { permissions: [{ id: 5, refused: {} }] } }) as unknown as TmJsonObject);
+    await (await dialog.getGrant('people', 'Omar')).setAccess('Can edit');
+    await save();
+    expect(calls('reports/share').map((call) => (call.body as TmJsonObject)['include'])).toEqual([['shares', 'permissions']]);
+    // The server holds what was sent: Omar can edit, and nothing is staged.
+    expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can edit', inactive: false }]);
     expect(await dialog.isSaveEnabled()).toBe(false);
   });
 
@@ -356,16 +392,18 @@ describe('the share dialog', () => {
     expect(await dialog.getWarnings()).toEqual(["2 of 9 members of Sales can't read Customers."]);
   });
 
-  it('marks a grant that reaches no active member Inactive, and a service user Service account', async () => {
+  it("marks a grantee Inactive by its own row, never by a grant that reaches no members, and a service user Service account", async () => {
     await open({
       audience: audience({
         grants: [
           { kind: 'UserShare', userId: 2, access: 'View', members: 0, cannotRead: [0], dependsOnViewer: false },
-          { kind: 'RoleShare', roleId: 10, access: 'Edit', members: 9, cannotRead: [0], dependsOnViewer: false },
+          { kind: 'RoleShare', roleId: 10, access: 'Edit', members: 0, cannotRead: [0], dependsOnViewer: false },
         ],
+        related: { ...RELATED, 'core.User': RELATED['core.User']!.map((user) => (user['id'] === 2 ? { ...user, isActive: false } : user)) },
       }),
     });
     expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can view', inactive: true }]);
+    // An active role with no members, whose row says it is active or says nothing, is not Inactive.
     expect(await dialog.getGrants('roles')).toEqual([{ name: 'Sales', access: 'Can edit', inactive: false }]);
     await dialog.selectTab('Who can see this');
     await tmSettle();

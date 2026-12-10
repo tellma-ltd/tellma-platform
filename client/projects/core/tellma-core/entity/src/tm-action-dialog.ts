@@ -445,7 +445,7 @@ export class ɵTmActionDialog {
     this.#running.set(true);
     try {
       const outcome = await this.#busy.run(
-        ɵtmRunAction(this.#injector, entity, options.action ?? action.name, options.ids ?? ids, { ...this.data.options, arguments: args as TmJsonObject }, (rows) => (sent = rows)),
+        ɵtmRunAction(this.#injector, entity, options.action ?? action.name, options.ids ?? ids, { ...this.data.options, ...(options.include && { include: options.include }), arguments: args as TmJsonObject }, (rows) => (sent = rows)),
       );
       // A declined warning keeps the dialog open, as it was; a success is reported however the dialog closes.
       if (outcome.kind !== 'declined') {

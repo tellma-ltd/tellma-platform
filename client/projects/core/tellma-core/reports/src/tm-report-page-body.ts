@@ -33,6 +33,8 @@ import {
   type TmContextError,
   type TmJson,
   type TmJsonObject,
+  TmEntities,
+  TmLaunchCache,
   TmLocalization,
   TmPageActions,
   type TmPageActionInput,
@@ -256,6 +258,8 @@ export class ɵTmReportPageBody {
   readonly #details = inject(ɵTM_DETAILS_CONTEXT, { optional: true });
   readonly #declarations = inject(TM_APP_DECLARATIONS, { optional: true });
   readonly #permissions = inject(TmPermissions);
+  readonly #entities = inject(TmEntities);
+  readonly #launch = inject(TmLaunchCache);
   readonly #urls = inject(TmUrls);
   readonly #router = inject(Router);
   readonly #actions = inject(TmPageActions);
@@ -439,14 +443,34 @@ export class ɵTmReportPageBody {
     return this.#localization.ɵtext(`tm.reportPage.${key}`, params)();
   }
 
-  /** Whether the stored report may be edited: its record landed and neither the user's grants nor the record refuse `save`. */
+  /**
+   * Whether the user holds what an operation of the stored reports needs,
+   * whatever the tenant's state, and the record does not refuse it: a
+   * read-only or frozen tenant disables a write action with its reason
+   * rather than hiding it.
+   *
+   * @param operation - The operation.
+   * @returns Whether the action belongs on the page.
+   */
+  #granted(operation: 'save' | 'action:share' | 'action:publish'): boolean {
+    if (this.#record() === undefined || this.#refused()[operation] !== undefined) {
+      return false;
+    }
+    if (this.#permissions.allows('core.Report', operation)()) {
+      return true;
+    }
+    // Refused: by the tenant's state alone when the user holds the grant itself.
+    const state = this.#launch.docs.tenant()?.state;
+    if (state !== 'ReadOnly' && state !== 'Frozen') {
+      return false;
+    }
+    const permission = operation === 'save' ? 'Save' : this.#entities.get('core.Report').actions.find((action) => `action:${action.name}` === operation)?.action;
+    return permission !== undefined && (permission === null || this.#permissions.can('core.Report', permission)());
+  }
+
+  /** Whether the stored report may be edited now: Edit shows, and neither the tenant's state nor a grant refuses `save`. */
   readonly #editable: Signal<boolean> = computed(
-    () =>
-      this.stored &&
-      this.#record() !== undefined &&
-      this.#refused()['save'] === undefined &&
-      this.#permissions.allows('core.Report', 'save')() &&
-      this.#permissions.disabledReason('core.Report', 'save')() === null,
+    () => this.stored && this.#granted('save') && this.#permissions.allows('core.Report', 'save')(),
   );
 
   /** Opens the studio on the stored report. */
@@ -490,20 +514,21 @@ export class ɵTmReportPageBody {
     const host = (): TmReportHost | undefined => this.#host();
     const viewing = computed(() => this.#details === null || this.#details.mode() === 'view');
 
-    // --- Share: a stored report whose grants and record leave share or publish open ---
+    // --- Share: a stored report whose grants and record leave share or publish open; a read-only or frozen tenant disables it ---
     if (this.stored) {
-      const open = (operation: 'action:share' | 'action:publish'): boolean =>
-        this.#permissions.allows('core.Report', operation)() && this.#refused()[operation] === undefined;
+      // The operation Share stands for: share when granted, else publish.
+      const operation = (): 'action:share' | 'action:publish' => (this.#granted('action:share') ? 'action:share' : 'action:publish');
+      const reason = computed(() => this.#permissions.disabledReason('core.Report', operation())());
       this.#registerWhile(
-        computed(() => this.#record() !== undefined && (open('action:share') || open('action:publish'))),
+        computed(() => this.#granted('action:share') || this.#granted('action:publish')),
         {
           id: 'report.share',
           labelKey: 'tm.reportPage.share',
           icon: 'share-2',
           group: 'primary',
           order: 10,
-          enabled: viewing,
-          disabledReason: this.#permissions.disabledReason('core.Report', 'action:share'),
+          enabled: computed(() => viewing() && reason() === null),
+          disabledReason: reason,
           invoke: async () => {
             const id = this.ref();
             if (id === null || !('id' in id)) {
@@ -571,13 +596,15 @@ export class ɵTmReportPageBody {
       },
     );
 
-    // --- Edit: a stored report whose save is not refused opens the studio ---
-    this.#registerWhile(this.#editable, {
+    // --- Edit: a stored report whose save is granted opens the studio; a read-only or frozen tenant disables it ---
+    const saveReason = this.#permissions.disabledReason('core.Report', 'save');
+    this.#registerWhile(computed(() => this.stored && this.#granted('save')), {
       id: 'report.edit',
       labelKey: 'tm.reportPage.edit',
       group: 'menu',
       order: 1,
-      enabled: viewing,
+      enabled: computed(() => viewing() && saveReason() === null),
+      disabledReason: saveReason,
       invoke: async () => {
         await this.#openStudio();
         return done;
@@ -673,9 +700,13 @@ export class ɵTmReportPageBody {
     });
   }
 
-  /** What the output displays, for a list, a summary or a chart's table: its columns and at most 200 rows. */
+  /** What the output displays: a pivot's shown rows by its shown columns, or a list's, a summary's or a chart table's columns and at most 200 rows. */
   #visible(): TmVisibleData | undefined {
     const result = this.#host()?.result();
+    if (result?.kind === 'Pivot') {
+      // The pivot's renderer lays out what it shows; read only while it renders.
+      return this.#host()?.ɵvisible()?.();
+    }
     const table = result?.table;
     if (result === undefined || table === undefined) {
       return undefined;
@@ -722,8 +753,9 @@ export class ɵTmReportPageBody {
         message: this.#localization.ɵtext('tm.report.parameters.invalid')(),
         path: parameter.key,
       }));
+    // A failed run; a refusal of the arguments alone is listed above, by argument.
     const error = host.error();
-    if (error !== null) {
+    if (error !== null && host.status() === 'error') {
       errors.push({
         source: 'request',
         code: error.code || error.kind,

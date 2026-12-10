@@ -54,6 +54,7 @@ import {
   type TmReportRef,
   type TmReportResult,
   type TmReportTerm,
+  type TmVisibleData,
 } from '@tellma/core';
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmErrorPresenter, TmErrorState, type TmErrorView } from '@tellma/core/errors';
@@ -1284,6 +1285,12 @@ export class TmReportHost {
    * edit it. Internal: the report page sets it while `save` is not refused.
    */
   readonly ɵedit: WritableSignal<(() => void) | null> = signal<(() => void) | null>(null);
+
+  /**
+   * What a pivot shows, as the page context lists it, while a pivot
+   * renders: its renderer's, read only when the context is. Internal.
+   */
+  readonly ɵvisible: WritableSignal<Signal<TmVisibleData> | null> = signal<Signal<TmVisibleData> | null>(null);
 
   /** A pivot's column widths, the renderer's own; remembered with the page. Internal. */
   readonly ɵwidths: WritableSignal<ɵTmReportWidths | undefined> = signal<ɵTmReportWidths | undefined>(undefined);

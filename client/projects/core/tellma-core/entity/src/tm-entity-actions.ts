@@ -95,6 +95,8 @@ export interface TmActionDialogRunOptions<A> {
   readonly ids?: readonly TmId[];
   /** Another of the entity's actions to send in the dialog's own place, such as a share dialog's `publish`; the dialog's own action by default. */
   readonly action?: string;
+  /** The extras an action that returns entities reads with them, such as a share dialog's `shares`; the dialog's own, else the entity's, by default. */
+  readonly include?: readonly string[];
   /** The failures that reject with their `TmApiError`, for the dialog to read, rather than listing in the dialog's alert. */
   readonly rethrow?: readonly TmApiErrorKind[];
   /**
@@ -342,15 +344,18 @@ export class TmEntityActions {
 }
 
 /**
- * Reports, in development, the actions of an entity no page can offer that
- * its declaration does not list: an entry, such as one whose `visible` is
- * always false, says the omission is on purpose. A production build drops
- * it with its only call.
+ * Reports, in development, the entity actions no page can offer that the
+ * entity's declaration does not list: an entry, such as one whose `visible`
+ * is always false, says the omission is on purpose. An API action, which
+ * the platform's own code calls and no page ever offers, is not reported.
+ * A production build drops it with its only call.
  *
  * @param descriptor - The entity.
  */
 function warnUnoffered(descriptor: TmEntityDescriptor): void {
-  const unoffered = descriptor.actions.filter((action) => !action.builtIn && action.declaration === undefined && !ɵtmOfferable(action));
+  const unoffered = descriptor.actions.filter(
+    (action) => action.kind === 'entity' && !action.builtIn && action.declaration === undefined && !ɵtmOfferable(action),
+  );
   if (unoffered.length > 0) {
     const names = unoffered.map((action) => `'${action.name}'`).join(', ');
     console.warn(`[tellma] ${descriptor.name}: no page offers ${names}; declare a dialog, or list each in the declaration to leave it out.`);

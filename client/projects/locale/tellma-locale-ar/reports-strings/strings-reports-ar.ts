@@ -137,7 +137,6 @@ export const TM_REPORTS_STRINGS_AR: TmStringTree = {
     addPeople: 'إضافة أشخاص',
     addRoles: 'إضافة أدوار',
     everyone: 'الجميع في {tenant}',
-    everyoneHint: 'يمكن للجميع العرض.',
     loading: 'جارٍ تحميل من لديه حق الوصول',
     failed: 'تعذّر تحميل المشاركة.',
     retry: 'إعادة المحاولة',

@@ -7,7 +7,8 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, tmCodedReport, tmFeature, type TmAccessSummary, type TmJsonObject, type TmReportDocument } from '@tellma/core';
+import { TmApiError, tmCodedReport, tmFeature, type TmAccessSummary, type TmJsonObject, type TmReportCubeMember, type TmReportDocument } from '@tellma/core';
+import { TmEntityActions } from '@tellma/core/entity';
 import { TmDetailsPageHarness, TmPageContextHarness, TmReportHostHarness, tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
@@ -22,8 +23,13 @@ import { TmReportHost } from './tm-report-host';
 // Refresh reading the record again and running it under a new generation;
 // Delete's announcement with no toast, and a dashboard's Report.InUse
 // refusal in the error dialog; Edit in a problem state; the report page
-// context), and a coded report's page under its own header (its title,
-// About, and the forbidden view for a user without its securable).
+// context with a pivot's shown rows and the arguments' and run's errors;
+// About's kind, description and Standard badge; Share's quiet re-read;
+// Share and Edit disabled in a read-only or frozen tenant; a chart's Show as
+// table; a pivot's Expand all and Collapse all; Copy link's announcement),
+// and a coded report's page under its own header (its title, About with or
+// without "Who has this", its parameter band, and the forbidden view for a
+// user without its securable).
 
 /** A stored summary's document: one dimension, no parameters. */
 const DOCUMENT = { formatVersion: 1, parameters: [], summary: { rows: [{ path: 'Name' }], measures: [] } } as unknown as TmReportDocument;
@@ -80,6 +86,78 @@ function read(record: TmJsonObject = {}, refused: Readonly<Record<string, string
 /** A run's answer: one row. */
 function ran(): unknown {
   return tmReportResultFixture('Summary', { id: 5, root: 'acme.Customer', columns: [{ path: 'Name', label: 'Name' }], rows: [['Acme']] });
+}
+
+/**
+ * A chart's run: credit by region.
+ *
+ * @param type - The chart's type, one the facade may not draw.
+ * @returns The result.
+ */
+function charted(type = 'column'): unknown {
+  return tmReportResultFixture('Chart', {
+    id: 5,
+    root: 'acme.Customer',
+    columns: [
+      { path: 'Region', label: 'Region' },
+      { role: 'Measure', type: 'Numeric', label: 'Credit', scale: 0 },
+    ],
+    rows: [
+      ['East', '1200'],
+      ['West', '4'],
+    ],
+    chart: { type: type as 'column' },
+  });
+}
+
+/**
+ * A member of a cube axis.
+ *
+ * @param id - Its id.
+ * @param parent - Its parent's id.
+ * @param depth - Its depth.
+ * @param kind - What it is.
+ * @param more - Its key and display.
+ * @returns The member.
+ */
+function member(id: number, parent: number | undefined, depth: number, kind: TmReportCubeMember['kind'], more: Partial<TmReportCubeMember> = {}): TmReportCubeMember {
+  return { id, ...(parent !== undefined && { parent }), depth, kind, dimension: 0, level: depth, ...more };
+}
+
+/** A pivot's run: centers by parent down the rows (Beta with its phantom and Beta 2 under it, and Alpha), one count measure. */
+function pivoted(): unknown {
+  return tmReportResultFixture('Pivot', {
+    id: 5,
+    root: 'gl.Center',
+    title: 'Centers',
+    columns: [
+      { kind: 'Navigation', path: 'Parent', entity: 'gl.Center', label: 'Parent', dimension: 0, axis: 0 },
+      { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+    ],
+    cube: {
+      rowLevels: [
+        { dimension: 0, level: 1 },
+        { dimension: 0, level: 2 },
+      ],
+      columnLevels: [],
+      rowMembers: [
+        member(0, undefined, 0, 'Total'),
+        member(1, 0, 1, 'Member', { key: 1, display: { id: 1, code: 'Beta' } }),
+        member(2, 1, 2, 'Phantom', { key: 1, display: { id: 1, code: 'Beta' } }),
+        member(3, 1, 2, 'Member', { key: 3, display: { id: 3, code: 'Beta 2' } }),
+        member(4, 0, 1, 'Member', { key: 4, display: { id: 4, code: 'Alpha' } }),
+      ],
+      columnMembers: [member(0, undefined, 0, 'Total')],
+      cells: [
+        [0, 0, '21'],
+        [1, 0, '10'],
+        [2, 0, '4'],
+        [3, 0, '6'],
+        [4, 0, '11'],
+      ],
+    },
+    drill: { segment: 'centers', terms: [null, 'Id > 0'], columns: [], leavesOnly: false },
+  });
 }
 
 describe('the report pages', () => {
@@ -185,6 +263,155 @@ describe('the report pages', () => {
       expect(context.state).toEqual({ report: 5, parameters: {}, reportKind: 'Summary', asTable: false });
       expect(context.visible?.rows?.map((row) => row.cells)).toEqual([{ Name: 'Acme' }]);
       expect(context.errors).toEqual([]);
+    });
+
+    it("publishes a pivot's shown rows by its shown columns, which Collapse all and Expand all change", async () => {
+      await start();
+      rig.api.respond('reports/get', () => read({ kind: 'Pivot' }));
+      rig.api.respond('reports/run', () => pivoted());
+      await open('/17/reports/5');
+      await tmSettleUntil(() => document.querySelector('tm-report-host tm-pivot') !== null, 'the pivot renders');
+      await tmSettle();
+      const shown = (): unknown[] => TestBed.inject(TmPageContextHarness).top()!.visible!.rows!.map((row) => row.cells['row']);
+      expect(actions()).toEqual(expect.arrayContaining(['report.expand-all', 'report.collapse-all']));
+      expect(shown()).toEqual(['Alpha', 'Beta', 'Beta (direct)', 'Beta 2', 'Total']);
+      const visible = TestBed.inject(TmPageContextHarness).top()!.visible!;
+      expect(visible.columns).toEqual(['row', '0.0']);
+      expect(visible.rows![0]!.cells).toEqual({ row: 'Alpha', '0.0': '11' });
+      expect([visible.rowCount, visible.total]).toEqual([5, 5]);
+
+      await TestBed.inject(TmPageContextHarness).invoke('report.collapse-all');
+      await tmSettleUntil(() => shown().length === 3, 'the rows collapse');
+      expect(shown()).toEqual(['Alpha', 'Beta', 'Total']);
+      await TestBed.inject(TmPageContextHarness).invoke('report.expand-all');
+      await tmSettleUntil(() => shown().length === 5, 'the rows expand');
+      expect(shown()).toEqual(['Alpha', 'Beta', 'Beta (direct)', 'Beta 2', 'Total']);
+    });
+
+    it("lists an argument the run refused, then a failed run with its trace id, among the context's errors", async () => {
+      const document_ = { ...DOCUMENT, parameters: [{ key: 'From', type: 'Date', label: 'From date' }] };
+      await start();
+      rig.api.respond('reports/get', () => read({ definitionJson: JSON.stringify(document_) }));
+      rig.api.respond('reports/run', () => {
+        throw new TmApiError({
+          kind: 'validation',
+          status: 422,
+          code: 'validation',
+          problem: { code: 'validation', status: 422, instance: 'trace-5', errors: [{ path: 'arguments.From', code: 'Report.ArgumentInvalid', message: 'Invalid.' }] },
+        });
+      });
+      await rig.router.navigateByUrl('/17/reports/5');
+      const context = TestBed.inject(TmPageContextHarness);
+      await tmSettleUntil(() => (context.top()?.errors ?? []).length > 0, 'the refusal lands');
+      expect(context.top()!.errors).toEqual([{ source: 'validation', code: 'Report.ArgumentInvalid', message: expect.any(String), path: 'From' }]);
+
+      rig.api.respond('reports/run', () => {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server', traceId: '0af7651916cd43dd8448eb211c80319c' });
+      });
+      await context.invoke('report.refresh');
+      await tmSettleUntil(() => (context.top()?.errors ?? []).some((error) => error.source === 'request'), 'the failure lands');
+      expect(context.top()!.errors).toEqual([{ source: 'request', code: 'server', message: expect.any(String), traceId: '0af7651916cd43dd8448eb211c80319c' }]);
+    });
+
+    it("says in About the report's kind, its description in the user's content language, and Standard for a report with no owner", async () => {
+      await start({ languages: 2, language: 'ar', labels: { en: LABELS, ar: LABELS } });
+      rig.api.respond('reports/get', () => read({ ownerId: null, description2: 'المبيعات حسب المنطقة.' }));
+      await open('/17/reports/5');
+      document.querySelector<HTMLButtonElement>('[data-tm-about]')!.click();
+      await tmSettleUntil(() => document.querySelector('[data-tm-about-panel]') !== null, 'About opens');
+      const panel = document.querySelector<HTMLElement>('[data-tm-about-panel]')!.textContent.replace(/\s+/g, ' ');
+      expect(panel).toContain('Standard');
+      expect(panel).toContain('Summary');
+      expect(panel).toContain('المبيعات حسب المنطقة.');
+      expect(panel).not.toContain('Sales by region this year.');
+    });
+
+    it("leaves Standard out of About for a report with an owner", async () => {
+      await start();
+      await open('/17/reports/5');
+      document.querySelector<HTMLButtonElement>('[data-tm-about]')!.click();
+      await tmSettleUntil(() => document.querySelector('[data-tm-about-panel]') !== null, 'About opens');
+      const panel = document.querySelector<HTMLElement>('[data-tm-about-panel]')!.textContent;
+      expect(panel).toContain('Sales by region this year.');
+      expect(panel).not.toContain('Standard');
+    });
+
+    it('reads the record again, quietly, once Share returns the entities it changed, and not when it closes with none', async () => {
+      await start();
+      await open('/17/reports/5');
+      const dialog = vi.spyOn(TestBed.inject(TmEntityActions), 'dialog').mockResolvedValue(null);
+      await TestBed.inject(TmPageContextHarness).invoke('report.share');
+      await tmSettle();
+      expect(dialog).toHaveBeenCalledWith('core.Report', 'share', [5]);
+      expect(calls('reports/get').length).toBe(1);
+
+      dialog.mockResolvedValue({ kind: 'entities', result: { ids: [5], entities: [REPORT] } });
+      await TestBed.inject(TmPageContextHarness).invoke('report.share');
+      await tmSettleUntil(() => calls('reports/get').length === 2, 'the record is read again');
+      await tmSettle();
+      // Quietly: the page keeps its output, with no skeleton.
+      expect(document.querySelector('tm-report-host tm-skeleton')).toBeNull();
+    });
+
+    for (const [state, reason] of [
+      ['ReadOnly', 'is read-only.'],
+      ['Frozen', 'is under maintenance.'],
+    ] as const) {
+      it(`keeps Share and Edit in a ${state} tenant, disabled with the tenant's reason`, async () => {
+        await start({ state });
+        await open('/17/reports/5');
+        const context = TestBed.inject(TmPageContextHarness);
+        for (const id of ['report.share', 'report.edit']) {
+          const action = context.action(id)!;
+          expect(action).toBeDefined();
+          expect(action.enabled()).toBe(false);
+          expect(action.disabledReason()).toContain(reason);
+        }
+      });
+    }
+
+    it("toggles a chart's table, pressed while the table shows", async () => {
+      await start();
+      rig.api.respond('reports/get', () => read({ kind: 'Chart' }));
+      rig.api.respond('reports/run', () => charted());
+      await open('/17/reports/5');
+      const context = TestBed.inject(TmPageContextHarness);
+      await tmSettleUntil(() => context.action('report.toggle-table') !== undefined, 'Show as table registers');
+      const toggle = context.action('report.toggle-table')!;
+      expect([toggle.enabled(), toggle.pressed!()]).toEqual([true, false]);
+      await context.invoke('report.toggle-table');
+      await tmSettle();
+      expect(toggle.pressed!()).toBe(true);
+      expect(context.top()!.state).toEqual(expect.objectContaining({ asTable: true }));
+      await context.invoke('report.toggle-table');
+      await tmSettle();
+      expect(toggle.pressed!()).toBe(false);
+    });
+
+    it('shows Show as table pressed and disabled for a chart that cannot plot', async () => {
+      await start();
+      rig.api.respond('reports/get', () => read({ kind: 'Chart' }));
+      rig.api.respond('reports/run', () => charted('sankey'));
+      await open('/17/reports/5');
+      const context = TestBed.inject(TmPageContextHarness);
+      await tmSettleUntil(() => context.action('report.toggle-table')?.pressed?.() === true, 'the chart falls back to its table');
+      expect(context.action('report.toggle-table')!.enabled()).toBe(false);
+    });
+
+    it('copies the address and announces it, or announces that it could not', async () => {
+      await start();
+      await open('/17/reports/5');
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+      const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+      await TestBed.inject(TmPageContextHarness).invoke('report.copy-link');
+      await tmSettle();
+      expect(write).toHaveBeenCalledWith(window.location.href);
+      expect(announce).toHaveBeenCalledWith('Link copied', 'polite');
+
+      write.mockRejectedValue(new Error('Denied.'));
+      await TestBed.inject(TmPageContextHarness).invoke('report.copy-link');
+      await tmSettle();
+      expect(announce).toHaveBeenLastCalledWith("The link couldn't be copied", 'polite');
     });
 
     it('leaves Edit out while the record refuses save, and Share out while it refuses share and publish', async () => {
@@ -294,6 +521,21 @@ describe('the report pages', () => {
       expect(panel).toContain('Access to it is granted through roles.');
       expect(panel).toMatch(/Permission: /);
       expect(document.querySelector<HTMLAnchorElement>('[data-tm-who]')!.getAttribute('href')).toBe('/17/access?resource=acme.Customer&action=Read');
+    });
+
+    it('leaves "Who has this" out of About for a user who may not query roles', async () => {
+      await start({ access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      await open('/17/reports/acme-credit-exposure', 'acme-reports/credit-exposure');
+      document.querySelector<HTMLButtonElement>('tm-report-page-body [data-tm-about]')!.click();
+      await tmSettleUntil(() => document.querySelector('[data-tm-about-panel]') !== null, 'About opens');
+      expect(document.querySelector('[data-tm-about-panel]')!.textContent).toContain('Built-in');
+      expect(document.querySelector('[data-tm-who]')).toBeNull();
+    });
+
+    it("shows its parameters in its header's band", async () => {
+      await start({ metadata: { codedReports: [{ ...CODED, parameters: [{ key: 'AsOf', type: 'Date' }] }] } });
+      await open('/17/reports/acme-credit-exposure', 'acme-reports/credit-exposure');
+      await tmSettleUntil(() => document.querySelector('tm-page-header [tmPageHeaderBand] tm-report-parameter-bar') !== null, 'the band shows the parameters');
     });
 
     it("shows the forbidden view, and runs nothing, for a user without the report's permission", async () => {

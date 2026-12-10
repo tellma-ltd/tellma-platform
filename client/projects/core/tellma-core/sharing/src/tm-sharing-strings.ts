@@ -27,7 +27,6 @@ export const TM_SHARING_STRINGS_EN = {
   addPeople: 'Add people',
   addRoles: 'Add roles',
   everyone: 'Everyone in {tenant}',
-  everyoneHint: 'Everyone can view it.',
   loading: 'Loading who has access',
   failed: "Sharing couldn't be loaded.",
   retry: 'Try again',

@@ -244,6 +244,24 @@ describe('the pivot renderer', () => {
     expect(await (await pivot.getValueCell('Total', 2)).getText()).toBe('1,215');
   });
 
+  it('lends the host what it shows, rows in the order drawn and the total last, which a collapse follows', async () => {
+    const { test, pivot } = await render(centers());
+    const visible = (): ReturnType<NonNullable<ReturnType<TmReportHost['ɵvisible']>>> => test.host().ɵvisible()!();
+    expect(visible().columns).toEqual([
+      { path: 'row', label: 'Parent' },
+      { path: '1.0', label: 'Profit' },
+      { path: '2.0', label: 'Cost' },
+      { path: '0.0', label: 'Total' },
+    ]);
+    expect(visible().rows.map((row) => row.cells['row'])).toEqual(await pivot.getRowLabels());
+    expect(visible().rows.find((row) => row.cells['row'] === 'Alpha')!.cells).toEqual({ row: 'Alpha', '1.0': null, '2.0': '1,200', '0.0': '1,200' });
+    expect([visible().total, visible().truncated]).toEqual([6, false]);
+
+    await (await pivot.getCell({ role: 'rowheader', text: /^Beta$/ })).toggle();
+    await tmSettle();
+    expect(visible().rows.map((row) => row.cells['row'])).toEqual(['Alpha', 'Beta', '(None)', 'Total']);
+  });
+
   it("keeps its expansion in the host, which a collapse writes", async () => {
     const { test, pivot } = await render(centers());
     await (await pivot.getCell({ role: 'rowheader', text: /^Beta$/ })).toggle();

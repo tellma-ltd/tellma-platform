@@ -75,6 +75,8 @@ export function ɵtmReportChartPrefetch(injector: Injector): void {
   if (loads.has(loader)) {
     return;
   }
+  // Resolved now: the view that asked may be gone, and its injector destroyed, when the load ends.
+  const telemetry = injector.get(TmTelemetry);
   // The scripts fetched while it loads, observed from before the load: an observer is not bound by the
   // resource timing buffer, which an ordinary session fills.
   const scripts: PerformanceResourceTiming[] = [];
@@ -99,7 +101,7 @@ export function ɵtmReportChartPrefetch(injector: Injector): void {
         // nothing, or could not be watched, tells nothing, so neither is recorded.
         if (scripts.length > 0 && scripts.every((entry) => entry.responseStart > 0)) {
           const cached = scripts.every((entry) => entry.transferSize === 0);
-          injector.get(TmTelemetry).timing('tm.report.engine-loaded', performance.now() - start, { cached });
+          telemetry.timing('tm.report.engine-loaded', performance.now() - start, { cached });
         }
       },
       () => {

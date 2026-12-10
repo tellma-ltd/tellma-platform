@@ -429,6 +429,9 @@ export class ɵTmShareDialogBody {
   /** The row. */
   readonly #id: TmId = this.dialog.ids[0]!;
 
+  /** The extras every read of the row asks for: its entity's, and `shares`. */
+  readonly #include: readonly string[] = [...new Set([...this.#descriptor.extras, 'shares'])];
+
   /** The reads in flight, aborted when the dialog closes or reads again. */
   #abort = new AbortController();
 
@@ -614,10 +617,9 @@ export class ɵTmShareDialogBody {
     const abort = (this.#abort = new AbortController());
     this.state.set('loading');
     const segment = this.#descriptor.segment;
-    const include = [...new Set([...this.#descriptor.extras, 'shares'])];
     try {
       const [record, audience] = await Promise.all([
-        this.#api.read<TmShareRecord & { readonly entities: readonly TmJsonObject[] }>(`${segment}/get`, { id: this.#id, include }, { signal: abort.signal }),
+        this.#api.read<TmShareRecord & { readonly entities: readonly TmJsonObject[] }>(`${segment}/get`, { id: this.#id, include: this.#include }, { signal: abort.signal }),
         this.#readAudience(abort.signal),
       ]);
       const entity = record.entities[0];
@@ -699,23 +701,22 @@ export class ɵTmShareDialogBody {
    * Saves the staged grants: one `share` when the user grants changed,
    * then one `publish` when the role grants or the Everyone grant changed,
    * each through the dialog's run, which shows a failure in its alert and
-   * keeps the dialog open with what went through; then reads the audience
-   * again.
+   * keeps the dialog open with what went through. Once any call went
+   * through, even when a later one failed, it reads the audience again.
    */
   protected async save(): Promise<void> {
     const share = tmShareArguments(this.#baseline(), this.staged());
-    if (share !== null && !(await this.#send(share as TmJsonObject, 'share'))) {
+    const shared = share === null || (await this.#send(share as TmJsonObject, 'share'));
+    let landed = share !== null && shared;
+    const publish = shared ? tmPublishArguments(this.#baseline(), this.staged()) : null;
+    if (publish !== null && (await this.#send(publish as TmJsonObject, 'publish'))) {
+      landed = true;
+    }
+    if (!landed) {
       return;
     }
-    const publish = tmPublishArguments(this.#baseline(), this.staged());
-    if (publish !== null && !(await this.#send(publish as TmJsonObject, 'publish'))) {
-      return;
-    }
-    if (share === null && publish === null) {
-      return;
-    }
-    this.#saved = true;
-    const grants = this.staged();
+    // The grants the server now holds.
+    const grants = this.#baseline();
     if (this.dialog.entity === 'core.Report') {
       this.#telemetry.event('tm.report.share-saved', {
         users: tmShareBucket(grants.users.size),
@@ -762,11 +763,13 @@ export class ɵTmShareDialogBody {
    * @returns Whether it went through.
    */
   async #send(args: TmJsonObject, action: 'share' | 'publish'): Promise<boolean> {
-    const outcome = await this.dialog.run(args, { keepOpen: true, ...(action !== this.dialog.action.name && { action }) });
+    const outcome = await this.dialog.run(args, { keepOpen: true, include: this.#include, ...(action !== this.dialog.action.name && { action }) });
     if (outcome === null || outcome.kind === 'declined') {
       return false;
     }
     this.#land(outcome, action);
+    // The close that follows says sharing was updated.
+    this.#saved = true;
     return true;
   }
 
@@ -779,19 +782,17 @@ export class ɵTmShareDialogBody {
    */
   #land(outcome: TmEntityActionOutcome, action: 'share' | 'publish'): void {
     const staged = this.staged();
-    const entity = outcome.kind === 'entities' ? outcome.result.entities[0] : undefined;
-    if (outcome.kind === 'entities' && entity !== undefined) {
-      const fresh = tmShareGrantsOf(tmShareListOf(outcome.result.extras, this.#id));
-      this.#record.set({ entity, related: { ...this.#record()?.related, ...outcome.result.related }, extras: outcome.result.extras ?? {} });
-      this.#names.rememberRelated(outcome.result.related ?? {});
-      const baseline = this.#baseline();
-      this.#baseline.set(action === 'share' ? { ...baseline, users: fresh.users } : { ...baseline, roles: fresh.roles, everyone: fresh.everyone });
-      this.staged.set(action === 'share' ? { ...staged, users: fresh.users } : { ...staged, roles: fresh.roles, everyone: fresh.everyone });
-    } else {
-      // No read-back: what was sent is what the server holds.
-      const baseline = this.#baseline();
-      this.#baseline.set(action === 'share' ? { ...baseline, users: staged.users } : { ...baseline, roles: staged.roles, everyone: staged.everyone });
+    const result = outcome.kind === 'entities' ? outcome.result : undefined;
+    const entity = result?.entities[0];
+    if (result !== undefined && entity !== undefined) {
+      this.#record.set({ entity, related: { ...this.#record()?.related, ...result.related }, extras: { ...this.#record()?.extras, ...result.extras } });
+      this.#names.rememberRelated(result.related ?? {});
     }
+    // The read-back's grants when it carries the shares extra; with none, what was sent is what the server holds.
+    const fresh = entity !== undefined && Array.isArray(result?.extras?.['shares']) ? tmShareGrantsOf(tmShareListOf(result.extras, this.#id)) : staged;
+    const baseline = this.#baseline();
+    this.#baseline.set(action === 'share' ? { ...baseline, users: fresh.users } : { ...baseline, roles: fresh.roles, everyone: fresh.everyone });
+    this.staged.set(action === 'share' ? { ...staged, users: fresh.users } : { ...staged, roles: fresh.roles, everyone: fresh.everyone });
   }
 
   /**
@@ -833,7 +834,7 @@ export class ɵTmShareDialogBody {
 
   /**
    * A grantee's row: its name and avatar from the rows the dialog read or
-   * picked, and whether the audience counts its grant as reaching no one.
+   * picked, and whether that row says it was deactivated.
    *
    * @param entity - `core.User` or `core.Role`.
    * @param id - The grantee.
@@ -843,9 +844,8 @@ export class ɵTmShareDialogBody {
   #row(entity: 'core.User' | 'core.Role', id: number, access: TmShareAccess): TmShareRow {
     const row = this.#related(entity, id);
     const name = row === undefined ? (this.#names.label(entity, id)() ?? `#${id}`) : this.#names.of(entity, row)();
-    const kind = entity === 'core.User' ? 'UserShare' : 'RoleShare';
-    const grant = this.audience()?.grants.find((candidate) => candidate.kind === kind && (entity === 'core.User' ? candidate.userId : candidate.roleId) === id);
-    return { id, name, src: entity === 'core.User' ? this.#image(row) : null, colorKey: `${entity}:${id}`, access, inactive: grant?.members === 0 };
+    // A row that does not say whether it is active shows no mark.
+    return { id, name, src: entity === 'core.User' ? this.#image(row) : null, colorKey: `${entity}:${id}`, access, inactive: row?.['isActive'] === false };
   }
 
   /**

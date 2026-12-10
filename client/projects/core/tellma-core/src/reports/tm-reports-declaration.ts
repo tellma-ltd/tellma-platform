@@ -65,8 +65,5 @@ export const tmReports: TmEntityDeclaration = tmEntity('core.Report', {
     { name: 'share', visible: () => false, bulk: false, dialog: tmShareDialog() },
     { name: 'publish', visible: () => false, bulk: false },
     { name: 'transfer', dialog: tmTransferDialog() },
-    // The share dialog reads audience itself, and the report host calls run: API calls no page offers.
-    { name: 'audience' },
-    { name: 'run' },
   ],
 });
