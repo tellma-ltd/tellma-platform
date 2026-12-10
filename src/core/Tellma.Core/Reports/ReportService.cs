@@ -10,6 +10,7 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Sharing;
@@ -26,14 +27,18 @@ namespace Tellma.Core.Reports
     // dashboard's widget shows (§5.6). The document is checked against the tenant's schema (§3.4),
     // and stored with a bare-path expression as its path (§3.1). The three sharing actions delegate to the shareable's
     // commands (§5.4); the audience delegates to the audience resolver (§6); a run delegates to the
-    // report engine (§8).
-    /// <summary>The stored reports' stack service: default titles, the document's check and version, reserved codes, the sharing actions, the audience and the run.</summary>
+    // report engine (§8); an export, of a stored, inline or coded report, to the exporter (§12.1).
+    /// <summary>
+    ///     The stored reports' stack service: default titles, the document's check and version,
+    ///     reserved codes, the sharing actions, the audience, the run and the exports.
+    /// </summary>
     /// <param name="factory">The pipeline factory the scope resolves.</param>
     /// <param name="commands">The reports' sharing commands.</param>
     /// <param name="dashboards">The read-through into dashboards, which says which reports a widget shows.</param>
     /// <param name="audiences">The audience resolver, which says who sees a report and why.</param>
     /// <param name="engine">The report engine, which runs stored and inline reports.</param>
     /// <param name="dependencies">The platform's collaborators of the service.</param>
+    /// <param name="exports">The exports' routes, which export stored, inline and coded reports.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public class ReportService(
         IEntityPipelineFactory factory,
@@ -41,7 +46,8 @@ namespace Tellma.Core.Reports
         IDashboardReadThrough dashboards,
         IAudienceResolver audiences,
         IReportEngine engine,
-        ReportServiceDependencies dependencies)
+        ReportServiceDependencies dependencies,
+        ReportExports exports)
         : ShareableService<Report, ReportShare>(factory, commands)
     {
         /// <summary>The name of the action that runs a stored or an inline report, the one action besides the coded reports' that answers a report result.</summary>
@@ -68,6 +74,9 @@ namespace Tellma.Core.Reports
 
         /// <summary>The report engine.</summary>
         private readonly IReportEngine _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+
+        /// <summary>The exports' routes.</summary>
+        private readonly ReportExports _exports = exports ?? throw new ArgumentNullException(nameof(exports));
 
         /// <summary>Shares reports with users: merges each user grant into every target and notifies each newly granted user.</summary>
         /// <param name="context">The action's context.</param>
@@ -192,6 +201,60 @@ namespace Tellma.Core.Reports
             ReportDocument document = InlineDocument(inline);
             string? name = inline.Name is string named ? ReportTitles.Cut(named) : null;
             return await _engine.RunAsync(new ReportSource.Inline(inline.Root, inline.Kind, document, name, inline.Title), request.Arguments, page, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        ///     Exports a stored, an inline or a coded report as a workbook, running it exactly as a run
+        ///     would under the caller's permissions: a list or a summary of at most the synchronous
+        ///     export's rows, or any pivot or chart.
+        /// </summary>
+        /// <param name="request">The report and its arguments.</param>
+        /// <param name="cancellationToken">Cancels the export, and its statements on the server.</param>
+        /// <returns>The workbook.</returns>
+        /// <exception cref="BadRequestException">
+        ///     The request names no report or more than one, a coded report's key no report has, or a
+        ///     coded report without an export.
+        /// </exception>
+        /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
+        /// <exception cref="ForbiddenException">The caller may not read the report's root, one of its paths, or a coded report.</exception>
+        /// <exception cref="ValidationException">The inline document is invalid, or an argument is missing or does not convert.</exception>
+        /// <exception cref="LimitExceededException">
+        ///     The rows exceed the synchronous export's, naming the background route when it writes
+        ///     more, or a pivot's sheet is wider or longer than a worksheet.
+        /// </exception>
+        // A workbook is no tool result, so the agents read reports through their own tool instead
+        // (spec 0033 §12, spec 0016 §11.6).
+        [ApiAction("export", Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
+        [RatePolicy(TellmaRatePolicies.Reports)]
+        public Task<ExportOutcome> ExportAsync(ReportExportRequest request, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return _exports.Exporter.ExportAsync(request, cancellationToken);
+        }
+
+        /// <summary>
+        ///     Starts a background export of a stored, an inline or a coded report, once the report
+        ///     loads, the caller may read it and its arguments bind. Allowed on a read-only tenant,
+        ///     since it only reads.
+        /// </summary>
+        /// <param name="request">The report and its arguments.</param>
+        /// <param name="cancellationToken">Cancels the checks and the enqueue.</param>
+        /// <returns>The job; its export row exists once the job has a file for it.</returns>
+        /// <exception cref="BadRequestException">
+        ///     The request names no report or more than one, a coded report's key no report has, a
+        ///     coded report whose export is its own, which runs only synchronously, or one without an
+        ///     export; or it is too large for a job.
+        /// </exception>
+        /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
+        /// <exception cref="ForbiddenException">The caller may not read the report's root, or a coded report.</exception>
+        /// <exception cref="ValidationException">The inline document is invalid, or an argument is missing or does not convert.</exception>
+        // A start only enqueues, so it takes no reports' permit, as no stack's export/start does
+        // (spec 0016 §4.3, §8.2).
+        [ApiAction("export/start", Action = AccessActions.Read, Mutation = true, Idempotent = false, AllowWhenReadOnly = true, Mcp = McpExposure.Hidden)]
+        public Task<JobAccepted> StartExportAsync(ReportExportRequest request, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            return _exports.Exporter.StartAsync(request, cancellationToken);
         }
 
         /// <summary>Stamps the owners, then fills each empty title with the default one in every empty configured slot.</summary>
@@ -327,7 +390,7 @@ namespace Tellma.Core.Reports
         /// <returns>The document.</returns>
         /// <exception cref="BadRequestException">The report names no root, or no kind.</exception>
         /// <exception cref="ValidationException">The document does not bind, at <c>inline.document</c>.</exception>
-        private static ReportDocument InlineDocument(ReportInline inline)
+        internal static ReportDocument InlineDocument(ReportInline inline)
         {
             string json = inline.Document.ValueKind == JsonValueKind.Undefined ? string.Empty : inline.Document.GetRawText();
             return inline.Root is null || !Enum.IsDefined(inline.Kind)

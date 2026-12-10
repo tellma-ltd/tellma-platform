@@ -17,12 +17,15 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Crud;
 using Tellma.Core.IntegrationTests.Data;
 using Tellma.Core.IntegrationTests.Jobs;
+using Tellma.Core.IntegrationTests.Reports;
+using Tellma.Core.Reports;
 using Tellma.Core.Tests.Excel;
 using Tellma.Testing.Entities;
 using static Tellma.Core.IntegrationTests.Excel.ExcelJobsDatabase;
@@ -36,7 +39,7 @@ namespace Tellma.Core.IntegrationTests.Excel
     ///     checkpoint across a crash, a host stop, a lost lease and a smaller chunk size, a chunk's
     ///     errors, refusals and warnings, a stop requested mid-chunk or while waiting, a changed
     ///     file, the atomic mode, mutually linked new rows, and a background refusal of the
-    ///     caller's access.
+    ///     caller's access; and a report's background export, an inline one's and a coded one's.
     /// </summary>
     /// <param name="fixture">The database.</param>
     [Trait("Category", "Integration")]
@@ -112,6 +115,62 @@ namespace Tellma.Core.IntegrationTests.Excel
             Assert.Equal((byte?)100, (await fixture.JobAsync(accepted.JobId)).ProgressPercent);
             CollectedMeasurement<long> rows = Assert.Single(exported.GetMeasurementSnapshot());
             Assert.Equal((3L, true), (rows.Value, (bool)rows.Tags[ExcelTelemetryNames.BackgroundTag]!));
+        }
+
+        [Fact]
+        public async Task A_report_export_start_runs_the_report_in_the_background_and_notifies_its_requester_of_the_workbook()
+        {
+            await SeedWidgetsAsync(3);
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""");
+            ReportExportRequest request = new(null, new ReportInline(Widgets, ReportKind.List, document.RootElement.Clone(), Name: null, Title: "Codes"), null, null);
+
+            // --- The start enqueues a job labelled with the report's title, and no row ---
+            JobAccepted accepted = Assert.IsType<JobAccepted>(await InvokeAsync(ImporterId, CoreResources.Report, "export/start", request));
+            JobRow queued = await fixture.JobAsync(accepted.JobId);
+            Assert.Equal((nameof(JobStatus.Pending), ReportExporter.JobLabel), (queued.Status, (string?)queued.Columns["LabelKey"]));
+            Assert.Contains("Codes", (string?)queued.Columns["LabelArgumentsJson"], StringComparison.Ordinal);
+            Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Exports];"));
+
+            // --- The run: the reports' export row over every row, its file committed with it ---
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Dictionary<string, object?> row = await fixture.RowAsync("[core].[Exports]", Invariant($"[JobId] = {accepted.JobId}"));
+            Assert.Equal((CoreResources.Report, nameof(ExportKind.Report), 3), ((string)row["Resource"]!, (string)row["Kind"]!, (int)row["RowCount"]!));
+            Assert.StartsWith("Codes ", (string)row["FileName"]!, StringComparison.Ordinal);
+            byte[] workbook = await fixture.BlobBytesAsync((int)row["FileId"]!);
+            Assert.Equal("PK"u8.ToArray(), workbook[..2]);
+
+            // --- The requester's notice, with the file it links ---
+            NotificationRequest notice = Assert.Single(fixture.Notices.Raised, static notice => notice.Type == ExcelJobs.ExportReadyType);
+            Assert.Equal([ImporterId], notice.RecipientIds);
+            Assert.Equal((CoreResources.Export, (int)row["Id"]!), (notice.TargetResource, notice.TargetId));
+        }
+
+        [Fact]
+        public async Task A_coded_reports_platform_export_started_in_the_background_runs_its_action_in_the_job_and_notifies_its_requester()
+        {
+            await SeedWidgetsAsync(3);
+            ExportedRuns runs = fixture.Tenant.Services.GetRequiredService<ExportedRuns>();
+            int before = runs.Platform;
+            Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal) { ["KIND"] = JsonSerializer.SerializeToElement("Plain") };
+
+            // --- The start binds the arguments by key ignoring case and queues a job titled by the report, running nothing ---
+            JobAccepted accepted = Assert.IsType<JobAccepted>(await InvokeAsync(ImporterId, CoreResources.Report, "export/start", new ReportExportRequest(null, null, ExportedReports.PlatformKey, arguments)));
+            JobRow queued = await fixture.JobAsync(accepted.JobId);
+            Assert.Equal((nameof(JobStatus.Pending), ReportExporter.JobLabel), (queued.Status, (string?)queued.Columns["LabelKey"]));
+            Assert.Contains("Exported_Platform", (string?)queued.Columns["LabelArgumentsJson"], StringComparison.Ordinal);
+            Assert.Equal(before, runs.Platform);
+
+            // --- The job invokes the action once, as its requester, and keeps the workbook as the reports' export ---
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Assert.Equal(before + 1, runs.Platform);
+            Dictionary<string, object?> row = await fixture.RowAsync("[core].[Exports]", Invariant($"[JobId] = {accepted.JobId}"));
+            Assert.Equal((CoreResources.Report, nameof(ExportKind.Report), 3), ((string)row["Resource"]!, (string)row["Kind"]!, (int)row["RowCount"]!));
+            Assert.StartsWith("Exported_Platform ", (string)row["FileName"]!, StringComparison.Ordinal);
+            Assert.Equal("PK"u8.ToArray(), (await fixture.BlobBytesAsync((int)row["FileId"]!))[..2]);
+
+            // --- The requester's notice ---
+            NotificationRequest notice = Assert.Single(fixture.Notices.Raised, static notice => notice.Type == ExcelJobs.ExportReadyType);
+            Assert.Equal([ImporterId], notice.RecipientIds);
         }
 
         [Fact]

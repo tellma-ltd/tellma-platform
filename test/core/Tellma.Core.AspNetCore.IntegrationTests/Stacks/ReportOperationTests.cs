@@ -3,9 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
+using Tellma.Core.Abstractions.Blobs;
+using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.AspNetCore.IntegrationTests.Infrastructure;
 
 namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
@@ -16,7 +19,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
     ///     is read every way, shared with the editor who then reads it, published to everyone so the
     ///     restricted member reads it too, handed to the editor, who deactivates, reactivates and
     ///     deletes it, its grants going with it. A saved report and an inline one also run over the
-    ///     wire, with their refusals, and with the problems of documents that fail at run.
+    ///     wire, with their refusals, and with the problems of documents that fail at run. A saved
+    ///     report is exported as a workbook, and its export started as a job the worker runs to a
+    ///     kept export, each refused without its required argument.
     /// </summary>
     /// <param name="deployment">The suite's deployment.</param>
     [Trait("Category", "Integration")]
@@ -201,6 +206,63 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode error = Assert.Single(rule["errors"]!.AsArray())!;
             Assert.Equal(("Report.UnknownPath", "inline.document"), (error["code"]!.GetValue<string>(), error["path"]!.GetValue<string>()));
             Assert.Equal("/list/columns/0/path", error["arguments"]!["pointer"]!.GetValue<string>());
+
+            _ = (await admin.PostAsync(Tenant, "reports/delete", Wire.Ids(id))).Expect(HttpStatusCode.OK);
+        }
+
+        [Fact]
+        public async Task A_saved_report_exports_a_workbook_and_starts_an_export_its_job_keeps_and_their_refusals_are_problems()
+        {
+            using SpaClient admin = await deployment.SteppedUpAsync(deployment.Administrator);
+
+            // --- A center of its own, and a list of the centers saved with a parameter that finds it ---
+            _ = await CenterOperationTests.CreateAsync(admin, "RX-C", "Report exported center", await CenterOperationTests.RootAsync(admin));
+            JsonNode saved = (await admin.PostAsync(Tenant, "reports/save", Wire.Save(new JsonObject
+            {
+                ["id"] = 0,
+                ["title"] = "Centers to export",
+                ["root"] = "gl.Center",
+                ["kind"] = "List",
+                ["definitionJson"] = /*lang=json,strict*/ """
+                    { "formatVersion": 1, "parameters": [ { "key": "Code", "type": "String", "required": true } ], "filter": "Code = @Code", "list": { "columns": [ { "path": "Code" }, { "path": "Name" } ] } }
+                    """,
+            }))).Expect(HttpStatusCode.OK);
+            int id = Assert.Single(Wire.IdsOf(saved));
+            JsonObject Request(JsonObject? arguments)
+            {
+                return new() { ["id"] = id, ["arguments"] = arguments };
+            }
+
+            // --- Exported, it streams a workbook of the row its argument selects ---
+            ExportTests.AssertWorkbook(await admin.PostAsync(Tenant, "reports/export", Request(new JsonObject { ["Code"] = "RX-C" })), "Report exported center");
+
+            // --- Started, it hands the export to a job, which keeps the reports' export row over that one row ---
+            JsonNode accepted = (await admin.PostAsync(Tenant, "reports/export/start", Request(new JsonObject { ["Code"] = "RX-C" }))).Expect(HttpStatusCode.Accepted);
+            Assert.Null(accepted["resourceId"]);
+            int jobId = accepted["jobId"]!.GetValue<int>();
+            string status = string.Empty;
+            var elapsed = Stopwatch.StartNew();
+            while (elapsed.Elapsed < TimeSpan.FromSeconds(60) && status is not (nameof(JobStatus.Succeeded) or nameof(JobStatus.Failed) or nameof(JobStatus.Cancelled)))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250), TestContext.Current.CancellationToken);
+                status = await deployment.ScalarAsync<string>(Tenant, string.Create(CultureInfo.InvariantCulture, $"SELECT CONCAT([Status], '') FROM [core].[Jobs] WHERE [Id] = {jobId};")) ?? string.Empty;
+            }
+
+            Assert.True(status == nameof(JobStatus.Succeeded), $"The job ended {status}.{Environment.NewLine}{deployment.Host.Warnings}");
+            Assert.Equal(
+                string.Create(CultureInfo.InvariantCulture, $"core.Report|Report|1|Committed|{BlobContentTypes.Xlsx}"),
+                await deployment.ScalarAsync<string>(Tenant, string.Create(CultureInfo.InvariantCulture, $"""
+                    SELECT CONCAT(E.[Resource], '|', E.[Kind], '|', E.[RowCount], '|', B.[State], '|', B.[ContentType])
+                    FROM [core].[Exports] AS E JOIN [core].[Blobs] AS B ON B.[Id] = E.[FileId] WHERE E.[JobId] = {jobId};
+                    """)));
+
+            // --- Missing its required argument, neither the export nor its start runs: a 422 at the argument's key ---
+            foreach (string route in new[] { "reports/export", "reports/export/start" })
+            {
+                JsonNode problem = (await admin.PostAsync(Tenant, route, Request(null))).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
+                JsonNode error = Assert.Single(problem["errors"]!.AsArray())!;
+                Assert.Equal(("Report.ArgumentRequired", "arguments.code"), (error["code"]!.GetValue<string>(), error["path"]!.GetValue<string>()));
+            }
 
             _ = (await admin.PostAsync(Tenant, "reports/delete", Wire.Ids(id))).Expect(HttpStatusCode.OK);
         }

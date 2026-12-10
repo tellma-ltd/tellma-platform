@@ -72,6 +72,20 @@ namespace Tellma.Core.Reports
                         : ((int?)null, false);
 
                 Rows = rows.RowCount;
+                return Tabled(sorted, rows, totals, Plan.Totals && totals is null, count, capped, Drill(sorted));
+            }
+
+            /// <summary>A list's, a summary's or a chart's result over the rows a page shows.</summary>
+            /// <param name="sorted">The run's arguments.</param>
+            /// <param name="rows">The rows the page shows, the partial columns dropped.</param>
+            /// <param name="totals">A summary's totals row; null for none.</param>
+            /// <param name="totalsOmitted">Whether a summary's totals were asked for but the page does not carry them.</param>
+            /// <param name="count">The capped count; null when none was asked for.</param>
+            /// <param name="capped">Whether the count stopped at its cap.</param>
+            /// <param name="drill">How a row or a point opens the rows behind it; null for none.</param>
+            /// <returns>The result.</returns>
+            private ReportResult Tabled(ReportArguments sorted, QueryRowSet rows, QueryRowSet? totals, bool totalsOmitted, int? count, bool capped, ReportDrill? drill)
+            {
                 ReportTable table = new(
                     rows,
                     Plan.ColumnOrdinals,
@@ -79,7 +93,7 @@ namespace Tellma.Core.Reports
                         ? new ReportRowIdentity(identity.IdOrdinal, identity.Entity, identity.OwnerIdOrdinal, identity.OwnerEntity, identity.Collection, identity.ChildIdOrdinal)
                         : null,
                     totals,
-                    Plan.Totals && totals is null,
+                    totalsOmitted,
                     Kind == ReportKind.Chart ? null : count,
                     capped);
 
@@ -93,7 +107,7 @@ namespace Tellma.Core.Reports
                     table,
                     Cube: null,
                     Document.Chart is ReportChart chart && Kind == ReportKind.Chart ? new ReportChartLayout(Spelled(chart.Type), chart.Options) : null,
-                    Drill(sorted),
+                    drill,
                     engine._accessor.Current.Now);
             }
 
@@ -178,31 +192,38 @@ namespace Tellma.Core.Reports
             /// <returns>The totals row: each measure's total in its term's column, every other cell null.</returns>
             private QueryRowSet Totals(QueryRowSet read, int kept, QueryRowSet shape, ReportArguments sorted, CompiledMeasures measures)
             {
+                TotalsFold fold = Fold(read, sorted, measures);
+                Fold(fold, read, kept);
+                return Total(fold, shape);
+            }
+
+            /// <summary>Starts the fold of a summary's totals over the partials of the rows its pages read.</summary>
+            /// <param name="read">The first page's rows as read, the partial columns included, whose numeric types the evaluator takes.</param>
+            /// <param name="sorted">The run's arguments.</param>
+            /// <param name="measures">The statement's measures, one per aggregating term in term order.</param>
+            /// <returns>The fold, over no row yet.</returns>
+            private TotalsFold Fold(QueryRowSet read, ReportArguments sorted, CompiledMeasures measures)
+            {
                 ReportPlannedTerm[] aggregating = [.. Plan.Terms.Where(static term => term.Aggregates)];
                 if (aggregating.Length != measures.Items.Count)
                 {
                     throw new InvalidOperationException($"The summary has {aggregating.Length} aggregating terms but its statement {measures.Items.Count} measures.");
                 }
 
-                // --- The rows were read by the batch's compile of the statement: the select list, then exactly
-                // the partials no select item already holds, each partial within what was read ---
-                int appended = read.Columns.Count - Plan.SelectCount;
-                if (appended < 0
-                    || measures.Partials.Any(partial => partial.Ordinal >= read.Columns.Count)
-                    || measures.Partials.Select(static partial => partial.Ordinal).Where(ordinal => ordinal >= Plan.SelectCount).Distinct().Count() != appended)
-                {
-                    throw new InvalidOperationException(
-                        $"The summary's statement read {read.Columns.Count} columns, which its {Plan.SelectCount} select items and the partials of its measures do not account for.");
-                }
-
-                // --- The evaluator of this run ---
-                MeasureEvaluator evaluator = Evaluator(read, sorted, measures);
-
-                // --- One cell over every shown row's partials; an absent value contributes nothing ---
+                // --- One cell over every shown row's partials, in the evaluator of this run ---
+                MeasureEvaluator evaluator = Evaluator(Accounted(read, measures), sorted, measures);
                 PartialTable table = evaluator.CreateTable(1);
-                int cell = table.AddCell();
-                string pointer = SummaryMeasures;
-                object?[] values = new object?[shape.Columns.Count];
+                return new TotalsFold(evaluator, measures, aggregating, table, table.AddCell());
+            }
+
+            /// <summary>Adds the partials of a page's shown rows to a summary's totals; an absent value contributes nothing.</summary>
+            /// <param name="fold">The fold.</param>
+            /// <param name="read">The page's rows as read, the partial columns included.</param>
+            /// <param name="kept">The rows the page shows.</param>
+            private void Fold(TotalsFold fold, QueryRowSet read, int kept)
+            {
+                CompiledMeasures measures = fold.Measures;
+                _ = Accounted(read, measures);
                 try
                 {
                     for (int partial = 0; partial < measures.Partials.Count; partial++)
@@ -213,17 +234,39 @@ namespace Tellma.Core.Reports
                         {
                             if (!read.IsNull(column, row))
                             {
-                                table.Add(cell, partial, buffer, row);
+                                fold.Table.Add(fold.Cell, partial, buffer, row);
                             }
                         }
                     }
+                }
+                catch (QueryexEvaluationException failure)
+                {
+                    // A partial that failed adding up names no member: its row lists none (§8.11).
+                    string reason = failure.Code == QueryexEvaluationException.DivisionByZero ? ArithmeticFailureException.DivideByZero : ArithmeticFailureException.Overflow;
+                    throw MeasureFailed(reason, SummaryMeasures, row: [], column: null, failure);
+                }
+                catch (OverflowException failure)
+                {
+                    throw MeasureFailed(ArithmeticFailureException.Overflow, SummaryMeasures, row: [], column: null, failure);
+                }
+            }
 
+            /// <summary>Evaluates a summary's totals over every row folded.</summary>
+            /// <param name="fold">The fold.</param>
+            /// <param name="shape">Rows whose columns and buffer types the totals row takes.</param>
+            /// <returns>The totals row: each measure's total in its term's column, every other cell null.</returns>
+            private QueryRowSet Total(TotalsFold fold, QueryRowSet shape)
+            {
+                string pointer = SummaryMeasures;
+                object?[] values = new object?[shape.Columns.Count];
+                try
+                {
                     // --- Each measure's total, in its term's column, as the column's buffer holds it ---
-                    for (int measure = 0; measure < aggregating.Length; measure++)
+                    for (int measure = 0; measure < fold.Aggregating.Count; measure++)
                     {
-                        pointer = aggregating[measure].Pointer;
-                        int ordinal = aggregating[measure].Ordinals[0];
-                        values[ordinal] = Cell(evaluator.Evaluate(table, cell, measure), shape.GetBuffer(ordinal).GetType().GetElementType()!);
+                        pointer = fold.Aggregating[measure].Pointer;
+                        int ordinal = fold.Aggregating[measure].Ordinals[0];
+                        values[ordinal] = Cell(fold.Evaluator.Evaluate(fold.Table, fold.Cell, measure), shape.GetBuffer(ordinal).GetType().GetElementType()!);
                     }
                 }
                 catch (QueryexEvaluationException failure)
@@ -239,6 +282,24 @@ namespace Tellma.Core.Reports
                 }
 
                 return QueryRowSet.SingleRow(shape, values);
+            }
+
+            /// <summary>
+            ///     Checks that rows were read by the batch's compile of the statement: the select list,
+            ///     then exactly the partials no select item already holds, each partial within what was read.
+            /// </summary>
+            /// <param name="read">The rows as read.</param>
+            /// <param name="measures">The statement's measures.</param>
+            /// <returns><paramref name="read" />.</returns>
+            private QueryRowSet Accounted(QueryRowSet read, CompiledMeasures measures)
+            {
+                int appended = read.Columns.Count - Plan.SelectCount;
+                return appended < 0
+                    || measures.Partials.Any(partial => partial.Ordinal >= read.Columns.Count)
+                    || measures.Partials.Select(static partial => partial.Ordinal).Where(ordinal => ordinal >= Plan.SelectCount).Distinct().Count() != appended
+                    ? throw new InvalidOperationException(
+                        $"The summary's statement read {read.Columns.Count} columns, which its {Plan.SelectCount} select items and the partials of its measures do not account for.")
+                    : read;
             }
 
             /// <summary>

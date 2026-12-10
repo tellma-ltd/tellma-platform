@@ -116,9 +116,14 @@ namespace Tellma.Core.Reports
             /// <summary>Reads the report's statement.</summary>
             /// <param name="sorted">The run's arguments, its defaults bound.</param>
             /// <param name="asked">The page.</param>
+            /// <param name="exportCap">
+            ///     An export's cap on a list's or a summary's rows, which makes the page an export's: its
+            ///     measures on every page, no probe, and its count capped at the lower of the top and the
+            ///     cap; null for a run's page.
+            /// </param>
             /// <param name="cancellationToken">Cancels the read.</param>
             /// <returns>What the statement read.</returns>
-            private async Task<Executed> ReadAsync(ReportArguments sorted, ReportPage asked, CancellationToken cancellationToken)
+            private async Task<Executed> ReadAsync(ReportArguments sorted, ReportPage asked, int? exportCap, CancellationToken cancellationToken)
             {
                 bool rechecked = false;
                 while (true)
@@ -131,7 +136,7 @@ namespace Tellma.Core.Reports
                             BatchPurpose.Read,
                             (user, batch) =>
                             {
-                                executed = Compose(user, batch, sorted, asked, entity => refusedBy = entity);
+                                executed = Compose(user, batch, sorted, asked, exportCap, entity => refusedBy = entity);
                                 return ValueTask.CompletedTask;
                             },
                             (_, _) => executed!.Rows.Value,
@@ -156,9 +161,10 @@ namespace Tellma.Core.Reports
             /// <param name="batch">The batch.</param>
             /// <param name="sorted">The run's arguments.</param>
             /// <param name="asked">The page.</param>
+            /// <param name="exportCap">An export's cap on a list's or a summary's rows; null for a run's page.</param>
             /// <param name="refusedBy">Told the entity a path refusal names.</param>
             /// <returns>The statement and its result.</returns>
-            private Executed Compose(ConnectedUser user, IDataBatch batch, ReportArguments sorted, ReportPage asked, Action<string> refusedBy)
+            private Executed Compose(ConnectedUser user, IDataBatch batch, ReportArguments sorted, ReportPage asked, int? exportCap, Action<string> refusedBy)
             {
                 // Every report statement compiles under the report profile, with the reports' timeout.
                 batch.Limits = QueryexProfiles.ReportLimits;
@@ -209,8 +215,10 @@ namespace Tellma.Core.Reports
                     }
                 }
 
-                // --- The statement: the page within the top; a page past the top reads the first row's shape only ---
-                ReportStatement? paged = Plan.Statement(root.Filter, asked.Skip, asked.Take, whole: Coded);
+                // --- The statement: the page within the top; a page past the top reads the first row's shape only.
+                // An export's page of a list or a summary carries a summary's measures and takes no probe (§12.1) ---
+                bool export = exportCap is not null && Kind is ReportKind.List or ReportKind.Summary;
+                ReportStatement? paged = Plan.Statement(root.Filter, asked.Skip, asked.Take, export: export, whole: Coded);
                 ReportStatement statement = paged
                     ?? Plan.Statement(root.Filter, skip: 0, take: 1)
                     ?? throw new InvalidOperationException("The first page of a report always has a statement: a top is at least 1.");
@@ -242,9 +250,13 @@ namespace Tellma.Core.Reports
                 // --- The read, with its count capped at the top, else at the root's cap, when a list or a summary asks ---
                 // Compiled under the report's own version, as the check above was (spec 0033 §8.3 steps 3
                 // and 5), so the partial columns the totals fold sit where the check's measures say.
-                int? countCap = asked.IncludeCount && Kind is ReportKind.List or ReportKind.Summary
-                    ? statement.CountCap ?? engine._collaborators.Surfaces.Root(Plan.Root.Name)?.Limits.CountCap ?? StackLimits.Default.CountCap
-                    : null;
+                // An export's count stops at the lower of the top and its cap, so a count past its cap
+                // proves the rows exceed what the export writes.
+                int? countCap = !asked.IncludeCount || Kind is not (ReportKind.List or ReportKind.Summary)
+                    ? null
+                    : exportCap is int cap
+                    ? Math.Min(statement.CountCap ?? cap, cap)
+                    : statement.CountCap ?? engine._collaborators.Surfaces.Root(Plan.Root.Name)?.Limits.CountCap ?? StackLimits.Default.CountCap;
                 BatchResult<RowPage> rows = batch.Rows(statement.Spec, arguments, new RowQueryOptions { CountCap = countCap, QueryexVersion = Plan.QueryexVersion });
 
                 // --- A pivot's member statements, beside it in the same round trip (§8.5 step 5): no row filter and
@@ -327,5 +339,13 @@ namespace Tellma.Core.Reports
         /// <param name="Rows">The page, its count when one was asked for.</param>
         /// <param name="Members">A pivot's member statements' rows, one per tree dimension; empty for the other kinds.</param>
         private sealed record Executed(ReportStatement Statement, bool Beyond, CompiledMeasures? Measures, BatchResult<RowPage> Rows, IReadOnlyList<BatchResult<RowPage>> Members);
+
+        /// <summary>A summary's totals as they fold: one cell of partials over every shown row read so far.</summary>
+        /// <param name="Evaluator">The run's evaluator of the statement's measures.</param>
+        /// <param name="Measures">The statement's measures.</param>
+        /// <param name="Aggregating">The aggregating terms, one per measure, in term order.</param>
+        /// <param name="Table">The partials' table.</param>
+        /// <param name="Cell">The one cell the partials add up in.</param>
+        private sealed record TotalsFold(MeasureEvaluator Evaluator, CompiledMeasures Measures, IReadOnlyList<ReportPlannedTerm> Aggregating, PartialTable Table, int Cell);
     }
 }

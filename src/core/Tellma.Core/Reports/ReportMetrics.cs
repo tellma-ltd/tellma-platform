@@ -8,11 +8,11 @@ using Tellma.Core.Abstractions.Reports;
 
 namespace Tellma.Core.Reports
 {
-    // The instruments are spec 0033 §14's run rows.
+    // The instruments are spec 0033 §14's run and export rows.
     /// <summary>
-    ///     The report engine's instruments on the core meter: each run's duration and rows, and the
-    ///     runs cancelled. No instrument carries a tenant, a user or a report; those are span tags and
-    ///     log properties. One per process.
+    ///     The report engine's instruments on the core meter: each run's duration and rows, the runs
+    ///     cancelled, and each export's duration. No instrument carries a tenant, a user or a report;
+    ///     those are span tags and log properties. One per process.
     /// </summary>
     internal sealed class ReportMetrics
     {
@@ -34,6 +34,12 @@ namespace Tellma.Core.Reports
         /// <summary>The outcome tag of a run the caller cancelled.</summary>
         public const string Cancelled = "cancelled";
 
+        /// <summary>The mode tag of an export written in its request.</summary>
+        public const string SyncMode = "sync";
+
+        /// <summary>The mode tag of an export written in a background job.</summary>
+        public const string BackgroundMode = "background";
+
         /// <summary>Each run's duration in seconds.</summary>
         private readonly Histogram<double> _duration;
 
@@ -42,6 +48,9 @@ namespace Tellma.Core.Reports
 
         /// <summary>The runs cancelled.</summary>
         private readonly Counter<long> _cancelled;
+
+        /// <summary>Each completed export's duration in seconds.</summary>
+        private readonly Histogram<double> _export;
 
         /// <summary>Creates the instruments.</summary>
         /// <param name="meterFactory">The host's meter factory, which owns the meter's lifetime.</param>
@@ -53,6 +62,7 @@ namespace Tellma.Core.Reports
             _duration = meter.CreateHistogram<double>(ReportTelemetryNames.RunDuration, "s", "Duration of each report run, by kind, source and outcome.");
             _rows = meter.CreateHistogram<long>(ReportTelemetryNames.Rows, "{row}", "Rows each report run read, by kind: a table's rows, or a pivot's leaf rows.");
             _cancelled = meter.CreateCounter<long>(ReportTelemetryNames.Cancelled, "{run}", "Report runs the caller cancelled.");
+            _export = meter.CreateHistogram<double>(ReportTelemetryNames.ExportDuration, "s", "Duration of each completed report export, by kind and mode.");
         }
 
         /// <summary>The kind tag's value of a kind: its name in lower case.</summary>
@@ -90,6 +100,18 @@ namespace Tellma.Core.Reports
         public void RecordRows(ReportKind kind, int rows)
         {
             _rows.Record(rows, new KeyValuePair<string, object?>(ReportTelemetryNames.KindTag, KindName(kind)));
+        }
+
+        /// <summary>Records a completed export's duration.</summary>
+        /// <param name="kind">The report's kind.</param>
+        /// <param name="mode">How it ran: <see cref="SyncMode" /> or <see cref="BackgroundMode" />.</param>
+        /// <param name="elapsed">How long it took.</param>
+        public void RecordExport(ReportKind kind, string mode, TimeSpan elapsed)
+        {
+            _export.Record(
+                elapsed.TotalSeconds,
+                new KeyValuePair<string, object?>(ReportTelemetryNames.KindTag, KindName(kind)),
+                new KeyValuePair<string, object?>(ReportTelemetryNames.ModeTag, mode));
         }
 
         /// <summary>Counts one run the caller cancelled.</summary>

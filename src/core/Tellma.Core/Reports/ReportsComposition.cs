@@ -22,11 +22,12 @@ namespace Tellma.Core.Reports
     ///     contribution: its options, bound from <c>Tellma:Reports</c> and validated by the startup
     ///     gate; the report compiler and its plan cache; the service's collaborators, the
     ///     definition documents' validator among them; the report engine with its instruments; and
-    ///     the coded reports' registry, results and interceptor.
+    ///     the coded reports' registry, results and interceptor; and the exports' layout, workbook
+    ///     writer and exporter.
     /// </summary>
     internal static class ReportsComposition
     {
-        /// <summary>Registers the options, the service's collaborators, the engine and the coded reports' runtime.</summary>
+        /// <summary>Registers the options, the service's collaborators, the engine, the coded reports' runtime and the exports.</summary>
         /// <param name="services">The composition's services.</param>
         /// <param name="record">The realised composition, whose features' names reserve the seeds' codes.</param>
         /// <param name="options">The options registrar, whose bindings the startup gate validates.</param>
@@ -66,7 +67,8 @@ namespace Tellma.Core.Reports
             // --- The engine, one per scope: it runs as the scope's caller; its instruments one per process ---
             services.TryAddSingleton<ReportMetrics>();
             services.TryAddSingleton<ReportEngineCollaborators>();
-            services.TryAddScoped<IReportEngine, ReportEngine>();
+            services.TryAddScoped<ReportEngine>();
+            services.TryAddScoped<IReportEngine>(static provider => provider.GetRequiredService<ReportEngine>());
 
             // --- Coded reports: the registry of both declaration forms, the results their methods
             // build, and the interceptor that wraps every report action (spec 0033 §11) ---
@@ -74,6 +76,14 @@ namespace Tellma.Core.Reports
             services.TryAddSingleton<ICodedReportRegistry>(static provider => provider.GetRequiredService<CodedReportRegistry>());
             services.TryAddScoped<IReportResults, ReportResults>();
             services.TryAddEnumerable(ServiceDescriptor.Scoped<IApiActionInterceptor, CodedReportInterceptor>());
+
+            // --- Exports (spec 0033 §12): the layout and the workbook writer, the pages' workbooks, and
+            // the routes' exporter, which the public service reaches through its holder ---
+            services.TryAddScoped<IReportLayout, ReportLayout>();
+            services.TryAddSingleton<ReportExcelWriter>();
+            services.TryAddScoped<ReportWorkbooks>();
+            services.TryAddScoped<ReportExporter>();
+            services.TryAddScoped(static provider => new ReportExports(provider.GetRequiredService<ReportExporter>));
         }
     }
 }

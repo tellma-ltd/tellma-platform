@@ -299,6 +299,8 @@ stack core.Report
   action transfer: entity Transfer filtered args TransferArguments; mutation; result EntitiesResult<Report>; mcp Full, revision 0; Changes the owner of reports.
   action audience: api core.Report:Share body IdRequest handler ReportService; idempotent, long; result ShareAudience; mcp Full, revision 0; -
   action run: api core.Report:Read body ReportRunRequest handler ReportService; idempotent, long; result ReportResult; mcp Full, revision 0; -
+  action export: api core.Report:Read body ReportExportRequest handler ReportService; idempotent, long; result ExportOutcome; mcp Hidden, revision 0; -
+  action export/start: api core.Report:Read body ReportExportRequest handler ReportService; mutation, read-only-ok; result JobAccepted; mcp Hidden, revision 0; -
 stack core.Dashboard
   segment: dashboards
   entity: Tellma.Core.Abstractions.Dashboards.Dashboard

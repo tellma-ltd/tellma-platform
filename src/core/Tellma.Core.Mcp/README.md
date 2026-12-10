@@ -97,7 +97,7 @@ The resource `tellma://queryex/syntax` is the Queryex reference in Markdown
 | `Authentication/` | The bearer events that check the tenant audience (exactly one `aud` value, the tenant's resource) and write the MCP challenges. |
 | `Tools/` | The tools, their argument reader and schema builder, the entities they reach, the write gates and the confirmation flow the write tools share. |
 | `Describe/` | The catalogue and entity descriptions, and their cache. |
-| `Rendering/` | The row and record renderings under the character cap, the record shapes that name each collection to window, and the bounded JSON writer that stops once its room is spent. |
+| `Rendering/` | The row and record renderings under the character cap, the record shapes that name each collection to window, the bounded JSON writer that stops once its room is spent, and `ReportMarkdownWriter`, which writes a report's flat sheet as one table under a legend naming each header's path, display and calendar, every value in the invariant encoding (numbers ungrouped, ISO dates, an instant in the tenant's zone, a month as `2026-03` in its calendar, a name as its number). No tool calls it yet. |
 | `Observability/` | The `Tellma.Core.Mcp` meter (`tellma.mcp.tool.calls`, `tellma.mcp.tool.duration`, `tellma.mcp.result.chars`) and the log messages. |
 | `Confirmations/` | The confirmation tokens: issued, bound to a call, honoured once, and the canonical hash of a call's ids and input. |
 | `Resources/` | The Queryex syntax resource. |

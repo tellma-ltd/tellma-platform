@@ -5,13 +5,15 @@
 
 using System.Text.Json.Serialization;
 using Tellma.Core.Abstractions.Excel;
+using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 
 namespace Tellma.Core.Excel
 {
     // Spec 0019 §12.1-§12.2: what a background export or import stores in its job's arguments: the
     // typed request and the negotiated localization of the request that started it, so the job
-    // renders its workbook, its labels and its messages exactly as the request would have.
+    // renders its workbook, its labels and its messages exactly as the request would have. Spec 0033
+    // §12.1: a report's export is a case of its own, whose resource is core.Report for every report.
     /// <summary>
     ///     The localization of the request that started a background export or import: its culture,
     ///     calendar, display zone and message language, as negotiated.
@@ -43,6 +45,7 @@ namespace Tellma.Core.Excel
     [JsonPolymorphic(TypeDiscriminatorPropertyName = KindProperty, UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
     [JsonDerivedType(typeof(DisplayExportJobArguments), nameof(ExportKind.Display))]
     [JsonDerivedType(typeof(ForImportExportJobArguments), nameof(ExportKind.ForImport))]
+    [JsonDerivedType(typeof(ReportExportJobArguments), nameof(ExportKind.Report))]
     public abstract record ExportJobArguments(string Resource, ExcelJobCulture Culture)
     {
         /// <summary>The member that names the case.</summary>
@@ -75,6 +78,18 @@ namespace Tellma.Core.Excel
         /// <inheritdoc />
         [JsonIgnore]
         public override ExportKind Kind => ExportKind.ForImport;
+    }
+
+    /// <summary>The arguments of a report's background export.</summary>
+    /// <param name="Resource">The reports' resource, <c>core.Report</c>, for every report, a coded one included.</param>
+    /// <param name="Culture">The localization of the request that started the export.</param>
+    /// <param name="Request">The export's request, as <c>reports/export/start</c> received it.</param>
+    public sealed record ReportExportJobArguments(string Resource, ExcelJobCulture Culture, ReportExportRequest Request)
+        : ExportJobArguments(Resource, Culture)
+    {
+        /// <inheritdoc />
+        [JsonIgnore]
+        public override ExportKind Kind => ExportKind.Report;
     }
 
     /// <summary>The arguments of a background import job.</summary>

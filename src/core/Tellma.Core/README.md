@@ -2253,6 +2253,47 @@ or a summary of at most `MaxTake` rows, each column described from its row-set c
 runs a document through the engine as `ReportSource.Code`, under the viewer's own permissions, so a
 report never reads more than its viewer may.
 
+## Exporting a report
+
+The reports' `export` action (`reports/export`) answers a workbook of a stored, an inline or a
+coded report (`ReportExportRequest`: exactly one of `id`, `inline` and `key`, and `arguments`), run
+exactly as `run` would under the caller's permissions, so an export never shows a row the screen
+would not. `export/start` queues the same export as a background job (`ReportExportJobArguments`,
+resource `core.Report`, labelled `Core_Job_ExportReport` with the report's title) once the report
+loads, the caller may read its root and the arguments bind; the job writes an export row and raises
+`core.export.ready` as a stack's export does, its progress a percent of the first page's count.
+`export` carries the `tellma-reports` rate policy; `export/start` only enqueues, so it carries none,
+as no stack's `export/start` does.
+
+- **Pages.** `IReportEngine.PagesAsync` reads a list or a summary as every page of `MaxTake` rows.
+  The first page of a list or a summary counts the rows up to the export's cap (`ExcelOptions.MaxSynchronousExportRows`
+  synchronously; `MaxExportRows`, within one worksheet, in a job), so an export past it is refused
+  as `413 Excel.ExportRowLimitExceeded` before any file exists, naming `export/start` when that
+  route writes more. A summary's partials fold page by page, so the last page's totals are the
+  screen's. A pivot, a chart and a coded report are one page; a pivot or a chart always fits, and a
+  coded list or summary without a count meets the cap by its rows.
+- **Coded reports.** A key resolves through `CodedReportRegistry`. The platform's export invokes
+  the report action once, under its securable, with the arguments bound into its record (keys
+  matched ignoring case; a refusal at `arguments.<key>`; a key named twice in two cases is a bad
+  request). A custom export invokes its export action, synchronously only, which answers
+  `IReportResults.ExportAsync` (the platform's workbook, titled by the report's title key) or a
+  workbook of its own. A report without an export refuses both routes.
+- **The layout.** `IReportLayout` plans a `ReportSheet` from the first page and lays out its rows
+  page by page. A list, a summary or a chart is one table, its totals row last with `Total` in its
+  first empty cell. A pivot is `Compact` (the screen's layout fully expanded: a header row per
+  column level and a measures row, each column member's subtotal after its children and the total
+  last, rows in pre-order with the total last, a phantom captioned `{label} (direct)`) or `Flat` (a
+  row per cube cell, a column per level and an Id column beside a navigation's, `(Total)` where a
+  position is rolled up, and an empty cell below a ragged tree's leaf). A sheet wider or longer than a worksheet is
+  `413 Report.ExportTooWide`. Cells hold typed values; a navigation's display name, a text's twin
+  in the content slot, a file's name and an enum's label are strings.
+- **The workbook.** `ReportExcelWriter` writes the sheet through `IExcelExporter.WriteTableAsync`:
+  bold header rows, the pane frozen below them and after a compact pivot's row headers, each row
+  kind's style (a subtotal's by its depth) and its depth's indent, a right-to-left sheet in a
+  right-to-left culture. A number takes `#,##0` or `0` with its places and a percent `%`; a month is
+  a date serial under the calendar's locale tag where Excel has the calendar, else text; a quarter,
+  a year, a month's or weekday's name, an enum and any string are text.
+
 ## The route model
 
 `IRouteContracts`, a singleton `CoreFeature` registers, derives the web surface's routes once from

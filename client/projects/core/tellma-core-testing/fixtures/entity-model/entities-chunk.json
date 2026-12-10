@@ -8150,6 +8150,263 @@
               }
             }
           ]
+        },
+        {
+          "name": "export",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_Export",
+          "mutation": false,
+          "idempotent": true,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "inline": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "root": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "List",
+                      "Summary",
+                      "Pivot",
+                      "Chart"
+                    ]
+                  },
+                  "document": true,
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "root",
+                  "kind",
+                  "document"
+                ]
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "dashboardId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "default": null
+              }
+            }
+          },
+          "fields": [
+            {
+              "name": "id",
+              "labelKey": "Id",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            },
+            {
+              "name": "inline",
+              "labelKey": "Core_Report_Action_Export_Inline",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "key",
+              "labelKey": "Core_Report_Action_Export_Key",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "dashboardId",
+              "labelKey": "Core_Report_Action_Export_DashboardId",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            }
+          ]
+        },
+        {
+          "name": "export/start",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Action_ExportStart",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "allowWhenReadOnly": true,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "inline": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "root": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "List",
+                      "Summary",
+                      "Pivot",
+                      "Chart"
+                    ]
+                  },
+                  "document": true,
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "root",
+                  "kind",
+                  "document"
+                ]
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "dashboardId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "default": null
+              }
+            }
+          },
+          "fields": [
+            {
+              "name": "id",
+              "labelKey": "Id",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            },
+            {
+              "name": "inline",
+              "labelKey": "Core_Report_Action_ExportStart_Inline",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "key",
+              "labelKey": "Core_Report_Action_ExportStart_Key",
+              "required": false,
+              "value": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "dashboardId",
+              "labelKey": "Core_Report_Action_ExportStart_DashboardId",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [
