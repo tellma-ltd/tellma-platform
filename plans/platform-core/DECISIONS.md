@@ -386,6 +386,13 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-503: tree attributes and the traversal rule; spec 0033 §8.5 step 5 goes to Ahmad (PC-187)
+
+PC-187's second review found an access leak. When a pivot's root is a child surface (links under nodes) and the viewer has no grant on that child, the viewer inherits access through the owner. The traversal rule then checks a tree attribute path such as `Node.CreatedAt` with the child-root exemption, so it passes even when the viewer's Read on nodes is filtered. The member statement reads every node unfiltered, and the cube writes the attribute on the leaf nodes' ancestors. So a viewer filtered by `Code != 'N1'` could see N1's `CreatedAt`. No shipped tree has a child collection yet, so this is reachable only through the test fixture today. But any child collection on a tree would expose it.
+
+Ruling: §8.2 ("a report never widens access") wins over §8.5 step 5's "attribute paths pass the traversal rule like every other path". PC-187 fix2 checks tree attributes as a navigation into the tree entity under the viewer's own grant, without the child-root exemption, and pins the reviewer's scenario in a test.
+- For Ahmad: amend §8.5 step 5 to say tree-attribute paths are checked against the viewer's own access to the tree entity, never through a child root's exemption.
+
 ## D-502: pivot spec gaps go to Ahmad (PC-197)
 
 PC-197's first review raised two gaps in the pivot specs; neither blocks.
