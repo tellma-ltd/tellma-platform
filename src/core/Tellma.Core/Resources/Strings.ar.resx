@@ -1571,6 +1571,24 @@
   <data name="Core_Report_Action_Audience" xml:space="preserve">
     <value>الجمهور</value>
   </data>
+  <data name="Core_Report_Action_Run" xml:space="preserve">
+    <value>تشغيل</value>
+  </data>
+  <data name="Core_Report_Action_Run_Inline" xml:space="preserve">
+    <value>تقرير مضمّن</value>
+  </data>
+  <data name="Core_Report_Action_Run_DashboardId" xml:space="preserve">
+    <value>لوحة المعلومات</value>
+  </data>
+  <data name="Core_Report_Action_Run_Skip" xml:space="preserve">
+    <value>الصفوف المتخطاة</value>
+  </data>
+  <data name="Core_Report_Action_Run_Take" xml:space="preserve">
+    <value>الصفوف المعروضة</value>
+  </data>
+  <data name="Core_Report_Action_Run_IncludeCount" xml:space="preserve">
+    <value>عدّ الصفوف</value>
+  </data>
   <data name="Core_Report_Tab_All" xml:space="preserve">
     <value>كل التقارير</value>
   </data>
@@ -1678,6 +1696,15 @@
   </data>
   <data name="Report_InvalidExpression" xml:space="preserve">
     <value>هذا التعبير غير صالح ({code})، في {pointer}.</value>
+  </data>
+  <data name="Report_ArgumentRequired" xml:space="preserve">
+    <value>أدخل قيمة لـ «{key}»؛ يحتاج هذا التقرير إليها ليعمل.</value>
+  </data>
+  <data name="Report_ArgumentInvalid" xml:space="preserve">
+    <value>قيمة «{key}» ليست {type, select, Numeric {رقمًا صالحًا} Bool {قيمة نعم أو لا صالحة} Date {تاريخًا صالحًا} DateTime {تاريخًا ووقتًا صالحين} DateTimeOffset {تاريخًا ووقتًا صالحين} Guid {معرّفًا صالحًا} other {نصًا صالحًا}}.</value>
+  </data>
+  <data name="Report_MeasureFailed" xml:space="preserve">
+    <value>{reason, select, divide-by-zero {قسم أحد مقاييس هذا التقرير على صفر، لذا لا يمكن عرضه.} other {أحد الأرقام في هذا التقرير كبير جدًا، لذا لا يمكن عرضه.}}</value>
   </data>
   <data name="Sharing_StandardReadOnly" xml:space="preserve">
     <value>يمكن مشاركة السجلات القياسية ونشرها، لكن لا يمكن تغييرها أو حذفها أو نقل ملكيتها.</value>

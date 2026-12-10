@@ -27,6 +27,7 @@ namespace Tellma.Core.Reports
     ///     A text key's group twins the tenant's shape admits, by name in slot order, its anchor
     ///     first; empty for any other key.
     /// </param>
+    /// <param name="BlobKind">The blob kind an image or a file key's ids belong to; null for any other key.</param>
     internal sealed record ReportPath(
         ReportTermKind Kind,
         IReadOnlyList<string> Segments,
@@ -35,7 +36,8 @@ namespace Tellma.Core.Reports
         NavigationDescriptor? Navigation,
         string? NamedEnum,
         int? Scale,
-        IReadOnlyList<string> Twins)
+        IReadOnlyList<string> Twins,
+        string? BlobKind = null)
     {
         /// <summary>The key's query language type: its scalar's; null for a navigation, image or file.</summary>
         public QueryexType? Type => Property?.Type;
@@ -89,7 +91,7 @@ namespace Tellma.Core.Reports
                 BlobReferenceMetadata? blob = metadata?.BlobReferences
                     .FirstOrDefault(reference => string.Equals(reference.Property.Name, navigation.ForeignKey.Name, StringComparison.Ordinal));
                 ReportTermKind kind = blob is null ? ReportTermKind.Navigation : blob.Policy.Image is null ? ReportTermKind.File : ReportTermKind.Image;
-                return new ReportPath(kind, segments, [.. names, navigation.Name], Property: null, navigation, NamedEnum: null, Scale: null, Twins: []);
+                return new ReportPath(kind, segments, [.. names, navigation.Name], Property: null, navigation, NamedEnum: null, Scale: null, Twins: [], blob?.Kind);
             }
 
             if (owner.Properties.FirstOrDefault(property => string.Equals(property.Name, last, StringComparison.OrdinalIgnoreCase)) is not PropertyDescriptor scalar)

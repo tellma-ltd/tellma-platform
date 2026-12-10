@@ -1,0 +1,199 @@
+{
+  "vectors": [
+    {
+      "name": "a summary grouped by a path drills under no filter and no term condition",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "summary": { "columns": [{ "path": "Kind" }, { "expr": "sum(Price)" }] }
+      },
+      "arguments": {},
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": [null, null],
+        "columns": [],
+        "leavesOnly": false
+      }
+    },
+    {
+      "name": "a supplied argument is written into the filter as a literal",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "parameters": [{ "key": "From", "type": "Date" }],
+        "filter": "DueOn >= @From",
+        "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }] }
+      },
+      "arguments": { "From": "2026-03-01" },
+      "drill": {
+        "segment": "widgets",
+        "filter": "DueOn >= cast('2026-03-01', 'date')",
+        "terms": [null, null],
+        "columns": [],
+        "leavesOnly": false
+      }
+    },
+    {
+      "name": "an omitted parameter folds its atom out of the filter",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "parameters": [{ "key": "From", "type": "Date" }],
+        "filter": "IsActive = true and DueOn >= @From",
+        "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }] }
+      },
+      "arguments": {},
+      "drill": {
+        "segment": "widgets",
+        "filter": "IsActive = true",
+        "terms": [null, null],
+        "columns": [],
+        "leavesOnly": false
+      }
+    },
+    {
+      "name": "a filter that folds away entirely restricts nothing",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "parameters": [{ "key": "From", "type": "Date" }],
+        "filter": "DueOn >= @From",
+        "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }] }
+      },
+      "arguments": { "From": null },
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": [null, null],
+        "columns": [],
+        "leavesOnly": false
+      }
+    },
+    {
+      "name": "an expression key is bound and a measure gives the rows it aggregates",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "parameters": [{ "key": "Rate", "type": "Numeric" }],
+        "summary": {
+          "columns": [{ "expr": "Price * @Rate" }, { "expr": "sum(Price, Kind = 'Plain')" }]
+        }
+      },
+      "arguments": { "Rate": "2" },
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": ["Price * 2", "(Kind = 'Plain')"],
+        "columns": [],
+        "leavesOnly": false
+      }
+    },
+    {
+      "name": "a measure's conditions are joined by or, and one with a partial of no condition reads every row",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "summary": {
+          "columns": [
+            { "path": "Kind" },
+            { "expr": "sum(Price, Kind = 'Plain') + count(Id, IsActive = true)" },
+            { "expr": "sum(Price, Kind = 'Plain') / count()" }
+          ]
+        }
+      },
+      "arguments": {},
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": [null, "(Kind = 'Plain') or (IsActive = true)", null],
+        "columns": [],
+        "leavesOnly": false
+      }
+    },
+    {
+      "name": "a measure whose condition names an omitted parameter reads every row",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "parameters": [{ "key": "From", "type": "Date" }],
+        "summary": { "columns": [{ "path": "Kind" }, { "expr": "sum(Price, DueOn >= @From)" }] }
+      },
+      "arguments": {},
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": [null, null],
+        "columns": [],
+        "leavesOnly": false
+      }
+    },
+    {
+      "name": "a summary with a having drills only leaf rows",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "summary": {
+          "columns": [{ "path": "Kind" }, { "expr": "count()" }],
+          "having": "count() > 1"
+        }
+      },
+      "arguments": {},
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": [null, null],
+        "columns": [],
+        "leavesOnly": true
+      }
+    },
+    {
+      "name": "a summary with a top drills only leaf rows",
+      "root": "fixture.Widget",
+      "kind": "Summary",
+      "document": {
+        "formatVersion": 1,
+        "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }], "top": 1 }
+      },
+      "arguments": {},
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": [null, null],
+        "columns": [],
+        "leavesOnly": true
+      }
+    },
+    {
+      "name": "a chart drills by its dimensions and its measure's condition, with the drill columns",
+      "root": "fixture.Widget",
+      "kind": "Chart",
+      "document": {
+        "formatVersion": 1,
+        "chart": {
+          "type": "bar",
+          "dimensions": [{ "path": "Kind" }],
+          "measure": { "expr": "count(Id, IsActive = true)" },
+          "top": 1
+        },
+        "drillColumns": ["Code", "Name"]
+      },
+      "arguments": {},
+      "drill": {
+        "segment": "widgets",
+        "filter": null,
+        "terms": [null, "(IsActive = true)"],
+        "columns": ["Code", "Name"],
+        "leavesOnly": false
+      }
+    }
+  ]
+}

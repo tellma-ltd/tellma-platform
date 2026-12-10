@@ -124,6 +124,14 @@ namespace Tellma.Core.Data.Batches
         }
 
         /// <inheritdoc />
+        /// <exception cref="InvalidOperationException">Set by a participant: the pipeline owns the timeout.</exception>
+        public TimeSpan? CommandTimeout
+        {
+            get => _inner?.CommandTimeout;
+            set => throw new InvalidOperationException("A persist participant appends to the operation's batch; its timeout is the pipeline's.");
+        }
+
+        /// <inheritdoc />
         public IReadOnlySet<TableName> WrittenTables => _inner?.WrittenTables ?? NoTables;
 
         /// <inheritdoc />

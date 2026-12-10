@@ -40,4 +40,9 @@
     <Compile Include="..\Tellma.Core.Tests\Excel\WorkbookEdits.cs" Link="Excel\WorkbookEdits.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The drill vectors the client's drill-through reads too: one rule, one file. -->
+    <None Include="../../../client/projects/core/tellma-core/src/reports/drill-golden.json" Link="Reports\drill-golden.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

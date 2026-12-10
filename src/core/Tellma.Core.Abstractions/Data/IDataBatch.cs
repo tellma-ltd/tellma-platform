@@ -43,6 +43,14 @@ namespace Tellma.Core.Abstractions.Data
         /// <summary>The limits every query statement of the batch is compiled under; the default limits unless set.</summary>
         QueryexLimits Limits { get; set; }
 
+        /// <summary>
+        ///     How long the batch's round trip may run before it is cancelled as timed out; null, the
+        ///     default, for the data options' timeout of the batch's purpose. A long read, such as a
+        ///     report's, sets its own.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not positive.</exception>
+        TimeSpan? CommandTimeout { get; set; }
+
         /// <summary>The union of every statement's declared writes, the platform's own included.</summary>
         IReadOnlySet<TableName> WrittenTables { get; }
 

@@ -76,5 +76,43 @@ namespace Tellma.Core.IntegrationTests.Data
                 ((string?)retry.Tags[DataTelemetryNames.ClassTag], (string?)retry.Tags[DataTelemetryNames.ErrorTag]));
             await holding.RollbackAsync(Token);
         }
+
+        [Fact]
+        public async Task A_batch_with_a_timeout_of_its_own_outwaits_the_hosts_and_runs_once()
+        {
+            IMeterFactory meters = Database.Tenant.Services.GetRequiredService<IMeterFactory>();
+            using MetricCollector<long> retries = new(meters, DataTelemetryNames.MeterName, DataTelemetryNames.Retries);
+            await SqlServerFixture.ExecuteAsync(Database.Tenant.ConnectionString, "INSERT INTO [core].[VersionTags] ([Name]) VALUES (N'fx-long');");
+
+            // --- A side transaction holds the row the read waits for, for longer than the host's one second ---
+            await using SqlConnection side = new(Database.Tenant.ConnectionString);
+            await side.OpenAsync(Token);
+            await using var holding = (SqlTransaction)await side.BeginTransactionAsync(Token);
+            await using (SqlCommand lockRow = side.CreateCommand())
+            {
+                lockRow.Transaction = holding;
+                lockRow.CommandText = "UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'fx-long';";
+                _ = await lockRow.ExecuteNonQueryAsync(Token);
+            }
+
+            await using AsyncServiceScope scope = Database.Tenant.CreateScope();
+            DataAccessScope access = scope.ServiceProvider.GetRequiredService<DataAccessScope>();
+            IDataBatch batch = scope.ServiceProvider.GetRequiredService<ITenantDatabase>().CreateBatch(BatchPurpose.Read);
+            batch.CommandTimeout = TimeSpan.FromSeconds(30);
+            BatchResult<RawResult> read = batch.Sql(
+                $"SELECT COUNT(*) AS [N] FROM [core].[VersionTags] WITH (READCOMMITTEDLOCK) WHERE [Name] = N'fx-long';",
+                new SqlOptions(resultSets: 1));
+
+            // --- Released after three of the host's timeouts: the batch's own still waits, so one attempt reads the row ---
+            Task executed = batch.ExecuteAsync(Token);
+            await Task.Delay(ShortTimeoutDatabase.CommandTimeout * 3, Token);
+            Assert.False(executed.IsCompleted);
+            await holding.RollbackAsync(Token);
+            await executed;
+
+            Assert.True(read.IsCompleted);
+            Assert.Equal((1, 0), (access.RoundTrips, access.Retries));
+            Assert.Empty(retries.GetMeasurementSnapshot());
+        }
     }
 }

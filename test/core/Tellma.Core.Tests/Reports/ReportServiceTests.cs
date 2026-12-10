@@ -5,6 +5,7 @@
 
 using System.Text.Json;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Queryex;
@@ -410,6 +411,86 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal(("One, Two, Four, Five, Six", 2, 5), (first["dashboards"], first["others"], first["named"]));
             IReadOnlyDictionary<string, object?> third = context.Errors.Items[1].Arguments;
             Assert.Equal((string.Empty, 1, 0), (third["dashboards"], third["others"], third["named"]));
+        }
+
+        // --- The run: the request's shape, then the engine ---
+
+        [Fact]
+        public async Task A_stored_run_hands_the_engine_its_id_dashboard_arguments_and_page_the_take_defaulted()
+        {
+            using var values = JsonDocument.Parse("""{ "From": "2026-01-01" }""");
+            Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal) { ["From"] = values.RootElement.GetProperty("From") };
+
+            _ = await _kit.Service.RunReportAsync(new ReportRunRequest(7, null, arguments, DashboardId: 3, Skip: 20, IncludeCount: true));
+
+            (ReportSource source, IReadOnlyDictionary<string, JsonElement>? sent, ReportPage? page) = Assert.Single(_kit.Engine.Runs);
+            Assert.Equal(new ReportSource.Stored(7, 3), source);
+            Assert.Same(arguments, sent);
+            Assert.Equal(new ReportPage(20, 200, IncludeCount: true), page);
+        }
+
+        [Fact]
+        public async Task An_inline_run_binds_its_document_and_ignores_a_dashboard()
+        {
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""");
+            ReportInline inline = new("core.User", ReportKind.List, document.RootElement, "users-page", "Users");
+
+            _ = await _kit.Service.RunReportAsync(new ReportRunRequest(null, inline, null, DashboardId: 3, Take: 50));
+
+            (ReportSource source, _, ReportPage? page) = Assert.Single(_kit.Engine.Runs);
+            ReportSource.Inline run = Assert.IsType<ReportSource.Inline>(source);
+            Assert.Equal(("core.User", ReportKind.List, "users-page", "Users"), (run.Root, run.Kind, run.Name, run.Title));
+            Assert.Equal("Name", Assert.Single(run.Document.List!.Columns).Path);
+            Assert.Equal(new ReportPage(0, 50, IncludeCount: false), page);
+        }
+
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        public async Task A_run_names_exactly_one_of_a_stored_and_an_inline_report(bool stored, bool inline)
+        {
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""");
+            ReportRunRequest request = new(stored ? 7 : null, inline ? new ReportInline("core.User", ReportKind.List, document.RootElement, null, null) : null, null);
+
+            _ = await Assert.ThrowsAsync<BadRequestException>(() => _kit.Service.RunReportAsync(request));
+
+            Assert.Empty(_kit.Engine.Runs);
+        }
+
+        [Theory]
+        [InlineData(-1, null)]
+        [InlineData(0, 0)]
+        [InlineData(0, -5)]
+        public async Task A_run_refuses_a_negative_skip_or_a_take_below_one(int skip, int? take)
+        {
+            BadRequestException refused = await Assert.ThrowsAsync<BadRequestException>(() => _kit.Service.RunReportAsync(new ReportRunRequest(7, null, null, Skip: skip, Take: take)));
+
+            Assert.Equal((skip, take), (refused.Arguments["skip"], refused.Arguments["take"]));
+            Assert.Empty(_kit.Engine.Runs);
+        }
+
+        [Fact]
+        public async Task An_inline_document_that_does_not_bind_is_its_problem_at_the_document()
+        {
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "colour": "red" } ] } }""");
+            ReportRunRequest request = new(null, new ReportInline("core.User", ReportKind.List, document.RootElement, null, null), null);
+
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => _kit.Service.RunReportAsync(request));
+
+            ValidationError error = Assert.Single(refused.Errors);
+            Assert.Equal("Inline.Document", error.Path.ToString());
+            Assert.Equal("/list/columns/0/colour", error.Arguments["pointer"]);
+            Assert.Empty(_kit.Engine.Runs);
+        }
+
+        [Fact]
+        public async Task An_inline_report_without_a_root_or_a_known_kind_is_a_bad_request()
+        {
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""");
+
+            _ = await Assert.ThrowsAsync<BadRequestException>(() => _kit.Service.RunReportAsync(new ReportRunRequest(null, new ReportInline(null!, ReportKind.List, document.RootElement, null, null), null)));
+            _ = await Assert.ThrowsAsync<BadRequestException>(() => _kit.Service.RunReportAsync(new ReportRunRequest(null, new ReportInline("core.User", (ReportKind)42, document.RootElement, null, null), null)));
+            Assert.Empty(_kit.Engine.Runs);
         }
     }
 }

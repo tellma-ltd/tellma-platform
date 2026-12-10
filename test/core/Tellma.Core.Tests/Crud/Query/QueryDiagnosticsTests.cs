@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
 
@@ -12,7 +13,8 @@ namespace Tellma.Core.Tests.Crud.Query
     ///     The diagnostics' locations in the clauses the caller wrote: a ceiling in the platform's
     ///     filter text at the last filter, else the last named filter, else the select, with no span;
     ///     the ordering a sent select stands in for at that select; a default's ceiling at its clause;
-    ///     and anything else in the platform's own text a defect.
+    ///     anything else in the platform's own text a defect; and, on the wire, a report document's
+    ///     pointer as its own clause.
     /// </summary>
     public sealed class QueryDiagnosticsTests
     {
@@ -68,6 +70,29 @@ namespace Tellma.Core.Tests.Crud.Query
                 () => QueryDiagnostics.Locate([new QueryexDiagnostic(Unknown, Reported, location, [])], map, "qm.QmAccount"));
 
             Assert.Contains("qm.QmAccount", defect.Message, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("/summary/columns/1/expr")]
+        [InlineData("/filter")]
+        [InlineData("")]
+        public void A_report_documents_pointer_is_its_own_clause_on_the_wire_with_its_span(string pointer)
+        {
+            QueryDiagnostic wire = QueryWireDiagnostics.ToWire(new QueryexDiagnostic(Unknown, Reported, pointer, [new("name", "Amt")]));
+
+            Assert.Equal((pointer, null, Unknown), (wire.Clause, wire.Location, wire.Code));
+            Assert.Equal((Reported.Start, Reported.Length), (wire.Start, wire.Length));
+            Assert.Equal("Amt", wire.Arguments["name"]);
+        }
+
+        [Fact]
+        public void A_located_clause_is_placed_as_before_beside_a_report_pointer()
+        {
+            QueryDiagnostic select = QueryWireDiagnostics.ToWire(new QueryexDiagnostic(Unknown, Reported, "Select[2]", []));
+            QueryDiagnostic filter = QueryWireDiagnostics.ToWire(new QueryexDiagnostic(Unknown, Reported, "filters[1].Or[0]", []));
+
+            Assert.Equal(("select", "Select[2]"), (select.Clause, select.Location));
+            Assert.Equal(("filters[1]", "Or[0]"), (filter.Clause, filter.Location));
         }
 
         /// <summary>A composition's map.</summary>

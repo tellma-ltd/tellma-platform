@@ -205,6 +205,38 @@ namespace Tellma.Core.Tests.Reports
             Assert.Null(plan.Statement(skip: skip));
         }
 
+        [Theory]
+        [InlineData(null, 10000, 10001, true)]
+        [InlineData(500, 10000, 500, false)]
+        [InlineData(20000, 10000, 10001, true)]
+        public void A_whole_page_probes_one_row_past_it_unless_its_top_fits(int? top, int take, int expected, bool probe)
+        {
+            string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ]{{topMember}} } }""");
+
+            ReportStatement statement = plan.Statement(take: take, whole: true)!;
+
+            Assert.Equal((0, expected, probe), (statement.Spec.Skip, statement.Spec.Take, statement.Probe));
+        }
+
+        [Fact]
+        public void A_whole_page_neither_skips_nor_is_an_exports()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""");
+
+            _ = Assert.Throws<ArgumentException>(() => plan.Statement(skip: 1, whole: true));
+            _ = Assert.Throws<ArgumentException>(() => plan.Statement(export: true, whole: true));
+        }
+
+        [Fact]
+        public void The_select_count_is_the_select_items_the_identity_included()
+        {
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "Price" } ] } }""");
+
+            Assert.Equal(plan.Select.Split(", ").Length, plan.SelectCount);
+            Assert.Equal(3, plan.SelectCount);
+        }
+
         // --- Totals: partials and the probe ---
 
         [Theory]

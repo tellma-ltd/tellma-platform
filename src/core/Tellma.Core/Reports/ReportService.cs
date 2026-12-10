@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.Globalization;
+using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
@@ -24,12 +25,14 @@ namespace Tellma.Core.Reports
     // written in, keeps the seeds' codes to the seeds (§13), and refuses to delete a report a
     // dashboard's widget shows (§5.6). The document is checked against the tenant's schema (§3.4),
     // and stored with a bare-path expression as its path (§3.1). The three sharing actions delegate to the shareable's
-    // commands (§5.4); the audience delegates to the audience resolver (§6).
-    /// <summary>The stored reports' stack service: default titles, the document's check and version, reserved codes, the sharing actions and the audience.</summary>
+    // commands (§5.4); the audience delegates to the audience resolver (§6); a run delegates to the
+    // report engine (§8).
+    /// <summary>The stored reports' stack service: default titles, the document's check and version, reserved codes, the sharing actions, the audience and the run.</summary>
     /// <param name="factory">The pipeline factory the scope resolves.</param>
     /// <param name="commands">The reports' sharing commands.</param>
     /// <param name="dashboards">The read-through into dashboards, which says which reports a widget shows.</param>
     /// <param name="audiences">The audience resolver, which says who sees a report and why.</param>
+    /// <param name="engine">The report engine, which runs stored and inline reports.</param>
     /// <param name="dependencies">The platform's collaborators of the service.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public class ReportService(
@@ -37,6 +40,7 @@ namespace Tellma.Core.Reports
         IShareCommands<Report> commands,
         IDashboardReadThrough dashboards,
         IAudienceResolver audiences,
+        IReportEngine engine,
         ReportServiceDependencies dependencies)
         : ShareableService<Report, ReportShare>(factory, commands)
     {
@@ -58,6 +62,9 @@ namespace Tellma.Core.Reports
 
         /// <summary>The audience resolver.</summary>
         private readonly IAudienceResolver _audiences = audiences ?? throw new ArgumentNullException(nameof(audiences));
+
+        /// <summary>The report engine.</summary>
+        private readonly IReportEngine _engine = engine ?? throw new ArgumentNullException(nameof(engine));
 
         /// <summary>Shares reports with users: merges each user grant into every target and notifies each newly granted user.</summary>
         /// <param name="context">The action's context.</param>
@@ -128,6 +135,60 @@ namespace Tellma.Core.Reports
             return await _audiences.ResolveAsync(
                 new AudienceQuery(resource, reportId, [new SecurableRef(root, AccessActions.Read)], CoreResources.Dashboard, through),
                 cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        ///     Runs a stored or an inline report under the caller's permissions: a stored one the caller
+        ///     may see directly or through a dashboard, an inline one validated in full. A list or a
+        ///     summary returns one page; a chart every point.
+        /// </summary>
+        /// <param name="request">The report, its arguments and the page.</param>
+        /// <param name="cancellationToken">Cancels the run, and its statement on the server.</param>
+        /// <returns>The self-describing result.</returns>
+        /// <exception cref="BadRequestException">
+        ///     The request names neither or both of a stored and an inline report, or its page is
+        ///     malformed.
+        /// </exception>
+        /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
+        /// <exception cref="ForbiddenException">The caller may not read the report's root, or one of its paths.</exception>
+        /// <exception cref="ValidationException">
+        ///     The inline document is invalid; an argument is missing or does not convert; or a measure
+        ///     of a document its user can fix divided by zero or overflowed.
+        /// </exception>
+        /// <exception cref="InvalidQueryException">The stored report's document no longer compiles.</exception>
+        /// <exception cref="LimitExceededException">The page, or the chart's points, exceed their limit.</exception>
+        [ApiAction("run", Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true)]
+        [RatePolicy(TellmaRatePolicies.Reports)]
+        public async Task<ReportResult> RunAsync(ReportRunRequest request, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            // --- Exactly one report, and a page within the grammar; the take's ceiling is the engine's ---
+            if ((request.Id is null) == (request.Inline is null))
+            {
+                throw new BadRequestException("Name exactly one of a stored report's id and an inline report.");
+            }
+
+            if (request.Skip < 0 || request.Take is < 1)
+            {
+                throw new BadRequestException(
+                    "The skip must be zero or more and the take one or more.",
+                    Arguments(("skip", request.Skip), ("take", request.Take)));
+            }
+
+            ReportPage page = new(request.Skip, request.Take ?? _dependencies.DefaultTake, request.IncludeCount);
+
+            // --- A stored report by its id, through the dashboard when one is named ---
+            if (request.Inline is not ReportInline inline)
+            {
+                return await _engine.RunAsync(new ReportSource.Stored(request.Id!.Value, request.DashboardId), request.Arguments, page, cancellationToken).ConfigureAwait(false);
+            }
+
+            // --- An inline report: its document bound strictly; a dashboard never shows one. Its name
+            // tags the run's span and labels its logs, so it is cut to a title's length as its title is ---
+            ReportDocument document = InlineDocument(inline);
+            string? name = inline.Name is string named ? ReportTitles.Cut(named) : null;
+            return await _engine.RunAsync(new ReportSource.Inline(inline.Root, inline.Kind, document, name, inline.Title), request.Arguments, page, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>Stamps the owners, then fills each empty title with the default one in every empty configured slot.</summary>
@@ -256,6 +317,27 @@ namespace Tellma.Core.Reports
                     ReportValidationCodes.InUse,
                     Arguments(("dashboards", string.Join(", ", titles)), ("others", shown.Length - titles.Length), ("named", titles.Length)));
             }
+        }
+
+        /// <summary>An inline report's document, bound strictly: a member it does not know, or a value of the wrong shape, is its problem.</summary>
+        /// <param name="inline">The inline report.</param>
+        /// <returns>The document.</returns>
+        /// <exception cref="BadRequestException">The report names no root, or no kind.</exception>
+        /// <exception cref="ValidationException">The document does not bind, at <c>inline.document</c>.</exception>
+        private static ReportDocument InlineDocument(ReportInline inline)
+        {
+            string json = inline.Document.ValueKind == JsonValueKind.Undefined ? string.Empty : inline.Document.GetRawText();
+            return inline.Root is null || !Enum.IsDefined(inline.Kind)
+                ? throw new BadRequestException("An inline report names its root and its kind.")
+                : ReportDocuments.TryParse(json, out ReportDocument? document, out ReportProblem? problem)
+                ? document!
+                : throw new ValidationException(
+                [
+                    new ValidationError(
+                        ValidationPath.Root.Property(nameof(ReportRunRequest.Inline)).Property(nameof(ReportInline.Document)),
+                        problem!.Code,
+                        problem.Arguments),
+                ]);
         }
 
         /// <summary>A title's text in one content slot.</summary>

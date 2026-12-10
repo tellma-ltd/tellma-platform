@@ -207,6 +207,21 @@ namespace Tellma.Core.Data.Batches
         } = QueryexLimits.Default;
 
         /// <inheritdoc />
+        public TimeSpan? CommandTimeout
+        {
+            get;
+            set
+            {
+                if (value is TimeSpan timeout)
+                {
+                    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero, nameof(value));
+                }
+
+                field = value;
+            }
+        }
+
+        /// <inheritdoc />
         public IReadOnlySet<TableName> WrittenTables => _written;
 
         /// <inheritdoc />

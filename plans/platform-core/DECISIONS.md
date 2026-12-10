@@ -386,6 +386,18 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-501: D-031's revisit clause for `./reports` and core-ui `./chart` (PC-197)
+
+PC-197's first review counted a third raise on two ceilings.
+- **`./reports`:** raised 13.5→14.5 (PC-195), 14.5→20.5 (PC-196), lowered to 18.5 when PC-196 split out lazy chunks, then 18.5→19 (PC-197).
+- **core-ui `./chart`:** raised 6.78→6.87→6.88.
+
+D-031 says a ceiling that rises three times gets re-split instead.
+
+Ruling:
+- **`./reports`:** spec 0034 gives this entry its own 22 KB ceiling, and it has already been re-split into seven lazy chunks: parameter bar, drawer and control, pivot, chart, drill and export. The revisit clause is met by those splits. Raises up to the spec's 22 stay allowed, each with a budgetNotes entry and a reviewer check. PC-197 leaves 3.28 KB of headroom; PC-198 carries the budget note.
+- **core-ui `./chart`:** no third raise. PC-197 finds the 0.01 KB of saving or moves the new piece out of the entry.
+
 ## D-500: argument-error paths stay camelCased; spec 0033 §11.3 question to Ahmad (PC-186)
 
 Spec 0033 §11.3 spells a report argument's error path the way the report declares the key (`arguments.AsOf`). PC-186 emits it camelCased (`arguments.asOf`), because `ValidationPaths.Render` camelCases every segment. A `ValidationPath` also can't mark a segment as a key, and special-casing `arguments.` would change the entity-action, job and sharing paths that share it. A narrow fix needs a public key segment in `Tellma.Core.Abstractions`, such as `ValidationPath.Key(string)` with a flag or a new segment kind. That would change the public-API golden and every switch over segment kinds. No client is affected: PC-195's and PC-196's problem matching, host and parameter bar all match argument keys ignoring case, and each error's `key` argument carries the exact spelling.

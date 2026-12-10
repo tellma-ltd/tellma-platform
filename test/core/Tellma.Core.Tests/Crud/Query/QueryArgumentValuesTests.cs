@@ -68,6 +68,41 @@ namespace Tellma.Core.Tests.Crud.Query
             Assert.Contains("'p'", refused.Message, StringComparison.Ordinal);
         }
 
+        [Theory]
+        [InlineData("\"true\"", true)]
+        [InlineData("\"false\"", false)]
+        [InlineData("true", true)]
+        public void As_url_text_a_boolean_also_converts_from_its_text(string json, bool expected)
+        {
+            using var document = JsonDocument.Parse(json);
+
+            Assert.True(QueryArgumentValues.TryConvert(QueryexType.QxBool, document.RootElement, urlText: true, out object? value));
+            Assert.Equal(expected, value);
+        }
+
+        [Theory]
+        [InlineData("\"True\"")]
+        [InlineData("\"1\"")]
+        [InlineData("\"yes\"")]
+        public void As_url_text_any_other_boolean_text_does_not_convert(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+
+            Assert.False(QueryArgumentValues.TryConvert(QueryexType.QxBool, document.RootElement, urlText: true, out object? value));
+            Assert.Null(value);
+        }
+
+        [Fact]
+        public void Without_url_text_a_json_null_converts_to_null_and_a_bad_value_does_not_convert()
+        {
+            using var nothing = JsonDocument.Parse("null");
+            using var bad = JsonDocument.Parse("\"x\"");
+
+            Assert.True(QueryArgumentValues.TryConvert(QueryexType.QxNumeric, nothing.RootElement, urlText: false, out object? none));
+            Assert.Null(none);
+            Assert.False(QueryArgumentValues.TryConvert(QueryexType.QxNumeric, bad.RootElement, urlText: false, out _));
+        }
+
         [Fact]
         public void Every_declared_parameter_is_bound_a_json_null_or_a_missing_value_to_null_and_an_unmentioned_value_ignored()
         {

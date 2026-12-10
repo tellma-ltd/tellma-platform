@@ -7200,6 +7200,165 @@
               }
             }
           ]
+        },
+        {
+          "name": "run",
+          "kind": "api",
+          "builtIn": false,
+          "action": "Read",
+          "labelKey": "Core_Report_Action_Run",
+          "mutation": false,
+          "idempotent": true,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": false,
+          "result": "own",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "inline": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "root": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "List",
+                      "Summary",
+                      "Pivot",
+                      "Chart"
+                    ]
+                  },
+                  "document": true,
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "root",
+                  "kind",
+                  "document"
+                ]
+              },
+              "arguments": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "dashboardId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "default": null
+              },
+              "skip": {
+                "type": "integer",
+                "default": 0
+              },
+              "take": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "default": null
+              },
+              "includeCount": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "skip",
+              "includeCount"
+            ]
+          },
+          "fields": [
+            {
+              "name": "id",
+              "labelKey": "Id",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            },
+            {
+              "name": "inline",
+              "labelKey": "Core_Report_Action_Run_Inline",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "arguments",
+              "labelKey": "Arguments",
+              "required": false,
+              "value": {
+                "type": "json",
+                "nullable": true
+              }
+            },
+            {
+              "name": "dashboardId",
+              "labelKey": "Core_Report_Action_Run_DashboardId",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            },
+            {
+              "name": "skip",
+              "labelKey": "Core_Report_Action_Run_Skip",
+              "required": true,
+              "value": {
+                "type": "integer",
+                "nullable": false
+              }
+            },
+            {
+              "name": "take",
+              "labelKey": "Core_Report_Action_Run_Take",
+              "required": false,
+              "value": {
+                "type": "integer",
+                "nullable": true
+              }
+            },
+            {
+              "name": "includeCount",
+              "labelKey": "Core_Report_Action_Run_IncludeCount",
+              "required": true,
+              "value": {
+                "type": "bool",
+                "nullable": false
+              }
+            }
+          ]
         }
       ],
       "relatedSelect": [

@@ -148,39 +148,56 @@ namespace Tellma.Core.Crud.Query
         public static void RequireSelectable(PlannedQuery plan, string resource)
         {
             ArgumentNullException.ThrowIfNull(plan);
-            List<QueryexDiagnostic>? refused = null;
+            IReadOnlyList<QueryexDiagnostic> refused = Unselectable(plan.Compiled, plan.Spec.Select);
+            if (refused.Count == 0)
+            {
+                return;
+            }
+
+            // The surface's own select is the platform's defect, not the caller's.
+            if (!plan.SelectSent)
+            {
+                string item = refused[0].Arguments.Single(static argument => argument.Key == "item").Value;
+                throw new InvalidOperationException(
+                    string.Create(CultureInfo.InvariantCulture, $"The {resource} default select reads the geography value '{item}', which no page can carry."));
+            }
+
+            throw new InvalidQueryException(refused);
+        }
+
+        /// <summary>
+        ///     The select items of a compiled statement that no page can carry: each geography item,
+        ///     as a diagnostic at its select item with its span in the select and its text.
+        /// </summary>
+        /// <param name="compiled">The compiled statement.</param>
+        /// <param name="select">The statement's select, whose items the compiled columns are slices of.</param>
+        /// <returns>One diagnostic per geography item, in select order; empty when every item can be carried.</returns>
+        internal static IReadOnlyList<QueryexDiagnostic> Unselectable(CompiledQuery compiled, string select)
+        {
+            ArgumentNullException.ThrowIfNull(compiled);
+            ArgumentNullException.ThrowIfNull(select);
+            List<QueryexDiagnostic> refused = [];
             int from = 0;
-            foreach (QueryexColumn column in plan.Compiled.Columns)
+            foreach (QueryexColumn column in compiled.Columns)
             {
                 // Each item's text is a slice of the select, in order, so its span is found after the previous item.
-                int start = plan.Spec.Select.IndexOf(column.Text, from, StringComparison.Ordinal);
+                int start = select.IndexOf(column.Text, from, StringComparison.Ordinal);
                 if (start >= 0)
                 {
                     from = start + column.Text.Length;
                 }
 
-                if (column.Type != QueryexType.QxGeography)
+                if (column.Type == QueryexType.QxGeography)
                 {
-                    continue;
+                    refused.Add(new QueryexDiagnostic(
+                        ValidationCodes.QueryGeographyNotSelectable,
+                        new QueryexSpan(Math.Max(start, 0), column.Text.Length),
+                        QueryDiagnostics.SelectItem(column.Ordinal),
+                        [new KeyValuePair<string, string>("item", column.Text)]));
                 }
-
-                if (!plan.SelectSent)
-                {
-                    throw new InvalidOperationException(
-                        string.Create(CultureInfo.InvariantCulture, $"The {resource} default select reads the geography value '{column.Text}', which no page can carry."));
-                }
-
-                (refused ??= []).Add(new QueryexDiagnostic(
-                    ValidationCodes.QueryGeographyNotSelectable,
-                    new QueryexSpan(Math.Max(start, 0), column.Text.Length),
-                    QueryDiagnostics.SelectItem(column.Ordinal),
-                    [new KeyValuePair<string, string>("item", column.Text)]));
             }
 
-            if (refused is not null)
-            {
-                throw new InvalidQueryException(refused);
-            }
+            return refused;
         }
 
         /// <summary>

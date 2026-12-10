@@ -2125,6 +2125,52 @@ shape, content slot, Queryex version).
   `ModifiedAt` or an inline document's root, kind and SHA-256 of its canonical JSON, then the shape and
   the content slot. A planning with a problem is never cached.
 
+## Running a report
+
+`ReportService.RunAsync` (the reports' `run` action, `reports/run`) checks the request's shape and
+page, then hands a `ReportSource` to `IReportEngine` (scoped, internal `ReportEngine`), which runs a
+list, a summary or a chart under the caller's permissions and shapes the `ReportResult`.
+
+- **Sources.** A stored report (`ReportSource.Stored`) loads in one Read round trip under the
+  caller's Read decision on the reports; with a dashboard named, a filtered decision is widened by
+  `or` with `IDashboardReadThrough`'s tree, so a report the caller sees on a dashboard they read
+  loads too. A report the caller cannot see is `404`. An inline document (`ReportSource.Inline`) is
+  validated in full on every run, its problems answered at `inline.document`; a document built in
+  code (`ReportSource.Code`) is validated the same way, its problems a developer's defect (`500`),
+  and its one page must hold every row.
+- **Arguments.** `ReportArguments` sorts the request's arguments over the document's parameters:
+  keys match ignoring case, a JSON string converts as a link's text does, a null omits an optional
+  parameter, and every refusal (`Report.ArgumentRequired`, `Report.ArgumentInvalid`) is collected at
+  `arguments.<key>` before any is thrown. The defaults of the parameters left out evaluate in one
+  constant statement, under the report's Queryex version and the request's context, so `today()` in
+  a default is the statement's. Every parameter is echoed back with its source.
+- **The statement.** The root's grant is required first; every path of every clause passes the
+  traversal rule; the plan's statement joins the root decision's filter, compiles under the
+  report's own Queryex version with the arguments bound and the omitted parameters folded, and
+  reads its page and its capped count in one guarded Read batch, compiled under the same version
+  (`RowQueryOptions.QueryexVersion`), under `ReportsOptions.CommandTimeout`. A stored report that no
+  longer compiles is `400 query-invalid` at its members' pointers, logged at Warning. A list column
+  that reads a geography value, which no page can carry, is refused at its term with the query's
+  code `Query.GeographyNotSelectable`: inside `Report.InvalidExpression` on a save or an inline
+  run, and as the `400 query-invalid` diagnostic itself on a stored report's run. A summary's key
+  or a chart's dimension never compiles one, since a grouping key must be comparable.
+  A run is one round trip, one more to load a stored report, one more to evaluate defaults.
+- **The answer.** A row past the page proves more rows: a chart is then refused as
+  `Report.TooManyPoints` and a coded report as `MaxTake`. The partial columns are dropped from the
+  rows. A summary whose page holds every row has a totals row, each measure folded in C# from its
+  partials by the statement's `MeasureEvaluator`, so totals agree with SQL digit for digit; else
+  `TotalsOmitted` is set. A list carries its row identity; a summary or a chart its drill payload
+  (the filter and each term's text with the arguments written in, each measure's row condition).
+- **Measure failures.** A division by zero or an overflow, raised by SQL or by the totals, is
+  `422 Report.MeasureFailed` when the document's user can fix it (an owned stored report, an unnamed
+  inline one), logged at Information; otherwise (a standard report, a named inline report, a coded
+  one) it is a `500`, logged at Error with the failing cell.
+- **Telemetry.** Every run is timed by kind, source and outcome (`tellma.reports.run.duration`),
+  counts its rows and its cancellations, and runs under a `report run` span tagged with the report's
+  id or inline name and its kind. An unnamed inline report's name is empty, which tells it from a
+  coded report, and a request's name is cut to a title's 255 characters before it tags a span or
+  labels a log.
+
 ## The route model
 
 `IRouteContracts`, a singleton `CoreFeature` registers, derives the web surface's routes once from

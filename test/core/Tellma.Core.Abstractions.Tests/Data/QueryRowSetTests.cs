@@ -175,6 +175,80 @@ namespace Tellma.Core.Abstractions.Tests.Data
             _ = Assert.Throws<ArgumentException>(() => new QueryRowSet.Builder([Column("A", QueryexType.QxNumeric)], [], 0));
         }
 
+        [Fact]
+        public void A_slice_copies_the_leading_rows_of_the_leading_columns_and_leaves_the_source_alone()
+        {
+            DataTable table = new();
+            _ = table.Columns.Add("Name", typeof(string));
+            _ = table.Columns.Add("Amount", typeof(decimal));
+            _ = table.Columns.Add("Partial", typeof(long));
+            _ = table.Rows.Add("Cash", 1.5m, 3L);
+            _ = table.Rows.Add(DBNull.Value, 2.5m, 4L);
+            _ = table.Rows.Add("Bank", DBNull.Value, 5L);
+            QueryRowSet rows = Read(table, Column("Name", QueryexType.QxString), Column("Amount", QueryexType.QxNumeric), Column("Partial", QueryexType.QxNumeric));
+
+            QueryRowSet slice = rows.Slice(2, 2);
+
+            // --- The kept cells, their nulls with them; the dropped column and row are gone ---
+            Assert.Equal(2, slice.RowCount);
+            Assert.Equal(["Name", "Amount"], slice.Columns.Select(static column => column.Name));
+            Assert.Equal<IEnumerable<string?>>(["Cash", null], Assert.IsType<string[]>(slice.GetBuffer(0)));
+            Assert.Equal([1.5m, 2.5m], Assert.IsType<decimal[]>(slice.GetBuffer(1)));
+            Assert.True(slice.IsNull(0, 1));
+            _ = Assert.ThrowsAny<ArgumentOutOfRangeException>(() => slice.GetBuffer(2));
+
+            // --- The source keeps every cell, and a slice of everything is the row set itself ---
+            Assert.Equal(3, rows.RowCount);
+            Assert.True(rows.IsNull(1, 2));
+            Assert.Same(rows, rows.Slice(3, 3));
+            Assert.Equal(0, rows.Slice(0, 3).RowCount);
+        }
+
+        [Fact]
+        public void A_slice_beyond_the_row_set_is_refused()
+        {
+            DataTable table = new();
+            _ = table.Columns.Add("Amount", typeof(decimal));
+            _ = table.Rows.Add(1m);
+            QueryRowSet rows = Read(table, Column("Amount", QueryexType.QxNumeric));
+
+            _ = Assert.Throws<ArgumentOutOfRangeException>(() => rows.Slice(2, 1));
+            _ = Assert.Throws<ArgumentOutOfRangeException>(() => rows.Slice(1, 2));
+            _ = Assert.Throws<ArgumentOutOfRangeException>(() => rows.Slice(-1, 1));
+        }
+
+        [Fact]
+        public void A_single_row_takes_the_shape_of_another_and_holds_its_values_and_nulls()
+        {
+            DataTable table = new();
+            _ = table.Columns.Add("Name", typeof(string));
+            _ = table.Columns.Add("Count", typeof(long));
+            _ = table.Columns.Add("Amount", typeof(decimal));
+            _ = table.Rows.Add("Cash", 3L, 1.5m);
+            QueryRowSet rows = Read(table, Column("Name", QueryexType.QxString), Column("Count", QueryexType.QxNumeric), Column("Amount", QueryexType.QxNumeric));
+
+            var single = QueryRowSet.SingleRow(rows, [null, 7L, 12.25m]);
+
+            Assert.Equal(1, single.RowCount);
+            Assert.Same(rows.Columns, single.Columns);
+            Assert.True(single.IsNull(0, 0));
+            _ = Assert.IsType<string[]>(single.GetBuffer(0));
+            Assert.Equal([7L], Assert.IsType<long[]>(single.GetBuffer(1)));
+            Assert.Equal([12.25m], Assert.IsType<decimal[]>(single.GetBuffer(2)));
+        }
+
+        [Fact]
+        public void A_single_row_refuses_a_value_of_another_type_or_another_count()
+        {
+            DataTable table = new();
+            _ = table.Columns.Add("Count", typeof(long));
+            _ = table.Rows.Add(3L);
+            QueryRowSet rows = Read(table, Column("Count", QueryexType.QxNumeric));
+
+            _ = Assert.Throws<ArgumentException>(() => QueryRowSet.SingleRow(rows, [7]));
+            _ = Assert.Throws<ArgumentException>(() => QueryRowSet.SingleRow(rows, [7L, 8L]));
+        }
+
         /// <summary>A non-null column of a query type, with no path.</summary>
         /// <param name="name">The column's name.</param>
         /// <param name="type">Its query type.</param>

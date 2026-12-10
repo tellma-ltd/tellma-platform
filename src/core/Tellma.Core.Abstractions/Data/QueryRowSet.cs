@@ -77,6 +77,83 @@ namespace Tellma.Core.Abstractions.Data
         }
 
         /// <summary>
+        ///     The leading rows of the leading columns, each buffer copied: what is left when a probe
+        ///     row proved there are more rows, or when columns read only to be folded are dropped.
+        /// </summary>
+        /// <param name="rowCount">The rows to keep, from the first.</param>
+        /// <param name="columnCount">The columns to keep, from the first.</param>
+        /// <returns>The row set of the kept cells; this row set when both counts are its own.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">A count is negative or above this row set's own.</exception>
+        internal QueryRowSet Slice(int rowCount, int columnCount)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(rowCount);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(rowCount, RowCount);
+            ArgumentOutOfRangeException.ThrowIfNegative(columnCount);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(columnCount, Columns.Count);
+            if (rowCount == RowCount && columnCount == Columns.Count)
+            {
+                return this;
+            }
+
+            // --- Each kept column's buffer and mask, cut to the kept rows ---
+            var buffers = new Array[columnCount];
+            bool[][] nulls = new bool[columnCount][];
+            for (int column = 0; column < columnCount; column++)
+            {
+                Array buffer = _buffers[column];
+                buffers[column] = Array.CreateInstance(buffer.GetType().GetElementType()!, rowCount);
+                Array.Copy(buffer, buffers[column], rowCount);
+                nulls[column] = _nulls[column][..rowCount];
+            }
+
+            return new QueryRowSet(ReadOnlyCopies.Of(Columns.Take(columnCount)), buffers, nulls, rowCount);
+        }
+
+        /// <summary>
+        ///     A row set of one row over the columns and buffer types of another: each cell the value
+        ///     given for its column, or null. What a computed row, such as a totals row, travels as,
+        ///     so that the columns and the buffers that read the other row set read it alike.
+        /// </summary>
+        /// <param name="shape">The row set whose columns and buffer types the row takes.</param>
+        /// <param name="values">
+        ///     The value of each column, by position: null for a null cell, else a value of the
+        ///     column's buffer element type.
+        /// </param>
+        /// <returns>The row set of the one row.</returns>
+        /// <exception cref="ArgumentNullException">An argument is null.</exception>
+        /// <exception cref="ArgumentException">The values are not one per column, or a value is not of its column's buffer element type.</exception>
+        internal static QueryRowSet SingleRow(QueryRowSet shape, IReadOnlyList<object?> values)
+        {
+            ArgumentNullException.ThrowIfNull(shape);
+            ArgumentNullException.ThrowIfNull(values);
+            if (values.Count != shape.Columns.Count)
+            {
+                throw new ArgumentException($"The row has {values.Count} values for {shape.Columns.Count} columns.", nameof(values));
+            }
+
+            // --- One buffer per column, of the shape's element type, holding the value or the type's default ---
+            var buffers = new Array[values.Count];
+            bool[][] nulls = new bool[values.Count][];
+            for (int column = 0; column < values.Count; column++)
+            {
+                Type element = shape._buffers[column].GetType().GetElementType()!;
+                buffers[column] = Array.CreateInstance(element, 1);
+                nulls[column] = [values[column] is null];
+                if (values[column] is object value)
+                {
+                    if (value.GetType() != element)
+                    {
+                        throw new ArgumentException($"The value of column {column} is a {value.GetType().Name}, not the {element.Name} its buffer holds.", nameof(values));
+                    }
+
+                    buffers[column].SetValue(value, 0);
+                }
+            }
+
+            return new QueryRowSet(shape.Columns, buffers, nulls, 1);
+        }
+
+        /// <summary>
         ///     Fills a <see cref="QueryRowSet" /> from an open data reader, one row per
         ///     <see cref="AppendRow" />. Created from the compiled query's columns and the reader's field
         ///     types before the first read: a result set's column metadata arrives before its rows, so the

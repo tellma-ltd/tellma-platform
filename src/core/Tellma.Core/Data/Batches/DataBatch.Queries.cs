@@ -62,8 +62,9 @@ namespace Tellma.Core.Data.Batches
             EnsurePrologue();
 
             // --- An identical statement already composed in this write epoch answers ---
+            int version = options.QueryexVersion ?? QueryexLanguage.Version;
             QueryStatementKey key = QueryStatementKey.For("rows").Add(spec).Add(arguments)
-                .Add(options.CountCap).Add(options.IncludeAncestors).Add(options.AncestorsFilter).Add(options.CaptureKeys)
+                .Add(options.CountCap).Add(options.IncludeAncestors).Add(options.AncestorsFilter).Add(options.CaptureKeys).Add(version)
                 .Build(Limits);
             if (_sharedQueries.TryGetValue(key, out object? shared))
             {
@@ -81,8 +82,8 @@ namespace Tellma.Core.Data.Batches
             int? countTake = options.CountCap is int cap ? CountTake(cap, nameof(options)) : null;
             Type? entityType = Map.ClrType(spec.Root);
 
-            // --- The plan: [keys twin], page, [count], [ancestors] ---
-            QueryPlan plan = new(this);
+            // --- The plan: [keys twin], page, [count], [ancestors], each compiled under the one version ---
+            QueryPlan plan = new(this) { QueryexVersion = version };
             RowsState state = new();
             SqlIdentifier? keys = capture ? PlanKeys(plan, spec, arguments, entityType) : null;
             QuerySpec page = keys is SqlIdentifier captured ? Restricted(spec, captured) : spec;
@@ -571,13 +572,14 @@ namespace Tellma.Core.Data.Batches
         /// <param name="spec">The spec.</param>
         /// <param name="arguments">The declared parameters, or null.</param>
         /// <param name="ordinal">The statement's ordinal.</param>
+        /// <param name="queryexVersion">The Queryex version the clauses compile under; a filter leaf that carries its own keeps it.</param>
         /// <returns>The compiled query.</returns>
-        private CompiledQuery Compile(QuerySpec spec, QueryArguments? arguments, int ordinal)
+        private CompiledQuery Compile(QuerySpec spec, QueryArguments? arguments, int ordinal, int queryexVersion = QueryexLanguage.Version)
         {
             QueryCompilationOptions options = new()
             {
                 Schema = Map.Schema,
-                QueryexVersion = QueryexLanguage.Version,
+                QueryexVersion = queryexVersion,
                 Parameters = arguments?.Declarations ?? [],
                 OmittedParameters = arguments?.Omitted ?? [],
                 HasUser = Context.UserId is not null,
@@ -613,7 +615,7 @@ namespace Tellma.Core.Data.Batches
 
             // An ordering without paging decides nothing about which keys are captured.
             QuerySpec twin = spec with { Select = key, OrderBy = Paged(spec) ? spec.OrderBy : null, UndeclaredColumns = [] };
-            CompiledQuery compiled = Compile(twin, arguments, ordinal);
+            CompiledQuery compiled = Compile(twin, arguments, ordinal, plan.QueryexVersion);
 
             const string Word = ReservedSqlNames.StatementNames.Keys;
             string table = ReservedSqlNames.Statement(ordinal, Word);
@@ -632,7 +634,7 @@ namespace Tellma.Core.Data.Batches
         private void PlanRead(QueryPlan plan, QuerySpec spec, QueryArguments? arguments, Type? entityType, Action<QueryRowSet> store, Action<CompiledQuery>? inspect = null)
         {
             int ordinal = plan.NextOrdinal;
-            CompiledQuery compiled = Compile(spec, arguments, ordinal);
+            CompiledQuery compiled = Compile(spec, arguments, ordinal, plan.QueryexVersion);
             inspect?.Invoke(compiled);
             plan.Add(new PlannedStatement(ordinal, compiled.Sql, Slots(compiled, arguments), EntityType: entityType, Reader: Read(ordinal, compiled.Columns, store)));
         }
@@ -663,7 +665,7 @@ namespace Tellma.Core.Data.Batches
                 : string.IsNullOrWhiteSpace(spec.OrderBy)
                     ? spec with { Skip = null, Take = null, UndeclaredColumns = [] }
                     : spec with { Skip = null, Take = take, UndeclaredColumns = [] };
-            CompiledQuery compiled = Compile(counted, arguments, ordinal);
+            CompiledQuery compiled = Compile(counted, arguments, ordinal, plan.QueryexVersion);
 
             string text = $"{compiled.Prologue}SELECT COUNT(*) AS [Count] FROM (\n{compiled.Body}) AS [q]\n{Option(compiled)};\n";
             plan.Add(new PlannedStatement(ordinal, text, Slots(compiled, arguments), EntityType: entityType, Reader: async (cursor, cancellationToken) =>
@@ -701,7 +703,7 @@ namespace Tellma.Core.Data.Batches
             const string Word = ReservedSqlNames.StatementNames.Ancestors;
             string table = ReservedSqlNames.Statement(ordinal, Word);
             CompiledQuery compiled = Compile(
-                Unpaged(spec) with { Restrictions = [new KeySetRestriction(root.Key.Name, table)] }, arguments, ordinal);
+                Unpaged(spec) with { Restrictions = [new KeySetRestriction(root.Key.Name, table)] }, arguments, ordinal, plan.QueryexVersion);
 
             string id = SqlNames.QuoteObjectName(root.Key.Column);
             string path = SqlNames.QuoteObjectName(node.Column);
@@ -783,6 +785,9 @@ namespace Tellma.Core.Data.Batches
 
             /// <summary>The ordinal the next planned statement takes.</summary>
             public int NextOrdinal => batch._statements.Count + _planned.Count;
+
+            /// <summary>The Queryex version every statement of the plan compiles under; the version this engine writes unless set.</summary>
+            public int QueryexVersion { get; init; } = QueryexLanguage.Version;
 
             /// <summary>Plans the next statement.</summary>
             /// <param name="statement">The statement, compiled at <see cref="NextOrdinal" />.</param>

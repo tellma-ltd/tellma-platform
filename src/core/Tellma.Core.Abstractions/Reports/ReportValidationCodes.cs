@@ -5,7 +5,7 @@
 
 namespace Tellma.Core.Abstractions.Reports
 {
-    /// <summary>The codes a report's save or delete is refused with, each a resource key the client renders with the error's arguments.</summary>
+    /// <summary>The codes a report's save, delete or run is refused with, each a resource key the client renders with the error's arguments.</summary>
     public static class ReportValidationCodes
     {
         /// <summary>
@@ -218,5 +218,27 @@ namespace Tellma.Core.Abstractions.Reports
         ///     <c>others</c>, the count of the rest.
         /// </summary>
         public const string InUse = "Report.InUse";
+
+        /// <summary>
+        ///     A run binds no value to a required parameter: the request sends none and the parameter
+        ///     has no default, or the request sends null. Reported at <c>arguments.&lt;key&gt;</c>.
+        ///     Argument: <c>key</c>, the parameter's key.
+        /// </summary>
+        public const string ArgumentRequired = "Report.ArgumentRequired";
+
+        /// <summary>
+        ///     A run's argument does not convert to its parameter's type. Reported at
+        ///     <c>arguments.&lt;key&gt;</c>. Arguments: <c>key</c>, the parameter's key; <c>type</c>,
+        ///     the parameter's type as a document spells it, such as <c>Date</c>.
+        /// </summary>
+        public const string ArgumentInvalid = "Report.ArgumentInvalid";
+
+        /// <summary>
+        ///     A measure of the report divided by zero or overflowed, which fails the whole run.
+        ///     Arguments: <c>reason</c>, <c>divide-by-zero</c> or <c>overflow</c>; <c>pointer</c>, the
+        ///     failing measure's member, empty when the database raised it; and, when the server
+        ///     evaluated the failing cell, <c>row</c> and <c>column</c>, its captions on each axis.
+        /// </summary>
+        public const string MeasureFailed = "Report.MeasureFailed";
     }
 }

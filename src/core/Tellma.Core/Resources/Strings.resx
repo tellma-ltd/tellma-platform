@@ -1571,6 +1571,24 @@
   <data name="Core_Report_Action_Audience" xml:space="preserve">
     <value>Audience</value>
   </data>
+  <data name="Core_Report_Action_Run" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="Core_Report_Action_Run_Inline" xml:space="preserve">
+    <value>Inline report</value>
+  </data>
+  <data name="Core_Report_Action_Run_DashboardId" xml:space="preserve">
+    <value>Dashboard</value>
+  </data>
+  <data name="Core_Report_Action_Run_Skip" xml:space="preserve">
+    <value>Rows to skip</value>
+  </data>
+  <data name="Core_Report_Action_Run_Take" xml:space="preserve">
+    <value>Rows to show</value>
+  </data>
+  <data name="Core_Report_Action_Run_IncludeCount" xml:space="preserve">
+    <value>Count the rows</value>
+  </data>
   <data name="Core_Report_Tab_All" xml:space="preserve">
     <value>All reports</value>
   </data>
@@ -1678,6 +1696,15 @@
   </data>
   <data name="Report_InvalidExpression" xml:space="preserve">
     <value>This expression isn’t valid ({code}), at {pointer}.</value>
+  </data>
+  <data name="Report_ArgumentRequired" xml:space="preserve">
+    <value>Enter a value for “{key}”; this report needs one to run.</value>
+  </data>
+  <data name="Report_ArgumentInvalid" xml:space="preserve">
+    <value>The value of “{key}” isn’t a valid {type, select, Numeric {number} Bool {yes or no value} Date {date} DateTime {date and time} DateTimeOffset {date and time} Guid {identifier} other {text}}.</value>
+  </data>
+  <data name="Report_MeasureFailed" xml:space="preserve">
+    <value>{reason, select, divide-by-zero {A measure of this report divided by zero, so it can’t be shown.} other {A number in this report is too large, so it can’t be shown.}}</value>
   </data>
   <data name="Sharing_StandardReadOnly" xml:space="preserve">
     <value>Standard records can be shared and published, but not changed, deleted or transferred.</value>

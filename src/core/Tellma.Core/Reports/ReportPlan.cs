@@ -85,6 +85,9 @@ namespace Tellma.Core.Reports
         /// <summary>The select list's text.</summary>
         public string Select => _select.Text;
 
+        /// <summary>The select list's items: the row-set columns a run keeps, before the partial columns a summary's totals read.</summary>
+        public int SelectCount => _select.Segments.Count;
+
         /// <summary>Whether the statement groups: every kind but a list.</summary>
         public bool Aggregate { get; }
 
@@ -148,10 +151,21 @@ namespace Tellma.Core.Reports
         /// <param name="skip">The rows of a list or a summary to skip; ignored for a chart or a pivot.</param>
         /// <param name="take">The rows of a list or a summary to take; the default page when null; ignored for a chart or a pivot.</param>
         /// <param name="export">Whether the page is one of an export, which carries a summary's measures on every page and needs no probe.</param>
+        /// <param name="whole">
+        ///     Whether the page must hold every row, as the one page of a document built in code does: a
+        ///     list's as well as a summary's takes a probe row, unless the top fits the page, so a
+        ///     result that does not fit is told apart from one that does.
+        /// </param>
         /// <returns>The statement; null when the page starts at or past the report's top, which leaves it empty.</returns>
         /// <exception cref="ArgumentOutOfRangeException">The skip is negative or the take is not positive.</exception>
-        public ReportStatement? Statement(FilterTree? restriction = null, int skip = 0, int? take = null, bool export = false)
+        /// <exception cref="ArgumentException">A whole page is asked to skip rows, or to be an export's.</exception>
+        public ReportStatement? Statement(FilterTree? restriction = null, int skip = 0, int? take = null, bool export = false, bool whole = false)
         {
+            if (whole && (skip != 0 || export))
+            {
+                throw new ArgumentException("A page that must hold every row starts at the first row and is no export's.", nameof(whole));
+            }
+
             ArgumentOutOfRangeException.ThrowIfNegative(skip);
             if (take is int asked)
             {
@@ -202,8 +216,9 @@ namespace Tellma.Core.Reports
             }
 
             // --- A summary's totals: its measures on the first page and every export page; a probe row when the page may not hold every row ---
+            // A whole page probes whatever the kind, so the engine refuses a result the page cannot hold.
             bool measured = Totals && (skip == 0 || export);
-            bool probe = Totals && skip == 0 && !export && (Top is not int capped || capped > page);
+            bool probe = (Totals || whole) && skip == 0 && !export && (Top is not int capped || capped > page);
             return new ReportStatement(
                 this,
                 spec with { Measures = measured ? Measures : null, Skip = skip, Take = probe ? page + 1 : page },
