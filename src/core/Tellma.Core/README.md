@@ -2145,9 +2145,11 @@ list, a summary or a chart under the caller's permissions and shapes the `Report
   constant statement, under the report's Queryex version and the request's context, so `today()` in
   a default is the statement's. Every parameter is echoed back with its source.
 - **The statement.** The root's grant is required first; every path of every clause passes the
-  traversal rule; the plan's statement joins the root decision's filter, compiles with the
-  arguments bound and the omitted parameters folded, and reads its page and its capped count in one
-  guarded Read batch under `ReportsOptions.CommandTimeout`. A run is one round trip, one more to load
+  traversal rule; the plan's statement joins the root decision's filter, compiles under the
+  report's own Queryex version with the arguments bound and the omitted parameters folded, and
+  reads its page and its capped count in one guarded Read batch, compiled under the same version
+  (`RowQueryOptions.QueryexVersion`), under `ReportsOptions.CommandTimeout`. A stored report that no
+  longer compiles is `400 query-invalid` at its members' pointers, logged at Warning. A run is one round trip, one more to load
   a stored report, one more to evaluate defaults.
 - **The answer.** A row past the page proves more rows: a chart is then refused as
   `Report.TooManyPoints` and a coded report as `MaxTake`. The partial columns are dropped from the

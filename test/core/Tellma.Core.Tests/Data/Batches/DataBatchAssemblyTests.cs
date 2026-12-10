@@ -359,6 +359,26 @@ namespace Tellma.Core.Tests.Data.Batches
         }
 
         [Fact]
+        public void A_batch_takes_a_positive_timeout_of_its_own_and_refuses_one_that_is_not()
+        {
+            DataBatch batch = _harness.Batch();
+            Assert.Null(batch.CommandTimeout);
+
+            batch.CommandTimeout = TimeSpan.FromMinutes(2);
+            Assert.Equal(TimeSpan.FromMinutes(2), batch.CommandTimeout);
+
+            // --- Zero and below are refused and leave the timeout as it was; null returns to the purpose's ---
+            foreach (TimeSpan refused in new[] { TimeSpan.Zero, TimeSpan.FromSeconds(-1) })
+            {
+                _ = Assert.Throws<ArgumentOutOfRangeException>(() => batch.CommandTimeout = refused);
+            }
+
+            Assert.Equal(TimeSpan.FromMinutes(2), batch.CommandTimeout);
+            batch.CommandTimeout = null;
+            Assert.Null(batch.CommandTimeout);
+        }
+
+        [Fact]
         public void Holes_bind_scalars_typed_by_their_values_and_render_identifiers_as_text()
         {
             DataBatch batch = _harness.Batch();

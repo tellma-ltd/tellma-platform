@@ -16,7 +16,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
     ///     is read every way, shared with the editor who then reads it, published to everyone so the
     ///     restricted member reads it too, handed to the editor, who deactivates, reactivates and
     ///     deletes it, its grants going with it. A saved report and an inline one also run over the
-    ///     wire, with their refusals.
+    ///     wire, with their refusals, and with the problems of documents that fail at run.
     /// </summary>
     /// <param name="deployment">The suite's deployment.</param>
     [Trait("Category", "Integration")]
@@ -159,6 +159,48 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             })).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
             JsonNode error = Assert.Single(problem["errors"]!.AsArray())!;
             Assert.Equal(("Report.ArgumentRequired", "arguments.except"), (error["code"]!.GetValue<string>(), error["path"]!.GetValue<string>()));
+
+            _ = (await admin.PostAsync(Tenant, "reports/delete", Wire.Ids(id))).Expect(HttpStatusCode.OK);
+        }
+
+        [Fact]
+        public async Task A_saved_report_that_no_longer_compiles_is_a_query_problem_at_its_member_and_an_inline_one_a_validation_problem_at_its_document()
+        {
+            using SpaClient admin = await deployment.SignInAsync(deployment.Administrator);
+
+            // --- Saved valid, then its filter broken behind the save's back ---
+            JsonNode saved = (await admin.PostAsync(Tenant, "reports/save", Wire.Save(new JsonObject
+            {
+                ["id"] = 0,
+                ["title"] = "Centers that will break",
+                ["root"] = "gl.Center",
+                ["kind"] = "List",
+                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""",
+            }))).Expect(HttpStatusCode.OK);
+            int id = Assert.Single(Wire.IdsOf(saved));
+            const string Broken = /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Nonesuch > 1", "list": { "columns": [ { "path": "Code" } ] } }""";
+            Assert.Equal(1, await deployment.ScalarAsync<int>(
+                Tenant,
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Reports] SET [DefinitionJson] = N'{Broken}', [ModifiedAt] = SYSDATETIMEOFFSET() WHERE [Id] = {id}; SELECT @@ROWCOUNT;")));
+
+            // --- Run, it is a 400 query problem whose clause is the filter's pointer ---
+            JsonNode invalid = (await admin.PostAsync(Tenant, "reports/run", new JsonObject { ["id"] = id })).ExpectProblem(HttpStatusCode.BadRequest, "query-invalid");
+            Assert.Equal("/filter", Assert.Single(invalid["errors"]!.AsArray())!["path"]!.GetValue<string>());
+            Assert.Equal("/filter", Assert.Single(invalid["errorDetails"]!["diagnostics"]!.AsArray())!["clause"]!.GetValue<string>());
+
+            // --- An inline document breaking a rule: a 422 at the document, naming the member ---
+            JsonNode rule = (await admin.PostAsync(Tenant, "reports/run", new JsonObject
+            {
+                ["inline"] = new JsonObject
+                {
+                    ["root"] = "gl.Center",
+                    ["kind"] = "List",
+                    ["document"] = JsonNode.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Nonesuch" } ] } }"""),
+                },
+            })).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
+            JsonNode error = Assert.Single(rule["errors"]!.AsArray())!;
+            Assert.Equal(("Report.UnknownPath", "inline.document"), (error["code"]!.GetValue<string>(), error["path"]!.GetValue<string>()));
+            Assert.Equal("/list/columns/0/path", error["arguments"]!["pointer"]!.GetValue<string>());
 
             _ = (await admin.PostAsync(Tenant, "reports/delete", Wire.Ids(id))).Expect(HttpStatusCode.OK);
         }

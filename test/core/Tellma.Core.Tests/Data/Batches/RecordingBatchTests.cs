@@ -111,13 +111,15 @@ namespace Tellma.Core.Tests.Data.Batches
         }
 
         [Fact]
-        public async Task The_view_takes_no_append_once_sealed_and_never_executes_the_batch_or_changes_its_mode_or_limits()
+        public async Task The_view_takes_no_append_once_sealed_and_never_executes_the_batch_or_changes_its_mode_limits_or_timeout()
         {
             ScriptedBatch batch = _script.NewBatch(BatchPurpose.Persist);
             RecordingBatch view = new(batch);
 
             _ = Assert.Throws<InvalidOperationException>(() => view.TransactionMode = TransactionMode.None);
             _ = Assert.Throws<InvalidOperationException>(() => view.Limits = QueryexLimits.Default);
+            _ = Assert.Throws<InvalidOperationException>(() => view.CommandTimeout = TimeSpan.FromMinutes(2));
+            Assert.Null(view.CommandTimeout);
             _ = await Assert.ThrowsAsync<InvalidOperationException>(() => view.ExecuteAsync(Token));
             Assert.True(view.IsComposing);
 

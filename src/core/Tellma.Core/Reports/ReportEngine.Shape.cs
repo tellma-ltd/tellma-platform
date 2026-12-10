@@ -110,6 +110,17 @@ namespace Tellma.Core.Reports
                     throw new InvalidOperationException($"The summary has {aggregating.Length} aggregating terms but its statement {measures.Items.Count} measures.");
                 }
 
+                // --- The rows were read by the batch's compile of the statement: the select list, then exactly
+                // the partials no select item already holds, each partial within what was read ---
+                int appended = read.Columns.Count - Plan.SelectCount;
+                if (appended < 0
+                    || measures.Partials.Any(partial => partial.Ordinal >= read.Columns.Count)
+                    || measures.Partials.Select(static partial => partial.Ordinal).Where(ordinal => ordinal >= Plan.SelectCount).Distinct().Count() != appended)
+                {
+                    throw new InvalidOperationException(
+                        $"The summary's statement read {read.Columns.Count} columns, which its {Plan.SelectCount} select items and the partials of its measures do not account for.");
+                }
+
                 // --- The evaluator of this run: the reader's decimal types, the run's arguments, the statement's context ---
                 QueryexContextValues context = engine._database.Context;
                 MeasureEvaluator evaluator = measures.Prepare(new MeasureContext(

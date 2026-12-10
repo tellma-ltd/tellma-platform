@@ -217,10 +217,12 @@ namespace Tellma.Core.Reports
                 }
 
                 // --- The read, with its count capped at the top, else at the root's cap, when a list or a summary asks ---
+                // Compiled under the report's own version, as the check above was (spec 0033 §8.3 steps 3
+                // and 5), so the partial columns the totals fold sit where the check's measures say.
                 int? countCap = asked.IncludeCount && Kind is ReportKind.List or ReportKind.Summary
                     ? statement.CountCap ?? engine._collaborators.Surfaces.Root(Plan.Root.Name)?.Limits.CountCap ?? StackLimits.Default.CountCap
                     : null;
-                BatchResult<RowPage> rows = batch.Rows(statement.Spec, arguments, new RowQueryOptions { CountCap = countCap });
+                BatchResult<RowPage> rows = batch.Rows(statement.Spec, arguments, new RowQueryOptions { CountCap = countCap, QueryexVersion = Plan.QueryexVersion });
                 return new Executed(statement, paged is null, query.Measures, rows);
             }
 

@@ -24,7 +24,8 @@ namespace Tellma.Core.IntegrationTests.Reports
     ///     totals rule at its boundaries, a totals row read through the ordinals, the partial columns
     ///     dropped; a list's identity, columns and count; a chart's points and their limit; and the
     ///     envelope's stable encoding. The other parts of the class run the access checks, the plan
-    ///     cache, the round trips, the abort, the measure failures and the drill payloads.
+    ///     cache, the round trips, the abort, the measure failures, the documents that fail at run,
+    ///     what a run asks of its batches, and the drill payloads.
     ///     The class has its own databases, so it alone seeds their callers and reports.
     /// </summary>
     /// <param name="fixture">The seeded tenant databases.</param>
@@ -142,6 +143,31 @@ namespace Tellma.Core.IntegrationTests.Reports
                 ],
                 refused.Errors.Select(static error => (error.Path.ToString(), error.Code)));
             Assert.Equal(("Bad", "Numeric"), (refused.Errors[2].Arguments["key"], refused.Errors[2].Arguments["type"]));
+        }
+
+        [Fact]
+        public async Task A_required_parameter_with_a_default_takes_it_when_nothing_is_sent_and_refuses_a_sent_null()
+        {
+            (_, string subject) = await fixture.SeedCallerAsync("Required default", ReadWidgets);
+            const string Document = /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "parameters": [ { "key": "Before", "type": "Date", "required": true, "default": "today()" } ],
+                  "filter": "DueOn < @Before",
+                  "list": { "columns": [ { "path": "Code" } ] }
+                }
+                """;
+
+            ReportResult defaulted = await fixture.RunAsync(subject, Inline(ReportKind.List, Document));
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(
+                () => fixture.RunAsync(subject, Inline(ReportKind.List, Document, arguments: Arguments(("Before", "null")))));
+
+            // --- Nothing sent: the default, every dated widget being past; a sent null: refused, the default notwithstanding ---
+            ReportArgumentValue echo = Assert.Single(defaulted.Arguments);
+            Assert.Equal(("Before", ReportArgumentSource.Default), (echo.Key, echo.Source));
+            Assert.Equal(["W1", "W2", "W3", "W5"], Strings(defaulted, 0).Order());
+            ValidationError error = Assert.Single(refused.Errors);
+            Assert.Equal(("Arguments.Before", ReportValidationCodes.ArgumentRequired), (error.Path.ToString(), error.Code));
         }
 
         [Fact]
@@ -277,6 +303,29 @@ namespace Tellma.Core.IntegrationTests.Reports
                 Assert.Equal(Numbers(result, 1).Sum(), TotalOf(result, 1));
                 Assert.Equal(rows, TotalOf(result, 2));
             }
+        }
+
+        [Theory]
+        [InlineData(ReportKind.List, 3)]
+        [InlineData(ReportKind.List, 4)]
+        [InlineData(ReportKind.Summary, 3)]
+        [InlineData(ReportKind.Summary, 4)]
+        public async Task A_page_at_or_past_the_top_shows_no_row_and_no_totals_but_counts_up_to_the_top(ReportKind kind, int skip)
+        {
+            (_, string subject) = await fixture.SeedCallerAsync("Past the top", ReadWidgets);
+            string document = kind == ReportKind.List
+                ? /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "top": 3 } }"""
+                : /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Code" }, { "expr": "sum(Price)" } ], "totals": true, "top": 3 } }""";
+
+            ReportResult result = await fixture.RunAsync(subject, Inline(kind, document, skip: skip, take: 10, includeCount: true));
+
+            // --- No row, the count capped at the top; a summary's totals omitted rather than computed over nothing ---
+            ReportTable table = result.Table!;
+            Assert.Equal(0, table.Rows.RowCount);
+            Assert.Equal((3, false), (table.Count, table.CountCapped));
+            Assert.Null(table.Totals);
+            Assert.Equal(kind == ReportKind.Summary, table.TotalsOmitted);
+            Assert.Equal(kind == ReportKind.List ? ["Code"] : ["Code", null], result.Columns.Select(static column => column.Path));
         }
 
         [Fact]
