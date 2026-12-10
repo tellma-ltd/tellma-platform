@@ -41,6 +41,12 @@ namespace Tellma.Core.IntegrationTests.Access
         private static readonly (string Resource, string Action)[] SelfScoped =
         [
             (CoreResources.Assignment, AccessActions.Read),
+            (CoreResources.Dashboard, AccessActions.Activate),
+            (CoreResources.Dashboard, AccessActions.Delete),
+            (CoreResources.Dashboard, AccessActions.Read),
+            (CoreResources.Dashboard, AccessActions.Save),
+            (CoreResources.Dashboard, AccessActions.Share),
+            ("core.DashboardWidget", AccessActions.Read),
             (CoreResources.Export, AccessActions.Delete),
             (CoreResources.Export, AccessActions.Read),
             (CoreResources.Import, AccessActions.Delete),
@@ -183,10 +189,10 @@ namespace Tellma.Core.IntegrationTests.Access
             IReadOnlyList<AccessDecision> summary = await evaluator.EvaluateAllAsync(Token);
 
             // A caller without grants still reads their own user row, and its owned memberships and
-            // stamp follow their owner; the reports they own or are granted are theirs through the
-            // sharing criteria, the exports, imports and support requests they created through their
-            // creator criteria, the assignments to or by them through theirs; every other securable is
-            // denied.
+            // stamp follow their owner; the reports and dashboards they own or are granted are theirs
+            // through the sharing criteria, and the dashboards' widgets follow their dashboard; the
+            // exports, imports and support requests they created are theirs through their creator
+            // criteria, the assignments to or by them through theirs; every other securable is denied.
             Assert.Equal(AccessOutcome.Denied, second.Outcome);
             // With no role grants, the self-scoped securables are filtered by their bespoke criteria alone and every other is denied.
             Assert.Equal(
