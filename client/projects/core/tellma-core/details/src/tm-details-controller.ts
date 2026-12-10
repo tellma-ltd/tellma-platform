@@ -51,7 +51,7 @@ import {
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
 
-import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsStatus } from './tm-details-context';
+import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsStatus, TmDetailsUpdateOptions } from './tm-details-context';
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
 import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
@@ -94,6 +94,8 @@ export interface TmDetailsSetup<T> {
   readonly query?: Signal<Readonly<Record<string, string>>>;
   /** A source page's crumb, which the routed page draws from its entity's list; absent or `null` for none. */
   readonly crumb?: Signal<TmDetailsCrumb | null>;
+  /** What a create's save says as it lands on a source page, in place of "Saved"; absent or `null` for that. */
+  readonly saved?: Signal<string | null>;
   /** The entity picker's Create or Edit page the host runs in a modal; absent on a page. */
   readonly picker?: TmDetailsPickerSetup;
 }
@@ -1157,9 +1159,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * Writes the working copy in code, in edit and create mode; the record turns dirty.
    *
    * @param recipe - The next working copy from the current one.
+   * @param options - `seed` for a new record's starting values: in create mode the base takes them too.
    * @throws Error in development, in view mode.
    */
-  update(recipe: (model: T) => T): void {
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void {
     const record = this.#record();
     if (record === null || record.mode() === 'view') {
       if (typeof ngDevMode !== 'undefined' && ngDevMode) {
@@ -1168,6 +1171,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return;
     }
     record.model.update(recipe);
+    if (options?.seed === true && record.mode() === 'create') {
+      record.base.set(untracked(record.model));
+    }
   }
 
   /** Dismisses the notice the status strip shows; the next one, if any, shows in its place. */
@@ -1270,7 +1276,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       // The save's own navigation says so; a later Back or Forward to the entry, which restores its state, does not.
       const navigation = this.#navigation();
       if (navigation?.trigger === 'imperative' && navigation.extras.state?.['tmSaved'] === true) {
-        this.#announce(this.#l10n.ɵtext('tm.details.saved')());
+        // A source page may say it in its own words, such as the report studio's "Report saved." (spec 0034 §12.9).
+        this.#announce(this.#setupOf().saved?.() ?? this.#l10n.ɵtext('tm.details.saved')());
         this.#afterRender(() => this.ɵfocusEdit());
       }
     }

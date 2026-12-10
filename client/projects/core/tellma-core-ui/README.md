@@ -22,7 +22,7 @@ disabled/readonly/required).
 | `@tellma/core-ui/checkbox` | `tm-checkbox` — native-input tri-state checkbox |
 | `@tellma/core-ui/radio` | `tm-radio-group` + `tm-radio` — one value from a visible list of native radios, with arrow keys mapped to the live direction |
 | `@tellma/core-ui/segmented` | `tm-segmented` + `tm-segment` — the same native radios as a compact track of segments; icon segments drop their labels below a container width |
-| `@tellma/core-ui/switch` | `tm-switch` — an on/off setting: a native checkbox with `role="switch"`, and `disabledReason` (focusable, never toggles, the reason as its description) |
+| `@tellma/core-ui/switch` | `tm-switch` — an on/off setting: a native checkbox with `role="switch"`, and `disabledReason` (focusable, never toggles, the reason as tooltip and description) |
 | `@tellma/core-ui/search-input` | `input[tmSearch]` — search-as-you-type on a native input in any chrome: leading and trailing edges, held keys, IME, and an undoable clear (global stylesheet) |
 | `@tellma/core-ui/search-field` | `tm-search-field` — `input[tmSearch]` in field chrome with a magnifier and a reserved clear slot |
 | `@tellma/core-ui/date-range` | `tm-date-range` + `tmDateRangeOrder` — a from–to pair of coupled date pickers |

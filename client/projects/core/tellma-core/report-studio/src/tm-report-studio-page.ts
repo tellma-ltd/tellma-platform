@@ -3,20 +3,22 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal, type Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, Injector, input, type InputSignal, type Signal } from '@angular/core';
 import { TmEntities, type TmJsonObject, TmUrls } from '@tellma/core';
 import { type TmDetailsCrumb, TmDetailsPage, type TmDetailsSource, tmEntitySource } from '@tellma/core/details';
 import { TmDrafts } from '@tellma/core/drafts';
 
 import { TmReportStudio } from './tm-report-studio';
+import { ɵtmStudioStrings } from './tm-report-studio-strings';
 
 // The studio's edit page (spec 0034 §12.1): the details host over the
 // stored report, with the studio filling the body as a page hatch does
 // and a crumb back to the report's own page. Its draft lives under a key
 // apart from the report page's, so a studio edit never resumes on the
 // report page. A create's first save lands here with its snapshot
-// remembered, so the page reads nothing, and the studio takes the create's
-// workspace from the handoff.
+// remembered, so the page reads nothing, and says "Report saved." in the
+// host's place (spec 0034 §12.9); the studio takes the create's workspace
+// from the handoff.
 
 /**
  * The studio's edit page at `/{t}/reports/{id}/studio`: a stored report in
@@ -31,7 +33,7 @@ import { TmReportStudio } from './tm-report-studio';
   selector: 'tm-report-studio-page',
   imports: [TmDetailsPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<tm-details-page [source]="source" [layout]="studio" hatch [crumb]="crumb()" />`,
+  template: `<tm-details-page [source]="source" [layout]="studio" hatch [crumb]="crumb()" [savedAnnouncement]="saved()" />`,
   styles: `
     /* The page fills the shell's body region. */
     :host {
@@ -51,6 +53,9 @@ export class TmReportStudioPage {
 
   /** The report's details source, with the studio's own draft key. */
   protected readonly source: TmDetailsSource<TmJsonObject>;
+
+  /** What a create's save says as it lands here. */
+  protected readonly saved: Signal<string> = ɵtmStudioStrings(inject(Injector)).ɵtext('tm.studio.saved');
 
   /** The crumb: the report's title, linking to its own page. */
   protected readonly crumb: Signal<TmDetailsCrumb> = computed(() => ({ url: this.#urls.details('core.Report', this.#id()) }));

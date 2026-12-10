@@ -9,6 +9,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, type Input
 import {
   TmEntities,
   TmLocalization,
+  type TmPathResolution,
   type TmReportChoice,
   type TmReportColumn,
   type TmReportDimension,
@@ -32,11 +33,16 @@ import {
   ɵtmStudioDisplays,
   ɵtmStudioExprType,
   ɵtmStudioFill,
+  ɵtmStudioFit,
   ɵtmStudioText,
   ɵtmStudioValues,
   ɵtmStudioValueType,
   ɵtmStudioWithout,
   ɵtmStudioWithText,
+  ɵTM_STUDIO_CALENDAR_DISPLAYS,
+  ɵTM_STUDIO_DATED_DISPLAYS,
+  ɵTM_STUDIO_DECIMAL_DISPLAYS,
+  ɵTM_STUDIO_GROUPED_DISPLAYS,
   type ɵTmStudioList,
 } from './tm-studio-model';
 import { ɵTmStudioState } from './tm-studio-state';
@@ -45,20 +51,9 @@ import { ɵTmStudioState } from './tm-studio-state';
 // each content slot, its display and format with the preview's resolved
 // ones as placeholders, a Labels table with "Fill from preview", and a
 // dimension's order, auto-expand and tree. An unset control shows the
-// default; choosing a value stores it, and "Default" removes it again.
-
-/** The displays whose values take decimals. */
-const DECIMAL_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['number', 'percent']);
-
-/** The displays whose values take digit grouping. */
-const GROUPED_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['number', 'percent', 'integer']);
-
-/** The displays that take a date style. */
-const DATED_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['date', 'datetime', 'instant']);
-
-// Spec 0034 §12.3: format.calendar for month, quarter, year and month name.
-/** The displays that take a calendar. */
-const CALENDAR_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['month', 'quarter', 'year', 'monthName']);
+// default; choosing a value stores it, and "Default" removes it again. A
+// change of the display or the expression drops the format members the
+// editor stops showing, so the save never refuses a member out of sight.
 
 /** The lists whose terms are dimensions, with an order and a tree. */
 const DIMENSION_LISTS: ReadonlySet<ɵTmStudioList> = new Set(['rows', 'pivotColumns', 'dimensions']);
@@ -121,7 +116,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
           [value]="term().format?.decimals ?? null"
           (valueChange)="setFormat({ decimals: $event ?? undefined })"
           [min]="0"
-          [max]="9"
+          [max]="6"
           [placeholder]="placeholderDecimals()"
         />
       </tm-form-field>
@@ -243,11 +238,12 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
           <tm-option value="desc" [label]="text('item.orderValue.desc')">{{ text('item.orderValue.desc') }}</tm-option>
         </tm-select>
       </tm-form-field>
+      <!-- Both default to on: turning one off stores false, and turning it on again removes the member. -->
       @if (list() !== 'dimensions') {
-        <tm-switch [checked]="term().expand === true" (checkedChange)="setDimension({ expand: $event || undefined })">{{ text('item.expand') }}</tm-switch>
+        <tm-switch data-field="expand" [checked]="term().expand ?? true" (checkedChange)="setDimension({ expand: $event ? undefined : false })">{{ text('item.expand') }}</tm-switch>
       }
       @if (treeable()) {
-        <tm-switch [checked]="term().tree === true" (checkedChange)="setDimension({ tree: $event || undefined })" [aria-describedby]="treeHintId">{{ text('item.tree') }}</tm-switch>
+        <tm-switch data-field="tree" [checked]="term().tree ?? true" (checkedChange)="setDimension({ tree: $event ? undefined : false })" [aria-describedby]="treeHintId">{{ text('item.tree') }}</tm-switch>
         <p class="tm-studio-item-editor__hint" [id]="treeHintId">{{ text('item.treeHint') }}</p>
       }
     }
@@ -336,8 +332,10 @@ export class TmStudioItemEditor {
   /** The date styles. */
   protected readonly dateStyles = ['numeric', 'medium', 'long'] as const;
 
-  /** The glyphs. */
+  /** The glyph on the Labels table's Add button. */
   protected readonly addGlyph = Plus;
+
+  /** The glyph on a label row's remove button. */
   protected readonly removeGlyph = X;
 
   /** The tree hint's id. */
@@ -353,57 +351,34 @@ export class TmStudioItemEditor {
   protected readonly column: Signal<TmReportColumn | undefined> = computed(() => this.state.column(this.list(), this.index()));
 
   /** The term's path, resolved on the root. */
-  readonly #resolution = computed(() => {
-    const path = this.term().path;
-    return path === undefined || this.state.root() === '' ? null : this.#entities.resolve(this.state.root(), path);
-  });
+  readonly #resolution = computed(() => this.#resolve(this.term()));
 
   /** The term's Queryex type: the preview's, else its property's, else its expression's call's; `null` for one that takes no display. */
-  readonly #type: Signal<TmReportValueType | null> = computed(() => {
-    const resolution = this.#resolution();
-    // Spec 0033 §3.2: a navigation or a text group takes no display.
-    if (resolution !== null && resolution.end.kind !== 'value') {
-      return null;
-    }
-    const column = this.column();
-    if (column !== undefined) {
-      return column.type;
-    }
-    if (resolution !== null && resolution.end.kind === 'value') {
-      return ɵtmStudioValueType(resolution.end.property.type);
-    }
-    const expr = this.term().expr;
-    return expr === undefined ? null : ɵtmStudioExprType(expr);
-  });
+  readonly #type: Signal<TmReportValueType | null> = computed(() => this.#typeOf(this.term(), this.#resolution()));
 
   /** The enum a path's property names, when it ends in one. */
-  protected readonly namedEnum = computed(() => {
-    const resolution = this.#resolution();
-    return resolution?.end.kind === 'value' ? (resolution.end.property.enum ?? null) : null;
-  });
+  protected readonly namedEnum = computed(() => this.#namedOf(this.#resolution()));
 
   /** The displays the term takes. */
   protected readonly displays = computed(() => ɵtmStudioDisplays(this.#type()));
 
   /** The display the term shows with none set: the preview's resolved one, else the default by its type. */
-  protected readonly fallbackDisplay = computed(
-    () => this.column()?.display ?? ɵtmStudioDefaultDisplay(this.term(), this.#type(), this.namedEnum() !== null),
-  );
+  protected readonly fallbackDisplay = computed(() => this.#fallbackOf(this.term(), this.#type(), this.namedEnum()));
 
   /** The display in effect. */
   protected readonly effectiveDisplay = computed(() => this.term().display ?? this.fallbackDisplay());
 
   /** Whether the format takes decimals. */
-  protected readonly decimals = computed(() => DECIMAL_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
+  protected readonly decimals = computed(() => ɵTM_STUDIO_DECIMAL_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
 
   /** Whether the format takes digit grouping. */
-  protected readonly grouped = computed(() => GROUPED_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
+  protected readonly grouped = computed(() => ɵTM_STUDIO_GROUPED_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
 
   /** Whether the format takes a date style. */
-  protected readonly dated = computed(() => DATED_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
+  protected readonly dated = computed(() => ɵTM_STUDIO_DATED_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
 
   /** Whether the format takes a calendar. */
-  protected readonly calendared = computed(() => CALENDAR_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
+  protected readonly calendared = computed(() => ɵTM_STUDIO_CALENDAR_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
 
   /** The tenant's calendars. */
   protected readonly calendars = this.#l10n.calendars;
@@ -429,6 +404,74 @@ export class TmStudioItemEditor {
     const end = this.#resolution()?.end;
     return end?.kind === 'navigation' && this.#entities.get(end.navigation.target).capabilities.has('tree');
   });
+
+  /**
+   * A term's path, resolved on the root.
+   *
+   * @param term - The term.
+   * @returns The resolution, or `null` for an expression or before a root is chosen.
+   */
+  #resolve(term: TmReportDimension): TmPathResolution | null {
+    const path = term.path;
+    return path === undefined || this.state.root() === '' ? null : this.#entities.resolve(this.state.root(), path);
+  }
+
+  /**
+   * A term's Queryex type: the preview's, else its property's, else its expression's call's.
+   *
+   * @param term - The term.
+   * @param resolution - Its path's resolution.
+   * @returns The type, or `null` for one that takes no display.
+   */
+  #typeOf(term: TmReportDimension, resolution: TmPathResolution | null): TmReportValueType | null {
+    // Spec 0033 §3.2: a navigation or a text group takes no display.
+    if (resolution !== null && resolution.end.kind !== 'value') {
+      return null;
+    }
+    const column = this.column();
+    if (column !== undefined) {
+      return column.type;
+    }
+    if (resolution !== null && resolution.end.kind === 'value') {
+      return ɵtmStudioValueType(resolution.end.property.type);
+    }
+    return term.expr === undefined ? null : ɵtmStudioExprType(term.expr);
+  }
+
+  /**
+   * The enum a path's property names.
+   *
+   * @param resolution - The path's resolution.
+   * @returns The enum's name, or `null` when the path ends in no enum property.
+   */
+  #namedOf(resolution: TmPathResolution | null): string | null {
+    return resolution?.end.kind === 'value' ? (resolution.end.property.enum ?? null) : null;
+  }
+
+  /**
+   * The display a term shows with none set: the preview's resolved one, else the default by its type.
+   *
+   * @param term - The term.
+   * @param type - Its Queryex type.
+   * @param named - The enum its property names.
+   * @returns The display, or `null` for none.
+   */
+  #fallbackOf(term: TmReportDimension, type: TmReportValueType | null, named: string | null): TmReportDisplay | null {
+    return this.column()?.display ?? ɵtmStudioDefaultDisplay(term, type, named !== null);
+  }
+
+  /**
+   * A changed term without the members its editor no longer shows for it.
+   *
+   * @param term - The changed term.
+   * @returns The term to store.
+   */
+  #fitted(term: TmReportDimension): TmReportDimension {
+    const resolution = this.#resolve(term);
+    const type = this.#typeOf(term, resolution);
+    const named = this.#namedOf(resolution);
+    return ɵtmStudioFit(term, ɵtmStudioDisplays(type), this.#fallbackOf(term, type, named), named);
+  }
 
   /**
    * A studio string.
@@ -595,13 +638,15 @@ export class TmStudioItemEditor {
   }
 
   /**
-   * Writes the term's text: a bare path as a path, anything else as an expression.
+   * Writes the term's text: a bare path as a path, anything else as an
+   * expression, without the display and format members the new text no
+   * longer takes.
    *
    * @param text - The text.
    */
   protected setText(text: string): void {
     if (text !== this.expression()) {
-      this.#replace(ɵtmStudioWithText(this.term(), text));
+      this.#replace(this.#fitted(ɵtmStudioWithText(this.term(), text)));
     }
   }
 
@@ -617,13 +662,14 @@ export class TmStudioItemEditor {
   }
 
   /**
-   * Writes the display; "Default" removes it.
+   * Writes the display, without the format members the new one does not
+   * take; "Default" removes it.
    *
    * @param display - The display, or the default.
    */
   protected setDisplay(display: TmReportDisplay | typeof DEFAULT | undefined): void {
     const rest = ɵtmStudioWithout(this.term(), 'display');
-    this.#replace(display === undefined || display === DEFAULT ? rest : { ...rest, display });
+    this.#replace(this.#fitted(display === undefined || display === DEFAULT ? rest : { ...rest, display }));
   }
 
   /**

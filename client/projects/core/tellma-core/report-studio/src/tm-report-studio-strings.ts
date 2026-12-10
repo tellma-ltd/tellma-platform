@@ -130,8 +130,8 @@ export const TM_STUDIO_STRINGS_EN = {
   tag: {
     aggregate: 'Aggregate',
     descending: 'Descending',
-    tree: 'Tree',
-    expand: 'Auto-expand',
+    flat: 'Flat',
+    collapsed: 'Collapsed',
     decimals: '{n, plural, one {# decimal} other {# decimals}}',
     attributes: '{n, plural, one {# attribute} other {# attributes}}',
   },
@@ -193,6 +193,7 @@ export const TM_STUDIO_STRINGS_EN = {
     title: 'Add {field} to',
     columns: 'Columns',
     sum: 'Columns (sum)',
+    sumCount: 'Columns (count)',
     rows: 'Rows',
     pivotColumns: 'Columns',
     measures: 'Measures (sum)',

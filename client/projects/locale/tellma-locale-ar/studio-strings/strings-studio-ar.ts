@@ -135,8 +135,8 @@ export const TM_STUDIO_STRINGS_AR: TmStringTree = {
     tag: {
       aggregate: 'تجميعي',
       descending: 'تنازلي',
-      tree: 'شجرة',
-      expand: 'توسيع تلقائي',
+      flat: 'مسطّح',
+      collapsed: 'مطويّ',
       decimals: '{n, plural, zero {بلا منازل عشرية} one {منزلة عشرية واحدة} two {منزلتان عشريتان} few {# منازل عشرية} many {# منزلة عشرية} other {# منزلة عشرية}}',
       attributes: '{n, plural, one {سمة واحدة} two {سمتان} few {# سمات} many {# سمة} other {# سمة}}',
     },
@@ -199,6 +199,7 @@ export const TM_STUDIO_STRINGS_AR: TmStringTree = {
       title: 'إضافة {field} إلى',
       columns: 'الأعمدة',
       sum: 'الأعمدة (المجموع)',
+      sumCount: 'الأعمدة (العدد)',
       rows: 'الصفوف',
       pivotColumns: 'الأعمدة',
       measures: 'المقاييس (المجموع)',

@@ -23,16 +23,21 @@ import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testin
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 
 // The report studio on a routed app with a scripted server, over the
-// recorded customer model: create mode at /reports/new with ?root=, the
-// Root select's stacks and child surfaces and its confirmation, the "Add
-// to" menu's targets per report type (date parts never among the
-// measures), the default display and the default title as placeholders,
-// the totals switch unavailable with its reason until a column aggregates,
-// the Labels table's fill from the preview up to its cap, each type's terms
-// kept across a switch, a create's save landing on the edit studio with no
-// read and no run and its layout kept, the edit page in edit mode after
-// Save and after Cancel, its Share, its draft under the studio's own key,
-// and a standard report's read-only notice.
+// recorded customer model: create mode at /reports/new with ?root= (clean)
+// and ?clone= (its titles prefixed), the Root select's stacks and child
+// surfaces, its focus and its confirmation, the "Add to" menu's targets per
+// report type (date parts never among the measures, a count named as one),
+// drops at their index with the hint, the sum zone and a refused drop, the
+// default display and the default title as placeholders, the totals switch
+// unavailable with its reason until a column aggregates and turned off with
+// the last one, the Labels table's fill from the preview up to its cap and
+// its labels dropped with the enum display, each type's terms kept across
+// a switch, a create's save landing on the edit studio with no read and no
+// run, its layout and open item kept and "Report saved." said once, a
+// dimension's auto-expand and tree saved off and read back, a chart's
+// save, the edit page in edit mode after Save and after Cancel with an
+// editor kept open through a title edit, its Share and its gate, its draft under the studio's own key, and a standard report's
+// read-only notice.
 
 /** A stored summary of customers: their names, and the sum of their credit. */
 const DOCUMENT = {
@@ -183,6 +188,42 @@ describe('the report studio', () => {
     return JSON.parse(entity['definitionJson'] as string) as TmReportDocument;
   }
 
+  /**
+   * Scripts `reports/save` to answer a create with report 9 as written.
+   */
+  function savesAs9(): void {
+    rig.api.respond('reports/save', (call: TmFakeApiCall) => {
+      const entity = (call.body as { readonly entities: readonly TmJsonObject[] }).entities[0]!;
+      return read({ ...entity, id: 9, title: 'Credit' });
+    });
+  }
+
+  /**
+   * Starts dragging a field of the picker.
+   *
+   * @param key - The field's key.
+   * @returns The drag's data, which the drop events carry.
+   */
+  function dragField(key: string): DataTransfer {
+    const data = new DataTransfer();
+    const row = document.querySelector(`tm-path-picker .tm-tree__item[data-key="${CSS.escape(key)}"] > .tm-tree__row .tm-path-picker__row`)!;
+    row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: data }));
+    return data;
+  }
+
+  /**
+   * Drags over a target and drops on it; the drop reaches the window, which ends the drag.
+   *
+   * @param target - The element the events go to.
+   * @param data - The drag's data.
+   * @param clientY - Where, vertically.
+   */
+  function drop(target: Element, data: DataTransfer, clientY = 0): void {
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientY }));
+    }
+  }
+
   /** The viewport before the tests, restored after each. */
   let viewport: [number, number];
 
@@ -198,7 +239,7 @@ describe('the report studio', () => {
   });
 
   describe('create mode', () => {
-    it("preselects the query's root, lists the readable stacks and child surfaces, and shows no Share", async () => {
+    it("preselects the query's root with no unsaved changes, lists the readable stacks and child surfaces, and shows no Share", async () => {
       await start();
       const harness = await open('/17/reports/new?root=acme.Customer');
 
@@ -209,6 +250,25 @@ describe('the report studio', () => {
       expect(await harness.hasShare()).toBe(false);
       expect(await harness.getPreviewEmpty()).toBe('Refresh to preview the report.');
       expect(calls('reports/run')).toEqual([]);
+      expect(await (await page()).getBadges()).not.toContain('Unsaved changes');
+
+      await harness.addField('Name', 'Columns');
+      await tmSettle();
+      expect(await (await page()).getBadges()).toContain('Unsaved changes');
+    });
+
+    it('focuses the Root select when the query names no root', async () => {
+      await start();
+      await open('/17/reports/new');
+      await tmSettleUntil(() => document.activeElement?.closest('.tm-report-studio__root') !== null && document.activeElement !== null, 'the Root select takes focus');
+      expect(document.activeElement?.closest('.tm-report-studio__root')).not.toBeNull();
+    });
+
+    it("prefixes a copy's titles with Copy of", async () => {
+      await start();
+      await open('/17/reports/new?clone=5');
+      await tmSettleUntil(() => document.querySelector<HTMLInputElement>('tm-studio-definition input[placeholder]')?.value !== '', 'the copy lands');
+      expect(document.querySelector<HTMLInputElement>('tm-studio-definition input[placeholder]')!.value).toBe('Copy of Credit by customer');
     });
 
     it('asks before a new root clears the terms, and keeps them when the author cancels', async () => {
@@ -242,6 +302,7 @@ describe('the report studio', () => {
       await harness.switchKind('Summary');
       await tmSettle();
       expect(await targets(harness, 'CreditLimit')).toEqual(['Columns', 'Columns (sum)', 'Filter', 'Having']);
+      expect(await targets(harness, 'Name')).toEqual(['Columns', 'Columns (count)', 'Filter', 'Having']);
       expect(await targets(harness, month)).toEqual(['Columns', 'Filter', 'Having']);
 
       await harness.switchKind('Pivot');
@@ -273,6 +334,47 @@ describe('the report studio', () => {
         { via: 'menu', target: 'columns' },
         { via: 'menu', target: 'sum' },
         { via: 'menu', target: 'filter' },
+      ]);
+    });
+
+    it('drops a field at its index with the hint, adds a sum on the sum zone, and refuses a date part there', async () => {
+      await start();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.switchKind('Summary');
+      await harness.addField('Name', 'Columns');
+      await harness.addField('Code', 'Columns');
+      await tmSettle();
+      const list = document.querySelector('tm-studio-terms[data-list="columns"]')!;
+      const frame = list.querySelector('.tm-reorder-list__frame')!;
+
+      // Between the two columns: the hint shows while the drag is in flight.
+      let data = dragField('CustomerType');
+      await tmSettle();
+      expect(list.querySelector('.tm-studio-terms__hint')?.textContent?.trim()).toBe('Drop to add');
+      const second = list.querySelectorAll('.tm-reorder-list__row')[1]!.getBoundingClientRect();
+      drop(frame, data, second.top + second.height / 2 - 1);
+      await tmSettle();
+      expect(await harness.getTermTexts('columns')).toEqual(['Name', 'CustomerType', 'Code']);
+      expect(list.querySelector('.tm-studio-terms__hint')).toBeNull();
+
+      // The sum zone adds the sum of a number, at the end.
+      data = dragField('CreditLimit');
+      await tmSettle();
+      drop(list.querySelector('.tm-studio-terms__sum')!, data);
+      await tmSettle();
+      expect(await harness.getTermTexts('columns')).toEqual(['Name', 'CustomerType', 'Code', 'sum(CreditLimit)']);
+
+      // A date part is no measure: the sum zone refuses it.
+      await expand(harness, 'CreatedAt');
+      data = dragField('startOfMonth(local(CreatedAt))');
+      await tmSettle();
+      expect(list.querySelector('.tm-studio-terms__hint')?.textContent?.trim()).toBe('Drop to add');
+      drop(list.querySelector('.tm-studio-terms__sum')!, data);
+      await tmSettle();
+      expect((await harness.getTermTexts('columns')).length).toBe(4);
+      expect(telemetry('tm.studio.field-added').filter(({ via }) => via === 'drag')).toEqual([
+        { via: 'drag', target: 'columns' },
+        { via: 'drag', target: 'sum' },
       ]);
     });
   });
@@ -314,6 +416,15 @@ describe('the report studio', () => {
       expect(native.getAttribute('aria-disabled')).toBeNull();
       await totals.toggle();
       expect(await totals.isChecked()).toBe(true);
+
+      // The last measure going turns totals off, so the save writes none.
+      await harness.removeTerm('columns', 1);
+      await tmSettle();
+      expect([await totals.isChecked(), native.getAttribute('aria-disabled')]).toEqual([false, 'true']);
+      savesAs9();
+      await save();
+      await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
+      expect(written(calls('reports/save')[0]!)).toEqual({ formatVersion: 1, summary: { columns: [{ path: 'Name' }] } });
     });
 
     it("keeps each report type's terms through a switch, and writes the active type's alone", async () => {
@@ -353,7 +464,7 @@ describe('the report studio', () => {
       const harness = await open('/17/reports/new?root=acme.Customer');
       await harness.switchKind('Summary');
       await harness.addField('CustomerType', 'Columns');
-      await harness.addField('Name', 'Columns (sum)');
+      await harness.addField('Name', 'Columns (count)');
       await harness.refresh();
       await tmSettleUntil(() => calls('reports/run').length === 1 && document.querySelector('tm-report-host tm-skeleton') === null, 'the preview runs');
       await harness.openTerm('columns', 0);
@@ -365,27 +476,35 @@ describe('the report studio', () => {
       expect((await item.getChoiceValues()).length).toBe(100);
       expect(await item.getStatus()).toBe('100 labels added. A report keeps at most 100 labels: the rest were left out.');
       expect(await item.isButtonDisabled('Add a label')).toBe(true);
+
+      // Text shows no labels, so it keeps none: the save would refuse them out of sight.
+      await (await item.getSelect('display'))!.selectOption('Text');
+      await tmSettle();
+      expect(await item.getChoiceValues()).toEqual([]);
+      savesAs9();
+      await save();
+      await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
+      expect((written(calls('reports/save')[0]!).summary?.columns[0])).toEqual({ path: 'CustomerType', display: 'text' });
     });
   });
 
   describe('saving', () => {
-    it('lands a create on the edit studio with no read and no run, keeping the layout and the terms', async () => {
+    it('lands a create on the edit studio with no read and no run, keeping the layout, the terms and the open item, and says Report saved once', async () => {
       await start();
       const harness = await open('/17/reports/new?root=acme.Customer');
       await harness.addField('Name', 'Columns');
       await harness.switchKind('Summary');
       await harness.addField('CreditLimit', 'Columns (sum)');
       await tmSettle();
+      await harness.openTerm('columns', 0);
+      await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item editor loads');
       const splitter = (await harness.getSplitter())!;
       await splitter.focus();
       await splitter.press('ArrowRight');
       const size = await splitter.getValue();
       await harness.toggleColumn('fields');
       await tmSettle();
-      rig.api.respond('reports/save', (call: TmFakeApiCall) => {
-        const entity = (call.body as { readonly entities: readonly TmJsonObject[] }).entities[0]!;
-        return read({ ...entity, id: 9, title: 'Credit' });
-      });
+      savesAs9();
 
       await save();
       await tmSettleUntil(() => TestBed.inject(Router).url === '/17/reports/9/studio', 'the edit studio opens');
@@ -398,10 +517,68 @@ describe('the report studio', () => {
       expect(await (await page()).getMode()).toBe('edit');
       expect([await landed.isCollapsed('fields'), await (await landed.getSplitter())!.getValue()]).toEqual([true, size]);
       expect(await landed.getTermTexts('columns')).toEqual(['sum(CreditLimit)']);
+      await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the open item carries over');
+      expect(await (await (await landed.getItem())!.getExpression()).getValue()).toBe('sum(CreditLimit)');
+      // The host's status region says the studio's words, once; the studio says nothing of its own.
+      expect(await (await page()).getStatus()).toBe('Report saved.');
+      expect(document.querySelector('.cdk-live-announcer-element')?.textContent ?? '').not.toContain('saved');
+      expect(await landed.hasShare()).toBe(true);
       await landed.switchKind('List');
       await tmSettle();
       expect(await landed.getTermTexts('columns')).toEqual(['Name']);
-      expect(await landed.hasShare()).toBe(true);
+    });
+
+    it("saves a dimension's auto-expand and tree turned off, reads them back, and turns them on again", async () => {
+      await start();
+      const harness = await open('/17/reports/new?root=gl.Center');
+      await harness.switchKind('Pivot');
+      await harness.addField('Code', 'Rows');
+      await tmSettle();
+      await harness.openTerm('rows', 0);
+      await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item editor loads');
+      let item = (await harness.getItem())!;
+      await (await item.getExpression()).setValue('Parent');
+      await tmSettleUntil(() => document.querySelector('tm-studio-item-editor [data-field="tree"]') !== null, 'the tree switch shows');
+      item = (await harness.getItem())!;
+      const [expandSwitch, treeSwitch] = [(await item.getSwitch('expand'))!, (await item.getSwitch('tree'))!];
+      expect([await expandSwitch.isChecked(), await treeSwitch.isChecked()]).toEqual([true, true]);
+      await expandSwitch.toggle();
+      await treeSwitch.toggle();
+      await tmSettle();
+      savesAs9();
+
+      await save();
+      await tmSettleUntil(() => TestBed.inject(Router).url === '/17/reports/9/studio', 'the edit studio opens');
+      await tmSettleUntil(() => document.querySelector('tm-studio-item-editor [data-field="tree"]') !== null, 'the open item carries over');
+      expect(written(calls('reports/save')[0]!).pivot).toEqual({ rows: [{ path: 'Parent', expand: false, tree: false }], columns: [], measures: [] });
+      const landed = await studio();
+      expect(await landed.getTerms('rows')).toEqual([expect.any(String)]);
+      expect(document.querySelector('tm-studio-terms[data-list="rows"] .tm-studio-terms__tags')?.textContent).toMatch(/Flat\s*Collapsed/);
+      const reopened = (await landed.getItem())!;
+      expect([await (await reopened.getSwitch('expand'))!.isChecked(), await (await reopened.getSwitch('tree'))!.isChecked()]).toEqual([false, false]);
+
+      await (await reopened.getSwitch('expand'))!.toggle();
+      await tmSettle();
+      await (await page()).click('save');
+      await tmSettleUntil(() => calls('reports/save').length === 2, 'the second save goes');
+      expect(written(calls('reports/save')[1]!).pivot?.rows).toEqual([{ path: 'Parent', tree: false }]);
+    });
+
+    it("saves a chart's dimensions and measure", async () => {
+      await start();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.switchKind('Chart');
+      await harness.addField('CustomerType', 'Dimensions');
+      await harness.addField('CreditLimit', 'Measure (sum)');
+      await tmSettle();
+      savesAs9();
+
+      await save();
+      await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
+      expect(written(calls('reports/save')[0]!)).toEqual({
+        formatVersion: 1,
+        chart: { type: 'column', dimensions: [{ path: 'CustomerType' }], measure: { expr: 'sum(CreditLimit)' } },
+      });
     });
 
     it('opens the edit page in edit mode, and returns to it after Save and after Cancel', async () => {
@@ -426,12 +603,31 @@ describe('the report studio', () => {
       expect(await harness.getTermTexts('columns')).toEqual(['Name', 'sum(CreditLimit)']);
     });
 
-    it("opens the share dialog from the edit page's Share", async () => {
+    it("keeps an item's editor open while the author types in General", async () => {
+      await start();
+      const harness = await open('/17/reports/5/studio');
+      await harness.openTerm('columns', 1);
+      await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item editor loads');
+      const title = document.querySelector<HTMLInputElement>('tm-studio-definition input[placeholder]')!;
+      for (const text of ['Credit by customer!', 'Credit by customer!!']) {
+        title.value = text;
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+        await tmSettle();
+        expect(document.querySelector('tm-studio-item-editor')).not.toBeNull();
+      }
+      expect(await (await (await harness.getItem())!.getExpression()).getValue()).toBe('sum(CreditLimit)');
+    });
+
+    it("opens the share dialog from the edit page's Share, which the record's refusals hide", async () => {
       await start();
       const harness = await open('/17/reports/5/studio');
       await harness.share();
       await tmSettleUntil(() => document.querySelector('tm-share-dialog-body') !== null, 'the dialog opens');
       expect(await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmShareDialogHarness)).toBeTruthy();
+
+      TestBed.resetTestingModule();
+      await start({ 'action:share': 'Not yours to share.', 'action:publish': 'Not yours to publish.' });
+      expect(await (await open('/17/reports/5/studio')).hasShare()).toBe(false);
     });
 
     it("keeps an edit page's draft under the studio's own key, and restores it on return", async () => {

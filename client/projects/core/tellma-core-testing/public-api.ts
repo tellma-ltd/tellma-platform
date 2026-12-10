@@ -66,6 +66,7 @@ export {
   type TmReportStudioColumn,
   TmReportStudioItemHarness,
   type TmReportStudioItemSelect,
+  type TmReportStudioItemSwitch,
   type TmReportStudioList,
 } from './src/tm-report-studio-harness';
 export {

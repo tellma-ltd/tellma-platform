@@ -34,6 +34,9 @@ export type TmReportStudioList = 'columns' | 'rows' | 'pivotColumns' | 'measures
 /** A select of the open item's editor, by what it sets. */
 export type TmReportStudioItemSelect = 'display' | 'grouping' | 'dateStyle' | 'calendar' | 'enumName' | 'order';
 
+/** A switch of the open item's editor, by what it sets: a dimension's auto-expand or its tree. */
+export type TmReportStudioItemSwitch = 'expand' | 'tree';
+
 /**
  * Harness for the open item's editor, `tm-studio-item-editor`: its
  * expression, display and format fields, and its Labels table.
@@ -62,6 +65,16 @@ export class TmReportStudioItemHarness extends ComponentHarness {
    */
   async getSelect(field: TmReportStudioItemSelect): Promise<TmSelectHarness | null> {
     return this.locatorForOptional(new HarnessPredicate(TmSelectHarness, { ancestor: `[data-field="${field}"]` }))();
+  }
+
+  /**
+   * One of the editor's switches.
+   *
+   * @param field - What the switch sets.
+   * @returns The switch, or `null` when the term has no such field.
+   */
+  async getSwitch(field: TmReportStudioItemSwitch): Promise<TmSwitchHarness | null> {
+    return this.locatorForOptional(new HarnessPredicate(TmSwitchHarness, { selector: `[data-field="${field}"]` }))();
   }
 
   /**
@@ -286,7 +299,7 @@ export class TmReportStudioHarness extends ComponentHarness {
   }
 
   /**
-   * Whether Share shows: on the edit page of a loaded report.
+   * Whether Share shows: on the edit page of a loaded report whose grants and record leave share or publish open.
    *
    * @returns `true` when it shows.
    */

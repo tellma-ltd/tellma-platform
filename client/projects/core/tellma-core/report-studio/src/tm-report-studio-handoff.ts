@@ -6,11 +6,15 @@
 import { Injectable } from '@angular/core';
 import type { TmReportDocument, TmReportKind, TmReportResult } from '@tellma/core';
 
+import type { ɵTmStudioList } from './tm-studio-model';
+
 // Spec 0034 §12.1: the first save keeps the workspace. The details host
 // remembers its snapshot under the edit route's key, so the edit studio
 // reads nothing; the create studio leaves its own state here, keyed by the
-// new report's id, and the edit studio takes it once as it mounts, its
-// preview held, so it runs nothing either.
+// tenant and the new report's id, and the next edit studio to mount takes
+// it, its preview held, so it runs nothing either. That mount drops the
+// entry whatever it is for, so an entry whose landing never mounted a
+// studio cannot reach a later visit.
 
 /** Where a studio's two collapsible columns stand. Internal. */
 export interface ɵTmStudioRails {
@@ -33,42 +37,42 @@ export interface ɵTmStudioHandoffEntry {
   /** The parameter cards' settings for names no expression holds any more, by name. */
   readonly parameterCards: Readonly<Record<string, unknown>>;
   /** The open item, as its list and index, or `null`. */
-  readonly openItem: { readonly list: string; readonly index: number } | null;
+  readonly openItem: { readonly list: ɵTmStudioList; readonly index: number } | null;
   /** The preview's last result, which the edit studio holds; `undefined` when none ran. */
   readonly preview: TmReportResult | undefined;
 }
 
 /**
  * Hands a create studio's workspace to the edit studio its first save lands
- * on: one entry, keyed by the new report's id, taken once. Internal.
+ * on: one entry, keyed by the tenant and the new report's id, which the
+ * next edit studio to mount takes or drops. Internal.
  */
 @Injectable({ providedIn: 'root' })
 export class ɵTmReportStudioHandoff {
-  /** The one entry, with the id of the report it belongs to. */
-  #entry: { readonly id: number; readonly entry: ɵTmStudioHandoffEntry } | null = null;
+  /** The one entry, with the tenant and the id of the report it belongs to. */
+  #entry: { readonly key: string; readonly entry: ɵTmStudioHandoffEntry } | null = null;
 
   /**
    * Leaves a workspace for the report a create saved, replacing any other.
    *
+   * @param tenantId - The tenant's id.
    * @param id - The new report's id.
    * @param entry - The workspace.
    */
-  put(id: number, entry: ɵTmStudioHandoffEntry): void {
-    this.#entry = { id, entry };
+  put(tenantId: number, id: number, entry: ɵTmStudioHandoffEntry): void {
+    this.#entry = { key: `${tenantId}/${id}`, entry };
   }
 
   /**
-   * Takes the workspace left for a report, once.
+   * Takes the workspace left for a report, dropping any entry left for another.
    *
+   * @param tenantId - The tenant's id.
    * @param id - The report's id.
    * @returns The workspace, or `null` when none was left for it.
    */
-  take(id: number): ɵTmStudioHandoffEntry | null {
+  take(tenantId: number, id: number): ɵTmStudioHandoffEntry | null {
     const held = this.#entry;
-    if (held === null || held.id !== id) {
-      return null;
-    }
     this.#entry = null;
-    return held.entry;
+    return held?.key === `${tenantId}/${id}` ? held.entry : null;
   }
 }

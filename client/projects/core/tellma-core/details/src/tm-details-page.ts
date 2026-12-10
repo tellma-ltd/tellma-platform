@@ -66,6 +66,9 @@ export class TmDetailsPage {
   /** The link above the title, such as back to the record's own page; none when omitted. */
   readonly crumb: InputSignal<TmDetailsCrumb | null> = input<TmDetailsCrumb | null>(null);
 
+  /** What the page says when a create's save lands on it, such as "Report saved."; the host's "Saved" when omitted. */
+  readonly savedAnnouncement: InputSignal<string | null> = input<string | null>(null);
+
   /** Sets the page up over its inputs. */
   constructor() {
     inject<TmDetailsController<TmJsonObject>>(TmDetailsController).ɵsetup({
@@ -75,6 +78,7 @@ export class TmDetailsPage {
       routed: false,
       hatch: this.hatch,
       crumb: this.crumb,
+      saved: this.savedAnnouncement,
     });
   }
 }

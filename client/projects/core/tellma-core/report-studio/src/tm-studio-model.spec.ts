@@ -7,6 +7,7 @@ import type { TmReportDocument, TmReportResult } from '@tellma/core';
 import type { TmPathNode } from '@tellma/core/path-picker';
 import { tmReportResultFixture } from '@tellma/core-testing';
 
+import { ɵTmReportStudioHandoff, type ɵTmStudioHandoffEntry } from './tm-report-studio-handoff';
 import {
   ɵtmStudioAccepts,
   ɵtmStudioAggregates,
@@ -14,6 +15,7 @@ import {
   ɵtmStudioDefaultDisplay,
   ɵtmStudioExprType,
   ɵtmStudioFill,
+  ɵtmStudioFit,
   ɵtmStudioParse,
   ɵtmStudioTermOf,
   ɵtmStudioTerms,
@@ -26,8 +28,10 @@ import {
 // The studio's pure rules: which list takes which field and as what term,
 // the default displays, the text a term edits as, the save's pruned
 // document of the active kind alone, the order items that follow their
-// columns, the attributes a second row drops, and the Labels table's fill
-// from a preview's distinct values up to its cap.
+// columns, the attributes a second row drops, the totals a summary drops
+// with its last measure, the display and format members a changed term no
+// longer takes, and the Labels table's fill from a preview's distinct
+// values up to its cap; and the create's handoff, keyed by tenant and id.
 
 /**
  * A field of the picker.
@@ -79,11 +83,38 @@ describe("the studio's rules", () => {
       expect(ɵtmStudioDefaultDisplay({ path: 'Id' }, null, false)).toBeNull();
     });
 
+    it('reads only the call that wraps the whole expression', () => {
+      expect(ɵtmStudioDefaultDisplay({ expr: 'month(CreatedAt) + 1' }, 'Numeric', false)).toBe('number');
+      expect(ɵtmStudioDefaultDisplay({ expr: 'month(CreatedAt) + max(Id)' }, 'Numeric', false)).toBe('number');
+      expect(ɵtmStudioDefaultDisplay({ expr: 'month(day(CreatedAt))' }, 'Numeric', false)).toBe('monthName');
+      expect(ɵtmStudioExprType('month(CreatedAt) + max(Id)')).toBeNull();
+    });
+
     it('types an expression by the call that wraps it whole', () => {
       expect(ɵtmStudioExprType('startOfMonth(CreatedAt)')).toBe('Date');
       expect(ɵtmStudioExprType('count(Id)')).toBe('Numeric');
       expect(ɵtmStudioExprType('sum(CreditLimit) * 2')).toBeNull();
       expect(ɵtmStudioExprType('Name')).toBeNull();
+    });
+
+    it('drops the display and the format members a changed term no longer takes', () => {
+      const labelled = { path: 'CustomerType', display: 'enum', format: { choices: [{ value: 'R', label: 'Retail' }], enum: 'CustomerTypes' } } as const;
+      // Text takes no labels and no named enum.
+      expect(ɵtmStudioFit({ ...labelled, display: 'text' }, ['text', 'enum'], 'text', 'CustomerTypes')).toEqual({ path: 'CustomerType', display: 'text' });
+      // Under enum, labels stay, and a named enum only when the property still names it.
+      expect(ɵtmStudioFit(labelled, ['text', 'enum'], 'text', 'CustomerTypes')).toEqual(labelled);
+      expect(ɵtmStudioFit(labelled, ['text', 'enum'], 'text', null)).toEqual({ ...labelled, format: { choices: labelled.format.choices } });
+      // A calendar goes with a display that takes none, a date style comes with one that takes it.
+      const month = { expr: 'startOfMonth(CreatedAt)', format: { calendar: 'uq', dateStyle: 'long', decimals: 2 } } as const;
+      expect(ɵtmStudioFit({ ...month, display: 'date' }, ['date', 'month', 'quarter', 'year'], 'month', null)).toEqual({ ...month, display: 'date', format: { dateStyle: 'long' } });
+      expect(ɵtmStudioFit(month, ['date', 'month', 'quarter', 'year'], 'month', null)).toEqual({ ...month, format: { calendar: 'uq' } });
+      // A display the new type does not offer goes too, and so does the format its default does not take.
+      expect(ɵtmStudioFit({ expr: 'upper(Name)', display: 'month', format: { calendar: 'uq' } }, ['text', 'enum'], 'text', null)).toEqual({ expr: 'upper(Name)' });
+      // A type the editor cannot tell keeps no format.
+      expect(ɵtmStudioFit({ expr: 'CreditLimit * 2', format: { decimals: 2, grouping: true } }, [], null, null)).toEqual({ expr: 'CreditLimit * 2' });
+      // Nothing to drop leaves the term as it is.
+      const kept = { path: 'CreditLimit', format: { decimals: 2, grouping: false } };
+      expect(ɵtmStudioFit(kept, ['number', 'integer'], 'number', null)).toBe(kept);
     });
   });
 
@@ -116,6 +147,15 @@ describe("the studio's rules", () => {
       expect(ɵtmStudioTerms(start, 'Pivot', 'attributes')).toEqual([{ path: 'Currency.Name' }]);
       const two = ɵtmStudioWithTerms(start, 'Pivot', 'rows', [...start.pivot!.rows, { path: 'CustomerType' }]);
       expect(two.pivot?.rows).toEqual([{ path: 'Currency' }, { path: 'CustomerType' }]);
+    });
+
+    it('turns totals off when a summary loses its last aggregating column', () => {
+      const name = { path: 'Name' };
+      const sum = { expr: 'sum(CreditLimit)' };
+      const start: TmReportDocument = { formatVersion: 1, summary: { columns: [name, sum], totals: true } };
+      expect(ɵtmStudioWithTerms(start, 'Summary', 'columns', [sum, name]).summary?.totals).toBe(true);
+      expect(ɵtmStudioWithTerms(start, 'Summary', 'columns', [name]).summary).toEqual({ columns: [name] });
+      expect(ɵtmStudioWithTerms(start, 'Summary', 'columns', [name, { path: 'CreditLimit' }]).summary).toEqual({ columns: [name, { path: 'CreditLimit' }] });
     });
 
     it("holds a chart's single measure as a list of at most one", () => {
@@ -174,6 +214,31 @@ describe("the studio's rules", () => {
       expect(capped.choices.length).toBe(100);
       expect(capped.capped).toBe(true);
       expect(capped.added).toBe(99);
+    });
+  });
+
+  describe("a create's handoff", () => {
+    /** A workspace with an open item. */
+    const entry: ɵTmStudioHandoffEntry = {
+      splitter: 600,
+      rails: { fields: true, definition: false },
+      autoPreview: false,
+      kindTerms: {},
+      parameterCards: {},
+      openItem: { list: 'columns', index: 1 },
+      preview: undefined,
+    };
+
+    it("hands the workspace to the same tenant's report once, and to no other", () => {
+      const handoff = new ɵTmReportStudioHandoff();
+      handoff.put(17, 42, entry);
+      expect(handoff.take(17, 42)).toBe(entry);
+      expect(handoff.take(17, 42)).toBeNull();
+
+      // Another tenant's report of the same id takes nothing, and the entry goes with that mount.
+      handoff.put(17, 42, entry);
+      expect(handoff.take(18, 42)).toBeNull();
+      expect(handoff.take(17, 42)).toBeNull();
     });
   });
 });

@@ -171,7 +171,7 @@ export interface TmDetailsContext<T = TmJsonObject> {
     save(): Promise<boolean>;
     readonly source: TmDetailsSource<T>;
     readonly status: Signal<TmDetailsStatus>;
-    update(recipe: (model: T) => T): void;
+    update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void;
 }
 
 // @public
@@ -249,8 +249,9 @@ export class TmDetailsPage {
     readonly crumb: InputSignal<TmDetailsCrumb | null>;
     readonly hatch: InputSignalWithTransform<boolean, unknown>;
     readonly layout: InputSignal<TmLazyComponent | Type<unknown>>;
+    readonly savedAnnouncement: InputSignal<string | null>;
     readonly source: InputSignal<TmDetailsSource<unknown>>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; "hatch": { "alias": "hatch"; "required": false; "isSignal": true; }; "crumb": { "alias": "crumb"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; "hatch": { "alias": "hatch"; "required": false; "isSignal": true; }; "crumb": { "alias": "crumb"; "required": false; "isSignal": true; }; "savedAnnouncement": { "alias": "savedAnnouncement"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsPage, never>;
 }
 
@@ -358,6 +359,11 @@ export class TmDetailsTitleExtra {
     constructor();
     static ɵdir: i0.ɵɵDirectiveDeclaration<TmDetailsTitleExtra, "ng-template[tmDetailsTitleExtra]", never, {}, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsTitleExtra, never>;
+}
+
+// @public
+export interface TmDetailsUpdateOptions {
+    readonly seed?: boolean;
 }
 
 // @public

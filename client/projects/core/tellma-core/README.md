@@ -244,15 +244,18 @@ out as the server does, a pivot's cube and a chart's layout included.
 ### The report studio
 
 `@tellma/core/report-studio` builds a stored report. A new one opens at `/{t}/reports/new` as the
-stored reports' create hatch, with `?root=` preselecting a readable root and `?clone=` naming the
-copy "Copy of …"; its first save lands on `/{t}/reports/{id}/studio`, the edit page, with the
-snapshot remembered, so the landing reads nothing and runs nothing, and the studio carries the
-create's workspace over: the panel's width, the collapsed columns, each report type's terms and the
-shown preview. The edit page is a `tm-details-page` with the studio as its hatch, a crumb back to
-the report's own page and a draft under `TmDrafts.key(t, 'core.Report/studio', id)`, apart from
-the report page's. It enters edit mode quietly whenever the user may edit the report, and again
-after Save and after Cancel; a report the user may not edit shows read-only, its panel inert,
-with a "Save a copy" link to the create hatch with `?clone=`. Share opens the share dialog.
+stored reports' create hatch, with `?root=` preselecting a readable root (where the report starts,
+so the page opens with no unsaved changes) and `?clone=` naming the copy "Copy of …"; its first
+save lands on `/{t}/reports/{id}/studio`, the edit page, with the snapshot remembered, so the
+landing reads nothing and runs nothing and the host says "Report saved." in place of its "Saved",
+and the studio carries the create's workspace over, keyed by tenant and id: the panel's width, the
+collapsed columns, each report type's terms, the open item and the shown preview. The edit page is
+a `tm-details-page` with the studio as its hatch, a crumb back to the report's own page and a
+draft under `TmDrafts.key(t, 'core.Report/studio', id)`, apart from the report page's. It enters
+edit mode quietly whenever the user may edit the report, and again after Save and after Cancel; a
+report the user may not edit shows read-only, its panel inert, with a "Save a copy" link to the
+create hatch with `?clone=` when the user may create a report. Share opens the share dialog while
+the user's grants and the record leave share or publish open.
 
 From `md` the panel and the preview sit side by side across a `tm-splitter`; below, a segmented
 control switches between them. The panel's two columns, the fields and the definition, each
@@ -267,11 +270,13 @@ type's block alone; General (the title and description in each content slot, the
 the placeholder, and the code under More); the parameters the expressions name; the filter and
 the having on one Queryex draft; and each type's sections, with their term lists on
 `tm-reorder-list`, order items, Top, the totals switches (a summary's unavailable, with its
-reason, until a column aggregates), a chart's type, options and order, and the drill-through
-columns. An item's editor, below its list, edits its expression, its label in each slot, its
-display and format with the preview's resolved values as placeholders, a String or Bool term's
-Labels table (with Fill from preview, up to 100 labels) or its property's named enum, and a
-dimension's order, auto-expand and tree. The preview runs on Refresh only, in `tm-report-host`.
+reason, until a column aggregates, and turned off when the last one goes), a chart's type, options
+and order, and the drill-through columns. An item's editor, below its list, edits its expression,
+its label in each slot, its display and format with the preview's resolved values as placeholders,
+a String or Bool term's Labels table (with Fill from preview, up to 100 labels) or its property's
+named enum, and a dimension's order, auto-expand and tree (both on by default, stored only when
+turned off); a change of the display or the expression drops the format members it no longer
+shows. The preview runs on Refresh only, in `tm-report-host`.
 Each field added records a `tm.studio.field-added` event, each type switch a
 `tm.studio.kind-switched` event, and a restored draft a `tm.studio.draft-restored` event. The
 Arabic of `tm.studio` is in `@tellma/locale-ar/studio-strings`. `@tellma/core-testing` has
@@ -1796,7 +1801,12 @@ export default class CustomerDetails {
   only while a write is in flight. A navigation whose state carries `tmPageFocus: false` moves no
   focus, so the saved record's page can focus Edit.
 - **Other sources.** A settings page renders `<tm-details-page [source]="source" [layout]="layout" />`
-  over a `TmDetailsSource` of its own, with the same lifecycle and header, unrouted.
+  over a `TmDetailsSource` of its own, with the same lifecycle and header, unrouted. `hatch` lets
+  its layout fill the band as a page hatch does, `[crumb]` draws a link above the title (the
+  record's title unless it says), and `[savedAnnouncement]` is what a create's save says as it
+  lands on the page, in place of "Saved". A layout's `edit({ quiet: true })` enters edit mode with
+  no announcement and no focus move, and `update(recipe, { seed: true })` writes a new record's
+  starting values, such as a hatch's query, into the base too, so the record opens clean.
 - **A page hatch.** `details: { page, create?, edit?: 'page', refresh?: 'page', header?, createdUrl? }`
   renders `page` as the whole body region in place of the card columns, filling the band and
   scrolling with it, with the route's query parameters bound to the inputs it declares. The

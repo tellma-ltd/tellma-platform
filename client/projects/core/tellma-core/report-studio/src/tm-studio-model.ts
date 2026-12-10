@@ -56,7 +56,7 @@ export const ɵTM_STUDIO_LISTS: Readonly<Record<TmReportKind, readonly ɵTmStudi
 };
 
 // Spec 0033 §3.4 rule 3 and rule 9: the most terms each list holds.
-/** The most terms each list holds; a chart's dimensions follow its type. */
+/** The most terms each list holds; a summary's columns and a chart's dimensions hold fewer. */
 export const ɵTM_STUDIO_MAX: Readonly<Record<ɵTmStudioList, number>> = {
   columns: 100,
   rows: 5,
@@ -67,6 +67,10 @@ export const ɵTM_STUDIO_MAX: Readonly<Record<ɵTmStudioList, number>> = {
   attributes: 50,
 };
 
+// Spec 0033 §3.4 rule 3: a summary holds 1 to 50 columns.
+/** The most columns a summary holds. */
+export const ɵTM_STUDIO_SUMMARY_COLUMNS = 50;
+
 // Spec 0033 §3.4 rule 8.
 /** The largest `top` each kind takes. */
 export const ɵTM_STUDIO_TOP: Readonly<Record<TmReportKind, number>> = { List: 10_000, Summary: 1_000, Pivot: 0, Chart: 1_000 };
@@ -75,7 +79,8 @@ export const ɵTM_STUDIO_TOP: Readonly<Record<TmReportKind, number>> = { List: 1
 /** The most labels a Labels table holds. */
 export const ɵTM_STUDIO_CHOICES = 100;
 
-/** The chart types in the Chart type control's groups (spec 0034 §12.3). */
+// Spec 0034 §12.3: the Chart type control's groups.
+/** The chart types in the Chart type control's groups. */
 export const ɵTM_STUDIO_CHART_GROUPS: readonly { readonly key: string; readonly types: readonly string[] }[] = [
   { key: 'comparison', types: ['column', 'bar'] },
   { key: 'trend', types: ['line', 'area'] },
@@ -83,7 +88,8 @@ export const ɵTM_STUDIO_CHART_GROUPS: readonly { readonly key: string; readonly
   { key: 'other', types: ['card'] },
 ];
 
-/** Queryex's aggregations (spec 0008 §10.2), lower-cased. */
+// Spec 0008 §10.2.
+/** Queryex's aggregations, lower-cased. */
 const AGGREGATIONS: ReadonlySet<string> = new Set(['count', 'sum', 'avg', 'min', 'max']);
 
 /** The value types that sum. */
@@ -100,6 +106,19 @@ const DISPLAYS: Readonly<Partial<Record<TmReportValueType, readonly TmReportDisp
   Bool: ['bool', 'enum'],
   Guid: ['text'],
 };
+
+/** The displays whose values take decimals. */
+export const ɵTM_STUDIO_DECIMAL_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['number', 'percent']);
+
+/** The displays whose values take digit grouping. */
+export const ɵTM_STUDIO_GROUPED_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['number', 'percent', 'integer']);
+
+/** The displays that take a date style. */
+export const ɵTM_STUDIO_DATED_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['date', 'datetime', 'instant']);
+
+// Spec 0034 §12.3: format.calendar for month, quarter, year and month name.
+/** The displays that take a calendar. */
+export const ɵTM_STUDIO_CALENDAR_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['month', 'quarter', 'year', 'monthName']);
 
 /** Each property type's Queryex type. */
 const VALUE_TYPES: Readonly<Partial<Record<TmDataType, TmReportValueType>>> = {
@@ -168,6 +187,31 @@ const CALL_TYPES: Readonly<Record<string, TmReportValueType>> = {
 };
 
 /**
+ * The name of the call that wraps a whole expression, such as `month` for
+ * `month(d)`, but none for `month(d) + 1`.
+ *
+ * @param expr - The expression.
+ * @returns The call's lower-cased name, or `null` when no call wraps it all.
+ */
+function outerCall(expr: string): string | null {
+  const tokens = tmQxLex(expr).tokens;
+  const [first] = tokens;
+  if (first?.kind !== 'identifier' || first.call !== true) {
+    return null;
+  }
+  // The parenthesis the call opens must close on the last token.
+  let depth = 0;
+  for (let index = 1; index < tokens.length; index++) {
+    const text = tokens[index]!.text;
+    depth += text === '(' ? 1 : text === ')' ? -1 : 0;
+    if (depth === 0) {
+      return index === tokens.length - 1 ? first.text.toLowerCase() : null;
+    }
+  }
+  return null;
+}
+
+/**
  * The Queryex type of an expression whose outermost call says it, such as
  * a date part or a count, before any check has typed it.
  *
@@ -175,18 +219,14 @@ const CALL_TYPES: Readonly<Record<string, TmReportValueType>> = {
  * @returns The type, or `null` when the call does not say.
  */
 export function ɵtmStudioExprType(expr: string): TmReportValueType | null {
-  const tokens = tmQxLex(expr.trim()).tokens;
-  const [first] = tokens;
-  // The call must wrap the whole expression: its closing parenthesis is the last token.
-  if (first?.kind !== 'identifier' || first.call !== true || tokens.at(-1)?.text !== ')') {
-    return null;
-  }
-  return CALL_TYPES[first.text.toLowerCase()] ?? null;
+  return CALL_TYPES[outerCall(expr) ?? ''] ?? null;
 }
 
+// Spec 0033 §3.2: the display follows the outermost call of the expression.
 /**
  * The display a term takes when it sets none, as the server resolves it:
- * a date part's own, an enum property's labels, else its type's first.
+ * the date part's own when one wraps the whole expression, an enum
+ * property's labels, else its type's first.
  *
  * @param term - The term.
  * @param type - The term's Queryex type, or `null` when unknown.
@@ -194,12 +234,9 @@ export function ɵtmStudioExprType(expr: string): TmReportValueType | null {
  * @returns The display, or `null` when the type is unknown or takes none.
  */
 export function ɵtmStudioDefaultDisplay(term: TmReportTerm, type: TmReportValueType | null, enumerated: boolean): TmReportDisplay | null {
-  if (term.expr !== undefined) {
-    const [first] = tmQxLex(term.expr).tokens;
-    const display = first?.kind === 'identifier' && first.call === true ? CALL_DISPLAYS[first.text.toLowerCase()] : undefined;
-    if (display !== undefined) {
-      return display;
-    }
+  const display = term.expr === undefined ? undefined : CALL_DISPLAYS[outerCall(term.expr) ?? ''];
+  if (display !== undefined) {
+    return display;
   }
   if (enumerated) {
     return 'enum';
@@ -250,11 +287,11 @@ export function ɵtmStudioParse(definition: TmJson | undefined, kind: TmReportKi
   return document[block] === undefined ? { ...document, [block]: ɵtmStudioEmptyBlock(kind) } : document;
 }
 
+// Spec 0033 §3.3: a list's rows open their own record, so it writes no drill-through columns.
 /**
  * The document's text as the save writes it: the active kind's block alone,
  * with no blank expression, empty order or empty list of drill-through
- * columns, and none at all for a list, whose rows open their own record
- * (spec 0033 §3.3).
+ * columns, and none at all for a list, whose rows open their own record.
  *
  * @param document - The document.
  * @param kind - The active kind.
@@ -348,7 +385,12 @@ export function ɵtmStudioWithTerms(
       const before = block?.columns ?? [];
       const orderBy = renumber(block?.orderBy, before, terms);
       const next = { ...block, columns: terms, ...(orderBy !== undefined && { orderBy }) };
-      return kind === 'List' ? { ...document, list: next } : { ...document, summary: next };
+      if (kind === 'List') {
+        return { ...document, list: next };
+      }
+      // Spec 0033 §3.4 rule 6: totals need a measure, so a summary that loses its last one stops showing them.
+      const measured = terms.some((term) => ɵtmStudioAggregates(term.expr));
+      return { ...document, summary: measured ? next : ɵtmStudioWithout(next as NonNullable<TmReportDocument['summary']>, 'totals') };
     }
     case 'rows': {
       const pivot = document.pivot ?? { rows: [], columns: [], measures: [] };
@@ -433,9 +475,10 @@ function renumber(orderBy: readonly TmReportOrder[] | undefined, before: readonl
   return kept;
 }
 
+// Spec 0034 §12.5: the drops each list takes.
 /**
- * Whether a list takes a field (spec 0034 §12.5): a measure list takes any
- * field but a date part; the attributes take the row dimension's own
+ * Whether a list takes a field: a measure list takes any field but a date
+ * part; the attributes take the row dimension's own
  * paths, under its path; every other list takes any field.
  *
  * @param list - The list or the summary's sum zone.
@@ -456,9 +499,9 @@ export function ɵtmStudioAccepts(list: ɵTmStudioList | 'sum', node: TmPathNode
   }
 }
 
+// Spec 0034 §12.5: the term a drop adds.
 /**
- * The term a field becomes in a list (spec 0034 §12.5): a path, or a date
- * part's expression; in a measure list, the sum of a number, or the count
+ * The term a field becomes in a list: a path, or a date part's expression; in a measure list, the sum of a number, or the count
  * of anything else, by its foreign key for a navigation.
  *
  * @param list - The list or the summary's sum zone.
@@ -498,10 +541,11 @@ export function ɵtmStudioText(term: TmReportTerm): string {
   return term.path ?? term.expr ?? '';
 }
 
+// Spec 0033 §3.1: the save rewrites a bare path as a path.
 /**
  * The term an edited expression becomes: a bare path is stored as a path,
- * as the save would rewrite it (spec 0033 §3.1), and anything else as an
- * expression; the term's other members stay.
+ * as the save would rewrite it, and anything else as an expression; the
+ * term's other members stay.
  *
  * @param term - The term.
  * @param text - The edited text.
@@ -517,6 +561,51 @@ export function ɵtmStudioWithText<T extends TmReportTerm>(term: T, text: string
     tokens.length % 2 === 1 &&
     tokens.every((token, index) => (index % 2 === 0 ? token.kind === 'identifier' : token.text === '.'));
   return (bare ? { ...rest, path: trimmed } : { ...rest, expr: text }) as T;
+}
+
+// Spec 0033 §3.2: the server judges each format member against the display in effect.
+/**
+ * A term without the members its display in effect no longer takes: a
+ * display its type does not offer, and the format members the editor no
+ * longer shows (decimals, grouping, a date style or a calendar a display
+ * does not take, and labels or a named enum outside the enum display, or a
+ * named enum the term's property does not name).
+ *
+ * @param term - The term.
+ * @param displays - The displays the term's type offers; none when its type is unknown.
+ * @param fallback - The display in effect when the term sets none.
+ * @param named - The named enum the term's property names, or `null`.
+ * @returns The term, or a copy without those members.
+ */
+export function ɵtmStudioFit<T extends TmReportTerm>(term: T, displays: readonly TmReportDisplay[], fallback: TmReportDisplay | null, named: string | null): T {
+  const fitted: TmReportTerm = term.display !== undefined && !displays.includes(term.display) ? ɵtmStudioWithout<TmReportTerm, 'display'>(term, 'display') : term;
+  const format = fitted.format;
+  if (format === undefined) {
+    return fitted as T;
+  }
+  const display = fitted.display ?? fallback;
+  const takes = (displaysOf: ReadonlySet<TmReportDisplay>): boolean => display !== null && displaysOf.has(display);
+  const labelled = display === 'enum';
+  // Each member the display decides, by whether the display in effect takes it; any other member stays.
+  const rules: Readonly<Record<string, (value: unknown) => boolean>> = {
+    decimals: () => takes(ɵTM_STUDIO_DECIMAL_DISPLAYS),
+    grouping: () => takes(ɵTM_STUDIO_GROUPED_DISPLAYS),
+    dateStyle: () => takes(ɵTM_STUDIO_DATED_DISPLAYS),
+    calendar: () => takes(ɵTM_STUDIO_CALENDAR_DISPLAYS),
+    choices: () => labelled,
+    enum: (value) => labelled && value === named,
+  };
+  const kept: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(format)) {
+    if (rules[name]?.(value) ?? true) {
+      kept[name] = value;
+    }
+  }
+  if (Object.keys(kept).length === Object.keys(format).length) {
+    return fitted as T;
+  }
+  const rest = ɵtmStudioWithout<TmReportTerm, 'format'>(fitted, 'format');
+  return (Object.keys(kept).length === 0 ? rest : { ...rest, format: kept }) as T;
 }
 
 /**
@@ -598,9 +687,10 @@ export function ɵtmStudioValues(result: TmReportResult | undefined, column: TmR
   return values;
 }
 
+// Spec 0034 §12.3: Fill from preview, capped at 100 labels.
 /**
  * Adds a label row for each value that has none, up to the 100 a report
- * keeps (spec 0034 §12.3).
+ * keeps.
  *
  * @param choices - The labels so far.
  * @param values - The values the preview holds.

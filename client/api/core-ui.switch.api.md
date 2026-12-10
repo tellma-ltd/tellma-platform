@@ -10,6 +10,7 @@ import { ValidationError } from '@angular/forms/signals';
 
 // @public
 export class TmSwitch implements TmFormFieldControl {
+    constructor();
     readonly ariaDescribedby: _angular_core.InputSignal<string | null>;
     readonly ariaLabel: _angular_core.InputSignal<string | null>;
     readonly checked: _angular_core.ModelSignal<boolean>;

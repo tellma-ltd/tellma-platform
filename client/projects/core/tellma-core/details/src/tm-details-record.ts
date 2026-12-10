@@ -40,6 +40,7 @@ import {
   type TmDetailsFieldRef,
   type TmDetailsMode,
   type TmDetailsStatus,
+  type TmDetailsUpdateOptions,
   type TmRelated,
 } from './tm-details-context';
 import { tmDetailsComplete, tmDetailsRefused, tmDetailsSaveBody } from './tm-details-model';
@@ -77,8 +78,8 @@ export interface TmDetailsHostView<T> {
   save(): Promise<boolean>;
   /** Reads the record again. */
   refresh(options?: { readonly quiet?: boolean }): void;
-  /** Writes the working copy in code. */
-  update(recipe: (model: T) => T): void;
+  /** Writes the working copy in code; a seed moves the base with it. */
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void;
 }
 
 /** How a record starts. */
@@ -552,9 +553,10 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    * Writes the working copy in code.
    *
    * @param recipe - The next value from the current one.
+   * @param options - `seed` for a new record's starting values, which leave it clean.
    */
-  update(recipe: (model: T) => T): void {
-    this.#host.update(recipe);
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void {
+    this.#host.update(recipe, options);
   }
 
   /**

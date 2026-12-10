@@ -444,14 +444,22 @@ export class TmStudioDefinition {
   /** The chart types, grouped. */
   protected readonly chartGroups = ɵTM_STUDIO_CHART_GROUPS;
 
-  /** The options' choices. */
+  /** The chart legend's positions. */
   protected readonly legends = ['auto', 'none', 'top', 'bottom', 'start', 'end'] as const;
+
+  /** The chart's stackings. */
   protected readonly stacks = ['none', 'stacked', 'normalized'] as const;
+
+  /** The chart's palettes. */
   protected readonly palettes = ['categorical', 'sequential', 'diverging'] as const;
+
+  /** A chart threshold's tones. */
   protected readonly tones = ['positive', 'warning', 'negative'] as const;
 
-  /** The glyphs. */
+  /** The glyph on the Add buttons. */
   protected readonly addGlyph = Plus;
+
+  /** The glyph on the remove buttons. */
   protected readonly removeGlyph = X;
 
   /** The document. */

@@ -85,7 +85,9 @@ export class TmStudioPreview {
   /** Whether the preview holds a result Export can export. */
   protected readonly exportable = computed(() => this.host()?.ɵexportable() ?? false);
 
-  /** The glyphs. */
+  /** The glyph on Refresh. */
   protected readonly refreshGlyph = RefreshCw;
+
+  /** The glyph on Export. */
   protected readonly exportGlyph = Download;
 }

@@ -277,7 +277,7 @@ export class TmStudioTerms {
   }
 
   /**
-   * A term's tags: Aggregate, Descending, Tree, Auto-expand, its decimals and its attributes.
+   * A term's tags: Aggregate, Descending, Flat and Collapsed (a tree or an expansion turned off), its decimals and its attributes.
    *
    * @param term - The term.
    * @returns The tags' texts.
@@ -290,11 +290,12 @@ export class TmStudioTerms {
     if (term.order === 'desc') {
       tags.push(this.state.text('tag.descending'));
     }
-    if (term.tree === true) {
-      tags.push(this.state.text('tag.tree'));
+    // A dimension's tree and auto-expand are on by default: only one turned off is tagged.
+    if (term.tree === false) {
+      tags.push(this.state.text('tag.flat'));
     }
-    if (term.expand === true) {
-      tags.push(this.state.text('tag.expand'));
+    if (term.expand === false) {
+      tags.push(this.state.text('tag.collapsed'));
     }
     if (term.format?.decimals !== undefined) {
       tags.push(this.state.text('tag.decimals', { n: term.format.decimals }));

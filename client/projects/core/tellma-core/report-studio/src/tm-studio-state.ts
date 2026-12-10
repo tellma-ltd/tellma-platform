@@ -37,6 +37,7 @@ import {
   ɵTM_STUDIO_BLOCKS,
   ɵTM_STUDIO_KINDS,
   ɵTM_STUDIO_MAX,
+  ɵTM_STUDIO_SUMMARY_COLUMNS,
   type ɵTmStudioBlock,
   type ɵTmStudioList,
   type ɵTmStudioTarget,
@@ -126,14 +127,23 @@ export class ɵTmStudioState {
   /** The text the studio last wrote to `definitionJson`, which it does not read back. */
   #written: string | null = null;
 
+  /**
+   * The record's definition and kind, which change only when one of them
+   * does: an edit of another member, such as the title, leaves them equal.
+   */
+  readonly #definition = computed(() => ({ definition: this.details.model()['definitionJson'], kind: this.kind() }), {
+    equal: (a, b) => a.definition === b.definition && a.kind === b.kind,
+  });
+
   // Spec 0034 §12.6: each type keeps its own terms for the session. The
   // document holds every type's block opened this session; the record holds
   // the active one's alone. A text the studio did not write (the read, a
   // save's read-back, Cancel, a restored draft) is read again, keeping the
-  // other types' blocks.
+  // other types' blocks; an edit of another member reads nothing again, so
+  // the terms keep their keys and an open editor stays open.
   /** The document, with every report type's block opened this session. */
   readonly #document = linkedSignal<{ readonly definition: unknown; readonly kind: TmReportKind }, TmReportDocument>({
-    source: () => ({ definition: this.details.model()['definitionJson'], kind: this.kind() }),
+    source: this.#definition,
     computation: (source, previous) => {
       if (previous !== undefined && source.definition === this.#written) {
         return previous.value;
@@ -353,13 +363,14 @@ export class ɵTmStudioState {
    *
    * @param document - The document, every type's blocks included.
    * @param members - Other members to write, such as `root` or `kind`.
+   * @param seed - Whether the change is where a new report starts rather than an edit, which leaves the record clean.
    */
-  #write(document: TmReportDocument, members: TmJsonObject = {}): void {
+  #write(document: TmReportDocument, members: TmJsonObject = {}, seed = false): void {
     const kind = (members['kind'] as TmReportKind | undefined) ?? untracked(this.kind);
     const text = JSON.stringify(ɵtmStudioWritten(document, kind));
     this.#document.set(document);
     this.#written = text;
-    this.details.update((model) => ({ ...model, kind, ...members, definitionJson: text }));
+    this.details.update((model) => ({ ...model, kind, ...members, definitionJson: text }), { seed });
   }
 
   /**
@@ -442,12 +453,16 @@ export class ɵTmStudioState {
   }
 
   /**
-   * The most terms a list holds now: a chart's dimensions follow its type.
+   * The most terms a list holds now: a summary's columns are fewer than a
+   * list's, and a chart's dimensions follow its type.
    *
    * @param list - The list.
    * @returns The limit.
    */
   max(list: ɵTmStudioList): number {
+    if (list === 'columns' && this.kind() === 'Summary') {
+      return ɵTM_STUDIO_SUMMARY_COLUMNS;
+    }
     if (list === 'dimensions') {
       const type = this.document().chart?.type ?? 'column';
       return type === 'card' ? 0 : type === 'pie' || type === 'doughnut' ? 1 : ɵTM_STUDIO_MAX.dimensions;
@@ -495,9 +510,10 @@ export class ɵTmStudioState {
     });
   }
 
+  // Spec 0034 §12.5: drops and "Add to".
   /**
-   * Adds a field to a target (spec 0034 §12.5): a term at the index, or at
-   * the list's end; the field's text at the expression's caret.
+   * Adds a field to a target: a term at the index, or at the list's end;
+   * the field's text at the expression's caret.
    *
    * @param target - Where it goes.
    * @param node - The field.
@@ -564,15 +580,16 @@ export class ɵTmStudioState {
    * parameters stay.
    *
    * @param root - The new root.
+   * @param seed - Whether it is where a new report starts, such as the create page's query, rather than an edit.
    */
-  setRoot(root: string): void {
+  setRoot(root: string, seed = false): void {
     if (!untracked(this.editable) || root === untracked(this.root)) {
       return;
     }
     const kind = untracked(this.kind);
     const { formatVersion, parameters } = untracked(this.document);
     this.open.set(null);
-    this.#write({ formatVersion, ...(parameters !== undefined && { parameters }), [ɵTM_STUDIO_BLOCKS[kind]]: ɵtmStudioEmptyBlock(kind) } as TmReportDocument, { root });
+    this.#write({ formatVersion, ...(parameters !== undefined && { parameters }), [ɵTM_STUDIO_BLOCKS[kind]]: ɵtmStudioEmptyBlock(kind) } as TmReportDocument, { root }, seed);
   }
 
   /**
@@ -609,6 +626,30 @@ export class ɵTmStudioState {
       }
     }
     return terms;
+  }
+
+  /**
+   * The open item as its list and its position, for the handoff.
+   *
+   * @returns The item, or `null` when no editor is open.
+   */
+  openItem(): { readonly list: ɵTmStudioList; readonly index: number } | null {
+    const open = untracked(this.open);
+    if (open === null) {
+      return null;
+    }
+    const index = untracked(() => this.terms(open.list)).findIndex((term) => this.keyOf(term) === open.key);
+    return index === -1 ? null : { list: open.list, index };
+  }
+
+  /**
+   * Opens the item at a list's position again, as a create studio left it.
+   *
+   * @param item - The item as its list and its position, or `null` for none.
+   */
+  reopen(item: { readonly list: ɵTmStudioList; readonly index: number } | null): void {
+    const term = item === null ? undefined : untracked(() => this.terms(item.list))[item.index];
+    this.open.set(item === null || term === undefined ? null : { list: item.list, key: this.keyOf(term) });
   }
 
   /**

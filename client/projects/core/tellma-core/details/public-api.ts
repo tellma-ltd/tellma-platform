@@ -36,6 +36,7 @@ export {
   type TmDetailsFieldRef,
   type TmDetailsMode,
   type TmDetailsStatus,
+  type TmDetailsUpdateOptions,
   type TmRelated,
 } from './src/tm-details-context';
 

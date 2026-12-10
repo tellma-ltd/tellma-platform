@@ -47,6 +47,8 @@ export class TmReportStudio {
     readonly root: InputSignal<string | undefined>;
     protected share(): Promise<void>;
     protected readonly shareGlyph: lucide.IconNode;
+    protected readonly shareReason: Signal<string | null>;
+    protected readonly shareShown: Signal<boolean>;
     protected readonly state: ɵTmStudioState;
     protected text(key: string, params?: Readonly<Record<string, unknown>>): string;
     protected readonly wide: Signal<boolean>;
@@ -59,6 +61,7 @@ export class TmReportStudioPage {
     constructor();
     protected readonly crumb: Signal<TmDetailsCrumb>;
     readonly id: InputSignal<string>;
+    protected readonly saved: Signal<string>;
     protected readonly source: TmDetailsSource<TmJsonObject>;
     protected readonly studio: typeof TmReportStudio;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmReportStudioPage, "tm-report-studio-page", never, { "id": { "alias": "id"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;

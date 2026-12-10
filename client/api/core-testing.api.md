@@ -1125,12 +1125,16 @@ export class TmReportStudioItemHarness extends ComponentHarness {
     readonly getExpression: () => Promise<TmExpressionEditorHarness>;
     getSelect(field: TmReportStudioItemSelect): Promise<TmSelectHarness | null>;
     getStatus(): Promise<string>;
+    getSwitch(field: TmReportStudioItemSwitch): Promise<TmSwitchHarness | null>;
     static hostSelector: string;
     isButtonDisabled(name: string): Promise<boolean>;
 }
 
 // @public
 export type TmReportStudioItemSelect = 'calendar' | 'dateStyle' | 'display' | 'enumName' | 'grouping' | 'order';
+
+// @public
+export type TmReportStudioItemSwitch = 'expand' | 'tree';
 
 // @public
 export type TmReportStudioList = 'attributes' | 'columns' | 'dimensions' | 'measure' | 'measures' | 'pivotColumns' | 'rows';

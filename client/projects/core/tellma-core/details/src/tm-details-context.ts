@@ -79,6 +79,16 @@ export interface TmDetailsCrumb {
   readonly label?: string;
 }
 
+/** How a layout writes the working copy. */
+export interface TmDetailsUpdateOptions {
+  /**
+   * Whether the write is where a new record starts rather than an edit,
+   * such as a create page's hatch applying its query: in create mode the
+   * base takes the result too, so the record stays clean.
+   */
+  readonly seed?: boolean;
+}
+
 /** How a page enters edit mode. */
 export interface TmDetailsEditOptions {
   /**
@@ -157,11 +167,12 @@ export interface TmDetailsContext<T = TmJsonObject> {
    */
   refresh(options?: { readonly quiet?: boolean }): void;
   /**
-   * Writes the working copy in code, in edit and create mode; the record turns dirty.
+   * Writes the working copy in code, in edit and create mode; the record turns dirty, unless the write seeds a new record.
    *
    * @param recipe - Takes the working copy and returns its next value.
+   * @param options - `seed` for a new record's starting values, which leave it clean.
    */
-  update(recipe: (model: T) => T): void;
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void;
   /**
    * Registers a rendered field, until `destroyRef` ends.
    *

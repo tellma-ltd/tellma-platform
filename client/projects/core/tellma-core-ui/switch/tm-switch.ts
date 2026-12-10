@@ -3,17 +3,22 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { AriaDescriber } from '@angular/cdk/a11y';
 import {
+  afterRenderEffect,
   booleanAttribute,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   input,
   model,
   output,
   signal,
+  untracked,
   viewChild,
+  ViewContainerRef,
   type Signal,
 } from '@angular/core';
 import type { ValidationError } from '@angular/forms/signals';
@@ -21,6 +26,7 @@ import type { ValidationError } from '@angular/forms/signals';
 import type { TmFieldError, TmFormFieldControl } from '@tellma/core-ui/contracts';
 import { TM_ERROR_DISPLAY, TM_UI_TRANSLATE, tmResolveFieldErrors } from '@tellma/core-ui';
 import { TM_FORM_FIELD_CONTROL } from '@tellma/core-ui/form-field';
+import { ɵTmTooltipController } from '@tellma/core-ui/tooltip';
 
 let nextUniqueId = 0;
 
@@ -36,16 +42,17 @@ let nextUniqueId = 0;
  * reports touch on blur. A readonly switch takes focus but never toggles.
  *
  * A `disabledReason` disables the switch for a reason the user can act on,
- * such as a setting that needs another one first: the switch keeps its
- * focus, renders `aria-disabled="true"` with the disabled styling, never
- * toggles, and carries the reason as its accessible description. Native
- * `disabled` stays for states with no reason to give.
+ * such as a setting that needs another one first, as `tmButton`'s does:
+ * the switch keeps its focus, renders `aria-disabled="true"` with the
+ * disabled styling, never toggles, shows the reason as its tooltip on
+ * hover, on keyboard focus and on a tap, and carries it as its accessible
+ * description. Native `disabled` stays for states with no reason to give.
  *
  * @tmGroup form-control
  * @tmA11yNotes A native checkbox with role="switch" (announced as on or
  *   off); Space toggles; a click anywhere on the label row toggles. With a
  *   `disabledReason` it stays a tab stop, announced as unavailable and
- *   described by the reason.
+ *   described by the reason, which its tooltip also shows.
  */
 @Component({
   selector: 'tm-switch',
@@ -136,7 +143,8 @@ export class TmSwitch implements TmFormFieldControl {
   /**
    * Why the switch is unavailable, for a fact the user can act on. Non-empty,
    * the switch renders `aria-disabled="true"`, keeps focus, never toggles,
-   * and is described by the reason. Empty, `null` or unset, it is unaffected.
+   * and shows the reason as its tooltip and accessible description. Empty,
+   * `null` or unset, it is unaffected.
    */
   readonly disabledReason = input<string | null | undefined>(undefined);
 
@@ -153,6 +161,45 @@ export class TmSwitch implements TmFormFieldControl {
   });
 
   private readonly native = viewChild.required<ElementRef<HTMLInputElement>>('native');
+
+  /** Shows the reason as the switch's tooltip while it has one. */
+  constructor() {
+    this.showReasonAsTooltip();
+  }
+
+  /**
+   * The reason's tooltip, as `tmButton` shows its own: created on the first
+   * reason, so a switch that never has one pays for nothing; anchored on the
+   * label row, shown on its hover, on the native input's keyboard focus and
+   * on a tap, which does nothing else. The hidden span stays its description.
+   */
+  private showReasonAsTooltip(): void {
+    const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const viewContainer = inject(ViewContainerRef);
+    const describer = inject(AriaDescriber);
+    let controller: ɵTmTooltipController | null = null;
+    // After the render, so the native input exists.
+    afterRenderEffect(() => {
+      const reason = this.reason();
+      untracked(() => {
+        if (reason === null) {
+          controller?.destroy();
+          controller = null;
+          element.classList.remove('tm-tooltip-host');
+          return;
+        }
+        if (controller === null) {
+          controller = new ɵTmTooltipController(element, () => viewContainer, describer, this.native().nativeElement);
+          controller.showOnTap = true;
+          // The tooltip harnesses and styles key on this class.
+          element.classList.add('tm-tooltip-host');
+        }
+        // The reason's span describes the input already: the tooltip registers no description of its own.
+        controller.setText(reason, []);
+      });
+    });
+    inject(DestroyRef).onDestroy(() => controller?.destroy());
+  }
 
   // ---- TmFormFieldControl ----
   /** Renders its own track; an enclosing field adds only its label, hint and error. */
