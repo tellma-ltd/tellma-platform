@@ -246,6 +246,19 @@ export interface ɵTmReportBarSeam {
 }
 
 /**
+ * A result as the host holds it: a `null` root, which a coded report's
+ * route sends for a result read from no single entity, reads as no root,
+ * so every renderer and the page see one shape.
+ *
+ * @param result - The result as it arrived.
+ * @returns The result, without a `null` root.
+ */
+function rootless(result: TmReportResult): TmReportResult {
+  const { root, ...rest } = result;
+  return root === null ? rest : result;
+}
+
+/**
  * Whether stored values have the remembered values' shape.
  *
  * @param value - The stored value.
@@ -954,8 +967,10 @@ export class TmReportHost {
    */
   readonly #held = linkedSignal<{ readonly identity: string; readonly held: TmReportResult | undefined }, TmReportResult | undefined>({
     source: () => ({ identity: this.#identity(), held: this.held() }),
-    computation: (source, previous) =>
-      source.held ?? (previous === undefined || previous.source.identity !== source.identity ? untracked(this.#opening).restored?.result : undefined),
+    computation: (source, previous) => {
+      const held = source.held ?? (previous === undefined || previous.source.identity !== source.identity ? untracked(this.#opening).restored?.result : undefined);
+      return held && rootless(held);
+    },
   });
 
   /**
@@ -1170,7 +1185,7 @@ export class TmReportHost {
       // The page is fixed as the run starts, so the footer pages by what was asked.
       const page = this.#pageOf(params);
       try {
-        const result = await this.#fetch(params, page, abortSignal);
+        const result = rootless(await this.#fetch(params, page, abortSignal));
         if (!abortSignal.aborted) {
           this.#settle(result, page, params.supplied);
         }

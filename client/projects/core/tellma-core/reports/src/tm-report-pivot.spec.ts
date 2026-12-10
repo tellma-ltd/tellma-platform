@@ -262,6 +262,44 @@ describe('the pivot renderer', () => {
     expect(visible().rows.map((row) => row.cells['row'])).toEqual(['Alpha', 'Beta', '(None)', 'Total']);
   });
 
+  it('lends at most 200 rows by 50 columns, with the uncut total and the cut marked', async () => {
+    // 205 customers down the rows and 55 types across, beside each axis's total.
+    const pad = (n: number): string => String(n).padStart(3, '0');
+    const result = tmReportResultFixture('Pivot', {
+      root: 'acme.Customer',
+      title: 'Wide',
+      columns: [
+        { kind: 'Text', path: 'Name', label: 'Name', dimension: 0, axis: 0 },
+        { path: 'Type', label: 'Type', dimension: 1, axis: 1 },
+        { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+      ],
+      cube: {
+        rowLevels: [{ dimension: 0, level: 0 }],
+        columnLevels: [{ dimension: 1, level: 0 }],
+        rowMembers: [
+          member(0, undefined, 0, 'Total', 0),
+          ...Array.from({ length: 205 }, (_, index) => member(index + 1, 0, 1, 'Member', 0, { key: `C${pad(index + 1)}`, display: { name: `C${pad(index + 1)}` } })),
+        ],
+        columnMembers: [member(0, undefined, 0, 'Total', 1), ...Array.from({ length: 55 }, (_, index) => member(index + 1, 0, 1, 'Member', 1, { key: `T${pad(index + 1)}` }))],
+        cells: [
+          [0, 0, '205'],
+          [1, 1, '1'],
+        ],
+      },
+      drill: { segment: 'customers', terms: [null, null, 'Id > 0'], columns: [], leavesOnly: false },
+    });
+    const { test } = await render(result);
+    const visible = test.host().ɵvisible()!();
+    expect(visible.rows).toHaveLength(200);
+    expect(visible.columns).toHaveLength(50);
+    // Every row's cells are the columns kept, no more.
+    const paths = visible.columns.map((column) => column.path);
+    expect(visible.rows.every((row) => JSON.stringify(Object.keys(row.cells)) === JSON.stringify(paths))).toBe(true);
+    expect(visible.rows[0]!.cells['row']).toBe('C001');
+    // 205 members and the total row.
+    expect([visible.total, visible.truncated]).toEqual([206, true]);
+  });
+
   it("keeps its expansion in the host, which a collapse writes", async () => {
     const { test, pivot } = await render(centers());
     await (await pivot.getCell({ role: 'rowheader', text: /^Beta$/ })).toggle();

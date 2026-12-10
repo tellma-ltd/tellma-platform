@@ -7,7 +7,17 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, tmCodedReport, tmFeature, type TmAccessSummary, type TmJsonObject, type TmReportCubeMember, type TmReportDocument } from '@tellma/core';
+import {
+  TmApiError,
+  tmCodedReport,
+  tmFeature,
+  TmPageContexts,
+  type TmAccessSummary,
+  type TmJsonObject,
+  type TmReportCubeMember,
+  type TmReportDocument,
+  type TmReportKind,
+} from '@tellma/core';
 import { TmEntityActions } from '@tellma/core/entity';
 import { TmDetailsPageHarness, TmPageContextHarness, TmReportHostHarness, tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
@@ -122,6 +132,46 @@ function charted(type = 'column'): unknown {
  */
 function member(id: number, parent: number | undefined, depth: number, kind: TmReportCubeMember['kind'], more: Partial<TmReportCubeMember> = {}): TmReportCubeMember {
   return { id, ...(parent !== undefined && { parent }), depth, kind, dimension: 0, level: depth, ...more };
+}
+
+/**
+ * A coded report's result with no root, as a coded route may send one: each
+ * kind's columns named by path only, so their labels come from no entity.
+ *
+ * @param kind - The result's kind.
+ * @param asNull - Whether the root is `null`, as on the wire, rather than missing.
+ * @returns The result.
+ */
+function rootless(kind: TmReportKind, asNull: boolean): unknown {
+  const columns = [{ path: 'Region' }, { role: 'Measure' as const, type: 'Numeric' as const, path: 'Credit', scale: 0 }];
+  const result =
+    kind === 'Pivot'
+      ? tmReportResultFixture('Pivot', {
+          columns: [
+            { path: 'Region', dimension: 0, axis: 0 },
+            { role: 'Measure', type: 'Numeric', path: 'Credit', scale: 0 },
+          ],
+          cube: {
+            rowLevels: [{ dimension: 0, level: 0 }],
+            columnLevels: [],
+            rowMembers: [member(0, undefined, 0, 'Total'), member(1, 0, 1, 'Member', { key: 'East' }), member(2, 0, 1, 'Member', { key: 'West' })],
+            columnMembers: [member(0, undefined, 0, 'Total')],
+            cells: [
+              [0, 0, '1204'],
+              [1, 0, '1200'],
+              [2, 0, '4'],
+            ],
+          },
+        })
+      : tmReportResultFixture(kind, {
+          columns: kind === 'List' ? [{ path: 'Region' }, { path: 'Credit', type: 'Numeric', scale: 0 }] : columns,
+          rows: [
+            ['East', '1200'],
+            ['West', '4'],
+          ],
+          ...(kind === 'Chart' && { chart: { type: 'column' as const } }),
+        });
+  return asNull ? { ...result, root: null } : result;
 }
 
 /** A pivot's run: centers by parent down the rows (Beta with its phantom and Beta 2 under it, and Alpha), one count measure. */
@@ -286,6 +336,21 @@ describe('the report pages', () => {
       await TestBed.inject(TmPageContextHarness).invoke('report.expand-all');
       await tmSettleUntil(() => shown().length === 5, 'the rows expand');
       expect(shown()).toEqual(['Alpha', 'Beta', 'Beta (direct)', 'Beta 2', 'Total']);
+    });
+
+    it('publishes at most 200 rows by 50 columns of a long, wide list, with the uncut total and the cut marked', async () => {
+      const columns = Array.from({ length: 55 }, (_, index) => ({ path: `C${index}`, label: `C${index}` }));
+      const rows = Array.from({ length: 201 }, (_, row) => columns.map((_, column) => `${row}.${column}`));
+      await start();
+      rig.api.respond('reports/get', () => read({ kind: 'List' }));
+      rig.api.respond('reports/run', () => tmReportResultFixture('List', { id: 5, root: 'acme.Customer', columns, rows, count: 201 }));
+      await open('/17/reports/5');
+      const visible = TestBed.inject(TmPageContexts).top()!.visible!()!;
+      expect(visible.rows).toHaveLength(200);
+      expect(visible.columns.map((column) => column.path)).toEqual(columns.slice(0, 50).map((column) => column.path));
+      expect(Object.keys(visible.rows[0]!.cells)).toEqual(columns.slice(0, 50).map((column) => column.path));
+      expect(visible.rows[199]!.cells['C49']).toBe('199.49');
+      expect([visible.total, visible.truncated]).toEqual([201, true]);
     });
 
     it("lists an argument the run refused, then a failed run with its trace id, among the context's errors", async () => {
@@ -537,6 +602,22 @@ describe('the report pages', () => {
       await open('/17/reports/acme-credit-exposure', 'acme-reports/credit-exposure');
       await tmSettleUntil(() => document.querySelector('tm-page-header [tmPageHeaderBand] tm-report-parameter-bar') !== null, 'the band shows the parameters');
     });
+
+    for (const kind of ['List', 'Summary', 'Pivot', 'Chart'] as const) {
+      for (const root of ['null', 'missing'] as const) {
+        it(`shows a ${kind} result whose root is ${root}, and publishes what it shows`, async () => {
+          await start({ metadata: { codedReports: [{ ...CODED, kind }] } });
+          rig.api.respond('acme-reports/credit-exposure', () => rootless(kind, root === 'null'));
+          const errors = vi.spyOn(console, 'error');
+          await open('/17/reports/acme-credit-exposure', 'acme-reports/credit-exposure');
+          await tmSettleUntil(() => TestBed.inject(TmPageContextHarness).top()?.status === 'ready', 'the result shows');
+          await tmSettle();
+          expect(document.querySelector('tm-report-host tm-error-state')).toBeNull();
+          expect(TestBed.inject(TmPageContextHarness).top()!.visible?.rowCount).toBeGreaterThan(0);
+          expect(errors).not.toHaveBeenCalled();
+        });
+      }
+    }
 
     it("shows the forbidden view, and runs nothing, for a user without the report's permission", async () => {
       const access: Partial<TmAccessSummary> = { securables: [] };

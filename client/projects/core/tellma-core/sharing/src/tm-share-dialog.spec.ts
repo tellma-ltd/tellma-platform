@@ -24,8 +24,10 @@ import type { TmShareAudience, TmShareGrantView, TmShareList } from './tm-sharin
 // failing second call, which keeps the first's effect and the dialog open,
 // reads the audience again and says so on close; a read-back without the
 // `shares` extra, which keeps what was sent; the warnings from `cannotRead`
-// with Show who, the badge and its chip; Inactive from the grantee's own
-// row, and Service account; a capped audience; the members hidden from
+// with Show who, the badge and its chip; Inactive for a person whose grant
+// reaches no member, never for a role, with the server's reason when it
+// refuses a change to that grant; the owner never staged from Add people;
+// Service account; a capped audience; the members hidden from
 // a caller who may not read roles; and Cancel's question.
 
 /** The report the dialog shares: a summary of customers that Ahmad owns. */
@@ -392,22 +394,52 @@ describe('the share dialog', () => {
     expect(await dialog.getWarnings()).toEqual(["2 of 9 members of Sales can't read Customers."]);
   });
 
-  it("marks a grantee Inactive by its own row, never by a grant that reaches no members, and a service user Service account", async () => {
-    await open({
-      audience: audience({
-        grants: [
-          { kind: 'UserShare', userId: 2, access: 'View', members: 0, cannotRead: [0], dependsOnViewer: false },
-          { kind: 'RoleShare', roleId: 10, access: 'Edit', members: 0, cannotRead: [0], dependsOnViewer: false },
-        ],
-        related: { ...RELATED, 'core.User': RELATED['core.User']!.map((user) => (user['id'] === 2 ? { ...user, isActive: false } : user)) },
-      }),
+  /** The audience once Omar was deactivated: his grant reaches no member, and Sales has no members. */
+  function deactivated(): TmShareAudience {
+    return audience({
+      grants: [
+        { kind: 'UserShare', userId: 2, access: 'View', members: 0, cannotRead: [0], dependsOnViewer: false },
+        { kind: 'RoleShare', roleId: 10, access: 'Edit', members: 0, cannotRead: [0], dependsOnViewer: false },
+      ],
     });
+  }
+
+  it('marks a person whose grant reaches no member Inactive, never a role, and a service user Service account', async () => {
+    // The wire's own shape: the related users carry no isActive.
+    await open({ audience: deactivated() });
     expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can view', inactive: true }]);
-    // An active role with no members, whose row says it is active or says nothing, is not Inactive.
+    // A role with no members is not Inactive: it may simply have none yet.
     expect(await dialog.getGrants('roles')).toEqual([{ name: 'Sales', access: 'Can edit', inactive: false }]);
     await dialog.selectTab('Who can see this');
     await tmSettle();
     expect((await dialog.getMembers()).filter((member) => member.service).map(({ name }) => name)).toEqual(['Nightly sync']);
+  });
+
+  it("shows the server's reason when it refuses a change to an inactive person's grant", async () => {
+    await open({ audience: deactivated() });
+    const reason = 'Only active individual members can be shared with.';
+    rig.api.respond('reports/share', () => {
+      throw new TmApiError({
+        kind: 'validation',
+        status: 422,
+        code: 'validation',
+        problem: { code: 'validation', status: 422, instance: 'trace-6', errors: [{ path: 'arguments.set[0].userId', code: 'Sharing.UserInvalid', message: reason }] },
+      });
+    });
+    await (await dialog.getGrant('people', 'Omar')).setAccess('Can edit');
+    await save();
+    expect(await dialog.getFailure()).toContain(reason);
+    expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can edit', inactive: true }]);
+  });
+
+  it('stages nothing when Add people picks the owner, who already has full access', async () => {
+    await open();
+    rig.api.respond('users/query', (call: TmFakeApiCall) => named(call, [1, 'Ahmad']));
+    await dialog.add('people', 'Ahmad');
+    await tmSettle();
+    expect(await dialog.getOwner()).toBe('Ahmad');
+    expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can view', inactive: false }]);
+    expect(await dialog.isSaveEnabled()).toBe(false);
   });
 
   it('says how many people a capped audience lists', async () => {

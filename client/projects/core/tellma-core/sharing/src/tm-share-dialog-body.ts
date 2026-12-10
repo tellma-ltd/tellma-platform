@@ -77,7 +77,7 @@ interface TmShareRow {
   readonly colorKey: string;
   /** The staged access. */
   readonly access: TmShareAccess;
-  /** Whether the grantee was deactivated, so the grant reaches no one. */
+  /** Whether a user grantee was deactivated, so the grant reaches no one; never set for a role. */
   readonly inactive: boolean;
 }
 
@@ -299,9 +299,6 @@ function numberOf(value: unknown): number | null {
                       @for (role of roles(); track role.id) {
                         <li class="tm-share-dialog__row" data-tm-grant [attr.data-id]="role.id">
                           <span class="tm-share-dialog__name">{{ role.name }}</span>
-                          @if (role.inactive) {
-                            <tm-badge tone="neutral" icon="circle-off">{{ text('inactive') }}</tm-badge>
-                          }
                           <ng-container *ngTemplateOutlet="accessSelect; context: { $implicit: role, kind: 'roles' }" />
                         </li>
                       }
@@ -638,14 +635,16 @@ export class ɵTmShareDialogBody {
   }
 
   /**
-   * Stages a grantee the picker added, at view access.
+   * Stages a grantee the picker added, at view access. The owner, who
+   * already has full access and whom the server refuses as a grantee, is
+   * not staged.
    *
    * @param kind - Users or roles.
    * @param pick - The pick.
    */
   protected add(kind: 'users' | 'roles', pick: ɵTmSharingPick): void {
     const id = numberOf(pick.id);
-    if (id === null) {
+    if (id === null || (kind === 'users' && id === this.owner()?.id)) {
       return;
     }
     if (pick.row !== undefined && pick.row !== null && typeof pick.row === 'object' && !Array.isArray(pick.row)) {
@@ -834,7 +833,9 @@ export class ɵTmShareDialogBody {
 
   /**
    * A grantee's row: its name and avatar from the rows the dialog read or
-   * picked, and whether that row says it was deactivated.
+   * picked, and, for a user, whether the user was deactivated: the
+   * audience counts a deactivated user's grant as reaching no member, and
+   * a row that carries `isActive` says so itself.
    *
    * @param entity - `core.User` or `core.Role`.
    * @param id - The grantee.
@@ -844,8 +845,11 @@ export class ɵTmShareDialogBody {
   #row(entity: 'core.User' | 'core.Role', id: number, access: TmShareAccess): TmShareRow {
     const row = this.#related(entity, id);
     const name = row === undefined ? (this.#names.label(entity, id)() ?? `#${id}`) : this.#names.of(entity, row)();
-    // A row that does not say whether it is active shows no mark.
-    return { id, name, src: entity === 'core.User' ? this.#image(row) : null, colorKey: `${entity}:${id}`, access, inactive: row?.['isActive'] === false };
+    // A user grant reaches no member only when the user was deactivated (spec 0033 §6.2); a role's
+    // reaches none while the role has no members, so a role is never marked.
+    const user = entity === 'core.User';
+    const unreached = this.audience()?.grants.some((grant) => grant.kind === 'UserShare' && grant.userId === id && grant.members === 0) ?? false;
+    return { id, name, src: user ? this.#image(row) : null, colorKey: `${entity}:${id}`, access, inactive: user && (unreached || row?.['isActive'] === false) };
   }
 
   /**
