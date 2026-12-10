@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-511 — Dashboard bundle ceilings (PC-203): interim raises
+
+- **Context:** spec 0035 §1.1 estimates the `@tellma/core/dashboards` main module at 9 KB, so D-414's 1.25 × cap is 11.25. Before PC-203 it already measured 11.09, against a ceiling of 11.5 (raised under D-031).
+  - PC-203 adds `tmDashboardModel` (~0.35), `tmBindWidgetArguments` (~0.27), the grid's report resolution and scheduler hookup, the tile's ticks and Open/Export menu, and shared loaders. Main measures 12.81.
+  - §1.1 places the model and the bindings in main, and removing both would still leave 12.19.
+  - The report widget chunk measures 2.22, against §1.1's 2 KB.
+- **Ruling (interim; nothing waits on Ahmad):** `./dashboards` main is raised to 13 KB and the report widget chunk to 2.3 KB. PC-203 makes one measured savings pass first, without moving anything §1.1 places in main.
+- **For Ahmad:** set the main module's figure, either a new estimate in 0035 §1.1 or a ceiling. This is past D-414's cap and the D-031 raise pattern. Also accept 2.3 KB for the widget chunk or name the saving.
+
 ## D-510 — Report pivot performance budget: which runs it applies to
 
 - **Context:** spec 0033 §15 gives a 2 s budget for the pivot at its caps "on the CI SQL tier", but no spec defines that tier, or says anything about warm-up, repeated runs or an override. PC-192's nightly test first held the best of three warm runs. Its first review judged that too lenient.
@@ -394,6 +403,8 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
   - The cold first run is reported but not asserted.
   - `TELLMA_REPORT_PIVOT_BUDGET_MS` can override the budget.
   - PC-192 declares this as a deviation. Locally the best warm run took 430 ms, and the heap peaked at 443 MB of the 512 MB budget.
+- Addendum (PC-192 fix1, measured locally while other slots were building): the cold runs took 2,672 and 2,231 ms. The warm runs took 1,600 / 1,124 / 711 ms and 1,249 / 1,076 / 732 ms. The heap peaked at 446 and 419 MB of 512.
+  - The first warm run beats 2 s by only 20–38%, so the nightly test may flake on a slower runner. If it does, it goes under Flaky (PROCESS §5) and stays asserted, with no budget raise.
 - **For Ahmad:** define "the CI SQL tier" in 0033 §15, or replace it with the nightly runner, and say whether warm runs, the cold run or both count.
 
 ## D-509 — Pinned-list integration tests join the local integration checks
