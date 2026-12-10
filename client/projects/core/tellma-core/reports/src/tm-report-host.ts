@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DOCUMENT, NgComponentOutlet } from '@angular/common';
+import { DOCUMENT, Location, NgComponentOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,7 +26,10 @@ import {
   type OutputEmitterRef,
   type Signal,
   type Type,
+  type WritableSignal,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router } from '@angular/router';
 import {
   TM_APP_DECLARATIONS,
   TM_NOW,
@@ -34,11 +37,14 @@ import {
   TmApiError,
   TmEntities,
   TmLocalization,
+  TmPreferences,
+  tmPreferenceKey,
   TmTelemetry,
   type TmCodedReportMetadata,
   type TmCodedReportPatch,
   type TmJson,
   type TmJsonObject,
+  type TmPreferenceKey,
   type TmReadOptions,
   type TmReportArgs,
   type TmReportColumn,
@@ -51,7 +57,7 @@ import {
 } from '@tellma/core';
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmErrorPresenter, TmErrorState, type TmErrorView } from '@tellma/core/errors';
-import type { TmPageStateKey } from '@tellma/core/memory';
+import { TmPageState, tmPageStateKey, type TmPageStateKey } from '@tellma/core/memory';
 import { TM_UI_TRANSLATE, TmL10n } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
@@ -63,6 +69,16 @@ import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 
 import {
+  ɵtmReportArgsRead,
+  tmReportArgsToUrl,
+  ɵtmReportDefaulted,
+  ɵtmReportEchoArgs,
+  ɵtmReportParameterOf,
+  ɵtmReportSameArgs,
+  ɵtmReportValueOf,
+  type ɵTmReportArgDropReason,
+} from './tm-report-args-url';
+import {
   TM_REPORT_HOST,
   type TmReportDrillEvent,
   type TmReportExpansion,
@@ -71,6 +87,7 @@ import {
   type TmReportRefresh,
 } from './tm-report-context';
 import { ɵTmReportFormat } from './tm-report-format';
+import { ɵTmReportParameterBar } from './tm-report-parameter-bar';
 import { ɵtmReportProblem, type ɵTmReportMeasureFailure, type ɵTmReportProblem } from './tm-report-problems';
 import { tmPrepareReports } from './tm-report-setup';
 import { ɵTmReportTable } from './tm-report-table';
@@ -82,7 +99,9 @@ import { ɵTmReportTable } from './tm-report-table';
 // state at a time in its own box (§3.3); `refresh` decides how a pending run
 // looks (§3.4); the renderer follows the result's kind (§3.5). The run's
 // outcome is applied by the loader itself, so a superseded or cancelled run
-// never touches the held result.
+// never touches the held result. In page mode the host keeps its arguments
+// in the URL and the remembered values (§4.4, §4.5), and remembers its
+// state as the page leaves (§3.7).
 
 /** The rows a list's page holds. */
 const LIST_TAKE = 200;
@@ -97,6 +116,14 @@ const SUMMARY_TAKE = 1000;
 const SLOW_MS = 2000;
 /** The skeleton table's rows. */
 const SKELETON_ROWS = 12;
+/** How old a remembered result may be and still show without a run, in milliseconds. */
+const FRESH_MS = 5 * 60_000;
+/** The base a page's path is read against, to take its query apart. */
+const BASE = 'https://tellma.invalid';
+/** The remembered values' shape when none are stored. */
+const NO_VALUES: TmRememberedValues = { v: 1, args: {} };
+/** The remembered values' keys, by report. */
+const valueKeys = new Map<string, TmPreferenceKey<TmRememberedValues>>();
 
 /** The counter that names unnamed inline reports' grids, each per instance. */
 let unnamed = 0;
@@ -132,7 +159,117 @@ interface TmTrigger {
   /** Whether the run is a background one. */
   readonly background: boolean;
   /** What started the run, as its timing names it. */
-  readonly name: 'open' | 'arguments' | 'refresh' | 'silent';
+  readonly name: 'open' | 'arguments' | 'refresh' | 'restore' | 'silent';
+}
+
+// The stored shape follows spec 0025 Appendix A.
+/** A report's remembered values: the supplied values of parameters with no default. */
+interface TmRememberedValues {
+  /** The shape's version. */
+  readonly v: 1;
+  /** The values, by the parameters' keys. */
+  readonly args: TmReportArgs;
+}
+
+// The snapshot follows spec 0034 §3.7.
+/** What a report page remembers as it leaves, in the tab's page state. */
+interface TmReportSnapshot {
+  /** Which report it shows, so another report under the same key starts afresh. */
+  readonly report: string;
+  /** The supplied arguments. */
+  readonly args: TmReportArgs;
+  /** The held result. */
+  readonly result: TmReportResult;
+  /** The page the result shows. */
+  readonly page: TmPage | undefined;
+  /** A renderer's scroll offsets; a table's are its grid's own. */
+  readonly scroll: ɵTmReportScroll | null;
+  /** A pivot's expanded members. */
+  readonly expansion: TmReportExpansion | undefined;
+  /** A pivot's column widths. */
+  readonly widths: ɵTmReportWidths | undefined;
+  /** Whether a chart shows as its table. */
+  readonly asTable: boolean;
+  /** The stored report's `modifiedAt` when it was remembered; `null` when unknown. */
+  readonly modifiedAt: string | null;
+  /** When it was remembered, from `TM_NOW`. */
+  readonly savedAt: number;
+}
+
+/** What a page-mode host opens over: its starting arguments and the state it restores. */
+interface TmOpening {
+  /** The starting arguments. */
+  readonly args: TmReportArgs;
+  /** The remembered state that answers them; `null` for none. */
+  readonly restored: TmReportSnapshot | null;
+  /** Whether the restored result is older than 5 minutes or marked stale, so it also runs. */
+  readonly stale: boolean;
+  /** The URL keys the codec dropped. */
+  readonly dropped: readonly { readonly key: string; readonly reason: ɵTmReportArgDropReason }[];
+  /** The keys a stored report's URL sent as text, checked against the first echo; `null` when the codec typed them. */
+  readonly raw: readonly string[] | null;
+  /** The page's key, whose address the host writes; `null` outside page mode. */
+  readonly from: TmPageStateKey | null;
+}
+
+/** A host that opens over nothing: outside page mode. */
+const CLOSED: TmOpening = { args: {}, restored: null, stale: false, dropped: [], raw: null, from: null };
+
+/** A renderer's scroll offsets, in pixels. Internal. */
+export interface ɵTmReportScroll {
+  /** From the top. */
+  readonly top: number;
+  /** From the inline start. */
+  readonly left: number;
+}
+
+/** A pivot's column widths, by column. Internal. */
+export type ɵTmReportWidths = Readonly<Record<string, number>>;
+
+/** What a parameter bar does for its host. Internal. */
+export interface ɵTmReportBarSeam {
+  /**
+   * Brings the user to the first field a run waits for.
+   *
+   * @param keys - The keys the run waits for.
+   */
+  fillIn(keys: readonly string[]): void;
+}
+
+/**
+ * Whether stored values have the remembered values' shape.
+ *
+ * @param value - The stored value.
+ * @returns Whether they do.
+ */
+function rememberedValues(value: unknown): value is TmRememberedValues {
+  const args = (value as { readonly args?: unknown } | null)?.['args'];
+  return (value as { readonly v?: unknown } | null)?.['v'] === 1 && typeof args === 'object' && args !== null && !Array.isArray(args);
+}
+
+/**
+ * Encodes a URL's query text as the platform's links write it: `,`, `:`
+ * and `@` stay as they are.
+ *
+ * @param text - The text.
+ * @returns The encoded text.
+ */
+function encodeQuery(text: string): string {
+  return encodeURIComponent(text).replace(/%2C/gi, ',').replace(/%3A/gi, ':').replace(/%40/gi, '@');
+}
+
+/**
+ * A query part's name, decoded.
+ *
+ * @param part - The part, `name=value`.
+ * @returns The name; empty when it does not decode.
+ */
+function nameOf(part: string): string {
+  try {
+    return decodeURIComponent(part.split('=', 1)[0]!.replace(/\+/g, ' '));
+  } catch {
+    return '';
+  }
 }
 
 /** A run in flight, as its timing reads it. */
@@ -166,7 +303,7 @@ type TmHostView =
       readonly icon: string;
       readonly heading: string;
       readonly message: string;
-      readonly action: 'run-again' | null;
+      readonly action: 'run-again' | 'fill-in' | null;
     }
   | { readonly kind: 'error'; readonly view: TmErrorView };
 
@@ -196,16 +333,6 @@ interface TmFooter {
  */
 function blank(value: TmJson | undefined): boolean {
   return value === null || value === undefined || value === '';
-}
-
-/**
- * Whether a parameter takes a default when its argument is omitted.
- *
- * @param parameter - The parameter.
- * @returns Whether it has one.
- */
-function defaulted(parameter: TmReportParameter): boolean {
-  return parameter.hasDefault === true || (parameter.default !== undefined && parameter.default !== '');
 }
 
 /**
@@ -299,7 +426,20 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
  */
 @Component({
   selector: 'tm-report-host',
-  imports: [NgComponentOutlet, TmAlert, TmButton, TmEmptyState, TmErrorState, TmIcon, TmPager, TmProgressBar, TmSkeleton, TmTooltip, ɵTmReportTable],
+  imports: [
+    NgComponentOutlet,
+    TmAlert,
+    TmButton,
+    TmEmptyState,
+    TmErrorState,
+    TmIcon,
+    TmPager,
+    TmProgressBar,
+    TmSkeleton,
+    TmTooltip,
+    ɵTmReportParameterBar,
+    ɵTmReportTable,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The styles are prefixed with the component's own block, so they apply to its host and its children unscoped.
   encapsulation: ViewEncapsulation.None,
@@ -313,6 +453,16 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
     '[attr.data-status]': 'status()',
   },
   template: `
+    <!-- The parameter bar: one field per parameter the page does not bind; its code loads with it,
+         so a card or a widget never downloads it -->
+    @if (barShows()) {
+      @defer (on immediate) {
+        <tm-report-parameter-bar />
+      } @placeholder {
+        <div class="tm-report-host__parameters"></div>
+      }
+    }
+
     <!-- The output: one state at a time in its own box, so the footer never moves -->
     <div class="tm-report-host__output" [attr.aria-busy]="busy()">
       @switch (view().kind) {
@@ -356,6 +506,8 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
             }
             @if (state.action === 'run-again') {
               <button tmButton type="button" (click)="run()">{{ runAgainText() }}</button>
+            } @else if (state.action === 'fill-in') {
+              <button tmButton type="button" (click)="fillIn()">{{ fillInText() }}</button>
             }
           </tm-empty-state>
         }
@@ -444,6 +596,11 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
     .tm-report-host--widget {
       flex: 1 1 auto;
       block-size: 100%;
+    }
+
+    /* The bar's room while its code loads: one line of fields. */
+    .tm-report-host__parameters {
+      block-size: calc(var(--field-height) + var(--field-label-font-size) * 1.5 + var(--field-label-gap) + var(--space-3));
     }
 
     .tm-report-host__output {
@@ -617,6 +774,9 @@ export class TmReportHost {
   /** In page mode, where the page state is remembered. */
   readonly stateKey: InputSignal<TmPageStateKey | undefined> = input<TmPageStateKey | undefined>(undefined);
 
+  /** The stored report's `modifiedAt`, when the page holds the record: a change discards the remembered state. */
+  readonly modifiedAt: InputSignal<string | undefined> = input<string | undefined>(undefined);
+
   /** A studio's presentation edits, laid over the held result with no run. */
   readonly overlay: InputSignal<TmReportOverlay | undefined> = input<TmReportOverlay | undefined>(undefined);
 
@@ -648,6 +808,10 @@ export class TmReportHost {
   readonly #declarations = inject(TM_APP_DECLARATIONS, { optional: true });
   readonly #details = inject(ɵTM_DETAILS_CONTEXT, { optional: true });
   readonly #destroyRef = inject(DestroyRef);
+  readonly #location = inject(Location);
+  readonly #router = inject(Router);
+  readonly #pageState = inject(TmPageState);
+  readonly #preferences = inject(TmPreferences);
 
   /** The grid id of an unnamed inline report: one per instance, so its widths are not remembered. */
   readonly #instance = `inline-${++unnamed}`;
@@ -688,8 +852,17 @@ export class TmReportHost {
    */
   readonly #scope = computed(() => ({ report: this.#report(), bound: this.parameters() }));
 
-  /** The supplied arguments: the bar's commits, dropped when another report is named. */
-  readonly #args = linkedSignal<string, TmReportArgs>({ source: this.#identity, computation: () => ({}) });
+  /**
+   * What the host opens over, once per report: in page mode, the URL's
+   * arguments, the page state and the remembered values; else nothing.
+   */
+  readonly #opening: Signal<TmOpening> = computed(() => {
+    const identity = this.#identity();
+    return untracked(() => this.#open(identity));
+  });
+
+  /** The supplied arguments: the bar's commits; when another report is named, its starting ones. */
+  readonly #args = linkedSignal<string, TmReportArgs>({ source: this.#identity, computation: () => untracked(this.#opening).args });
 
   /** The generation, bumped by each `run()`. */
   readonly #generation = signal(0);
@@ -702,33 +875,66 @@ export class TmReportHost {
    */
   readonly #armed = linkedSignal<{ readonly identity: string; readonly scope: unknown }, boolean>({
     source: () => ({ identity: this.#identity(), scope: this.#scope() }),
-    computation: (source, previous) =>
-      previous === undefined || previous.source.identity !== source.identity ? untracked(this.held) === undefined : true,
+    computation: (source, previous) => {
+      if (previous !== undefined && previous.source.identity === source.identity) {
+        return true;
+      }
+      // A restored result shows with no run, unless it is old or marked stale.
+      const opening = untracked(this.#opening);
+      return untracked(this.held) === undefined && (opening.restored === null || opening.stale);
+    },
   });
 
-  /** The page asked for: from the first row, at the kind's page size until the pager sets one. */
-  readonly #paging = linkedSignal<unknown, { readonly skip: number; readonly take: number | undefined }>({
-    source: this.#scope,
-    computation: () => ({ skip: 0, take: undefined }),
+  /** The page asked for: from the first row, at the kind's page size until the pager sets one; a restored result's own. */
+  readonly #paging = linkedSignal<{ readonly identity: string; readonly scope: unknown }, { readonly skip: number; readonly take: number | undefined }>({
+    source: () => ({ identity: this.#identity(), scope: this.#scope() }),
+    computation: (source, previous) =>
+      (previous === undefined || previous.source.identity !== source.identity ? untracked(this.#opening).restored?.page : undefined) ?? {
+        skip: 0,
+        take: undefined,
+      },
   });
 
   /** How the latest trigger wants its run to look and travel; an argument change is a foreground run. */
-  readonly #trigger = linkedSignal<unknown, TmTrigger>({
-    source: this.#scope,
-    computation: () => ({ quiet: false, background: false, name: 'open' }),
+  readonly #trigger = linkedSignal<{ readonly identity: string; readonly scope: unknown }, TmTrigger>({
+    source: () => ({ identity: this.#identity(), scope: this.#scope() }),
+    computation: (source, previous) => ({
+      quiet: false,
+      background: false,
+      name: (previous === undefined || previous.source.identity !== source.identity) && untracked(this.#opening).restored !== null ? 'restore' : 'open',
+    }),
   });
 
   /** Whether the user stopped the run, which holds until the next trigger. */
   readonly #cancelled = linkedSignal<unknown, boolean>({ source: this.#scope, computation: () => false });
 
-  /** The held result: the `held` input until the first run lands, and again when another report is named. */
+  /**
+   * The held result: the `held` input until the first run lands, and again
+   * when another report is named; in page mode, the restored result.
+   */
   readonly #held = linkedSignal<{ readonly identity: string; readonly held: TmReportResult | undefined }, TmReportResult | undefined>({
     source: () => ({ identity: this.#identity(), held: this.held() }),
-    computation: (source) => source.held,
+    computation: (source, previous) =>
+      source.held ?? (previous === undefined || previous.source.identity !== source.identity ? untracked(this.#opening).restored?.result : undefined),
   });
 
-  /** The page the held result shows, beside the result it belongs to; `null` before a run lands. */
-  readonly #shown = signal<{ readonly result: TmReportResult; readonly page: TmPage | undefined } | null>(null);
+  /** The page the held result shows, beside the result it belongs to; `null` before a run lands or a result is restored. */
+  readonly #shown = linkedSignal<string, { readonly result: TmReportResult; readonly page: TmPage | undefined } | null>({
+    source: this.#identity,
+    computation: () => {
+      const restored = untracked(this.#opening).restored;
+      return restored === null ? null : { result: restored.result, page: restored.page };
+    },
+  });
+
+  /** In page mode, the result that last landed from a run, whose echo the URL is written from; cleared by a commit. */
+  readonly #landed = signal<TmReportResult | null>(null);
+
+  /** The opening whose URL text the first echo has yet to check for keys no parameter has. */
+  #unchecked: TmOpening | null = null;
+
+  /** The address the host last wrote, normalized, so the navigation of its own write is not followed. */
+  #written: string | null = null;
 
   /**
    * What the last failed run means, while it shows; dropped when another
@@ -779,7 +985,12 @@ export class TmReportHost {
         const definition = result.entities[0]?.['definitionJson'];
         const document = typeof definition === 'string' ? (JSON.parse(definition) as TmReportDocument) : (definition as unknown as TmReportDocument | undefined);
         const kind = result.entities[0]?.['kind'];
-        return { document, kind: typeof kind === 'string' ? (kind as TmReportKind) : undefined };
+        const modifiedAt = result.entities[0]?.['modifiedAt'];
+        return {
+          document,
+          kind: typeof kind === 'string' ? (kind as TmReportKind) : undefined,
+          modifiedAt: typeof modifiedAt === 'string' ? modifiedAt : undefined,
+        };
       }),
   });
 
@@ -800,6 +1011,16 @@ export class TmReportHost {
       (this.#stored.hasValue() ? this.#stored.value().kind : undefined)
     );
   });
+
+  /** The stored report's `modifiedAt`, as far as the host knows it: the page's, or the record it read. */
+  readonly #modifiedKnown: Signal<string | undefined> = computed(
+    () => this.modifiedAt() ?? (this.#stored.hasValue() ? this.#stored.value().modifiedAt : undefined),
+  );
+
+  /** Whether the host knows the report's parameters: declared, local, or read with the stored document. */
+  readonly #parametersKnown: Signal<boolean> = computed(
+    () => this.declarations() !== undefined || !('id' in this.#report()) || this.#documentKnown() !== undefined,
+  );
 
   /** The parameters the host knows: the page's, the coded report's, or the document's. */
   readonly #parameterList: Signal<readonly TmReportParameter[]> = computed(
@@ -832,9 +1053,16 @@ export class TmReportHost {
     return sent;
   });
 
-  /** The required parameters with neither a value nor a default; the sent keys carry the parameters' spelling. */
+  /**
+   * The required parameters with neither a value nor a default, and those
+   * cleared, which an explicit `null` leaves with no default; the sent keys
+   * carry the parameters' spelling.
+   */
   readonly #missing: Signal<readonly TmReportParameter[]> = computed(() =>
-    this.#parameterList().filter((parameter) => parameter.required === true && !defaulted(parameter) && blank(this.#sent()[parameter.key])),
+    this.#parameterList().filter((parameter) => {
+      const value = this.#sent()[parameter.key];
+      return parameter.required === true && (value === undefined ? !ɵtmReportDefaulted(parameter) : blank(value));
+    }),
   );
 
   /** In a card on a details page in create mode, a bound `null` waits for the record's id. */
@@ -975,6 +1203,36 @@ export class TmReportHost {
    */
   readonly background: Signal<boolean> = computed(() => this.#trigger().background);
 
+  /** The parameters the bar shows: every one the page does not bind. Internal. */
+  readonly ɵfields: Signal<readonly TmReportParameter[]> = computed(() => {
+    const bound = this.parameters() ?? {};
+    return this.#parameterList().filter((parameter) => ɵtmReportValueOf(bound, parameter.key) === undefined);
+  });
+
+  /** The held result's defaults, as its run evaluated them, by key. Internal: the bar shows them. */
+  readonly ɵeffective: Signal<Readonly<Record<string, TmJson>>> = computed(() =>
+    Object.fromEntries(
+      (this.#held()?.arguments ?? [])
+        .filter((argument) => argument.source === 'Default' && argument.value !== undefined)
+        .map((argument) => [argument.key, argument.value as TmJson]),
+    ),
+  );
+
+  /** The keys whose values a run refused as invalid, in lower case. Internal: their fields show the error. */
+  readonly ɵinvalid: Signal<readonly string[]> = computed(() => {
+    const problem = this.#problem();
+    return problem?.kind === 'waiting' ? problem.invalid.map((key) => key.toLowerCase()) : [];
+  });
+
+  /** The parameter bar on screen, which "Fill in" brings the user to. Internal. */
+  readonly ɵbar: WritableSignal<ɵTmReportBarSeam | null> = signal<ɵTmReportBarSeam | null>(null);
+
+  /** A pivot's column widths, the renderer's own; remembered with the page. Internal. */
+  readonly ɵwidths: WritableSignal<ɵTmReportWidths | undefined> = signal<ɵTmReportWidths | undefined>(undefined);
+
+  /** A renderer's scroll offsets, its own; remembered with the page. Internal. */
+  readonly ɵscroll: WritableSignal<ɵTmReportScroll | null> = signal<ɵTmReportScroll | null>(null);
+
   // ---------------------------------------------------------------------------
   // The view
   // ---------------------------------------------------------------------------
@@ -1048,6 +1306,9 @@ export class TmReportHost {
     return view.kind === 'error' ? view.view : null;
   });
 
+  /** Whether the parameter bar shows: where the mode shows it, with a parameter to show. */
+  protected readonly barShows: Signal<boolean> = computed(() => this.#showsBar() && this.mode() !== 'widget' && this.ɵfields().length > 0);
+
   /** Whether a run is in flight, for `aria-busy`. */
   protected readonly busy: Signal<'true' | null> = computed(() => (this.#run.isLoading() ? 'true' : null));
 
@@ -1105,6 +1366,8 @@ export class TmReportHost {
   protected readonly runAgainText = this.#localization.ɵtext('tm.report.cancelled.runAgain');
   /** The notice's Dismiss. */
   protected readonly dismissText = this.#localization.ɵtext('tm.report.dismiss');
+  /** "Fill in". */
+  protected readonly fillInText = this.#localization.ɵtext('tm.report.waiting.fillIn');
 
   /** "Reference", which names the stale marker's trace id. */
   readonly #referenceText = inject(TM_UI_TRANSLATE)('reference.label');
@@ -1127,15 +1390,47 @@ export class TmReportHost {
       }
     });
 
-    // --- Another report: the previous one's expanded members mean nothing ---
+    // --- Another report: the previous one's expanded members mean nothing; a restored state brings its own ---
     let named: string | undefined;
     effect(() => {
       const identity = this.#identity();
-      if (named !== undefined && named !== identity) {
-        untracked(() => this.expansion.set(undefined));
-      }
-      named = identity;
+      const opening = this.#opening();
+      untracked(() => {
+        if (named !== undefined && named !== identity) {
+          this.expansion.set(undefined);
+        }
+        named = identity;
+        this.#opened(opening);
+      });
     });
+
+    // --- A changed stored report discards the state restored before its record landed ---
+    effect(() => {
+      const restored = this.#opening().restored;
+      const known = this.#modifiedKnown();
+      if (restored !== null && restored.modifiedAt !== null && known !== undefined && known !== restored.modifiedAt) {
+        untracked(() => this.#discard(restored));
+      }
+    });
+
+    // --- In page mode, the URL follows each run's echo, once the parameters are known ---
+    effect(() => {
+      const result = this.#landed();
+      const parameters = this.#parameterList();
+      if (result !== null) {
+        untracked(() => this.#writeEcho(result, parameters));
+      }
+    });
+
+    // --- A link to this page with other arguments, which the router answers with the same page, applies them ---
+    this.#router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (event instanceof NavigationEnd) {
+        this.#follow();
+      }
+    });
+
+    // --- Leaving: a page remembers its state, or forgets it after a refusal ---
+    this.#destroyRef.onDestroy(() => this.#leave());
 
     // --- Cancel after 2 s of a run the user sees ---
     effect((onCleanup) => {
@@ -1158,12 +1453,16 @@ export class TmReportHost {
    * @param patch - The values to set; `null` omits a parameter.
    */
   setArgs(patch: TmReportArgs): void {
-    this.#args.update((args) => ({ ...args, ...patch }));
-    this.#paging.set({ skip: 0, take: undefined });
-    this.#trigger.set({ quiet: false, background: false, name: 'arguments' });
-    this.#cancelled.set(false);
-    this.#problem.set(null);
-    this.#armed.set(true);
+    this.#apply((args) => {
+      // A key replaces the value of the same key however it is spelled, as the server matches keys.
+      const kept = Object.entries(args).filter(([key]) => ɵtmReportValueOf(patch, key) === undefined);
+      return { ...Object.fromEntries(kept), ...patch };
+    });
+  }
+
+  /** Drops every supplied argument, as the bar's Reset does. Internal. */
+  ɵreset(): void {
+    this.#apply(() => ({}));
   }
 
   /**
@@ -1315,6 +1614,326 @@ export class TmReportHost {
     this.#armed.set(true);
   }
 
+  /** Brings the user to the first field the run waits for, as the waiting state's "Fill in" does. */
+  protected fillIn(): void {
+    const problem = this.#problem();
+    const keys = this.#missing().length > 0 ? this.#missing().map((parameter) => parameter.key) : problem?.kind === 'waiting' ? problem.keys : [];
+    this.ɵbar()?.fillIn(keys);
+  }
+
+  /**
+   * Commits arguments: a new run from the first page; in page mode, the URL
+   * and the remembered values follow.
+   *
+   * @param next - The arguments after the commit, from those before.
+   */
+  #apply(next: (args: TmReportArgs) => TmReportArgs): void {
+    this.#args.update(next);
+    this.#paging.set({ skip: 0, take: undefined });
+    this.#trigger.set({ quiet: false, background: false, name: 'arguments' });
+    this.#cancelled.set(false);
+    this.#problem.set(null);
+    this.#armed.set(true);
+    this.#landed.set(null);
+    this.#remember();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Page mode: the URL, the remembered values and the page state
+  // ---------------------------------------------------------------------------
+
+  /**
+   * What a page opens over: any `p.*` key in the URL defines every
+   * argument; else the page state's; else the remembered values; else
+   * none. The page state's result, scroll, expansion and widths restore
+   * when its arguments are the ones opened over, as a search page restores
+   * a snapshot that answers the resolved query.
+   *
+   * @param identity - The report.
+   * @returns The opening.
+   */
+  #open(identity: string): TmOpening {
+    if (this.mode() !== 'page') {
+      return CLOSED;
+    }
+    const path = this.#location.path(true);
+    const report = this.#report();
+    // A stored report's page opens before its parameters are known: it sends the URL's text (§4.4).
+    const raw = 'id' in report;
+    const read = ɵtmReportArgsRead(new URL(path, BASE).searchParams, raw ? undefined : this.#parameterList());
+
+    // --- The page state, unless another report's or a changed stored report's ---
+    const key = this.stateKey();
+    let snapshot = key === undefined ? undefined : this.#pageState.recall<TmReportSnapshot>(key);
+    const modifiedAt = this.#modifiedKnown();
+    if (
+      snapshot !== undefined &&
+      (snapshot.report !== identity || (snapshot.modifiedAt !== null && modifiedAt !== undefined && snapshot.modifiedAt !== modifiedAt))
+    ) {
+      this.#pageState.forget(key!);
+      snapshot = undefined;
+    }
+
+    // --- The arguments: the URL's whole, else the page state's, else the remembered values ---
+    let args: TmReportArgs;
+    let restored: TmReportSnapshot | null = null;
+    if (read.args !== null) {
+      args = read.args;
+      restored = snapshot !== undefined && ɵtmReportSameArgs(snapshot.args, read.args) ? snapshot : null;
+    } else if (snapshot !== undefined) {
+      args = snapshot.args;
+      restored = snapshot;
+    } else {
+      const values = this.#valuesKey();
+      args = values === null ? {} : this.#preferences.get(values)().args;
+    }
+    const stale = restored !== null && (this.#now() - restored.savedAt > FRESH_MS || this.#pageState.isStale(key!));
+    return {
+      args,
+      restored,
+      stale,
+      dropped: read.dropped,
+      raw: raw && read.args !== null ? Object.keys(read.args) : null,
+      from: tmPageStateKey(path),
+    };
+  }
+
+  /**
+   * Applies what an opening restores beside its arguments, and records its
+   * drops and its restore.
+   *
+   * @param opening - The opening.
+   */
+  #opened(opening: TmOpening): void {
+    for (const { reason } of opening.dropped) {
+      this.#telemetry.event('tm.report.arg-dropped', { reason });
+    }
+    this.#unchecked = opening.raw === null ? null : opening;
+    const restored = opening.restored;
+    if (restored === null) {
+      return;
+    }
+    this.expansion.set(restored.expansion);
+    this.asTable.set(restored.asTable);
+    this.ɵwidths.set(restored.widths);
+    this.ɵscroll.set(restored.scroll);
+    // Remembered again, so a stale mark set from here on is this visit's.
+    this.#pageState.remember(this.stateKey()!, restored);
+    this.#telemetry.event('tm.report.restored', { stale: opening.stale });
+  }
+
+  /**
+   * Drops a restored state whose stored report changed since: its result,
+   * expansion, widths and scroll; the report runs afresh.
+   *
+   * @param restored - The restored state.
+   */
+  #discard(restored: TmReportSnapshot): void {
+    this.#pageState.forget(this.stateKey()!);
+    if (this.#held() !== restored.result) {
+      return;
+    }
+    this.expansion.set(undefined);
+    this.asTable.set(false);
+    this.ɵwidths.set(undefined);
+    this.ɵscroll.set(null);
+    this.run({ clear: true });
+  }
+
+  /**
+   * Remembers the page's state as it leaves: the held
+   * result with what shows it; after a refusal or a missing report, nothing.
+   */
+  #leave(): void {
+    const key = this.stateKey();
+    if (this.mode() !== 'page' || key === undefined) {
+      return;
+    }
+    const kind = this.#error()?.kind;
+    const result = this.#held();
+    if (kind === 'forbidden' || kind === 'not-found') {
+      this.#pageState.forget(key);
+      return;
+    }
+    if (result === undefined) {
+      return;
+    }
+    const snapshot: TmReportSnapshot = {
+      report: this.#identity(),
+      args: this.#args(),
+      result,
+      page: this.#shownPage(),
+      scroll: this.ɵscroll(),
+      expansion: this.expansion(),
+      widths: this.ɵwidths(),
+      asTable: this.asTable(),
+      modifiedAt: this.#modifiedKnown() ?? null,
+      savedAt: this.#now(),
+    };
+    // A write that marked the entry stale during this visit keeps it stale; the root's writes mark it too.
+    this.#pageState.remember(key, snapshot, { keepStale: true, shows: result.root === undefined ? [] : [result.root] });
+  }
+
+  /** After a commit, in page mode: the URL and the remembered values. */
+  #remember(): void {
+    if (this.mode() !== 'page') {
+      return;
+    }
+    const args = this.#unbound(this.#args());
+    this.#writeUrl(args, this.#parameterList());
+
+    // --- The remembered values: the supplied values of the parameters with no default ---
+    const values = this.#valuesKey();
+    if (values === null) {
+      return;
+    }
+    const parameters = this.#parameterList();
+    const kept: Record<string, TmJson> = {};
+    for (const [key, value] of Object.entries(args)) {
+      const parameter = ɵtmReportParameterOf(parameters, key);
+      if (parameter !== undefined && !ɵtmReportDefaulted(parameter) && !blank(value)) {
+        kept[parameter.key] = value;
+      }
+    }
+    if (Object.keys(kept).length === 0) {
+      this.#preferences.reset(values);
+    } else {
+      this.#preferences.set(values, { v: 1, args: kept });
+    }
+  }
+
+  /**
+   * Writes the URL from a run's echo, in the declared spelling and order;
+   * a stored report's first echo also names the URL's keys it dropped.
+   *
+   * @param result - The result.
+   * @param parameters - The parameters the host knows.
+   */
+  #writeEcho(result: TmReportResult, parameters: readonly TmReportParameter[]): void {
+    const echo = this.#unbound(ɵtmReportEchoArgs(result.arguments));
+    // Until the parameters are known, which keys the URL keeps and what an omission means are not: it waits for them.
+    if (this.#parametersKnown()) {
+      this.#writeUrl(echo, parameters);
+    }
+    const opening = this.#opening();
+    if (opening.raw !== null && this.#unchecked === opening) {
+      this.#unchecked = null;
+      for (const key of opening.raw) {
+        if (ɵtmReportValueOf(echo, key) === undefined && ɵtmReportValueOf(this.parameters() ?? {}, key) === undefined) {
+          this.#telemetry.event('tm.report.arg-dropped', { reason: 'unknown' });
+        }
+      }
+    }
+  }
+
+  /**
+   * Writes arguments to the address as `p.*` query parameters, replacing the
+   * entry, beside the other query parameters and the fragment as they are.
+   *
+   * @param args - The arguments.
+   * @param parameters - The parameters the host knows.
+   */
+  #writeUrl(args: TmReportArgs, parameters: readonly TmReportParameter[]): void {
+    const from = this.#opening().from;
+    const path = this.#location.path(true);
+    // Never while the app navigates away, which a write would cancel, nor over another page's address.
+    if (from === null || this.#leaving(from) || tmPageStateKey(path) !== from) {
+      return;
+    }
+    const hashAt = path.indexOf('#');
+    const hash = hashAt < 0 ? '' : path.slice(hashAt);
+    const beforeHash = hashAt < 0 ? path : path.slice(0, hashAt);
+    const queryAt = beforeHash.indexOf('?');
+    const pathname = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt);
+    const others = queryAt < 0 ? [] : beforeHash.slice(queryAt + 1).split('&').filter((part) => part !== '' && !nameOf(part).startsWith('p.'));
+    const written = tmReportArgsToUrl(args, parameters).map(([name, text]) => `${encodeQuery(name)}=${encodeQuery(text)}`);
+    const query = [...others, ...written].join('&');
+    const url = `${pathname}${query === '' ? '' : `?${query}`}${hash}`;
+    if (this.#normalize(url) !== this.#normalize(path)) {
+      this.#written = this.#normalize(url);
+      void this.#router.navigateByUrl(url, { replaceUrl: true });
+    }
+  }
+
+  /**
+   * Applies the address's arguments after a navigation to this page that
+   * changed them; the navigation of the host's own write changes nothing.
+   */
+  #follow(): void {
+    const from = untracked(this.#opening).from;
+    const path = this.#location.path(true);
+    const written = this.#written;
+    this.#written = null;
+    if (from === null || tmPageStateKey(path) !== from || this.#normalize(path) === written) {
+      return;
+    }
+    const report = untracked(this.#report);
+    const parameters = untracked(this.#parameterList);
+    const read = ɵtmReportArgsRead(new URL(path, BASE).searchParams, 'id' in report ? undefined : parameters);
+    const next = read.args ?? {};
+    // The arguments are the same when they write the same `p.*` parameters.
+    const spelled = (args: TmReportArgs): TmReportArgs => Object.fromEntries(tmReportArgsToUrl(args, parameters).map(([name, text]) => [name.slice(2), text]));
+    if (ɵtmReportSameArgs(spelled(this.#unbound(untracked(this.#args))), spelled(next))) {
+      return;
+    }
+    for (const { reason } of read.dropped) {
+      this.#telemetry.event('tm.report.arg-dropped', { reason });
+    }
+    untracked(() => this.#apply(() => next));
+  }
+
+  /**
+   * An address as the router writes it, to compare two.
+   *
+   * @param address - The address.
+   * @returns It, normalized.
+   */
+  #normalize(address: string): string {
+    return this.#router.serializeUrl(this.#router.parseUrl(address));
+  }
+
+  /**
+   * Whether the app navigates away from the page: a navigation runs to
+   * another page's path.
+   *
+   * @param from - The page's key.
+   * @returns Whether it does.
+   */
+  #leaving(from: TmPageStateKey): boolean {
+    const navigation = this.#router.currentNavigation();
+    return navigation !== null && tmPageStateKey(this.#router.serializeUrl(navigation.finalUrl ?? navigation.extractedUrl)) !== from;
+  }
+
+  /**
+   * Arguments without the bound ones, which the URL and the remembered values never hold.
+   *
+   * @param args - The arguments.
+   * @returns The rest.
+   */
+  #unbound(args: TmReportArgs): TmReportArgs {
+    const bound = this.parameters() ?? {};
+    return Object.fromEntries(Object.entries(args).filter(([key]) => ɵtmReportValueOf(bound, key) === undefined));
+  }
+
+  /**
+   * The key of the report's remembered values: `report.<id|key>.params`.
+   *
+   * @returns The key; `null` for an inline report.
+   */
+  #valuesKey(): TmPreferenceKey<TmRememberedValues> | null {
+    const report = this.#report();
+    const name = 'id' in report ? String(report.id) : 'key' in report ? report.key : null;
+    if (name === null) {
+      return null;
+    }
+    let key = valueKeys.get(name);
+    if (key === undefined) {
+      key = tmPreferenceKey<TmRememberedValues>(`report.${name}.params`, 'write-behind', NO_VALUES, rememberedValues);
+      valueKeys.set(name, key);
+    }
+    return key;
+  }
+
   // ---------------------------------------------------------------------------
   // The run
   // ---------------------------------------------------------------------------
@@ -1440,6 +2059,9 @@ export class TmReportHost {
   #settle(result: TmReportResult, page: TmPage | undefined): void {
     this.#held.set(result);
     this.#shown.set({ result, page });
+    if (untracked(this.#opening).from !== null) {
+      this.#landed.set(result);
+    }
     this.#problem.set(null);
     this.#error.set(null);
     this.#stale.set(false);
@@ -1534,7 +2156,7 @@ export class TmReportHost {
     icon: string,
     heading: string,
     message: string,
-    action: 'run-again' | null,
+    action: 'run-again' | 'fill-in' | null,
   ): TmHostView {
     return { kind: 'state', state, icon, heading, message, action };
   }
@@ -1550,7 +2172,7 @@ export class TmReportHost {
       return this.#state('waiting', 'sliders-horizontal', this.#text('waiting.widget', { label: labels[0] ?? '' }), '', null);
     }
     const names = labels.length === 0 ? '' : this.#text('waiting.names', { names: labels.join(', ') });
-    return this.#state('waiting', 'sliders-horizontal', this.#text('waiting.title'), names, null);
+    return this.#state('waiting', 'sliders-horizontal', this.#text('waiting.title'), names, this.barShows() ? 'fill-in' : null);
   }
 
   /**

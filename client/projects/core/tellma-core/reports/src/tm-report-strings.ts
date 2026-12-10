@@ -8,7 +8,8 @@ import type { TmStringTree } from '@tellma/core';
 /**
  * The report host's English strings, merged under `tm.report` when the
  * entry point's first component is created: the output's states, the
- * calculation error's reasons, the footer and the notice strip.
+ * calculation error's reasons, the footer, the notice strip and the
+ * parameter bar.
  */
 export const TM_REPORT_STRINGS_EN = {
   loading: 'Loading the report',
@@ -22,6 +23,19 @@ export const TM_REPORT_STRINGS_EN = {
     title: 'Fill in the required parameters',
     names: 'Needed: {names}',
     widget: 'This widget needs a value for {label}.',
+    fillIn: 'Fill in',
+  },
+  parameters: {
+    title: 'Parameters',
+    reset: 'Reset',
+    apply: 'Apply',
+    any: 'Any',
+    yes: 'Yes',
+    no: 'No',
+    default: 'Default',
+    required: 'Required',
+    invalid: 'This value is not valid.',
+    summary: '{label}: {value}',
   },
   notSaved: 'Available after saving',
   noData: 'No data for these parameters',

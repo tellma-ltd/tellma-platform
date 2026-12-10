@@ -1096,6 +1096,8 @@ describe('TmReportHost', () => {
           rig.api.respond('reports/run', () => answers[call++]!.promise);
           page.mode.set(mode);
           page.document.set(undefined);
+          // The page's bar shows one field throughout.
+          page.declarations.set([{ key: 'From', type: 'Date' }]);
         });
         const first = peek();
         expect(first.skeleton).toBe(true);

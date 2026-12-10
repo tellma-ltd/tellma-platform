@@ -4,15 +4,24 @@
 
 ```ts
 
+import { Calendar } from '@internationalized/date';
 import * as i0 from '@angular/core';
 import { InputSignal } from '@angular/core';
+import { InputSignalWithTransform } from '@angular/core';
 import { ModelSignal } from '@angular/core';
 import { OutputEmitterRef } from '@angular/core';
 import { Signal } from '@angular/core';
 import { Type } from '@angular/core';
+import { WritableSignal } from '@angular/core';
 
 // @public
 export function injectTmReportHost(): TmReportHost;
+
+// @public
+export function tmReportArgsFromUrl(params: URLSearchParams, parameters?: readonly TmReportParameter[]): TmReportArgs | null;
+
+// @public
+export function tmReportArgsToUrl(args: TmReportArgs, parameters: readonly TmReportParameter[]): readonly (readonly [string, string])[];
 
 // @public
 export class TmReportCell {
@@ -51,6 +60,7 @@ export class TmReportHost {
     readonly args: Signal<TmReportArgs>;
     readonly asTable: ModelSignal<boolean>;
     readonly background: Signal<boolean>;
+    protected readonly barShows: Signal<boolean>;
     protected readonly busy: Signal<'true' | null>;
     cancel(): void;
     protected readonly cancelText: Signal<string>;
@@ -68,6 +78,8 @@ export class TmReportHost {
     expandAll(axis?: 'columns' | 'rows'): void;
     readonly expansion: ModelSignal<TmReportExpansion | undefined>;
     export(): Promise<void>;
+    protected fillIn(): void;
+    protected readonly fillInText: Signal<string>;
     protected readonly footer: Signal<TmFooter | null>;
     readonly generation: Signal<number>;
     protected goTo(page: number): void;
@@ -76,8 +88,9 @@ export class TmReportHost {
     readonly held: InputSignal<TmReportResult | undefined>;
     protected readonly loadingText: Signal<string>;
     readonly mode: InputSignal<TmReportHostMode>;
+    readonly modifiedAt: InputSignal<string | undefined>;
     protected readonly noDataText: Signal<string>;
-    protected readonly notice: i0.WritableSignal<string | null>;
+    protected readonly notice: WritableSignal<string | null>;
     protected readonly output: Signal<{
         readonly kind: "output";
         readonly result: TmReportResult;
@@ -102,7 +115,7 @@ export class TmReportHost {
     readonly signal: Signal<AbortSignal>;
     protected readonly skeletonRows = 12;
     protected readonly skeletonShape: Signal<'block' | 'table'>;
-    protected readonly slow: i0.WritableSignal<boolean>;
+    protected readonly slow: WritableSignal<boolean>;
     readonly stale: Signal<boolean>;
     readonly stateKey: InputSignal<TmPageStateKey | undefined>;
     readonly stateScope: InputSignal<string | undefined>;
@@ -112,13 +125,13 @@ export class TmReportHost {
         readonly icon: string;
         readonly heading: string;
         readonly message: string;
-        readonly action: "run-again" | null;
+        readonly action: "fill-in" | "run-again" | null;
     } | null>;
     readonly status: Signal<'error' | 'loading' | 'ready' | 'waiting'>;
     protected readonly stillRunningText: Signal<string>;
     protected readonly view: Signal<TmHostView>;
     protected readonly whole: Signal<boolean>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmReportHost, "tm-report-host", never, { "report": { "alias": "report"; "required": true; "isSignal": true; }; "mode": { "alias": "mode"; "required": false; "isSignal": true; }; "stateScope": { "alias": "stateScope"; "required": false; "isSignal": true; }; "parameters": { "alias": "parameters"; "required": false; "isSignal": true; }; "showParameters": { "alias": "showParameters"; "required": false; "isSignal": true; }; "declarations": { "alias": "declarations"; "required": false; "isSignal": true; }; "document": { "alias": "document"; "required": false; "isSignal": true; }; "held": { "alias": "held"; "required": false; "isSignal": true; }; "refresh": { "alias": "refresh"; "required": false; "isSignal": true; }; "drillable": { "alias": "drillable"; "required": false; "isSignal": true; }; "dashboardId": { "alias": "dashboardId"; "required": false; "isSignal": true; }; "stateKey": { "alias": "stateKey"; "required": false; "isSignal": true; }; "overlay": { "alias": "overlay"; "required": false; "isSignal": true; }; "asTable": { "alias": "asTable"; "required": false; "isSignal": true; }; "expansion": { "alias": "expansion"; "required": false; "isSignal": true; }; }, { "asTable": "asTableChange"; "expansion": "expansionChange"; "drill": "drill"; "ran": "ran"; }, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmReportHost, "tm-report-host", never, { "report": { "alias": "report"; "required": true; "isSignal": true; }; "mode": { "alias": "mode"; "required": false; "isSignal": true; }; "stateScope": { "alias": "stateScope"; "required": false; "isSignal": true; }; "parameters": { "alias": "parameters"; "required": false; "isSignal": true; }; "showParameters": { "alias": "showParameters"; "required": false; "isSignal": true; }; "declarations": { "alias": "declarations"; "required": false; "isSignal": true; }; "document": { "alias": "document"; "required": false; "isSignal": true; }; "held": { "alias": "held"; "required": false; "isSignal": true; }; "refresh": { "alias": "refresh"; "required": false; "isSignal": true; }; "drillable": { "alias": "drillable"; "required": false; "isSignal": true; }; "dashboardId": { "alias": "dashboardId"; "required": false; "isSignal": true; }; "stateKey": { "alias": "stateKey"; "required": false; "isSignal": true; }; "modifiedAt": { "alias": "modifiedAt"; "required": false; "isSignal": true; }; "overlay": { "alias": "overlay"; "required": false; "isSignal": true; }; "asTable": { "alias": "asTable"; "required": false; "isSignal": true; }; "expansion": { "alias": "expansion"; "required": false; "isSignal": true; }; }, { "asTable": "asTableChange"; "expansion": "expansionChange"; "drill": "drill"; "ran": "ran"; }, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmReportHost, never>;
 }
 
@@ -132,6 +145,43 @@ export interface TmReportOverlay {
         readonly options?: TmReportChartOptions;
     };
     readonly terms: readonly Partial<Pick<TmReportDimension, 'display' | 'expand' | 'format' | 'label' | 'label2' | 'label3' | 'labelKey'>>[];
+}
+
+// @public
+export class TmReportParameterField {
+    constructor();
+    protected readonly ariaLabel: Signal<string | null>;
+    protected readonly calendar: Signal<_tellma_core_ui_types_tellma_core_ui_l10n.TmCalendar | undefined>;
+    protected choose(key: string): void;
+    protected commit(value: TmJson | null): void;
+    protected commitDay(day: string | null): void;
+    readonly committed: OutputEmitterRef<TmJson | null>;
+    protected readonly control: Signal<TmParameterControl>;
+    protected readonly dayValue: Signal<string | null>;
+    protected readonly decimals: Signal<number | undefined>;
+    protected readonly defaulted: Signal<boolean>;
+    protected readonly defaultText: Signal<string>;
+    protected draft: TmJson | undefined;
+    readonly effective: InputSignal<TmJson | undefined>;
+    readonly error: InputSignal<string>;
+    flush(): void;
+    focus(): void;
+    protected readonly idValue: Signal<TmId | null>;
+    protected readonly label: Signal<string>;
+    readonly labelInside: InputSignalWithTransform<boolean, unknown>;
+    protected readonly message: Signal<string>;
+    protected readonly numberValue: Signal<number | null>;
+    protected onKey(event: KeyboardEvent): void;
+    protected readonly options: Signal<readonly TmParameterOption[]>;
+    readonly parameter: InputSignal<TmReportParameter>;
+    protected readonly placeholder: Signal<string>;
+    protected readonly required: Signal<boolean>;
+    protected readonly selected: Signal<string | undefined>;
+    readonly size: InputSignal<TmControlSize | undefined>;
+    protected readonly textValue: Signal<string>;
+    readonly value: InputSignal<TmJson | undefined>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmReportParameterField, "tm-report-parameter-field", never, { "parameter": { "alias": "parameter"; "required": true; "isSignal": true; }; "value": { "alias": "value"; "required": false; "isSignal": true; }; "effective": { "alias": "effective"; "required": false; "isSignal": true; }; "size": { "alias": "size"; "required": false; "isSignal": true; }; "labelInside": { "alias": "labelInside"; "required": false; "isSignal": true; }; "error": { "alias": "error"; "required": false; "isSignal": true; }; }, { "committed": "committed"; }, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmReportParameterField, never>;
 }
 
 // @public

@@ -26,7 +26,7 @@ export interface ɵTmReportMeasureFailure {
 
 /** What a failed run means to the host. Internal. */
 export type ɵTmReportProblem =
-  | { readonly kind: 'waiting'; readonly keys: readonly string[] }
+  | { readonly kind: 'waiting'; readonly keys: readonly string[]; readonly invalid: readonly string[] }
   | { readonly kind: 'too-much' }
   | { readonly kind: 'needs-fixing'; readonly developer: boolean }
   | { readonly kind: 'measure'; readonly failure: ɵTmReportMeasureFailure }
@@ -96,11 +96,15 @@ export function ɵtmReportProblem(error: TmApiError, named: boolean): ɵTmReport
       // camelCase name alone (spec 0033 §11.4), which the host matches to its key without case. ---
       const argument = items.filter((item) => item['code'] === 'Report.ArgumentRequired' || item['code'] === 'Report.ArgumentInvalid');
       if (argument.length > 0) {
-        const keys = argument
-          .map((item) => (typeof item['path'] === 'string' ? item['path'] : ''))
-          .map((path) => (/^(?:arguments\.)?([A-Za-z_]\w*)$/i.exec(path)?.[1] ?? ''))
-          .filter((key) => key !== '');
-        return { kind: 'waiting', keys };
+        const keyOf = (item: TmJsonObject): string => {
+          const path = typeof item['path'] === 'string' ? item['path'] : '';
+          const key = objectOf(item['arguments'])?.['key'];
+          return /^(?:arguments\.)?([A-Za-z_]\w*)$/i.exec(path)?.[1] ?? (typeof key === 'string' ? key : '');
+        };
+        const keys = argument.map(keyOf).filter((key) => key !== '');
+        // The keys whose text did not convert: their fields show the error.
+        const invalid = argument.filter((item) => item['code'] === 'Report.ArgumentInvalid').map(keyOf).filter((key) => key !== '');
+        return { kind: 'waiting', keys, invalid };
       }
 
       // --- A named inline report's document no longer validates: a developer's bug ---

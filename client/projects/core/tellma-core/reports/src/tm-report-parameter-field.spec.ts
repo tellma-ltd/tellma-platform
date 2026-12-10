@@ -1,0 +1,182 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import type { TmJson, TmReportParameter } from '@tellma/core';
+import { TmSelectHarness } from '@tellma/core-ui-testing';
+
+import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { TmReportParameterField } from './tm-report-parameter-field';
+
+// One parameter field per type and display: the control it renders, a
+// select's options ("Any" first when optional, the months, the weekdays,
+// Yes and No, a value outside the choices as its text), the "Default" hint
+// over the run's effective value, "Required" on a cleared required field,
+// and the typed value each commit emits.
+
+/** The page under test: one field. */
+@Component({
+  selector: 'tm-report-parameter-field-test',
+  imports: [TmReportParameterField],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <tm-report-parameter-field [parameter]="parameter()" [value]="value()" [effective]="effective()" (committed)="commits.push($event)" />
+  `,
+})
+class TmReportParameterFieldTest {
+  readonly parameter = signal<TmReportParameter>({ key: 'X', type: 'String' });
+  readonly value = signal<TmJson | undefined>(undefined);
+  readonly effective = signal<TmJson | undefined>(undefined);
+  readonly commits: (TmJson | null)[] = [];
+}
+
+/**
+ * Mounts one field over a parameter.
+ *
+ * @param parameter - The parameter.
+ * @param value - The value supplied.
+ * @param effective - The run's effective value.
+ * @returns The page and its element.
+ */
+async function mount(
+  parameter: TmReportParameter,
+  value?: TmJson,
+  effective?: TmJson,
+): Promise<{ readonly page: TmReportParameterFieldTest; readonly element: HTMLElement; readonly fixture: ComponentFixture<TmReportParameterFieldTest> }> {
+  await tmEntityRig();
+  const fixture = TestBed.createComponent(TmReportParameterFieldTest);
+  fixture.componentInstance.parameter.set(parameter);
+  fixture.componentInstance.value.set(value);
+  fixture.componentInstance.effective.set(effective);
+  const element = fixture.nativeElement as HTMLElement;
+  await tmSettleUntil(() => element.querySelector('tm-form-field') !== null, 'the control loads');
+  await tmSettle();
+  return { page: fixture.componentInstance, element, fixture };
+}
+
+/**
+ * The field's select.
+ *
+ * @param fixture - The page's fixture.
+ * @returns Its harness.
+ */
+function select(fixture: ComponentFixture<TmReportParameterFieldTest>): Promise<TmSelectHarness> {
+  return TestbedHarnessEnvironment.loader(fixture).getHarness(TmSelectHarness);
+}
+
+/**
+ * The options of the field's select, opened.
+ *
+ * @param mounted - The mounted page.
+ * @param mounted.fixture - Its fixture.
+ * @returns Each option's text.
+ */
+async function options(mounted: { readonly fixture: ComponentFixture<TmReportParameterFieldTest> }): Promise<string[]> {
+  const harness = await select(mounted.fixture);
+  await harness.open();
+  return Promise.all((await harness.getOptions()).map((option) => option.getText()));
+}
+
+describe('TmReportParameterField', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('renders the control each type and display chooses', async () => {
+    const cases: readonly [TmReportParameter, string][] = [
+      [{ key: 'Customer', type: 'Numeric', entity: 'acme.Customer' }, 'tm-entity-field'],
+      [{ key: 'Amount', type: 'Numeric' }, 'input[tmNumber]'],
+      [{ key: 'Month', type: 'Numeric', display: 'monthName' }, 'tm-select'],
+      [{ key: 'Region', type: 'String' }, 'input[tmInput][dir="auto"]'],
+      [{ key: 'Posted', type: 'Bool' }, 'tm-select'],
+      [{ key: 'AsOf', type: 'Date' }, 'tm-date-picker'],
+      [{ key: 'Since', type: 'DateTimeOffset' }, 'tm-date-picker'],
+      [{ key: 'Ref', type: 'Guid' }, 'input[tmInput][dir="ltr"]'],
+      [{ key: 'Note' }, 'input[tmInput][dir="auto"]'],
+    ];
+    for (const [parameter, control] of cases) {
+      const { element } = await mount(parameter);
+      expect({ key: parameter.key, found: element.querySelector(control) !== null }).toEqual({ key: parameter.key, found: true });
+      expect(element.querySelector('tm-report-parameter-field')!.getBoundingClientRect().width).toBe(168);
+      TestBed.resetTestingModule();
+    }
+  });
+
+  it('offers "Any" first when optional, the months, the weekdays, Yes and No, and a value outside the choices as its text', async () => {
+    expect(await options(await mount({ key: 'Posted', type: 'Bool' }))).toEqual(['Any', 'Yes', 'No']);
+    TestBed.resetTestingModule();
+    expect(await options(await mount({ key: 'Posted', type: 'Bool', required: true }))).toEqual(['Yes', 'No']);
+    TestBed.resetTestingModule();
+    expect((await options(await mount({ key: 'Month', type: 'Numeric', display: 'monthName', required: true }))).length).toBe(12);
+    TestBed.resetTestingModule();
+    expect((await options(await mount({ key: 'Day', type: 'Numeric', display: 'weekdayName', required: true }))).length).toBe(7);
+    TestBed.resetTestingModule();
+    const region: TmReportParameter = {
+      key: 'Region',
+      type: 'String',
+      display: 'enum',
+      format: { choices: [{ value: 'E', label: 'East' }, { value: 'W', label: 'West' }] },
+    };
+    expect(await options(await mount(region, 'North'))).toEqual(['Any', 'East', 'West', 'North']);
+  });
+
+  it('shows the effective value hinted "Default" while nothing is supplied, and "Required" once a required field is cleared', async () => {
+    const { page, element } = await mount({ key: 'Region', type: 'String', required: true, default: "'East'" }, undefined, 'East');
+    expect(element.querySelector<HTMLInputElement>('input')!.value).toBe('East');
+    expect(element.querySelector('.tm-report-parameter-field__default')?.textContent?.trim()).toBe('Default');
+
+    page.value.set(null);
+    await tmSettle();
+    expect(element.querySelector('.tm-report-parameter-field__default')).toBeNull();
+    expect(element.textContent).toContain('Required');
+  });
+
+  it('commits text on Enter and blur, once per change, empty as null, never the effective value shown', async () => {
+    const { page, element } = await mount({ key: 'Region', type: 'String' }, undefined, 'East');
+    const input = element.querySelector<HTMLInputElement>('input')!;
+    input.dispatchEvent(new Event('blur'));
+    expect(page.commits).toEqual([]);
+
+    input.value = 'West';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    input.dispatchEvent(new Event('blur'));
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    expect(page.commits).toEqual(['West', null]);
+  });
+
+  it('commits a number as a number, and a Guid in lower case', async () => {
+    const { page, element } = await mount({ key: 'Year', type: 'Numeric', integer: true, display: 'integer', format: { grouping: false } }, '2025');
+    const year = element.querySelector<HTMLInputElement>('input')!;
+    expect(year.value).toBe('2025');
+    year.value = '2026';
+    year.dispatchEvent(new Event('input'));
+    year.dispatchEvent(new Event('blur'));
+    expect(page.commits).toEqual([2026]);
+    TestBed.resetTestingModule();
+
+    const guid = await mount({ key: 'Ref', type: 'Guid' });
+    const ref = guid.element.querySelector<HTMLInputElement>('input')!;
+    ref.value = '0F8FAD5B-D9CB-469F-A165-70867728950E';
+    ref.dispatchEvent(new Event('input'));
+    ref.dispatchEvent(new Event('blur'));
+    expect(guid.page.commits).toEqual(['0f8fad5b-d9cb-469f-a165-70867728950e']);
+  });
+
+  it("selects the option of a link's text, numbers by value and text ignoring case, and commits the option's value", async () => {
+    const mounted = await mount({ key: 'Month', type: 'Numeric', display: 'monthName' }, '3.00');
+    const harness = await select(mounted.fixture);
+    expect(await harness.getTriggerText()).toBe('March');
+    await harness.selectOption('May');
+    expect(mounted.page.commits).toEqual([5]);
+    TestBed.resetTestingModule();
+
+    const region = await mount({ key: 'Region', type: 'String', display: 'enum', format: { choices: [{ value: 'East' }] } }, 'east');
+    expect(await (await select(region.fixture)).getTriggerText()).toBe('East');
+  });
+});

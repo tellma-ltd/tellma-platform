@@ -324,7 +324,7 @@ export class ɵTmReportFormat {
       case 'percent':
         return this.#number(value, display, format.decimals ?? defaultDecimals(display, column.scale), format.grouping ?? true, locale);
       case 'monthName':
-        return this.#l10n.formatMonthName(Number(value), { calendar: this.#calendar(format.calendar, false) });
+        return this.#l10n.formatMonthName(Number(value), { calendar: this.calendar(format.calendar, false) });
       case 'weekdayName':
         return this.#l10n.formatWeekdayName(Number(value));
       case 'date':
@@ -332,7 +332,7 @@ export class ɵTmReportFormat {
       case 'quarter':
       case 'year':
         return this.#l10n.formatDate(String(value), {
-          calendar: this.#calendar(format.calendar, true),
+          calendar: this.calendar(format.calendar, true),
           dateStyle: display === 'date' ? ((format.dateStyle ?? 'numeric') as TmDateStyle) : display,
         });
       case 'instant':
@@ -384,12 +384,13 @@ export class ɵTmReportFormat {
   /**
    * The calendar a date's text is written in: the format's, once it has
    * loaded, else the viewer's for a date or Gregorian for a month's name.
+   * A parameter's date picker and month select read it too.
    *
    * @param code - The format's calendar code.
    * @param viewer - Whether the viewer's calendar applies when the format names none.
    * @returns The calendar; `undefined` lets the formatter take the viewer's.
    */
-  #calendar(code: TmReportFormat['calendar'], viewer: boolean): TmCalendar | undefined {
+  calendar(code: TmReportFormat['calendar'], viewer: boolean): TmCalendar | undefined {
     if (code !== undefined) {
       return this.#calendarOf(code) ?? (viewer ? undefined : tmGregorianCalendar());
     }
