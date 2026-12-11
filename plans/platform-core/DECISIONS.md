@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-518 — PC-205 width coverage and the dashboard header's arrival shift
+
+- **Widths (deviation 6):** spec 0035 §17 asks for the e2e at 390/768/992/1440/1920/2560 in en and ar.
+  - `dashboard-geometry` covers the full matrix.
+  - `dashboard-widths` covers the key flows at 390, 768, 992 and 1440. The 768 and 992 widths may be nightly-only.
+  - The full journeys, feedback, scheduler and hang flows run at 1280 px only. Accepted: repeating whole journeys per width would add CI time without new layout coverage.
+- **Header arrival shift (R2-5):** spec 0035 §12.3 allows the header band (parameter bar) to appear when `dashboards/get` lands. §18's UI rules ask for zero layout shift. PC-205 follows §12.3 and excludes the allowed band shift from its zero-shift assertion, pinning only what §12.3 doesn't allow (PC-F197).
+- **For Ahmad:** does §18's zero-layout-shift rule override §12.3? If it does, the header band needs a reserved placeholder before `get` lands. PC-F197 then covers the whole 85 px shift.
+
 ## D-517 — Remaining fix items run in batches of five (Ahmad's ruling, 2026-12-10)
 
 - **Ruling (Ahmad):** once implementation is done, the remaining `PC-Fnn` items are handled five at a time.
