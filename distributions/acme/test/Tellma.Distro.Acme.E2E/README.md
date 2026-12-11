@@ -250,7 +250,11 @@ the development host on `ACME_WEB` or with another worktree.
   parallel and again on a kept database, the reads of a record's id or a column through the
   server (`customerId`, `invoiceId`, `firstRow`), the record of the details reads the app sends
   and aborts (`recordDetailsReads`) and the stored draft (`drafted`). A details flow that saves
-  edits a record of its own and checks what it saved through the server.
+  edits a record of its own and checks what it saved through the server. A customer's page runs
+  its sales card's report as it lands, for a user who may read the invoice lines: a flow that
+  then records or counts the page's requests first waits for that run to land
+  (`salesCardSettled`), which waits for nothing when the card does not show, and never leaves the
+  run out of what it records, so a run a later step set off still fails it.
 - The export and import flows take their texts in both languages (`TRANSFER_TEXT`), the Export and
   Import controls, the import dialog and the Export menu's download (`exportByMenu`) from
   `support/transfer.ts`. An import runs in the sandbox tenant (2), as an update of a customer's

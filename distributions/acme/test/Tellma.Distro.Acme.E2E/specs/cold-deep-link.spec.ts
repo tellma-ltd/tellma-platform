@@ -7,6 +7,7 @@ import { type Page } from '@playwright/test';
 import { signInAs, tmIsServerPath } from '@tellma/core-testing/e2e';
 
 import { expect, headings, recordHeadings, test } from '../support/acme';
+import { salesCardSettled } from '../support/details';
 
 // Stable layout on a cold deep link (spec 0024 §14): the route skeleton holds
 // until the launch documents arrive, so the link renders its own page and
@@ -118,6 +119,10 @@ test.describe('cold deep link', () => {
     await expect(page.getByRole('link', { name: text.customers })).toBeVisible();
     expect(await headings(page)).toEqual([(await title.textContent())!.trim()]);
     await expect(page).toHaveURL(`/1/customers/${customer.id}`);
+
+    // The page's sales card runs its report as the page lands: that run lands before the round
+    // trip below is recorded, so it is not taken for one the round trip set off.
+    await salesCardSettled(page);
 
     // --- Edit, then Cancel: the record's working copy is the client's own ---
     const edit = page.getByRole('button', { name: text.edit, exact: true });
