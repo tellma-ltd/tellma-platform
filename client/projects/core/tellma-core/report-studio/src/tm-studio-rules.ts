@@ -108,8 +108,10 @@ const COUNTS: Readonly<Record<string, Readonly<Record<string, readonly [number, 
   pivot: { rows: [0, 5], columns: [0, 3], measures: [1, 20] },
 };
 
-/** The most drill-through columns and parameters. */
+/** The most drill-through columns. */
 const MAX_DRILL = 50;
+
+/** The most parameters a report stores, the names its expressions use that the list lacks included. */
 const MAX_PARAMETERS = 20;
 
 // Spec 0033 §3.4 rule 9.
@@ -123,7 +125,8 @@ const PLOTTED: ReadonlySet<string> = new Set(['number', 'integer', 'percent']);
 /** A parameter key's grammar. */
 const PARAMETER_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-/** The presentation members of a term: an overlay re-renders them with no request (spec 0034 §12.8). */
+// Spec 0034 §12.8.
+/** The presentation members of a term: an overlay re-renders them with no request. */
 const PRESENTATION = ['label', 'label2', 'label3', 'labelKey', 'display', 'format', 'expand'] as const;
 
 /** The document member of each term list, under its block. */
@@ -287,6 +290,24 @@ export function ɵtmStudioRules(document: TmReportDocument, kind: TmReportKind, 
     }
     keys.add(key.toLowerCase());
   });
+
+  // --- A name the expressions use that the list lacks: the save adds it, so its key is checked where it is first
+  // used, and the stored list, listed and added, stays within the limit unless the list as written is over it ---
+  let added = 0;
+  for (const use of uses(document, kind)) {
+    if (keys.has(use.name.toLowerCase())) {
+      continue;
+    }
+    if (PARAMETER_KEY.test(use.name)) {
+      added++;
+    } else {
+      problems.push(problem('Report.ParameterKeyInvalid', use.pointer, { key: use.name }));
+    }
+  }
+  const stored = parameters.length + added;
+  if (stored > MAX_PARAMETERS && parameters.length <= MAX_PARAMETERS) {
+    problems.push(problem('Report.TermCount', '/parameters', { count: stored, min: 0, max: MAX_PARAMETERS }));
+  }
   return problems;
 }
 
@@ -442,8 +463,8 @@ export function ɵtmStudioLocate(pointer: string, kind: TmReportKind): ɵTmStudi
     const index = number(third);
     return { section: list, list, ...(index !== undefined && { index }), ...(fourth !== undefined && { member: fourth }) };
   }
-  // A pivot with neither axis, and a summary's totals, belong to the first list.
-  return { section: LISTS[kind][0]! };
+  // The block itself, such as a pivot with neither axis, belongs to its first list; any other member is General's.
+  return second === undefined || second === '' ? { section: LISTS[kind][0]! } : { section: 'general' };
 }
 
 /**
@@ -456,21 +477,37 @@ export function ɵtmStudioLocate(pointer: string, kind: TmReportKind): ɵTmStudi
  * @returns The names, each first spelling once, matched ignoring case.
  */
 export function ɵtmStudioNames(document: TmReportDocument, kind: TmReportKind): readonly string[] {
-  const block = document[ɵTM_STUDIO_BLOCKS[kind]] as { readonly having?: string; readonly orderBy?: unknown } | undefined;
-  const texts = [document.filter ?? ''];
+  return uses(document, kind).map(({ name }) => name);
+}
+
+/**
+ * The parameters a document's expressions use, each with the pointer of the
+ * expression it is first used in, in the order {@link ɵtmStudioNames} gives.
+ *
+ * @param document - The document.
+ * @param kind - Its kind.
+ * @returns The uses, each first spelling once, matched ignoring case.
+ */
+function uses(document: TmReportDocument, kind: TmReportKind): readonly { readonly name: string; readonly pointer: string }[] {
+  const blockName = ɵTM_STUDIO_BLOCKS[kind];
+  const block = document[blockName] as { readonly having?: string; readonly orderBy?: unknown } | undefined;
+  const texts: (readonly [string, string])[] = [['/filter', document.filter ?? '']];
   for (const list of ['columns', 'rows', 'attributes', 'pivotColumns', 'measures', 'dimensions', 'measure'] as const) {
-    texts.push(...termsOf(document, kind, list).map((term) => term.expr ?? ''));
+    texts.push(...termsOf(document, kind, list).map((term, index) => [`${ɵtmStudioTermPointer(kind, list, index)}/expr`, term.expr ?? ''] as const));
   }
-  texts.push(block?.having ?? '', ...(Array.isArray(block?.orderBy) ? (block.orderBy as readonly TmReportOrder[]).map((order) => order.expr ?? '') : []));
-  const names = new Map<string, string>();
-  for (const text of texts) {
+  texts.push([`/${blockName}/having`, block?.having ?? '']);
+  if (Array.isArray(block?.orderBy)) {
+    texts.push(...(block.orderBy as readonly TmReportOrder[]).map((order, index) => [`/${blockName}/orderBy/${index}/expr`, order.expr ?? ''] as const));
+  }
+  const found = new Map<string, { readonly name: string; readonly pointer: string }>();
+  for (const [pointer, text] of texts) {
     for (const { name } of tmQxParameters(text)) {
-      if (!names.has(name.toLowerCase())) {
-        names.set(name.toLowerCase(), name);
+      if (!found.has(name.toLowerCase())) {
+        found.set(name.toLowerCase(), { name, pointer });
       }
     }
   }
-  return [...names.values()];
+  return [...found.values()];
 }
 
 /**

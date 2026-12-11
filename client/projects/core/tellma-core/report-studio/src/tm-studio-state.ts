@@ -114,11 +114,12 @@ export interface ɵTmStudioCard {
   readonly picked: boolean;
 }
 
+// Spec 0034 §12.4, §12.7 and §12.8.
 /**
- * The validation's seam (spec 0034 §12.4, §12.7, §12.8), which the
- * studio's checks publish once their chunk loads: the shared draft and the
- * parameter cards, the problems and their counts, the preview's overlay
- * and staleness, and the problems badge. Internal.
+ * The validation's seam, which the studio's checks publish once their
+ * chunk loads: the shared draft and the parameter cards, the problems and
+ * their counts, the preview's overlay and staleness, and the problems
+ * badge. Internal.
  */
 export interface ɵTmStudioChecks {
   /** The draft the filter and the having share, which checks every expression of the report. */
@@ -160,6 +161,8 @@ export interface ɵTmStudioChecks {
   readonly overlay: Signal<TmReportOverlay | undefined>;
   /** Whether the definition runs differently from what the preview shows. */
   readonly stale: Signal<boolean>;
+  /** Whether the out-of-date strip shows: the preview is stale and no run of the definition is pending. */
+  readonly outdated: Signal<boolean>;
   /** The problems badge, which the top row renders. */
   readonly badge: Signal<TemplateRef<unknown> | undefined>;
 }
@@ -305,8 +308,10 @@ export class ɵTmStudioState {
   /** The collapsed columns. */
   readonly rails = signal<ɵTmStudioRails>({ fields: false, definition: false });
 
-  /** Whether the preview runs as the definition changes. */
-  readonly autoPreview = signal(false);
+  // Spec 0034 §12.7 step 3 and §12.8: running after each valid query edit is the studio's behaviour, and Refresh
+  // alone the exception.
+  /** Whether the preview runs as the definition changes: on unless the author turns it off. */
+  readonly autoPreview = signal(true);
 
   /** The validation's seam, once its chunk loads. */
   readonly checks = signal<ɵTmStudioChecks | undefined>(undefined);
@@ -333,6 +338,9 @@ export class ɵTmStudioState {
   /** The preview's last result, or the held one. */
   readonly result = signal<TmReportResult | undefined>(undefined);
 
+  /** The report whose result the preview holds; while it is not `preview`'s, a run of that is loading. */
+  readonly shown = signal<TmReportRef | null>(null);
+
   /** The preview's report host, while it shows one. */
   readonly host = signal<TmReportHost | undefined>(undefined);
 
@@ -357,9 +365,22 @@ export class ɵTmStudioState {
    * @param result - The result.
    */
   hold(result: TmReportResult): void {
+    const report = this.#inline();
     this.held.set(result);
     this.result.set(result);
-    this.preview.set(this.#inline());
+    this.preview.set(report);
+    this.shown.set(report);
+  }
+
+  /**
+   * Keeps a run's result, as the preview's host settles it.
+   *
+   * @param report - The report that ran.
+   * @param result - Its result.
+   */
+  landed(report: TmReportRef, result: TmReportResult): void {
+    this.result.set(result);
+    this.shown.set(report);
   }
 
   /** The preview's report: an unnamed inline one over the document as it stands, a new object each time. */

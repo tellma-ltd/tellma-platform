@@ -108,6 +108,22 @@ describe('the studio rules', () => {
         ['Report.ParameterKeyInvalid', '/parameters/2/key'],
       ]);
     });
+
+    it('counts every name the expressions use toward the limit, and checks the key of one the list lacks where it is first used', () => {
+      // Twenty names in the filter, one with settings, and one more in a column: 21 stored once the save adds them.
+      const filter = Array.from({ length: 20 }, (_, index) => `Amount > @P${index}`).join(' and ');
+      const columns = [{ path: 'Name' }, { expr: 'Amount * @Rate' }];
+      expect(
+        ɵtmStudioRules(doc({ filter, parameters: [{ key: 'p0', label: 'First' }], list: { columns } }), 'List', SCHEMA).map(({ code, pointer, args }) => [code, pointer, args['count']]),
+      ).toEqual([['Report.TermCount', '/parameters', 21]]);
+      // Twenty in all is within it.
+      expect(ɵtmStudioRules(doc({ filter, list: { columns: [{ path: 'Name' }] } }), 'List', SCHEMA)).toEqual([]);
+      // A name too long for a key, used only in a column, is refused there.
+      const long = `L${'x'.repeat(64)}`;
+      expect(ɵtmStudioRules(doc({ list: { columns: [{ path: 'Name' }, { expr: `Amount * @${long}` }] } }), 'List', SCHEMA)).toEqual([
+        { code: 'Report.ParameterKeyInvalid', pointer: '/list/columns/1/expr', args: { key: long, pointer: '/list/columns/1/expr' } },
+      ]);
+    });
   });
 
   describe('the joined clauses', () => {
@@ -156,6 +172,9 @@ describe('the studio rules', () => {
       expect(ɵtmStudioLocate('/pivot/columns/1/expr', 'Pivot')).toEqual({ section: 'pivotColumns', list: 'pivotColumns', index: 1, member: 'expr' });
       expect(ɵtmStudioLocate('/pivot/rows/0/attributes/2/path', 'Pivot')).toEqual({ section: 'attributes', list: 'attributes', index: 2, member: 'path' });
       expect(ɵtmStudioLocate('/pivot', 'Pivot')).toEqual({ section: 'rows' });
+      // A member of the active block the panel shows nowhere, such as the totals, is General's.
+      expect(ɵtmStudioLocate('/summary/totals', 'Summary')).toEqual({ section: 'general' });
+      expect(ɵtmStudioLocate('/pivot/rowTotals', 'Pivot')).toEqual({ section: 'general' });
       expect(ɵtmStudioLocate('/chart/measure/display', 'Chart')).toEqual({ section: 'measure', list: 'measure', index: 0, member: 'display' });
       expect(ɵtmStudioLocate('/summary/orderBy/1/expr', 'Summary')).toEqual({ section: 'orderBy', index: 1, member: 'expr' });
       expect(ɵtmStudioLocate('/filter', 'List')).toEqual({ section: 'filter' });

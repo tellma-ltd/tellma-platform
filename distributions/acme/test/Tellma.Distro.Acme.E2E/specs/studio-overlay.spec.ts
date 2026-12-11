@@ -8,24 +8,28 @@ import { signInAs } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 
-// The studio's preview over the real server (spec 0034 §12.7): with
-// Auto-preview on, a query edit runs the preview once the typing pauses,
-// while a presentation edit (a column's label) re-renders the held result
-// with no request at all; with it off, a query edit leaves the strip that
-// says the preview is out of date.
+// The studio's preview over the real server (spec 0034 §12.7, §12.8): with
+// Auto-preview on, as it starts, a query edit runs the preview once the
+// typing pauses, while a presentation edit (a column's label) re-renders the
+// held result with no request; with it off, a query edit leaves the strip
+// that says the preview is out of date. That no request follows a label
+// over time is the unit tests' to show, on fake timers.
 
 /**
  * Adds a field of the studio's fields column to the columns, through its
- * "Add to" menu.
+ * "Add to" menu, and waits for the column to land in the list.
  *
  * @param page - The studio's page.
  * @param path - The field's path, such as `CreditLimit`.
  */
 async function addColumn(page: Page, path: string): Promise<void> {
+  const items = page.locator('tm-studio-terms[data-list="columns"] .tm-studio-terms__open');
+  const before = await items.count();
   await page
     .locator(`tm-path-picker li[role="treeitem"][data-key="${path}"] > .tm-tree__row`)
     .dblclick();
   await page.getByRole('menuitem', { name: 'Columns', exact: true }).click();
+  await expect(items).toHaveCount(before + 1);
 }
 
 /**
@@ -57,28 +61,33 @@ test.describe('studio overlay', () => {
     await page.goto('/1/reports/new?root=acme.Customer');
     await expect(page.locator('tm-studio-checks')).toBeAttached();
 
-    // --- With Auto-preview on, a query edit runs the preview once the typing pauses ---
-    await page.locator('tm-switch.tm-studio-preview__auto').click();
+    // --- Auto-preview is on: once the typing pauses, the preview runs the two columns ---
+    await expect(page.locator('tm-switch.tm-studio-preview__auto [role="switch"]')).toBeChecked();
     await addColumn(page, 'Name');
     await addColumn(page, 'CreditLimit');
-    await expect.poll(() => runs.length).toBe(1);
+    // A pause between the two adds may run the first column alone; the second's run is the last.
     await expect(headers(page)).toHaveCount(2);
+    await expect(page.locator('.tm-studio-preview__stale')).toHaveCount(0);
+    const ran = runs.length;
+    expect(ran).toBeGreaterThan(0);
 
-    // --- A label is laid over the held result: no request ---
+    // --- A label is laid over the held result at once, which no run could be ---
     await page
       .locator('tm-studio-terms[data-list="columns"] .tm-studio-terms__open')
       .nth(1)
       .click();
     await page.locator('tm-studio-item-editor input[tminput]').first().fill('Credit');
     await expect(headers(page).nth(1)).toHaveText('Credit');
-    // Twice the auto-preview's pause passes with no run.
-    await page.waitForTimeout(1_200);
-    expect(runs).toHaveLength(1);
+    expect(runs).toHaveLength(ran);
 
-    // --- With it off, a query edit leaves the preview out of date ---
+    // --- With it off, a query edit leaves the preview out of date, and sends nothing ---
     await page.locator('tm-switch.tm-studio-preview__auto').click();
+    await expect(
+      page.locator('tm-switch.tm-studio-preview__auto [role="switch"]'),
+    ).not.toBeChecked();
     await addColumn(page, 'Code');
     await expect(page.locator('.tm-studio-preview__stale')).toHaveText('Preview is out of date');
-    expect(runs).toHaveLength(1);
+    await expect(headers(page)).toHaveCount(2);
+    expect(runs).toHaveLength(ran);
   });
 });

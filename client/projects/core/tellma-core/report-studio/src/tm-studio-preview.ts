@@ -21,8 +21,9 @@ import { ɵTmStudioState } from './tm-studio-state';
 // of Refresh, Export and the Auto-preview switch. Refresh is the studio's
 // Preview action, which runs the document as it stands, a new report each
 // time; a result handed over by a create's first save shows first, with no
-// run. The checks lay the presentation edits over the result, and while
-// Auto-preview is off a strip says when the preview is out of date.
+// run. The checks lay the presentation edits over the result, and a strip
+// says when the preview is out of date and no run of the definition is
+// pending, whatever the Auto-preview setting.
 
 /**
  * The studio's preview: its toolbar and the report host. Internal.
@@ -48,8 +49,8 @@ import { ɵTmStudioState } from './tm-studio-state';
       </tm-switch>
     </div>
 
-    <!-- The strip, while Auto-preview is off and the definition runs differently from what the preview shows. -->
-    @if (!state.autoPreview() && state.checks()?.stale()) {
+    <!-- The strip, while the definition runs differently from what the preview shows and no run of it is pending. -->
+    @if (state.checks()?.outdated()) {
       <p class="tm-studio-preview__stale" role="status">{{ state.text('stale') }}</p>
     }
 
@@ -61,7 +62,7 @@ import { ɵTmStudioState } from './tm-studio-state';
         mode="page"
         [held]="state.held()"
         [overlay]="state.checks()?.overlay()"
-        (ran)="state.result.set($event)"
+        (ran)="state.landed(report, $event)"
       />
     } @else {
       <p class="tm-studio-preview__empty">{{ state.text(state.root() === '' ? 'previewRoot' : 'previewEmpty') }}</p>

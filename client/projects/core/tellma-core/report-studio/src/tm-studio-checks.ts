@@ -69,10 +69,10 @@ import { type ɵTmStudioCard, type ɵTmStudioChecks, type ɵTmStudioShown, ɵTmS
 // chunk of their own: the structural rules and the lexer on every
 // keystroke; one shared Queryex draft over every expression, each span
 // mapped back to its term; a preview's and a save's 422 mapped by pointer;
-// the parameter cards' inferred types; the preview run 600 ms after a query
-// edit while Auto-preview is on, and the overlay that re-renders a
-// presentation edit with no request; the page context with the Preview and
-// Share actions; and the registered fields a save's errors focus.
+// the parameter cards' inferred types; the preview run 600 ms after an edit
+// leaves it stale while Auto-preview is on, and the overlay that re-renders
+// a presentation edit with no request; the page context with the Preview
+// and Share actions; and the registered fields a save's errors focus.
 
 /** How long the preview waits after the last query edit before it runs, in milliseconds. */
 const PREVIEW_DELAY_MS = 600;
@@ -415,18 +415,33 @@ export class TmStudioChecks implements ɵTmStudioChecks {
     return ɵtmStudioOverlay(this.#written(), ran.document, kind, this.#state.result());
   });
 
-  // Spec 0034 §12.8: a query edit freezes the last overlay until the preview runs again.
+  // Spec 0034 §12.8: a query edit freezes the last overlay until the preview runs again. While a run loads, the
+  // host still holds the last result, whose columns the new document's terms need not match by position, so the
+  // overlay laid over it stays until the new result lands.
   /** The presentation edits laid over the preview's result, which re-render it with no request. */
-  readonly overlay: Signal<TmReportOverlay | undefined> = linkedSignal<TmReportOverlay | null, TmReportOverlay | undefined>({
-    source: this.#fit,
-    computation: (fit, previous) => fit ?? previous?.value,
+  readonly overlay: Signal<TmReportOverlay | undefined> = linkedSignal<{ readonly fit: TmReportOverlay | null; readonly landed: boolean }, TmReportOverlay | undefined>({
+    source: () => ({ fit: this.#fit(), landed: this.#state.shown() === this.#state.preview() }),
+    computation: ({ fit, landed }, previous) => (landed ? (fit ?? previous?.value) : previous?.value),
   });
 
   /** Whether the definition runs differently from what the preview shows. */
   readonly stale = computed(() => this.#ran() !== null && this.#fit() === null);
 
-  /** Whether the last query edit has waited its 600 ms. */
+  /** Whether the preview waits out its 600 ms before it runs. */
+  readonly #armed = signal(false);
+
+  /** Whether the last edit that left the preview stale has waited its 600 ms. */
   readonly #due = signal(false);
+
+  /** Whether a run of the definition is loading, or due to start once the wait or the check ends. */
+  readonly #pending = computed(
+    () =>
+      this.#state.host()?.status() === 'loading' ||
+      (this.#state.autoPreview() && (this.#armed() || (this.#due() && this.problems().length === 0))),
+  );
+
+  /** Whether the out-of-date strip shows: the preview is stale and no run of the definition is pending. */
+  readonly outdated: Signal<boolean> = computed(() => this.stale() && !this.#pending());
 
   /** The preview run being timed: when it was asked for, its kind, and whether it has started loading. */
   #timing: { readonly started: number; readonly kind: TmReportKind; loading: boolean } | null = null;
@@ -558,6 +573,9 @@ export class TmStudioChecks implements ɵTmStudioChecks {
       const term = untracked(() => state.terms(source.list!))[source.index];
       if (term !== undefined) {
         state.open.set({ list: source.list, key: state.keyOf(term) });
+      } else {
+        // The term is still to be added, from the fields.
+        state.rails.update((rails) => (rails.fields ? { ...rails, fields: false } : rails));
       }
     }
     // The source may show only once its chunk loads, such as the item editor's.
@@ -594,8 +612,9 @@ export class TmStudioChecks implements ɵTmStudioChecks {
     };
     switch (source.section) {
       case 'general': {
+        // A member's control carries its name itself; any other problem focuses the section's first control.
         const member = /^\/?(title|description|code)\d?$/i.test(problem.pointer) ? problem.pointer.replace('/', '').toLowerCase() : null;
-        return pick(studio.querySelector(member === null ? '[data-section="general"]' : `[data-member="${member}"]`));
+        return member === null ? pick(studio.querySelector('[data-section="general"]')) : studio.querySelector<HTMLElement>(`[data-member="${member}"]`);
       }
       case 'parameters': {
         const key = (untracked(this.#written).parameters ?? [])[source.index ?? -1]?.key ?? '';
@@ -608,11 +627,13 @@ export class TmStudioChecks implements ɵTmStudioChecks {
       }
       default: {
         const section = studio.querySelector(`[data-section="${source.section}"]`);
-        if (source.list !== undefined && source.index !== undefined) {
+        if (source.list !== undefined && source.index !== undefined && untracked(() => this.#state.terms(source.list!))[source.index] !== undefined) {
           const editor = section?.querySelector('.tm-studio-terms__editor');
           return editor === null || editor === undefined ? null : (pick(editor, ITEM_FIELDS[source.member ?? 'expr']) ?? pick(editor));
         }
-        return pick(section);
+        // A term the list lacks, such as a chart's measure before one is added: the section's first control, else
+        // the fields a term is added from.
+        return pick(section) ?? pick(studio.querySelector('.tm-report-studio__picker'));
       }
     }
   }
@@ -769,15 +790,18 @@ export class TmStudioChecks implements ɵTmStudioChecks {
     return named === undefined ? {} : { display: 'enum', format: { ...stored?.format, enum: named } };
   }
 
-  // Spec 0034 §12.7 step 3: the preview runs 600 ms after the last query edit, an edit aborting the run in flight.
-  /** Runs the preview as the query changes while Auto-preview is on, and times each run. */
+  // Spec 0034 §12.7 step 3 and §12.8: the preview runs 600 ms after the last edit that leaves it stale, a query edit
+  // aborting the run in flight. A stale preview is one the overlay cannot fix: a query edit, or a presentation
+  // member cleared since the run, which the result's own would show through.
+  /** Runs the preview as the definition leaves it stale while Auto-preview is on, and times each run. */
   #schedulePreview(): void {
     const state = this.#state;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    // --- Each query edit restarts the wait and stops a run of another query ---
+    // --- Each query edit, and each change of staleness, restarts the wait; a query edit stops a run of another query ---
     effect(() => {
       const query = this.#query();
+      const stale = this.stale();
       untracked(() => {
         clearTimeout(timer);
         this.#due.set(false);
@@ -787,7 +811,15 @@ export class TmStudioChecks implements ɵTmStudioChecks {
           this.#timed('cancelled');
           host.cancel();
         }
-        timer = setTimeout(() => this.#due.set(true), PREVIEW_DELAY_MS);
+        // Nothing to run while the preview shows the definition, overlay included.
+        const waits = stale || this.#ranQuery() === null;
+        this.#armed.set(waits);
+        if (waits) {
+          timer = setTimeout(() => {
+            this.#armed.set(false);
+            this.#due.set(true);
+          }, PREVIEW_DELAY_MS);
+        }
       });
     });
     inject(DestroyRef).onDestroy(() => clearTimeout(timer));
@@ -801,7 +833,7 @@ export class TmStudioChecks implements ɵTmStudioChecks {
         state.details.status() === 'ready' &&
         this.draft.status() !== 'checking' &&
         this.problems().length === 0 &&
-        this.#query() !== this.#ranQuery()
+        (this.stale() || this.#ranQuery() === null)
       ) {
         untracked(() => {
           this.#due.set(false);

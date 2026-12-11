@@ -3,11 +3,11 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { TestKey } from '@angular/cdk/testing';
+import { HarnessPredicate, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, type TmJson, type TmJsonObject, type TmReportDocument } from '@tellma/core';
+import { TmApiError, type TmJson, type TmJsonObject, TmPageContexts, type TmReportDocument } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import {
   TmDetailsPageHarness,
@@ -17,7 +17,7 @@ import {
   TmShareDialogHarness,
   tmReportResultFixture,
 } from '@tellma/core-testing';
-import { TmConfirmHarness } from '@tellma/core-ui-testing';
+import { TmConfirmHarness, TmSelectHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
@@ -53,11 +53,20 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // count; a preview's and a save's 422 mapped by pointer to a span, a term, a
 // parameter card and General; the parameter cards with their inferred
 // types, a pick sent with every check, and the displays a default or an
-// enum comparison proposes; a label edit laid over the held result with no
-// request, and the strip a query edit leaves; the 600 ms auto-preview, with
-// fake timers, stopping a run an edit outdates; an order expression's
-// problems from the shared check, and F8. Share is the edit page's action,
-// once in the header's action bar.
+// enum comparison proposes; a vanished name's settings kept for the session
+// and handed to the edit studio, and a stored type or entity the uses
+// contradict dropped; a label edit laid over the held result with no
+// request, and the strip a query edit or a cleared label leaves with
+// Auto-preview off; the 600 ms auto-preview, on by default, with fake
+// timers: stopping a run an edit outdates, running again for a cleared
+// label, format member or expansion and for a display that drops one, never
+// for a chart option or a chart type with the same dimensions, and held
+// back while a problem stands; the held result keeping its overlay while a
+// run of an edited query loads; the studio page context and Preview in
+// create mode; General's fields and the definition focused from a save's
+// errors; an empty chart measure's problem focusing the fields; an order
+// expression's problems from the shared check, and F8. Share is the edit
+// page's action, once in the header's action bar.
 
 /** A stored summary of customers: their names, and the sum of their credit. */
 const DOCUMENT = {
@@ -944,6 +953,61 @@ describe('the report studio', () => {
       return labels;
     }
 
+    /**
+     * Types a value into an input, as the user's last keystroke leaves it.
+     *
+     * @param input - The input.
+     * @param value - The value.
+     */
+    function type(input: HTMLInputElement, value: string): void {
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('blur'));
+    }
+
+    /** The open item's Decimals input. */
+    function decimals(): HTMLInputElement {
+      return document.querySelector<HTMLInputElement>('tm-studio-item-editor [data-field="decimals"] input')!;
+    }
+
+    /**
+     * Lets the auto-preview's pause pass on the test's timers, then counts the runs.
+     *
+     * @returns The runs so far.
+     */
+    async function paused(): Promise<number> {
+      await vi.advanceTimersByTimeAsync(600);
+      await tmSettle();
+      return calls('reports/run').length;
+    }
+
+    /**
+     * The document a run sent.
+     *
+     * @param call - The run's call.
+     * @returns The document.
+     */
+    function ran(call: TmFakeApiCall): TmReportDocument {
+      return (call.body as { readonly inline: { readonly document: TmReportDocument } }).inline.document;
+    }
+
+    /**
+     * A run that answers only by stopping when it is aborted.
+     *
+     * @param call - The run's call.
+     * @returns The never-fulfilled answer.
+     */
+    function aborted(call: TmFakeApiCall): Promise<never> {
+      return new Promise((_, reject) =>
+        (call.options as { readonly signal: AbortSignal }).signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))),
+      );
+    }
+
+    /** The preview's column headers as shown, read without waiting for a run in flight. */
+    function shownHeaders(): string[] {
+      return [...document.querySelectorAll('tm-studio-preview [role="columnheader"]')].map((header) => header.textContent?.trim() ?? '');
+    }
+
     it("checks every expression in one draft, maps a pivot measure's QX4010 to its term, and sends a totalled summary's measures as measures", async () => {
       await start();
       discovers((body) => {
@@ -1086,11 +1150,12 @@ describe('the report studio', () => {
       ]);
     });
 
-    it('re-renders a label edit with no request, and says when a query edit leaves the preview out of date', async () => {
+    it('re-renders a label edit with no request, and with Auto-preview off says when a cleared label or a query edit leaves the preview out of date', async () => {
       await start();
       discovers();
       runsCreditAndCode();
       const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.setAutoPreview(false);
       await harness.addField('CreditLimit', 'Columns');
       await harness.addField('Code', 'Columns');
       await tmSettle();
@@ -1106,9 +1171,26 @@ describe('the report studio', () => {
       expect(await preview.getHeaders()).toEqual(['Credit', ...headers.slice(1)]);
       expect([calls('reports/run').length, await harness.getStale()]).toEqual([1, null]);
 
+      // Cleared again, the result's own header shows, with no request.
+      label.value = '';
+      label.dispatchEvent(new Event('input', { bubbles: true }));
+      await tmSettle();
+      expect([await preview.getHeaders(), calls('reports/run').length, await harness.getStale()]).toEqual([headers, 1, null]);
+
+      // A label the run had, once cleared, cannot be laid over the result: it is out of date.
+      label.value = 'Credit';
+      label.dispatchEvent(new Event('input', { bubbles: true }));
+      await refreshed(harness);
+      label.value = '';
+      label.dispatchEvent(new Event('input', { bubbles: true }));
+      await tmSettle();
+      expect([calls('reports/run').length, await harness.getStale()]).toEqual([2, 'Preview is out of date']);
+      await refreshed(harness);
+      expect([await preview.getHeaders(), await harness.getStale()]).toEqual([headers, null]);
+
       await harness.removeTerm('columns', 1);
       await tmSettle();
-      expect([calls('reports/run').length, await harness.getStale()]).toEqual([1, 'Preview is out of date']);
+      expect([calls('reports/run').length, await harness.getStale()]).toEqual([3, 'Preview is out of date']);
     });
 
     it('runs the preview 600 ms after a query edit while Auto-preview is on, never for a label, and stops a run an edit outdates', async () => {
@@ -1119,7 +1201,6 @@ describe('the report studio', () => {
         discovers();
         runsCreditAndCode();
         const harness = await open('/17/reports/new?root=acme.Customer');
-        await harness.setAutoPreview(true);
         await harness.addField('CreditLimit', 'Columns');
         await tmSettle();
         expect(calls('reports/run')).toEqual([]);
@@ -1176,6 +1257,275 @@ describe('the report studio', () => {
       expect(await harness.getSectionProblems('orderBy')).toBe('1 problem');
       await editor.press(TestKey.F8);
       expect(await editor.getSelection()).toEqual([0, 3]);
+    });
+    it('runs the preview again, Auto-preview on, once a cleared label or format member, or a display that drops one, leaves it stale', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        await start();
+        discovers();
+        runsCreditAndCode();
+        const harness = await open('/17/reports/new?root=acme.Customer');
+        await harness.addField('CreditLimit', 'Columns');
+        await vi.advanceTimersByTimeAsync(600);
+        await tmSettleUntil(() => calls('reports/run').length === 1, 'the preview runs');
+        const preview = (await harness.getPreview())!;
+        const [header] = await preview.getHeaders();
+
+        // --- A label is laid over the result; cleared before a run, the result's own header shows again ---
+        const item = await openItem(harness, 'columns', 0);
+        const label = document.querySelector<HTMLInputElement>('tm-studio-item-editor input[tminput]')!;
+        type(label, 'Credit');
+        expect([await paused(), (await preview.getHeaders())[0]]).toEqual([1, 'Credit']);
+        type(label, '');
+        expect([await paused(), (await preview.getHeaders())[0]]).toEqual([1, header]);
+
+        // --- A label the run had, cleared: the result's own may differ, so it runs ---
+        type(label, 'Credit');
+        await refreshed(harness);
+        type(label, '');
+        expect(await paused()).toBe(3);
+        expect([ran(calls('reports/run')[2]!).list?.columns, await harness.getStale()]).toEqual([[{ path: 'CreditLimit' }], null]);
+
+        // --- A format member the run had, cleared ---
+        type(decimals(), '0');
+        expect(await paused()).toBe(3);
+        await refreshed(harness);
+        type(decimals(), '');
+        expect(await paused()).toBe(5);
+
+        // --- A display that takes no decimals drops the member the run had ---
+        type(decimals(), '1');
+        await refreshed(harness);
+        await (await item.getSelect('display'))!.selectOption('Integer');
+        expect(await paused()).toBe(7);
+        expect(ran(calls('reports/run')[6]!).list?.columns).toEqual([{ path: 'CreditLimit', display: 'integer' }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('runs the preview again, Auto-preview on, once a cleared expansion leaves it stale', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        await start();
+        discovers();
+        // The runs answer only by stopping when the next one aborts them.
+        rig.api.respond('reports/run', (call: TmFakeApiCall) => aborted(call));
+        const harness = await open('/17/reports/new?root=acme.Customer');
+        await harness.switchKind('Pivot');
+        await harness.addField('Name', 'Rows');
+        await harness.addField('CreditLimit', 'Measures (sum)');
+        await openItem(harness, 'rows', 0);
+        await (await (await harness.getItem())!.getSwitch('expand'))!.toggle();
+        await vi.advanceTimersByTimeAsync(600);
+        await tmSettleUntil(() => calls('reports/run').length === 1, 'the preview runs');
+        expect(ran(calls('reports/run')[0]!).pivot?.rows).toEqual([{ path: 'Name', expand: false }]);
+
+        // A harness waits for the run in flight to settle, so the switch is pressed directly.
+        document.querySelector<HTMLInputElement>('tm-studio-item-editor [data-field="expand"] input')!.click();
+        expect(await paused()).toBe(2);
+        expect(ran(calls('reports/run')[1]!).pivot?.rows).toEqual([{ path: 'Name' }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('re-renders a chart option and a chart type with the same dimensions with no request, Auto-preview on', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        await start();
+        discovers();
+        rig.api.respond('reports/run', () =>
+          tmReportResultFixture('Chart', {
+            root: 'acme.Customer',
+            columns: [{ path: 'CustomerType' }, { role: 'Measure', type: 'Numeric', expression: 'sum(CreditLimit)', scale: 2 }],
+            rows: [['Retail', '100.00']],
+          }),
+        );
+        const harness = await open('/17/reports/new?root=acme.Customer');
+        await harness.switchKind('Chart');
+        await harness.addField('CustomerType', 'Dimensions');
+        await harness.addField('CreditLimit', 'Measure (sum)');
+        await vi.advanceTimersByTimeAsync(600);
+        await tmSettleUntil(() => calls('reports/run').length === 1, 'the preview runs');
+
+        await (await harness.getSwitch('Markers'))!.toggle();
+        expect(await paused()).toBe(1);
+        const chartType = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(
+          new HarnessPredicate(TmSelectHarness, { ancestor: '[data-section="chartType"]' }),
+        );
+        await chartType.selectOption('Bar');
+        expect(await paused()).toBe(1);
+        expect(await harness.getStale()).toBeNull();
+        // A pie takes the one dimension too.
+        await chartType.selectOption('Pie');
+        expect(await paused()).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the overlay over the held result while a run of an edited query loads, and lays the new one once it lands', async () => {
+      await start();
+      discovers();
+      runsCreditAndCode();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.setAutoPreview(false);
+      await harness.addField('CreditLimit', 'Columns');
+      await harness.addField('Code', 'Columns');
+      await refreshed(harness);
+      const [first] = await (await harness.getPreview())!.getHeaders();
+      await openItem(harness, 'columns', 1);
+      type(document.querySelector<HTMLInputElement>('tm-studio-item-editor input[tminput]')!, 'Ident');
+      await tmSettle();
+      expect(shownHeaders()).toEqual([first, 'Ident']);
+
+      // The next run answers when the test says.
+      let land: (result: TmJsonObject) => void = () => undefined;
+      rig.api.respond('reports/run', () => new Promise((resolve) => (land = resolve)));
+      await harness.removeTerm('columns', 0);
+      await tmSettle();
+      // A harness waits for the run in flight to settle, so Refresh is pressed directly.
+      document.querySelector<HTMLButtonElement>('tm-studio-preview button')!.click();
+      await tmSettleUntil(() => calls('reports/run').length === 2, 'the second run starts');
+      expect(shownHeaders()).toEqual([first, 'Ident']);
+
+      land(tmReportResultFixture('List', { root: 'acme.Customer', columns: [{ path: 'Code' }], rows: [['Acme']] }) as unknown as TmJsonObject);
+      await tmSettleUntil(() => shownHeaders().length === 1, 'the second run lands');
+      expect(shownHeaders()).toEqual(['Ident']);
+    });
+
+    it('holds the auto-preview back while a problem stands, and runs once none is left', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        await start();
+        discovers((body) => ({
+          diagnostics: JSON.stringify(body['filters'] ?? []).includes('Nme') ? [{ clause: 'filters[0]', start: 0, length: 3, code: 'QX2001', arguments: {} }] : [],
+        }));
+        runsCreditAndCode();
+        const harness = await open('/17/reports/new?root=acme.Customer');
+        // A rule's problem: no column yet. Then the draft's, which stands once a column is added.
+        await (await harness.getFilter())!.setValue('Nme = 1');
+        await tmSettleUntil(() => checked.some((body) => JSON.stringify(body['filters'] ?? []).includes('Nme')), 'the filter is checked');
+        expect(await paused()).toBe(0);
+        await harness.addField('CreditLimit', 'Columns');
+        await tmSettleUntil(() => document.querySelector('[data-section="filter"] .tm-studio-definition__count') !== null, 'the check answers');
+        expect(await paused()).toBe(0);
+        await vi.advanceTimersByTimeAsync(1_200);
+        expect([calls('reports/run'), await harness.getStale()]).toEqual([[], null]);
+
+        await (await harness.getFilter())!.setValue('Code = 1');
+        await tmSettleUntil(() => document.querySelector('.tm-studio-checks__badge') === null, 'the check passes');
+        expect(await paused()).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps a vanished parameter's settings for the session, unsaved, and hands them to the edit studio a create's save opens", async () => {
+      await start();
+      discovers();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.addField('Name', 'Columns');
+      const filter = (await harness.getFilter())!;
+      await filter.setValue('Name = @Who');
+      await tmSettleUntil(() => document.querySelector('[data-parameter="who"]') !== null, 'the card shows');
+      type(document.querySelector<HTMLInputElement>('[data-parameter="who"] input[tminput]')!, 'Person');
+      await tmSettle();
+
+      // Gone, then back: the settings return with the name.
+      await filter.setValue('');
+      await tmSettleUntil(() => document.querySelector('[data-parameter="who"]') === null, 'the card goes');
+      await filter.setValue('Name = @Who');
+      await tmSettleUntil(() => document.querySelector('[data-parameter="who"]') !== null, 'the card returns');
+      expect(document.querySelector<HTMLInputElement>('[data-parameter="who"] input[tminput]')!.value).toBe('Person');
+
+      // Gone at the save: not written, and the edit studio holds them.
+      await filter.setValue('');
+      await tmSettleUntil(() => document.querySelector('[data-parameter="who"]') === null, 'the card goes');
+      savesAs9();
+      await save();
+      await tmSettleUntil(() => TestBed.inject(Router).url === '/17/reports/9/studio', 'the edit studio opens');
+      expect(written(calls('reports/save')[0]!).parameters).toBeUndefined();
+      await tmSettleUntil(() => document.querySelector('tm-studio-checks') !== null, 'the checks load');
+      await (await (await studio()).getFilter())!.setValue('Name = @Who');
+      await tmSettleUntil(() => document.querySelector('[data-parameter="who"]') !== null, 'the card returns');
+      expect(document.querySelector<HTMLInputElement>('[data-parameter="who"] input[tminput]')!.value).toBe('Person');
+    });
+
+    it("drops a stored type and entity the parameter's uses now contradict", async () => {
+      await start();
+      discovers(() => ({ parameters: [{ name: 'Limit', sites: [], type: 'Numeric', conflicts: [], entity: 'acme.CustomerType' }] }));
+      const stored = { ...DOCUMENT, filter: 'CreditLimit > @Limit', parameters: [{ key: 'Limit', type: 'String', entity: 'acme.Customer', label: 'Limit' }] };
+      rig.api.respond('reports/get', () => read({ definitionJson: JSON.stringify(stored) }));
+      rig.api.respond('reports/save', (call: TmFakeApiCall) => read((call.body as { readonly entities: readonly TmJsonObject[] }).entities[0]!));
+      await open('/17/reports/5/studio');
+      await tmSettleUntil(() => document.querySelector('[data-parameter="limit"]') !== null, 'the card shows');
+      // The card shows the stored type, then the inferred one once the stored one goes.
+      await tmSettleUntil(() => document.querySelector('[data-parameter="limit"] [data-field="type"]')?.textContent?.trim() === 'Number', 'the stored type goes');
+      await tmSettle();
+
+      await save();
+      await tmSettleUntil(() => calls('reports/save').length === 1, 'the save goes');
+      expect(written(calls('reports/save')[0]!).parameters).toEqual([{ key: 'Limit', label: 'Limit' }]);
+    });
+
+    it('registers the studio page context with its problems and visible data, and Preview in create mode', async () => {
+      await start();
+      discovers();
+      runsCreditAndCode();
+      await open('/17/reports/new?root=acme.Customer');
+      const context = TestBed.inject(TmPageContexts).current()!;
+      expect([context.kind, context.entity, context.routeTemplate]).toEqual(['studio', 'core.Report', '/:t/reports/new']);
+      expect(context.state()).toEqual({ report: null, root: 'acme.Customer', reportKind: 'List', dirty: false, problems: 1 });
+      expect(context.errors()).toEqual([expect.objectContaining({ source: 'validation', code: 'Report.TermCount', path: '/list/columns' })]);
+      expect(context.visible?.()).toBeUndefined();
+
+      // Preview runs the document as it stands, problems and all: the server is the validator.
+      await press('studio.preview');
+      await tmSettleUntil(() => calls('reports/run').length === 1 && context.visible?.() !== undefined, 'the preview runs');
+      expect(context.visible!()!.columns.map(({ path }) => path)).toEqual(['CreditLimit', 'Code']);
+    });
+
+    it("focuses General's control, and the definition's first problem, from a save's errors", async () => {
+      await start();
+      discovers();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.addField('Name', 'Columns');
+      await tmSettle();
+      rig.api.respond('reports/save', () =>
+        Promise.reject(
+          invalid([
+            { code: 'Unique', path: 'entities[0].title', message: 'This title is taken.' },
+            { code: 'Report.TermCount', path: 'entities[0].definitionJson', message: 'Too many columns.', arguments: { pointer: '/list/columns', count: 101, min: 1, max: 100 } },
+          ]),
+        ),
+      );
+      await save();
+      await tmSettleUntil(() => document.querySelector('tm-details-summary') !== null, 'the save is refused');
+      const summary = (await (await page()).getErrorSummary())!;
+      const items = await summary.getItems();
+      expect(await Promise.all(items.map((item) => item.isLink()))).toEqual([true, true]);
+
+      await items[0]!.activate();
+      await tmSettleUntil(() => document.activeElement?.closest('[data-member="title"]') != null, 'the title takes focus');
+      // The item collapses the list; opened again, the definition's item shows its first problem.
+      await summary.toggle();
+      await (await summary.getItems())[1]!.activate();
+      await tmSettleUntil(() => document.activeElement?.closest('[data-section="columns"]') != null, 'the columns take focus');
+    });
+
+    it("focuses the fields from an empty chart measure's problem", async () => {
+      await start();
+      discovers();
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      await harness.switchKind('Chart');
+      await harness.addField('CustomerType', 'Dimensions');
+      await tmSettleUntil(() => document.querySelector('.tm-studio-checks__badge') !== null, 'the problem shows');
+      expect(await harness.getSectionProblems('measure')).toBe('1 problem');
+      const [label] = await problems(harness);
+      await (await harness.openProblems()).clickItem(label!);
+      await tmSettleUntil(() => document.activeElement?.closest('.tm-report-studio__picker') != null, 'the fields take focus');
     });
   });
 });

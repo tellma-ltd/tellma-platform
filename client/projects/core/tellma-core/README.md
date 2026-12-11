@@ -292,13 +292,20 @@ card also holds Required, the label per slot, the Default, the display and forma
 and the compared entity, or an entity to pick for a number. A Default of a whole year, quarter,
 day or week proposes the `integer` display without grouping, and a comparison with an enum
 property proposes its named labels. A name no expression holds any more keeps its settings for
-the session, unsaved. A preview's or a save's `422` maps by its `pointer`: to a term, a span, a
-parameter card, or General. The problems show as an error badge in the top row, whose list
+the session, unsaved, and a create's first save hands those settings to the edit studio. A name the
+expressions use that the list lacks counts toward the limit, and its key is checked where it is
+first used. A preview's or a save's `422` maps by its `pointer`: to a term, a span, a parameter
+card, or General for any pointer the panel shows nowhere else, such as the totals. A problem with
+a term still to be added, such as a chart's missing measure, focuses its section, else the fields. The problems show as an error badge in the top row, whose list
 focuses each problem's source, its span selected, and each section's heading shows its count.
-With Auto-preview on, the preview runs 600 ms after the last query edit once no problem is left,
-and an edit stops the run it outdates; a presentation edit (a label, display, format, expansion,
-or a chart's options or type with the same dimension count) re-renders the held result through
-the host's `overlay`, with no request. With it off, a strip says "Preview is out of date". The
+Auto-preview is on unless the author turns it off. The preview then runs 600 ms after the last
+edit that leaves it stale, once no problem is left, and a query edit stops the run it outdates. A
+presentation edit (a label, display, format, expansion, or a chart's options or type with the same
+dimension count) re-renders the held result through the host's `overlay`, with no request. A
+presentation member cleared since the run, such as a label or a format member a new display drops,
+leaves the preview stale, since the result's own would show through. While a run loads, the held
+result keeps the overlay it had. Whenever the preview is stale and no run is pending, a strip says
+"Preview is out of date". The
 checks also register the `studio` page context, the `studio.preview` action in both modes, the
 `studio.share` action on the edit page (in the header's action bar, which opens the share dialog
 while the user's grants and the record leave share or publish open), and General's controls and

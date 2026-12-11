@@ -468,7 +468,7 @@ export class TmReportStudioHarness extends ComponentHarness {
   /**
    * The preview's out-of-date strip.
    *
-   * @returns Its text, or `null` while the preview is current or Auto-preview is on.
+   * @returns Its text, or `null` while the preview is current or a run of the definition is pending.
    */
   async getStale(): Promise<string | null> {
     return ((await (await this.#stale())?.text()) ?? null)?.trim() ?? null;

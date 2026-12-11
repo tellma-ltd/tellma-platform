@@ -41,6 +41,7 @@ export class TmReportStudio {
     protected readonly copyUrl: Signal<_angular_router.UrlTree | null>;
     protected readonly definitionId: string;
     protected readonly fieldsId: string;
+    protected readonly idle: _angular_core.WritableSignal<boolean>;
     protected openAddTo(node: TmPathNode): void;
     protected readonly openGlyph: TmIconSource;
     protected readonly panelSize: Signal<number>;
