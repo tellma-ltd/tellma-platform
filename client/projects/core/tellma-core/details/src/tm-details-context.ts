@@ -47,6 +47,15 @@ export interface TmDetailsFieldRef {
   readonly secret?: boolean;
   /** Focuses the control: opens its tab, expands its card, then focuses it. */
   focus(): void;
+  /**
+   * The field's own wording of a server error, in place of the server's,
+   * which the error summary lists; absent, or `null` for a code, keeps the
+   * server's message.
+   *
+   * @param code - The error's code, such as `Fk.NotFound`.
+   * @returns The message, or `null` for the server's.
+   */
+  message?(code: string): string | null;
 }
 
 /** A rendered child collection, as the kit registers it. */

@@ -327,6 +327,15 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The registered fields, in registration order. */
   readonly fields = signal<ReadonlyMap<string, TmDetailsFieldRef>>(new Map());
 
+  /**
+   * Hears how each Save ends, as it ends and before the page moves on, by
+   * the outcome `tm.details.save` records: `ok`, `client-invalid`,
+   * `validation`, `conflict`, `declined`, `deleted`, `step-up` or `error`.
+   * Internal: a page that reports its own save telemetry, such as the
+   * dashboard editor, sets it while it shows.
+   */
+  ɵsaveEnded: ((outcome: string) => void) | null = null;
+
   /** The registered child collections. */
   readonly collections = signal<ReadonlyMap<string, TmDetailsCollectionRef>>(new Map());
 

@@ -216,6 +216,7 @@ export interface TmDetailsFieldRef {
     focus(): void;
     readonly label: Signal<string>;
     readonly labelKey: string;
+    message?(code: string): string | null;
     readonly secret?: boolean;
 }
 

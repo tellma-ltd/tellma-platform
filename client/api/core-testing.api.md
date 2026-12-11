@@ -210,6 +210,53 @@ export interface TmDashboardBox {
 }
 
 // @public
+export class TmDashboardEditorHarness extends ComponentHarness {
+    addFirstWidget(): Promise<void>;
+    getLabel(): Promise<string | null>;
+    getTile(filters: TmDashboardEditorTileHarnessFilters): Promise<TmDashboardEditorTileHarness>;
+    getTiles(filters?: TmDashboardEditorTileHarnessFilters): Promise<TmDashboardEditorTileHarness[]>;
+    getTitles(): Promise<string[]>;
+    static hostSelector: string;
+    isEmpty(): Promise<boolean>;
+}
+
+// @public
+export class TmDashboardEditorTileHarness extends ComponentHarness {
+    chooseMenu(...path: readonly string[]): Promise<void>;
+    focusGrip(): Promise<void>;
+    getGripLabel(): Promise<string | null>;
+    getKey(): Promise<string>;
+    getMenuLabels(submenu?: string): Promise<string[]>;
+    getPlacement(): Promise<TmDashboardTilePlacement>;
+    getProblem(): Promise<string | null>;
+    getTitle(): Promise<string>;
+    static hostSelector: string;
+    isGripFocused(): Promise<boolean>;
+    isInvalid(): Promise<boolean>;
+    pressKey(key: TmDashboardGripKey, modifiers?: {
+        readonly shift?: boolean;
+    }): Promise<void>;
+    static with(options?: TmDashboardEditorTileHarnessFilters): HarnessPredicate<TmDashboardEditorTileHarness>;
+}
+
+// @public
+export interface TmDashboardEditorTileHarnessFilters extends BaseHarnessFilters {
+    readonly key?: string;
+    readonly title?: string | RegExp;
+}
+
+// @public
+export class TmDashboardGalleryHarness extends ComponentHarness {
+    choose(title: string): Promise<void>;
+    getEntries(group: 'built-in' | 'other' | 'saved'): Promise<string[]>;
+    getGroupHeadings(): Promise<string[]>;
+    getKind(): Promise<string | null>;
+    static hostSelector: string;
+    search(text: string): Promise<void>;
+    showKind(label: string): Promise<void>;
+}
+
+// @public
 export class TmDashboardGridHarness extends ComponentHarness {
     getLabel(): Promise<string | null>;
     getTile(filters: TmDashboardTileHarnessFilters): Promise<TmDashboardTileHarness>;
@@ -219,9 +266,13 @@ export class TmDashboardGridHarness extends ComponentHarness {
 }
 
 // @public
+export type TmDashboardGripKey = 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'Delete';
+
+// @public
 export class TmDashboardPageHarness extends ComponentHarness {
     addWidgets(): Promise<void>;
     canAddWidgets(): Promise<boolean>;
+    getEditor(): Promise<TmDashboardEditorHarness | null>;
     getEmptyHeading(): Promise<string | null>;
     getGrid(): Promise<TmDashboardGridHarness | null>;
     getView(): Promise<TmDashboardPageView>;
@@ -232,7 +283,18 @@ export class TmDashboardPageHarness extends ComponentHarness {
 }
 
 // @public
-export type TmDashboardPageView = 'empty' | 'grid' | 'loading';
+export type TmDashboardPageView = 'editor' | 'empty' | 'grid' | 'loading';
+
+// @public
+export class TmDashboardSettingsHarness extends ComponentHarness {
+    addParameter(): Promise<void>;
+    done(): Promise<void>;
+    getBoundWarning(): Promise<string | null>;
+    getParameters(): Promise<string[]>;
+    static hostSelector: string;
+    removeAnyway(): Promise<void>;
+    removeParameter(key: string): Promise<void>;
+}
 
 // @public
 export class TmDashboardTileHarness extends ComponentHarness {
@@ -1601,6 +1663,17 @@ export function tmWarmTenant(store: TmClientStore, partition: Extract<TmPartitio
 export interface TmWarmTenantOptions {
     readonly at?: number;
     readonly entityTags?: Readonly<Record<string, string>>;
+}
+
+// @public
+export class TmWidgetDialogHarness extends ComponentHarness {
+    done(): Promise<void>;
+    getParameters(): Promise<string[]>;
+    getRefusal(key: string): Promise<string | null>;
+    getSource(key: string): Promise<string>;
+    getSourceOptions(key: string): Promise<string[]>;
+    static hostSelector: string;
+    setSource(key: string, option: string): Promise<void>;
 }
 
 ```

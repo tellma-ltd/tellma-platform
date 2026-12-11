@@ -40,7 +40,7 @@ export { tmBindWidgetArguments, type TmBoundArguments } from './src/tm-bind-widg
 export { tmDashboardPage, type TmHeldExpansion, type TmHeldTile, type TmTileReport } from './src/tm-dashboard-context';
 
 // What a widget type's body reads from its tile, and how it reports its runs.
-export { injectTmWidget, type TmWidgetContext, type TmWidgetRun, type TmWidgetTick } from './src/tm-widget-context';
+export { injectTmWidget, type TmWidgetContext, type TmWidgetRun, type TmWidgetSettingsEditorInputs, type TmWidgetTick } from './src/tm-widget-context';
 // The token a widget body reads its context from, for the testing package's fake dashboard.
 export { TM_WIDGET_CONTEXT as ɵTM_WIDGET_CONTEXT } from './src/tm-widget-context';
 

@@ -35,6 +35,29 @@ export interface TmWidgetRun {
   readonly totalsOmitted?: boolean;
 }
 
+/**
+ * What a widget type's settings editor receives, as its inputs, in the
+ * dashboard editor's widget dialog: the widget's settings, and the write
+ * that replaces them in the working copy, so drafts and Cancel follow.
+ *
+ * @example
+ * ```ts
+ * export default class CashPositionSettings {
+ *   readonly settings = input<TmJson | null>(null);
+ *   readonly change = input.required<TmWidgetSettingsEditorInputs['change']>();
+ *   protected pick(account: number): void {
+ *     this.change()({ ...(this.settings() as object), account });
+ *   }
+ * }
+ * ```
+ */
+export interface TmWidgetSettingsEditorInputs {
+  /** The widget's settings, parsed; `null` when it has none. */
+  readonly settings: TmJson | null;
+  /** Replaces the widget's settings; `null` clears them. */
+  readonly change: (settings: TmJson | null) => void;
+}
+
 /** What a widget type's body reads from its tile, and how it reports its run. */
 export interface TmWidgetContext {
   /** The widget's key on its grid, such as `w42` or `home.to-me`. */

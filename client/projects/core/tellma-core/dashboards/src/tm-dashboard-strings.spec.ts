@@ -4,8 +4,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import { tmEnglish, type TmStringTree } from '@tellma/core';
+import { TM_DASHBOARD_EDITOR_STRINGS_AR } from '@tellma/locale-ar/dashboard-editor-strings';
 import { TM_DASHBOARDS_STRINGS_AR } from '@tellma/locale-ar/dashboards-strings';
 
+import { TM_DASHBOARD_EDITOR_STRINGS_EN } from './tm-dashboard-editor-strings';
 import { TM_DASHBOARD_PAGE_STRINGS_EN } from './tm-dashboard-page-strings';
 import { TM_DASHBOARD_STRINGS_EN, TM_HOME_STRINGS_EN } from './tm-dashboard-strings';
 
@@ -14,7 +16,8 @@ import { TM_DASHBOARD_STRINGS_EN, TM_HOME_STRINGS_EN } from './tm-dashboard-stri
 // to English mid-page, and an argument it drops or invents deletes a value
 // from the sentence or renders empty text. The pack's `home` scope holds the
 // home page's title too, since the shallow merge under `tm` replaces the
-// scope.
+// scope. The dashboard editor's strings are checked against their own part
+// the same way.
 
 /**
  * Each message of a string tree by its dotted key path.
@@ -66,6 +69,20 @@ describe("the home page's, the dashboard grid's and the dashboard page's strings
     expect([...arabic.keys()].sort()).toEqual([...english.keys()].sort());
     for (const [path, message] of english) {
       expect({ path, names: argumentsOf(arabic.get(path)) }).toEqual({ path, names: argumentsOf(message) });
+    }
+  });
+});
+
+describe("the dashboard editor's strings", () => {
+  it('have their Arabic under the same keys, each message with the English arguments', () => {
+    // A plural's or a select's case text is no argument: only a name that a comma or a brace closes counts, once.
+    const names = (message: string | undefined): string[] => [...new Set([...(message ?? '').matchAll(/\{(\w+)\s*[,}]/g)].map(([, name]) => name!))].sort();
+    const english = messages(TM_DASHBOARD_EDITOR_STRINGS_EN);
+    const arabic = messages(TM_DASHBOARD_EDITOR_STRINGS_AR['dashboardEditor'] as TmStringTree);
+
+    expect([...arabic.keys()].sort()).toEqual([...english.keys()].sort());
+    for (const [path, message] of english) {
+      expect({ path, names: names(arabic.get(path)) }).toEqual({ path, names: names(message) });
     }
   });
 });

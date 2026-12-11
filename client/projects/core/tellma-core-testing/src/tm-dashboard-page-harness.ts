@@ -5,15 +5,16 @@
 
 import { ComponentHarness } from '@angular/cdk/testing';
 
+import { TmDashboardEditorHarness } from './tm-dashboard-editor-harness';
 import { TmDashboardGridHarness } from './tm-dashboard-grid-harness';
 
 // A stored dashboard's page as a test reads it: whether it shows its grid,
-// its empty state or nothing yet, the empty state's heading and its "Add
+// its editor, its empty state or nothing yet, the empty state's heading and its "Add
 // widgets", whether it is presented, and its parameter bar, which renders
 // in the details header's band, outside the page's own element.
 
-/** What a dashboard page shows: its grid, its empty state, or nothing while the record or the arguments are read. */
-export type TmDashboardPageView = 'grid' | 'empty' | 'loading';
+/** What a dashboard page shows: its grid, its editor in edit and create mode, its empty state, or nothing while the record, the arguments or the editor load. */
+export type TmDashboardPageView = 'grid' | 'editor' | 'empty' | 'loading';
 
 /**
  * Harness for a stored dashboard's page, `tm-dashboard-page`, inside the
@@ -30,14 +31,14 @@ export class TmDashboardPageHarness extends ComponentHarness {
   /** The page's host. */
   static hostSelector = 'tm-dashboard-page';
 
-  /** The empty state, when the dashboard has no widgets. */
-  readonly #empty = this.locatorForOptional('tm-empty-state');
+  /** The empty state, when the dashboard has no widgets; the editor's own empty canvas is the editor's. */
+  readonly #empty = this.locatorForOptional('tm-dashboard-page > tm-empty-state');
 
   /** The empty state's heading. */
-  readonly #emptyHeading = this.locatorForOptional('tm-empty-state .tm-empty-state__heading');
+  readonly #emptyHeading = this.locatorForOptional('tm-dashboard-page > tm-empty-state .tm-empty-state__heading');
 
   /** The empty state's "Add widgets". */
-  readonly #addWidgets = this.locatorForOptional('tm-empty-state [tmEmptyStateActions]');
+  readonly #addWidgets = this.locatorForOptional('tm-dashboard-page > tm-empty-state [tmEmptyStateActions]');
 
   /** The parameter bar, in the header's band. */
   readonly #bar = this.documentRootLocatorFactory().locatorForOptional('tm-report-parameter-bar');
@@ -45,11 +46,14 @@ export class TmDashboardPageHarness extends ComponentHarness {
   /**
    * What the page shows.
    *
-   * @returns The grid, the empty state, or `loading` before either.
+   * @returns The grid, the editor, the empty state, or `loading` before any.
    */
   async getView(): Promise<TmDashboardPageView> {
     if ((await this.getGrid()) !== null) {
       return 'grid';
+    }
+    if ((await this.getEditor()) !== null) {
+      return 'editor';
     }
     return (await this.#empty()) === null ? 'loading' : 'empty';
   }
@@ -61,6 +65,15 @@ export class TmDashboardPageHarness extends ComponentHarness {
    */
   getGrid(): Promise<TmDashboardGridHarness | null> {
     return this.locatorForOptional(TmDashboardGridHarness)();
+  }
+
+  /**
+   * The editor, which shows in edit and create mode once its chunk loads.
+   *
+   * @returns The editor's harness; `null` in view mode, and while it loads.
+   */
+  getEditor(): Promise<TmDashboardEditorHarness | null> {
+    return this.locatorForOptional(TmDashboardEditorHarness)();
   }
 
   /**

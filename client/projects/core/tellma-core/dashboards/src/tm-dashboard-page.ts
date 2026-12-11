@@ -183,12 +183,19 @@ function sameArgs(a: TmReportArgs, b: TmReportArgs): boolean {
       }
     </ng-template>
 
-    @if (ready()) {
+    @if (ready() && details.mode() !== 'view') {
+      <!-- Edit and create mode: the editor, a chunk of its own, in the grid's place -->
+      @if (editor(); as component) {
+        <ng-container *ngComponentOutlet="component; inputs: { label: title(), parameters: args(), held: held() }" />
+      }
+    } @else if (ready()) {
       @if (model().widgets.length === 0) {
         <!-- No widgets: the empty state, which offers to add some to a user who may edit -->
         <tm-empty-state icon="layout-dashboard" [heading]="text('empty')">
           @if (details.can.edit()) {
-            <button tmButton tmEmptyStateActions type="button" variant="primary" (click)="details.edit()">{{ text('addWidgets') }}</button>
+            <button tmButton tmEmptyStateActions type="button" variant="primary" (pointerenter)="prefetch()" (focus)="prefetch()" (click)="details.edit()">
+              {{ text('addWidgets') }}
+            </button>
           }
         </tm-empty-state>
       } @else {
@@ -206,8 +213,8 @@ function sameArgs(a: TmReportArgs, b: TmReportArgs): boolean {
             [refreshMinutes]="model().refreshMinutes"
             [view]="view()"
             [presenting]="presenting()"
-            [mode]="details.mode() === 'view' ? 'view' : 'edit'"
-            [held]="held"
+            mode="view"
+            [held]="held()"
           />
         </div>
       }
@@ -287,8 +294,17 @@ export class TmDashboardPage {
   /** Whether the page shows its body: the record and the arguments are read. */
   protected readonly ready: Signal<boolean> = computed(() => this.#args() !== null);
 
-  /** What a return restores of each report tile, read once as the page opens. */
-  protected held: Readonly<Record<string, TmHeldTile>> = {};
+  /** What each report tile shows at once: a return's, read as the page opens, then what the grid or the editor last showed as the other takes over. */
+  protected readonly held = signal<Readonly<Record<string, TmHeldTile>>>({});
+
+  /** The editor's component, once its chunk loads. */
+  protected readonly editor = signal<Type<unknown> | null>(null);
+
+  /** The editor's chunk, once asked for. */
+  #editorChunk: Promise<Type<unknown>> | null = null;
+
+  /** The editor, while it shows. */
+  private readonly editorOutlet = viewChild(NgComponentOutlet);
 
   /** The URL's query, kept current with each navigation. */
   readonly #query = signal(this.#queryOf(this.#router.url));
@@ -408,6 +424,7 @@ export class TmDashboardPage {
     });
 
     this.#registerActions(this.#registerContext());
+    this.#editMode();
     this.#presentMode();
     this.#watchTiles();
     this.#destroyRef.onDestroy(() => this.#remember());
@@ -475,7 +492,7 @@ export class TmDashboardPage {
         reruns += rerun ? 1 : 0;
         held[widget.key] = rerun ? { ...tile, rerun } : tile;
       }
-      this.held = held;
+      this.held.set(held);
       if (reruns > 0) {
         this.#telemetry.event('tm.dashboard.refreshed', { trigger: 'resume', tiles: ɵtmTileBucket(reruns) });
       }
@@ -1042,6 +1059,80 @@ export class TmDashboardPage {
     }
     void this.#wakeLock?.release().catch(() => undefined);
     this.#wakeLock = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Edit mode
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Loads the editor's chunk, once; Edit's menu entry, the More menu that
+   * holds it and the empty state's Add widgets ask for it ahead of the
+   * click. Internal: the template's prefetch calls it.
+   *
+   * @returns The editor's component.
+   */
+  prefetch(): Promise<Type<unknown>> {
+    this.#editorChunk ??= import('./tm-dashboard-editor').then((module) => module.TmDashboardEditor as Type<unknown>);
+    return this.#editorChunk;
+  }
+
+  /**
+   * Swaps the editor in for the grid in edit and create mode (spec 0035
+   * §13): its chunk loads ahead of Edit's click, on the pointer or focus
+   * reaching the More menu or Edit; each side hands the other what its
+   * tiles show, so neither runs a tile again.
+   */
+  #editMode(): void {
+    // --- The chunk, ahead of Edit: the More menu's trigger and Edit's entry, while the record may be edited ---
+    const ahead = (event: Event): void => {
+      const target = event.target as Element | null;
+      if (target?.closest?.('[data-tm-action="details.edit"], .tm-page-action-bar__more') != null && untracked(this.details.can.edit)) {
+        void this.prefetch().catch(() => undefined);
+      }
+    };
+    this.#document.addEventListener('pointerover', ahead, true);
+    this.#document.addEventListener('focusin', ahead, true);
+    this.#destroyRef.onDestroy(() => {
+      this.#document.removeEventListener('pointerover', ahead, true);
+      this.#document.removeEventListener('focusin', ahead, true);
+    });
+
+    // --- The swap: the side that leaves hands over what its tiles show; the editor loads when first needed ---
+    let editing: boolean | null = null;
+    effect(() => {
+      const now = this.details.mode() !== 'view';
+      untracked(() => {
+        if (editing !== null && now !== editing) {
+          const editor = this.editorOutlet()?.componentInstance as { ɵheld?: () => Readonly<Record<string, TmHeldTile>> } | null | undefined;
+          const grid = this.grid();
+          const held = now
+            ? grid === undefined
+              ? null
+              : Object.fromEntries(
+                  untracked(grid.ɵtileViews).flatMap((view) => {
+                    const tile = view.ɵheld();
+                    return tile === undefined ? [] : [[untracked(view.tile).key, tile]];
+                  }),
+                )
+            : (editor?.ɵheld?.() ?? null);
+          if (held !== null) {
+            this.held.set(held);
+          }
+        }
+        editing = now;
+        if (now && this.editor() === null) {
+          // A failed load is said, and the next edit asks for the chunk again.
+          this.prefetch().then(
+            (component) => this.editor.set(component),
+            () => {
+              this.#editorChunk = null;
+              void this.#injector.get(LiveAnnouncer).announce(this.text('editorFailed'), 'assertive');
+            },
+          );
+        }
+      });
+    });
   }
 
   // ---------------------------------------------------------------------------

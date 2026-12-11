@@ -1904,7 +1904,9 @@ chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `
 grid's label, beside the title the route reads from the primary) when its first component is; the
 dashboards page's tabs and empty states are the server's (`Core_Dashboard_Tab_All`,
 `Core_Dashboard_Empty_All` and the rest), as the reports page's are, so no bundle carries them; the
-stored dashboard's page registers `tm.dashboardPage` from its chunk. `@tellma/core/attention`
+stored dashboard's page registers `tm.dashboardPage` from its chunk, and its editor registers
+`tm.dashboardEditor` from the editor's chunk, whose Arabic is in
+`@tellma/locale-ar/dashboard-editor-strings`. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
 `@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the schedule page's `tm.admin.schedules` and the outgoing email page's its keys under `tm.admin.emails`, beside the primary's filter label, from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
@@ -1985,6 +1987,32 @@ Escape, Back or leaving full screen to exit. While presenting, the `dashboard` p
 in a page scope of its own that holds only Full screen and Exit presentation, so the details host's
 actions and their shortcuts are out of reach. The page registers the `dashboard` page context and
 its actions, and reports `tm.dashboard.*` telemetry.
+
+In edit and create mode the page swaps the grid for the editor (`tm-dashboard-editor`), a chunk of
+its own that loads when the user may edit and points at Edit or the action bar's More, or opens the
+editor; the tiles it shows keep what the grid showed, with no run, and hand it back when editing
+ends. The canvas lays the working copy out on the same twelve columns, each tile inert behind a
+grip: the grip's arrows move the tile a column or a row (Left and Right mirrored right to left),
+Shift with them resizes it, Delete removes it, and each change is announced; a pointer drag on the
+grip previews the layout an animation frame at a time from the layout it began with, scrolls at
+the edges, and writes once on drop, while Escape cancels it. The placement rules are pure
+functions in `dashboards/src/tm-dashboard-arrange.ts`: clamp to the columns, push the tiles below
+down, then compact upward. Each tile's edit menu offers Edit widget, Size (the named widths,
+Taller and Shorter) and Move (Up, Down, To start, To end), and Remove. Add widget opens the
+gallery, whose Reports list holds the built-in reports the user may run apart from the saved
+reports the user reads, and whose Other list holds the other widget types; an added tile takes the
+first column below the lowest tile and focus moves to its grip, and a report with a required
+parameter that nothing feeds opens the widget's dialog. The widget's dialog edits its titles,
+refresh interval, its type's settings editor (whose inputs are `TmWidgetSettingsEditorInputs`) and
+the source of each report parameter: the same-key dashboard parameter, another one, a fixed value or
+the report's default, which it refuses for a required parameter with no default. The dashboard's
+settings dialog edits the titles, code, refresh interval and the parameters, and names the tiles a
+parameter feeds before removing it. Both dialogs edit the working copy as the user types, and Done
+closes them. A refused Save's problems land on the tiles (a row's problem marks its tile, and its
+summary item focuses the tile's grip), on the dialogs' fields, and in the summary, which words a
+stored report the saver cannot read as `Dashboard_ReportInvisible`; the editor reports
+`tm.dashboard.edited` once per operation and way, and `tm.dashboard.saved` with each Save's outcome.
+`@tellma/core-testing` has a harness for the editor, its tiles, the gallery and both dialogs.
 
 ## The search page's query model
 

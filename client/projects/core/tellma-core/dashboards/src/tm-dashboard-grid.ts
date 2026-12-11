@@ -185,7 +185,7 @@ export class TmDashboardGrid {
 
   /** The tiles, in reading order, with their places. */
   protected readonly layout: Signal<readonly TmGridTile[]> = computed(() => {
-    // --- Each widget's type: its body, its header and its access ---
+    // --- Each widget's type: its body, its header and its access; the editor's resolver keeps in step ---
     const tiles = new Map<string, TmTileModel>();
     const shown: TmDashboardWidgetModel[] = [];
     for (const widget of this.widgets()) {

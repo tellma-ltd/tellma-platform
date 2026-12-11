@@ -28,6 +28,7 @@ import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 import { TM_SHELL_STRINGS_AR } from '@tellma/locale-ar/shell-strings';
 import { TM_PINS_STRINGS_AR } from '@tellma/locale-ar/pins-strings';
 import { TM_DETAILS_STRINGS_AR } from '@tellma/locale-ar/details-strings';
+import { TM_DASHBOARD_EDITOR_STRINGS_AR } from '@tellma/locale-ar/dashboard-editor-strings';
 import { TM_DASHBOARDS_STRINGS_AR } from '@tellma/locale-ar/dashboards-strings';
 import { TM_REPORTS_STRINGS_AR } from '@tellma/locale-ar/reports-strings';
 import { TM_STUDIO_STRINGS_AR } from '@tellma/locale-ar/studio-strings';
@@ -430,7 +431,7 @@ describe("the platform's Arabic plurals", () => {
 });
 
 describe('tmArabic', () => {
-  it("loads the platform's table, its shell's, pinned bar's, details page's, dashboards', report host's, report studio's, Queryex tools', search page's, support tools', attention panels' and stock admin pages' parts and the component library's, each from its own entry point", async () => {
+  it("loads the platform's table, its shell's, pinned bar's, details page's, dashboards', dashboard editor's, report host's, report studio's, Queryex tools', search page's, support tools', attention panels' and stock admin pages' parts and the component library's, each from its own entry point", async () => {
     const arabic = tmArabic();
     expect(arabic).toMatchObject({ code: 'ar', dir: 'rtl' });
     await expect(arabic.strings()).resolves.toEqual({
@@ -440,6 +441,7 @@ describe('tmArabic', () => {
         ...TM_PINS_STRINGS_AR,
         ...TM_DETAILS_STRINGS_AR,
         ...TM_DASHBOARDS_STRINGS_AR,
+        ...TM_DASHBOARD_EDITOR_STRINGS_AR,
         ...TM_REPORTS_STRINGS_AR,
         ...TM_STUDIO_STRINGS_AR,
         ...TM_QUERYEX_STRINGS_AR,
@@ -452,7 +454,7 @@ describe('tmArabic', () => {
     });
   });
 
-  it("keeps the shell's, the pinned bar's, the details page's, the dashboards', the report host's, the report studio's, the Queryex tools', the search page's, the support tools', the attention panels' and the stock admin pages' parts apart from the platform's table and from each other", () => {
+  it("keeps the shell's, the pinned bar's, the details page's, the dashboards', the dashboard editor's, the report host's, the report studio's, the Queryex tools', the search page's, the support tools', the attention panels' and the stock admin pages' parts apart from the platform's table and from each other", () => {
     // The merge under `tm` is shallow, so a scope in two tables would lose one side.
     const scopes = [
       TM_STRINGS_AR,
@@ -460,6 +462,7 @@ describe('tmArabic', () => {
       TM_PINS_STRINGS_AR,
       TM_DETAILS_STRINGS_AR,
       TM_DASHBOARDS_STRINGS_AR,
+      TM_DASHBOARD_EDITOR_STRINGS_AR,
       TM_REPORTS_STRINGS_AR,
       TM_STUDIO_STRINGS_AR,
       TM_QUERYEX_STRINGS_AR,
