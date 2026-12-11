@@ -131,6 +131,26 @@ export async function tilesSettled(page: Page, timeout = 20_000): Promise<void> 
 }
 
 /**
+ * Waits until the dashboard's header band has settled: its parameter bar
+ * shows, no field still draws its placeholder, and either a field's control
+ * or the compact bar's button shows. The band's chunks load after the
+ * record, and may land after the tiles' runs are sent, so a flow that
+ * measures the body waits for them first.
+ *
+ * @param page - The page, on a dashboard that declares parameters.
+ */
+export async function headerSettled(page: Page): Promise<void> {
+  const bar = page.locator('main tm-report-parameter-bar');
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('.tm-report-parameter-field__placeholder')).toHaveCount(0);
+  await expect(
+    bar
+      .locator('tm-report-parameter-control:visible, .tm-report-parameter-bar__compact:visible')
+      .first(),
+  ).toBeVisible();
+}
+
+/**
  * One of the page's actions, by its id, such as `dashboard.refresh`: a button
  * of the action bar, or an item of its More menu once open.
  *
@@ -498,12 +518,12 @@ export interface ReadDashboard {
   readonly widgets: readonly {
     /** The widget's type, such as `core.report`. */
     readonly type: string;
-    /** A stored report's id. */
-    readonly reportId: number | null;
-    /** A coded report's key. */
-    readonly reportKey: string | null;
-    /** Its settings, as JSON. */
-    readonly settingsJson: string | null;
+    /** A stored report's id; absent or `null` when it has none. */
+    readonly reportId?: number | null;
+    /** A coded report's key; absent or `null` when it has none. */
+    readonly reportKey?: string | null;
+    /** Its settings, as JSON; absent or `null` when it has none. */
+    readonly settingsJson?: string | null;
   }[];
 }
 

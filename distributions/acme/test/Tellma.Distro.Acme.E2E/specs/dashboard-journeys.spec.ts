@@ -236,7 +236,7 @@ test.describe('the Sales overview journeys', () => {
     expect(exposureRuns.at(-1)?.body).toEqual({});
   });
 
-  test('Sales overview made in the editor: its parameters in Dashboard settings, two reports from the gallery, a binding, and a save', async ({
+  test('Sales overview made in the editor: its parameters in Dashboard settings, its widgets from the gallery, a binding, and a save', async ({
     page,
     lang,
     text,
@@ -255,7 +255,7 @@ test.describe('the Sales overview journeys', () => {
     await settings.getByRole('button', { name: DASHBOARD_TEXT[lang].done, exact: true }).click();
     await expect(settings).toHaveCount(0);
 
-    // --- The gallery: the coded credit exposure report, then the stored Sales by center ---
+    // --- The gallery: the coded credit exposure report, the stored Sales by center, then My assignments ---
     const gallery = page.locator('tm-dashboard-gallery');
     await dashboardAction(page, 'dashboard.add-widget').click();
     await gallery
@@ -273,8 +273,15 @@ test.describe('the Sales overview journeys', () => {
     await expect(gallery).toHaveCount(0);
     // Each report's required parameter is fed, Year by its key, so no widget dialog opens.
     await expect(page.locator('tm-widget-dialog')).toHaveCount(0);
+    await dashboardAction(page, 'dashboard.add-widget').click();
+    await gallery.locator('.tm-dashboard-gallery__kinds').getByRole('radio').nth(1).check();
+    await gallery
+      .locator('[data-group="other"] .tm-dashboard-gallery__entry')
+      .filter({ hasText: text.toMe })
+      .click();
+    await expect(gallery).toHaveCount(0);
     const cells = page.locator(DASHBOARD.cell);
-    await expect(cells).toHaveCount(2);
+    await expect(cells).toHaveCount(3);
 
     // --- A binding: the credit exposure tile's Customer named in its widget dialog ---
     await cells.filter({ hasText: reports.creditExposure }).locator(DASHBOARD.cellOptions).click();
@@ -284,24 +291,31 @@ test.describe('the Sales overview journeys', () => {
     await page
       .getByRole('option', { name: DASHBOARD_TEXT[lang].dashboardParameter, exact: true })
       .click();
+    // The source takes the first declared parameter, Customer; the flow names Year, then
+    // Customer again, so the stored binding is the second select's own last write.
     await expect(binding).toHaveCount(2);
-    await binding.nth(1).click();
-    await page.getByRole('option', { name: 'Customer', exact: true }).click();
     await expect(binding.nth(1)).toHaveText('Customer');
-    await page
-      .locator('tm-widget-dialog')
-      .getByRole('button', { name: DASHBOARD_TEXT[lang].done, exact: true })
-      .click();
+    // A last pick re-picks Customer, the value the select holds, before Escape closes the dialog.
+    for (const key of ['Year', 'Customer', 'Customer']) {
+      await binding.nth(1).click();
+      await expect(page.getByRole('listbox')).toBeVisible();
+      await page.getByRole('option', { name: key, exact: true }).click();
+      await expect(binding.nth(1)).toHaveText(key);
+      // A pick of the value the select already holds closes its list a frame later than a
+      // change does; until then the list holds the focus and takes the next key.
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+    }
+    await page.keyboard.press('Escape');
     await expect(page.locator('tm-widget-dialog')).toHaveCount(0);
 
-    // --- Save: the new dashboard's page, its two report tiles ---
+    // --- Save: the new dashboard's page, its three tiles ---
     await save(page);
     await expect(page).toHaveURL(/\/1\/dashboards\/\d+(?:$|[?#])/);
     const id = Number(/\/dashboards\/(\d+)/.exec(new URL(page.url()).pathname)![1]);
     saved = { id, title, widgetIds: [] };
-    await expect(page.locator(DASHBOARD.tile)).toHaveCount(2);
+    await expect(page.locator(DASHBOARD.tile)).toHaveCount(3);
 
-    // --- The stored dashboard: §10.2's parameters, both reports, and the binding ---
+    // --- The stored dashboard: §10.2's parameters, its three widgets, and the binding ---
     const stored = await readDashboard(page, client, id);
     expect(stored.title).toBe(title);
     expect(JSON.parse(stored.parametersJson ?? 'null')).toMatchObject([
@@ -315,9 +329,12 @@ test.describe('the Sales overview journeys', () => {
     const pivot = await reportId(page, client, SALES_BY_CENTER);
     const exposure = stored.widgets.find((widget) => widget.reportKey === CREDIT_EXPOSURE_KEY);
     expect(
-      stored.widgets.map((widget) => [widget.type, widget.reportId ?? widget.reportKey]).sort(),
+      stored.widgets
+        .map((widget) => [widget.type, widget.reportId ?? widget.reportKey ?? null])
+        .sort(),
     ).toEqual(
       [
+        ['core.assignments-to-me', null],
         ['core.report', CREDIT_EXPOSURE_KEY],
         ['core.report', pivot],
       ].sort(),
@@ -334,46 +351,52 @@ test.describe('the Sales overview journeys', () => {
     text,
     newContext,
   }) => {
+    // Two contexts, each signed in and each opening the editor: more than the default 60 s can hold.
+    test.setTimeout(120_000);
     saved = await saveSalesOverview(page, client);
     const [, , assignments] = saved.widgetIds as [number, number, number];
     const other = await (await newContext()).newPage();
-    await openTenant(other, cast.admin);
-    await holdUserWrites(other.context());
-    const start = lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
+    try {
+      await openTenant(other, cast.admin);
+      await holdUserWrites(other.context());
+      const start = lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
 
-    // --- Both edit; the other context makes My assignments a column narrower and saves first ---
-    for (const each of [page, other]) {
-      await each.goto(`/1/dashboards/${saved.id}?p.Year=${YEAR}`);
-      await tilesSettled(each);
-      await openEditor(each, lang, 3);
+      // --- Both edit; the other context makes My assignments a column narrower and saves first ---
+      for (const each of [page, other]) {
+        await each.goto(`/1/dashboards/${saved.id}?p.Year=${YEAR}`);
+        await tilesSettled(each);
+        await openEditor(each, lang, 3);
+      }
+      const theirs = cell(other, assignments);
+      await theirs.locator(DASHBOARD.grip).focus();
+      await other.keyboard.press(`Shift+${start}`);
+      await expect.poll(async () => (await placement(theirs)).span).toBe(11);
+      await save(other);
+
+      // --- This context makes it two columns narrower; its save meets the newer version ---
+      const mine = cell(page, assignments);
+      await mine.locator(DASHBOARD.grip).focus();
+      await page.keyboard.press(`Shift+${start}`);
+      await page.keyboard.press(`Shift+${start}`);
+      await expect.poll(async () => (await placement(mine)).span).toBe(10);
+      await page.locator('main [data-tm-action="details.save"]').click();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toContainText(text.conflictTitle);
+      await expect(dialog).toContainText(text.conflictSelf);
+
+      // --- Reload the saved version: the other context's layout ---
+      await dialog.getByRole('button', { name: text.reloadSaved }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(async () => {
+          const shown = page.locator(`[data-tile="w${String(assignments)}"]`).first();
+          return (await placement(shown)).span;
+        })
+        .toBe(11);
+    } finally {
+      // Its held writes are aborted, not left to reach the shared administrator's preferences.
+      await releaseUserWrites(other);
     }
-    const theirs = cell(other, assignments);
-    await theirs.locator(DASHBOARD.grip).focus();
-    await other.keyboard.press(`Shift+${start}`);
-    await expect.poll(async () => (await placement(theirs)).span).toBe(11);
-    await save(other);
-
-    // --- This context makes it two columns narrower; its save meets the newer version ---
-    const mine = cell(page, assignments);
-    await mine.locator(DASHBOARD.grip).focus();
-    await page.keyboard.press(`Shift+${start}`);
-    await page.keyboard.press(`Shift+${start}`);
-    await expect.poll(async () => (await placement(mine)).span).toBe(10);
-    await page.locator('main [data-tm-action="details.save"]').click();
-    const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toContainText(text.conflictTitle);
-    await expect(dialog).toContainText(text.conflictSelf);
-
-    // --- Reload the saved version: the other context's layout ---
-    await dialog.getByRole('button', { name: text.reloadSaved }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect
-      .poll(async () => {
-        const shown = page.locator(`[data-tile="w${String(assignments)}"]`).first();
-        return (await placement(shown)).span;
-      })
-      .toBe(11);
-    await releaseUserWrites(other);
   });
 
   test("a share reaches the viewer's bell, whose row opens the dashboard with the lock on the tiles the viewer may not read", async ({
@@ -382,6 +405,9 @@ test.describe('the Sales overview journeys', () => {
     lang,
     newContext,
   }) => {
+    // Two sign-ins, a warm-up and the bell's wait of up to 30 s, the job poller's longest
+    // interval, besides the tiles' settles: more than the default 60 s can hold.
+    test.setTimeout(150_000);
     saved = await saveSalesOverview(page, client);
     const [pivot, exposure, assignments] = saved.widgetIds as [number, number, number];
     await page.goto(`/1/dashboards/${saved.id}?p.Year=${YEAR}`);
@@ -410,37 +436,43 @@ test.describe('the Sales overview journeys', () => {
     // on four workers, and past 5 s under a full run's load. Warm, the route reads the
     // notification and redirects within 30 ms.
     const viewer = await (await newContext()).newPage();
-    await signInAs(viewer, cast.auditor);
-    await warmUp(viewer, '/1');
-    await viewer.goto('/1');
-    await attentionButton(viewer, 'bell').click();
-    const row = attentionPanel(viewer, 'bell')
-      .locator('[data-tm-row]')
-      .filter({ hasText: saved.title });
-    // A job of its own delivers the notification, nudged by the share; un-nudged, the worker's
-    // poll picks it up within its 30 s ceiling, and the open panel takes it as the hub says so.
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await row.locator('[data-tm-row-control]').first().click();
-    // The row opens through the notification's own address, which marks it read and redirects.
-    await expect(viewer).toHaveURL(new RegExp(`/1/dashboards/${String(saved.id)}(?:$|[?#])`));
+    // The auditor's own preference writes, such as the recents, are held: the principal is shared.
+    await holdUserWrites(viewer.context());
+    try {
+      await signInAs(viewer, cast.auditor);
+      await warmUp(viewer, '/1');
+      await viewer.goto('/1');
+      await attentionButton(viewer, 'bell').click();
+      const row = attentionPanel(viewer, 'bell')
+        .locator('[data-tm-row]')
+        .filter({ hasText: saved.title });
+      // A job of its own delivers the notification, nudged by the share; un-nudged, the worker's
+      // poll picks it up within its 30 s ceiling, and the open panel takes it as the hub says so.
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await row.locator('[data-tm-row-control]').first().click();
+      // The row opens through the notification's own address, which marks it read and redirects.
+      await expect(viewer).toHaveURL(new RegExp(`/1/dashboards/${String(saved.id)}(?:$|[?#])`));
 
-    // --- Both report tiles show the lock; My assignments is the auditor's own ---
-    await tilesSettled(viewer);
-    for (const id of [pivot, exposure]) {
-      await expect(tile(viewer, id).locator('tm-empty-state')).toContainText(
-        DASHBOARD_TEXT[lang].forbidden,
-      );
+      // --- Both report tiles show the lock; My assignments is the auditor's own ---
+      await tilesSettled(viewer);
+      for (const id of [pivot, exposure]) {
+        await expect(tile(viewer, id).locator('tm-empty-state')).toContainText(
+          DASHBOARD_TEXT[lang].forbidden,
+        );
+      }
+      await expect(tile(viewer, assignments).locator('tm-assignments-widget')).toBeVisible();
+
+      // --- The share dialog warns, per tile, that the auditor cannot read its data ---
+      await dashboardAction(page, 'dashboard.share').click();
+      await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
+      // The dialog reads a report's data securables from its root alone, and a dashboard has no
+      // root, so no tile's warning shows. A known gap, pinned as it stands so its fix shows; the
+      // steps above fail as usual.
+      test.fail(true, 'The share dialog warns of no tile whose data a grantee cannot read.');
+      await expect(dialog.locator('[data-tm-warning]').first()).toBeVisible();
+    } finally {
+      await releaseUserWrites(viewer);
     }
-    await expect(tile(viewer, assignments).locator('tm-assignments-widget')).toBeVisible();
-
-    // --- The share dialog warns, per tile, that the auditor cannot read its data ---
-    await dashboardAction(page, 'dashboard.share').click();
-    await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
-    // The dialog reads a report's data securables from its root alone, and a dashboard has no
-    // root, so no tile's warning shows. A known gap, pinned as it stands so its fix shows; the
-    // steps above fail as usual.
-    test.fail(true, 'The share dialog warns of no tile whose data a grantee cannot read.');
-    await expect(dialog.locator('[data-tm-warning]').first()).toBeVisible();
   });
 
   test("the pivot takes the dashboard's Year, as its own Year parameter is named alike", async ({
@@ -499,7 +531,7 @@ test.describe('the home journey', () => {
     text,
   }) => {
     const summaries = { inbox: inboxSummary(0), assignments: assignmentsSummary(0) };
-    await serveSummaries(page.context(), summaries);
+    const reads = await serveSummaries(page.context(), summaries);
     await serveVerbs(page.context());
     const hub = await hubEvents(page);
     await signInAs(page, cast.user);
@@ -516,11 +548,19 @@ test.describe('the home journey', () => {
 
     // --- Live: an assignment arrives over the hub, and its row shows ---
     await warmUp(page, '/1');
+    const booted = reads.assignments;
     await page.goto('/1');
     await expect(heading).toBeVisible();
+    // The boot's own read is answered and the hub is up before the summary changes, so the row
+    // can come only from the read the event starts.
+    await expect.poll(() => reads.assignments).toBeGreaterThan(booted);
+    await hub.connected();
+    await expect(rows).toHaveCount(0);
     summaries.assignments = assignmentsSummary(1, 1, [servedAssignment(9_521)]);
+    const changed = reads.assignments;
     await hub.send('assignments.changed');
     await expect(rows).toHaveCount(1);
+    expect(reads.assignments, 'the event read the summary again').toBeGreaterThan(changed);
 
     // --- Warm, with every server request held: the home and the assignment, from the device ---
     const hold = await holdNetwork(page);

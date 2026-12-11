@@ -26,6 +26,7 @@ import {
   serveSummaries,
 } from '../support/attention';
 import { deleteDashboards, saveSalesOverview, tilesSettled } from '../support/dashboards';
+import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { reportSettled } from '../support/reports';
@@ -627,14 +628,18 @@ test.describe('warm launch, dashboard pages', () => {
     const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
     await page.goto('/1');
     const client = (await call).headers()['tellma-client']!;
+    // The page's preference writes, such as the recents, are held: the administrator is shared.
+    await holdUserWrites(page.context());
     const saved = await saveSalesOverview(page, client);
     const path = `/1/dashboards/${saved.id}?p.Year=2024`;
+    // Released in the finally block, so a failure before the pin cannot hold the clean-up's request.
+    let hold: Awaited<ReturnType<typeof holdNetwork>> | null = null;
     try {
       await page.goto(path);
       await tilesSettled(page);
 
       // --- Warm, with every server request held, a few times: the title row ---
-      const hold = await holdNetwork(page);
+      hold = await holdNetwork(page);
       const shown: number[] = [];
       for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
         await page.goto(path, { waitUntil: 'commit' });
@@ -656,15 +661,13 @@ test.describe('warm launch, dashboard pages', () => {
         true,
         "A warm dashboard draws no skeleton under its title row while its record's read waits.",
       );
-      try {
-        await expect(page.locator(DASHBOARD_SKELETON).first()).toBeVisible({
-          timeout: WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
-        });
-      } finally {
-        await hold.release();
-      }
+      await expect(page.locator(DASHBOARD_SKELETON).first()).toBeVisible({
+        timeout: WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      });
     } finally {
+      await hold?.release();
       await deleteDashboards(page, client, [saved.id]);
+      await releaseUserWrites(page);
     }
   });
 });

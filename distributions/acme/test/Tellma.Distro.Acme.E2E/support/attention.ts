@@ -459,6 +459,14 @@ export interface ServedSummaries {
 /** A summary that is never answered: its reads hang until the page goes. */
 export const HANG = 'hang';
 
+/** How many reads of each summary {@link serveSummaries} has answered, or held, so far. */
+export interface SummaryReads {
+  /** The inbox summary's reads. */
+  inbox: number;
+  /** The assignments summary's reads. */
+  assignments: number;
+}
+
 /**
  * Answers a context's reads of a tenant's inbox and assignments summaries
  * with the given documents, read afresh for every call, so a flow changes
@@ -468,14 +476,16 @@ export const HANG = 'hang';
  * @param context - The context.
  * @param summaries - What each read answers with.
  * @param tenantId - The tenant, 1 when omitted.
- * @returns A promise that settles once the routes are installed.
+ * @returns The reads so far, which grow as the pages read the summaries again.
  */
 export async function serveSummaries(
   context: BrowserContext,
   summaries: ServedSummaries,
   tenantId = 1,
-): Promise<void> {
-  const answer = (pick: () => unknown) => async (route: Route) => {
+): Promise<SummaryReads> {
+  const reads: SummaryReads = { inbox: 0, assignments: 0 };
+  const answer = (kind: keyof SummaryReads, pick: () => unknown) => async (route: Route) => {
+    reads[kind]++;
     const body = pick();
     if (body === HANG) {
       // Left unanswered: the read hangs as a server that never answers would.
@@ -485,12 +495,13 @@ export async function serveSummaries(
   };
   await context.route(
     (url) => url.pathname === `/${tenantId}/api/web/inbox/summary`,
-    answer(() => summaries.inbox),
+    answer('inbox', () => summaries.inbox),
   );
   await context.route(
     (url) => url.pathname === `/${tenantId}/api/web/assignments/summary`,
-    answer(() => summaries.assignments),
+    answer('assignments', () => summaries.assignments),
   );
+  return reads;
 }
 
 /** The inbox's verbs, by their routes under `inbox/`. */
@@ -541,6 +552,8 @@ export interface HubEvents {
    * @param payload - The event's payload, such as a `cache.changed` event's tag; none when omitted.
    */
   send(name: string, payload?: unknown): Promise<void>;
+  /** Waits until the page's latest connection has finished its handshake and takes events. */
+  connected(): Promise<void>;
 }
 
 /** The character that ends each message of the realtime connection's JSON protocol. */
@@ -581,9 +594,13 @@ export async function hubEvents(page: Page, tenantId = 1): Promise<HubEvents> {
       });
     },
   );
+  const connected = async (): Promise<void> => {
+    await expect.poll(() => latest !== null, { message: 'the hub connected' }).toBe(true);
+  };
   return {
+    connected,
     send: async (name, payload = null) => {
-      await expect.poll(() => latest !== null, { message: 'the hub connected' }).toBe(true);
+      await connected();
       const event = { name, tenantId, payload };
       latest!.send(
         `${JSON.stringify({ type: 1, target: 'event', arguments: [event] })}${RECORD_SEPARATOR}`,

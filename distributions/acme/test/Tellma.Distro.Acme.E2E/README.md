@@ -307,7 +307,9 @@ the development host on `ACME_WEB` or with another worktree.
   needs known badges or rows serves the user's summaries (`serveSummaries`, with
   `inboxSummary`, `assignmentsSummary`, `servedNotice` and `servedAssignment`) and the verbs
   (`serveVerbs`), and pushes its own events down the real hub (`hubEvents`), so the user's real
-  inbox and assignments never change; `attentionStored` waits until the device holds the copies a
+  inbox and assignments never change; a flow that checks an event's effect waits for the boot's
+  own read (the count `serveSummaries` returns) and the hub's handshake (`connected`) before it
+  changes what the next read gets; `attentionStored` waits until the device holds the copies a
   warm launch renders from. The assignment flows hand real invoices between the approvers
   through the invoices' own actions.
 - The report flows (spec 0034) take their parts from `support/reports.ts`: the texts in both
@@ -337,7 +339,8 @@ the development host on `ACME_WEB` or with another worktree.
   unloads.
 - The dashboard and home flows (spec 0035) take their parts from `support/dashboards.ts`: the
   texts in both languages (`DASHBOARD_TEXT`), the page's tiles and the editor's cells (`tile`,
-  `cell`, `placement`, `tilesSettled`), the editor (`openEditor`, `cancelEdit`, `dragTowardStart`)
+  `cell`, `placement`, `tilesSettled`), the header band once its fields have drawn
+  (`headerSettled`), the editor (`openEditor`, `cancelEdit`, `dragTowardStart`)
   and its announcements (`recordAnnouncements`), and "Sales overview", the Customer and Year
   dashboard over the stored pivot, the coded credit exposure report and My assignments, which each
   flow saves through the server under a fresh title and deletes when it ends

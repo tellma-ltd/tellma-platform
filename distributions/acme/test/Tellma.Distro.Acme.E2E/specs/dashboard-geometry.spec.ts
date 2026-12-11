@@ -14,6 +14,7 @@ import {
   boxesOf,
   dashboardAction,
   deleteDashboards,
+  headerSettled,
   holdRuns,
   recordTileRuns,
   saveSalesOverview,
@@ -31,7 +32,9 @@ import { type Box, restoreLanguage, storedLanguage } from '../support/shell';
 // data that replaces it, a silent refresh the scheduler starts under
 // Playwright's clock, a silent refresh that fails, a forced refresh that
 // fails, and a language switch, where the boxes mirror; and the page never
-// shifts. A tile is nine 30 px rows high, 10 px apart, whatever it shows.
+// shifts, but for the header band that appears when the record lands
+// (spec 0035 §12.3), whose fields draw before anything is measured. A tile
+// is nine 30 px rows high, 10 px apart, whatever it shows.
 // The grid lays the tiles side by side from a column 768 px wide, and one
 // above another in reading order below it; from 1,920 px it is a centred
 // column 1,600 px wide, and present mode lifts the cap. The pull-request
@@ -89,6 +92,20 @@ function measure(page: Page): Promise<Box[]> {
 function parseRect(rect: string): Box {
   const [x, y, width, height] = rect.split(/[, x]/).map(Number) as [number, number, number, number];
   return { x, y, width, height };
+}
+
+/**
+ * Whether a shift's source is the body band moving down: the header band
+ * appearing above it as the record lands.
+ *
+ * @param source - The shift's source.
+ * @returns Whether it is.
+ */
+function isBandAppearing(source: AcmeShift['sources'][number]): boolean {
+  return (
+    source.node.startsWith('section.tm-details__band') &&
+    parseRect(source.currentRect).y > parseRect(source.previousRect).y
+  );
 }
 
 /**
@@ -222,6 +239,10 @@ test.describe('the dashboard geometry', () => {
     await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
     await expect.poll(() => runs.held()).toBe(2);
     await expect(page.locator(`${DASHBOARD.tile} .tm-report-host__skeleton`)).toHaveCount(2);
+    // The header band's chunks may land after the runs are sent: the body is measured once it settles.
+    await headerSettled(page);
+    // The shifts so far are the page's arrival around the tiles, which a test of its own pins.
+    const arrival = await settledShifts(page);
     const skeleton = await measure(page);
     expect(skeleton).toHaveLength(3);
     expect(
@@ -230,8 +251,6 @@ test.describe('the dashboard geometry', () => {
     ).toEqual([NINE_ROWS, NINE_ROWS, NINE_ROWS]);
     statuses['skeleton'] = await boxesOf(page.locator(STATUS));
     const grid = (await boxesOf(page.locator(DASHBOARD.grid)))[0]!;
-    // The shifts so far are the page's arrival around the tiles, which a test of its own pins.
-    const arrival = await settledShifts(page);
 
     // --- The data ---
     await runs.release();
@@ -282,6 +301,14 @@ test.describe('the dashboard geometry', () => {
       strays.map((shift) => shift.value),
       `the data's shifts not caused by a status line: ${describeShifts(strays)}`,
     ).toEqual([]);
+    // The arrival's shifts outside the grid are the next test's; inside it, none.
+    const inTiles = arrival.filter((shift) =>
+      shift.sources.some((source) => within(parseRect(source.previousRect), grid)),
+    );
+    expect(
+      inTiles.map((shift) => shift.value),
+      `the arrival's shifts inside the grid: ${describeShifts(inTiles)}`,
+    ).toEqual([]);
 
     // The status line holds an 8 px skeleton bar before the first result and an 18 px line of
     // text after it, so the body below it moves 10 px down when the data lands, and the page
@@ -295,43 +322,46 @@ test.describe('the dashboard geometry', () => {
       data.map((shift) => shift.value),
       describeShifts(data),
     ).toEqual([]);
-    // The arrival's shifts outside the grid are the next test's; inside it, none.
-    const inTiles = arrival.filter((shift) =>
-      shift.sources.some((source) => within(parseRect(source.previousRect), grid)),
-    );
-    expect(
-      inTiles.map((shift) => shift.value),
-      describeShifts(inTiles),
-    ).toEqual([]);
   });
 
-  test("the page's header and its band keep their places as the dashboard's record lands", async ({
+  test("the page's header keeps its rows, and its band its height, once the dashboard's record lands", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await recordShifts(page);
     const runs = await holdRuns(page.context());
 
-    // --- The record, the runs held: the header's rows and the band drawn ---
+    // --- The record, the runs held: the header's rows and the band drawn and settled ---
     await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
     await expect.poll(() => runs.held()).toBe(2);
     await expect(page.locator(`${DASHBOARD.tile} .tm-report-host__skeleton`)).toHaveCount(2);
-    await expect(page.locator('main tm-report-parameter-bar')).toBeVisible();
+    await headerSettled(page);
     const shifts = await settledShifts(page);
     await runs.release();
     await tilesSettled(page);
 
-    // The title row draws an 8 px placeholder in a narrower box than the title that replaces
-    // it, and nothing holds the header band's row before the dashboard's parameter bar fills
-    // it, so the band below moves about 85 px down as the record lands, then 10 px up as the
-    // bar's fields settle. A known gap, pinned as it stands so its fix shows.
+    // --- The band's appearance as the record lands moves the body down, as the page's loading design draws it ---
+    // The first shift that moves the body band down is that appearance; its band source alone is
+    // allowed, and every other source of every shift is not.
+    const appearance = shifts.findIndex((shift) => shift.sources.some(isBandAppearing));
+    const departures = shifts
+      .map((shift, index) => ({
+        ...shift,
+        sources: shift.sources.filter((source) => index !== appearance || !isBandAppearing(source)),
+      }))
+      .filter((shift) => shift.sources.length > 0);
+
+    // The title row draws an 8 px placeholder in a wider box than the title that replaces it,
+    // so the title and the row's end move as the record lands; and once the band shows, its
+    // parameter fields settle 10 px shorter, moving the body up. A known gap, pinned as it
+    // stands so its fix shows.
     test.fail(
       true,
-      "The dashboard's header grows as its record lands, moving the title row and the band.",
+      "The dashboard's title row moves as its record lands, and its band shrinks once shown.",
     );
     expect(
-      shifts.map((shift) => shift.value),
-      describeShifts(shifts),
+      departures.map((shift) => shift.value),
+      describeShifts(departures),
     ).toEqual([]);
   });
 
@@ -390,6 +420,7 @@ test.describe('the dashboard geometry', () => {
           // --- The skeleton, then the data, in the same boxes ---
           await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
           await expect.poll(() => runs.held()).toBe(2);
+          await headerSettled(page);
           const skeleton = await measure(page);
           await runs.release();
           await tilesSettled(page);

@@ -99,7 +99,7 @@ test.describe('the home geometry', () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const summaries = { inbox: inboxSummary(0), assignments: assignmentsSummary(0) };
-    await serveSummaries(page.context(), summaries);
+    const reads = await serveSummaries(page.context(), summaries);
     await serveVerbs(page.context());
     const hub = await hubEvents(page);
     await signInAs(page, cast.user);
@@ -107,6 +107,7 @@ test.describe('the home geometry', () => {
     await recordShifts(page);
 
     // --- The home, nothing assigned either way: both assignments tiles say so ---
+    const booted = reads.assignments;
     await page.goto('/1');
     await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
     const tiles = page.locator('tm-dashboard-tile');
@@ -115,11 +116,17 @@ test.describe('the home geometry', () => {
     await expect(assignments).toHaveCount(2);
     await expect(assignments.locator('tm-empty-state')).toHaveCount(2);
     const before = await boxes(tiles);
+    // The boot's own read is answered and the hub is up before the summary changes, so the row
+    // can come only from the read the event starts.
+    await expect.poll(() => reads.assignments).toBeGreaterThan(booted);
+    await hub.connected();
 
     // --- An assignment to the user arrives: its row shows in its tile, and every tile keeps its box ---
     summaries.assignments = assignmentsSummary(1, 1, [servedAssignment(9_501)]);
+    const changed = reads.assignments;
     await hub.send('assignments.changed');
     await expect(assignments.locator('[data-tm-row]')).toHaveCount(1);
+    expect(reads.assignments, 'the event read the summary again').toBeGreaterThan(changed);
     expect(await boxes(tiles)).toEqual(before);
     const shifts = await settledShifts(page);
     expect(

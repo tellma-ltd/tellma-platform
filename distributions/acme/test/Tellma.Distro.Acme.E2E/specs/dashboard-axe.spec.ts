@@ -18,7 +18,7 @@ import {
   saveSalesOverview,
   tilesSettled,
 } from '../support/dashboards';
-import { animationsFinished } from '../support/entity';
+import { animationsFinished, holdUserWrites, releaseUserWrites } from '../support/entity';
 import { KNOWN_CONTRAST, clientHeader, withoutKnownContrast } from '../support/reports';
 
 // The home and the dashboard pages under axe (spec 0035 §17, WCAG AA), in
@@ -96,6 +96,8 @@ for (const theme of ['light', 'dark'] as const) {
       test.beforeEach(async ({ page, cast }) => {
         await signInAs(page, cast.admin);
         client = await clientHeader(page);
+        // The pages' preference writes, such as the recents, are held: the administrator is shared.
+        await holdUserWrites(page.context());
       });
 
       test.afterEach(async ({ page }) => {
@@ -103,6 +105,7 @@ for (const theme of ['light', 'dark'] as const) {
           await deleteDashboards(page, client, [saved.id]);
           saved = null;
         }
+        await releaseUserWrites(page);
       });
 
       test('the home, its tiles drawn', async ({ page, text }) => {
