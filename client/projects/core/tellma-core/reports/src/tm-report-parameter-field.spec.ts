@@ -204,6 +204,31 @@ describe('TmReportParameterField', () => {
     }
   });
 
+  it('commits nothing on an Enter that ends an input method composition, in a number and a text field', async () => {
+    const cases: readonly [TmReportParameter, string, TmJson][] = [
+      [{ key: 'Year', type: 'Numeric', integer: true, display: 'integer', format: { grouping: false } }, '2027', 2027],
+      [{ key: 'Region', type: 'String' }, 'East', 'East'],
+    ];
+    for (const [parameter, typed, committed] of cases) {
+      const { page, element } = await mount(parameter);
+      const input = element.querySelector<HTMLInputElement>('input')!;
+      input.focus();
+      await userEvent.keyboard(typed);
+
+      // --- The Enter an input method takes to end its composition, by its flag and by the keyCode some engines report instead ---
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+      const legacy = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      Object.defineProperty(legacy, 'keyCode', { value: 229 });
+      input.dispatchEvent(legacy);
+      expect({ key: parameter.key, commits: page.commits }).toEqual({ key: parameter.key, commits: [] });
+
+      // --- The next Enter commits, once ---
+      await userEvent.keyboard('{Enter}');
+      expect({ key: parameter.key, commits: page.commits }).toEqual({ key: parameter.key, commits: [committed] });
+      TestBed.resetTestingModule();
+    }
+  });
+
   it("selects the option of a link's text, numbers by value and text ignoring case, and commits the option's value", async () => {
     const mounted = await mount({ key: 'Month', type: 'Numeric', display: 'monthName' }, '3.00');
     const harness = await select(mounted.fixture);

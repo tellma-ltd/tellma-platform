@@ -152,3 +152,151 @@
   - Does `OnStarting` with `ApplyIndexHeaders` override every header the static file
     middleware sets?
 - `commitOnEnter` and IME composition (`keyCode` 229).
+
+## Review 1
+
+Read only (D-424): the diff, the tests and the specs. Nothing was built or run, so two points
+below say where only a run settles them.
+
+What holds, checked by reading:
+
+- **PC-F173.** The worker's manifest names `/index.html` as its index, and the build output holds
+  no other HTML file. The worker caches that response and replays its headers, so stamping the
+  development endpoint's `index.html` closes the gap. A publish's manifest already stamped every
+  route and encoding of the shell (`StampAsset`, `SpaHostingTests`). Both new tests fail without
+  the fix: the .NET one on `Cache-Control`, the e2e one on the header comparison.
+- **The two `outgoing-emails` steps are CSP effects, not regressions.** The `data:` font is refused
+  by the app's `font-src 'self'`, which PC-215's deviation 16 already measured. The frame's remote
+  navigation is refused by the app's `frame-src 'self' blob:`. See R1-1 for how the second is
+  pinned.
+- **PC-F186's drop is clean.** No `ngsw-bypass` or `TM_WORKER_BYPASS_HEADER` anywhere, and
+  `run-supersede.spec.ts:88` keeps its `test.fail`.
+- **PC-F175, PC-F185, PC-F179.** The handler no longer returns `false`. The unit test types with a
+  real keyboard and fails without the fix. Every report and studio event now sends its kind in
+  lower case, and both studio events are asserted exactly.
+
+### Findings
+
+**R1-1 (major): the `_self`-link test pins the spec's own rule as a gap, and nothing now asserts
+what a user gets.**
+
+- Where: `distributions/acme/test/Tellma.Distro.Acme.E2E/specs/outgoing-emails.spec.ts:163-206`
+  (the title, the `test.fail` at 185-188) and the header comment at 34-38.
+- The pin points the wrong way.
+  - Spec 0032 §10.2 says "Nothing remote ever loads". PC-215's deviation 12 records the remote
+    page loading on a `_self` click as a limitation, not as wanted behaviour.
+  - Under the app's policy the frame's navigation is refused, so the limitation is gone. A
+    published app always had the policy, so this is what every user has always got.
+  - The test's title and comments say the link "should load the remote page" and call the
+    refusal "a known gap".
+- The pin never clears. None of D-496's options (A, B or C) changes `frame-src`, so PC-F172's
+  ruling leaves this test failing for good.
+- Failure scenario: every assertion after the click sits under the pin. If the viewer stops
+  showing the email again after a refused navigation (the frame left on the browser's error
+  page), or Back stops leaving the page, the test still fails "as expected" and CI stays green.
+  This is the production path, and no test holds it.
+- Suggested fix:
+  - Turn it into a passing test of the behaviour under the policy. After the click: no remote
+    request (`remote()` stays `[]`; measure it), the frame's `src` is `shown` again, the greeting
+    shows, and Back behaves as measured.
+  - The suite's watch records the one `frame-src` violation. Run the flow in a context without
+    the watch, as `service-worker.spec.ts` does, and assert that single violation there.
+  - Rename the test, correct the header comment, and reword PC-F200: what is left for Ahmad is
+    whether a `_self` link that does nothing is acceptable. PC-215's deviation 12 needs the same
+    correction.
+- The `data:` font pin is right as it stands: the frame's own policy admits the font (§10.2), and
+  D-496's option A would clear it.
+
+**R1-2 (minor): the development endpoint picks the shell by the request path's text, not by what
+it serves.**
+
+- Where: `src/core/Tellma.Core.AspNetCore/Surfaces/SpaHosting.cs:313-326`.
+- Failure scenario, on a Windows development host: `GET /%5Cindex.html`.
+  - Kestrel decodes the path to `/\index.html`, and `{**path:file}` matches it.
+  - `IsIndexAsset` compares `\index.html` with `index.html` and says no, so no header is set.
+  - The physical file provider trims leading separators, `\` included on Windows, and serves
+    `index.html` as `text/html`.
+  - A navigation there runs the shell with no policy. The 8.3 short name (`/INDEX~1.HTM`) is a
+    second spelling where the volume keeps short names.
+- Not run: this comes from reading how Kestrel and `PhysicalFileProvider` treat the path. Only a
+  request against a Windows host settles it. It needs a development host and a separate
+  injection to matter, hence minor.
+- The same check also leaves any other HTML file under the web root without a policy. Acme's
+  build has none today.
+- Suggested fix: decide in `OnStarting` from the response instead of the path. When the response's
+  `Content-Type` is `text/html`, apply the shell's headers. Add a row to
+  `SpaHostingBuildManifestTests` for a second HTML file, and one for `/%5Cindex.html` that expects
+  either a 404 or the headers.
+- While there: the guard at line 308 may never be true. For a source that is not the group's own
+  route source, group conventions run on a fresh builder before the endpoint's metadata is
+  copied in (my reading of `EndpointDataSource.GetGroupedEndpoints`, not verified). If so, every
+  manifest asset is wrapped too. That is harmless, since the headers are the same, but the
+  comment at 306 would be wrong. A debugger or a one-line assertion settles it.
+
+**R1-3 (minor): the integrate CI run is the first time most of the e2e suite runs under the
+policy. No code change is asked for.**
+
+- Where: the effect of `SpaHosting.cs:302-327` on every flow that calls `warmUp`;
+  `support/acme.ts:379-386` is the watch.
+- Before this commit, every page loaded after `warmUp` was answered by the worker with no policy.
+  The suite's watch could hear nothing there, and Trusted Types were not enforced. Now both
+  apply.
+- The implementer ran five spec files, as PLAN §7.1 item 4 allows, and that is how the two
+  `outgoing-emails` steps were found. About 120 other files have not run under the policy.
+- Only the integrate run settles it, and the nightly run for Firefox and WebKit, where
+  worker-answered pages now carry the policy as well.
+- For the orchestrator: a red e2e test on integrate is more likely a real violation the missing
+  policy hid than a flake. Each one needs a fix or a fix row, not a quarantine.
+
+**R1-4 (minor): the composition rule has no test.**
+
+- Where: `client/projects/core/tellma-core/reports/src/tm-report-parameter-control.ts:352-357`;
+  `tm-report-parameter-field.spec.ts:177-205`.
+- "Enter that ends an IME composition commits nothing" is a new rule. Deleting
+  `!event.isComposing && event.keyCode !== 229` passes every test.
+- Suggested fix: in the keyboard test, dispatch a `keydown` Enter with `isComposing: true`, and
+  one with `keyCode` 229, and expect no commit. A plain Enter then commits once.
+
+### Responses
+
+R1-1: fixed in fix1 (PC-F200 closed). The pinned test is now a passing test of what happens under the policy. Its name is "refuses the remote page a link aims at the frame itself, then shows the email again in place".
+- It runs in a context of its own, with its own `tmCspWatch`.
+- Measured in Chromium, after the click:
+  - the frame shows `chrome-error://chromewebdata/`, then the email's `blob:` again;
+  - the greeting shows again;
+  - no remote request is made (`remote()` stays `[]`);
+  - `history.length` grows by one, for the click;
+  - exactly one violation is recorded: `frame-src` blocking `https://remote.invalid`, on the email page.
+- Back shows the document again twice, as it did before, and leaves the page on the next Back. Nothing remote is requested.
+- The product needed no change. The header comment is corrected.
+- The `data:` font pin under PC-F172 is unchanged.
+- PC-215's deviation 12 still describes a remote page loading, which only happened without the policy. It is in an integrated review file, so I left it for the orchestrator.
+
+R1-2: fixed in fix1. `StampDevelopmentFiles` now sets the shell's headers in `OnStarting` on every `text/html` response, whatever the path's spelling.
+- The guard was dead. A one-off trace showed that the group convention runs before any asset's metadata is added: none of the 22 endpoints it saw carried a `StaticAssetDescriptor`. So the guard is removed, and the comment now says that every endpoint of the group is wrapped. On a manifest asset the headers equal what `StampAsset` sets.
+- New tests in `SpaHostingBuildManifestTests`:
+  - a second HTML file (`help.html`) carries the headers;
+  - a theory over `/%5Cindex.html`, `/./index.html`, `/x/../index.html` and `/INDEX.HTML` expects either a non-200 answer or the headers.
+- I put the old path check back temporarily. Then `/%5Cindex.html` and `help.html` both failed: the Windows host does serve the shell at `/%5Cindex.html` with no policy, as the review predicted. Both pass with the fix.
+
+R1-3: run with no code change needed. The whole chromium project ran once on a single worker with `TELLMA_E2E_SQL=container` and `--grep-invert "@nightly|@perf"`. 431 tests: 396 passed, 32 skipped, 3 failed. The suite's watch reported no CSP violation in any test.
+- `centers` "opens as a tree…" and `studio-overlay` "a label edit re-renders…": timing failures on a cold start. Their chunks or deferred checks had not loaded within the 5 s expectation. Each failed once and passed once in a 2-repeat rerun. At base 64754bcc (product files checked out from base) each also failed 1 of 2. These are pre-existing flakes, not CSP.
+- `admin-keyboard` "gives a new user's membership a one-hour window…": the cell read "Scheduled · …19:52–20:52" where "Active until" was expected. It passed 2 of 2 on rerun.
+  - This looks like a minute-boundary race in the product: `tmWindowWrites` floors the start to the commit minute, so the cell's state must have been read at an earlier `now`.
+  - It has nothing to do with the CSP and is out of scope; reported to the orchestrator.
+
+R1-4: fixed in fix1. `tm-report-parameter-field.spec.ts` has a new test, "commits nothing on an Enter that ends an input method composition, in a number and a text field".
+- For a number field and a text field, it dispatches a keydown Enter with `isComposing: true`, then one whose `keyCode` is 229, and expects no commit. A real Enter then commits once.
+- Mutation-checked: removing both checks, `!event.isComposing` alone, or `event.keyCode !== 229` alone each fails this test.
+
+fix1 checks:
+- .NET:
+  - AspNetCore tests with the PR filter: 1143 passed; the SpaHosting subset is 58.
+  - `dotnet format` clean.
+- Client:
+  - `lint` and `typecheck` pass.
+  - `ng test core` passed on `tm-report-parameter-field` and `tm-report-studio` (55 tests).
+  - `build` and `size:check` pass: `@tellma/core` at 57.95 / 58.
+  - Acme Release build within budgets: initialJs 244.58 / 245, corePrimaryFirstFrame 56.40 / 56.5, detailsRoute 92.40 / 92.5.
+- e2e package: `lint` and `typecheck` pass.
+- e2e on chromium and chromium-ar, `--repeat-each 3`: `outgoing-emails` and `service-worker`, 30 passed.

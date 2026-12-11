@@ -22,6 +22,9 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
         /// <summary>The hashed script on disk.</summary>
         private const string Script = "main-ABCD2345.js";
 
+        /// <summary>Another HTML document on disk, beside the shell.</summary>
+        private const string OtherPage = "help.html";
+
         [Fact]
         public async Task The_shell_fetched_as_a_file_carries_the_security_headers()
         {
@@ -45,12 +48,54 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
         }
 
         [Fact]
+        public async Task Another_HTML_document_from_disk_carries_the_security_headers()
+        {
+            using HttpResponseMessage response = await fixture.Test.Client.GetAsync("/" + OtherPage, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("<p>help</p>", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            AssertSecurityHeaders(response);
+        }
+
+        [Theory]
+        [InlineData("/%5Cindex.html")]
+        [InlineData("/./index.html")]
+        [InlineData("/x/../index.html")]
+        [InlineData("/INDEX.HTML")]
+        public async Task Another_spelling_of_the_shell_is_refused_or_carries_the_security_headers(string path)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(path, UriKind.Relative));
+            request.Headers.Add("Sec-Fetch-Mode", "same-origin");
+            using HttpResponseMessage response = await fixture.Test.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            // An HTML answer, whichever endpoint gave it, is the shell with its headers; anything
+            // else is a refusal.
+            if (response.Content.Headers.ContentType?.MediaType == "text/html")
+            {
+                AssertSecurityHeaders(response);
+            }
+            else
+            {
+                Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+            }
+        }
+
+        [Fact]
         public async Task Another_file_from_disk_carries_no_policy()
         {
             using HttpResponseMessage response = await fixture.Test.Client.GetAsync("/" + Script, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("console.log(1);", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
             Assert.False(response.Headers.Contains("Content-Security-Policy"));
+        }
+
+        /// <summary>Asserts that a response carries the shell's security headers and its cache rule.</summary>
+        /// <param name="response">The response.</param>
+        private static void AssertSecurityHeaders(HttpResponseMessage response)
+        {
+            Assert.True(response.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? policy));
+            Assert.StartsWith("default-src 'self'", Assert.Single(policy), StringComparison.Ordinal);
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.True(response.Headers.CacheControl?.NoCache);
         }
 
         /// <summary>One host for the suite, over an app on disk that a build's manifest does not list.</summary>
@@ -65,11 +110,12 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
             /// <inheritdoc />
             public async ValueTask InitializeAsync()
             {
-                // --- The app on disk: its shell and a script ---
+                // --- The app on disk: its shell, a script and another page ---
                 string webRoot = Path.Combine(_root, "wwwroot");
                 _ = Directory.CreateDirectory(webRoot);
                 await File.WriteAllTextAsync(Path.Combine(webRoot, SpaHosting.IndexFile), SpaHostingTests.IndexText, new UTF8Encoding(false), TestContext.Current.CancellationToken);
                 await File.WriteAllTextAsync(Path.Combine(webRoot, Script), "console.log(1);", new UTF8Encoding(false), TestContext.Current.CancellationToken);
+                await File.WriteAllTextAsync(Path.Combine(webRoot, OtherPage), "<p>help</p>", new UTF8Encoding(false), TestContext.Current.CancellationToken);
 
                 // --- A build's manifest that lists none of them, as the web host's own build writes it ---
                 string manifest = Path.Combine(_root, "spa.staticwebassets.endpoints.json");

@@ -137,8 +137,9 @@ A defaults bundle contributes routes of its own through the internal `IPlatformE
 seam: `MapTellma` maps each source's endpoints anonymous and tenantless, stamped as the platform's,
 so they may sit under the `api` words the audit reserves. A build's static web assets also map a
 development endpoint that serves files from disk; it is stamped like the published files, and
-the `index.html` it serves carries the shell's security headers and cache policy, since the
-service worker caches the shell from whichever endpoint answers it.
+every HTML document it serves, `index.html` under any spelling, carries the shell's security
+headers and cache policy, since the service worker caches the shell from whichever endpoint
+answers it.
 
 | Group | Route | Policy | Guard | Rate policies | Timeout |
 |---|---|---|---|---|---|

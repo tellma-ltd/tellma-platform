@@ -289,41 +289,52 @@ namespace Tellma.Core.AspNetCore.Surfaces
         }
 
         /// <summary>
-        ///     Stamps an endpoint of the assets' group; when it is the development endpoint that a
-        ///     build's manifest maps to serve files from disk, it also sets <c>index.html</c>'s headers
-        ///     on the shell it serves. The service worker caches the shell from whichever endpoint
-        ///     answers <c>/index.html</c> and answers navigations with that copy, headers and all, so a
-        ///     shell served without them would run without its content security policy. The other
-        ///     files keep the development endpoint's own headers, which follow the files as they change
-        ///     on disk.
+        ///     Stamps an endpoint of the assets' group, and sets <c>index.html</c>'s headers on every
+        ///     HTML document it serves. A build's manifest maps a development endpoint that serves files
+        ///     from disk, whose own headers follow the files as they change; the service worker caches
+        ///     the shell from whichever endpoint answers <c>/index.html</c> and answers navigations with
+        ///     that copy, headers and all, so a shell served without them would run without its content
+        ///     security policy. The headers follow what the response is rather than how its path is
+        ///     spelled, so a spelling the file provider resolves to the shell gets them too. The
+        ///     group's conventions run before an asset's own metadata is added, so every endpoint of
+        ///     the group is wrapped; on a manifest's asset the headers are the ones its own convention
+        ///     sets (<see cref="StampAsset" />).
         /// </summary>
         /// <param name="endpoint">The endpoint.</param>
         /// <param name="policy">The content security policy of <c>index.html</c>.</param>
         private static void StampDevelopmentFiles(EndpointBuilder endpoint, string policy)
         {
             StampMetadata(endpoint);
-
-            // An asset of the manifest has its headers from its own convention (StampAsset).
             RequestDelegate? inner = endpoint.RequestDelegate;
-            if (inner is null || endpoint.Metadata.OfType<StaticAssetDescriptor>().Any())
+            if (inner is null)
             {
                 return;
             }
 
             endpoint.RequestDelegate = context =>
             {
-                string file = (context.Request.Path.Value ?? string.Empty).TrimStart('/');
-                if (IsIndexAsset(file, file))
+                context.Response.OnStarting(() =>
                 {
-                    context.Response.OnStarting(() =>
+                    // A document by its media type; a 304 has none, and the cached answer it
+                    // revalidates already carries the headers.
+                    if (IsHtml(context.Response.ContentType))
                     {
                         ApplyIndexHeaders(context.Response, policy);
-                        return Task.CompletedTask;
-                    });
-                }
+                    }
 
+                    return Task.CompletedTask;
+                });
                 return inner(context);
             };
+        }
+
+        /// <summary>Whether a response's content type is an HTML document.</summary>
+        /// <param name="contentType">The response's <c>Content-Type</c>, if any.</param>
+        /// <returns><see langword="true" /> for <c>text/html</c>, whatever its parameters.</returns>
+        private static bool IsHtml(string? contentType)
+        {
+            return MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? media)
+                && string.Equals(media.MediaType.Value, "text/html", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Sets <c>index.html</c>'s headers.</summary>
