@@ -386,6 +386,36 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-517 — Remaining fix items run in batches of five (Ahmad's ruling, 2026-12-10)
+
+- **Ruling (Ahmad):** once implementation is done, the remaining `PC-Fnn` items are handled five at a time.
+  - One agent fixes all five and pushes one commit for them.
+  - One reviewer reviews all five.
+  - One GitHub CI gate covers all five.
+  - The aim is throughput.
+- **Does not apply to** the remaining Tier 3 checkpoints (PC-201, PC-204, PC-205) or the remaining batch reviews. Those keep the one-by-one cycle.
+- **How the orchestrator applies it** (judgement, where the ruling is silent):
+  - **Names:** a batch is `PC-FBnn`, numbered from 01, on branch `pc/PC-FBnn`, with one review file `reviews/PC-FBnn.md`.
+  - **Commits:**
+    - the fix commit is `PC-FBnn: fix PC-Fa, PC-Fb, PC-Fc, PC-Fd, PC-Fe`;
+    - the review round is `PC-FBnn: fix1`;
+    - the gate is `PC-FBnn: integrate`, as for checkpoints.
+  - **Grouping:** five open items that touch nearby code (same layer, package or spec), so one reviewer can hold them together. Batches in different slots must not share files. PC-F173 (security) goes in the first batch.
+  - **Review:** Review 1 only, as for single fixes (§4). The reviewer is `fable` when any item in the batch is security-bound, otherwise inherit at `high`. The usual escalation to a Review 2 (§4.4) still applies to the batch as a whole.
+  - **An item that can't be done:** if it turns out blocked, parked, or needs Ahmad, the agent drops it from the batch, recording why in the review file. It goes back to `todo` for a later batch rather than holding the other four. A batch may land with fewer than five.
+  - **The release queue stays serial (D-087).** The CI rules are unchanged: a red run is fixed as `PC-FBnn: integrate (CI fixes…)`, never re-run, and flaky tests are root-caused or quarantined.
+  - **Ledger:** each item's fix row records its batch id, and the batch takes one in-flight row.
+  - **Exception:** a fix that blocks all lanes, or a red CI or nightly failure on platform-core itself, may still go alone at once. That is recorded when it happens.
+
+## D-516 — Acme detailsRoute 92 → 92.5 for the Customer sales card (PC-201): interim
+
+- **Context:** spec 0034 §2.1 puts an inline sales report card on Acme's Customer details page. In the Acme Release build, detailsRoute measures 91.81 at 3e47fbce and 92.37 with the card (92.32 trimmed of its skeleton), against a 92 ceiling.
+  - The report host itself is deferred with `@defer (on immediate)`. Without it, the whole reports entry point would land on the route, so the card's loader and the inline report declaration are the only growth.
+  - Spec 0024 §12 sets the route at 80. It has been raised many times since (D-428 and later), well past D-031's three-raise trigger.
+  - The credit exposure launcher patch adds 0.04–0.05 KB to Acme initialJs (244.56 of 245) and 0.03–0.04 to corePrimaryFirstFrame (56.40 of 56.5). That entry has to sit in the feature declaration, and it is accepted.
+- **Ruling (interim; nothing waits on Ahmad):** detailsRoute is raised to 92.5, the card keeps its skeleton, and the deferral is declared as a deviation.
+- **For Ahmad:** set the Acme detailsRoute figure (spec 0024 §12 says 80 and the route now measures about 92.4), or cut the Customer sales card from Acme.
+
 ## D-515 — PC-201 may run its own e2e specs locally
 
 - **Context:** PC-201's deliverables are almost all Playwright specs: Acme journeys, geometry, keyboard and RTL. D-424 forbids local e2e runs, which would mean about 4,500 lines of specs whose first run is the integrate CI, so every mistake costs a full CI round in the serial queue.
@@ -412,8 +442,10 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - Addendum (PC-204 fix1): the savings pass shared the tile resolver (editor −0.47, main +0.06) and the report summary (gallery −0.15).
   - Each part's measured size against its interim ceiling: editor 11.85 (11.9, loads on Edit), gallery 3.05 (3.05), widget dialog 4.01 (4.05), settings dialog 5.39 (5.4). Total 24.30, 1.52 × spec.
   - `./dashboards` main is 12.78 of 13. Core primary is 57.80, Acme initialJs 244.48, firstFrame 56.31.
+- Addendum (PC-204 fix2): carrying bindings across a parameter rename and retrying a failed (non-404) report read take the editor to 12.14 and the settings dialog to 5.63. Their interim ceilings rise to 12.15 and 5.65, and the editor surface totals about 24.6.
 - **For Ahmad:**
-  - Accept about 24 KB for the editor surface, split across four chunks, or name scope to cut from 0035 §13.
+  - Accept about 24.6 KB for the editor surface, split across four chunks, or name scope to cut from 0035 §13.
+  - Spec 0035 §13.5 covers removing a bound dashboard parameter but not renaming its key. PC-204 fix2 carries the bindings across a rename and warns when a tile can't follow. Amend §13.5 to cover renames.
   - The widget and settings dialogs edit live and close with Done. Page Cancel restores everything. Should Escape in a dialog keep its live edits (the current behaviour) or revert them? Spec 0035 §13 is silent.
 
 ## D-512 — Report studio total over 1.25 × spec (PC-200): interim ceilings
