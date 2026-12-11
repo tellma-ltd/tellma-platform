@@ -39,11 +39,12 @@ created.
 | Playwright | `@perf` | A timing or performance budget. Runs in the nightly tier only, on Chromium. |
 | Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier in every project that selects it (on Chromium, and on Firefox and WebKit too when it is also `@cross-engine`), so the flake stays visible. See [Flaky tests](#flaky-tests). |
 | Playwright | `@cross-engine` | Runs on Chromium in the PR tier, and on Chromium, Firefox and WebKit in the nightly tier. Combine it with `@nightly` or `@perf` to run a nightly-only test on every engine. |
+| Playwright | `@visual` | A pixel comparison with a committed baseline (the showcase's report renderers). Runs in the nightly tier only, on Chromium. Its baselines are written on CI's Linux runner by a nightly-tier dispatch with `visual-baselines` set, never locally; a comparison whose baseline is not committed yet is skipped. |
 
 A Playwright tag goes at the start of the test or `describe` title (`test('@cross-engine pastes …')`,
 which tags every test inside a tagged `describe`) or in the `tag` option
 (`test('pastes …', { tag: '@nightly' }, …)`). The tier filters match these names as text, so no
-other tag or title word may begin with `@nightly`, `@perf` or `@quarantine`.
+other tag or title word may begin with `@nightly`, `@perf`, `@quarantine` or `@visual`.
 
 Suites marked `[Trait("Live", "true")]` talk to real third-party services and belong to neither
 tier: they need credentials and run in `.github/workflows/nightly.yml`.
@@ -219,7 +220,7 @@ pattern reaches Playwright without a second round of shell parsing; it runs from
 relative path arguments resolve against `client/`.
 
 ```bash
-node client/scripts/e2e.mjs --project chromium --project touch --grep-invert "@nightly|@perf|@quarantine"
+node client/scripts/e2e.mjs --project chromium --project touch --grep-invert "@nightly|@perf|@quarantine|@visual"
 ```
 
 With the `CI` environment variable set, as CI sets it, the suite runs against the production
@@ -302,7 +303,7 @@ From the repository root, with all three browsers installed
 (`pnpm --dir client exec playwright install chromium firefox webkit`):
 
 ```bash
-node client/scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+node client/scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf|@visual" --grep-invert "@quarantine" --pass-with-no-tests
 ```
 
 The Acme browser suite's nightly gates (installability, the cold launch on Slow 4G and the warm

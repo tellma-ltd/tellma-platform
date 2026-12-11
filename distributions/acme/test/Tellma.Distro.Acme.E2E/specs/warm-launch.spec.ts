@@ -27,6 +27,7 @@ import {
 } from '../support/attention';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { reportSettled } from '../support/reports';
 import { gridRows, settled } from '../support/search';
 
 // The instant warm launch (spec 0024 §14): once the app is warm, every route
@@ -44,7 +45,10 @@ import { gridRows, settled } from '../support/search';
 // the stored documents alone (spec 0032 §8, §14). The app bar's bell and
 // tray show their badges from the device too, with every server request
 // held (spec 0028 §13): the summaries the device stores are served, so the
-// counts are known.
+// counts are known. A report page, the stored pivot's and the coded credit
+// exposure report's, shows its title row and its output's skeleton within that
+// second, and the reports page its headers and skeleton rows; each then
+// draws its output or its rows with no layout shift (spec 0034 §14).
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -178,6 +182,55 @@ function headersShownAt(page: Page): Promise<number> {
         const visible = (selector: string): boolean =>
           document.querySelector(selector)?.checkVisibility() ?? false;
         return visible('tm-search-host [role="columnheader"][data-key="Code"]') &&
+          visible('tm-search-host [data-tm-skeleton]')
+          ? performance.now()
+          : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
+/**
+ * When a report page's title row and its output's skeleton first showed,
+ * measured in the page from the document's start. A stored report's title
+ * is its record's, which the page reads: until then the row holds its
+ * placeholder.
+ *
+ * @param page - The page, navigating to a report page.
+ * @returns The time, in milliseconds.
+ */
+function reportShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible('main h1') && visible('main tm-report-host .tm-report-host__skeleton')
+          ? performance.now()
+          : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
+/**
+ * When a search page's column headers and its skeleton rows first showed,
+ * measured in the page from the document's start.
+ *
+ * @param page - The page, navigating to a search page.
+ * @returns The time, in milliseconds.
+ */
+function anyHeadersShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible('tm-search-host [role="columnheader"]') &&
           visible('tm-search-host [data-tm-skeleton]')
           ? performance.now()
           : null;
@@ -385,4 +438,108 @@ test.describe('warm launch', () => {
     }
     await hold.release();
   });
+});
+
+// The report pages, as an administrator, who reads the credit exposure report.
+test.describe('warm launch, report pages', () => {
+  test.beforeEach(async ({ page, cast }) => {
+    await signInAs(page, cast.admin);
+    await warmUp(page, '/tenants');
+    await warmUp(page, '/1');
+  });
+
+  // The stored pivot's page, the coded credit exposure report's and the reports page: each
+  // shows its chrome and skeleton warm, and then, the requests released, draws with no shift.
+  for (const report of [
+    {
+      name: "the stored pivot's page",
+      kind: 'stored',
+      shift:
+        "A stored report's page shifts as its record lands: its title, its actions and its parameter band.",
+      flaky: false,
+    },
+    {
+      name: "the credit exposure report's page",
+      kind: 'coded',
+      shift: "A coded report's parameter band lands after the skeleton and moves the output down.",
+      flaky: false,
+    },
+    {
+      name: 'the reports page',
+      kind: 'list',
+      shift: "The reports page's header actions shift as its title row fills.",
+      // It shifts in every English launch and in about one Arabic launch in three.
+      flaky: true,
+    },
+  ] as const) {
+    for (const step of ['skeleton', 'shift'] as const) {
+      const title =
+        step === 'skeleton'
+          ? `${report.name} shows its chrome and skeleton within a second with every server request held`
+          : `${report.name} draws its output in place of its skeleton with no shift`;
+      // A known gap on each page, pinned as it stands so its fix shows; one that shows in some
+      // launches only is quarantined, asserting the rule.
+      const quarantined = step === 'shift' && report.flaky;
+      test(title, { tag: quarantined ? '@quarantine' : [] }, async ({ page }) => {
+        test.fail(step === 'shift' && !report.flaky, report.shift);
+
+        // --- The page once, so the device remembers it ---
+        const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+        await page.goto('/1');
+        const client = (await call).headers()['tellma-client']!;
+        const [pivot] = await firstRow(
+          page,
+          client,
+          'reports',
+          'Id',
+          "Code = 'acme.sales-by-center'",
+        );
+        const path =
+          report.kind === 'stored'
+            ? `/1/reports/${String(pivot)}`
+            : report.kind === 'coded'
+              ? '/1/reports/acme-credit-exposure'
+              : '/1/reports';
+        // The page lands whole, so every chunk it loads is in the service worker's cache.
+        await page.goto(path);
+        if (report.kind === 'list') {
+          await expect(gridRows(page).first()).toBeVisible({ timeout: 15_000 });
+          await settled(page);
+        } else {
+          await reportSettled(page);
+        }
+        await recordShifts(page);
+
+        // --- Warm, with every server request held, a few times ---
+        const hold = await holdNetwork(page);
+        const shown: number[] = [];
+        for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+          await page.goto(path, { waitUntil: 'commit' });
+          shown.push(
+            await (report.kind === 'list' ? anyHeadersShownAt(page) : reportShownAt(page)),
+          );
+        }
+        expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+          WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+        );
+        await hold.release();
+        if (step === 'skeleton') {
+          return;
+        }
+
+        // --- The output or the rows replace the last sample's skeleton, and nothing moves ---
+        if (report.kind === 'list') {
+          await expect(gridRows(page).first()).toBeVisible();
+          await settled(page);
+        } else {
+          await reportSettled(page);
+        }
+        const shifts = await settledShifts(page);
+        expect(
+          shifts.map((shift) => shift.value),
+          `${path}: ${describeShifts(shifts)}`,
+        ).toEqual([]);
+      });
+    }
+  }
 });

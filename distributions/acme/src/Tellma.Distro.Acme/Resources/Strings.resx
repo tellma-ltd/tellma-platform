@@ -60,6 +60,9 @@
   <data name="Acme_Customer_Contacts" xml:space="preserve">
     <value>Contacts</value>
   </data>
+  <data name="Acme_Customer_SalesByMonth" xml:space="preserve">
+    <value>Sales by month</value>
+  </data>
   <data name="Acme_CustomerContact" xml:space="preserve">
     <value>Contact</value>
   </data>

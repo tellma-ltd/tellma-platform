@@ -60,6 +60,9 @@
   <data name="Acme_Customer_Contacts" xml:space="preserve">
     <value>جهات الاتصال</value>
   </data>
+  <data name="Acme_Customer_SalesByMonth" xml:space="preserve">
+    <value>المبيعات حسب الشهر</value>
+  </data>
   <data name="Acme_CustomerContact" xml:space="preserve">
     <value>جهة الاتصال</value>
   </data>

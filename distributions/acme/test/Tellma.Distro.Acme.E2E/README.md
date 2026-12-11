@@ -31,6 +31,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/emails.ts        # the outgoing email page's routed email: its body's traps, the held read, the frame's probes
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
+├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── smoke/                   # the smoke's flow and the tenant it provisions
 └── specs/                   # the flows
 ```
@@ -304,6 +305,19 @@ the development host on `ACME_WEB` or with another worktree.
   inbox and assignments never change; `attentionStored` waits until the device holds the copies a
   warm launch renders from. The assignment flows hand real invoices between the approvers
   through the invoices' own actions.
+- The report flows (spec 0034) take their parts from `support/reports.ts`: the texts in both
+  languages (`REPORT_TEXT`), the report host and its states (`reportHost`, `reportSettled`), the
+  pivot's grid and its sticky columns (`pivotGrid`, `stickyCount`, `expectedSticky`), the stored
+  reports a flow saves and deletes through the server (`saveReport`, `deleteReports`), the studio
+  (`openStudio`, `switchKind`, `focusField`, `addThroughMenu`, `chooseMenuItem`, `dragField`) and
+  the language switch through the session menu (`switchLanguage`). A studio drag runs in
+  `STUDIO_DRAG_VIEWPORT`, since a native drag starts only when its row and its target are both in
+  view. The app's service worker sends the report runs, so a flow holds, fails or records them on
+  the browser context, never the page: `context.route`, and `recordRuns`, which reads each run's
+  body as sent (`CREDIT_EXPOSURE_RUN` for the coded report's own route); a held route is
+  continued before it is unrouted. The telemetry a step sends is read with `recordTelemetry` and
+  `sentTelemetry` before the next full navigation, which loses the batch the page sends as it
+  unloads.
 - Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` for a behaviour each engine
   implements natively (such as a text drop and its undo), which the `firefox` and `webkit`
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the

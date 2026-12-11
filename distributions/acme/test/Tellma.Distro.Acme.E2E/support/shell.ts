@@ -569,7 +569,7 @@ const WATCHED_FRAMES = 10;
  * arrive one by one, and a frame painted between them is not the product's.
  *
  * @param page - The page.
- * @param input - The input that starts the count: a click, a key press, or a field's text changing.
+ * @param input - The input that starts the count: a click, a key press, a field's text changing, or a drop.
  * @param selector - The element the input shows, or the elements, all of which it shows.
  * @param options - What else the count waits for.
  * @param options.text - The text the element shows, ignoring case; any when omitted.
@@ -577,7 +577,7 @@ const WATCHED_FRAMES = 10;
  */
 export async function watchFrame(
   page: Page,
-  input: 'click' | 'keydown' | 'input',
+  input: 'click' | 'keydown' | 'input' | 'drop',
   selector: string | readonly string[],
   options: { readonly text?: string; readonly key?: string } = {},
 ): Promise<void> {

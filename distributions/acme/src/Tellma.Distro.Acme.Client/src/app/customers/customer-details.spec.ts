@@ -6,7 +6,7 @@
 import { NgComponentOutlet } from '@angular/common';
 import { provideLocationMocks } from '@angular/common/testing';
 import { ApplicationInitStatus, ChangeDetectionStrategy, Component, Injector, input, signal, type Type } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import type { FieldTree } from '@angular/forms/signals';
@@ -16,9 +16,12 @@ import {
   provideTellmaStateTesting,
   provideTellmaTesting,
   TmChildGridHarness,
+  TmFakeApi,
   type TmFakeDetails,
   TmFieldHarness,
   tmFakeDetails,
+  TmReportHostHarness,
+  tmReportResultFixture,
   tmTestEntities,
   tmTestMetadata,
 } from '@tellma/core-testing';
@@ -30,7 +33,8 @@ import customerRules from './customer-rules';
 
 // Acme's own customer layout and rules, rendered over a fake details
 // context and the platform's recorded customer model: the layout in view
-// mode with its picture, its contacts grid and its collapsed audit card (whose users
+// mode with its picture, its contacts grid, its sales by month (an inline
+// report bound to the record) and its collapsed audit card (whose users
 // link to their pages in the routed tenant), then in edit
 // mode, where the contacts grid edits, a touched empty field shows its
 // message once, and a corporate customer needs a credit limit.
@@ -50,6 +54,19 @@ const CUSTOMER: TmJsonObject = {
   modifiedById: 1,
   contacts: [{ id: 51, customerId: 5, name: 'Huda Saleh', email: 'huda@alnoor.example', mobile: '+971 50 123 4567' }],
 };
+
+/** The customer's sales by month, as `reports/run` answers the card's inline report. */
+const SALES = tmReportResultFixture('Summary', {
+  root: 'acme.SalesInvoiceLine',
+  columns: [
+    { expression: 'startOfMonth(Invoice.PostingDate)', type: 'Date', display: 'month' },
+    { role: 'Measure', type: 'Numeric', expression: 'sum(Amount)', labelKey: 'Acme_Report_Sales', scale: 2 },
+  ],
+  rows: [
+    ['2026-11-01', '4200.00'],
+    ['2026-10-01', '1700.00'],
+  ],
+});
 
 /** Renders a layout in a details record's injector, as the page's frame does. */
 @Component({
@@ -94,6 +111,7 @@ describe("Acme's customer details layout", () => {
   let details: TmFakeDetails<TmJsonObject>;
   let host: HTMLElement;
   let loader: HarnessLoader;
+  let shown: ComponentFixture<AcmeTestLayoutHost>;
 
   beforeEach(async () => {
     // --- A user who reads everything, unfiltered: the test app signs no one in, and a grid shows only the columns its user may read ---
@@ -127,6 +145,8 @@ describe("Acme's customer details layout", () => {
     });
     await TestBed.inject(ApplicationInitStatus).donePromise;
     await TestBed.inject(TmEntities).load();
+    // The sales card's runs: the customer's months.
+    TestBed.inject(TmFakeApi).respond('reports/run', SALES);
 
     // --- On the customer's page in tenant 17, as the page's frame is: links to related rows' pages build into the routed tenant ---
     await TestBed.inject(Router).navigateByUrl('/17/customers/5');
@@ -139,11 +159,11 @@ describe("Acme's customer details layout", () => {
         rules: customerRules as unknown as TmEntityRules<TmJsonObject>,
       }),
     );
-    const fixture = TestBed.createComponent(AcmeTestLayoutHost);
-    fixture.componentRef.setInput('layout', CustomerDetails);
-    fixture.componentRef.setInput('injector', Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) }));
-    host = fixture.nativeElement as HTMLElement;
-    loader = TestbedHarnessEnvironment.loader(fixture);
+    shown = TestBed.createComponent(AcmeTestLayoutHost);
+    shown.componentRef.setInput('layout', CustomerDetails);
+    shown.componentRef.setInput('injector', Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) }));
+    host = shown.nativeElement as HTMLElement;
+    loader = TestbedHarnessEnvironment.loader(shown);
     await settle();
   });
 
@@ -175,8 +195,50 @@ describe("Acme's customer details layout", () => {
     expect((await Promise.all(fields.map((field) => field.getPath()))).slice(0, 6)).toEqual(['Name', 'Code', 'CustomerType', 'CurrencyId', 'CreditLimit', 'ImageId']);
     expect(await Promise.all(fields.map((field) => field.getMode()))).toEqual(fields.map(() => 'view'));
     expect(await (await loader.getHarness(TmFieldHarness.with({ path: 'Code' }))).getValueText()).toBe('C-005');
-    expect(cards).toHaveLength(3);
-    expect(await cards[2]!.isExpanded()).toBe(false);
+    expect(cards).toHaveLength(4);
+    expect(await cards[3]!.isExpanded()).toBe(false);
+  });
+
+  it("shows the customer's sales by month in a card, an inline report bound to the record", async () => {
+    await settleUntil(() => host.querySelector('tm-report-host tm-report-table [role="row"]') !== null, 'the sales card renders');
+    const runs = TestBed.inject(TmFakeApi)
+      .calls()
+      .filter((call) => call.route === 'reports/run');
+    const card = (await loader.getAllHarnesses(TmCardHarness))[2]!;
+    const report = await loader.getHarness(TmReportHostHarness);
+
+    // One run of the named inline document, bound to the customer the page shows.
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.body).toEqual(
+      expect.objectContaining({
+        inline: expect.objectContaining({ root: 'acme.SalesInvoiceLine', kind: 'Summary', name: 'acme.customer-sales' }),
+        arguments: { Customer: 5 },
+      }),
+    );
+    expect(await card.getHeading()).toBe('Acme_Customer_SalesByMonth');
+    expect(await report.getState()).toBeNull();
+    expect((await report.getRows()).length).toBe(2);
+  });
+
+  it('shows "Available after saving" in the sales card of a new customer, and runs nothing', async () => {
+    // --- The saved customer's page leaves, as a navigation would, so its grids' ids are free ---
+    shown.destroy();
+
+    // --- A second page, for a customer being created, which has no id yet ---
+    const api = TestBed.inject(TmFakeApi);
+    const before = api.calls().length;
+    const created = TestBed.runInInjectionContext(() =>
+      tmFakeDetails<TmJsonObject>({ entity: 'acme.Customer', mode: 'create', rules: customerRules as unknown as TmEntityRules<TmJsonObject> }),
+    );
+    const fixture = TestBed.createComponent(AcmeTestLayoutHost);
+    fixture.componentRef.setInput('layout', CustomerDetails);
+    fixture.componentRef.setInput('injector', Injector.create({ providers: created.providers, parent: TestBed.inject(Injector) }));
+    const page = fixture.nativeElement as HTMLElement;
+    await settleUntil(() => page.querySelector('tm-report-host tm-empty-state[data-state]') !== null, 'the sales card waits');
+    const report = await TestbedHarnessEnvironment.loader(fixture).getHarness(TmReportHostHarness);
+
+    expect(await report.getState()).toBe('not-saved');
+    expect(api.calls().slice(before).filter((call) => call.route === 'reports/run')).toEqual([]);
   });
 
   it('lists the contacts in a grid, read-only in view mode and edited in place in edit mode', async () => {
