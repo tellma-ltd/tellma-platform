@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
   assignmentsSummary,
   attentionButton,
@@ -21,12 +21,14 @@ import {
   DASHBOARD,
   DASHBOARD_TEXT,
   type StoredDashboard,
+  CREDIT_EXPOSURE_KEY,
   cell,
   dashboardAction,
   deleteDashboards,
   dragTowardStart,
   openEditor,
   placement,
+  readDashboard,
   recordTileRuns,
   saveSalesOverview,
   tile,
@@ -34,12 +36,16 @@ import {
 } from '../support/dashboards';
 import { firstRow, openTenant } from '../support/details';
 import { FIRST_CUSTOMER, holdUserWrites, releaseUserWrites } from '../support/entity';
+import { REPORT_TEXT, SALES_BY_CENTER, freshTitle, reportId } from '../support/reports';
 
 // The Acme "Sales overview" journeys (spec 0035 §10.2, §17), over the real
 // server: the dashboard of §10.2, its parameters Customer (optional) and
 // Year (required), the stored pivot Sales by center, the coded credit
-// exposure report and My assignments, saved by each flow through the API
-// and deleted when the flow ends. The administrator opens it with a
+// exposure report and My assignments. One flow makes it in the editor: its
+// title and parameters in Dashboard settings, the two reports from the
+// gallery, the credit exposure tile's Customer named in its widget dialog,
+// and a save the server then holds as made. The other flows save it through
+// the API; each deletes its own when it ends. The administrator opens it with a
 // customer in the address, which the credit exposure tile runs for; the
 // scheduler refreshes it under Playwright's clock, and Refresh again; present
 // mode comes and goes; the editor moves a tile by pointer and resizes one by
@@ -48,7 +54,8 @@ import { FIRST_CUSTOMER, holdUserWrites, releaseUserWrites } from '../support/en
 // the later save meets the conflict. A share reaches the auditor's bell,
 // whose row opens the dashboard, where the report tiles show the lock of
 // data the auditor may not read; the share dialog then warns of it, per
-// tile. And the home, cold and warm, takes an assignment as it arrives. The
+// tile. The auditor's context is warmed before the bell, so its routes'
+// code is cached as a returning user's is. And the home, cold and warm, takes an assignment as it arrives. The
 // preference writes the administrator's pages send are held.
 
 /** The dashboard a flow saved, deleted when it ends. */
@@ -71,6 +78,54 @@ const EXPOSURE_RUN = '/1/api/web/acme-reports/credit-exposure';
 async function save(page: Page): Promise<void> {
   await page.locator('main [data-tm-action="details.save"]').click();
   await expect(page.locator(DASHBOARD.grid)).toBeVisible();
+}
+
+/** A parameter the creation flow declares in Dashboard settings. */
+interface Declared {
+  /** Its key. */
+  readonly key: string;
+  /** Its entity's option, when it names one. */
+  readonly entity?: string | RegExp;
+  /** Whether it is required. */
+  readonly required: boolean;
+}
+
+/**
+ * Declares a number parameter in the open Dashboard settings: Add
+ * parameter, its key, its label in the first language (the key again), its
+ * type, its entity and whether it is required. Each field is found by its
+ * place in the parameter's rows, not by its label.
+ *
+ * @param page - The page, its Dashboard settings open.
+ * @param lang - The project's language.
+ * @param parameter - The parameter.
+ */
+async function declare(page: Page, lang: AcmeLanguage, parameter: Declared): Promise<void> {
+  const settings = page.locator('tm-dashboard-settings');
+  const items = settings.locator('.tm-dashboard-settings__item');
+  const count = await items.count();
+  await settings.locator('.tm-dashboard-settings__add').click();
+  await expect(items).toHaveCount(count + 1);
+  const item = items.last();
+  // The first row: the key, then a label per language.
+  const names = item.locator('.tm-dashboard-settings__row').first().locator('input');
+  await names.nth(0).fill(parameter.key);
+  await names.nth(1).fill(parameter.key);
+  await names.nth(1).blur();
+  await expect(item).toHaveAttribute('data-parameter', parameter.key);
+  // The second row: the type, then, for a number, its entity; then Required.
+  await item.locator('.tm-dashboard-settings__type [role="combobox"]').click();
+  await page.getByRole('option', { name: DASHBOARD_TEXT[lang].number, exact: true }).click();
+  const second = item.locator('.tm-dashboard-settings__row').nth(1);
+  const selects = second.locator('[role="combobox"]');
+  await expect(selects).toHaveCount(2);
+  if (parameter.entity !== undefined) {
+    await selects.nth(1).click();
+    await page.getByRole('option', { name: parameter.entity, exact: true }).click();
+  }
+  if (parameter.required) {
+    await second.getByRole('checkbox').check();
+  }
 }
 
 test.describe('the Sales overview journeys', () => {
@@ -120,6 +175,10 @@ test.describe('the Sales overview journeys', () => {
     // --- Refresh: both run again, at once ---
     await dashboardAction(page, 'dashboard.refresh').click();
     await expect.poll(() => runs.length).toBe(6);
+    expect(runs.slice(4).map((run) => [run.priority, run.activity])).toEqual([
+      ['low', undefined],
+      ['low', undefined],
+    ]);
     await tilesSettled(page);
     await expect(tile(page, pivot).locator('tm-report-host')).toHaveAttribute(
       'data-status',
@@ -165,6 +224,7 @@ test.describe('the Sales overview journeys', () => {
 
     // --- Save: view mode, then the stored dashboard holds the layout and the binding ---
     await save(page);
+    await expect(page).toHaveURL(new RegExp(`[?&]p[.]Customer=${String(customer)}(?:$|&)`));
     const before = runs.length;
     await page.reload();
     await expect(page.locator(DASHBOARD.tile)).toHaveCount(3);
@@ -174,6 +234,97 @@ test.describe('the Sales overview journeys', () => {
     // The address still names the customer, which the tile no longer takes.
     const exposureRuns = runs.slice(before).filter((run) => run.path === EXPOSURE_RUN);
     expect(exposureRuns.at(-1)?.body).toEqual({});
+  });
+
+  test('Sales overview made in the editor: its parameters in Dashboard settings, two reports from the gallery, a binding, and a save', async ({
+    page,
+    lang,
+    text,
+  }) => {
+    const title = freshTitle('Sales overview');
+    const reports = REPORT_TEXT[lang];
+
+    // --- A new dashboard, its title and its parameters in Dashboard settings ---
+    await page.goto('/1/dashboards/new');
+    await dashboardAction(page, 'dashboard.settings').click();
+    const settings = page.locator('tm-dashboard-settings');
+    await expect(settings).toBeVisible();
+    await settings.locator('[data-field="title"] input').fill(title);
+    await declare(page, lang, { key: 'Customer', entity: text.customers, required: false });
+    await declare(page, lang, { key: 'Year', required: true });
+    await settings.getByRole('button', { name: DASHBOARD_TEXT[lang].done, exact: true }).click();
+    await expect(settings).toHaveCount(0);
+
+    // --- The gallery: the coded credit exposure report, then the stored Sales by center ---
+    const gallery = page.locator('tm-dashboard-gallery');
+    await dashboardAction(page, 'dashboard.add-widget').click();
+    await gallery
+      .locator('[data-group="built-in"] .tm-dashboard-gallery__entry')
+      .filter({ hasText: reports.creditExposure })
+      .click();
+    await expect(gallery).toHaveCount(0);
+    await dashboardAction(page, 'dashboard.add-widget').click();
+    await gallery.locator('.tm-dashboard-gallery__search').fill(reports.salesByCenter);
+    await gallery
+      .locator('[data-group="saved"] .tm-dashboard-gallery__entry')
+      .filter({ hasText: reports.salesByCenter })
+      .first()
+      .click();
+    await expect(gallery).toHaveCount(0);
+    // Each report's required parameter is fed, Year by its key, so no widget dialog opens.
+    await expect(page.locator('tm-widget-dialog')).toHaveCount(0);
+    const cells = page.locator(DASHBOARD.cell);
+    await expect(cells).toHaveCount(2);
+
+    // --- A binding: the credit exposure tile's Customer named in its widget dialog ---
+    await cells.filter({ hasText: reports.creditExposure }).locator(DASHBOARD.cellOptions).click();
+    await page.getByRole('menuitem').first().click();
+    const binding = page.locator('tm-widget-dialog [data-parameter="Customer"] [role="combobox"]');
+    await binding.first().click();
+    await page
+      .getByRole('option', { name: DASHBOARD_TEXT[lang].dashboardParameter, exact: true })
+      .click();
+    await expect(binding).toHaveCount(2);
+    await binding.nth(1).click();
+    await page.getByRole('option', { name: 'Customer', exact: true }).click();
+    await expect(binding.nth(1)).toHaveText('Customer');
+    await page
+      .locator('tm-widget-dialog')
+      .getByRole('button', { name: DASHBOARD_TEXT[lang].done, exact: true })
+      .click();
+    await expect(page.locator('tm-widget-dialog')).toHaveCount(0);
+
+    // --- Save: the new dashboard's page, its two report tiles ---
+    await save(page);
+    await expect(page).toHaveURL(/\/1\/dashboards\/\d+(?:$|[?#])/);
+    const id = Number(/\/dashboards\/(\d+)/.exec(new URL(page.url()).pathname)![1]);
+    saved = { id, title, widgetIds: [] };
+    await expect(page.locator(DASHBOARD.tile)).toHaveCount(2);
+
+    // --- The stored dashboard: §10.2's parameters, both reports, and the binding ---
+    const stored = await readDashboard(page, client, id);
+    expect(stored.title).toBe(title);
+    expect(JSON.parse(stored.parametersJson ?? 'null')).toMatchObject([
+      { key: 'Customer', type: 'Numeric', entity: 'acme.Customer' },
+      { key: 'Year', type: 'Numeric', required: true },
+    ]);
+    expect(
+      (JSON.parse(stored.parametersJson!) as { required?: boolean }[])[0]!.required ?? false,
+      'Customer is optional',
+    ).toBe(false);
+    const pivot = await reportId(page, client, SALES_BY_CENTER);
+    const exposure = stored.widgets.find((widget) => widget.reportKey === CREDIT_EXPOSURE_KEY);
+    expect(
+      stored.widgets.map((widget) => [widget.type, widget.reportId ?? widget.reportKey]).sort(),
+    ).toEqual(
+      [
+        ['core.report', CREDIT_EXPOSURE_KEY],
+        ['core.report', pivot],
+      ].sort(),
+    );
+    expect(JSON.parse(exposure!.settingsJson ?? 'null')).toMatchObject({
+      bindings: { Customer: { parameter: 'Customer' } },
+    });
   });
 
   test('two contexts edit it at once, and the later save meets the conflict, whose Reload shows the saved layout', async ({
@@ -241,12 +392,10 @@ test.describe('the Sales overview journeys', () => {
     const dialog = page.locator('tm-share-dialog');
     await expect(dialog.locator('[data-tm-people]')).toBeVisible();
     const picker = dialog.locator('tm-sharing-picker input').first();
-    // The picker searches as it is typed into; a search that lands before the list is ready is typed again.
-    await expect(async () => {
-      await picker.fill('');
-      await picker.fill(cast.auditor.split('@')[0]!);
-      await page.getByRole('option').filter({ hasText: cast.auditor }).click({ timeout: 3_000 });
-    }).toPass({ timeout: 20_000 });
+    // The field shows once the dialog's reads land, and the dialog reads nothing again while it
+    // is open, so the first search is answered: a plain wait for its option.
+    await picker.fill(cast.auditor.split('@')[0]!);
+    await page.getByRole('option').filter({ hasText: cast.auditor }).click();
     await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
     // The picker's list stays open for more people; a click on the section's heading closes it.
     await dialog.locator('[data-tm-people] .tm-share-dialog__heading').click();
@@ -256,22 +405,24 @@ test.describe('the Sales overview journeys', () => {
     await expect(dialog).toBeHidden();
 
     // --- The auditor's bell lists the share, and its row opens the dashboard ---
+    // The viewer is warmed first: in a cold context the open route's chunks load over the network
+    // while the worker caches the shell, about 1.6 s between the row's click and the route's read
+    // on four workers, and past 5 s under a full run's load. Warm, the route reads the
+    // notification and redirects within 30 ms.
     const viewer = await (await newContext()).newPage();
     await signInAs(viewer, cast.auditor);
+    await warmUp(viewer, '/1');
+    await viewer.goto('/1');
+    await attentionButton(viewer, 'bell').click();
     const row = attentionPanel(viewer, 'bell')
       .locator('[data-tm-row]')
       .filter({ hasText: saved.title });
-    // The notification is delivered by a job of its own: the bell, opened again, reads it once there.
-    await expect(async () => {
-      await viewer.goto('/1');
-      await attentionButton(viewer, 'bell').click();
-      await expect(row).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 30_000 });
+    // A job of its own delivers the notification, nudged by the share; un-nudged, the worker's
+    // poll picks it up within its 30 s ceiling, and the open panel takes it as the hub says so.
+    await expect(row).toBeVisible({ timeout: 30_000 });
     await row.locator('[data-tm-row-control]').first().click();
     // The row opens through the notification's own address, which marks it read and redirects.
-    await expect(viewer).toHaveURL(new RegExp(`/1/dashboards/${String(saved.id)}(?:$|[?#])`), {
-      timeout: 15_000,
-    });
+    await expect(viewer).toHaveURL(new RegExp(`/1/dashboards/${String(saved.id)}(?:$|[?#])`));
 
     // --- Both report tiles show the lock; My assignments is the auditor's own ---
     await tilesSettled(viewer);

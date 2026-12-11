@@ -17,10 +17,13 @@ import {
   dashboardAction,
   deleteDashboards,
   dragTowardStart,
+  draftWrites,
   holdRuns,
   openEditor,
   placement,
   recordAnnouncements,
+  recordDraftWrites,
+  recordTileRuns,
   saveSalesOverview,
   tile,
   tilesSettled,
@@ -34,10 +37,13 @@ import { shownFrame, watchFrame } from '../support/shell';
 // says the dashboard was updated once the runs land; a parameter's commit
 // dims the tile it feeds at once, before its run answers; a pointer drag
 // writes the working copy once, at its drop, however far the tile
-// travelled; a keyboard move applies at once; and no tile but the one moved
-// runs a transition, whichever `prefers-reduced-motion` value the browser
-// reports. The flows hold the tiles' runs, so what they read never waited on
-// the server. A frame probe per input records the frame each change first
+// travelled, counted by the drafts the page persists to the tab's storage,
+// with the drafts' debounce run out on Playwright's clock while the tile is
+// still held; a keyboard move applies at once; and no tile but the one
+// moved runs an animation (a transition, a CSS animation or an
+// `animate()`), whichever `prefers-reduced-motion` value the browser
+// reports. The flows hold the tiles' runs, so what they read never waited
+// on the server. A frame probe per input records the frame each change first
 // showed in, which parallel workers on one machine cannot hold, so that flow
 // runs in the nightly tier's performance gates. Each flow saves "Sales
 // overview" of its own and deletes it when it ends; the preference writes
@@ -57,6 +63,39 @@ let saved: StoredDashboard | null = null;
 let client = '';
 
 /**
+ * How far the clock runs to let the drafts' debounce, 300 ms, write what it
+ * holds, and the announcer's 100 ms delay pass.
+ */
+const DRAFT_SETTLE_MS = 1_000;
+
+/**
+ * A widget's first column in a written draft, found by the widget's id
+ * wherever the draft nests its rows.
+ *
+ * @param draft - The draft, as written.
+ * @param id - The widget's id.
+ * @returns Its first column, from 0; `undefined` when the draft holds no such row.
+ */
+function draftedColumn(draft: string, id: number): number | undefined {
+  const find = (node: unknown): number | undefined => {
+    if (Array.isArray(node)) {
+      return node.map(find).find((found) => found !== undefined);
+    }
+    if (node !== null && typeof node === 'object') {
+      const row = node as Record<string, unknown>;
+      if (row['id'] === id && typeof row['x'] === 'number') {
+        return row['x'];
+      }
+      return Object.values(row)
+        .map(find)
+        .find((found) => found !== undefined);
+    }
+    return undefined;
+  };
+  return find(JSON.parse(draft));
+}
+
+/**
  * Opens the flow's dashboard on {@link YEAR} and waits for its tiles to settle.
  *
  * @param page - The page.
@@ -68,20 +107,24 @@ async function openDashboard(page: Page, dashboard: StoredDashboard): Promise<vo
 }
 
 /**
- * The running CSS transitions of the canvas's cells other than one, as the
- * cells' widget keys.
+ * The running finite animations of the canvas's cells other than one, as
+ * the cells' widget keys: CSS transitions, CSS animations and those an
+ * element's `animate()` started. An infinite animation, such as a
+ * skeleton's shimmer, is no motion a move caused, so it is left out.
  *
  * @param page - The page, in edit mode.
  * @param moved - The key of the cell the flow moved, such as `w12`.
- * @returns The other cells' keys whose transitions run.
+ * @returns The other cells' keys whose animations run.
  */
-function otherTransitions(page: Page, moved: string): Promise<string[]> {
+function otherAnimations(page: Page, moved: string): Promise<string[]> {
   return page.evaluate(
     ({ selector, moved }) =>
       document
         .getAnimations()
         .filter(
-          (animation) => animation instanceof CSSTransition && animation.playState === 'running',
+          (animation) =>
+            animation.playState === 'running' &&
+            animation.effect?.getComputedTiming().iterations !== Infinity,
         )
         .flatMap((animation) => {
           const target = (animation.effect as KeyframeEffect | null)?.target;
@@ -128,6 +171,8 @@ test.describe('dashboard feedback', () => {
     await openDashboard(page, saved!);
     await recordAnnouncements(page);
     const runs = await holdRuns(page.context());
+    // Registered after the hold, so it runs first and sees every run as it is sent.
+    const sent = await recordTileRuns(page.context());
 
     // --- Refresh: both report tiles drop their output for the skeleton, and it is announced ---
     await dashboardAction(page, 'dashboard.refresh').click();
@@ -147,6 +192,12 @@ test.describe('dashboard feedback', () => {
     // The pivot takes no customer: it neither dims nor runs.
     await expect(tile(page, pivot).locator('.tm-report-host__body--reloading')).toHaveCount(0);
     await expect.poll(() => runs.held()).toBe(1);
+    // Refresh's two runs and the commit's one, each at low priority and in the foreground.
+    expect(sent.map((run) => [run.priority, run.activity])).toEqual([
+      ['low', undefined],
+      ['low', undefined],
+      ['low', undefined],
+    ]);
     await runs.release();
     await tilesSettled(page);
   });
@@ -156,9 +207,15 @@ test.describe('dashboard feedback', () => {
     lang,
   }) => {
     const [, exposure, assignments] = saved!.widgetIds as [number, number, number];
+    // The clock, so the drafts' debounce can be run out at once rather than waited for.
+    await page.clock.install();
+    await recordDraftWrites(page.context());
     await openDashboard(page, saved!);
     await openEditor(page, lang, 3);
     await recordAnnouncements(page);
+    // Whatever the editor's opening wrote is persisted before the count starts.
+    await page.clock.runFor(DRAFT_SETTLE_MS);
+    const opened = (await draftWrites(page)).length;
 
     // --- A pointer drag six columns toward the start: the lifted tile follows, nothing is written ---
     const moved = cell(page, exposure);
@@ -166,12 +223,22 @@ test.describe('dashboard feedback', () => {
     await dragTowardStart(page, exposure, 6, lang);
     await expect(moved).toHaveClass(/tm-dashboard-editor__cell--lifted/);
     await expect(page.locator('.tm-dashboard-editor__placeholder')).toBeVisible();
-    expect(await announcements(page), 'nothing is written while the tile travels').toEqual([]);
+    // The drafts' debounce, run out with the tile still held: a write made during the travel is persisted now.
+    await page.clock.runFor(DRAFT_SETTLE_MS);
+    expect(
+      (await draftWrites(page)).slice(opened),
+      'nothing is written while the tile travels',
+    ).toEqual([]);
+    expect(await announcements(page), 'nothing is announced while the tile travels').toEqual([]);
 
-    // --- The drop: one write, its one announcement, at the first column ---
+    // --- The drop: one write, at the first column, and its one announcement ---
     await page.mouse.up();
     await expect(moved).not.toHaveClass(/tm-dashboard-editor__cell--lifted/);
     await expect.poll(() => placement(moved)).toMatchObject({ col: 1, row: 1 });
+    await page.clock.runFor(DRAFT_SETTLE_MS);
+    const written = (await draftWrites(page)).slice(opened);
+    expect(written, 'one write for the drop').toHaveLength(1);
+    expect(draftedColumn(written[0]!.value, exposure), "the written tile's column").toBe(0);
     await expect.poll(() => announcements(page)).toHaveLength(1);
 
     // --- The keyboard: My assignments a column narrower, then a column toward the end, each at once and announced ---
@@ -190,7 +257,7 @@ test.describe('dashboard feedback', () => {
   });
 
   for (const reducedMotion of ['reduce', 'no-preference'] as const) {
-    test(`no other tile runs a transition as one is dragged and moved, with prefers-reduced-motion: ${reducedMotion}`, async ({
+    test(`no other tile runs an animation as one is dragged and moved, with prefers-reduced-motion: ${reducedMotion}`, async ({
       page,
       lang,
     }) => {
@@ -199,13 +266,13 @@ test.describe('dashboard feedback', () => {
       await openDashboard(page, saved!);
       await openEditor(page, lang, 3);
 
-      // --- A drag whose preview pushes the pivot aside: no other cell transitions as it moves ---
+      // --- A drag whose preview pushes the pivot aside: no other cell animates as it moves ---
       await dragTowardStart(page, exposure, 6, lang);
       await expect(page.locator('.tm-dashboard-editor__placeholder')).toBeVisible();
       await expect.poll(() => placement(cell(page, pivot))).not.toMatchObject({ col: 1, row: 1 });
-      expect(await otherTransitions(page, `w${exposure}`)).toEqual([]);
+      expect(await otherAnimations(page, `w${exposure}`)).toEqual([]);
       await page.mouse.up();
-      expect(await otherTransitions(page, `w${exposure}`)).toEqual([]);
+      expect(await otherAnimations(page, `w${exposure}`)).toEqual([]);
 
       // --- The keyboard: My assignments narrower, then moved; none either ---
       const list = cell(page, assignments);
@@ -213,7 +280,7 @@ test.describe('dashboard feedback', () => {
       await page.keyboard.press(`Shift+${arrows(lang).start}`);
       await page.keyboard.press(arrows(lang).end);
       await expect.poll(() => placement(list)).toMatchObject({ col: 2 });
-      expect(await otherTransitions(page, `w${assignments}`)).toEqual([]);
+      expect(await otherAnimations(page, `w${assignments}`)).toEqual([]);
 
       await cancelEdit(page, lang);
     });

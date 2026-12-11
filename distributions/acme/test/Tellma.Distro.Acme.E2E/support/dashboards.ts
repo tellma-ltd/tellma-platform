@@ -29,6 +29,12 @@ export interface DashboardText {
   readonly openReport: string;
   /** A tile parameter's source that leaves it to the report's default. */
   readonly reportDefault: string;
+  /** A tile parameter's source that names a dashboard parameter of the user's choice. */
+  readonly dashboardParameter: string;
+  /** A dashboard parameter's number type. */
+  readonly number: string;
+  /** The button that closes a widget's dialog and Dashboard settings. */
+  readonly done: string;
 }
 
 /** The texts in each language, as the app's string packs word them. */
@@ -39,6 +45,9 @@ export const DASHBOARD_TEXT: Readonly<Record<AcmeLanguage, DashboardText>> = {
     forbidden: "You don't have permission for this",
     openReport: 'Open report',
     reportDefault: 'Report default',
+    dashboardParameter: 'Dashboard parameter…',
+    number: 'Number',
+    done: 'Done',
   },
   ar: {
     refreshing: 'جارٍ تحديث لوحة المعلومات',
@@ -46,6 +55,9 @@ export const DASHBOARD_TEXT: Readonly<Record<AcmeLanguage, DashboardText>> = {
     forbidden: 'ليست لديك صلاحية لذلك',
     openReport: 'فتح التقرير',
     reportDefault: 'القيمة الافتراضية للتقرير',
+    dashboardParameter: 'معامل من لوحة المعلومات…',
+    number: 'رقم',
+    done: 'تم',
   },
 };
 
@@ -476,6 +488,45 @@ export async function saveSalesOverview(
   });
 }
 
+/** A dashboard as the server stores it, with its widgets. */
+export interface ReadDashboard {
+  /** Its title in the first content slot. */
+  readonly title: string;
+  /** Its parameters, as JSON. */
+  readonly parametersJson: string | null;
+  /** Its widgets, in the server's order. */
+  readonly widgets: readonly {
+    /** The widget's type, such as `core.report`. */
+    readonly type: string;
+    /** A stored report's id. */
+    readonly reportId: number | null;
+    /** A coded report's key. */
+    readonly reportKey: string | null;
+    /** Its settings, as JSON. */
+    readonly settingsJson: string | null;
+  }[];
+}
+
+/**
+ * Reads a dashboard as the server stores it.
+ *
+ * @param page - A page of the tenant, signed in.
+ * @param client - The `Tellma-Client` header the app sends.
+ * @param id - The dashboard's id.
+ * @returns The dashboard.
+ */
+export async function readDashboard(
+  page: Page,
+  client: string,
+  id: number,
+): Promise<ReadDashboard> {
+  const answer = await call(page, client, 'dashboards/get', { id });
+  expect(answer.status, answer.text.slice(0, 600)).toBe(200);
+  const read = JSON.parse(answer.text) as { entities?: ReadDashboard[] };
+  expect(read.entities, answer.text.slice(0, 600)).toHaveLength(1);
+  return read.entities![0]!;
+}
+
 // --- Runs and their headers ---
 
 /** A tile run the app sent, with the headers that set its lane. */
@@ -676,5 +727,51 @@ export async function recordRunFetches(context: BrowserContext): Promise<void> {
 export function runFetches(page: Page): Promise<readonly RunFetch[]> {
   return page.evaluate(
     () => (window as { __acmeRuns?: RunFetch[] }).__acmeRuns?.map((run) => ({ ...run })) ?? [],
+  );
+}
+
+// --- The working copy's drafts ---
+
+/** A draft the page wrote to the tab's storage, as {@link recordDraftWrites} saw it. */
+export interface DraftWrite {
+  /** The draft's key, such as `tm.draft:<sub>:1:core.Dashboard:17`. */
+  readonly key: string;
+  /** The draft, as written. */
+  readonly value: string;
+}
+
+/**
+ * Records, in every document of the context, each draft the app writes to
+ * the browser's storage: the working copy as it is persisted, write by
+ * write.
+ *
+ * @param context - The context.
+ * @returns A promise that settles once the recording is installed.
+ */
+export async function recordDraftWrites(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const writes: { key: string; value: string }[] = [];
+    (window as { __acmeDrafts?: typeof writes }).__acmeDrafts = writes;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (this: Storage, key: string, value: string): void {
+      if (key.startsWith('tm.draft:')) {
+        writes.push({ key, value });
+      }
+      setItem.call(this, key, value);
+    };
+  });
+}
+
+/**
+ * The drafts {@link recordDraftWrites} saw the page's current document write.
+ *
+ * @param page - The page.
+ * @returns Each write, in order.
+ */
+export function draftWrites(page: Page): Promise<readonly DraftWrite[]> {
+  return page.evaluate(
+    () =>
+      (window as { __acmeDrafts?: DraftWrite[] }).__acmeDrafts?.map((write) => ({ ...write })) ??
+      [],
   );
 }

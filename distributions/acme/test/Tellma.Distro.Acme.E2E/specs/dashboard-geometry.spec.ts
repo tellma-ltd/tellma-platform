@@ -21,7 +21,7 @@ import {
 } from '../support/dashboards';
 import { openTenant } from '../support/details';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
-import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { type AcmeShift, describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { switchLanguage } from '../support/reports';
 import { type Box, restoreLanguage, storedLanguage } from '../support/shell';
 
@@ -78,6 +78,62 @@ let language: string | null = null;
  */
 function measure(page: Page): Promise<Box[]> {
   return boxesOf(page.locator(DASHBOARD.tile));
+}
+
+/**
+ * A box as a shift's source gives it, `x,y widthxheight`, parsed.
+ *
+ * @param rect - The box's text.
+ * @returns The box.
+ */
+function parseRect(rect: string): Box {
+  const [x, y, width, height] = rect.split(/[, x]/).map(Number) as [number, number, number, number];
+  return { x, y, width, height };
+}
+
+/**
+ * Whether a box lies within another, to a pixel.
+ *
+ * @param inner - The box.
+ * @param outer - The box that may hold it.
+ * @returns Whether it does.
+ */
+function within(inner: Box, outer: Box): boolean {
+  return (
+    inner.x >= outer.x - 1 &&
+    inner.y >= outer.y - 1 &&
+    inner.x + inner.width <= outer.x + outer.width + 1 &&
+    inner.y + inner.height <= outer.y + outer.height + 1
+  );
+}
+
+/**
+ * Whether a shift's source is one a report tile's status line moved: it
+ * lies in the line's tile, below the line, and moved down by the line's
+ * growth from the skeleton to the data, keeping its inline place.
+ *
+ * @param source - The shift's source.
+ * @param tiles - The tiles' boxes.
+ * @param statuses - The status lines' boxes, as the skeleton and the data drew them.
+ * @returns Whether the status line accounts for the move.
+ */
+function byStatusGrowth(
+  source: AcmeShift['sources'][number],
+  tiles: readonly Box[],
+  statuses: Record<string, Box[]>,
+): boolean {
+  const before = parseRect(source.previousRect);
+  const after = parseRect(source.currentRect);
+  return (statuses['skeleton'] ?? []).some((line, index) => {
+    const grown = statuses['data']![index]!.height - line.height;
+    return (
+      grown > 0 &&
+      tiles.some((tile) => within(line, tile) && within(before, tile)) &&
+      before.y >= line.y + line.height - 1 &&
+      Math.abs(after.x - before.x) <= 1 &&
+      Math.abs(after.y - before.y - grown) <= 1
+    );
+  });
 }
 
 /**
@@ -173,16 +229,26 @@ test.describe('the dashboard geometry', () => {
       'tiles nine rows high',
     ).toEqual([NINE_ROWS, NINE_ROWS, NINE_ROWS]);
     statuses['skeleton'] = await boxesOf(page.locator(STATUS));
+    const grid = (await boxesOf(page.locator(DASHBOARD.grid)))[0]!;
+    // The shifts so far are the page's arrival around the tiles, which a test of its own pins.
+    const arrival = await settledShifts(page);
 
     // --- The data ---
     await runs.release();
     await tilesSettled(page);
     expect(await measure(page), 'the data against the skeleton').toEqual(skeleton);
     statuses['data'] = await boxesOf(page.locator(STATUS));
+    const landing = await settledShifts(page);
 
-    // --- A silent refresh the scheduler starts a minute on ---
+    // --- A silent refresh the scheduler starts a minute on: while its runs are held, the output stays ---
+    runs.hold();
     await page.clock.fastForward('01:05');
-    await expect.poll(() => sent.length).toBe(4);
+    await expect.poll(() => runs.held()).toBe(2);
+    expect(sent).toHaveLength(4);
+    await expect(page.locator(`${DASHBOARD.tile} .tm-report-host__skeleton`)).toHaveCount(0);
+    await expect(page.locator(`${DASHBOARD.tile} .tm-report-host__body--reloading`)).toHaveCount(0);
+    expect(await measure(page), 'during a silent refresh').toEqual(skeleton);
+    await runs.release();
     await tilesSettled(page);
     expect(await measure(page), 'after a silent refresh').toEqual(skeleton);
 
@@ -202,6 +268,21 @@ test.describe('the dashboard geometry', () => {
     expect(await measure(page), 'after a failed forced refresh').toEqual(skeleton);
     const shifts = await settledShifts(page);
 
+    // --- Every shift is the status lines' own: none after the data, and the data's moves only what sits below a status line by its growth ---
+    const later = shifts.slice(landing.length);
+    expect(
+      later.map((shift) => shift.value),
+      `after the data: ${describeShifts(later)}`,
+    ).toEqual([]);
+    const data = landing.slice(arrival.length);
+    const strays = data.filter(
+      (shift) => !shift.sources.every((source) => byStatusGrowth(source, skeleton, statuses)),
+    );
+    expect(
+      strays.map((shift) => shift.value),
+      `the data's shifts not caused by a status line: ${describeShifts(strays)}`,
+    ).toEqual([]);
+
     // The status line holds an 8 px skeleton bar before the first result and an 18 px line of
     // text after it, so the body below it moves 10 px down when the data lands, and the page
     // records the shift, where the rule asks that the line keep its row. A known gap, pinned as
@@ -209,6 +290,44 @@ test.describe('the dashboard geometry', () => {
     test.fail(true, "A report tile's status line is 10 px shorter before its first result.");
     expect(statuses['data'], 'the status lines with data, against the skeleton').toEqual(
       statuses['skeleton'],
+    );
+    expect(
+      data.map((shift) => shift.value),
+      describeShifts(data),
+    ).toEqual([]);
+    // The arrival's shifts outside the grid are the next test's; inside it, none.
+    const inTiles = arrival.filter((shift) =>
+      shift.sources.some((source) => within(parseRect(source.previousRect), grid)),
+    );
+    expect(
+      inTiles.map((shift) => shift.value),
+      describeShifts(inTiles),
+    ).toEqual([]);
+  });
+
+  test("the page's header and its band keep their places as the dashboard's record lands", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await recordShifts(page);
+    const runs = await holdRuns(page.context());
+
+    // --- The record, the runs held: the header's rows and the band drawn ---
+    await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
+    await expect.poll(() => runs.held()).toBe(2);
+    await expect(page.locator(`${DASHBOARD.tile} .tm-report-host__skeleton`)).toHaveCount(2);
+    await expect(page.locator('main tm-report-parameter-bar')).toBeVisible();
+    const shifts = await settledShifts(page);
+    await runs.release();
+    await tilesSettled(page);
+
+    // The title row draws an 8 px placeholder in a narrower box than the title that replaces
+    // it, and nothing holds the header band's row before the dashboard's parameter bar fills
+    // it, so the band below moves about 85 px down as the record lands, then 10 px up as the
+    // bar's fields settle. A known gap, pinned as it stands so its fix shows.
+    test.fail(
+      true,
+      "The dashboard's header grows as its record lands, moving the title row and the band.",
     );
     expect(
       shifts.map((shift) => shift.value),
@@ -306,6 +425,12 @@ test.describe('the dashboard geometry', () => {
           ).toBe(true);
 
           // --- The column: the tiles capped at 1,600 px and centred once the band is wider; else the band's width ---
+          // From 1,920 px the band is always wider than the capped column, so the cap is checked there.
+          if (width >= 1920) {
+            expect(band.width, 'the band is wider than the capped column').toBeGreaterThan(
+              grid.width,
+            );
+          }
           if (band.width > grid.width) {
             expect(inner.width).toBe(COLUMN_CAP);
             const before = grid.x - band.x;

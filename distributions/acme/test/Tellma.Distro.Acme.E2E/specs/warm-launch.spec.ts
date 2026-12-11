@@ -576,9 +576,18 @@ async function warmReportPage(
   }
 }
 
-/** What a dashboard page's body may draw while its record and its runs wait: a skeleton, or each tile's frame. */
-const DASHBOARD_SKELETON =
-  'main tm-dashboard-page tm-skeleton, main tm-dashboard-page tm-dashboard-tile';
+/**
+ * What a dashboard page's body may draw while its record and its runs wait,
+ * wherever it draws it: the route's page skeleton's body, a skeleton in the
+ * details host's body or the dashboard page, or each tile's frame. The title
+ * row's placeholder is not the body's, so it is left out.
+ */
+const DASHBOARD_SKELETON = [
+  'main .tm-page-skeleton__body',
+  'main .tm-details__body tm-skeleton',
+  'main tm-dashboard-page tm-skeleton',
+  'main tm-dashboard-tile',
+].join(', ');
 
 /**
  * When a dashboard page's title row, with its actions, first showed,

@@ -341,7 +341,10 @@ the development host on `ACME_WEB` or with another worktree.
   and its announcements (`recordAnnouncements`), and "Sales overview", the Customer and Year
   dashboard over the stored pivot, the coded credit exposure report and My assignments, which each
   flow saves through the server under a fresh title and deletes when it ends
-  (`saveSalesOverview`, `deleteDashboards`). The tile runs go through the service worker, so a
+  (`saveSalesOverview`, `deleteDashboards`); one flow makes it in the editor instead and reads
+  back what the server stored (`readDashboard`). A flow that counts the editor's writes records the
+  drafts the page persists (`recordDraftWrites`, `draftWrites`) and runs the drafts' debounce out on
+  Playwright's clock. The tile runs go through the service worker, so a
   flow records them with the headers each was sent with (`recordTileRuns`), holds, passes or fails
   them on the context (`holdRuns`), and reads which of them the app itself aborted
   (`recordRunFetches`, `runFetches`). A flow that times the scheduler installs Playwright's clock
