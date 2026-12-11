@@ -131,7 +131,7 @@ let nextId = 0;
 
     <!-- The checks: the validation, the preview's runs, the page context and its actions; the badge is their template.
     They load once the browser is idle, so opening the studio does not wait for them. -->
-    @defer (on idle) {
+    @defer (when idle()) {
       <tm-studio-checks />
     }
 
@@ -430,6 +430,13 @@ export class TmReportStudio {
     return id === null || !this.state.details.can.create() ? null : this.#router.parseUrl(this.#urls.create('core.Report', { clone: id }));
   });
 
+  // The checks' trigger: the semantics of `@defer (on idle)`, written as a
+  // signal the block reads with `when`. Angular keeps its idle trigger in
+  // @angular/core, which the app's first load carries, so the built-in
+  // trigger would add its scheduler to every page's first load.
+  /** Whether the browser has been idle since the studio's first render: the checks load. */
+  protected readonly idle = signal(false);
+
   /** The field whose "Add to" menu is open, with its Queryex text. */
   readonly #adding = signal<{ readonly node: TmPathNode; readonly text: string } | null>(null);
 
@@ -463,7 +470,20 @@ export class TmReportStudio {
     });
 
     // --- A create's first save hands the workspace to the edit studio it lands on ---
-    inject(DestroyRef).onDestroy(() => this.#leave());
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => this.#leave());
+
+    // --- The checks load on the browser's idle callback after the first render, else on the next task ---
+    afterNextRender(() => {
+      const ready = (): void => this.idle.set(true);
+      if (typeof requestIdleCallback === 'function') {
+        const id = requestIdleCallback(ready);
+        destroyRef.onDestroy(() => cancelIdleCallback(id));
+      } else {
+        const id = setTimeout(ready);
+        destroyRef.onDestroy(() => clearTimeout(id));
+      }
+    });
   }
 
   /**
