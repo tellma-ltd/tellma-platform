@@ -712,6 +712,12 @@ store's boot step, none of which waits for the API), the title strategy and the 
 which serves a path with a trailing slash at its canonical form. After the first render, at idle,
 the HTTP layer loads the Contracts chunk, so the first API call does not wait for it.
 
+A navigation whose chunk does not load, such as a shell's, asks the service worker for an update
+and shows `client-outdated` or `offline` over the outlet. With no newer version to blame, a
+document whose first navigation failed this way, and that is no reload itself, reloads once on its
+own (a tab that lands on the signed-out page while the browser clears its cache for the sign-out
+loses a fetch of its shell); the reload's own failure shows `offline` and Try again.
+
 The route table is fixed: `/` (the launch redirect), `/tenants`, `/signed-out`, and under `/{t}`
 the home, `settings`, `me`, `list/{segment}`, `reports/{key}`, the features' pages, and an
 entity's search (`/{t}/{segment}`), create (`new`) and details (`/{t}/{segment}/{id}`) pages. The
