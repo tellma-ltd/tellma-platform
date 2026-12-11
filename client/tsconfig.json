@@ -25,6 +25,8 @@
       "@tellma/locale-ar/details-strings": ["./projects/locale/tellma-locale-ar/details-strings/public-api.ts"],
       "@tellma/locale-ar/dashboards-strings": ["./projects/locale/tellma-locale-ar/dashboards-strings/public-api.ts"],
       "@tellma/locale-ar/reports-strings": ["./projects/locale/tellma-locale-ar/reports-strings/public-api.ts"],
+      "@tellma/locale-ar/studio-strings": ["./projects/locale/tellma-locale-ar/studio-strings/public-api.ts"],
+      "@tellma/locale-ar/dashboard-editor-strings": ["./projects/locale/tellma-locale-ar/dashboard-editor-strings/public-api.ts"],
       "@tellma/locale-ar/queryex-strings": ["./projects/locale/tellma-locale-ar/queryex-strings/public-api.ts"],
       "@tellma/locale-ar/search-strings": ["./projects/locale/tellma-locale-ar/search-strings/public-api.ts"],
       "@tellma/locale-ar/shell-strings": ["./projects/locale/tellma-locale-ar/shell-strings/public-api.ts"],

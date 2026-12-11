@@ -8,14 +8,14 @@ import type { TmLanguageDefinition, TmStringTree } from '@tellma/core';
 // Arabic as a Tellma app's language (spec 0024 §7.3): the platform's `tm`
 // table and the component library's Arabic, which the localization service
 // merges into the language's strings on Arabic's first use. The tables live
-// in twelve entry points, ./platform-strings, ./shell-strings,
+// in thirteen entry points, ./platform-strings, ./shell-strings,
 // ./pins-strings, ./details-strings, ./dashboards-strings,
-// ./reports-strings, ./queryex-strings, ./search-strings,
+// ./reports-strings, ./studio-strings, ./queryex-strings, ./search-strings,
 // ./support-strings, ./attention-strings and ./admin-strings (the shell's,
 // the pinned bar's, the details page's, the home page's and dashboards',
-// the report host's, the Queryex tools', the search page's, the support
-// tools', the attention panels' and the stock admin pages' parts of the tm
-// table) and ./strings, all loaded at once on that first use, so an app's other languages never download them (as §7.4
+// the report host's, the report studio's, the Queryex tools', the search
+// page's, the support tools', the attention panels' and the stock admin
+// pages' parts of the tm table) and ./strings, all loaded at once on that first use, so an app's other languages never download them (as §7.4
 // loads a calendar); one entry point per table keeps each one's growth
 // under its own ceiling.
 
@@ -42,7 +42,9 @@ export function tmArabic(): TmLanguageDefinition {
         import('@tellma/locale-ar/pins-strings'),
         import('@tellma/locale-ar/details-strings'),
         import('@tellma/locale-ar/dashboards-strings'),
+        import('@tellma/locale-ar/dashboard-editor-strings'),
         import('@tellma/locale-ar/reports-strings'),
+        import('@tellma/locale-ar/studio-strings'),
         import('@tellma/locale-ar/queryex-strings'),
         import('@tellma/locale-ar/search-strings'),
         import('@tellma/locale-ar/support-strings'),

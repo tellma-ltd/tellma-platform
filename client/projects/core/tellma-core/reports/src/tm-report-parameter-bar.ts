@@ -6,6 +6,7 @@
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
 import {
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -17,25 +18,61 @@ import {
   viewChildren,
   ViewEncapsulation,
   type InputSignal,
+  type InputSignalWithTransform,
   type Signal,
+  type WritableSignal,
 } from '@angular/core';
-import { TmDisplayNames, TmLocalization, type TmJson, type TmReportParameter } from '@tellma/core';
+import { TmDisplayNames, TmLocalization, type TmJson, type TmReportArgs, type TmReportParameter } from '@tellma/core';
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import SlidersHorizontal from 'lucide/dist/esm/icons/sliders-horizontal.mjs';
 
 import { ɵtmReportValueOf } from './tm-report-args-url';
-import { TM_REPORT_HOST } from './tm-report-context';
+import { TM_REPORT_HOST, type TmReportHostMode } from './tm-report-context';
 import { ɵTmReportFormat } from './tm-report-format';
-import type { TmReportHost } from './tm-report-host';
+import type { ɵTmReportBarSeam } from './tm-report-host';
 import { TmReportParameterField, ɵtmReportParameterColumn } from './tm-report-parameter-field';
 
 // The parameter bar (spec 0034 §4.2): one field per parameter the embedding
 // page does not bind, wrapping with 12 px gaps and ended by a ghost Reset.
 // Below `sm` it is a Parameters button and a one-line summary that open an
 // end drawer, whose code loads on first use. A field's commit replaces its
-// key (§4.3); Mod+Enter in a field runs the report again.
+// key (§4.3); Mod+Enter in a field runs the report again. The bar edits any
+// source of its shape: a report host, or a dashboard page's parameters
+// (spec 0035 §10.3), which also name an unset field's placeholder and may
+// ask for the compact layout at every width (§12.4).
+
+/**
+ * What a parameter bar edits: a report host, or anything of its shape, such
+ * as a dashboard's parameters. Internal.
+ */
+export interface ɵTmReportBarSource {
+  /** How the source shows: `assistant` puts the labels inside the fields. */
+  readonly mode: Signal<TmReportHostMode>;
+  /** The parameters the bar shows. */
+  readonly ɵfields: Signal<readonly TmReportParameter[]>;
+  /** The values supplied. */
+  readonly args: Signal<TmReportArgs>;
+  /** The values a run applied to parameters left to their defaults. */
+  readonly ɵeffective: Signal<Readonly<Record<string, TmJson>>>;
+  /** The keys, in lower case, whose values a run refused. */
+  readonly ɵinvalid: Signal<readonly string[]>;
+  /** The bar registered with the source, which asks it to fill in a field. */
+  readonly ɵbar: WritableSignal<ɵTmReportBarSeam | null>;
+  /** The text an unset field shows; absent, none. */
+  readonly ɵplaceholder?: Signal<string>;
+  /**
+   * Replaces the keys a patch names.
+   *
+   * @param patch - The values; `null` omits a parameter.
+   */
+  setArgs(patch: TmReportArgs): void;
+  /** Drops every supplied value. */
+  ɵreset(): void;
+  /** Runs again with the values supplied. */
+  run(): void;
+}
 
 /**
  * The parameter bar of a report host: its fields, Reset, and below `sm` the
@@ -50,7 +87,7 @@ import { TmReportParameterField, ɵtmReportParameterColumn } from './tm-report-p
   encapsulation: ViewEncapsulation.None,
   host: { class: 'tm-report-parameter-bar' },
   template: `
-    @if (wide()) {
+    @if (wide() && !compact()) {
       <!-- The fields, wrapping as the width needs, then Reset -->
       <div class="tm-report-parameter-bar__fields" (keydown)="onKey($event)">
         @for (parameter of fields(); track parameter.key) {
@@ -60,6 +97,7 @@ import { TmReportParameterField, ɵtmReportParameterColumn } from './tm-report-p
             [effective]="effectiveOf(parameter)"
             [error]="errorOf(parameter)"
             [labelInside]="inside()"
+            [placeholder]="placeholder()"
             [size]="inside() ? 'sm' : undefined"
             (committed)="commit(parameter, $event)"
           />
@@ -69,7 +107,7 @@ import { TmReportParameterField, ɵtmReportParameterColumn } from './tm-report-p
         </button>
       </div>
     } @else {
-      <!-- Below sm: the Parameters button and the one-line summary, which open the drawer -->
+      <!-- Below sm, or when asked: the Parameters button and the one-line summary, which open the drawer -->
       <div class="tm-report-parameter-bar__compact">
         <button tmButton type="button" variant="secondary" size="sm" (click)="open()">
           <tm-icon name="sliders-horizontal" />
@@ -110,8 +148,11 @@ import { TmReportParameterField, ɵtmReportParameterColumn } from './tm-report-p
   `,
 })
 export class ɵTmReportParameterBar {
-  /** The host whose parameters the bar edits; by default the one it renders in. */
-  readonly host: InputSignal<TmReportHost | undefined> = input<TmReportHost | undefined>(undefined);
+  /** The host whose parameters the bar edits, or another source of its shape; by default the host it renders in. */
+  readonly host: InputSignal<ɵTmReportBarSource | undefined> = input<ɵTmReportBarSource | undefined>(undefined);
+
+  /** Whether the bar shows the Parameters button and its summary at every width; default `false`. */
+  readonly compact: InputSignalWithTransform<boolean, unknown> = input(false, { transform: booleanAttribute });
 
   readonly #injected = inject(TM_REPORT_HOST, { optional: true });
   readonly #localization = inject(TmLocalization);
@@ -122,8 +163,8 @@ export class ɵTmReportParameterBar {
   /** The fields on screen. */
   private readonly shownFields = viewChildren(TmReportParameterField);
 
-  /** The host. */
-  readonly #owner: Signal<TmReportHost> = computed(() => {
+  /** The host, or the source in its place. */
+  readonly #owner: Signal<ɵTmReportBarSource> = computed(() => {
     const host = this.host() ?? this.#injected;
     if (host === null) {
       throw new Error('tm-report-parameter-bar is placed outside a tm-report-host without a host.');
@@ -139,6 +180,9 @@ export class ɵTmReportParameterBar {
 
   /** Whether the labels sit inside the fields, as in an assistant's answer. */
   protected readonly inside: Signal<boolean> = computed(() => this.#owner().mode() === 'assistant');
+
+  /** The text an unset field shows. */
+  protected readonly placeholder: Signal<string> = computed(() => this.#owner().ɵplaceholder?.() ?? '');
 
   /** Whether anything is supplied, which enables Reset. */
   protected readonly supplied: Signal<boolean> = computed(() => Object.keys(this.#owner().args()).length > 0);
@@ -183,7 +227,7 @@ export class ɵTmReportParameterBar {
     });
     // --- An entity's name in the summary: read in the background ---
     effect(() => {
-      if (this.wide()) {
+      if (this.wide() && !this.compact()) {
         return;
       }
       for (const parameter of this.fields()) {
@@ -206,7 +250,7 @@ export class ɵTmReportParameterBar {
    * @param keys - The keys the run waits for, first first.
    */
   fillIn(keys: readonly string[]): void {
-    if (!this.wide()) {
+    if (!this.wide() || this.compact()) {
       void this.open(keys);
       return;
     }

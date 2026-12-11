@@ -31,6 +31,8 @@ Tellma.Distro.Acme.E2E/
 ├── support/emails.ts        # the outgoing email page's routed email: its body's traps, the held read, the frame's probes
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
+├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
+├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
 └── specs/                   # the flows
 ```
@@ -249,7 +251,11 @@ the development host on `ACME_WEB` or with another worktree.
   parallel and again on a kept database, the reads of a record's id or a column through the
   server (`customerId`, `invoiceId`, `firstRow`), the record of the details reads the app sends
   and aborts (`recordDetailsReads`) and the stored draft (`drafted`). A details flow that saves
-  edits a record of its own and checks what it saved through the server.
+  edits a record of its own and checks what it saved through the server. A customer's page runs
+  its sales card's report as it lands, for a user who may read the invoice lines: a flow that
+  then records or counts the page's requests first waits for that run to land
+  (`salesCardSettled`), which waits for nothing when the card does not show, and never leaves the
+  run out of what it records, so a run a later step set off still fails it.
 - The export and import flows take their texts in both languages (`TRANSFER_TEXT`), the Export and
   Import controls, the import dialog and the Export menu's download (`exportByMenu`) from
   `support/transfer.ts`. An import runs in the sandbox tenant (2), as an update of a customer's
@@ -301,9 +307,52 @@ the development host on `ACME_WEB` or with another worktree.
   needs known badges or rows serves the user's summaries (`serveSummaries`, with
   `inboxSummary`, `assignmentsSummary`, `servedNotice` and `servedAssignment`) and the verbs
   (`serveVerbs`), and pushes its own events down the real hub (`hubEvents`), so the user's real
-  inbox and assignments never change; `attentionStored` waits until the device holds the copies a
+  inbox and assignments never change; a flow that checks an event's effect waits for the boot's
+  own read (the count `serveSummaries` returns) and the hub's handshake (`connected`) before it
+  changes what the next read gets; `attentionStored` waits until the device holds the copies a
   warm launch renders from. The assignment flows hand real invoices between the approvers
   through the invoices' own actions.
+- The report flows (spec 0034) take their parts from `support/reports.ts`: the texts in both
+  languages (`REPORT_TEXT`), the report host and its states (`reportHost`, `reportSettled`), the
+  pivot's grid and its sticky columns (`pivotGrid`, `stickyCount`, `expectedSticky`), the stored
+  reports a flow saves and deletes through the server (`saveReport`, `deleteReports`), the studio
+  (`openStudio`, `switchKind`, `focusField`, `addThroughMenu`, `chooseMenuItem`, `dragField`) and
+  the language switch through the session menu (`switchLanguage`). A report flow that switches the
+  shared administrator's language reads its stored language first (`storedLanguage`, in
+  `support/shell.ts`) and, once its page is gone, writes it back and reads it back
+  (`restoreLanguage`), so a locale write that got past the held routes as the page left cannot
+  outlive the flow. A keyboard flow reaches each
+  control with real Tab presses (`tabTo`), so a control out of the tab order fails it. A flow that
+  needs a year with no sales uses `EMPTY_YEAR`, which no seeded invoice falls in whatever the
+  date. Other flows post invoices on the same database, so a flow asserts what it reads or sets,
+  never what the seed alone would show. A flow whose runs remember their arguments holds the
+  user's writes (`holdUserWrites`), so they stay on the device. A scan of a report surface, the
+  customer page's Sales card included, leaves out the known contrast gaps it shows
+  (`KNOWN_CONTRAST`, through `withoutKnownContrast`), the contrast rule alone and each by its own
+  element; each gap has a test that pins it. A studio drag runs in
+  `STUDIO_DRAG_VIEWPORT`, since a native drag starts only when its row and its target are both in
+  view. The app's service worker sends the report runs, so a flow holds, fails or records them on
+  the browser context, never the page: `context.route`, and `recordRuns`, which reads each run's
+  body as sent (`CREDIT_EXPOSURE_RUN` for the coded report's own route); a held route is
+  continued before it is unrouted. The telemetry a step sends is read with `recordTelemetry` and
+  `sentTelemetry` before the next full navigation, which loses the batch the page sends as it
+  unloads.
+- The dashboard and home flows (spec 0035) take their parts from `support/dashboards.ts`: the
+  texts in both languages (`DASHBOARD_TEXT`), the page's tiles and the editor's cells (`tile`,
+  `cell`, `placement`, `tilesSettled`), the header band once its fields have drawn
+  (`headerSettled`), the editor (`openEditor`, `cancelEdit`, `dragTowardStart`)
+  and its announcements (`recordAnnouncements`), and "Sales overview", the Customer and Year
+  dashboard over the stored pivot, the coded credit exposure report and My assignments, which each
+  flow saves through the server under a fresh title and deletes when it ends
+  (`saveSalesOverview`, `deleteDashboards`); one flow makes it in the editor instead and reads
+  back what the server stored (`readDashboard`). A flow that counts the editor's writes records the
+  drafts the page persists (`recordDraftWrites`, `draftWrites`) and runs the drafts' debounce out on
+  Playwright's clock. The tile runs go through the service worker, so a
+  flow records them with the headers each was sent with (`recordTileRuns`), holds, passes or fails
+  them on the context (`holdRuns`), and reads which of them the app itself aborted
+  (`recordRunFetches`, `runFetches`). A flow that times the scheduler installs Playwright's clock
+  before the page opens and moves it with `fastForward`. A flow that opens a dashboard holds the
+  user's writes (`holdUserWrites`), since the page remembers its parameters.
 - Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` for a behaviour each engine
   implements natively (such as a text drop and its undo), which the `firefox` and `webkit`
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the

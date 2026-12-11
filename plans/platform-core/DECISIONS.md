@@ -386,6 +386,114 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-518 — PC-205 width coverage and the dashboard header's arrival shift
+
+- **Widths (deviation 6):** spec 0035 §17 asks for the e2e at 390/768/992/1440/1920/2560 in en and ar.
+  - `dashboard-geometry` covers the full matrix.
+  - `dashboard-widths` covers the key flows at 390, 768, 992 and 1440. The 768 and 992 widths may be nightly-only.
+  - The full journeys, feedback, scheduler and hang flows run at 1280 px only. Accepted: repeating whole journeys per width would add CI time without new layout coverage.
+- **Header arrival shift (R2-5):** spec 0035 §12.3 allows the header band (parameter bar) to appear when `dashboards/get` lands. §18's UI rules ask for zero layout shift. PC-205 follows §12.3 and excludes the allowed band shift from its zero-shift assertion, pinning only what §12.3 doesn't allow (PC-F197).
+- **For Ahmad:** does §18's zero-layout-shift rule override §12.3? If it does, the header band needs a reserved placeholder before `get` lands. PC-F197 then covers the whole 85 px shift.
+
+## D-517 — Remaining fix items run in batches of five (Ahmad's ruling, 2026-12-10)
+
+- **Ruling (Ahmad):** once implementation is done, the remaining `PC-Fnn` items are handled five at a time.
+  - One agent fixes all five and pushes one commit for them.
+  - One reviewer reviews all five.
+  - One GitHub CI gate covers all five.
+  - The aim is throughput.
+- **Does not apply to** the remaining Tier 3 checkpoints (PC-201, PC-204, PC-205) or the remaining batch reviews. Those keep the one-by-one cycle.
+- **How the orchestrator applies it** (judgement, where the ruling is silent):
+  - **Names:** a batch is `PC-FBnn`, numbered from 01, on branch `pc/PC-FBnn`, with one review file `reviews/PC-FBnn.md`.
+  - **Commits:**
+    - the fix commit is `PC-FBnn: fix PC-Fa, PC-Fb, PC-Fc, PC-Fd, PC-Fe`;
+    - the review round is `PC-FBnn: fix1`;
+    - the gate is `PC-FBnn: integrate`, as for checkpoints.
+  - **Grouping:** five open items that touch nearby code (same layer, package or spec), so one reviewer can hold them together. Batches in different slots must not share files. PC-F173 (security) goes in the first batch.
+  - **Review:** Review 1 only, as for single fixes (§4). The reviewer is `fable` when any item in the batch is security-bound, otherwise inherit at `high`. The usual escalation to a Review 2 (§4.4) still applies to the batch as a whole.
+  - **An item that can't be done:** if it turns out blocked, parked, or needs Ahmad, the agent drops it from the batch, recording why in the review file. It goes back to `todo` for a later batch rather than holding the other four. A batch may land with fewer than five.
+  - **The release queue stays serial (D-087).** The CI rules are unchanged: a red run is fixed as `PC-FBnn: integrate (CI fixes…)`, never re-run, and flaky tests are root-caused or quarantined.
+  - **Ledger:** each item's fix row records its batch id, and the batch takes one in-flight row.
+  - **Exception:** a fix that blocks all lanes, or a red CI or nightly failure on platform-core itself, may still go alone at once. That is recorded when it happens.
+
+## D-516 — Acme detailsRoute 92 → 92.5 for the Customer sales card (PC-201): interim
+
+- **Context:** spec 0034 §2.1 puts an inline sales report card on Acme's Customer details page. In the Acme Release build, detailsRoute measures 91.81 at 3e47fbce and 92.37 with the card (92.32 trimmed of its skeleton), against a 92 ceiling.
+  - The report host itself is deferred with `@defer (on immediate)`. Without it, the whole reports entry point would land on the route, so the card's loader and the inline report declaration are the only growth.
+  - Spec 0024 §12 sets the route at 80. It has been raised many times since (D-428 and later), well past D-031's three-raise trigger.
+  - The credit exposure launcher patch adds 0.04–0.05 KB to Acme initialJs (244.56 of 245) and 0.03–0.04 to corePrimaryFirstFrame (56.40 of 56.5). That entry has to sit in the feature declaration, and it is accepted.
+- **Ruling (interim; nothing waits on Ahmad):** detailsRoute is raised to 92.5, the card keeps its skeleton, and the deferral is declared as a deviation.
+- Addendum (PC-201 fix2): the card is shown only to readers of `acme.SalesInvoiceLine` (spec 0034 §2.1). detailsRoute now measures 92.41 of 92.5.
+- **For Ahmad:** set the Acme detailsRoute figure (spec 0024 §12 says 80 and the route now measures about 92.4), or cut the Customer sales card from Acme.
+
+## D-515 — PC-201 may run its own e2e specs locally
+
+- **Context:** PC-201's deliverables are almost all Playwright specs: Acme journeys, geometry, keyboard and RTL. D-424 forbids local e2e runs, which would mean about 4,500 lines of specs whose first run is the integrate CI, so every mistake costs a full CI round in the serial queue.
+- **Ruling (orchestrator judgement; PROCESS is silent on e2e-only checkpoints):** PC-201 may run its own new or changed spec files locally, on chromium only, one file at a time with `--repeat-each 3`.
+  - The whole suite, Firefox/WebKit and visual baseline updates stay CI-only.
+  - Local runs use the Docker SQL container (`TELLMA_E2E_SQL=container`) while LocalDB is unavailable on this machine.
+  - The same exception applies to a CI fix's single failing spec (as in PC-200's CI fix).
+- Addendum (2026-12-11): extended to PC-205, which is also an e2e-only checkpoint.
+  - PC-201's CI rounds showed that per-spec runs miss leaks between specs: the shared admin's language, data other specs post, and a tile's first run landing late.
+  - So PC-205 also runs its specs, plus the specs that follow them alphabetically, on one worker and one database before it integrates.
+
+## D-514 — First-navigation chunk failure reloads once (PC-200 CI fix)
+
+- **Context:** the flaky session.spec:217 test (three-tab sign-out) was reproduced locally in 1 of 25 runs. A tab's new `/signed-out` document failed to load its shell chunk.
+  - Six sibling imports were aborted before any response, and the update check found nothing newer, so the app showed the offline view, which recovers only through Try again.
+  - The abort coincides with the logout's `Clear-Site-Data: "cache"`, which is the probable trigger. It was not proven: 200 runs with the header stripped never reproduced the failure in either variant.
+- **Ruling (orchestrator, under PROCESS §5's root-cause rule):** the fix is in the product, in `tm-app.ts`.
+  - When a document's first navigation loses a chunk, no newer version explains it, and the document is not itself a reload, it reloads once.
+  - A second failure shows the offline view as before, so it can't loop. Later navigations are unchanged.
+  - Verified with 50/50 local runs. Core primary is 57.95 of 58.
+- **For Ahmad:** this departs from spec 0024 §4.4, which shows `offline` at once. Amend §4.4 to allow one automatic reload on a first-navigation chunk failure, or rule otherwise. It also bears on PC-F130 (chunk-failure Try again cannot recover in place).
+
+## D-513 — Dashboard editor over 1.25 × spec (PC-204): interim ceilings
+
+- **Context:** spec 0035 §1.1 gives the editor, the gallery and both settings dialogs one 16 KB chunk, which puts D-414's cap at 20. PC-204 splits them into four lazy chunks that measure 23.15 KB together, 1.45 × the spec. The editor chunk alone is 11.16.
+- **Ruling (interim; nothing waits on Ahmad):** PC-204 fix1 makes a measured savings pass and reports what loads on Edit and on each later on-demand load. Each chunk then gets an interim ceiling at its measured figure, rounded up to 0.05, and the overrun is declared as a deviation. ARCHITECTURE.md flags the misalignment with §1.1. Six majors in Review 1 trigger Review 2 (§4.4).
+- Addendum (PC-204 fix1): the savings pass shared the tile resolver (editor −0.47, main +0.06) and the report summary (gallery −0.15).
+  - Each part's measured size against its interim ceiling: editor 11.85 (11.9, loads on Edit), gallery 3.05 (3.05), widget dialog 4.01 (4.05), settings dialog 5.39 (5.4). Total 24.30, 1.52 × spec.
+  - `./dashboards` main is 12.78 of 13. Core primary is 57.80, Acme initialJs 244.48, firstFrame 56.31.
+- Addendum (PC-204 fix2): carrying bindings across a parameter rename and retrying a failed (non-404) report read take the editor to 12.14 and the settings dialog to 5.63. Their interim ceilings rise to 12.15 and 5.65, and the editor surface totals about 24.6.
+- **For Ahmad:**
+  - Accept about 24.6 KB for the editor surface, split across four chunks, or name scope to cut from 0035 §13.
+  - Spec 0035 §13.5 covers removing a bound dashboard parameter but not renaming its key. PC-204 fix2 carries the bindings across a rename and warns when a tile can't follow. Amend §13.5 to cover renames.
+  - The widget and settings dialogs edit live and close with Done. Page Cancel restores everything. Should Escape in a dialog keep its live edits (the current behaviour) or revert them? Spec 0035 §13 is silent.
+
+## D-512 — Report studio total over 1.25 × spec (PC-200): interim ceilings
+
+- **Context:** spec 0034 sets the report studio's total at 28 KB gz, so D-414's 1.25 × cap is 35.
+  - PC-200 (live parameter inference, client-side structural rules, the problem list, 600 ms auto-preview, overlay) adds two lazy chunks, `tm-studio-checks` (8.26) and `tm-studio-parameters` (3.26).
+  - With the existing entry (11.21), definition (8.98), item editor (4.97) and preview (1.69, over its 1.5), the studio measures 38.37 KB.
+  - locale-ar `./studio-strings` measures 3.01 of 3. `./reports` measures 20.00 of 20.
+  - The implementer estimates about 0.5 KB from tidying. Reaching 35 would mean dropping deliverables.
+- **Ruling (interim; nothing waits on Ahmad):** PC-200 makes a measured savings pass first. That includes checking whether the checks chunk can load on the first edit instead of when the studio opens. Then the studio total, the two new chunks, the preview chunk and `./studio-strings` get interim ceilings at the measured figures, rounded up to 0.05. No Arabic string is shortened to save bytes.
+- Addendum (PC-200 implement): after the savings pass, the parameter cards were merged into the definition chunk (−1.22) and the checks load at idle.
+  - The studio total is 37.34. The parts loaded on open (entry 11.30 + definition 11.02 + preview 1.69) come to about 24. Checks 8.36, item editor 4.97. Interim ceilings: definition 11.05, checks 8.4, preview 1.7, `./studio-strings` 3.05.
+  - Gotcha: `@defer (on idle)` anywhere in the app puts Angular's idle scheduler into `main`. It cost 0.58 KB of Acme initialJs (245.05). A `when` signal set from `requestIdleCallback` avoids it, the same way `tm-details-defer.ts` does. initialJs is back to 244.49.
+- **For Ahmad:** accept a studio total of about 38 KB (37% over spec 0034's 28 KB), or name scope to cut from 0034 §12.4/§12.7–§12.9.
+
+## D-511 — Dashboard bundle ceilings (PC-203): interim raises
+
+- **Context:** spec 0035 §1.1 estimates the `@tellma/core/dashboards` main module at 9 KB, so D-414's 1.25 × cap is 11.25. Before PC-203 it already measured 11.09, against a ceiling of 11.5 (raised under D-031).
+  - PC-203 adds `tmDashboardModel` (~0.35), `tmBindWidgetArguments` (~0.27), the grid's report resolution and scheduler hookup, the tile's ticks and Open/Export menu, and shared loaders. Main measures 12.81.
+  - §1.1 places the model and the bindings in main, and removing both would still leave 12.19.
+  - The report widget chunk measures 2.22, against §1.1's 2 KB.
+- **Ruling (interim; nothing waits on Ahmad):** `./dashboards` main is raised to 13 KB and the report widget chunk to 2.3 KB. PC-203 makes one measured savings pass first, without moving anything §1.1 places in main.
+- Addendum (PC-203 implement): after a savings pass (12.81 → 12.67), main measures 12.68 and the widget chunk 2.29. The page chunk is 6.00 of 15 and the scheduler 0.68 of 1. The locale-ar dashboards strings were raised from 1 to 1.5 KB (1.09 measured).
+  - The spec's `tm.dashboard.tab*` keys put the tab and empty-state English in the primary string table, because the search page shows them without loading `./dashboards`. Core primary is now 57.94 of 58 and Acme corePrimaryFirstFrame 56.33 of 56.5, so the next primary addition needs a ruling.
+- Addendum (PC-203 Review 1): the tab and empty-state labels go back to server resource keys (`Core_Dashboard_Tab_*`, `Core_Dashboard_Empty_*`), following the `tmReports` pattern. That frees the primary, and it is declared as a deviation from 0035's `tm.dashboard.tab*` keys.
+  - Spec amendments, for Ahmad, from the accepted deviations:
+    - present mode writes `?present=`, because Angular writes empty query values that way and 0034 §4.4 relies on `p.Key=`;
+    - `TmWidgetRun` has a `'waiting'` status, and the tile state a `stale` field;
+    - the grid has a `mode` input.
+- Addendum (PC-203 fix1): the report widget chunk reaches 2.43 with the loading skeleton and the held arguments, so its interim ceiling is raised to 2.5. That is 1.25 × the spec's 2 KB, at D-414's cap.
+  - `TmHeldTile` gains `args` (0035 §11.4), so a held result is reused only when its arguments match.
+  - The tab and empty-state labels are on server keys `Core_Dashboard_Tab_*`/`Empty_*`, not 0035 §12.1/App. A's `tm.dashboard.*`.
+  - Measured: core primary 57.85, main 12.70, page 6.14, locale-ar dashboards strings 0.97 (its ceiling back to 1). Acme initialJs 244.32 and firstFrame 56.24.
+- **For Ahmad:** set the main module's figure, either a new estimate in 0035 §1.1 or a ceiling. This is past D-414's cap and the D-031 raise pattern. Also accept 2.3 KB for the widget chunk or name the saving.
+
 ## D-510 — Report pivot performance budget: which runs it applies to
 
 - **Context:** spec 0033 §15 gives a 2 s budget for the pivot at its caps "on the CI SQL tier", but no spec defines that tier, or says anything about warm-up, repeated runs or an override. PC-192's nightly test first held the best of three warm runs. Its first review judged that too lenient.
@@ -394,6 +502,10 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
   - The cold first run is reported but not asserted.
   - `TELLMA_REPORT_PIVOT_BUDGET_MS` can override the budget.
   - PC-192 declares this as a deviation. Locally the best warm run took 430 ms, and the heap peaked at 443 MB of the 512 MB budget.
+- Addendum (PC-192 fix1, measured locally while other slots were building): the cold runs took 2,672 and 2,231 ms. The warm runs took 1,600 / 1,124 / 711 ms and 1,249 / 1,076 / 732 ms. The heap peaked at 446 and 419 MB of 512.
+  - The first warm run beats 2 s by only 20–38%, so the nightly test may flake on a slower runner. If it does, it goes under Flaky (PROCESS §5) and stays asserted, with no budget raise.
+- Addendum (PC-192 integrate, measured locally while three slots were active): the cold run took 3,784 ms, and the warm runs 1,933 / 1,430 / 1,302 ms, the slowest with a 3% margin. The heap peaked at 446 MB.
+  - The test runs only in the nightly job, not on PR CI. Its first nightly results decide whether it is recorded under Flaky.
 - **For Ahmad:** define "the CI SQL tier" in 0033 §15, or replace it with the nightly runner, and say whether warm runs, the cold run or both count.
 
 ## D-509 — Pinned-list integration tests join the local integration checks

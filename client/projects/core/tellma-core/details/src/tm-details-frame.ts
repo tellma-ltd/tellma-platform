@@ -730,12 +730,21 @@ export class TmDetailsFrame implements OnInit {
 
   /**
    * The crumb: the entity's plural label, linking to the list the record
-   * was opened from, on the page last read, else to its search page; none
-   * on a source page.
+   * was opened from, on the page last read, else to its search page; on a
+   * source page, its own crumb, if any.
    */
   protected readonly crumb = computed(() => {
     const source = this.controller.source();
-    if (!this.controller.routed || source.kind !== 'details') {
+    if (!this.controller.routed) {
+      // A source page's own crumb, such as a studio's link back to its record's page, named by the record unless it says.
+      const own = this.controller.ɵcrumb();
+      if (own === null) {
+        return null;
+      }
+      const title = this.controller.title;
+      return { label: computed(() => own.label ?? title().text), url: this.#injector.get(Router).parseUrl(own.url) };
+    }
+    if (source.kind !== 'details') {
       return null;
     }
     // Spec 0031 §12.2: the list's canonical URL, which carries its query.

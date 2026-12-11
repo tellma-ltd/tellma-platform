@@ -27,9 +27,12 @@
 #     (Tellma.Distro.Acme.IntegrationTests) integration suites there, against LocalDB, with the PR
 #     tier's own filter: their tests that are not Nightly and not Live=true. The other integration
 #     suites, and every Nightly integration test, run on Linux only.
-#   - Playwright: every test tagged @nightly, @cross-engine or @perf, on all four projects, minus
-#     the quarantined ones. The Firefox and WebKit projects keep their own @cross-engine filter on
-#     top, so a @nightly or @perf test reaches them only when it is also tagged @cross-engine.
+#   - Playwright: every test tagged @nightly, @cross-engine, @perf or @visual, on all four projects,
+#     minus the quarantined ones. The Firefox and WebKit projects keep their own @cross-engine filter
+#     on top, so a @nightly or @perf test reaches them only when it is also tagged @cross-engine. The
+#     @visual tests compare the report renderers' screenshots with the committed baselines, on
+#     Chromium; a dispatch with `visual-baselines` set first writes every baseline afresh on this
+#     Linux runner and uploads them as the `visual-baselines` artifact, to be committed.
 #   - The Acme browser suite: its @nightly and @perf gates on Linux, and every flow on Windows
 #     against LocalDB, quarantined tests excluded; the PR tier runs the other flows on Linux.
 #   - The smoke of a clean clone (`pnpm run smoke`) on Windows against LocalDB; the PR tier runs it
@@ -44,7 +47,12 @@
 name: Nightly tier
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      visual-baselines:
+        description: Write the showcase's @visual baselines afresh and upload them as an artifact
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -442,8 +450,21 @@ jobs:
       - run: pnpm run build:showcase
       # No --project: on CI the script runs all four projects in one invocation. Without
       # --pass-with-no-tests Playwright fails a run that selects nothing.
+      # The report renderers' pixel baselines (spec 0034 §14), on a dispatch that asks for them:
+      # written afresh on this Linux runner, then uploaded for a commit beside their spec. The run
+      # below compares against them; a baseline not committed yet skips its comparison.
+      - name: Visual baselines
+        if: ${{ inputs.visual-baselines }}
+        run: node scripts/e2e.mjs --project chromium --grep "@visual" --grep-invert "@quarantine" --update-snapshots=all
+      - name: Upload the visual baselines
+        if: ${{ inputs.visual-baselines }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: client/e2e/specs/*-snapshots
+          if-no-files-found: error
       - name: Nightly-tier e2e (all engines)
-        run: node scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+        run: node scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf|@visual" --grep-invert "@quarantine" --pass-with-no-tests
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

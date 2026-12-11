@@ -17,6 +17,7 @@ import {
   releaseUserWrites,
   settleSearch,
 } from '../support/entity';
+import { salesCardSettled } from '../support/details';
 import { SHELL_TEXT, openSessionMenu, sessionButton } from '../support/shell';
 
 // A language switch needs no request (spec 0029 §6.2, §18; spec 0030 §5.4):
@@ -96,6 +97,10 @@ test.describe('entity language switch', () => {
     expect((await record).status()).toBe(200);
     const title = page.getByRole('heading', { level: 1 });
     await expect(title).toHaveText(`C-001 - ${FIRST_CUSTOMER[lang].name}`, { timeout: 15_000 });
+    // The page's sales card runs its report once the layout shows, after the record's read: the
+    // switch waits for that run to land too, so it is not taken for one the switch set off. The
+    // switch itself re-labels the card with no run (spec 0034 §3.5).
+    await salesCardSettled(page);
 
     const reads = recordEntityReads(page);
     await switchLanguage(page, lang, other);

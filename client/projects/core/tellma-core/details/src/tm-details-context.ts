@@ -47,6 +47,15 @@ export interface TmDetailsFieldRef {
   readonly secret?: boolean;
   /** Focuses the control: opens its tab, expands its card, then focuses it. */
   focus(): void;
+  /**
+   * The field's own wording of a server error, in place of the server's,
+   * which the error summary lists; absent, or `null` for a code, keeps the
+   * server's message.
+   *
+   * @param code - The error's code, such as `Fk.NotFound`.
+   * @returns The message, or `null` for the server's.
+   */
+  message?(code: string): string | null;
 }
 
 /** A rendered child collection, as the kit registers it. */
@@ -70,6 +79,33 @@ export type TmDetailsMode = 'view' | 'edit' | 'create';
 
 /** The read's state: loading, ready, or failed. */
 export type TmDetailsStatus = 'loading' | 'ready' | 'error';
+
+/** A source page's crumb: a link above its title, such as a studio's back to its record's own page. */
+export interface TmDetailsCrumb {
+  /** The app URL the crumb links to, such as `/17/reports/42`. */
+  readonly url: string;
+  /** The crumb's text; the record's title when absent. */
+  readonly label?: string;
+}
+
+/** How a layout writes the working copy. */
+export interface TmDetailsUpdateOptions {
+  /**
+   * Whether the write is where a new record starts rather than an edit,
+   * such as a create page's hatch applying its query: in create mode the
+   * base takes the result too, so the record stays clean.
+   */
+  readonly seed?: boolean;
+}
+
+/** How a page enters edit mode. */
+export interface TmDetailsEditOptions {
+  /**
+   * Whether the entry is the page's own rather than the user's: nothing is
+   * announced and focus stays where it is.
+   */
+  readonly quiet?: boolean;
+}
 
 /**
  * A details page's record as its layout sees it: its state, its form, its
@@ -113,8 +149,14 @@ export interface TmDetailsContext<T = TmJsonObject> {
   readonly actions: Signal<readonly TmPageAction[]>;
   /** The child row a link asked to show, or `null`. */
   readonly childTarget: Signal<{ readonly collection: string; readonly id: TmId } | null>;
-  /** Enters edit mode: no copy and no request; focus goes to the first editable field. */
-  edit(): void;
+  /**
+   * Enters edit mode: no copy and no request; focus goes to the first
+   * editable field, and the mode is announced, unless the entry is quiet.
+   *
+   * @param options - `quiet` for a page that enters edit mode on its own,
+   *   such as a studio on each entry and after each save.
+   */
+  edit(options?: TmDetailsEditOptions): void;
   /**
    * Leaves edit mode, asking first when there are changes; in create mode, leaves the page.
    *
@@ -134,11 +176,12 @@ export interface TmDetailsContext<T = TmJsonObject> {
    */
   refresh(options?: { readonly quiet?: boolean }): void;
   /**
-   * Writes the working copy in code, in edit and create mode; the record turns dirty.
+   * Writes the working copy in code, in edit and create mode; the record turns dirty, unless the write seeds a new record.
    *
    * @param recipe - Takes the working copy and returns its next value.
+   * @param options - `seed` for a new record's starting values, which leave it clean.
    */
-  update(recipe: (model: T) => T): void;
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void;
   /**
    * Registers a rendered field, until `destroyRef` ends.
    *

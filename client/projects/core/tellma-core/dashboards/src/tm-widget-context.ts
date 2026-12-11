@@ -25,14 +25,37 @@ export interface TmWidgetTick {
 
 /** A body's run, as it reports it to its tile. */
 export interface TmWidgetRun {
-  /** Where the run is. */
-  readonly status: 'loading' | 'ready' | 'error';
+  /** Where the run is: `waiting` while a value it needs is missing, so nothing runs. */
+  readonly status: 'loading' | 'ready' | 'error' | 'waiting';
   /** When the server computed the numbers shown, as ISO 8601; `null` or absent before the first result. */
   readonly executedAt?: string | null;
   /** The run's failure, when it failed. */
   readonly error?: TmApiError | null;
   /** Whether a summary's totals row was left out, which the status line notes. */
   readonly totalsOmitted?: boolean;
+}
+
+/**
+ * What a widget type's settings editor receives, as its inputs, in the
+ * dashboard editor's widget dialog: the widget's settings, and the write
+ * that replaces them in the working copy, so drafts and Cancel follow.
+ *
+ * @example
+ * ```ts
+ * export default class CashPositionSettings {
+ *   readonly settings = input<TmJson | null>(null);
+ *   readonly change = input.required<TmWidgetSettingsEditorInputs['change']>();
+ *   protected pick(account: number): void {
+ *     this.change()({ ...(this.settings() as object), account });
+ *   }
+ * }
+ * ```
+ */
+export interface TmWidgetSettingsEditorInputs {
+  /** The widget's settings, parsed; `null` when it has none. */
+  readonly settings: TmJson | null;
+  /** Replaces the widget's settings; `null` clears them. */
+  readonly change: (settings: TmJson | null) => void;
 }
 
 /** What a widget type's body reads from its tile, and how it reports its run. */

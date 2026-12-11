@@ -16,6 +16,7 @@ import {
   settleSearch,
   treeItem,
 } from '../support/entity';
+import { REPORT_TEXT, chooseMenuItem, focusField, openStudio } from '../support/reports';
 
 // The non-drag paths of the search page's column editor (spec 0029 §10.5,
 // §11.3, §18 WCAG AA), with no pointer: the grid's header navigation
@@ -25,8 +26,9 @@ import {
 // it with Mod+Enter; the grid shows each column as it comes, and Done
 // closes the editor. The column writes are held from the user's stored
 // preferences. The insertion of a field into an expression at its caret
-// from the tree (insertAtCaret) has no host on Acme's pages yet: the
-// drill-through and report builders of spec 0034 §12.5 call it.
+// from the tree (insertAtCaret) is the report studio's (spec 0034 §12.5):
+// Enter on a field opens its "Add to" menu, whose Filter inserts it at the
+// filter's last caret, selected, as one native undo step.
 
 /**
  * Moves the keyboard's focus with Tab until an element has it, or holds it
@@ -171,7 +173,36 @@ test.describe('keyboard insert', () => {
     await expect.poll(() => columnKeys(page)).toEqual([...before, 'CreditLimit * 2']);
   });
 
-  // No page of Acme's hosts an expression editor beside a tree whose Enter inserts at the caret:
-  // in the column editor, Enter checks a field. The drill-through and report builders call it.
-  test.fixme('a field inserts into an expression at its caret from the tree with Enter, as one undo step', async () => {});
+  test('a field inserts into an expression at its caret from the tree with Enter, as one undo step @cross-engine', async ({
+    page,
+    cast,
+    lang,
+  }) => {
+    // --- The studio, as a report's author; the filter takes a typed comparison, its caret at the start ---
+    await signInAs(page, cast.admin);
+    await openStudio(page, 'acme.SalesInvoiceLine');
+    const filter = expressionEditor(page.locator('tm-studio-definition [data-section="filter"]'));
+    await filter.textarea.focus();
+    await page.keyboard.type('> 0');
+    await page.keyboard.press('Home');
+
+    // --- Enter on Amount in the tree, then Filter in its "Add to" menu: the field lands at the caret ---
+    await focusField(page, 'Amount');
+    await page.keyboard.press('Enter');
+    await chooseMenuItem(page, REPORT_TEXT[lang].addTo.filter);
+    // No space before an operator: only a name, a digit or a closing bracket beside it takes one.
+    await expect(filter.textarea).toHaveValue('Amount> 0');
+    expect(
+      await filter.textarea.evaluate((element: HTMLTextAreaElement) => [
+        element.selectionStart,
+        element.selectionEnd,
+      ]),
+      'the inserted field is selected',
+    ).toEqual([0, 'Amount'.length]);
+
+    // --- Back in the filter, one undo takes the whole insertion back ---
+    await filter.textarea.focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(filter.textarea).toHaveValue('> 0');
+  });
 });

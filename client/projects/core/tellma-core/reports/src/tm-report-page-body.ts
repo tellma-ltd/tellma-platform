@@ -31,7 +31,6 @@ import {
   type TmCodedReportMetadata,
   type TmCodedReportPatch,
   type TmContextError,
-  type TmJson,
   type TmJsonObject,
   TmEntities,
   TmLaunchCache,
@@ -46,7 +45,6 @@ import {
   type TmReportRef,
   TmTitleStrategy,
   TmUrls,
-  type TmVisibleData,
 } from '@tellma/core';
 import { TmDetailsHeaderBand, TmDetailsTitleExtra, TmPageActionBar, ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmEntityActions } from '@tellma/core/entity';
@@ -63,10 +61,10 @@ import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
 import Share2 from 'lucide/dist/esm/icons/share-2.mjs';
 import Table2 from 'lucide/dist/esm/icons/table-2.mjs';
 
-import { ɵTmReportFormat } from './tm-report-format';
 import { TmReportHost } from './tm-report-host';
 import { ɵTmReportParameterBar } from './tm-report-parameter-bar';
 import { ɵtmReportPageStrings } from './tm-report-page-strings';
+import { ɵinjectTmReportVisible } from './tm-report-visible';
 
 // The body of both report pages (spec 0034 §10, §13), a chunk of its own
 // that the pages' thin shells defer. A stored report's page is the details
@@ -77,12 +75,6 @@ import { ɵtmReportPageStrings } from './tm-report-page-strings';
 // report's page draws the same header on its own page header, after
 // checking the report's securable. Either runs the report at once, with the
 // address's `p.*` arguments, while a stored report's record still loads.
-
-// The page context's caps on the visible rows and columns (spec 0026 §9.3).
-/** The most rows the page context lists. */
-const VISIBLE_ROWS = 200;
-/** The most columns the page context lists. */
-const VISIBLE_COLUMNS = 50;
 
 /** The glyphs the page's About button and action bar draw that the app may not have registered. */
 const ICONS: Readonly<Record<string, TmIconSource>> = {
@@ -263,7 +255,8 @@ export class ɵTmReportPageBody {
   readonly #urls = inject(TmUrls);
   readonly #router = inject(Router);
   readonly #actions = inject(TmPageActions);
-  readonly #format = inject(ɵTmReportFormat);
+  /** What the output displays, as the page context publishes it. */
+  readonly #visible = ɵinjectTmReportVisible();
   readonly #presenter = inject(TmErrorPresenter);
   readonly #localization: TmLocalization = ɵtmReportPageStrings(this.#injector);
 
@@ -694,47 +687,10 @@ export class ɵTmReportPageBody {
           asTable: this.asTable(),
         };
       }),
-      visible: computed(() => this.#visible()),
+      visible: computed(() => this.#visible(this.#host())),
       errors: computed(() => this.#errors()),
       actions: signal([]).asReadonly(),
     });
-  }
-
-  /** What the output displays: a pivot's shown rows by its shown columns, or a list's, a summary's or a chart table's columns and at most 200 rows. */
-  #visible(): TmVisibleData | undefined {
-    const result = this.#host()?.result();
-    if (result?.kind === 'Pivot') {
-      // The pivot's renderer lays out what it shows; read only while it renders.
-      return this.#host()?.ɵvisible()?.();
-    }
-    const table = result?.table;
-    if (result === undefined || table === undefined) {
-      return undefined;
-    }
-    const ordinals = table.columnOrdinals;
-    const columns = result.columns.slice(0, VISIBLE_COLUMNS).map((column, index) => ({
-      column,
-      ordinals: ordinals[index] ?? [],
-      path: column.path ?? column.expression ?? String(index),
-    }));
-    const rows = table.rows.rows.slice(0, VISIBLE_ROWS).map((row) => {
-      const cells: Record<string, TmJson> = {};
-      for (const { column, ordinals: at, path } of columns) {
-        const values = at.map((ordinal) => row[ordinal] ?? null);
-        cells[path] = this.#format.text(column, values);
-        // A navigation's id beside its display name.
-        if (column.kind === 'Navigation') {
-          cells[`${path}.Id`] = values[0] ?? null;
-        }
-      }
-      return { id: null, cells };
-    });
-    return {
-      columns: columns.map(({ column, path }) => ({ path, label: this.#format.label(column, result.root) })),
-      rows,
-      total: table.count ?? table.rows.rows.length,
-      truncated: table.rows.rows.length > VISIBLE_ROWS,
-    };
   }
 
   /** What is wrong with the arguments and the output: each invalid argument, and a failed run with its trace id. */

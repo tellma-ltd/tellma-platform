@@ -6,6 +6,7 @@
 import { TM_LAUNCHER_PROVIDERS, tmEntity, tmFeature, tmPage } from '@tellma/core';
 
 import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
+import { creditExposureReport } from './reports/credit-exposure.report';
 
 /**
  * Acme's own feature, the client side of the server's `acme` feature: the
@@ -18,8 +19,8 @@ import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
  * under the GL module's Financials section; the GL module's centers with
  * Acme's manager among their columns and in their layout; the Invoicing
  * settings tab's own body, with the next invoice number; and the launcher's
- * bucket of matching sales invoices. Acme's coded reports join it as the
- * server side declares them.
+ * bucket of matching sales invoices; and the credit exposure report, a
+ * coded report the server declares, placed in the Sales section.
  */
 export const acmeFeature = tmFeature({
   key: 'acme',
@@ -87,6 +88,8 @@ export const acmeFeature = tmFeature({
       details: () => import('./centers/my-center-details'),
     }),
   ],
+  // --- The coded reports' launcher placements: the credit exposure report under Sales ---
+  reports: [creditExposureReport],
   // --- The Invoicing settings tab's own body, with the next invoice number; it loads with the tab ---
   settingsTabs: [{ category: 'invoicing', component: () => import('./settings/invoicing-tab') }],
   // --- The launcher's sales-invoice bucket: its search loads on the first query that reaches it ---

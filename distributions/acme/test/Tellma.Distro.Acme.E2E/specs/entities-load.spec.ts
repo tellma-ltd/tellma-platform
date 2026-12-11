@@ -6,6 +6,7 @@
 import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { salesCardSettled } from '../support/details';
 import {
   columnHeaders,
   gridRows,
@@ -31,6 +32,9 @@ const DATA_READS = [
   '/1/api/web/centers/get-by-parent-ids',
 ];
 
+/** The customer page's sales card's run, which a user who may read the invoice lines sees once. */
+const SALES_RUN = '/1/api/web/reports/run';
+
 test.describe('entities load', () => {
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
@@ -54,6 +58,9 @@ test.describe('entities load', () => {
     await expect(columnHeaders(page).first()).toBeVisible();
     await gridRows(page).first().locator('a').first().click();
     await expect(page.getByRole('heading', { level: 1 })).toContainText(/\S/);
+    // The page's sales card runs once as the page lands, before the app leaves it, so that run is
+    // always among the reads, never only when it outruns the navigation below.
+    const card = await salesCardSettled(page);
     await settleSearch(page, 'centers', () =>
       page.evaluate(() => {
         history.pushState(null, '', '/1/centers');
@@ -67,7 +74,7 @@ test.describe('entities load', () => {
     const others = (await readsBeforeBarrier(page, reads)).filter(
       (path) => !ENTITIES_CHUNK.test(path) && !DATA_READS.includes(path),
     );
-    expect(others, 'no read but the data the pages show').toEqual([]);
+    expect(others, 'no read but the data the pages show').toEqual(card ? [SALES_RUN] : []);
   });
 
   test('with every server request held, the page renders its column headers and filter buttons', async ({

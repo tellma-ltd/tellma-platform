@@ -758,6 +758,14 @@ describe('TmSearchHost', () => {
       expect(await (await page.getState())?.getDetail()).toBe('Customers the sales team adds appear here.');
     });
 
+    it("say the shown tab's own line when its declaration names one, in the entity's place", async () => {
+      const tabs = DECLARED.tabs!.map((tab) => (tab.key === 'open' ? { ...tab, emptyKey: 'Acme_Customer_EmptyOpen' } : tab));
+      const labels = { en: { Acme_Customer_Empty: 'Customers the sales team adds appear here.', Acme_Customer_EmptyOpen: 'No customer has credit yet.' } };
+      const customer = { ...DECLARED, emptyKey: 'Acme_Customer_Empty', tabs } as Partial<TmEntityDeclarationInput<'acme.Customer'>>;
+      const { page } = await open('/17/customers?tab=open', { rows: [], customer, labels });
+      expect(await (await page.getState())?.getDetail()).toBe('No customer has credit yet.');
+    });
+
     it('offer to clear the search when nothing matches it', async () => {
       const { page } = await open('/17/customers?q=zzz', { rows: [] });
       expect(await page.getStateHeading()).toBe('No matches');

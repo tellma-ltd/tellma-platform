@@ -14,6 +14,7 @@ import {
   openFilters,
   settleSearch,
 } from '../support/entity';
+import { openStudio } from '../support/reports';
 import { boxes } from '../support/shell';
 
 // The expression editor's fixed geometry (spec 0029 §10.3, §18 stable
@@ -21,7 +22,11 @@ import { boxes } from '../support/shell';
 // status line, the popup's buttons and the popup itself keep one box whether
 // the filter has no problem, five problems, four parameters, or more lines
 // than the editor's rows, which scroll inside it. Both projects run it, so
-// it holds in each direction.
+// it holds in each direction. The report studio's filter (spec 0034 §12.5)
+// keeps one box too for no parameter and four, and its Parameters section
+// shows its hint for none and a card for each of the four, in the filter's
+// order; the studio sets no chip row on its editors, so its cards stand for
+// the chips there.
 
 /** The parts whose boxes never move: the popup, the editor's box and status line, and the buttons. */
 const MEASURED = [
@@ -76,5 +81,50 @@ test.describe('expression editor geometry', () => {
     expect(
       await parts.textarea.evaluate((element) => element.scrollHeight > element.clientHeight),
     ).toBe(true);
+  });
+
+  test("the studio's filter keeps its box's size for no parameter and four, each parameter a card", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.admin);
+    await openStudio(page, 'acme.SalesInvoiceLine');
+    const filter = page.locator('tm-studio-definition [data-section="filter"]');
+    const parameters = page.locator('tm-studio-definition [data-section="parameters"]');
+    const parts = expressionEditor(filter);
+    const measured = [
+      'tm-studio-definition [data-section="filter"] .tm-expression-editor__box',
+      'tm-studio-definition [data-section="filter"] .tm-expression-editor__status',
+    ].join(', ');
+
+    // --- No parameter: the hint, no card ---
+    await parts.textarea.fill('Amount > 0');
+    await expect(parameters.locator('.tm-studio-definition__hint')).toBeVisible();
+    await expect(parameters.locator('.tm-studio-parameters__card')).toHaveCount(0);
+    await animationsFinished(page);
+    // The cards come before the filter, so it moves down as they come: its size is what holds.
+    const sizes = async (): Promise<Record<string, { width: number; height: number }>> =>
+      Object.fromEntries(
+        Object.entries(await boxes(page, measured)).map(([key, box]) => [
+          key,
+          { width: box.width, height: box.height },
+        ]),
+      );
+    const resting = await sizes();
+    expect(Object.keys(resting)).toHaveLength(2);
+
+    // --- Four parameters: a card each, in the filter's order, and the editor's box holds ---
+    await parts.textarea.fill(
+      'Amount > @Low and Amount < @High and Description = @Text and Invoice.PostingDate >= @From',
+    );
+    await expect(parameters.locator('.tm-studio-parameters__key')).toHaveText([
+      '@Low',
+      '@High',
+      '@Text',
+      '@From',
+    ]);
+    await expect(parameters.locator('.tm-studio-definition__hint')).toHaveCount(0);
+    await animationsFinished(page);
+    expect(await sizes(), 'four parameters').toEqual(resting);
   });
 });

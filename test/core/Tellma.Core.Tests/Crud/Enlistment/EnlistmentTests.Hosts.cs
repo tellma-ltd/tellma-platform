@@ -10,12 +10,14 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Calendars;
 using Tellma.Core.Crud;
 using Tellma.Core.Crud.Enlistment;
+using Tellma.Core.Crud.Save;
 using Tellma.Core.Data;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Tests.Crud.Save;
@@ -30,11 +32,17 @@ namespace Tellma.Core.Tests.Crud.Enlistment
     ///     for a moved permission set, judged again or refused; the injected open host refusing a
     ///     nested enlistment; the access guards brought by a group writing a security table; a
     ///     read-only tenant's verdict judged by the frame a write is nested in; the server-owned
-    ///     members a writer supplies; the source a frame records; and a failure attributed to the one
-    ///     of two groups on a target that raised it.
+    ///     members a writer supplies; the source a frame records; a failure attributed to the one
+    ///     of two groups on a target that raised it; and the work's own statements, collected once and
+    ///     replayed on a re-entry after the groups and before the guards, sent alone, refused from a
+    ///     nested frame, a callback or after the persist or when never persisted, and appended to a
+    ///     job's completion batch.
     /// </summary>
     public sealed partial class EnlistmentTests
     {
+        /// <summary>The text of the statement a work adds to its frame's persist.</summary>
+        private const string OwnStatement = "own";
+
         // --- Action and delete hosts ---
 
         [Fact]
@@ -507,6 +515,155 @@ namespace Tellma.Core.Tests.Crud.Enlistment
             FailPersistAt(typeof(EnNote), static ordinal => new TreeDepthExceededException(typeof(EnNote), ordinal), occurrence: 0);
             ValidationException first = await Assert.ThrowsAsync<ValidationException>(() => SaveOrdersAsync(Order("A")));
             Assert.Equal([$"First {ValidationCodes.TreeTooDeep} {EnlistmentModel.Notes}"], Lines(first));
+        }
+
+        // --- The work's own statements ---
+
+        /// <summary>
+        ///     The work's statements are collected once, on the first composition, and replayed on a
+        ///     re-entry's recomposed batch, after every group's writes and ahead of the access guards.
+        /// </summary>
+        /// <returns>A task that completes when both batches were checked.</returns>
+        [Fact]
+        public async Task The_works_statements_are_collected_once_and_replayed_on_a_re_entry_after_the_groups_and_before_the_guards()
+        {
+            int collected = 0;
+            _hooks.NoteContribute = Once<EnNoteService, PersistContext<EnNote>>(_rig.RecomposeOnSettings);
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                _ = await service.EnlistSaveAsync(host, [Note("acted")]);
+                _ = await service.EnlistSaveAsync(host, [Person("Ada")]);
+                ((IOpenWriteStatements)host).OnPersist(batch =>
+                {
+                    collected++;
+                    _ = batch.Sql($"SELECT {OwnStatement};", SqlOptions.None);
+                });
+                _ = await host.PersistAsync(cancellationToken);
+                return body.Name!;
+            };
+
+            _ = await InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" });
+
+            // --- The first batch refused for the moved tag, the recomposed one sent; the callback ran once ---
+            Assert.Equal(1, collected);
+            Assert.Equal(2, Persists.Length);
+            Assert.True(Persists[0].IsRefused);
+            Assert.True(Persists[^1].IsExecuted);
+
+            // --- On both, the statement after every write and before the lock ---
+            Assert.All(Persists, static persist =>
+            {
+                int own = SqlOrdinal(persist, OwnStatement);
+                Assert.Equal(2, persist.Of(ScriptedKind.Save).Count);
+                Assert.All(persist.Of(ScriptedKind.Save), statement => Assert.True(statement.Ordinal < own));
+                Assert.True(own < SqlOrdinal(persist, PsGuards.Lock));
+            });
+        }
+
+        /// <summary>A work's statements alone, with nothing enlisted, still send a persist batch.</summary>
+        /// <returns>A task that completes when the batch was checked.</returns>
+        [Fact]
+        public async Task A_works_statements_with_nothing_enlisted_still_send_a_persist_batch()
+        {
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                ((IOpenWriteStatements)host).OnPersist(static batch => _ = batch.Sql($"SELECT {OwnStatement};", SqlOptions.None));
+                _ = await host.PersistAsync(cancellationToken);
+                return body.Name!;
+            };
+
+            _ = await InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" });
+
+            ScriptedBatch persist = Assert.Single(Persists);
+            Assert.True(persist.IsExecuted);
+            _ = SqlOrdinal(persist, OwnStatement);
+            Assert.Empty(persist.Of(ScriptedKind.Save));
+        }
+
+        /// <summary>
+        ///     A statement is refused from the frame of a group nested in the open frame, from inside a
+        ///     statement's own callback, and once the frame persisted.
+        /// </summary>
+        /// <returns>A task that completes when the refusals were checked.</returns>
+        [Fact]
+        public async Task A_statement_is_refused_from_a_nested_frame_from_inside_a_callback_and_after_the_persist()
+        {
+            IOpenWriteStatements? injected = null;
+            List<string> refused = [];
+
+            // --- The enlisted note's validator runs in the note group's frame, nested in the action's ---
+            _hooks.NoteValidate = (_, _) =>
+            {
+                refused.Add(Assert.Throws<InvalidOperationException>(() => injected!.OnPersist(static _ => { })).Message);
+                return Task.CompletedTask;
+            };
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                injected = (IOpenWriteStatements)host;
+                _ = await service.EnlistSaveAsync(host, [Note("acted")]);
+                injected.OnPersist(batch =>
+                {
+                    refused.Add(Assert.Throws<InvalidOperationException>(() => injected.OnPersist(static _ => { })).Message);
+                    _ = batch.Sql($"SELECT {OwnStatement};", SqlOptions.None);
+                });
+                _ = await host.PersistAsync(cancellationToken);
+                refused.Add(Assert.Throws<InvalidOperationException>(() => injected.OnPersist(static _ => { })).Message);
+                return body.Name!;
+            };
+
+            _ = await InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" });
+
+            // --- Each refused, and the batch carries the one statement the work added in time ---
+            Assert.Equal(3, refused.Count);
+            Assert.Contains("enlist with their context's Host", refused[0], StringComparison.Ordinal);
+            Assert.All(refused.Skip(1), static message => Assert.Contains("after it persisted", message, StringComparison.Ordinal));
+            _ = SqlOrdinal(Assert.Single(Persists), OwnStatement);
+        }
+
+        /// <summary>A work that adds a statement and returns without persisting fails, and sends nothing.</summary>
+        /// <returns>A task that completes when the refusal was checked.</returns>
+        [Fact]
+        public async Task A_work_that_returns_with_a_statement_it_never_persisted_fails_and_sends_nothing()
+        {
+            _hooks.Stamp = (_, host, body, _) =>
+            {
+                ((IOpenWriteStatements)host).OnPersist(static batch => _ = batch.Sql($"SELECT {OwnStatement};", SqlOptions.None));
+                return Task.FromResult(body.Name!);
+            };
+
+            InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" }));
+
+            Assert.Contains("never persisted", refused.Message, StringComparison.Ordinal);
+            Assert.Equal(0, _rig.Script.RoundTrips);
+        }
+
+        /// <summary>A job's frame appends its work's statements to the completion batch, after the groups' writes, and sends nothing itself.</summary>
+        /// <returns>A task that completes when the completion batch was checked.</returns>
+        [Fact]
+        public async Task A_jobs_frame_appends_its_works_statements_to_the_completion_batch_after_the_groups()
+        {
+            await using AsyncServiceScope scope = _rig.Scope();
+            EnSweepJob handler = new(_hooks, scope.ServiceProvider.GetRequiredService<IOpenWriteHost>());
+            ScriptedBatch completion = _rig.Script.NewBatch(BatchPurpose.Persist);
+            _hooks.Sweep = async (job, host) =>
+            {
+                _ = await job.EnlistSaveAsync(host, [Note("swept")]);
+                ((IOpenWriteStatements)host).OnPersist(static batch => _ = batch.Sql($"SELECT {OwnStatement};", SqlOptions.None));
+                _ = await host.PersistAsync(Token);
+            };
+
+            var frame = OpenWriteFrame.ForJob(
+                scope.ServiceProvider.GetRequiredService<SaveOperation>(), EnlistmentModel.SweepKey, typeof(EnSweepJob), runsWhenReadOnly: false, completion, Token);
+            _ = await frame.RunAsync(async () =>
+            {
+                await handler.ExecuteAsync(null!);
+                return true;
+            });
+
+            // --- Appended after the note's save; the worker sends the batch ---
+            Assert.Equal(0, _rig.Script.RoundTrips);
+            Assert.True(Assert.Single(completion.Of(ScriptedKind.Save)).Ordinal < SqlOrdinal(completion, OwnStatement));
+            frame.EndCompletion(failure: null);
         }
 
         // --- Helpers ---

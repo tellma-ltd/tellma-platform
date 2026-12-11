@@ -36,9 +36,11 @@ import {
   TM_DETAILS_CONTEXT,
   type TmDetailsCollectionRef,
   type TmDetailsContext,
+  type TmDetailsEditOptions,
   type TmDetailsFieldRef,
   type TmDetailsMode,
   type TmDetailsStatus,
+  type TmDetailsUpdateOptions,
   type TmRelated,
 } from './tm-details-context';
 import { tmDetailsComplete, tmDetailsRefused, tmDetailsSaveBody } from './tm-details-model';
@@ -64,16 +66,20 @@ export interface TmDetailsHostView<T> {
   readonly busy: Signal<boolean>;
   /** The page's actions. */
   readonly actions: Signal<readonly TmPageAction[]>;
-  /** Enters edit mode. */
-  edit(): void;
+  /**
+   * Enters edit mode.
+   *
+   * @param options - `quiet` announces nothing and leaves focus where it is.
+   */
+  edit(options?: TmDetailsEditOptions): void;
   /** Leaves edit mode, or the page in create mode. */
   cancel(): Promise<boolean>;
   /** Saves the record. */
   save(): Promise<boolean>;
   /** Reads the record again. */
   refresh(options?: { readonly quiet?: boolean }): void;
-  /** Writes the working copy in code. */
-  update(recipe: (model: T) => T): void;
+  /** Writes the working copy in code; a seed moves the base with it. */
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void;
 }
 
 /** How a record starts. */
@@ -321,6 +327,15 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The registered fields, in registration order. */
   readonly fields = signal<ReadonlyMap<string, TmDetailsFieldRef>>(new Map());
 
+  /**
+   * Hears how each Save ends, as it ends and before the page moves on, by
+   * the outcome `tm.details.save` records: `ok`, `client-invalid`,
+   * `validation`, `conflict`, `declined`, `deleted`, `step-up` or `error`.
+   * Internal: a page that reports its own save telemetry, such as the
+   * dashboard editor, sets it while it shows.
+   */
+  ɵsaveEnded: ((outcome: string) => void) | null = null;
+
   /** The registered child collections. */
   readonly collections = signal<ReadonlyMap<string, TmDetailsCollectionRef>>(new Map());
 
@@ -507,9 +522,13 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
     return untracked(this.#related).rows;
   }
 
-  /** Enters edit mode. */
-  edit(): void {
-    this.#host.edit();
+  /**
+   * Enters edit mode.
+   *
+   * @param options - `quiet` announces nothing and leaves focus where it is.
+   */
+  edit(options?: TmDetailsEditOptions): void {
+    this.#host.edit(options);
   }
 
   /**
@@ -543,9 +562,10 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    * Writes the working copy in code.
    *
    * @param recipe - The next value from the current one.
+   * @param options - `seed` for a new record's starting values, which leave it clean.
    */
-  update(recipe: (model: T) => T): void {
-    this.#host.update(recipe);
+  update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void {
+    this.#host.update(recipe, options);
   }
 
   /**

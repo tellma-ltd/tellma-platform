@@ -318,7 +318,7 @@ describe('the dashboard grid', () => {
     expect(tile!.querySelector('section')?.getAttribute('aria-label')).toBe('Cash position');
     expect(tile!.querySelector('.cash')?.textContent).toBe('Cash 42');
     expect(gridOf(fixture).tiles()).toEqual([
-      { key: 'cash', title: 'Cash position', executedAt: null, status: 'ready' },
+      { key: 'cash', title: 'Cash position', executedAt: null, status: 'ready', stale: false },
     ]);
   });
 
@@ -539,7 +539,7 @@ describe('the dashboard grid', () => {
     expect(statusLine(tile!)).toMatch(/^Updated \d/);
     expect(tile!.querySelector('section')?.hasAttribute('aria-busy')).toBe(false);
     expect(gridOf(fixture).tiles()).toEqual([
-      { key: 'ar', title: 'Receivables', executedAt: at, status: 'ready' },
+      { key: 'ar', title: 'Receivables', executedAt: at, status: 'ready', stale: false },
     ]);
   });
 

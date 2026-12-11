@@ -25,8 +25,11 @@ import {
   inboxSummary,
   serveSummaries,
 } from '../support/attention';
+import { deleteDashboards, saveSalesOverview, tilesSettled } from '../support/dashboards';
+import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { reportSettled } from '../support/reports';
 import { gridRows, settled } from '../support/search';
 
 // The instant warm launch (spec 0024 §14): once the app is warm, every route
@@ -44,7 +47,12 @@ import { gridRows, settled } from '../support/search';
 // the stored documents alone (spec 0032 §8, §14). The app bar's bell and
 // tray show their badges from the device too, with every server request
 // held (spec 0028 §13): the summaries the device stores are served, so the
-// counts are known.
+// counts are known. A report page, the stored pivot's and the coded credit
+// exposure report's, shows its title row and its output's skeleton within that
+// second, and the reports page its headers and skeleton rows; each then
+// draws its output or its rows with no layout shift (spec 0034 §14). A
+// dashboard's page, "Sales overview" saved by the flow, shows its title row
+// and each tile's frame and skeleton within that second too (spec 0035 §17).
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -178,6 +186,55 @@ function headersShownAt(page: Page): Promise<number> {
         const visible = (selector: string): boolean =>
           document.querySelector(selector)?.checkVisibility() ?? false;
         return visible('tm-search-host [role="columnheader"][data-key="Code"]') &&
+          visible('tm-search-host [data-tm-skeleton]')
+          ? performance.now()
+          : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
+/**
+ * When a report page's title row and its output's skeleton first showed,
+ * measured in the page from the document's start. A stored report's title
+ * is its record's, which the page reads: until then the row holds its
+ * placeholder.
+ *
+ * @param page - The page, navigating to a report page.
+ * @returns The time, in milliseconds.
+ */
+function reportShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible('main h1') && visible('main tm-report-host .tm-report-host__skeleton')
+          ? performance.now()
+          : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
+/**
+ * When a search page's column headers and its skeleton rows first showed,
+ * measured in the page from the document's start.
+ *
+ * @param page - The page, navigating to a search page.
+ * @returns The time, in milliseconds.
+ */
+function anyHeadersShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible('tm-search-host [role="columnheader"]') &&
           visible('tm-search-host [data-tm-skeleton]')
           ? performance.now()
           : null;
@@ -384,5 +441,233 @@ test.describe('warm launch', () => {
       );
     }
     await hold.release();
+  });
+});
+
+// The report pages, as an administrator, who reads the credit exposure report.
+test.describe('warm launch, report pages', () => {
+  test.beforeEach(async ({ page, cast }) => {
+    await signInAs(page, cast.admin);
+    await warmUp(page, '/tenants');
+    await warmUp(page, '/1');
+  });
+
+  // The stored pivot's page, the coded credit exposure report's and the reports page: each
+  // shows its chrome and skeleton warm, and then, the requests released, draws with no shift.
+  for (const report of [
+    {
+      name: "the stored pivot's page",
+      kind: 'stored',
+      shift:
+        "A stored report's page shifts as its record lands: its title, its actions and its parameter band.",
+      flaky: false,
+    },
+    {
+      name: "the credit exposure report's page",
+      kind: 'coded',
+      shift: "A coded report's parameter band lands after the skeleton and moves the output down.",
+      flaky: false,
+    },
+    {
+      name: 'the reports page',
+      kind: 'list',
+      shift: "The reports page's header actions shift as its title row fills.",
+      // It shifts in every English launch and in about one Arabic launch in three.
+      flaky: true,
+    },
+  ] as const) {
+    for (const step of ['skeleton', 'shift'] as const) {
+      // A page whose shift shows in some launches only runs one test per language: the English
+      // one, where it shows every time, is pinned on PR; the Arabic one is quarantined.
+      const only = step === 'shift' && report.flaky ? (['en', 'ar'] as const) : ([null] as const);
+      for (const language of only) {
+        const title =
+          step === 'skeleton'
+            ? `${report.name} shows its chrome and skeleton within a second with every server request held`
+            : `${report.name} draws its output in place of its skeleton with no shift${language === null ? '' : language === 'en' ? ', in English' : ', in Arabic'}`;
+        test(title, { tag: language === 'ar' ? '@quarantine' : [] }, async ({ page, lang }) => {
+          test.skip(language !== null && lang !== language, `This test runs in ${language} only.`);
+          await warmReportPage(page, report.kind, step);
+          if (step === 'skeleton') {
+            return;
+          }
+
+          // A known gap on each page, pinned as it stands so its fix shows; one that shows in
+          // some launches only is quarantined, asserting the rule. The pin covers the shift's
+          // assertion alone: a failure in the steps before it fails the test as usual.
+          test.fail(!report.flaky || lang === 'en', report.shift);
+          const shifts = await settledShifts(page);
+          expect(
+            shifts.map((shift) => shift.value),
+            `${page.url()}: ${describeShifts(shifts)}`,
+          ).toEqual([]);
+        });
+      }
+    }
+  }
+});
+
+/**
+ * Opens a report page once, so the device remembers it, then opens it warm
+ * with every server request held: a few times, asserting the median time to
+ * its chrome and skeleton, for the skeleton's step; once, for the shift's
+ * step, which then releases the requests and waits for the output or the
+ * rows, its shifts recorded from the warm open on.
+ *
+ * @param page - The page, signed in.
+ * @param kind - Which page: the stored pivot's, the coded report's or the reports page.
+ * @param step - Which step.
+ */
+async function warmReportPage(
+  page: Page,
+  kind: 'stored' | 'coded' | 'list',
+  step: 'skeleton' | 'shift',
+): Promise<void> {
+  // --- The page once, so the device remembers it ---
+  const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+  await page.goto('/1');
+  const client = (await call).headers()['tellma-client']!;
+  const [pivot] = await firstRow(page, client, 'reports', 'Id', "Code = 'acme.sales-by-center'");
+  const path =
+    kind === 'stored'
+      ? `/1/reports/${String(pivot)}`
+      : kind === 'coded'
+        ? '/1/reports/acme-credit-exposure'
+        : '/1/reports';
+  // The page lands whole, so every chunk it loads is in the service worker's cache.
+  await page.goto(path);
+  if (kind === 'list') {
+    await expect(gridRows(page).first()).toBeVisible({ timeout: 15_000 });
+    await settled(page);
+  } else {
+    await reportSettled(page);
+  }
+  await recordShifts(page);
+
+  // --- Warm, with every server request held: timed a few times, or once to watch it land ---
+  const hold = await holdNetwork(page);
+  const shown: number[] = [];
+  const samples = step === 'skeleton' ? ACME_TIMING_SAMPLES : 1;
+  for (let sample = 0; sample < samples; sample++) {
+    await page.goto(path, { waitUntil: 'commit' });
+    shown.push(await (kind === 'list' ? anyHeadersShownAt(page) : reportShownAt(page)));
+  }
+  // Every sample goes in the test's annotations, passed or failed, so each run's report holds them.
+  test.info().annotations.push({
+    type: 'warm launch',
+    description: `${path}: ${shown.map(Math.round).join(', ')} ms`,
+  });
+  // The time is the skeleton step's to assert, so a shift's pin holds the shift alone.
+  if (step === 'skeleton') {
+    expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+      WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+    );
+  }
+  await hold.release();
+  if (step === 'skeleton') {
+    return;
+  }
+
+  // --- The output or the rows replace the skeleton ---
+  if (kind === 'list') {
+    await expect(gridRows(page).first()).toBeVisible();
+    await settled(page);
+  } else {
+    await reportSettled(page);
+  }
+}
+
+/**
+ * What a dashboard page's body may draw while its record and its runs wait,
+ * wherever it draws it: the route's page skeleton's body, a skeleton in the
+ * details host's body or the dashboard page, or each tile's frame. The title
+ * row's placeholder is not the body's, so it is left out.
+ */
+const DASHBOARD_SKELETON = [
+  'main .tm-page-skeleton__body',
+  'main .tm-details__body tm-skeleton',
+  'main tm-dashboard-page tm-skeleton',
+  'main tm-dashboard-tile',
+].join(', ');
+
+/**
+ * When a dashboard page's title row, with its actions, first showed,
+ * measured in the page from the document's start. The title is the
+ * record's, which the page reads: until then the row holds its placeholder.
+ *
+ * @param page - The page, navigating to a dashboard page.
+ * @returns The time, in milliseconds.
+ */
+function dashboardHeaderShownAt(page: Page): Promise<number> {
+  return page
+    .waitForFunction(
+      () => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        return visible('main h1') && visible('main [data-tm-action="dashboard.refresh"]')
+          ? performance.now()
+          : null;
+      },
+      null,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<number>);
+}
+
+// A dashboard's page, as an administrator, who reads every tile's data.
+test.describe('warm launch, dashboard pages', () => {
+  test("a dashboard shows its title row within a second with every server request held, and its body's skeleton", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.admin);
+    await warmUp(page, '/tenants');
+    await warmUp(page, '/1');
+
+    // --- The flow's dashboard, opened once so the device holds its chunks ---
+    const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+    await page.goto('/1');
+    const client = (await call).headers()['tellma-client']!;
+    // The page's preference writes, such as the recents, are held: the administrator is shared.
+    await holdUserWrites(page.context());
+    const saved = await saveSalesOverview(page, client);
+    const path = `/1/dashboards/${saved.id}?p.Year=2024`;
+    // Released in the finally block, so a failure before the pin cannot hold the clean-up's request.
+    let hold: Awaited<ReturnType<typeof holdNetwork>> | null = null;
+    try {
+      await page.goto(path);
+      await tilesSettled(page);
+
+      // --- Warm, with every server request held, a few times: the title row ---
+      hold = await holdNetwork(page);
+      const shown: number[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        shown.push(await dashboardHeaderShownAt(page));
+      }
+      test.info().annotations.push({
+        type: 'warm launch',
+        description: `${path}: ${shown.map(Math.round).join(', ')} ms`,
+      });
+      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+        WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      );
+
+      // The body draws nothing under the title row until the record's read answers, where the
+      // rule asks for the dashboard's skeleton with only the read and the runs waiting. A known
+      // gap, pinned as it stands so its fix shows; the steps above fail as usual. The finally
+      // block releases the requests, so the dashboard is still deleted.
+      test.fail(
+        true,
+        "A warm dashboard draws no skeleton under its title row while its record's read waits.",
+      );
+      await expect(page.locator(DASHBOARD_SKELETON).first()).toBeVisible({
+        timeout: WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+      });
+    } finally {
+      await hold?.release();
+      await deleteDashboards(page, client, [saved.id]);
+      await releaseUserWrites(page);
+    }
   });
 });

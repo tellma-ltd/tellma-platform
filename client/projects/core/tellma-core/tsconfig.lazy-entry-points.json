@@ -3,8 +3,8 @@
  * import() through a specifier the compiler does not follow (the primary
  * loads the shell, the page hosts, the core widget types' bodies and the
  * attention pages' cells and layouts, the stock admin pages' layouts and
- * dialogs, the report pages and the sharing dialogs, and /entity's action
- * dialog the edit side; the shell's import of the primary,
+ * dialogs, the report pages, the report studio and the sharing dialogs,
+ * and /entity's action dialog the edit side; the shell's import of the primary,
  * and the edit side's of /entity, would otherwise make the package build
  * report a cycle). A build or test that compiles @tellma/core from its
  * sources compiles only what its program holds, so every such tsconfig in
@@ -28,6 +28,7 @@
     "support/public-api.ts",
     "admin/public-api.ts",
     "reports/public-api.ts",
+    "report-studio/public-api.ts",
     "sharing/public-api.ts"
   ]
 }

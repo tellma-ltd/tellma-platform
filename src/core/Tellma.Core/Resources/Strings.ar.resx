@@ -1616,6 +1616,24 @@
   <data name="Core_Report_Tab_Shared" xml:space="preserve">
     <value>تمت مشاركتها معي</value>
   </data>
+  <data name="Core_Dashboard_Tab_All" xml:space="preserve">
+    <value>كل لوحات المعلومات</value>
+  </data>
+  <data name="Core_Dashboard_Tab_Mine" xml:space="preserve">
+    <value>لوحات معلوماتي</value>
+  </data>
+  <data name="Core_Dashboard_Tab_Shared" xml:space="preserve">
+    <value>تمت مشاركتها معي</value>
+  </data>
+  <data name="Core_Dashboard_Empty_All" xml:space="preserve">
+    <value>لا توجد لوحات معلومات بعد.</value>
+  </data>
+  <data name="Core_Dashboard_Empty_Mine" xml:space="preserve">
+    <value>لا توجد لوحات معلومات من إنشائك بعد.</value>
+  </data>
+  <data name="Core_Dashboard_Empty_Shared" xml:space="preserve">
+    <value>لم تتم مشاركة أي شيء معك بعد.</value>
+  </data>
   <data name="Core_Dashboard" xml:space="preserve">
     <value>لوحة معلومات</value>
   </data>

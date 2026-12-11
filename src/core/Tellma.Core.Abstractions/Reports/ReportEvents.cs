@@ -33,5 +33,17 @@ namespace Tellma.Core.Abstractions.Reports
         ///     the report's key and the parameter's.
         /// </summary>
         public const int DefaultUndeclared = 3303;
+
+        /// <summary>
+        ///     Warning: a standard report's seed publishes to a role the tenant lacks, so that grant
+        ///     was skipped when the report was inserted; with the report's code and the role's.
+        /// </summary>
+        public const int SeedRoleMissing = 3304;
+
+        /// <summary>
+        ///     Warning: the report that holds a standard report's code has an owner, so the seed wrote
+        ///     nothing and the user's report stays as it is; with the report's code and its id.
+        /// </summary>
+        public const int SeedCodeTaken = 3305;
     }
 }

@@ -55,12 +55,30 @@ export {
   type TmDashboardTileHarnessFilters,
   type TmDashboardTilePlacement,
 } from './src/tm-dashboard-grid-harness';
+export {
+  TmDashboardEditorHarness,
+  TmDashboardEditorTileHarness,
+  type TmDashboardEditorTileHarnessFilters,
+  TmDashboardGalleryHarness,
+  type TmDashboardGripKey,
+  TmDashboardSettingsHarness,
+  TmWidgetDialogHarness,
+} from './src/tm-dashboard-editor-harness';
+export { TmDashboardPageHarness, type TmDashboardPageView } from './src/tm-dashboard-page-harness';
 export { type TmFakeDashboard, type TmFakeDashboardOptions, tmFakeDashboard } from './src/tm-fake-dashboard';
 export { type TmFakeDetails, type TmFakeDetailsCall, type TmFakeDetailsOptions, tmFakeDetails } from './src/tm-fake-details';
 export { type TmFakeSettingsDetailsOptions, type TmFakeSettingsDetailsView, tmFakeSettingsDetails } from './src/tm-fake-settings-details';
 export { tmFakeAssignmentsSummary, tmFakeInboxSummary } from './src/tm-fake-attention';
 export { TmBannerHostHarness } from './src/tm-banner-host-harness';
 export { TmReportHostHarness, type TmReportHostFooter, type TmReportHostView } from './src/tm-report-host-harness';
+export {
+  TmReportStudioHarness,
+  type TmReportStudioColumn,
+  TmReportStudioItemHarness,
+  type TmReportStudioItemSelect,
+  type TmReportStudioItemSwitch,
+  type TmReportStudioList,
+} from './src/tm-report-studio-harness';
 export {
   type TmShareDialogState,
   TmShareDialogHarness,

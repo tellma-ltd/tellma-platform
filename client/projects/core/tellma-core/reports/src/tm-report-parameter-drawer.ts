@@ -9,7 +9,7 @@ import { TmButton } from '@tellma/core-ui/button';
 import { TM_MODAL_DATA, TmModalFooter, TmModalRef } from '@tellma/core-ui/modal';
 
 import { ɵtmReportValueOf } from './tm-report-args-url';
-import type { TmReportHost } from './tm-report-host';
+import type { ɵTmReportBarSource } from './tm-report-parameter-bar';
 import { TmReportParameterField } from './tm-report-parameter-field';
 
 // The parameter bar's end drawer below `sm` (spec 0034 §4.2): the same
@@ -18,8 +18,8 @@ import { TmReportParameterField } from './tm-report-parameter-field';
 
 /** What the drawer opens over. */
 export interface ɵTmReportParameterDrawerData {
-  /** The host whose parameters it edits. */
-  readonly host: TmReportHost;
+  /** The host whose parameters it edits, or another source of its shape. */
+  readonly host: ɵTmReportBarSource;
   /** The keys a run waits for, whose first field takes the focus, as "Fill in" opens it; none otherwise. */
   readonly focus?: readonly string[];
 }
@@ -44,6 +44,7 @@ export interface ɵTmReportParameterDrawerData {
         [value]="valueOf(parameter)"
         [effective]="effectiveOf(parameter)"
         [error]="errorOf(parameter)"
+        [placeholder]="placeholder()"
         (committed)="hold(parameter, $event)"
       />
     }
@@ -79,6 +80,9 @@ export class ɵTmReportParameterDrawer {
 
   /** The parameters the bar shows. */
   protected readonly fields: Signal<readonly TmReportParameter[]> = computed(() => this.#host.ɵfields());
+
+  /** The text an unset field shows. */
+  protected readonly placeholder: Signal<string> = computed(() => this.#host.ɵplaceholder?.() ?? '');
 
   /** "Cancel". */
   protected readonly cancelText = this.#localization.ɵtext('tm.report.cancel');

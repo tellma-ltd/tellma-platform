@@ -60,6 +60,9 @@
   <data name="Acme_Customer_Contacts" xml:space="preserve">
     <value>Contacts</value>
   </data>
+  <data name="Acme_Customer_SalesByMonth" xml:space="preserve">
+    <value>Sales by month</value>
+  </data>
   <data name="Acme_CustomerContact" xml:space="preserve">
     <value>Contact</value>
   </data>
@@ -156,6 +159,24 @@
   </data>
   <data name="Acme_Report_CreditExposure_OverLimit" xml:space="preserve">
     <value>Over the limit</value>
+  </data>
+  <data name="Acme_Report_SalesByCenter" xml:space="preserve">
+    <value>Sales by center</value>
+  </data>
+  <data name="Acme_Report_SalesByCenter_Description" xml:space="preserve">
+    <value>Sales by center and quarter for a year, with row and column totals.</value>
+  </data>
+  <data name="Acme_Report_Year" xml:space="preserve">
+    <value>Year</value>
+  </data>
+  <data name="Acme_Report_Quarter" xml:space="preserve">
+    <value>Quarter</value>
+  </data>
+  <data name="Acme_Report_Sales" xml:space="preserve">
+    <value>Sales</value>
+  </data>
+  <data name="Acme_Report_Lines" xml:space="preserve">
+    <value>Lines</value>
   </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">

@@ -11,8 +11,8 @@ import { type AcmeLanguage, expect } from './acme';
 // The details page flows' shared parts: the page's texts in both languages
 // beyond the suite's own, its parts, the calls that find a record's id
 // through the tenant's API as the app calls it, the records each flow edits
-// so no two parallel runs edit one, and the record of the details reads the
-// app sends and aborts.
+// so no two parallel runs edit one, the record of the details reads the app
+// sends and aborts, and the wait for a customer page's sales card's first run.
 
 // --- Texts ---
 
@@ -253,6 +253,42 @@ export async function landed(page: Page): Promise<void> {
 export async function enterEdit(page: Page): Promise<void> {
   await page.locator(DETAILS.edit).click();
   await expect(page.locator(DETAILS.save)).toBeVisible();
+}
+
+// --- The customer page's sales card ---
+
+/** The sales card's content: its report host, or the placeholder that stands in while the host's code loads. */
+const SALES_CARD = 'main tm-report-host, main .acme-customer-details__sales';
+
+/**
+ * The sales card's host once its first run has settled: showing a result
+ * with the time it was computed, failed, or waiting for an argument, as a
+ * new customer's card does.
+ */
+const SALES_CARD_SETTLED =
+  'main tm-report-host:is([data-status="error"], [data-status="waiting"]), ' +
+  'main tm-report-host[data-status="ready"]:has(.tm-report-host__updated > time)';
+
+/**
+ * Waits until a customer's details page has rendered its layout and, when
+ * the user may read the invoice lines its sales card sums, the card's first
+ * run has landed, so a flow that then records the page's requests never
+ * takes that run for one a later step set off. A user who may not read them
+ * sees no card, and nothing more is waited for.
+ *
+ * @param page - The page, on a customer's details page.
+ * @returns Whether the card shows.
+ */
+export async function salesCardSettled(page: Page): Promise<boolean> {
+  // The layout renders its cards together, the audit card last: the sales card is among them
+  // when the user may see it.
+  await expect(page.locator('main tm-details-audit')).toBeAttached({ timeout: 15_000 });
+  if ((await page.locator(SALES_CARD).count()) === 0) {
+    return false;
+  }
+  // The card's code and its run come in turn on a first visit: on a busy machine, a while.
+  await expect(page.locator(SALES_CARD_SETTLED)).toHaveCount(1, { timeout: 15_000 });
+  return true;
 }
 
 // --- The tenant's API ---

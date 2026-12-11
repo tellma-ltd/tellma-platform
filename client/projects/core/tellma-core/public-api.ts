@@ -268,8 +268,12 @@ export type {
 export { tmInlineReport, type TmInlineReport, type TmReportRef } from './src/reports/tm-report-ref';
 export {
   tmWidget,
+  type TmDashboardParameter,
+  type TmDashboardView,
   type TmDashboardWidgetModel,
+  type TmDashboardWidgetView,
   type TmTextSlots,
+  type TmWidgetReportSummary,
   type TmWidgetDefinition,
   type TmWidgetSize,
   type TmWidgetTypeDeclaration,
@@ -288,7 +292,8 @@ export {
   tmUsers,
 } from './src/admin/tm-admin-entities';
 export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
-export { tmReports } from './src/reports/tm-reports-declaration';
+export { tmReports, tmReportStudioPage } from './src/reports/tm-reports-declaration';
+export { tmDashboards } from './src/dashboards/tm-dashboards-declaration';
 export { tmShareDialog, tmTransferDialog } from './src/sharing/tm-sharing-dialogs';
 export type { TmNavContext, TmNavEntry, TmNavSection } from './src/nav/tm-nav-declarations';
 export type { TmShellSlot } from './src/nav/tm-shell-slot';

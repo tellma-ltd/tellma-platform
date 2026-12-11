@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { salesCardSettled } from '../support/details';
 import { gridRows, readsBeforeBarrier, recordEntityReads, settleSearch } from '../support/entity';
 
 // A page the user returns to within the app restores without a request
@@ -30,7 +31,8 @@ const RETURN_FRAME = 1;
 
 /**
  * Opens the customers' search page with its rows, then the first row's
- * details, through the app's own link.
+ * details, through the app's own link, and waits for the details page's
+ * sales card's run, when it shows, to land.
  *
  * @param page - The page, signed in.
  * @returns The first row's text, as the search page showed it.
@@ -43,6 +45,8 @@ async function searchThenDetails(page: Page): Promise<string> {
   await expect(page).toHaveURL(/\/1\/customers\/\d+$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(gridRows(page)).toHaveCount(0);
+  // The card's run is the details page's own, which may land after a barrier sent at once.
+  await salesCardSettled(page);
   return shown;
 }
 

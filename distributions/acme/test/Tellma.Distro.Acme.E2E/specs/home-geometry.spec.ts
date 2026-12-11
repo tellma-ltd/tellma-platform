@@ -7,11 +7,23 @@ import type { Locator } from '@playwright/test';
 import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import {
+  assignmentsSummary,
+  hubEvents,
+  inboxSummary,
+  serveSummaries,
+  serveVerbs,
+  servedAssignment,
+} from '../support/attention';
+import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 
 // The home's geometry (spec 0035 §15.1, §15.3): a cold entry holds the
 // route's home skeleton, two greeting lines over three tile frames, and
 // the page that replaces it puts the greeting and each tile in the box its
-// frame held, in the wide layout and in the stacked one below 768 px.
+// frame held, in the wide layout and in the stacked one below 768 px. An
+// assignment that arrives over the realtime hub adds its row inside the
+// assignments tile, and no tile moves (§9.2): the summaries are served and
+// the hub's event pushed, so the user's real assignments never change.
 
 /** A box on the page, rounded to whole CSS pixels. */
 interface AcmeBox {
@@ -79,4 +91,47 @@ test.describe('the home geometry', () => {
       expect(await boxes(tiles)).toEqual(skeleton);
     });
   }
+
+  test('an assignment that arrives over the hub adds its row, and no tile moves', async ({
+    page,
+    text,
+    cast,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const summaries = { inbox: inboxSummary(0), assignments: assignmentsSummary(0) };
+    const reads = await serveSummaries(page.context(), summaries);
+    await serveVerbs(page.context());
+    const hub = await hubEvents(page);
+    await signInAs(page, cast.user);
+    await warmUp(page, '/1');
+    await recordShifts(page);
+
+    // --- The home, nothing assigned either way: both assignments tiles say so ---
+    const booted = reads.assignments;
+    await page.goto('/1');
+    await expect(page.getByRole('heading', { level: 1, name: text.home })).toBeVisible();
+    const tiles = page.locator('tm-dashboard-tile');
+    await expect(tiles).toHaveCount(3);
+    const assignments = page.locator('tm-dashboard-tile tm-assignments-widget');
+    await expect(assignments).toHaveCount(2);
+    await expect(assignments.locator('tm-empty-state')).toHaveCount(2);
+    const before = await boxes(tiles);
+    // The boot's own read is answered and the hub is up before the summary changes, so the row
+    // can come only from the read the event starts.
+    await expect.poll(() => reads.assignments).toBeGreaterThan(booted);
+    await hub.connected();
+
+    // --- An assignment to the user arrives: its row shows in its tile, and every tile keeps its box ---
+    summaries.assignments = assignmentsSummary(1, 1, [servedAssignment(9_501)]);
+    const changed = reads.assignments;
+    await hub.send('assignments.changed');
+    await expect(assignments.locator('[data-tm-row]')).toHaveCount(1);
+    expect(reads.assignments, 'the event read the summary again').toBeGreaterThan(changed);
+    expect(await boxes(tiles)).toEqual(before);
+    const shifts = await settledShifts(page);
+    expect(
+      shifts.map((shift) => shift.value),
+      describeShifts(shifts),
+    ).toEqual([]);
+  });
 });

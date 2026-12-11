@@ -60,6 +60,9 @@
   <data name="Acme_Customer_Contacts" xml:space="preserve">
     <value>جهات الاتصال</value>
   </data>
+  <data name="Acme_Customer_SalesByMonth" xml:space="preserve">
+    <value>المبيعات حسب الشهر</value>
+  </data>
   <data name="Acme_CustomerContact" xml:space="preserve">
     <value>جهة الاتصال</value>
   </data>
@@ -156,6 +159,24 @@
   </data>
   <data name="Acme_Report_CreditExposure_OverLimit" xml:space="preserve">
     <value>متجاوز للحد</value>
+  </data>
+  <data name="Acme_Report_SalesByCenter" xml:space="preserve">
+    <value>المبيعات حسب المركز</value>
+  </data>
+  <data name="Acme_Report_SalesByCenter_Description" xml:space="preserve">
+    <value>المبيعات حسب المركز والربع لسنة، مع إجماليات الصفوف والأعمدة.</value>
+  </data>
+  <data name="Acme_Report_Year" xml:space="preserve">
+    <value>السنة</value>
+  </data>
+  <data name="Acme_Report_Quarter" xml:space="preserve">
+    <value>الربع</value>
+  </data>
+  <data name="Acme_Report_Sales" xml:space="preserve">
+    <value>المبيعات</value>
+  </data>
+  <data name="Acme_Report_Lines" xml:space="preserve">
+    <value>البنود</value>
   </data>
   <!-- Sales invoices, their lines and their attachments -->
   <data name="Acme_SalesInvoice" xml:space="preserve">
