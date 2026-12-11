@@ -143,6 +143,27 @@ function withinWidth(
 }
 
 /**
+ * Returns boxes measured inside the page's scrolling region, `main`, where
+ * the layout put them: with any sideways scroll the region holds added back.
+ * A box inside the region moves when the region scrolls, which says nothing
+ * of where the layout placed it. The region's own sideways overflow is
+ * checked on its own.
+ *
+ * @param page - The page.
+ * @param boxes - The boxes, as measured.
+ * @returns The boxes, with the region's sideways scroll undone.
+ */
+async function laidOut<T extends { readonly x: number }>(
+  page: Page,
+  boxes: readonly T[],
+): Promise<T[]> {
+  // A scroll toward the inline end is positive in English and negative in Arabic; either way
+  // adding it back gives the unscrolled position.
+  const scrolled = await page.locator('main').evaluate((main) => main.scrollLeft);
+  return boxes.map((box) => ({ ...box, x: box.x + scrolled }));
+}
+
+/**
  * Asserts the view's tiles: three, within the screen, stacked in one column
  * or with the two report tiles side by side, as the width expects.
  *
@@ -265,7 +286,7 @@ test.describe('the dashboard at a phone, a tablet, a small laptop and a desktop 
         const canvas = page.locator('main .tm-dashboard-editor__canvas');
         const [regionBox] = await boxesOf(region);
         const [canvasBox] = await boxesOf(canvas);
-        withinWidth([regionBox!], width, 'the canvas region');
+        withinWidth(await laidOut(page, [regionBox!]), width, 'the canvas region');
         // The width's expectation agrees with the region as measured: narrower than the canvas's
         // least width, it scrolls.
         const room = await region.evaluate((element) => element.clientWidth);
@@ -311,9 +332,45 @@ test.describe('the dashboard at a phone, a tablet, a small laptop and a desktop 
         const tiles = page.locator(DASHBOARD.tile);
         await expect(tiles).toHaveCount(4);
         expect(await placement(tiles.last())).toMatchObject({ col: 2, row: 19 });
-        withinWidth(await boxesOf(tiles), width, 'the saved tiles');
+        withinWidth(await laidOut(page, await boxesOf(tiles)), width, 'the saved tiles');
         await noSideScroll(page, 'the saved dashboard');
       },
     );
   }
+
+  test("at 390 px: the editor's title row keeps its badges and actions within it, and the page does not scroll sideways", async ({
+    page,
+    lang,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/1/dashboards/${saved!.id}?p.Year=${YEAR}`);
+    await tilesSettled(page);
+    await openEditor(page, lang as AcmeLanguage, 3);
+
+    // --- The title row in edit mode: every part of it within the row's box ---
+    const row = page.locator('main .tm-page-header__title-row');
+    const [rowBox] = await boxesOf(row);
+    const parts = await boxesOf(row.locator(':scope > *:visible'));
+
+    // The badges and the edit actions neither shrink nor give way on a phone: the title shrinks
+    // to nothing and the actions run past the row's end, into the page's padding, so the page
+    // scrolls sideways by a few pixels. A known gap, pinned as it stands so its fix shows; the
+    // steps above fail as usual.
+    test.fail(true, "On a phone, the editor's badges and actions overflow the title row.");
+    for (const part of parts) {
+      expect(part.x, 'a part of the title row: inline start').toBeGreaterThanOrEqual(
+        rowBox!.x - 0.5,
+      );
+      expect(part.x + part.width, 'a part of the title row: inline end').toBeLessThanOrEqual(
+        rowBox!.x + rowBox!.width + 0.5,
+      );
+    }
+    const main = await page
+      .locator('main')
+      .evaluate((element) => ({ content: element.scrollWidth, box: element.clientWidth }));
+    expect(
+      main.content,
+      "the page's scrolling region does not scroll sideways",
+    ).toBeLessThanOrEqual(main.box);
+  });
 });
