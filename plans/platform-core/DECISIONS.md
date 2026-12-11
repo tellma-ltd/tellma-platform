@@ -386,6 +386,36 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-515 — PC-201 may run its own e2e specs locally
+
+- **Context:** PC-201's deliverables are almost all Playwright specs: Acme journeys, geometry, keyboard and RTL. D-424 forbids local e2e runs, which would mean about 4,500 lines of specs whose first run is the integrate CI, so every mistake costs a full CI round in the serial queue.
+- **Ruling (orchestrator judgement; PROCESS is silent on e2e-only checkpoints):** PC-201 may run its own new or changed spec files locally, on chromium only, one file at a time with `--repeat-each 3`.
+  - The whole suite, Firefox/WebKit and visual baseline updates stay CI-only.
+  - Local runs use the Docker SQL container (`TELLMA_E2E_SQL=container`) while LocalDB is unavailable on this machine.
+  - The same exception applies to a CI fix's single failing spec (as in PC-200's CI fix).
+
+## D-514 — First-navigation chunk failure reloads once (PC-200 CI fix)
+
+- **Context:** the flaky session.spec:217 test (three-tab sign-out) was reproduced locally in 1 of 25 runs. A tab's new `/signed-out` document failed to load its shell chunk.
+  - Six sibling imports were aborted before any response, and the update check found nothing newer, so the app showed the offline view, which recovers only through Try again.
+  - The abort coincides with the logout's `Clear-Site-Data: "cache"`, which is the probable trigger. It was not proven: 200 runs with the header stripped never reproduced the failure in either variant.
+- **Ruling (orchestrator, under PROCESS §5's root-cause rule):** the fix is in the product, in `tm-app.ts`.
+  - When a document's first navigation loses a chunk, no newer version explains it, and the document is not itself a reload, it reloads once.
+  - A second failure shows the offline view as before, so it can't loop. Later navigations are unchanged.
+  - Verified with 50/50 local runs. Core primary is 57.95 of 58.
+- **For Ahmad:** this departs from spec 0024 §4.4, which shows `offline` at once. Amend §4.4 to allow one automatic reload on a first-navigation chunk failure, or rule otherwise. It also bears on PC-F130 (chunk-failure Try again cannot recover in place).
+
+## D-513 — Dashboard editor over 1.25 × spec (PC-204): interim ceilings
+
+- **Context:** spec 0035 §1.1 gives the editor, the gallery and both settings dialogs one 16 KB chunk, which puts D-414's cap at 20. PC-204 splits them into four lazy chunks that measure 23.15 KB together, 1.45 × the spec. The editor chunk alone is 11.16.
+- **Ruling (interim; nothing waits on Ahmad):** PC-204 fix1 makes a measured savings pass and reports what loads on Edit and on each later on-demand load. Each chunk then gets an interim ceiling at its measured figure, rounded up to 0.05, and the overrun is declared as a deviation. ARCHITECTURE.md flags the misalignment with §1.1. Six majors in Review 1 trigger Review 2 (§4.4).
+- Addendum (PC-204 fix1): the savings pass shared the tile resolver (editor −0.47, main +0.06) and the report summary (gallery −0.15).
+  - Each part's measured size against its interim ceiling: editor 11.85 (11.9, loads on Edit), gallery 3.05 (3.05), widget dialog 4.01 (4.05), settings dialog 5.39 (5.4). Total 24.30, 1.52 × spec.
+  - `./dashboards` main is 12.78 of 13. Core primary is 57.80, Acme initialJs 244.48, firstFrame 56.31.
+- **For Ahmad:**
+  - Accept about 24 KB for the editor surface, split across four chunks, or name scope to cut from 0035 §13.
+  - The widget and settings dialogs edit live and close with Done. Page Cancel restores everything. Should Escape in a dialog keep its live edits (the current behaviour) or revert them? Spec 0035 §13 is silent.
+
 ## D-512 — Report studio total over 1.25 × spec (PC-200): interim ceilings
 
 - **Context:** spec 0034 sets the report studio's total at 28 KB gz, so D-414's 1.25 × cap is 35.
