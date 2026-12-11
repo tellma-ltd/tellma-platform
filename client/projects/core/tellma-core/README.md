@@ -310,9 +310,11 @@ checks also register the `studio` page context, the `studio.preview` action in b
 `studio.share` action on the edit page (in the header's action bar, which opens the share dialog
 while the user's grants and the record leave share or publish open), and General's controls and
 `DefinitionJson` as the details host's fields, so a save's error focuses its control. Each run of
-the preview records a `tm.studio.preview` timing with its kind and outcome.
+the preview records a `tm.studio.preview` timing with its kind, in lower case as every report event
+spells it, and its outcome.
 Each field added records a `tm.studio.field-added` event, each type switch a
-`tm.studio.kind-switched` event, and a restored draft a `tm.studio.draft-restored` event. The
+`tm.studio.kind-switched` event with the two kinds in lower case, and a restored draft a
+`tm.studio.draft-restored` event. The
 Arabic of `tm.studio` is in `@tellma/locale-ar/studio-strings`. `@tellma/core-testing` has
 `TmReportStudioHarness`.
 

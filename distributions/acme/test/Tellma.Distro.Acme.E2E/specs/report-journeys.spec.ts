@@ -340,20 +340,12 @@ test.describe('report journeys', () => {
         expect.objectContaining({ via: 'menu', target: 'sum' }),
       ]),
     );
-    // The switch from the new report's list to a summary was reported; its case is the preview's.
+    // The switch from the new report's list to a summary was reported, and the preview's run,
+    // each kind in lower case as the run's own events spell it.
     const switched = await sentTelemetry(page, sent, 'tm.studio.kind-switched');
-    const { from, to } = switched.at(-1)!.properties as { from: string; to: string };
-    expect({ from: from.toLowerCase(), to: to.toLowerCase() }).toEqual({
-      from: 'list',
-      to: 'summary',
-    });
+    expect(switched.at(-1)!.properties).toMatchObject({ from: 'list', to: 'summary' });
     const preview = (await sentTelemetry(page, sent, 'tm.studio.preview')).at(-1)!.properties;
-    expect(preview).toMatchObject({ outcome: 'ok' });
-
-    // The preview's kind is the document's own spelling, 'Summary', where the run's is lower
-    // case. A known gap, pinned as it stands so its fix shows; the steps above fail as usual.
-    test.fail(true, "The studio preview's kind is capitalised, unlike the run's.");
-    expect(preview).toMatchObject({ kind: 'summary' });
+    expect(preview).toMatchObject({ kind: 'summary', outcome: 'ok' });
   });
 
   test('each kind exports a workbook', async ({ page }) => {

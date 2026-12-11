@@ -872,7 +872,8 @@ export class TmStudioChecks implements ɵTmStudioChecks {
     const timing = this.#timing;
     if (timing?.loading === true) {
       this.#timing = null;
-      this.#telemetry.timing('tm.studio.preview', performance.now() - timing.started, { kind: timing.kind, outcome });
+      // The kind in lower case, as every report event reports it.
+      this.#telemetry.timing('tm.studio.preview', performance.now() - timing.started, { kind: timing.kind.toLowerCase(), outcome });
     }
   }
 

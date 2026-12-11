@@ -10,6 +10,7 @@ import { By } from '@angular/platform-browser';
 import { TmLocalization, type TmJson, type TmReportParameter } from '@tellma/core';
 import { TmDatePicker } from '@tellma/core-ui/date-picker';
 import { TmSelectHarness } from '@tellma/core-ui-testing';
+import { userEvent } from 'vitest/browser';
 
 import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -19,7 +20,8 @@ import { TmReportParameterField } from './tm-report-parameter-field';
 // select's options ("Any" first when optional, the months, the weekdays,
 // Yes and No, a value outside the choices as its text), the "Default" hint
 // over the run's effective value, "Required" on a cleared required field,
-// and the typed value each commit emits.
+// and the typed value each commit emits. A typed field takes its keys from a
+// real keyboard: typing, editing and Tab reach the input, and Enter commits.
 
 /** The page under test: one field. */
 @Component({
@@ -28,6 +30,8 @@ import { TmReportParameterField } from './tm-report-parameter-field';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <tm-report-parameter-field [parameter]="parameter()" [value]="value()" [effective]="effective()" (committed)="commits.push($event)" />
+    <!-- The next stop in the tab order, which Tab must reach -->
+    <button type="button" class="next">Next</button>
   `,
 })
 class TmReportParameterFieldTest {
@@ -168,6 +172,36 @@ describe('TmReportParameterField', () => {
     ref.dispatchEvent(new Event('input'));
     ref.dispatchEvent(new Event('blur'));
     expect(guid.page.commits).toEqual(['0f8fad5b-d9cb-469f-a165-70867728950e']);
+  });
+
+  it('takes typing, editing and Tab from the keyboard in a number, a text, a Guid and an untyped field, and commits on Enter', async () => {
+    const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const cases: readonly [TmReportParameter, string, TmJson][] = [
+      [{ key: 'Year', type: 'Numeric', integer: true, display: 'integer', format: { grouping: false } }, '2027', 2027],
+      [{ key: 'Region', type: 'String' }, 'East', 'East'],
+      [{ key: 'Ref', type: 'Guid' }, guid.toUpperCase(), guid],
+      [{ key: 'Note' }, 'North', 'North'],
+    ];
+    for (const [parameter, typed, committed] of cases) {
+      const { page, element } = await mount(parameter);
+      const input = element.querySelector<HTMLInputElement>('input')!;
+      input.focus();
+
+      // --- Typed, then edited: a character too many, taken back with Backspace ---
+      await userEvent.keyboard(`${typed}0{Backspace}`);
+      expect({ key: parameter.key, value: input.value }).toEqual({ key: parameter.key, value: typed });
+      expect(page.commits).toEqual([]);
+
+      // --- Enter commits, once ---
+      await userEvent.keyboard('{Enter}');
+      expect({ key: parameter.key, commits: page.commits }).toEqual({ key: parameter.key, commits: [committed] });
+
+      // --- Tab moves on to the next stop, committing nothing more ---
+      await userEvent.keyboard('{Tab}');
+      expect({ key: parameter.key, focused: document.activeElement?.className }).toEqual({ key: parameter.key, focused: 'next' });
+      expect(page.commits).toEqual([committed]);
+      TestBed.resetTestingModule();
+    }
   });
 
   it("selects the option of a link's text, numbers by value and text ignoring case, and commits the option's value", async () => {

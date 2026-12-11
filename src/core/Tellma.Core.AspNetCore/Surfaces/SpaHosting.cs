@@ -80,11 +80,12 @@ namespace Tellma.Core.AspNetCore.Surfaces
                 // Mapped inside a group without a prefix, so a stamp reaches every endpoint the call
                 // maps. A build's manifest (dotnet run, a test host) also maps a development
                 // endpoint, {**path:file}, that serves files from disk and that the call's own
-                // convention builder never sees; unstamped, it would fail the endpoint audit.
+                // convention builder never sees; unstamped, it would fail the endpoint audit, and
+                // the shell it serves would carry none of its security headers.
                 RouteGroupBuilder group = app.MapGroup(string.Empty);
                 StaticAssetsEndpointConventionBuilder assets = group.MapStaticAssets(manifest);
                 assets.Add(endpoint => StampAsset(endpoint, policy));
-                ((IEndpointConventionBuilder)group).Add(StampMetadata);
+                ((IEndpointConventionBuilder)group).Add(endpoint => StampDevelopmentFiles(endpoint, policy));
             }
             else
             {
@@ -283,6 +284,44 @@ namespace Tellma.Core.AspNetCore.Surfaces
 
                     return Task.CompletedTask;
                 });
+                return inner(context);
+            };
+        }
+
+        /// <summary>
+        ///     Stamps an endpoint of the assets' group; when it is the development endpoint that a
+        ///     build's manifest maps to serve files from disk, it also sets <c>index.html</c>'s headers
+        ///     on the shell it serves. The service worker caches the shell from whichever endpoint
+        ///     answers <c>/index.html</c> and answers navigations with that copy, headers and all, so a
+        ///     shell served without them would run without its content security policy. The other
+        ///     files keep the development endpoint's own headers, which follow the files as they change
+        ///     on disk.
+        /// </summary>
+        /// <param name="endpoint">The endpoint.</param>
+        /// <param name="policy">The content security policy of <c>index.html</c>.</param>
+        private static void StampDevelopmentFiles(EndpointBuilder endpoint, string policy)
+        {
+            StampMetadata(endpoint);
+
+            // An asset of the manifest has its headers from its own convention (StampAsset).
+            RequestDelegate? inner = endpoint.RequestDelegate;
+            if (inner is null || endpoint.Metadata.OfType<StaticAssetDescriptor>().Any())
+            {
+                return;
+            }
+
+            endpoint.RequestDelegate = context =>
+            {
+                string file = (context.Request.Path.Value ?? string.Empty).TrimStart('/');
+                if (IsIndexAsset(file, file))
+                {
+                    context.Response.OnStarting(() =>
+                    {
+                        ApplyIndexHeaders(context.Response, policy);
+                        return Task.CompletedTask;
+                    });
+                }
+
                 return inner(context);
             };
         }

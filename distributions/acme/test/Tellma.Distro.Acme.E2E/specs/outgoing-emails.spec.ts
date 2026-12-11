@@ -27,12 +27,15 @@ import {
 // lands, the body shows in the sandboxed frame from a `blob:` URL. Both projects and Firefox and
 // WebKit (in English) run that much, over the email without its traps. Over the email with them,
 // the frame's document is then read in Chromium alone: its Arabic line decoded as UTF-8 though the
-// email declares no charset, its `cid:` image from the attachment's file, its `data:` font, and
-// nothing remote: no image, no style sheet, no refresh and no script, the page hearing nothing from
-// the frame. A link with no target opens a new tab and leaves the frame as it is. A link the email
-// aims at the frame itself loads the remote page when clicked, then the viewer shows the document
-// again without a history entry of its own, so Back returns to the document once, for the click's
-// own entry, then leaves the page, requesting nothing remote again.
+// email declares no charset, its `cid:` image from the attachment's file, and nothing remote: no
+// image, no style sheet, no refresh and no script, the page hearing nothing from the frame. Its
+// `data:` font, which the frame's own policy admits, is refused by the app's policy, which applies
+// in the frame too: a known gap, pinned in a test of its own. A link with no target opens a new
+// tab and leaves the frame as it is. A link the email aims at the frame itself should load the
+// remote page when clicked, then the viewer shows the document again without a history entry of
+// its own, so Back returns to the document once, for the click's own entry, then leaves the page,
+// requesting nothing remote again. The app's frame-src refuses that remote page: a known gap too,
+// pinned in a test of its own.
 
 /** How long the flow watches for a refresh or a late remote load, in milliseconds. */
 const WATCH_MS = 2_000;
@@ -117,7 +120,7 @@ test.describe('the outgoing email page', () => {
     browserName,
   }) => {
     test.skip(browserName in FRAME_DOCUMENT, FRAME_DOCUMENT[browserName] ?? '');
-    const { remote, before, frame } = await openEmail(page, cast.admin, true);
+    const { remote, frame } = await openEmail(page, cast.admin, true);
 
     // --- The frame's own policy, the one the suite's CSP watch knows as the frame's ---
     const body = emailDocument(page);
@@ -135,18 +138,6 @@ test.describe('the outgoing email page', () => {
     expect(
       await body.locator('#remote').evaluate((image: HTMLImageElement) => image.naturalWidth),
     ).toBe(0);
-
-    // --- Its data: font, which the frame's policy admits ---
-    // Measured: it loads here only while the worker answers the page's navigation, whose response
-    // then carries no policy header; under the server's own response the app's font-src, which the
-    // frame inherits, refuses it in Chromium too.
-    await expect
-      .poll(() =>
-        body
-          .locator('#latin')
-          .evaluate(() => [...document.fonts].map((face) => `${face.family}:${face.status}`)),
-      )
-      .toEqual([`${EMAIL_FONT}:loaded`]);
 
     // --- Nothing remote, no refresh and no script, however long the frame is watched ---
     const shown = await frame.getAttribute('src');
@@ -167,6 +158,18 @@ test.describe('the outgoing email page', () => {
     await expect(frame).toHaveAttribute('src', shown!);
     await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
     expect(remote(), 'the remote requests').toEqual([`https://${REMOTE_HOST}/plain`]);
+  });
+
+  test('loads the remote page a link aims at the frame itself, then shows the email again in place @cross-engine', async ({
+    page,
+    cast,
+    browserName,
+  }) => {
+    test.skip(browserName in FRAME_DOCUMENT, FRAME_DOCUMENT[browserName] ?? '');
+    const { remote, before, frame } = await openEmail(page, cast.admin, true);
+    const body = emailDocument(page);
+    await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
+    const shown = await frame.getAttribute('src');
 
     // --- A link aimed at the frame itself: the remote page, then the document again, in place ---
     const visits: string[] = [];
@@ -176,15 +179,19 @@ test.describe('the outgoing email page', () => {
       }
     });
     const depth = await page.evaluate(() => history.length);
+    // The app's frame-src, which the page's own navigations of the frame are held to, refuses
+    // the remote page in every engine: the frame shows the browser's error page, and the viewer
+    // then shows the document again. A known gap, pinned from the click so its fix shows.
+    test.fail(
+      true,
+      "The app's content security policy refuses a remote page in the email's frame.",
+    );
     await body.locator('#self').click();
     await expect.poll(() => visits).toEqual([`https://${REMOTE_HOST}/self`, shown]);
     await expect(frame).toHaveAttribute('src', shown!);
     await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
     await expect(body.locator('#remote-page')).toHaveCount(0);
-    expect(remote(), 'the remote requests').toEqual([
-      `https://${REMOTE_HOST}/plain`,
-      `https://${REMOTE_HOST}/self`,
-    ]);
+    expect(remote(), 'the remote requests').toEqual([`https://${REMOTE_HOST}/self`]);
     // The click's own entry, and none for the document shown again.
     expect(await page.evaluate(() => history.length)).toBe(depth + 1);
 
@@ -195,6 +202,33 @@ test.describe('the outgoing email page', () => {
     expect(page.url()).toContain(`/outgoing-emails/${String(EMAIL_ID)}`);
     await page.goBack();
     await expect(page).toHaveURL(before);
-    expect(remote(), 'no remote request again').toHaveLength(2);
+    expect(remote(), 'no remote request again').toHaveLength(1);
+  });
+
+  test("shows an HTML email's data: font, which the frame's own policy admits @cross-engine", async ({
+    page,
+    cast,
+    browserName,
+  }) => {
+    test.skip(browserName in FRAME_DOCUMENT, FRAME_DOCUMENT[browserName] ?? '');
+    await openEmail(page, cast.admin, true);
+    const body = emailDocument(page);
+    await expect(body.locator('#greeting')).toHaveText(EMAIL_GREETING);
+
+    // The frame inherits the app's policy beside its own, and the app's font-src refuses the
+    // email's data: font in every engine: whether the page is answered by the server or by the
+    // service worker, it runs under that policy. A known gap, pinned from the font's check so its
+    // fix shows; the steps above fail as usual.
+    test.fail(
+      true,
+      "The app's content security policy refuses an email's data: font in its frame.",
+    );
+    await expect
+      .poll(() =>
+        body
+          .locator('#latin')
+          .evaluate(() => [...document.fonts].map((face) => `${face.family}:${face.status}`)),
+      )
+      .toEqual([`${EMAIL_FONT}:loaded`]);
   });
 });
