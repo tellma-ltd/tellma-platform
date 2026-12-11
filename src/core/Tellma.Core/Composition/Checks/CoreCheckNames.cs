@@ -96,6 +96,12 @@ namespace Tellma.Core.Composition.Checks
         public const string CodedReports = "core.coded-reports";
 
         /// <summary>
+        ///     Every standard report's document validates over its root and kind in every multilingual
+        ///     shape, and the keys its seed and document name are declared string resources.
+        /// </summary>
+        public const string ReportSeeds = "core.report-seeds";
+
+        /// <summary>
         ///     The securables compose without conflict, their names follow the grammar, their filter
         ///     roots are query entities, a child's owner is reached through its navigation, owner
         ///     chains end, and every securable belongs to a composed feature.

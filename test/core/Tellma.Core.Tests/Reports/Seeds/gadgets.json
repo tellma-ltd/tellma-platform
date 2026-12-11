@@ -1,0 +1,1 @@
+{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "Name", "labelKey": "Core_Report_Title" } ] } }

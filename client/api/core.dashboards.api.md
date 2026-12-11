@@ -33,20 +33,51 @@ export function injectTmWidget(): TmWidgetContext;
 export const TM_HOME_WIDGETS: readonly TmDashboardWidgetModel[];
 
 // @public
+export function tmBindWidgetArguments(reportParameters: readonly {
+    readonly key: string;
+    readonly required?: boolean;
+}[], settings: TmJson | null, declared: readonly TmDashboardParameter[], args: TmReportArgs): TmBoundArguments;
+
+// @public
+export interface TmBoundArguments {
+    readonly args: TmReportArgs;
+    readonly waitingFor: string | null;
+}
+
+// @public
 export class TmDashboardGrid {
     constructor();
+    readonly dashboardId: _angular_core.InputSignal<number | undefined>;
+    readonly dashboardParameters: _angular_core.InputSignal<readonly TmDashboardParameter[]>;
     readonly denied: _angular_core.InputSignal<"hide" | "show">;
+    readonly held: _angular_core.InputSignal<Readonly<Record<string, TmHeldTile>>>;
     readonly label: _angular_core.InputSignal<string>;
     protected readonly layout: Signal<readonly TmGridTile[]>;
+    readonly mode: _angular_core.InputSignal<"edit" | "view">;
     readonly parameters: _angular_core.InputSignal<Readonly<Record<string, _tellma_core.TmJson>>>;
     readonly presenting: _angular_core.InputSignal<boolean>;
     refreshAll(): void;
+    readonly refreshMinutes: _angular_core.InputSignal<number | null>;
     protected readonly tick: _angular_core.WritableSignal<TmWidgetTick>;
     readonly tiles: Signal<readonly TmTileState[]>;
+    readonly view: _angular_core.InputSignal<TmDashboardView | undefined>;
     readonly widgets: _angular_core.InputSignal<readonly TmDashboardWidgetModel[]>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDashboardGrid, "tm-dashboard-grid", never, { "widgets": { "alias": "widgets"; "required": true; "isSignal": true; }; "label": { "alias": "label"; "required": true; "isSignal": true; }; "denied": { "alias": "denied"; "required": false; "isSignal": true; }; "parameters": { "alias": "parameters"; "required": false; "isSignal": true; }; "presenting": { "alias": "presenting"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDashboardGrid, "tm-dashboard-grid", never, { "widgets": { "alias": "widgets"; "required": true; "isSignal": true; }; "label": { "alias": "label"; "required": true; "isSignal": true; }; "denied": { "alias": "denied"; "required": false; "isSignal": true; }; "parameters": { "alias": "parameters"; "required": false; "isSignal": true; }; "dashboardParameters": { "alias": "dashboardParameters"; "required": false; "isSignal": true; }; "dashboardId": { "alias": "dashboardId"; "required": false; "isSignal": true; }; "refreshMinutes": { "alias": "refreshMinutes"; "required": false; "isSignal": true; }; "view": { "alias": "view"; "required": false; "isSignal": true; }; "presenting": { "alias": "presenting"; "required": false; "isSignal": true; }; "mode": { "alias": "mode"; "required": false; "isSignal": true; }; "held": { "alias": "held"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmDashboardGrid, never>;
 }
+
+// @public
+export interface TmDashboardModel {
+    readonly parameters: readonly TmDashboardParameter[];
+    readonly refreshMinutes: number | null;
+    readonly widgets: readonly TmDashboardWidgetModel[];
+}
+
+// @public
+export function tmDashboardModel(entity: TmJsonObject): TmDashboardModel;
+
+// @public
+export function tmDashboardPage(): Promise<Type<unknown>>;
 
 // @public
 export class TmDashboardTile {
@@ -62,6 +93,7 @@ export class TmDashboardTile {
     protected readonly loadFailed: Signal<string>;
     protected readonly menu: Signal<readonly TmMenuEntry[]>;
     protected readonly menuShown: Signal<boolean>;
+    readonly mode: _angular_core.InputSignal<"edit" | "view">;
     protected readonly optionsLabel: Signal<string>;
     readonly parameters: _angular_core.InputSignal<Readonly<Record<string, TmJson>>>;
     readonly placement: _angular_core.InputSignal<TmPlacement>;
@@ -87,8 +119,24 @@ export class TmDashboardTile {
     protected readonly viewAllLabel: Signal<string>;
     protected readonly viewAllText: Signal<string>;
     protected readonly viewAllUrl: Signal<string | null>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDashboardTile, "tm-dashboard-tile", never, { "tile": { "alias": "tile"; "required": true; "isSignal": true; }; "placement": { "alias": "placement"; "required": true; "isSignal": true; }; "parameters": { "alias": "parameters"; "required": false; "isSignal": true; }; "presenting": { "alias": "presenting"; "required": false; "isSignal": true; }; "tick": { "alias": "tick"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDashboardTile, "tm-dashboard-tile", never, { "tile": { "alias": "tile"; "required": true; "isSignal": true; }; "placement": { "alias": "placement"; "required": true; "isSignal": true; }; "parameters": { "alias": "parameters"; "required": false; "isSignal": true; }; "presenting": { "alias": "presenting"; "required": false; "isSignal": true; }; "mode": { "alias": "mode"; "required": false; "isSignal": true; }; "tick": { "alias": "tick"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmDashboardTile, never>;
+}
+
+// @public
+export interface TmHeldExpansion {
+    readonly columns: readonly number[];
+    readonly rows: readonly number[];
+}
+
+// @public
+export interface TmHeldTile {
+    readonly args: TmReportArgs;
+    readonly asTable?: boolean;
+    readonly endedAt: number;
+    readonly expansion?: TmHeldExpansion;
+    readonly rerun?: boolean;
+    readonly result: TmReportResult;
 }
 
 // @public
@@ -149,6 +197,8 @@ export interface TmTileModel {
     readonly description: string | null;
     readonly key: string;
     readonly list: TmTileList | null;
+    readonly refreshMinutes: number | null;
+    readonly report: TmTileReport | null;
     readonly settings: TmJson | null;
     readonly size: TmWidgetSize;
     readonly status: boolean;
@@ -157,9 +207,17 @@ export interface TmTileModel {
 }
 
 // @public
+export interface TmTileReport {
+    readonly openable: boolean;
+    readonly parameters: readonly TmReportParameter[] | undefined;
+    readonly ref: TmReportRef;
+}
+
+// @public
 export interface TmTileState {
     readonly executedAt: string | null;
     readonly key: string;
+    readonly stale: boolean;
     readonly status: 'denied' | 'error' | 'idle' | 'loading' | 'ready' | 'unavailable' | 'waiting';
     readonly title: string;
 }
@@ -183,7 +241,7 @@ export interface TmWidgetContext {
 export interface TmWidgetRun {
     readonly error?: TmApiError | null;
     readonly executedAt?: string | null;
-    readonly status: 'error' | 'loading' | 'ready';
+    readonly status: 'error' | 'loading' | 'ready' | 'waiting';
     readonly totalsOmitted?: boolean;
 }
 

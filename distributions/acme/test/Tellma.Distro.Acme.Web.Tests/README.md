@@ -26,6 +26,8 @@ Unit tests of the Acme distribution's shape, needing no database:
   spelled in the distribution's source or pending, every Arabic key declared in English, and every
   label Acme's model derives shipped: its own families, its setting categories and the members it
   adds to GL's center;
+- the sales-by-center standard report's label keys spelled in C#, which the resource audit counts,
+  equal to those its embedded document names (`Reports/AcmeReportSeedsTests.cs`);
 - the wire snapshots beside `Snapshots/WireSnapshotTests.cs`: `contracts.json`, every projected
   route's fingerprint with the long and the idempotent routes, equal to the emitted Contracts
   chunk, and `web.json`, the Development OpenAPI document. A diff of either fails the build until

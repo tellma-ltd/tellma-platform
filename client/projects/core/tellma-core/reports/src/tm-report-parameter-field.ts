@@ -128,6 +128,9 @@ export class TmReportParameterField {
   /** The control's size; by default the form field's own. */
   readonly size: InputSignal<TmControlSize | undefined> = input<TmControlSize | undefined>(undefined);
 
+  /** The text the control shows while it is empty; by default, the label when it sits inside, else none. */
+  readonly placeholder: InputSignal<string> = input('');
+
   /** Whether the label sits inside the control, as its placeholder, as an assistant's answer shows it. */
   readonly labelInside: InputSignalWithTransform<boolean, unknown> = input(false, { transform: booleanAttribute });
 

@@ -25,8 +25,8 @@ export interface TmWidgetTick {
 
 /** A body's run, as it reports it to its tile. */
 export interface TmWidgetRun {
-  /** Where the run is. */
-  readonly status: 'loading' | 'ready' | 'error';
+  /** Where the run is: `waiting` while a value it needs is missing, so nothing runs. */
+  readonly status: 'loading' | 'ready' | 'error' | 'waiting';
   /** When the server computed the numbers shown, as ISO 8601; `null` or absent before the first result. */
   readonly executedAt?: string | null;
   /** The run's failure, when it failed. */

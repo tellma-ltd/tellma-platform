@@ -21,7 +21,7 @@ own.
 | `@tellma/core/entity-editing` | The edit side over the entity model, which a page or dialog loads when it edits and a read-only page never reaches statically: the typed value in edit mode (`tm-value-editor`); the edit mode of the details layout kit's fields, which `tm-field` loads with `import()` on the first edit or once the record may be edited; the entity picker binding (`TmEntityPickers`), the entity fields over it (`tm-entity-field`, `tm-entity-multi-field`) and the page their pickers open (`TmLazyPickerPage`, which loads Advanced search's page from `@tellma/core/search` and Create… and Edit…'s page from `@tellma/core/details` with `import()`); and the column of a form's child grid that edits its cells (`tmEditableGridColumnFor`), whose paste resolver loads on the first paste. `@tellma/core/entity`'s generated action dialog loads it with `import()` | lazy, with the editing pages and dialogs |
 | `@tellma/core/uploads` | A form's uploads (`TmUploads`), which a form's host provides (a details record does in every mode) and the value editor lists its uploads in: the paths with an upload in flight, each one's progress, the blob each staged and the paths whose upload failed, with `removeRow` to move a collection's uploads up past a removed row and `cancelAll` to discard them all, as Cancel does; what a failed upload says (`tmUploadFailure`); an entry point of its own so that the search page, which imports `@tellma/core/entity`, never carries it | lazy, with the details page or the edit side |
 | `@tellma/core/details` | An entity record's details page: the routed host (`TmDetailsHost`) behind every `/{t}/{segment}/{id}` and `new` route, which reads, views, edits and creates the record, keeps an edit's draft in the tab and resumes it after a reload, returns to a record the tab remembers with no request, and shows the child row a `child` link names; the source page (`tm-details-page`, `TmDetailsPage`) over any other `TmDetailsSource`; the entity source (`tmEntitySource`); the record's context a layout reads with `injectTmDetails()`; the layout kit a layout is written in (`TmDetailsKit`: `tm-details-card` and its sections, `tm-field` with its own edit and view templates, `TmFieldGroup`, `tm-child-grid` and `tm-child-files` for child collections, `tm-details-tabs`, `tm-details-aside`, `tm-details-audit`, `*tmDetailsExtra`, `tmDetailsTitleExtra` and `tmDetailsHeaderBand`); the page action bar (`tm-page-action-bar`, `TmPageActionBar`), the compact header's end, which a page outside the host may render in its own `tm-page-header`; the validation every record's form gets (`tmDetailsPlatformSchema`); and the editor's leave guard (`tmLeaveGuard`) and dialogs (`TmDetailsDialogs`), which any editor page may reuse; and, in chunks of their own, the pager through search results, the entity picker's Create… and Edit… page, the page context, and the follow of a source's `changes` | lazy, with the first details route |
-| `@tellma/core/dashboards` | The dashboard grid (`tm-dashboard-grid`, `TmDashboardGrid`) with its tiles (`TmDashboardTile`) and its layout (`tmPackDashboard`); the tenant home: the host the home route renders (`TmHomeHost`), which renders a feature's `home` hatch in place of the platform's home page (`TmHomePage`), its greeting and date line (`TmHomeGreeting`) and its widgets (`TM_HOME_WIDGETS`); and the bodies of the core widget types, which their declarations load | lazy, with the home route |
+| `@tellma/core/dashboards` | The dashboard grid (`tm-dashboard-grid`, `TmDashboardGrid`) with its tiles (`TmDashboardTile`) and its layout (`tmPackDashboard`); the tenant home: the host the home route renders (`TmHomeHost`), which renders a feature's `home` hatch in place of the platform's home page (`TmHomePage`), its greeting and date line (`TmHomeGreeting`) and its widgets (`TM_HOME_WIDGETS`); the bodies of the core widget types, which their declarations load; a stored dashboard's model (`tmDashboardModel`), the binding of a report tile's arguments (`tmBindWidgetArguments`), and the loader of the stored dashboard's page (`tmDashboardPage`), the details page's hatch for `core.Dashboard` | lazy, with the home route |
 | `@tellma/core/column-filter` | `tm-column-filter`, the control that edits one column's filter: the operator, the values each column kind takes (a text input, exact number inputs, a date or a date range, an enum's checkboxes, multi-select or searchable multi-picker, true or false, related rows), Clear and Apply | lazy, when a column header's filter popover first opens |
 | `@tellma/core/expression-editor` | `tm-expression-editor`, the editor of one Queryex clause: a fixed-height box with the code drawn in colour under a native textarea, a status line with the problems list (F8 and Shift+F8 step through them), the clause's parameter chips, an insertion at the caret as one undo step (`insertAtCaret`) and a dropped path re-spaced, a form field control and a grid's popup cell editor; the draft its editors of one query share (`injectTmQueryexDraft`), which checks every clause with `queryex/discover` once the typing pauses; and the Queryex text it reads and writes beside the lexer: a text's parameters (`tmQxParameters`) and an insertion that never splits a token (`tmQxInsert`) | lazy, with the search page's advanced filter, the role editor's permission filters, the report studio and report parameters |
 | `@tellma/core/path-picker` | `tm-path-picker`, a root entity's fields as a tree: column keys or Queryex paths, navigations as branches, the multilingual twins, image and file navigations, date parts in the active calendar, a search three navigation steps deep, `tm.path` drags whose text is valid Queryex, activation and selection; paths the user cannot reach never show | lazy, with the search page's column chooser and advanced filter, the role editor and the report studio |
@@ -1935,7 +1935,10 @@ entry point registers), and the confirmation and action dialogs register `tm.con
 the same seam. `@tellma/core/details` registers `tm.details` when its first page is created, its save flow's
 chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `tm.detailsDialogs`; and
 `@tellma/core/dashboards` registers `tm.dashboard` and its keys of `tm.home` (the greeting and the
-grid's label, beside the title the route reads from the primary) when its first component is. `@tellma/core/attention`
+grid's label, beside the title the route reads from the primary) when its first component is; the
+dashboards page's tabs and empty states are the server's (`Core_Dashboard_Tab_All`,
+`Core_Dashboard_Empty_All` and the rest), as the reports page's are, so no bundle carries them; the
+stored dashboard's page registers `tm.dashboardPage` from its chunk. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
 `@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the schedule page's `tm.admin.schedules` and the outgoing email page's its keys under `tm.admin.emails`, beside the primary's filter label, from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
@@ -1948,8 +1951,7 @@ A widget type is a `tmWidget(key, …)` declaration in a feature's `widgets`: it
 tiles show the status line. The core feature declares the three built-in lists:
 `core.assignments-to-me` and `core.assignments-by-me`, the open assignments either way, and
 `core.recents`, the recently visited pages; and `core.report`, a stored or a coded report with a
-status line, whose body shows the unavailable state until the report host's widget mode renders
-the report there. The app's configuration check holds
+status line, whose body is the report host in widget mode, from a chunk of its own. The app's configuration check holds
 the declarations to the server's emitted widget types, so a type the server does not register
 fails the check. A widget (`TmDashboardWidgetModel`) places one type on a dashboard: its key, its
 title, its box on twelve columns of 30 px rows, and its settings.
@@ -1989,6 +1991,34 @@ its place. Hovering or focusing a recent page preloads it; preloading the home r
 hatch. The host registers the `home` page context, with the three lists' rows, and times each
 visit once as `tm.home.rendered`, from the route's start to the first frame with every tile's
 body; opening a list's row and following "View all" are reported too.
+
+A stored dashboard (`core.Dashboard`, declared by the core feature as `tmDashboards`) opens on the
+details page, whose hatch is the dashboard page's chunk (`tmDashboardPage()`), under the compact
+header. `tmDashboardModel` reads its record: the parameters, the refresh interval, and each widget
+keyed `w{id}` (`n{index}` before its first save), with unparsable settings marked invalid. The
+grid resolves a report tile against the record's `view` extra (a stored report's title, parameters
+and denied state, which the server decides) or against the app's coded reports (whose denied state
+the client decides from the securable), and titles it by its own title, then its type's, then the
+report's. The report tile's body runs the host with the arguments `tmBindWidgetArguments` binds: a
+fixed value as it is, an unbound parameter never, and otherwise the named or same-key dashboard
+parameter; while a required one is unset, the tile waits with "Fill in {label} above" and runs
+nothing. The tile's menu adds Open report, with the arguments in the URL, and Export to Excel.
+
+The page shows the parameter bar, the reports' own, in the header's band, with "Report default"
+where every tile it feeds agrees on a default. It reads the arguments from `p.*` in the address,
+else from the tab's memory, else from the user's preference, and writes each change to the address
+and the preference. A tile with a refresh interval (its own,
+else the dashboard's) runs again on a timer from its last run's end, in a chunk of its own that
+loads only when a tile has one: one timer to the earliest due tile, held while the page is hidden,
+offline or edited, and caught up in reading order. Refresh reads the record and every tile again.
+Leaving the page keeps each tile's result, view, run end and the arguments that fed it in the tab's
+memory, so a return shows them without a run, a stale return runs them again over what they show,
+and a tile whose arguments the return changed runs afresh. `?present` presents the dashboard alone:
+full screen with a wake lock, no menus, no drill-through, the pointer hidden while still, and
+Escape, Back or leaving full screen to exit. While presenting, the `dashboard` page context stands
+in a page scope of its own that holds only Full screen and Exit presentation, so the details host's
+actions and their shortcuts are out of reach. The page registers the `dashboard` page context and
+its actions, and reports `tm.dashboard.*` telemetry.
 
 ## The search page's query model
 

@@ -45,4 +45,9 @@
     <None Include="../../../client/projects/core/tellma-core/src/reports/drill-golden.json" Link="Reports\drill-golden.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The report seeds' document, embedded as a feature's assembly embeds its seeds'. -->
+    <EmbeddedResource Include="Migrator\gadget-seed.json" LogicalName="Tellma.Core.IntegrationTests.Migrator.gadget-seed.json" />
+  </ItemGroup>
+
 </Project>

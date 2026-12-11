@@ -618,6 +618,7 @@ namespace Tellma.Core.Composition
                 new ClientEventsCheck(_record),
                 new WidgetTypesCheck(_record),
                 new CodedReportsCheck(),
+                new ReportSeedsCheck(_record),
                 new SecurablesCheck(_record),
                 new CacheableEntitiesCheck(),
                 new TimeZonesCheck(TimeZonesCheck.HostResolves),

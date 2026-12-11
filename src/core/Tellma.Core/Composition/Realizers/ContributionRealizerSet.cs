@@ -37,6 +37,7 @@ namespace Tellma.Core.Composition.Realizers
                 .Add(new ClientEventContributionRealizer())
                 .Add(new WidgetTypeContributionRealizer())
                 .Add(new CodedReportContributionRealizer())
+                .Add(new ReportSeedContributionRealizer())
                 .Add(new BlobKindContributionRealizer())
                 .Add(new SecurablesContributionRealizer())
                 .Add(new StackContributionRealizer())

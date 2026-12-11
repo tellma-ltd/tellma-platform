@@ -27,9 +27,6 @@ namespace Tellma.Core.Tests.Localization
             // --- The permissions editor's reasons (spec 0032 §12.4) ---
             ["Access_Reason_self"] = "The permissions editor's label of a grant over the user's own records.",
             ["Access_Reason_share"] = "The permissions editor's label of a grant over the records shared with the user.",
-
-            // --- Reports and dashboards (specs 0033 and 0035) ---
-            ["Core_Dashboard_Synonyms"] = "The dashboards' search synonyms.",
         };
 
         /// <summary>

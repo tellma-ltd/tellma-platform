@@ -615,12 +615,24 @@ export type TmCustomFilterDeclaration = ({
 };
 
 // @public
+export type TmDashboardParameter = Omit<TmReportParameter, 'default' | 'hasDefault' | 'integer'>;
+
+// @public
+export const tmDashboards: TmEntityDeclaration;
+
+// @public
+export interface TmDashboardView {
+    readonly widgets: readonly TmDashboardWidgetView[];
+}
+
+// @public
 export interface TmDashboardWidgetModel {
     readonly description?: TmTextSlots;
     readonly descriptionKey?: string;
     readonly h: number;
     readonly key: string;
     readonly refreshMinutes?: number | null;
+    readonly report?: TmReportRef;
     readonly settings?: TmJson;
     readonly title?: TmTextSlots;
     readonly titleKey?: string;
@@ -628,6 +640,16 @@ export interface TmDashboardWidgetModel {
     readonly w: number;
     readonly x: number;
     readonly y: number;
+}
+
+// @public
+export interface TmDashboardWidgetView {
+    readonly missingAccess: {
+        readonly resource: string;
+        readonly action: string;
+    } | null;
+    readonly report: TmWidgetReportSummary | null;
+    readonly widgetId: number;
 }
 
 // @public
@@ -2635,6 +2657,7 @@ export abstract class TmTabBus {
 
 // @public
 export interface TmTabDeclaration {
+    readonly emptyKey?: string;
     readonly key: string;
     readonly labelKey: string;
     readonly named?: string;
@@ -2860,6 +2883,22 @@ export interface TmWidgetDefinition {
     readonly requires?: TmSecurableRef;
     readonly settingsEditor?: TmLazyComponent;
     readonly status?: boolean;
+}
+
+// @public
+export interface TmWidgetReportSummary {
+    readonly description?: string | null;
+    readonly description2?: string | null;
+    readonly description3?: string | null;
+    readonly id: number;
+    readonly isActive: boolean;
+    readonly kind: TmReportKind;
+    readonly parameters: readonly TmReportParameter[];
+    readonly readable: boolean;
+    readonly root: string;
+    readonly title: string;
+    readonly title2?: string | null;
+    readonly title3?: string | null;
 }
 
 // @public

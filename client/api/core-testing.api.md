@@ -219,6 +219,22 @@ export class TmDashboardGridHarness extends ComponentHarness {
 }
 
 // @public
+export class TmDashboardPageHarness extends ComponentHarness {
+    addWidgets(): Promise<void>;
+    canAddWidgets(): Promise<boolean>;
+    getEmptyHeading(): Promise<string | null>;
+    getGrid(): Promise<TmDashboardGridHarness | null>;
+    getView(): Promise<TmDashboardPageView>;
+    hasParameterBar(): Promise<boolean>;
+    static hostSelector: string;
+    isParameterBarCompact(): Promise<boolean>;
+    isPresenting(): Promise<boolean>;
+}
+
+// @public
+export type TmDashboardPageView = 'empty' | 'grid' | 'loading';
+
+// @public
 export class TmDashboardTileHarness extends ComponentHarness {
     getBox(): Promise<TmDashboardBox>;
     getCount(): Promise<string | null>;
