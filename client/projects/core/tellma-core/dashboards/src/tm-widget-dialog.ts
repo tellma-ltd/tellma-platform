@@ -41,8 +41,10 @@ import { TmOption, TmSelect } from '@tellma/core-ui/select';
 
 import type { TmTileReport } from './tm-dashboard-context';
 import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
+import { ɵtmWidgetSources } from './tm-bind-widget-arguments';
 import { tmDashboardModel } from './tm-dashboard-model';
 import type { TmWidgetSettingsEditorInputs } from './tm-widget-context';
+import { ɵtmRefusedSource } from './tm-widget-report';
 
 // A widget's dialog (spec 0035 §13.4), a chunk of its own the editor opens
 // in a modal. It edits the widget's row in the working copy as the user
@@ -51,8 +53,10 @@ import type { TmWidgetSettingsEditorInputs } from './tm-widget-context';
 // interval, a type's own settings editor, and, for a report widget, where
 // each of the report's parameters takes its value from: the dashboard
 // parameter of the same key, another dashboard parameter, a fixed value, or
-// the report's default, which a required parameter without a default
-// refuses.
+// the report's default. A source the Save would refuse is marked on its
+// row as the server's rule has it (spec 0035 §5.3 rule 3), and the Save's
+// own errors on the widget's settings show on the row they name, or above
+// the rows.
 
 /** What the editor gives a widget's dialog. */
 export interface TmWidgetDialogData {
@@ -87,8 +91,8 @@ interface TmBindingRow {
   readonly value: TmJson | undefined;
   /** Whether "Report default" is refused: the parameter is required and has no default. */
   readonly needsValue: boolean;
-  /** Whether nothing feeds the parameter, which needs a value: its report default is what it has, and is refused. */
-  readonly unfed: boolean;
+  /** The message the row shows: the Save's error on it, else why its source would be refused; `null` for none. */
+  readonly error: string | null;
 }
 
 /**
@@ -112,6 +116,11 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
   encapsulation: ViewEncapsulation.None,
   host: { class: 'tm-widget-dialog' },
   template: `
+    <!-- A Save's errors on a report widget's settings that name no parameter row, at the top -->
+    @for (message of unpinned(); track $index) {
+      <p class="tm-widget-dialog__error" role="alert" tabindex="-1">{{ message }}</p>
+    }
+
     <!-- The title and the description, per content slot -->
     @for (field of texts(); track field.json) {
       <tm-form-field [label]="field.label()" [attr.data-field]="field.json">
@@ -143,15 +152,14 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
       <p class="tm-widget-dialog__note" role="alert">{{ text('widget.settingsFailed') }}</p>
     }
 
-    <!-- A report widget's parameters: where each takes its value from -->
+    <!-- A report widget's parameters: where each takes its value from, with a Save's error on the row it names -->
     @if (bindings().length > 0) {
-      <fieldset class="tm-widget-dialog__parameters">
+      <fieldset class="tm-widget-dialog__parameters" [attr.data-field]="'settingsJson'">
         <legend>{{ text('widget.parameters') }}</legend>
         @for (row of bindings(); track row.parameter.key) {
           <div class="tm-widget-dialog__binding" [attr.data-parameter]="row.parameter.key">
-            @let refusal = row.unfed || refused().has(row.parameter.key);
-            <tm-form-field [label]="row.label" [error]="refusal ? text('widget.needsValue', { label: row.label }) : ''">
-              <tm-select [value]="row.source" (selectionChange)="choose(row, $event)" [invalid]="refusal" [aria-label]="row.label">
+            <tm-form-field [label]="row.label" [error]="row.error ?? ''">
+              <tm-select [value]="row.source" (selectionChange)="choose(row, $event)" [invalid]="row.error !== null" [aria-label]="row.label">
                 @if (row.same) {
                   <tm-option value="same" [label]="text('widget.same', { label: labelOf(row.same) })">{{ text('widget.same', { label: labelOf(row.same) }) }}</tm-option>
                 }
@@ -211,6 +219,10 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
       padding: 0;
       color: var(--text-strong);
       font-weight: var(--weight-semibold);
+    }
+    .tm-widget-dialog__error {
+      margin: 0;
+      color: var(--text-danger);
     }
     .tm-widget-dialog__note {
       margin: 0;
@@ -294,12 +306,30 @@ export class ɵTmWidgetDialog {
       }) satisfies TmWidgetSettingsEditorInputs,
   );
 
+  /** The Save's errors on the widget's settings, each with the report parameter it names, if any. */
+  readonly #errors = computed(() =>
+    (this.#data.report === null ? [] : this.node('settingsJson')().errors()).map((error) => ({
+      message: error.message ?? '',
+      key: ((error as { readonly arguments?: { readonly key?: unknown } }).arguments?.key ?? null) as string | null,
+    })),
+  );
+
+  /** The Save's errors on the widget's settings that name no parameter row. */
+  protected readonly unpinned = computed(() => {
+    const keys = new Set((this.#data.report?.parameters ?? []).map((parameter) => parameter.key.toLowerCase()));
+    return this.#errors().flatMap((error) => (error.key !== null && keys.has(error.key.toLowerCase()) ? [] : [error.message]));
+  });
+
   /** Each report parameter's row. */
   protected readonly bindings: Signal<readonly TmBindingRow[]> = computed(() => {
     const declared = this.declared();
     const raw = this.#settings()?.['bindings'];
     const bindings = (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Readonly<Record<string, Readonly<Record<string, TmJson>> | null>>;
-    return (this.#data.report?.parameters ?? []).map((parameter) => {
+    const parameters = this.#data.report?.parameters ?? [];
+    const sources = new Map(ɵtmWidgetSources(parameters, this.#settings(), declared));
+    const errors = this.#errors();
+    const refused = this.refused();
+    return parameters.map((parameter) => {
       const name = spelled(bindings, parameter.key);
       const binding = name === undefined ? null : bindings[name];
       const same = declared.find((candidate) => candidate.key.toLowerCase() === parameter.key.toLowerCase());
@@ -314,15 +344,26 @@ export class ɵTmWidgetDialog {
                 ? 'default'
                 : 'same';
       const needsValue = parameter.required === true && parameter.default === undefined && parameter.hasDefault !== true;
+      const label = this.labelOf(parameter);
+      // The Save's own error first; else the server's rule: a fixed value must not be empty, and a
+      // parameter without a default needs a fixed value or a required dashboard parameter.
+      const saved = errors.find((error) => error.key?.toLowerCase() === parameter.key.toLowerCase())?.message;
+      const rule = refused.has(parameter.key)
+        ? 'widget.needsValue'
+        : !ɵtmRefusedSource(parameter, sources.get(parameter.key))
+          ? null
+          : source === 'fixed'
+            ? 'widget.needsFixed'
+            : 'widget.needsValue';
       return {
         parameter,
-        label: this.labelOf(parameter),
+        label,
         source,
         same,
         named: typeof binding?.['parameter'] === 'string' ? binding['parameter'] : null,
         value: binding !== null && binding !== undefined && 'value' in binding ? binding['value'] : undefined,
         needsValue,
-        unfed: needsValue && source === 'default',
+        error: saved ?? (rule === null ? null : this.text(rule, { label })),
       };
     });
   });
@@ -338,9 +379,18 @@ export class ɵTmWidgetDialog {
     }
     const focus = this.#data.focus;
     if (focus !== undefined) {
-      afterNextRender(() => this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] [tabindex], [data-field="${focus}"] button`)?.focus(), {
-        injector: this.#injector,
-      });
+      afterNextRender(
+        () => {
+          // A settings error that names a parameter focuses that row's source; another one, the first message at the top.
+          const key = focus === 'settingsJson' ? untracked(this.#errors).find((error) => error.key !== null)?.key : undefined;
+          const row = key === undefined || key === null ? null : this.#element.querySelector<HTMLElement>(`[data-parameter="${CSS.escape(key)}" i] [tabindex]`);
+          const top = focus === 'settingsJson' ? this.#element.querySelector<HTMLElement>('.tm-widget-dialog__error') : null;
+          const target = row ?? top ?? this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] [tabindex], [data-field="${focus}"] button`);
+          // After the modal's own first focus, which lands once this render is done.
+          setTimeout(() => target?.focus());
+        },
+        { injector: this.#injector },
+      );
     }
   }
 

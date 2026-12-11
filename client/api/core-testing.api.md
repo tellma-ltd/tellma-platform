@@ -288,12 +288,15 @@ export type TmDashboardPageView = 'editor' | 'empty' | 'grid' | 'loading';
 // @public
 export class TmDashboardSettingsHarness extends ComponentHarness {
     addParameter(): Promise<void>;
+    canRemoveAnyway(): Promise<boolean>;
     done(): Promise<void>;
     getBoundWarning(): Promise<string | null>;
     getParameters(): Promise<string[]>;
+    getType(key: string): Promise<string>;
     static hostSelector: string;
     removeAnyway(): Promise<void>;
     removeParameter(key: string): Promise<void>;
+    setKey(key: string, next: string): Promise<void>;
 }
 
 // @public
@@ -1668,6 +1671,7 @@ export interface TmWarmTenantOptions {
 // @public
 export class TmWidgetDialogHarness extends ComponentHarness {
     done(): Promise<void>;
+    getErrors(): Promise<string[]>;
     getParameters(): Promise<string[]>;
     getRefusal(key: string): Promise<string | null>;
     getSource(key: string): Promise<string>;

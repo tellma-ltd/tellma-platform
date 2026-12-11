@@ -36,6 +36,8 @@ import {
   TM_APP_DECLARATIONS,
   TmEntities,
   TmPageActions,
+  TmApi,
+  TmApiError,
   TmServerText,
   TmTelemetry,
   TmUrls,
@@ -43,6 +45,7 @@ import {
   type TmDashboardParameter,
   type TmDashboardWidgetModel,
   type TmDashboardWidgetView,
+  type TmJson,
   type TmJsonObject,
   type TmReportArgs,
   type TmTenantUrls,
@@ -65,13 +68,15 @@ import { ɵTM_DASHBOARD, ɵtmTileBucket, type TmHeldTile, type ɵTmDashboard } f
 import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
 import type { TmGalleryChoice } from './tm-dashboard-gallery';
 import { tmDashboardModel } from './tm-dashboard-model';
-import type { TmDashboardSettingsData } from './tm-dashboard-settings';
+import type { TmDashboardSettingsData, TmParameterFeeds } from './tm-dashboard-settings';
+import type { TmTileState } from './tm-dashboard-grid';
 import { TmDashboardTile, type TmTileModel } from './tm-dashboard-tile';
 import { ɵtmWidgetSources } from './tm-bind-widget-arguments';
 import { tmTileList, type TmTileList } from './tm-list-tiles';
 import { tmPackDashboard, type TmPlacement } from './tm-pack-dashboard';
 import { ɵtmTileResolver } from './tm-tile-resolver';
 import type { TmWidgetDialogData } from './tm-widget-dialog';
+import { ɵtmRefusedSource, ɵtmReportSummary } from './tm-widget-report';
 
 // The dashboard editor (spec 0035 §13), a chunk of its own that the
 // dashboard page swaps in for the grid in edit and create mode. It edits the
@@ -145,7 +150,8 @@ const EDGE = 40;
 /** The most pixels a drag scrolls in one frame, at the very edge. */
 const SCROLL_STEP = 24;
 
-/** The Size menu's widths (spec 0035 §13.3). */
+// spec 0035 §13.3
+/** The Size menu's widths. */
 const WIDTHS: readonly (readonly [string, number])[] = [
   ['quarter', 3],
   ['third', 4],
@@ -195,6 +201,58 @@ const ALERT_MASK =
 function keyOf(row: TmJsonObject, index: number): string {
   const id = row['id'];
   return typeof id === 'number' && id !== 0 ? (id > 0 ? `w${id}` : `n${-id}`) : `n0.${index}`;
+}
+
+/**
+ * A widget's settings with every binding that names a dashboard parameter
+ * dropped, as removing that parameter leaves them.
+ *
+ * @param settings - The settings.
+ * @param parameter - The parameter's key, lower-cased.
+ * @returns The settings; the same object when no binding names it, `null` when nothing is left.
+ */
+function released(settings: TmJson | null, parameter: string): TmJson | null {
+  const object = settings !== null && typeof settings === 'object' && !Array.isArray(settings) ? (settings as TmJsonObject) : null;
+  const bindings = object?.['bindings'];
+  if (object === null || bindings === null || typeof bindings !== 'object' || Array.isArray(bindings)) {
+    return settings;
+  }
+  const kept = Object.entries(bindings).filter(([, binding]) => {
+    const named = (binding as TmJsonObject | null)?.['parameter'];
+    return typeof named !== 'string' || named.toLowerCase() !== parameter;
+  });
+  if (kept.length === Object.keys(bindings).length) {
+    return settings;
+  }
+  const rest = Object.fromEntries(Object.entries(object).filter(([name]) => name !== 'bindings'));
+  const next: TmJsonObject = kept.length === 0 ? rest : { ...rest, bindings: Object.fromEntries(kept) };
+  return Object.keys(next).length === 0 ? null : next;
+}
+
+/**
+ * A widget row in its new box: the same row when the box did not change, so
+ * a Save's errors on a tile that did not move keep showing.
+ *
+ * @param row - The row.
+ * @param box - Its new box; none keeps the row.
+ * @returns The row.
+ */
+function placed(row: TmJsonObject, box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | undefined): TmJsonObject {
+  return box === undefined || (row['x'] === box.x && row['y'] === box.y && row['w'] === box.w && row['h'] === box.h) ? row : { ...row, x: box.x, y: box.y, w: box.w, h: box.h };
+}
+
+/**
+ * A widget row's settings, parsed.
+ *
+ * @param row - The row.
+ * @returns The settings; `null` when it has none or they do not parse.
+ */
+function settingsOf(row: TmJsonObject): TmJson | null {
+  try {
+    return typeof row['settingsJson'] === 'string' ? (JSON.parse(row['settingsJson']) as TmJson) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -278,6 +336,7 @@ function sameTile(a: TmTileModel, b: TmTileModel): boolean {
               <div
                 class="tm-dashboard-editor__cell tm-dashboard-grid__cell"
                 [attr.data-tile]="cell.key"
+                [attr.data-row]="cell.index"
                 [class.tm-dashboard-editor__cell--lifted]="drag()?.key === cell.key"
                 [class.tm-dashboard-editor__cell--resizing]="drag()?.key === cell.key && drag()?.kind === 'resize'"
                 [class.tm-dashboard-editor__cell--invalid]="cell.problem !== null"
@@ -541,8 +600,17 @@ export class TmDashboardEditor implements ɵTmDashboard {
   /** The pointer's travel since the drag began, scroll included, in client pixels. */
   readonly #travel = signal({ x: 0, y: 0 });
 
-  /** The stored reports picked in this session, whose parameters the view extra lacks, by id. */
-  readonly #picked = signal<ReadonlyMap<number, TmWidgetReportSummary>>(new Map());
+  /** The stored reports the view extra does not describe, by id: picked in the gallery, or read for a copy's or a restored draft's tiles. */
+  readonly #summaries = signal<ReadonlyMap<number, TmWidgetReportSummary>>(new Map());
+
+  /** The stored reports read for tiles the view extra does not describe, by id, so each is read once. */
+  readonly #asked = new Set<number>();
+
+  /** The stored reports such a read did not find, which the saver cannot read, by id. */
+  readonly #unread = signal<ReadonlySet<number>>(new Set());
+
+  /** Whether the last Save stored the working copy, so the tiles handed back take the saved rows' keys. */
+  #saved = false;
 
   /** Each list type's count and "View all", by key, created once. */
   readonly #lists = new Map<string, TmTileList | null>();
@@ -571,8 +639,23 @@ export class TmDashboardEditor implements ɵTmDashboard {
   /** The sideways-scrolling region, while it shows. */
   private readonly region = viewChild<ElementRef<HTMLElement>>('region');
 
-  /** The tiles' components, in reading order. */
-  private readonly tileViews = viewChildren(TmDashboardTile);
+  /** The tiles' components, in reading order. Internal: the dashboard page reads their states and results while the editor shows. */
+  readonly ɵtileViews = viewChildren(TmDashboardTile);
+
+  /** Each tile's state, in reading order, as the grid's: a tile not yet rendered is loading. */
+  readonly tiles: Signal<readonly TmTileState[]> = computed(() => {
+    const views = new Map(this.ɵtileViews().map((view) => [view.tile().key, view]));
+    return this.cells().map(({ key, tile }) => {
+      const view = views.get(key);
+      return {
+        key,
+        title: tile.title,
+        executedAt: view?.executedAt() ?? null,
+        status: view === undefined ? 'loading' : (view.run()?.status ?? view.view()),
+        stale: view?.ɵstale() ?? false,
+      };
+    });
+  });
 
   /** The canvas region's accessible name. */
   protected readonly canvasLabel = computed(() => this.text('canvas', { title: this.label() }));
@@ -586,7 +669,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
   /** Each widget's tile, by key: resolved again as the copy changes, the same model kept while nothing it shows changed. */
   readonly #tiles: Signal<ReadonlyMap<string, TmTileModel>> = computed(() => {
     const view = this.details.extras()['view'] as unknown as { readonly widgets: readonly TmDashboardWidgetView[] } | undefined;
-    const picked = this.#picked();
+    const picked = this.#summaries();
     const refresh = this.#model().refreshMinutes;
     const tiles = new Map<string, TmTileModel>();
     for (const widget of this.widgets()) {
@@ -609,10 +692,14 @@ export class TmDashboardEditor implements ɵTmDashboard {
   readonly #problems: Signal<ReadonlyMap<string, string>> = computed(() => {
     const problems = new Map<string, string>();
     const rows = this.#form()?.['widgets'] as unknown as Readonly<Record<number, FieldTree<unknown> & Readonly<Record<string, FieldTree<unknown>>>>> | undefined;
+    const unread = this.#unread();
     this.widgets().forEach((widget, index) => {
       const row = rows?.[index];
       const errors = row === undefined ? [] : row().errorSummary();
-      if (errors.length > 0) {
+      const ref = widget.report;
+      if (errors.length === 0 && ref !== undefined && 'id' in ref && unread.has(ref.id)) {
+        problems.set(widget.key, this.#unreadable());
+      } else if (errors.length > 0) {
         // A stored report the saver cannot read is a not-found reference at its ReportId.
         const unreadable = row?.['reportId'] !== undefined && row['reportId']().errors().length > 0;
         problems.set(widget.key, unreadable ? this.#unreadable() : (errors[0]!.message ?? ''));
@@ -690,10 +777,12 @@ export class TmDashboardEditor implements ɵTmDashboard {
     });
 
     this.#registerFields();
+    this.#readSummaries();
 
     // --- The Save's outcome, once per Save (spec 0035 §16) ---
     // A Save declined at a confirmation is no Save; a client or server refusal is invalid.
     const listener = (outcome: string): void => {
+      this.#saved = outcome === 'ok';
       if (outcome !== 'declined') {
         const count = untracked(this.widgets).length;
         this.#telemetry.event('tm.dashboard.saved', {
@@ -730,10 +819,20 @@ export class TmDashboardEditor implements ɵTmDashboard {
    * @returns The held tiles.
    */
   ɵheld(): Readonly<Record<string, TmHeldTile>> {
+    // After a Save, a new tile's row comes back with its id, in the same place: the canvas still
+    // shows the rows as they were saved, so each cell's row gives its tile's saved key, when that
+    // row shows the same type and report.
+    const widgets = untracked(this.widgets);
+    const rows = new Map(
+      Array.from(this.#element.querySelectorAll<HTMLElement>('.tm-dashboard-editor__cell')).map((cell) => [cell.dataset['tile'], Number(cell.dataset['row'])]),
+    );
     return Object.fromEntries(
-      untracked(this.tileViews).flatMap((view) => {
+      untracked(this.ɵtileViews).flatMap((view) => {
         const tile = view.ɵheld();
-        return tile === undefined ? [] : [[untracked(view.tile).key, tile]];
+        const { key, type, report } = untracked(view.tile);
+        const saved = this.#saved && key.startsWith('n') ? widgets[rows.get(key) ?? -1] : undefined;
+        const same = saved !== undefined && saved.type === type && JSON.stringify(saved.report ?? null) === JSON.stringify(report?.ref ?? null);
+        return tile === undefined ? [] : [[same ? saved.key : key, tile]];
       }),
     );
   }
@@ -772,8 +871,9 @@ export class TmDashboardEditor implements ɵTmDashboard {
     return `tm-dashboard-editor-problem-${cell.key}`;
   }
 
+  // spec 0035 §8.4
   /**
-   * A tile's edit menu (spec 0035 §8.4): Edit widget…, Size ▸, Move ▸ and Remove.
+   * A tile's edit menu: Edit widget…, Size ▸, Move ▸ and Remove.
    *
    * @param cell - The tile.
    * @returns The entries.
@@ -809,8 +909,9 @@ export class TmDashboardEditor implements ɵTmDashboard {
     ];
   }
 
+  // spec 0035 §13.3
   /**
-   * A key on a grip (spec 0035 §13.3): the arrows move the tile, Left and
+   * A key on a grip: the arrows move the tile, Left and
    * Right in the visual direction; with Shift they resize it; Delete
    * removes it; Escape cancels a drag.
    *
@@ -1157,7 +1258,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
   #write(next: readonly TmDashboardWidgetModel[], op: 'move' | 'resize', via: 'pointer' | 'keyboard' | 'menu', key: string): void {
     this.details.update((model) => {
       const rows = Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : [];
-      return { ...model, widgets: rows.map((row, index) => (next[index] === undefined ? row : { ...row, x: next[index].x, y: next[index].y, w: next[index].w, h: next[index].h })) };
+      return { ...model, widgets: rows.map((row, index) => placed(row, next[index])) };
     });
     this.#edited(op, via);
     const widget = next.find((candidate) => candidate.key === key);
@@ -1284,25 +1385,25 @@ export class TmDashboardEditor implements ɵTmDashboard {
       settingsJson: null,
     };
     if (choice.summary !== undefined) {
-      this.#picked.update((picked) => new Map(picked).set(choice.summary!.id, choice.summary!));
+      this.#summaries.update((summaries) => new Map(summaries).set(choice.summary!.id, choice.summary!));
     }
     const appended = [...widgets, { key, type: choice.type, x: 0, y: bottom, w: size.w, h: size.h }];
     const next = tmMoveWidget(appended, key, 0, bottom);
     this.details.update((model) => {
       const rows = [...(Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : []), row];
-      return { ...model, widgets: rows.map((each, index) => ({ ...each, x: next[index]!.x, y: next[index]!.y, w: next[index]!.w, h: next[index]!.h })) };
+      return { ...model, widgets: rows.map((each, index) => placed(each, next[index])) };
     });
     this.#edited('add', 'menu');
     this.#focusGrip(key, true);
     const title = untracked(this.#tiles).get(key)?.title ?? '';
     void this.#announcer.announce(this.text('added', { title }), 'polite');
 
-    // --- A required parameter that nothing feeds opens the widget's dialog (spec 0035 §13.4) ---
+    // --- A required parameter that nothing feeds as a Save requires opens the widget's dialog (spec 0035 §5.3 rule 3, §13.4) ---
     const parameters = untracked(this.#tiles).get(key)?.report?.parameters ?? choice.summary?.parameters ?? [];
     const declared = untracked(this.dashboardParameters);
     const unfed = ɵtmWidgetSources(parameters, null, declared).some(([name, source]) => {
       const parameter = parameters.find((candidate) => candidate.key === name);
-      return source === undefined && parameter?.required === true && parameter.default === undefined && parameter.hasDefault !== true;
+      return parameter !== undefined && ɵtmRefusedSource(parameter, source);
     });
     if (unfed) {
       await this.editWidget(key);
@@ -1351,25 +1452,120 @@ export class TmDashboardEditor implements ɵTmDashboard {
       details: this.details,
       focus,
       feeds: (parameter) => this.#feeds(parameter),
+      release: (parameter, model) => this.#release(parameter, model),
+      prefill: (parameter) => this.#prefill(parameter),
     };
     await this.#modal.open(dialog, { size: 'md', title: this.text('settings'), data }).closed;
   }
 
   /**
-   * The titles of the tiles a dashboard parameter feeds.
+   * The tiles a dashboard parameter feeds, by the same key or by name, and
+   * those its removal would leave with a required report parameter the Save
+   * refuses, once the bindings that name it are dropped.
    *
    * @param parameter - The parameter's key.
-   * @returns The titles, in reading order.
+   * @returns The tiles' titles, in reading order.
    */
-  #feeds(parameter: string): readonly string[] {
+  #feeds(parameter: string): TmParameterFeeds {
     const declared = untracked(this.dashboardParameters);
-    return untracked(this.cells).flatMap((cell) =>
-      ɵtmWidgetSources(cell.tile.report?.parameters ?? [], cell.tile.settings, declared).some(
-        ([, source]) => source !== undefined && !('value' in source) && source.key.toLowerCase() === parameter.toLowerCase(),
-      )
-        ? [cell.tile.title]
-        : [],
-    );
+    const lower = parameter.toLowerCase();
+    const left = declared.filter((candidate) => candidate.key.toLowerCase() !== lower);
+    const tiles: string[] = [];
+    const needing: string[] = [];
+    for (const cell of untracked(this.cells)) {
+      const parameters = cell.tile.report?.parameters ?? [];
+      const fed = ɵtmWidgetSources(parameters, cell.tile.settings, declared).flatMap(([name, source]) =>
+        source !== undefined && !('value' in source) && source.key.toLowerCase() === lower ? [name] : [],
+      );
+      if (fed.length > 0) {
+        tiles.push(cell.tile.title);
+        const after = new Map(ɵtmWidgetSources(parameters, released(cell.tile.settings, lower), left));
+        if (parameters.some((candidate) => fed.includes(candidate.key) && ɵtmRefusedSource(candidate, after.get(candidate.key)))) {
+          needing.push(cell.tile.title);
+        }
+      }
+    }
+    return { tiles, needing };
+  }
+
+  /**
+   * The working copy with every binding that names a dashboard parameter
+   * dropped from its widgets' settings, as removing the parameter leaves them.
+   *
+   * @param parameter - The parameter's key.
+   * @param model - The working copy.
+   * @returns The working copy; a widget no binding of which names it keeps its row.
+   */
+  #release(parameter: string, model: TmJsonObject): TmJsonObject {
+    const rows = Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : [];
+    return {
+      ...model,
+      widgets: rows.map((row) => {
+        const settings = settingsOf(row);
+        const next = released(settings, parameter.toLowerCase());
+        return next === settings ? row : { ...row, settingsJson: next === null ? null : JSON.stringify(next) };
+      }),
+    };
+  }
+
+  /**
+   * What a new dashboard parameter takes from the first report parameter,
+   * in reading order, it would feed: its type, entity, display and format.
+   *
+   * @param parameter - The parameter's key.
+   * @returns The members; `null` when it would feed none.
+   */
+  #prefill(parameter: string): Partial<TmDashboardParameter> | null {
+    const probe: TmDashboardParameter = { key: parameter, type: 'String' };
+    for (const cell of untracked(this.cells)) {
+      const parameters = cell.tile.report?.parameters ?? [];
+      const fed = ɵtmWidgetSources(parameters, cell.tile.settings, [probe]).find(([, source]) => source === probe);
+      const found = fed === undefined ? undefined : parameters.find((candidate) => candidate.key === fed[0]);
+      if (found !== undefined) {
+        const { type, entity, display, format } = found;
+        return Object.fromEntries(Object.entries({ type, entity, display, format }).filter(([, value]) => value !== undefined)) as Partial<TmDashboardParameter>;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Reads, once each, the stored reports of the tiles the view extra does
+   * not describe and the gallery did not pick: a copy's tiles, whose rows
+   * are new, and the new tiles of a restored draft. A report the read does
+   * not find is one the saver cannot read, and its tile says so before the
+   * Save.
+   */
+  #readSummaries(): void {
+    const api = inject(TmApi);
+    const abort = new AbortController();
+    this.#destroyRef.onDestroy(() => abort.abort());
+    effect(() => {
+      const view = this.details.extras()['view'] as unknown as { readonly widgets: readonly TmDashboardWidgetView[] } | undefined;
+      const known = this.#summaries();
+      const wanted = this.widgets().flatMap((widget) => {
+        const ref = widget.report;
+        const described = view?.widgets.some((candidate) => `w${candidate.widgetId}` === widget.key) === true;
+        return ref !== undefined && 'id' in ref && !described && !known.has(ref.id) && !this.#asked.has(ref.id) ? [ref.id] : [];
+      });
+      for (const id of new Set(wanted)) {
+        this.#asked.add(id);
+        api.read<{ readonly entities: readonly TmJsonObject[] }>('reports/get', { id }, { signal: abort.signal }).then(
+          (read) => {
+            const row = read.entities[0];
+            if (row !== undefined) {
+              this.#summaries.update((summaries) => new Map(summaries).set(id, ɵtmReportSummary(row)));
+            }
+          },
+          (error: unknown) => {
+            // Not found: the saver cannot read it. Any other failure leaves the tile as it is.
+            if (error instanceof TmApiError && error.status === 404) {
+              this.#unread.update((unread) => new Set(unread).add(id));
+            }
+          },
+        );
+      }
+    });
   }
 
   /**
@@ -1391,8 +1587,9 @@ export class TmDashboardEditor implements ɵTmDashboard {
   // Errors
   // ---------------------------------------------------------------------------
 
+  // spec 0035 §13.6
   /**
-   * Registers a field for every path the editor shows (spec 0035 §13.6):
+   * Registers a field for every path the editor shows:
    * the dashboard's own members open the settings dialog; each widget's
    * row focuses its grip, and its texts, interval and settings open its
    * dialog. The rows' fields follow the rows.

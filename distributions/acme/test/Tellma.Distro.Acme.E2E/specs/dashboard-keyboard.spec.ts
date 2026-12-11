@@ -149,7 +149,8 @@ test.describe('dashboard keyboard', () => {
       expect(await placement(cell)).toMatchObject({ col: 2, row: 1 });
 
       // --- A second tile, below the first, removed with Delete: focus back on the first's grip ---
-      await pressUntilFocused(page, 'Tab', '[data-tm-action="dashboard.add-widget"]');
+      // The page actions sit above the canvas: Shift+Tab reaches Add widget from the tile's grip.
+      await pressUntilFocused(page, 'Shift+Tab', '[data-tm-action="dashboard.add-widget"]');
       await page.keyboard.press('Enter');
       await expect(page.locator(EDITOR.kinds)).toBeVisible();
       await pressUntilFocused(page, 'Tab', EDITOR.kinds);

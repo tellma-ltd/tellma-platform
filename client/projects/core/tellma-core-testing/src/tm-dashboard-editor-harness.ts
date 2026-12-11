@@ -423,7 +423,7 @@ export class TmWidgetDialogHarness extends ComponentHarness {
   }
 
   /**
-   * The message a refused "Report default" shows on the parameter's select: one that nothing feeds, or one the user just chose.
+   * The message a parameter's row shows: a Save's error on it, else why the Save would refuse its source.
    *
    * @param key - The parameter's key.
    * @returns The message; `null` when none shows.
@@ -432,6 +432,16 @@ export class TmWidgetDialogHarness extends ComponentHarness {
     const error = await this.locatorForOptional(`[data-parameter="${key}"] .tm-form-field__error`)();
     const text = error === null ? '' : (await error.text()).trim();
     return text === '' ? null : text;
+  }
+
+  /**
+   * The Save's errors on the widget's settings that name no parameter row, shown at the top.
+   *
+   * @returns Their messages, in order.
+   */
+  async getErrors(): Promise<string[]> {
+    const errors = await this.locatorForAll('.tm-widget-dialog__error')();
+    return Promise.all(errors.map(async (error) => (await error.text()).trim()));
   }
 
   /** Closes the dialog with Done; the edits have landed already. */
@@ -494,7 +504,8 @@ export class TmDashboardSettingsHarness extends ComponentHarness {
   }
 
   /**
-   * The warning a bound parameter's removal shows, which names its tiles.
+   * The warning a bound parameter's removal shows, which names its tiles,
+   * or why the removal is refused.
    *
    * @returns The warning; `null` when none shows.
    */
@@ -505,7 +516,38 @@ export class TmDashboardSettingsHarness extends ComponentHarness {
 
   /** Confirms the removal the warning asks about. */
   async removeAnyway(): Promise<void> {
-    await (await this.locatorFor('.tm-dashboard-settings__confirm button')()).click();
+    await (await this.locatorFor('.tm-dashboard-settings__remove-anyway')()).click();
+  }
+
+  /**
+   * Whether the warning offers the removal, which it refuses when a tile would be left without a required value.
+   *
+   * @returns Whether "Remove anyway" shows.
+   */
+  async canRemoveAnyway(): Promise<boolean> {
+    return (await this.locatorForOptional('.tm-dashboard-settings__remove-anyway')()) !== null;
+  }
+
+  /**
+   * Sets a parameter's key, as typing it does.
+   *
+   * @param key - The parameter's key now.
+   * @param next - Its new key.
+   */
+  async setKey(key: string, next: string): Promise<void> {
+    const input = await this.locatorFor(`[data-parameter="${key}"] input.tm-dashboard-settings__key`)();
+    await input.setInputValue(next);
+    await input.dispatchEvent('input');
+  }
+
+  /**
+   * A parameter's type, as its select shows it.
+   *
+   * @param key - The parameter's key.
+   * @returns The type's label.
+   */
+  async getType(key: string): Promise<string> {
+    return (await this.locatorFor(new HarnessPredicate(TmSelectHarness, { ancestor: `[data-parameter="${key}"] .tm-dashboard-settings__type` }))()).getTriggerText();
   }
 
   /** Closes the dialog with Done; the edits have landed already. */

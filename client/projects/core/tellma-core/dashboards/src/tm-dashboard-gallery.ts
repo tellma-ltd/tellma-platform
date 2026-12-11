@@ -25,8 +25,6 @@ import {
   tmRowsToObjects,
   type TmJsonObject,
   type TmQueryRowSet,
-  type TmReportDocument,
-  type TmReportKind,
   type TmReportRef,
   type TmWidgetDefinition,
   type TmWidgetReportSummary,
@@ -40,6 +38,7 @@ import { TmSegment, TmSegmented } from '@tellma/core-ui/segmented';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
 import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
+import { ɵtmReportSummary } from './tm-widget-report';
 
 // The gallery (spec 0035 §13.4), a chunk of its own the editor opens in a
 // modal: a segmented choice of two lists. Reports holds two labelled groups,
@@ -74,35 +73,6 @@ interface TmGalleryEntry {
 
 /** How many saved reports one search shows. */
 const TAKE = 50;
-
-/**
- * A stored report as the gallery found it, with the parameters its
- * definition declares, as the editor resolves a new tile's report.
- *
- * @param row - The report's row, as `reports/get` returns it.
- * @returns The summary.
- */
-function summaryOf(row: TmJsonObject): TmWidgetReportSummary {
-  const definition = row['definitionJson'];
-  let document: TmReportDocument | undefined;
-  try {
-    document = typeof definition === 'string' ? (JSON.parse(definition) as TmReportDocument) : undefined;
-  } catch {
-    document = undefined;
-  }
-  const text = (name: string): string | null => (typeof row[name] === 'string' ? row[name] : null);
-  return {
-    id: Number(row['id']),
-    title: text('title') ?? '',
-    title2: text('title2'),
-    title3: text('title3'),
-    kind: (text('kind') ?? 'List') as TmReportKind,
-    root: text('root') ?? '',
-    parameters: document?.parameters ?? [],
-    isActive: row['isActive'] !== false,
-    readable: true,
-  };
-}
 
 /**
  * The dashboard editor's gallery of widgets to add. Internal: the editor
@@ -343,7 +313,7 @@ export class ɵTmDashboardGallery {
     try {
       const read = await this.#api.read<{ readonly entities: readonly TmJsonObject[] }>('reports/get', { id: ref.id }, { signal: this.#abort.signal });
       const row = read.entities[0];
-      this.#ref.close(row === undefined ? entry.choice : { ...entry.choice, summary: summaryOf(row) });
+      this.#ref.close(row === undefined ? entry.choice : { ...entry.choice, summary: ɵtmReportSummary(row) });
     } catch {
       this.#ref.close(entry.choice);
     }

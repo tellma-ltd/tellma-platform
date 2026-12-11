@@ -65,7 +65,8 @@ export const TM_DASHBOARD_EDITOR_STRINGS_EN = {
     fixed: 'Fixed value',
     reportDefault: 'Report default',
     which: 'Dashboard parameter for {label}',
-    needsValue: '{label} is required and has no default: choose where its value comes from.',
+    needsValue: '{label} is required and has no default: take it from a required dashboard parameter or a fixed value.',
+    needsFixed: '{label} is required: enter its fixed value.',
     noParameter: 'This dashboard has no parameter to feed {label}.',
     settingsFailed: "This widget's settings couldn't be loaded.",
   },
@@ -91,6 +92,7 @@ export const TM_DASHBOARD_EDITOR_STRINGS_EN = {
     removeChoice: 'Remove choice {value}',
     remove: 'Remove {label}',
     bound: '{label} feeds {tiles}. Removing it lets them take their report defaults.',
+    needed: "{label} feeds {tiles}, whose required parameters have no default. Give them another source before removing it.",
     removeAnyway: 'Remove anyway',
     keep: 'Keep',
     types: {

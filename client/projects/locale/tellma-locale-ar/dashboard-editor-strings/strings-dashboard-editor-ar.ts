@@ -72,7 +72,8 @@ export const TM_DASHBOARD_EDITOR_STRINGS_AR: TmStringTree = {
       fixed: 'قيمة ثابتة',
       reportDefault: 'القيمة الافتراضية للتقرير',
       which: 'معامل لوحة المعلومات لـ {label}',
-      needsValue: '{label} مطلوب وليس له قيمة افتراضية: يلزم اختيار مصدر قيمته.',
+      needsValue: '{label} مطلوب وليس له قيمة افتراضية: يؤخذ من معامل مطلوب في لوحة المعلومات أو من قيمة ثابتة.',
+      needsFixed: '{label} مطلوب: يلزم إدخال قيمته الثابتة.',
       noParameter: 'لا يوجد في لوحة المعلومات هذه معامل يغذّي {label}.',
       settingsFailed: 'تعذّر تحميل إعدادات هذه الأداة.',
     },
@@ -98,6 +99,7 @@ export const TM_DASHBOARD_EDITOR_STRINGS_AR: TmStringTree = {
       removeChoice: 'إزالة الخيار {value}',
       remove: 'إزالة {label}',
       bound: '{label} يغذّي {tiles}. عند إزالته تأخذ القيم الافتراضية لتقاريرها.',
+      needed: '{label} يغذّي {tiles}، ومعاملاتها المطلوبة ليس لها قيم افتراضية. يلزم تحديد مصدر آخر لها قبل إزالته.',
       removeAnyway: 'إزالة على أي حال',
       keep: 'إبقاء',
       types: {

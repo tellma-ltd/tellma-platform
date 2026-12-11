@@ -4,10 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { Directionality } from '@angular/cdk/bidi';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { getDebugNode } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { TmApiError, type TmDashboardWidgetModel, type TmJsonObject } from '@tellma/core';
+import { TmApiError, type TmDashboardWidgetModel, type TmJson, type TmJsonObject } from '@tellma/core';
+import { ɵTM_DETAILS_RECORD, type TmDetailsContext } from '@tellma/core/details';
 import {
   TmDashboardEditorHarness,
   TmDashboardGalleryHarness,
@@ -24,6 +27,7 @@ import { page as browser } from 'vitest/browser';
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TmDashboardEditor } from './tm-dashboard-editor';
+import { TmDashboardPage } from './tm-dashboard-page';
 
 // The dashboard editor on a routed app with a scripted server, as the
 // dashboard page swaps it in for the grid in edit mode: the tiles keep
@@ -145,6 +149,11 @@ describe('the dashboard editor', () => {
   beforeEach(async () => {
     viewport = [window.innerWidth, window.innerHeight];
     await browser.viewport(1280, 900);
+    await start();
+  });
+
+  /** Starts the app over the scripted server. */
+  async function start(): Promise<void> {
     rig = await tmEntityRig({
       access: { isSystem: true },
       labels: {
@@ -158,7 +167,7 @@ describe('the dashboard editor', () => {
     });
     rig.api.respond('dashboards/get', () => read());
     rig.api.respond('reports/run', ran);
-  });
+  }
 
   afterEach(async () => {
     vi.restoreAllMocks();
@@ -200,6 +209,84 @@ describe('the dashboard editor', () => {
     return rig.router.fixture.debugElement.query(By.directive(TmDashboardEditor)).componentInstance as TmDashboardEditor;
   }
 
+  /** The editor's record context. */
+  function details(): TmDetailsContext<TmJsonObject> {
+    return (editor() as unknown as { readonly details: TmDetailsContext<TmJsonObject> }).details;
+  }
+
+  /** The open widget dialog's component, whose binding writes the spec drives as its value editor does. */
+  function widgetDialog(): { bind(key: string, binding: TmJsonObject | null): void } {
+    return getDebugNode(document.querySelector('tm-widget-dialog'))!.componentInstance as unknown as { bind(key: string, binding: TmJsonObject | null): void };
+  }
+
+  /**
+   * The gallery's one saved report, Open orders, with its parameters.
+   *
+   * @param parameters - Its definition's parameters.
+   */
+  function galleryReport(parameters: readonly TmJsonObject[] = []): void {
+    rig.api.respond('reports/query', () => ({
+      rows: {
+        columns: [
+          { name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false },
+          { name: 'Title', type: 'String', nullable: false, path: ['Title'], groupingKey: false },
+        ],
+        rows: [[12, 'Open orders']],
+      },
+    }));
+    rig.api.respond('reports/get', (call: TmFakeApiCall) => {
+      const id = (call.body as { readonly id: number }).id;
+      const titles: Readonly<Record<number, string>> = { 9: 'Sales by center', 10: 'Credit exposure', 12: 'Open orders' };
+      return {
+        entities: [
+          { id, title: titles[id], kind: 'Summary', root: 'acme.Customer', isActive: true, definitionJson: JSON.stringify({ parameters: id === 9 ? [CUSTOMER] : id === 12 ? parameters : [] }) },
+        ],
+      };
+    });
+  }
+
+  /**
+   * Adds a report from the gallery.
+   *
+   * @param title - The report's title.
+   */
+  async function addFromGallery(title: string): Promise<void> {
+    await invoke('dashboard.add-widget');
+    await tmSettleUntil(() => document.querySelector('.tm-dashboard-gallery__title') !== null, 'the gallery opens');
+    await (await documentLoader().getHarness(TmDashboardGalleryHarness)).choose(title);
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-gallery') === null, 'the gallery closes');
+    await tmSettle();
+  }
+
+  /**
+   * Refuses the next Save with problems, and opens its summary.
+   *
+   * @param errors - The problems.
+   * @returns The summary's harness.
+   */
+  async function refuse(...errors: readonly TmJsonObject[]): Promise<Awaited<ReturnType<TmDetailsPageHarness['getErrorSummary']>> & object> {
+    rig.api.respond('dashboards/save', () => {
+      throw invalid(...errors);
+    });
+    await invoke('details.save');
+    await tmSettleUntil(() => document.querySelector('tm-details-summary') !== null, 'the summary opens');
+    await tmSettle();
+    return (await (await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmDetailsPageHarness)).getErrorSummary())!;
+  }
+
+  /**
+   * Sets the canvas's rows and gaps, which the global stylesheet sets in the app and this runner does not load.
+   */
+  function geometry(): HTMLElement {
+    const canvasElement = document.querySelector<HTMLElement>('.tm-dashboard-editor__canvas')!;
+    canvasElement.style.setProperty('--tm-dashboard-row', '30px');
+    canvasElement.style.setProperty('--tm-dashboard-gap', '10px');
+    canvasElement.style.gridAutoRows = '30px';
+    canvasElement.style.rowGap = '10px';
+    canvasElement.style.columnGap = '10px';
+    return canvasElement;
+  }
+
   /** The working copy's widget rows. */
   function rows(): readonly TmJsonObject[] {
     return (editor() as unknown as { readonly details: { model(): TmJsonObject } }).details.model()['widgets'] as unknown as readonly TmJsonObject[];
@@ -233,10 +320,14 @@ describe('the dashboard editor', () => {
     await TestBed.inject(TmPageContextHarness).invoke(id);
   }
 
-  /** Opens the dashboard, lets its tiles run, and enters edit mode. */
-  async function edit(): Promise<void> {
+  /**
+   * Opens the dashboard, lets its tiles run, and enters edit mode.
+   *
+   * @param runs - The tiles that run before it.
+   */
+  async function edit(runs = 2): Promise<void> {
     await rig.router.navigateByUrl('/17/dashboards/3');
-    await tmSettleUntil(() => calls('reports/run').length >= 2 && document.querySelector('tm-report-host tm-skeleton') === null, 'the tiles run');
+    await tmSettleUntil(() => calls('reports/run').length >= runs && document.querySelector('tm-report-host tm-skeleton') === null, 'the tiles run');
     await tmSettle();
     vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
     await invoke('details.edit');
@@ -484,21 +575,57 @@ describe('the dashboard editor', () => {
     expect(await dialog.getParameters()).toEqual(['AsOf']);
     expect(await dialog.getSourceOptions('AsOf')).toEqual(['Dashboard parameter…', 'Fixed value', 'Report default']);
     // Nothing feeds it yet, so its report default, all it has, is refused.
-    const refusal = 'AsOf is required and has no default: choose where its value comes from.';
+    const refusal = 'AsOf is required and has no default: take it from a required dashboard parameter or a fixed value.';
     expect(await dialog.getRefusal('AsOf')).toBe(refusal);
 
-    // A fixed value feeds it, in the widget's settings.
+    // An empty fixed value feeds nothing a Save takes: it is refused too, until it holds a value.
     await dialog.setSource('AsOf', 'Fixed value');
     await tmSettle();
-    expect(await dialog.getRefusal('AsOf')).toBeNull();
+    expect(await dialog.getRefusal('AsOf')).toBe('AsOf is required: enter its fixed value.');
     const settings = (): unknown => JSON.parse(String(rows()[2]!['settingsJson']));
     expect(settings()).toEqual({ bindings: { AsOf: { value: null } } });
+    widgetDialog().bind('AsOf', { value: '2026-12-31' });
+    await tmSettle();
+    expect(await dialog.getRefusal('AsOf')).toBeNull();
+    expect(settings()).toEqual({ bindings: { AsOf: { value: '2026-12-31' } } });
 
     // Choosing its report default again is refused, and writes nothing.
     await dialog.setSource('AsOf', 'Report default');
     await tmSettle();
     expect(await dialog.getRefusal('AsOf')).toBe(refusal);
-    expect(settings()).toEqual({ bindings: { AsOf: { value: null } } });
+    expect(settings()).toEqual({ bindings: { AsOf: { value: '2026-12-31' } } });
+    await dialog.done();
+  });
+
+  it('takes a required dashboard parameter or a non-empty fixed value for a required report parameter, and an empty one for an optional one', async () => {
+    galleryReport([
+      // Customer: required with no default; the dashboard's Customer is optional, so it does not feed it.
+      { key: 'Customer', type: 'Numeric', required: true },
+      { key: 'Region', type: 'String' },
+      { key: 'AsOf', type: 'Date', required: true, default: 'today' },
+    ]);
+    await edit();
+    await addFromGallery('Open orders');
+    await tmSettleUntil(() => document.querySelector('tm-widget-dialog') !== null, "the widget's dialog opens");
+    await tmSettle();
+
+    const dialog = await documentLoader().getHarness(TmWidgetDialogHarness);
+    expect(await dialog.getSource('Customer')).toBe('Same as dashboard parameter Customer');
+    expect(await dialog.getRefusal('Customer')).toBe('Customer is required and has no default: take it from a required dashboard parameter or a fixed value.');
+    expect(await dialog.getRefusal('Region')).toBeNull();
+    expect(await dialog.getRefusal('AsOf')).toBeNull();
+
+    // An optional parameter takes an empty fixed value; a required one with a default does not.
+    await dialog.setSource('Region', 'Fixed value');
+    await dialog.setSource('AsOf', 'Fixed value');
+    await tmSettle();
+    expect(await dialog.getRefusal('Region')).toBeNull();
+    expect(await dialog.getRefusal('AsOf')).toBe('AsOf is required: enter its fixed value.');
+
+    // Once the dashboard's Customer is required, it feeds the report's.
+    details().update((model) => ({ ...model, parametersJson: JSON.stringify([{ ...CUSTOMER, required: true }]) }));
+    await tmSettle();
+    expect(await dialog.getRefusal('Customer')).toBeNull();
     await dialog.done();
   });
 
@@ -580,5 +707,361 @@ describe('the dashboard editor', () => {
 
     expect(calls('dashboards/save')).toHaveLength(1);
     expect(telemetry('tm.dashboard.saved')).toEqual([{ isNew: false, widgets: '2-5', outcome: 'ok' }]);
+  });
+
+  /**
+   * The dashboard as `dashboards/get` returns it, Sales by center's report
+   * taking other parameters and its widget binding them.
+   *
+   * @param declared - The dashboard's parameters.
+   * @param parameters - Sales by center's report's parameters.
+   * @param bindings - Its widget's bindings; none when omitted.
+   * @returns The result.
+   */
+  function readBound(declared: readonly TmJsonObject[], parameters: readonly TmJsonObject[], bindings?: TmJsonObject): TmJsonObject {
+    const result = read() as unknown as { entities: TmJsonObject[]; extras: { view: { widgets: TmJsonObject[] } } };
+    result.entities[0] = {
+      ...result.entities[0]!,
+      parametersJson: JSON.stringify(declared),
+      widgets: [widget(41, 9, 0, 0, bindings === undefined ? null : JSON.stringify({ bindings })), widget(42, 10, 6, 0)],
+    };
+    result.extras.view.widgets[0] = { widgetId: 41, missingAccess: null, report: summary(9, 'Sales by center', parameters) };
+    return result as unknown as TmJsonObject;
+  }
+
+  /** The record behind the editor. */
+  function record(): { readonly source: { draftKey(): string | null } } {
+    return rig.router.fixture.debugElement.query(By.directive(TmDashboardEditor)).injector.get(ɵTM_DETAILS_RECORD) as never;
+  }
+
+  /**
+   * Opens a tile's widget dialog from its edit menu.
+   *
+   * @param key - The tile's key.
+   * @returns The dialog's harness.
+   */
+  async function editWidget(key: string): Promise<TmWidgetDialogHarness> {
+    await (await (await canvas()).getTile({ key })).chooseMenu('Edit widget…');
+    await tmSettleUntil(() => document.querySelector('tm-widget-dialog') !== null, "the widget's dialog opens");
+    await tmSettle();
+    return documentLoader().getHarness(TmWidgetDialogHarness);
+  }
+
+  /** Opens the settings dialog. */
+  async function openSettings(): Promise<TmDashboardSettingsHarness> {
+    await invoke('dashboard.settings');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-settings') !== null, 'the settings open');
+    return documentLoader().getHarness(TmDashboardSettingsHarness);
+  }
+
+  it("shows a Save's binding errors on the widget dialog's parameter rows, focusing the row, and one that names no row at the top", async () => {
+    await edit();
+    await (await (await canvas()).getTile({ key: 'w42' })).pressKey('ArrowDown', { shift: true });
+    await tmSettle();
+    const summaryHarness = await refuse(
+      { path: 'entities[0].widgets[0].settingsJson', code: 'Dashboard.WidgetParameterRequired', message: 'Customer needs a value.', arguments: { key: 'Customer', label: 'Customer' } },
+      { path: 'entities[0].widgets[0].settingsJson', code: 'Dashboard.BindingUnknown', message: 'A binding names no parameter.', arguments: { parameter: 'Region' } },
+    );
+    expect(await (await (await canvas()).getTile({ key: 'w41' })).isInvalid()).toBe(true);
+
+    await (await summaryHarness.getItems())[0]!.activate();
+    await tmSettleUntil(() => document.querySelector('tm-widget-dialog') !== null, "the widget's dialog opens");
+    await tmSettle();
+    const dialog = await documentLoader().getHarness(TmWidgetDialogHarness);
+    expect(await dialog.getRefusal('Customer')).toBe('Customer needs a value.');
+    expect(await dialog.getErrors()).toEqual(['A binding names no parameter.']);
+    expect(document.activeElement?.closest('[data-parameter]')?.getAttribute('data-parameter')).toBe('Customer');
+    await dialog.done();
+  });
+
+  it("maps a refused widget's type, report key, title, interval and settings, and the dashboard's members, to where they are edited", async () => {
+    await edit();
+    await (await (await canvas()).getTile({ key: 'w42' })).pressKey('ArrowDown', { shift: true });
+    await tmSettle();
+    const summaryHarness = await refuse(
+      { path: 'entities[0].widgets[0].type', code: 'Dashboard.WidgetTypeUnknown', message: 'Unknown widget type.' },
+      { path: 'entities[0].widgets[0].reportKey', code: 'Dashboard.ReportKeyInvalid', message: 'Unknown report.' },
+      { path: 'entities[0].widgets[0].title', code: 'MaxLength', message: 'Too long.' },
+      { path: 'entities[0].widgets[0].refreshMinutes', code: 'Dashboard.RefreshOutOfRange', message: 'Out of range.' },
+      { path: 'entities[0].widgets[1].settingsJson', code: 'Dashboard.SettingsInvalid', message: 'Invalid settings.' },
+      { path: 'entities[0].title', code: 'Required', message: 'Required.' },
+      { path: 'entities[0].parametersJson', code: 'Dashboard.ParametersInvalid', message: 'Invalid parameters.' },
+    );
+    expect(await summaryHarness.getItemTexts()).toHaveLength(7);
+    const [sales, credit] = await (await canvas()).getTiles();
+    expect(await sales!.isInvalid()).toBe(true);
+    expect(await credit!.getProblem()).toBe('Invalid settings.');
+
+    // Each item goes to the tile's grip, its dialog's field or the settings' field.
+    const go = async (index: number, where: string): Promise<void> => {
+      // Going to an item hides the list; Show problems shows it again.
+      if (!(await summaryHarness.isExpanded())) {
+        await summaryHarness.toggle();
+      }
+      await (await summaryHarness.getItems())[index]!.activate();
+      await tmSettleUntil(() => document.activeElement?.closest(where) != null, `item ${String(index)} reaches ${where}`);
+      expect(document.activeElement?.closest(where)).not.toBeNull();
+      // Its dialog, if any, closes with Done.
+      document.querySelector<HTMLElement>('tm-widget-dialog [tmModalFooter] button, tm-dashboard-settings [tmModalFooter] button')?.click();
+      await tmSettleUntil(() => document.querySelector('tm-widget-dialog, tm-dashboard-settings') === null, 'the dialog closes');
+      await tmSettle();
+    };
+    await go(0, '[data-grip="w41"]');
+    await go(1, '[data-grip="w41"]');
+    await go(2, 'tm-widget-dialog [data-field="title"]');
+    await go(3, 'tm-widget-dialog [data-field="refreshMinutes"]');
+    await go(4, 'tm-widget-dialog .tm-widget-dialog__error');
+    await go(5, 'tm-dashboard-settings [data-field="title"]');
+    await go(6, 'tm-dashboard-settings [data-field="parametersJson"]');
+  });
+
+  it('changes a tile\'s height with Shift and Up or Down, and by Taller and Shorter', async () => {
+    await edit();
+    const sales = await (await canvas()).getTile({ key: 'w41' });
+
+    await sales.pressKey('ArrowDown', { shift: true });
+    await tmSettle();
+    expect(boxes()['w41']).toBe('0,0,6,9');
+    await sales.pressKey('ArrowUp', { shift: true });
+    await tmSettle();
+    expect(boxes()['w41']).toBe('0,0,6,8');
+
+    await sales.chooseMenu('Size', 'Taller');
+    await tmSettle();
+    expect(boxes()['w41']).toBe('0,0,6,11');
+    await sales.chooseMenu('Size', 'Shorter');
+    await tmSettle();
+    expect(boxes()['w41']).toBe('0,0,6,8');
+  });
+
+  it("snaps a pointer resize's height to the canvas's rows", async () => {
+    await edit();
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    // 30 px rows and 10 px gaps, as the global stylesheet sets them.
+    const canvasElement = geometry();
+    const handle = document.querySelector<HTMLElement>('[data-tile="w41"] .tm-dashboard-editor__resize')!;
+    const box = canvasElement.getBoundingClientRect();
+    const style = getComputedStyle(canvasElement);
+    const pad = parseFloat(style.paddingInlineStart) || 0;
+    const pitch = (box.width - pad - (parseFloat(style.paddingInlineEnd) || 0) - 110) / 12 + 10;
+    // The pointer at the end of the sixth column and of the fifth row: the width holds, the height is five rows.
+    const at = { x: box.left + pad + 6 * pitch - 10, y: box.top + (parseFloat(style.paddingTop) || 0) + 5 * 40 - 10 };
+    const pointer = (type: string, x: number, y: number): void =>
+      void handle.dispatchEvent(new PointerEvent(type, { pointerId: 9, isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    const corner = handle.getBoundingClientRect();
+
+    // Released where it moved: the page has no time to scroll under the pointer, which this runner's layout would.
+    pointer('pointerdown', corner.x + 2, corner.y + 2);
+    pointer('pointermove', at.x, at.y);
+    pointer('pointerup', at.x, at.y);
+    await tmSettle();
+    expect(boxes()['w41']).toBe('0,0,6,5');
+  });
+
+  it('moves a tile by pointer toward the inline end in a right-to-left page', async () => {
+    document.documentElement.dir = 'rtl';
+    try {
+      TestBed.inject(Directionality).valueSignal.set('rtl');
+      await edit();
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+      const canvasElement = geometry();
+      const grip = document.querySelector<HTMLElement>('[data-grip="w41"]')!;
+      const start = grip.getBoundingClientRect();
+      const box = canvasElement.getBoundingClientRect();
+      const style = getComputedStyle(canvasElement);
+      // Six columns and their gaps, toward the left: the inline end.
+      const half = 6 * ((box.width - (parseFloat(style.paddingInlineStart) || 0) - (parseFloat(style.paddingInlineEnd) || 0) - 110) / 12 + 10);
+      const pointer = (type: string, x: number): void =>
+        void grip.dispatchEvent(new PointerEvent(type, { pointerId: 7, isPrimary: true, button: 0, clientX: x, clientY: start.y + 4, bubbles: true, cancelable: true }));
+
+      pointer('pointerdown', start.x + 4);
+      pointer('pointermove', start.x + 4 - half);
+      frames.splice(0).forEach((callback) => callback(performance.now()));
+      await tmSettle();
+      expect(document.querySelector<HTMLElement>('.tm-dashboard-editor__placeholder')!.style.getPropertyValue('--tm-col')).toBe('7');
+      pointer('pointerup', start.x + 4 - half);
+      await tmSettle();
+      expect(boxes()).toEqual({ w41: '6,0,6,8', w42: '6,8,6,8' });
+    } finally {
+      document.documentElement.dir = '';
+    }
+  });
+
+  it('keeps the problems a Save found on the tiles a later layout change does not move', async () => {
+    await edit();
+    const credit = await (await canvas()).getTile({ key: 'w42' });
+    await credit.pressKey('ArrowDown', { shift: true });
+    await tmSettle();
+    await refuse({ path: 'entities[0].widgets[0].title', code: 'MaxLength', message: 'Too long.' });
+    const sales = await (await canvas()).getTile({ key: 'w41' });
+    expect(await sales.getProblem()).toBe('Too long.');
+
+    // Credit exposure grows again; Sales by center does not move, and keeps its problem.
+    await credit.pressKey('ArrowDown', { shift: true });
+    await tmSettle();
+    expect(boxes()).toEqual({ w41: '0,0,6,8', w42: '6,0,6,10' });
+    expect(await sales.getProblem()).toBe('Too long.');
+  });
+
+  it("reads the reports of a copy's tiles, so Save as keeps their titles, parameter rows and bound-parameter warning", async () => {
+    galleryReport();
+    await rig.router.navigateByUrl('/17/dashboards/new?clone=3');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-editor .tm-dashboard-editor__grip').length === 2, "the copy's tiles show");
+    await tmSettleUntil(() => calls('reports/get').length === 2, "the copy's reports are read");
+    await tmSettle();
+
+    expect(calls('reports/get').map((call) => call.body)).toEqual([{ id: 9 }, { id: 10 }]);
+    expect(await (await canvas()).getTitles()).toEqual(['Sales by center', 'Credit exposure']);
+    const key = await (await (await canvas()).getTiles())[0]!.getKey();
+    const dialog = await editWidget(key);
+    expect(await dialog.getParameters()).toEqual(['Customer']);
+    await dialog.done();
+    await tmSettle();
+
+    const settings = await openSettings();
+    await settings.removeParameter('Customer');
+    expect(await settings.getBoundWarning()).toBe('Customer feeds Sales by center. Removing it lets them take their report defaults.');
+    await settings.done();
+  });
+
+  it("reads the report of a restored draft's new tile, so it keeps its title and parameter rows", async () => {
+    const { TmDrafts } = await import('@tellma/core/drafts');
+    galleryReport([{ key: 'Region', type: 'String' }]);
+    await edit();
+    await addFromGallery('Open orders');
+    const key = record().source.draftKey()!;
+    await tmSettleUntil(() => JSON.stringify(TestBed.inject(TmDrafts).load(key) ?? null).includes('"reportId":12'), 'the draft is written');
+    const draft = TestBed.inject(TmDrafts).load(key) as TmJson;
+
+    // A reload: a new app over the tab's session storage, which keeps the draft.
+    await tmSettle();
+    TestBed.resetTestingModule();
+    await start();
+    galleryReport([{ key: 'Region', type: 'String' }]);
+    TestBed.inject(TmDrafts).save(key, draft);
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-editor .tm-dashboard-editor__grip').length === 3, 'the draft resumes');
+    await tmSettleUntil(() => calls('reports/get').length === 1, "the new tile's report is read");
+    await tmSettle();
+
+    expect(calls('reports/get')[0]!.body).toEqual({ id: 12 });
+    expect(await (await canvas()).getTitles()).toEqual(['Sales by center', 'Credit exposure', 'Open orders']);
+    const dialog = await editWidget(await (await (await canvas()).getTiles())[2]!.getKey());
+    expect(await dialog.getParameters()).toEqual(['Region']);
+    await dialog.done();
+  });
+
+  it('lists the tiles in the page context while editing, and holds their results when the page is left from edit mode', async () => {
+    await edit();
+    expect(TestBed.inject(TmPageContextHarness).top()!.state).toMatchObject({
+      mode: 'edit',
+      widgets: [
+        { key: 'w41', type: 'core.report', title: 'Sales by center' },
+        { key: 'w42', type: 'core.report', title: 'Credit exposure' },
+      ],
+    });
+
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-grid tm-dashboard-tile').length === 2, 'the tiles return');
+    await tmSettle();
+    expect(calls('reports/run')).toHaveLength(2);
+    expect(document.querySelector('tm-dashboard-grid [data-tile="w41"]')?.textContent).toContain('Acme');
+  });
+
+  it('unbinds the tiles that name a removed parameter, and refuses the removal when a required parameter would have no source', async () => {
+    // Sales by center binds its Client to the dashboard's Customer by name; Client is optional.
+    rig.api.respond('dashboards/get', () => readBound([CUSTOMER], [{ key: 'Client', type: 'Numeric' }], { Client: { parameter: 'Customer' } }));
+    await edit();
+    let settings = await openSettings();
+    await settings.removeParameter('Customer');
+    expect(await settings.getBoundWarning()).toBe('Customer feeds Sales by center. Removing it lets them take their report defaults.');
+    await settings.removeAnyway();
+    await tmSettle();
+    expect(await settings.getParameters()).toEqual([]);
+    expect(rows()[0]!['settingsJson']).toBeNull();
+    await settings.done();
+    await tmSettle();
+
+    // Client required, with no default: the removal is refused, naming the tile.
+    await tmSettle();
+    TestBed.resetTestingModule();
+    await start();
+    rig.api.respond('dashboards/get', () =>
+      readBound([{ ...CUSTOMER, required: true }], [{ key: 'Client', type: 'Numeric', required: true }], { Client: { parameter: 'Customer' } }),
+    );
+    // Sales by center waits for a Customer.
+    await edit(1);
+    settings = await openSettings();
+    await settings.removeParameter('Customer');
+    expect(await settings.getBoundWarning()).toBe(
+      'Customer feeds Sales by center, whose required parameters have no default. Give them another source before removing it.',
+    );
+    expect(await settings.canRemoveAnyway()).toBe(false);
+    expect(await settings.getParameters()).toEqual(['Customer']);
+    await settings.done();
+  });
+
+  it("prefills a new parameter's type and entity from the first report parameter its key feeds", async () => {
+    rig.api.respond('dashboards/get', () => readBound([CUSTOMER], [CUSTOMER, { key: 'Center', type: 'Numeric', entity: 'gl.Center', required: false }]));
+    await edit();
+    const settings = await openSettings();
+    await settings.addParameter();
+    await tmSettle();
+    const added = (await settings.getParameters())[1]!;
+    expect(await settings.getType(added)).toBe('Text');
+
+    await settings.setKey(added, 'Center');
+    await tmSettle();
+    expect(await settings.getType('Center')).toBe('Number');
+    expect(JSON.parse(String(details().model()['parametersJson']))).toEqual([CUSTOMER, { key: 'Center', type: 'Numeric', entity: 'gl.Center' }]);
+    await settings.done();
+  });
+
+  it('hands a new tile its result after a Save stores it, so the grid does not run it again', async () => {
+    galleryReport();
+    await edit();
+    await addFromGallery('Open orders');
+    const runs = (): number => calls('reports/run').filter((call) => (call.body as { readonly id: number }).id === 12).length;
+    await tmSettleUntil(() => runs() === 1 && document.querySelector('tm-dashboard-editor tm-report-host tm-skeleton') === null, 'the new tile runs');
+    await tmSettle();
+
+    // The Save stores the new row as widget 43, in the same place.
+    const added = rows()[2]!;
+    rig.api.respond('dashboards/save', () => {
+      const saved = read() as unknown as { entities: TmJsonObject[]; extras: { view: { widgets: TmJsonObject[] } } };
+      saved.entities[0] = { ...saved.entities[0]!, widgets: [widget(41, 9, 0, 0), widget(42, 10, 6, 0), { ...widget(43, 12, 0, 0), x: added['x']!, y: added['y']!, w: added['w']!, h: added['h']! }] };
+      saved.extras.view.widgets.push({ widgetId: 43, missingAccess: null, report: summary(12, 'Open orders') });
+      return saved;
+    });
+    await invoke('details.save');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-grid [data-tile="w43"]') !== null, 'the grid shows the saved tile');
+    await tmSettle();
+
+    expect(runs()).toBe(1);
+    expect(document.querySelector('tm-dashboard-grid [data-tile="w43"]')?.textContent).toContain('Acme');
+  });
+
+  it("loads the editor on Edit after a hover's load failed", async () => {
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => calls('reports/run').length >= 2, 'the tiles run');
+    await tmSettle();
+    const page = rig.router.fixture.debugElement.query(By.directive(TmDashboardPage)).componentInstance as TmDashboardPage;
+    const load = page.ɵloadEditor;
+    page.ɵloadEditor = vi.fn(() => Promise.reject(new Error('offline')));
+
+    // The pointer reaches Edit: the load fails, and is forgotten.
+    document.querySelector('[data-tm-action="details.edit"], .tm-page-action-bar__more')!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await tmSettle();
+    expect(page.ɵloadEditor).toHaveBeenCalledTimes(1);
+
+    page.ɵloadEditor = load;
+    await invoke('details.edit');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-editor .tm-dashboard-editor__grip') !== null, 'the editor shows');
   });
 });

@@ -21,17 +21,15 @@ import { ɵtmWidgetInvalid } from './tm-dashboard-model';
 import type { TmTileModel } from './tm-dashboard-tile';
 import type { TmTileList } from './tm-list-tiles';
 
-// What a widget's tile shows in the dashboard editor, resolved against
+// What a widget's tile shows in the dashboard grid and the editor, resolved against
 // the app's declarations (spec 0035 §6.2, §8.4, §9.1): a type no
 // declaration knows renders "not available", and one whose permission the
 // user lacks is denied. A report widget resolves its report too: a stored
 // one from the dashboard's `view`, which names the permission a denied tile
 // lacks and the report's title and parameters, or from the report the
 // gallery picked; a coded one from the app's coded reports, whose securable
-// the user must hold. It is the grid's resolution, kept in step with
-// TmDashboardGrid's: the grid keeps its own copy, since sharing this one
-// with it weighed on the dashboards entry point's first load, which the
-// editor must not add to.
+// the user must hold. The grid and the editor share it, so their tiles
+// cannot drift apart; the editor alone shows a list type's description.
 
 /**
  * Resolves a widget into the tile that shows it.
@@ -56,7 +54,7 @@ export type ɵTmTileResolve = (
 /**
  * The resolver of widgets into tiles, against the app's declarations, the
  * user's permissions and the active content slot. Internal: the dashboard
- * editor creates one in its injection context.
+ * grid and editor each create one in their injection context.
  *
  * @returns The resolver.
  */

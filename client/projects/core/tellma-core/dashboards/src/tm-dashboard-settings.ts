@@ -49,8 +49,12 @@ import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
 // the refresh interval, empty for never; and the parameters, in a reorder
 // list, each with its key, label per slot, type, entity (a searchable list,
 // for a number only), required flag, and display with the format fields its
-// type and display take (spec 0033 §4.6). Removing a parameter that widgets
-// bind names those tiles first.
+// type and display take (spec 0033 §4.6). A new parameter takes its type,
+// entity, display and format from the first report parameter its key comes
+// to feed (spec 0035 §10.1). Removing a parameter that widgets bind names
+// those tiles first, and drops the bindings that name it; one whose removal
+// would leave a required report parameter without a source the Save takes
+// is refused, naming those tiles.
 
 /** What the editor gives the settings dialog. */
 export interface TmDashboardSettingsData {
@@ -58,8 +62,20 @@ export interface TmDashboardSettingsData {
   readonly details: TmDetailsContext<TmJsonObject>;
   /** The member whose control takes focus as the dialog opens, such as `code`. */
   readonly focus?: string;
-  /** The titles of the tiles a parameter feeds, by its key. */
-  readonly feeds: (parameter: string) => readonly string[];
+  /** The tiles a parameter feeds, by its key. */
+  readonly feeds: (parameter: string) => TmParameterFeeds;
+  /** The working copy with the bindings that name a parameter dropped from its widgets' settings. */
+  readonly release: (parameter: string, model: TmJsonObject) => TmJsonObject;
+  /** The members a new parameter of a key takes from the first report parameter it would feed; `null` when it would feed none. */
+  readonly prefill: (parameter: string) => Partial<TmDashboardParameter> | null;
+}
+
+/** The tiles a dashboard parameter feeds, as its removal sees them. */
+export interface TmParameterFeeds {
+  /** The titles of the tiles it feeds, by the same key or by name. */
+  readonly tiles: readonly string[];
+  /** The titles of those its removal would leave with a required report parameter that a Save refuses. */
+  readonly needing: readonly string[];
 }
 
 /** A parameter in the list, with an identity its key edits never change. */
@@ -73,7 +89,8 @@ interface TmParameterItem {
 /** The parameter types, in the type select's order. */
 const TYPES: readonly TmReportParameterType[] = ['Numeric', 'String', 'Bool', 'Date', 'DateTime', 'DateTimeOffset', 'Guid'];
 
-/** The displays each type takes, its default first (spec 0033 §4.6). */
+// spec 0033 §4.6
+/** The displays each type takes, its default first. */
 const DISPLAYS: Readonly<Partial<Record<TmReportParameterType, readonly TmReportDisplay[]>>> = {
   Numeric: ['number', 'integer', 'percent', 'monthName', 'weekdayName', 'enum'],
   String: ['text', 'enum'],
@@ -138,7 +155,7 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
             <!-- Key, label per slot, type and required -->
             <div class="tm-dashboard-settings__row">
               <tm-form-field [label]="text('parameters.key')">
-                <input tmInput [value]="item.parameter.key" (valueChange)="patch(item, { key: $event })" maxlength="64" />
+                <input tmInput class="tm-dashboard-settings__key" [value]="item.parameter.key" (valueChange)="rekey(item, $event)" maxlength="64" />
               </tm-form-field>
               @for (slot of slots(); track slot.member) {
                 <tm-form-field [label]="slot.label()">
@@ -147,7 +164,7 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
               }
             </div>
             <div class="tm-dashboard-settings__row">
-              <tm-form-field [label]="text('parameters.type')">
+              <tm-form-field class="tm-dashboard-settings__type" [label]="text('parameters.type')">
                 <tm-select [value]="item.parameter.type ?? 'String'" (selectionChange)="retype(item, $event)" [aria-label]="text('parameters.type')">
                   @for (type of types; track type) {
                     <tm-option [value]="type" [label]="text('parameters.types.' + type)">{{ text('parameters.types.' + type) }}</tm-option>
@@ -229,9 +246,17 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
 
             <!-- Remove: a parameter that tiles bind names them first -->
             @if (confirming() === item.id) {
+              <!-- The tiles it feeds; a removal that would leave a required parameter without a source is refused -->
+              @let fed = feeds(item.parameter.key);
               <div class="tm-dashboard-settings__confirm" role="alert">
-                <p>{{ text('parameters.bound', { label: labelOf(item.parameter), tiles: feeds(item.parameter.key).join(', ') }) }}</p>
-                <button tmButton type="button" variant="danger" (click)="remove(item, true)">{{ text('parameters.removeAnyway') }}</button>
+                @if (fed.needing.length > 0) {
+                  <p>{{ text('parameters.needed', { label: labelOf(item.parameter), tiles: fed.needing.join(', ') }) }}</p>
+                } @else {
+                  <p>{{ text('parameters.bound', { label: labelOf(item.parameter), tiles: fed.tiles.join(', ') }) }}</p>
+                  <button tmButton class="tm-dashboard-settings__remove-anyway" type="button" variant="danger" (click)="remove(item, true)">
+                    {{ text('parameters.removeAnyway') }}
+                  </button>
+                }
                 <button tmButton type="button" (click)="confirming.set(null)">{{ text('parameters.keep') }}</button>
               </div>
             } @else {
@@ -339,8 +364,11 @@ export class ɵTmDashboardSettings {
   /** The date styles. */
   protected readonly dateStyles = DATE_STYLES;
 
-  /** The titles of the tiles a parameter feeds. */
+  /** The tiles a parameter feeds. */
   protected readonly feeds = this.#data.feeds;
+
+  /** The parameters added in this dialog whose type, entity, display and format the user has not set, by item. */
+  readonly #fresh = new Set<string>();
 
   /** The parameter whose removal waits for the user's answer; `null` when none does. */
   protected readonly confirming = signal<string | null>(null);
@@ -392,7 +420,10 @@ export class ɵTmDashboardSettings {
   constructor() {
     const focus = this.#data.focus;
     if (focus !== undefined) {
-      afterNextRender(() => this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] button`)?.focus(), { injector: this.#injector });
+      // After the modal's own first focus, which lands once this render is done.
+      afterNextRender(() => setTimeout(() => this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] button`)?.focus()), {
+        injector: this.#injector,
+      });
     }
   }
 
@@ -487,7 +518,26 @@ export class ɵTmDashboardSettings {
     while (taken.has(`parameter${String(index)}`)) {
       index++;
     }
-    this.#write([...untracked(this.items), { id: `p${String(++items)}`, parameter: { key: `Parameter${String(index)}`, type: 'String' } }]);
+    const id = `p${String(++items)}`;
+    this.#fresh.add(id);
+    this.#write([...untracked(this.items), { id, parameter: { key: `Parameter${String(index)}`, type: 'String' } }]);
+  }
+
+  /**
+   * Changes a parameter's key. A parameter added here whose type the user
+   * has not set takes its type, entity, display and format from the first
+   * report parameter its key first comes to feed.
+   *
+   * @param item - The item.
+   * @param key - The new key.
+   */
+  protected rekey(item: TmParameterItem, key: string): void {
+    const prefill = this.#fresh.has(item.id) ? this.#data.prefill(key) : null;
+    if (prefill !== null) {
+      // The first match prefills; later key changes leave what it set.
+      this.#fresh.delete(item.id);
+    }
+    this.patch(item, prefill === null ? { key } : { key, entity: undefined, display: undefined, format: undefined, ...prefill });
   }
 
   /**
@@ -497,12 +547,20 @@ export class ɵTmDashboardSettings {
    * @param confirmed - Whether the user already answered.
    */
   protected remove(item: TmParameterItem, confirmed: boolean): void {
-    if (!confirmed && this.feeds(item.parameter.key).length > 0) {
+    const fed = this.feeds(item.parameter.key);
+    if (!confirmed && fed.tiles.length > 0) {
       this.confirming.set(item.id);
       return;
     }
+    if (fed.needing.length > 0) {
+      return;
+    }
     this.confirming.set(null);
-    this.#write(untracked(this.items).filter((candidate) => candidate.id !== item.id));
+    // The bindings that name it go in the same write, so the tiles take their report defaults.
+    this.#write(
+      untracked(this.items).filter((candidate) => candidate.id !== item.id),
+      (model) => this.#data.release(item.parameter.key, model),
+    );
   }
 
   /**
@@ -561,6 +619,10 @@ export class ɵTmDashboardSettings {
    * @param changes - The members.
    */
   protected patch(item: TmParameterItem, changes: Partial<TmDashboardParameter> | TmJsonObject): void {
+    // A type, entity, display or format the user sets is the user's: no later key change prefills over it.
+    if (['type', 'entity', 'display', 'format'].some((member) => member in changes) && !('key' in changes)) {
+      this.#fresh.delete(item.id);
+    }
     const parameter = Object.fromEntries(Object.entries({ ...item.parameter, ...changes }).filter(([, value]) => value !== undefined)) as unknown as TmDashboardParameter;
     this.#write(untracked(this.items).map((candidate) => (candidate.id === item.id ? { id: item.id, parameter } : candidate)));
   }
@@ -569,11 +631,12 @@ export class ɵTmDashboardSettings {
    * Shows the parameters and writes them to the working copy as their JSON text; none writes no document.
    *
    * @param next - The items.
+   * @param also - Another change to the working copy, made in the same write.
    */
-  #write(next: readonly TmParameterItem[]): void {
+  #write(next: readonly TmParameterItem[], also: (model: TmJsonObject) => TmJsonObject = (model) => model): void {
     this.items.set(next);
     const json = next.length === 0 ? null : JSON.stringify(next.map((item) => item.parameter as unknown as TmJson));
-    this.#details.update((model) => ({ ...model, parametersJson: json }));
+    this.#details.update((model) => also({ ...model, parametersJson: json }));
   }
 
   /**
