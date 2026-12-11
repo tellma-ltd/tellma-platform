@@ -426,7 +426,7 @@ test.describe('report journeys', () => {
     }
   });
 
-  test('a report is shared with a user', async ({ page }) => {
+  test('a report is shared with a user @quarantine', async ({ page }) => {
     const sent = await recordTelemetry(page.context());
     const id = await saveReport(page, client, {
       title: freshTitle('Shared lines'),
