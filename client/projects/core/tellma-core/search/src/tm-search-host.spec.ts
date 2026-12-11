@@ -1977,6 +1977,15 @@ describe('TmSearchHost', () => {
       expect(events(rig, 'tm.search.restored').at(-1)).toEqual({ stale: false, rows: 3 });
     });
 
+    it("shows a volatile entity's remembered rows on return and reads them again under them", async () => {
+      const { api, rig } = await open('/17/customers', { customer: { ...CUSTOMER, volatile: true } });
+      await leave(rig);
+      await rig.router.navigateByUrl('/17/customers');
+      await tmSettleUntil(() => settled() && reads(api).length === 2, 'the page reads its rows again');
+      expect(rowTexts()).toHaveLength(3);
+      expect(events(rig, 'tm.search.restored').at(-1)).toEqual({ stale: true, rows: 3 });
+    });
+
     it('returns with no request when a column is removed, since the remembered rows still carry the rest', async () => {
       const { api, rig } = await open();
       await leave(rig);
@@ -2438,6 +2447,37 @@ describe('TmSearchHost', () => {
 
       expect(await contexts().invoke('search.open', { id: 2 })).toEqual({ outcome: 'done', data: { opened: true } });
       await tmSettleUntil(() => address() === '/17/customers/2', 'the row opens');
+    });
+
+    it.each([
+      ['a frozen tenant', new TmApiError({ kind: 'read-only', status: 403, code: 'tenant-frozen' })],
+      ['a server error', new TmApiError({ kind: 'server', status: 500, code: 'server', traceId: 'trace-3' })],
+    ])("shows a declared page action's refusal by %s in the error dialog, and leaves the rows", async (_, refusal) => {
+      const run = vi.fn(() => Promise.reject(refusal));
+      const { api } = await open('/17/customers', {
+        customer: { ...CUSTOMER, pageActions: [{ id: 'acme.customer.mark', labelKey: 'Acme_Mark', run }] },
+        labels: { en: { Acme_Mark: 'Mark' } },
+      });
+      await tmSettleUntil(() => contexts().actions().some((action) => action.id === 'acme.customer.mark'), 'the action registers');
+
+      expect(await contexts().invoke('acme.customer.mark', {})).toEqual({ outcome: 'failed', error: refusal });
+      await tmSettleUntil(() => document.querySelector('tm-modal-shell tm-error-dialog-content, tm-modal-shell [role="alertdialog"]') !== null, 'the error dialog opens');
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(reads(api)).toHaveLength(1);
+      expect(rowTexts()).toHaveLength(3);
+    });
+
+    it("lets a declared page action's fault that is not an API error reach the dispatcher", async () => {
+      const fault = new TypeError('boom');
+      await open('/17/customers', {
+        customer: { ...CUSTOMER, pageActions: [{ id: 'acme.customer.mark', labelKey: 'Acme_Mark', run: () => Promise.reject(fault) }] },
+        labels: { en: { Acme_Mark: 'Mark' } },
+      });
+      await tmSettleUntil(() => contexts().actions().some((action) => action.id === 'acme.customer.mark'), 'the action registers');
+
+      expect(await contexts().invoke('acme.customer.mark', {})).toEqual({ outcome: 'failed', error: fault });
+      await tmSettle();
+      expect(document.querySelector('tm-modal-shell')).toBeNull();
     });
   });
 });

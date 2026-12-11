@@ -545,9 +545,7 @@ export interface TmFakeDetails<T> extends TmDetailsContext<T> {
     readonly error: WritableSignal<TmApiError | null>;
     land(record: TmDetailsRecord<T>): void;
     readonly providers: Provider[];
-    readonly refreshes: Signal<readonly ({
-        readonly quiet?: boolean;
-    } | undefined)[]>;
+    readonly refreshes: Signal<readonly (TmDetailsRefreshOptions | undefined)[]>;
     readonly status: WritableSignal<TmDetailsStatus>;
 }
 

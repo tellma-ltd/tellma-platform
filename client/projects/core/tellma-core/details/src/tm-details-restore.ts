@@ -111,10 +111,12 @@ export function ɵtmRememberDetailsSnapshot<T>(injector: Injector, url: string, 
   const shows = [
     ...new Set([...Object.keys(snapshot.related), ...(Array.isArray(embeds) ? (embeds as readonly string[]) : [])].filter((name) => name !== descriptor.name)),
   ];
+  // A volatile entity's record is held stale, so a return reads it again.
+  const volatile = descriptor.declaration['volatile'] === true;
   if (on === 'leave') {
-    pageState.remember(key, snapshot, { keepStale: true, shows });
+    pageState.remember(key, snapshot, { keepStale: true, shows, volatile });
   } else if (pageState.recall(key) !== undefined) {
-    pageState.remember(key, snapshot, { shows });
+    pageState.remember(key, snapshot, { shows, volatile });
   }
 }
 

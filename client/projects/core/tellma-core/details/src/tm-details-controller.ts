@@ -51,7 +51,7 @@ import {
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
 
-import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsStatus, TmDetailsUpdateOptions } from './tm-details-context';
+import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsRefreshOptions, TmDetailsStatus, TmDetailsUpdateOptions } from './tm-details-context';
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
 import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
@@ -155,6 +155,8 @@ interface TmReadParams<T> {
   readonly generation: number;
   /** Whether the read shows no progress bar and no busy state. */
   readonly quiet: boolean;
+  /** Whether the read is background work, which renews no session. */
+  readonly background: boolean;
 }
 
 /** What a read returns: its request, so its record lands under the right key, and the record. */
@@ -358,8 +360,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     { equal: (a, b) => a.key === b.key && a.source === b.source && a.cloneSource === b.cloneSource },
   );
 
-  /** The refresh generation, and whether the refresh that set it is quiet, for the record it asked about. */
-  readonly #generation = signal<{ readonly count: number; readonly quiet: boolean; readonly key: string }>({ count: 0, quiet: false, key: '' });
+  /** The refresh generation, and whether the refresh that set it is quiet and background work, for the record it asked about. */
+  readonly #generation = signal<{ readonly count: number; readonly quiet: boolean; readonly background: boolean; readonly key: string }>({
+    count: 0,
+    quiet: false,
+    background: false,
+    key: '',
+  });
 
   // Spec 0031 §8.3, §13: the page of a record the tab remembers renders it
   // with no request; a stale one renders too, and a read refreshes it, as
@@ -410,7 +417,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (!resumes && snapshot?.key === routed.key && !snapshot.stale && snapshot.generation === generation.count) {
       return undefined;
     }
-    return { routed, generation: generation.count, quiet: generation.quiet && generation.key === routed.key };
+    // A refresh's manner applies to the record it asked about; another record's read is the user's own.
+    const asked = generation.key === routed.key;
+    return { routed, generation: generation.count, quiet: generation.quiet && asked, background: generation.background && asked };
   });
 
   // Spec 0031 §3.3: one read keyed by the routed record and a refresh
@@ -421,7 +430,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     params: () => this.#params(),
     loader: async ({ params, abortSignal }) => {
       const reader = params.routed.cloneSource ?? params.routed.source;
-      return { params, record: await reader.read(abortSignal) };
+      return { params, record: await reader.read(abortSignal, params.background ? { background: true } : undefined) };
     },
   });
 
@@ -1143,9 +1152,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * related rows and extras only; a new record has nothing to read again.
    * After a failed layout load, loads the layout again too.
    *
-   * @param options - `quiet` shows no progress bar and no busy state.
+   * @param options - `quiet` shows no progress bar and no busy state; `background` marks the read as background work, which renews no session.
    */
-  refresh(options?: { readonly quiet?: boolean }): void {
+  refresh(options?: TmDetailsRefreshOptions): void {
     if (this.#layoutFailure() !== null) {
       this.#layoutFailure.set(null);
       void this.#loadLayout(untracked(this.#setupOf().layout));
@@ -1154,7 +1163,12 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (routed.id === null && untracked(this.#read.status) !== 'error') {
       return;
     }
-    this.#generation.update((generation) => ({ count: generation.count + 1, quiet: options?.quiet === true, key: routed.key }));
+    this.#generation.update((generation) => ({
+      count: generation.count + 1,
+      quiet: options?.quiet === true,
+      background: options?.background === true,
+      key: routed.key,
+    }));
   }
 
   /**

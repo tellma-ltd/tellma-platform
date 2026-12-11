@@ -16,7 +16,10 @@ import { type TmId, type TmJsonObject, TmLeader } from '@tellma/core';
 //   not connected), and once when the document becomes visible again; else
 //   every 30 s, so a lost event never strands the page;
 // - at most one read is in flight and one queued: a refresh asked while the
-//   record is read waits for that read to land, and asks of it collapse.
+//   record is read waits for that read to land, and asks of it collapse;
+// - the event's and the poll's reads are background work (spec 0016 §6.1):
+//   they renew no session, so an unattended page never keeps one alive. The
+//   page's own verbs re-read as the user's.
 // A terminal, held or confirmation-waiting status stops both, since only a
 // person moves the job on from there, and their verb re-reads. A status
 // change after the first status the page showed is announced politely, in
@@ -41,8 +44,12 @@ export interface TmJobFollow {
   readonly mine: Signal<boolean>;
   /** Whether the page's record is being read, so a refresh asked now waits for that read to land. */
   readonly reading: Signal<boolean>;
-  /** Reads the page's record again, quietly: no progress bar and no busy state. */
-  refresh(): void;
+  /**
+   * Reads the page's record again, quietly: no progress bar and no busy state.
+   *
+   * @param options - Whether the read is background work, as a poll's and an event's are, which renews no session.
+   */
+  refresh(options: { readonly background: boolean }): void;
   /**
    * What a status change announces, in the page's own words.
    *
@@ -59,7 +66,7 @@ export interface TmJobFollow {
  * status change after the first. Call it in a component's injection context.
  *
  * @param job - The job, as the page reads it, and the page's refresh.
- * @returns A refresh that keeps the rule of one read in flight and one queued, for the page's own verbs.
+ * @returns A refresh that keeps the rule of one read in flight and one queued, for the page's own verbs: the user's read, not background work.
  *
  * @example
  * ```ts
@@ -68,7 +75,7 @@ export interface TmJobFollow {
  *   status: this.status,
  *   mine: this.mine,
  *   reading: computed(() => this.details.status() === 'loading'),
- *   refresh: () => this.details.refresh({ quiet: true }),
+ *   refresh: ({ background }) => this.details.refresh({ quiet: true, background }),
  *   announcement: (status) => (status === 'Succeeded' ? 'Import finished.' : null),
  * });
  * ```
@@ -79,24 +86,25 @@ export function tmFollowJob(job: TmJobFollow): () => void {
   const announcer = inject(LiveAnnouncer);
   const destroyRef = inject(DestroyRef);
 
-  // --- At most one read in flight and one queued ---
-  let queued = false;
-  const refresh = (): void => {
+  // --- At most one read in flight and one queued; a queued read is background work only while every ask of it was ---
+  let queued: { readonly background: boolean } | null = null;
+  const read = (background: boolean): void => {
     if (untracked(job.reading)) {
-      queued = true;
+      queued = { background: background && (queued?.background ?? true) };
       return;
     }
-    queued = false;
-    job.refresh();
+    queued = null;
+    job.refresh({ background });
   };
   effect(() => {
     const reading = job.reading();
     untracked(() => {
-      if (!reading && queued) {
-        refresh();
+      if (!reading && queued !== null) {
+        read(queued.background);
       }
     });
   });
+  const follow = (): void => read(true);
 
   // --- The job's events, while it is pending or running ---
   const events = leader.events('job.changed').subscribe((event) => {
@@ -104,7 +112,7 @@ export function tmFollowJob(job: TmJobFollow): () => void {
     const jobId = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as TmJsonObject)['jobId'] : undefined;
     const followed = untracked(job.jobId);
     if (FOLLOWED.has(untracked(job.status)) && followed !== null && jobId !== undefined && String(jobId) === String(followed)) {
-      refresh();
+      follow();
     }
   });
   destroyRef.onDestroy(() => events.unsubscribe());
@@ -123,7 +131,7 @@ export function tmFollowJob(job: TmJobFollow): () => void {
     }
     const visibleRefresh = (): void => {
       if (document.visibilityState === 'visible') {
-        refresh();
+        follow();
       }
     };
     const timer = setInterval(visibleRefresh, ms);
@@ -153,5 +161,5 @@ export function tmFollowJob(job: TmJobFollow): () => void {
     });
   });
 
-  return refresh;
+  return () => read(false);
 }
