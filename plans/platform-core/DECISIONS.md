@@ -394,6 +394,9 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
   - locale-ar `./studio-strings` measures 3.01 of 3. `./reports` measures 20.00 of 20.
   - The implementer estimates about 0.5 KB from tidying. Reaching 35 would mean dropping deliverables.
 - **Ruling (interim; nothing waits on Ahmad):** PC-200 makes a measured savings pass first. That includes checking whether the checks chunk can load on the first edit instead of when the studio opens. Then the studio total, the two new chunks, the preview chunk and `./studio-strings` get interim ceilings at the measured figures, rounded up to 0.05. No Arabic string is shortened to save bytes.
+- Addendum (PC-200 implement): after the savings pass, the parameter cards were merged into the definition chunk (−1.22) and the checks load at idle.
+  - The studio total is 37.34. The parts loaded on open (entry 11.30 + definition 11.02 + preview 1.69) come to about 24. Checks 8.36, item editor 4.97. Interim ceilings: definition 11.05, checks 8.4, preview 1.7, `./studio-strings` 3.05.
+  - Gotcha: `@defer (on idle)` anywhere in the app puts Angular's idle scheduler into `main`. It cost 0.58 KB of Acme initialJs (245.05). A `when` signal set from `requestIdleCallback` avoids it, the same way `tm-details-defer.ts` does. initialJs is back to 244.49.
 - **For Ahmad:** accept a studio total of about 38 KB (37% over spec 0034's 28 KB), or name scope to cut from 0034 §12.4/§12.7–§12.9.
 
 ## D-511 — Dashboard bundle ceilings (PC-203): interim raises
@@ -410,6 +413,10 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
     - present mode writes `?present=`, because Angular writes empty query values that way and 0034 §4.4 relies on `p.Key=`;
     - `TmWidgetRun` has a `'waiting'` status, and the tile state a `stale` field;
     - the grid has a `mode` input.
+- Addendum (PC-203 fix1): the report widget chunk reaches 2.43 with the loading skeleton and the held arguments, so its interim ceiling is raised to 2.5. That is 1.25 × the spec's 2 KB, at D-414's cap.
+  - `TmHeldTile` gains `args` (0035 §11.4), so a held result is reused only when its arguments match.
+  - The tab and empty-state labels are on server keys `Core_Dashboard_Tab_*`/`Empty_*`, not 0035 §12.1/App. A's `tm.dashboard.*`.
+  - Measured: core primary 57.85, main 12.70, page 6.14, locale-ar dashboards strings 0.97 (its ceiling back to 1). Acme initialJs 244.32 and firstFrame 56.24.
 - **For Ahmad:** set the main module's figure, either a new estimate in 0035 §1.1 or a ceiling. This is past D-414's cap and the D-031 raise pattern. Also accept 2.3 KB for the widget chunk or name the saving.
 
 ## D-510 — Report pivot performance budget: which runs it applies to
