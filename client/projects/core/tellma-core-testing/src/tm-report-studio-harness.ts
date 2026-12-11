@@ -5,6 +5,7 @@
 
 import { ComponentHarness, HarnessPredicate, type TestElement } from '@angular/cdk/testing';
 import {
+  TmButtonHarness,
   TmMenuHarness,
   TmReorderListHarness,
   TmSegmentedHarness,
@@ -20,10 +21,13 @@ import { TmReportHostHarness } from './tm-report-host-harness';
 // A harness for @tellma/core/report-studio's studio: the panel's two
 // columns and their rails, the Root select and the fields, the definition's
 // type, sections and term lists, the open item's editor with its Labels
-// table, the "Add to" menu, and the preview's toolbar and host. The term
-// lists are keyed by their data-list attribute, which names the block's
-// member: columns, rows, pivotColumns, measures, dimensions, measure or
-// attributes.
+// table, the "Add to" menu, the parameter cards, the problems badge with
+// its list and the sections' counts, Share in the page's action bar, and
+// the preview's toolbar, Auto-preview switch, out-of-date strip and host.
+// The term lists are keyed by their data-list attribute, which names the
+// block's member: columns, rows, pivotColumns, measures, dimensions,
+// measure or attributes; the sections by their data-section attribute; and
+// the parameter cards by their key in lower case.
 
 /** One of the panel's two columns. */
 export type TmReportStudioColumn = 'fields' | 'definition';
@@ -160,8 +164,16 @@ export class TmReportStudioHarness extends ComponentHarness {
   readonly #notice = this.locatorForOptional('.tm-report-studio__notice');
   /** The read-only notice's "Save a copy" link. */
   readonly #copy = this.locatorForOptional('.tm-report-studio__copy');
-  /** Share. */
-  readonly #share = this.locatorForOptional('.tm-report-studio__share');
+  /** Share, in the page's action bar. */
+  readonly #share = this.documentRootLocatorFactory().locatorForOptional(
+    new HarnessPredicate(TmButtonHarness, { selector: '[data-tm-action="studio.share"]' }),
+  );
+  /** The problems badge. */
+  readonly #problems = this.locatorForOptional('.tm-studio-checks__badge');
+  /** The preview's out-of-date strip. */
+  readonly #stale = this.locatorForOptional('.tm-studio-preview__stale');
+  /** The preview's Auto-preview switch. */
+  readonly #auto = this.locatorForOptional(new HarnessPredicate(TmSwitchHarness, { selector: '.tm-studio-preview__auto' }));
   /** The fields column. */
   readonly #fields = this.locatorForOptional('.tm-report-studio__fields');
   /** The definition column. */
@@ -299,12 +311,21 @@ export class TmReportStudioHarness extends ComponentHarness {
   }
 
   /**
-   * Whether Share shows: on the edit page of a loaded report whose grants and record leave share or publish open.
+   * Whether Share shows in the page's action bar: on the edit page of a loaded report whose grants and record leave share or publish open.
    *
    * @returns `true` when it shows.
    */
   async hasShare(): Promise<boolean> {
     return (await this.#share()) !== null;
+  }
+
+  /**
+   * Share, in the page's action bar.
+   *
+   * @returns Its button, or `null` when it does not show.
+   */
+  async getShare(): Promise<TmButtonHarness | null> {
+    return this.#share();
   }
 
   /** Opens the share dialog. */
@@ -314,6 +335,143 @@ export class TmReportStudioHarness extends ComponentHarness {
       throw new Error('The studio shows no Share.');
     }
     await share.click();
+  }
+
+  /**
+   * The problems badge's text, such as "2 problems".
+   *
+   * @returns The text, or `null` while the definition has no problem.
+   */
+  async getProblemCount(): Promise<string | null> {
+    return ((await (await this.#problems())?.text()) ?? null)?.trim() ?? null;
+  }
+
+  /**
+   * Opens the problems list from the badge.
+   *
+   * @returns The list, a menu with a group per section.
+   */
+  async openProblems(): Promise<TmMenuHarness> {
+    const badge = await this.#problems();
+    if (badge === null) {
+      throw new Error('The studio shows no problems.');
+    }
+    await badge.click();
+    return this.documentRootLocatorFactory().locatorFor(TmMenuHarness)();
+  }
+
+  /**
+   * The problem count a section's heading shows.
+   *
+   * @param section - The section, such as `filter`, `measures` or `parameters`.
+   * @returns The count's text, such as "1 problem", or `null` when it holds none.
+   */
+  async getSectionProblems(section: string): Promise<string | null> {
+    const count = await this.locatorForOptional(`[data-section="${section}"] .tm-studio-definition__count`)();
+    return ((await count?.text()) ?? null)?.trim() ?? null;
+  }
+
+  /**
+   * The parameter cards' keys.
+   *
+   * @returns The keys with their `@`, in order.
+   */
+  async getParameters(): Promise<string[]> {
+    const keys = await this.locatorForAll('.tm-studio-parameters__key')();
+    return Promise.all(keys.map(async (key) => (await key.text()).trim()));
+  }
+
+  /**
+   * A parameter card's type: its tag, or the pick's shown choice.
+   *
+   * @param name - The parameter's key.
+   * @returns The type's text.
+   */
+  async getParameterType(name: string): Promise<string> {
+    const pick = await this.#cardSelect(name, 'type');
+    if (pick !== null) {
+      return pick.getTriggerText();
+    }
+    const tag = await this.locatorFor(`${this.#card(name)} .tm-studio-parameters__type`)();
+    return (await tag.text()).trim();
+  }
+
+  /**
+   * Whether a card asks the author to pick its type.
+   *
+   * @param name - The parameter's key.
+   * @returns `true` when its type is a pick.
+   */
+  async isParameterTypePicked(name: string): Promise<boolean> {
+    return (await this.#cardSelect(name, 'type')) !== null;
+  }
+
+  /**
+   * Picks a card's type.
+   *
+   * @param name - The parameter's key.
+   * @param label - The type's label, or "From its uses".
+   */
+  async pickParameterType(name: string, label: string): Promise<void> {
+    const pick = await this.#cardSelect(name, 'type');
+    if (pick === null) {
+      throw new Error(`The type of @${name} is not a pick.`);
+    }
+    await pick.selectOption(label);
+  }
+
+  /**
+   * A card's Display select.
+   *
+   * @param name - The parameter's key.
+   * @returns The select, or `null` when the type takes no display.
+   */
+  async getParameterDisplay(name: string): Promise<TmSelectHarness | null> {
+    return this.#cardSelect(name, 'display');
+  }
+
+  /**
+   * A card's Default editor.
+   *
+   * @param name - The parameter's key.
+   * @returns The editor.
+   */
+  async getParameterDefault(name: string): Promise<TmExpressionEditorHarness> {
+    return this.locatorFor(new HarnessPredicate(TmExpressionEditorHarness, { ancestor: `${this.#card(name)} [data-field="default"]` }))();
+  }
+
+  /**
+   * An order expression's editor.
+   *
+   * @param index - The order item.
+   * @returns The editor, or `null` when the item orders by a column.
+   */
+  async getOrderEditor(index: number): Promise<TmExpressionEditorHarness | null> {
+    return this.locatorForOptional(new HarnessPredicate(TmExpressionEditorHarness, { ancestor: `[data-section="orderBy"] [data-order="${index}"]` }))();
+  }
+
+  /**
+   * Turns Auto-preview on or off.
+   *
+   * @param on - Whether the preview runs as the query changes.
+   */
+  async setAutoPreview(on: boolean): Promise<void> {
+    const toggle = await this.#auto();
+    if (toggle === null) {
+      throw new Error('The studio shows no preview.');
+    }
+    if ((await toggle.isChecked()) !== on) {
+      await toggle.toggle();
+    }
+  }
+
+  /**
+   * The preview's out-of-date strip.
+   *
+   * @returns Its text, or `null` while the preview is current or a run of the definition is pending.
+   */
+  async getStale(): Promise<string | null> {
+    return ((await (await this.#stale())?.text()) ?? null)?.trim() ?? null;
   }
 
   /**
@@ -454,6 +612,28 @@ export class TmReportStudioHarness extends ComponentHarness {
       throw new Error('The fields column is collapsed.');
     }
     return select;
+  }
+
+  /**
+   * A parameter card's selector.
+   *
+   * @param name - The parameter's key.
+   * @returns The selector.
+   */
+  #card(name: string): string {
+    return `[data-parameter="${name.toLowerCase()}"]`;
+  }
+
+  /**
+   * A select of a parameter card.
+   *
+   * @param name - The parameter's key.
+   * @param field - The select's field.
+   * @returns The select, or `null` when the card shows none.
+   */
+  async #cardSelect(name: string, field: 'type' | 'display'): Promise<TmSelectHarness | null> {
+    const options = field === 'type' ? { ancestor: this.#card(name), selector: '[data-field="type"]' } : { ancestor: `${this.#card(name)} [data-field="display"]` };
+    return this.locatorForOptional(new HarnessPredicate(TmSelectHarness, options))();
   }
 
   /**

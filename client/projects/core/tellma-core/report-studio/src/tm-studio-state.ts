@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { computed, inject, Injectable, Injector, linkedSignal, signal, type Signal, untracked } from '@angular/core';
+import { computed, inject, Injectable, Injector, linkedSignal, signal, type Signal, type TemplateRef, untracked } from '@angular/core';
 import {
   type TmJsonObject,
   TmLaunchCache,
@@ -14,6 +14,7 @@ import {
   type TmReportDimension,
   type TmReportDocument,
   type TmReportKind,
+  type TmReportParameter,
   type TmReportRef,
   type TmReportResult,
   type TmReportTerm,
@@ -21,7 +22,9 @@ import {
   ɵTmClientMetadataStore,
 } from '@tellma/core';
 import { injectTmDetails } from '@tellma/core/details';
+import type { TmQueryexDraft, TmQueryexParameterInput, TmQxParameter } from '@tellma/core/expression-editor';
 import type { TmPathNode } from '@tellma/core/path-picker';
+import type { TmReportHost, TmReportOverlay } from '@tellma/core/reports';
 
 import { ɵtmStudioStrings } from './tm-report-studio-strings';
 import type { ɵTmStudioRails } from './tm-report-studio-handoff';
@@ -44,6 +47,7 @@ import {
   type ɵTmStudioList,
   type ɵTmStudioTarget,
 } from './tm-studio-model';
+import type { ɵTmStudioSource } from './tm-studio-rules';
 
 // The studio's state (spec 0034 §12): the document the record's
 // `definitionJson` holds, each report type's blocks for the session, the
@@ -78,6 +82,89 @@ export interface ɵTmStudioOpen {
   readonly list: ɵTmStudioList;
   /** The term's key in it. */
   readonly key: string;
+}
+
+/** A problem as the studio lists it: its message, and where it belongs. Internal. */
+export interface ɵTmStudioShown {
+  /** Its key in the list. */
+  readonly id: string;
+  /** Its pointer into the written document, which the page context names it by. */
+  readonly pointer: string;
+  /** What the pointer names in the studio. */
+  readonly source: ɵTmStudioSource;
+  /** Its code. */
+  readonly code: string;
+  /** Its message in the active language. */
+  readonly message: string;
+  /** The span's start in the text the pointer names, for an expression's problem. */
+  readonly start?: number;
+  /** The span's length. */
+  readonly length?: number;
+}
+
+/** A parameter card: a name the expressions hold, with its settings and what the last check found. Internal. */
+export interface ɵTmStudioCard {
+  /** The name, as first spelled. */
+  readonly name: string;
+  /** Its settings: the document's entry, or the key alone. */
+  readonly parameter: TmReportParameter;
+  /** What the last check found of it. */
+  readonly inferred: TmQxParameter | undefined;
+  /** Whether the author picks its type: its uses leave it unconstrained or conflicting. */
+  readonly picked: boolean;
+}
+
+// Spec 0034 §12.4, §12.7 and §12.8.
+/**
+ * The validation's seam, which the studio's checks publish once their
+ * chunk loads: the shared draft and the parameter cards, the problems and
+ * their counts, the preview's overlay and staleness, and the problems
+ * badge. Internal.
+ */
+export interface ɵTmStudioChecks {
+  /** The draft the filter and the having share, which checks every expression of the report. */
+  readonly draft: TmQueryexDraft;
+  /** The parameter types the author picked, which every draft of the studio sends. */
+  readonly confirmed: Signal<readonly TmQueryexParameterInput[]>;
+  /** The parameter cards, in order of appearance. */
+  readonly cards: Signal<readonly ɵTmStudioCard[]>;
+  /**
+   * Changes a parameter's settings; an `undefined` member is removed, and an entry left with its key alone goes.
+   *
+   * @param name - The parameter's name.
+   * @param patch - The members.
+   */
+  setParameter(name: string, patch: Readonly<Partial<Record<keyof TmReportParameter, unknown>>>): void;
+  /** Every problem, in the panel's order. */
+  readonly problems: Signal<readonly ɵTmStudioShown[]>;
+  /**
+   * How many problems a section holds.
+   *
+   * @param section - The section, such as `filter` or `rows`.
+   * @returns The count.
+   */
+  count(section: string): number;
+  /**
+   * The draft an expression's own editor shows: its problems from the shared check.
+   *
+   * @param pointer - The expression's pointer, such as `/list/orderBy/0/expr`.
+   * @returns The draft.
+   */
+  draftOf(pointer: string): TmQueryexDraft;
+  /**
+   * Shows a problem's source: opens its section or item and focuses it, selecting its span.
+   *
+   * @param problem - The problem.
+   */
+  reveal(problem: ɵTmStudioShown): void;
+  /** The presentation edits laid over the preview's result, which re-render it with no request. */
+  readonly overlay: Signal<TmReportOverlay | undefined>;
+  /** Whether the definition runs differently from what the preview shows. */
+  readonly stale: Signal<boolean>;
+  /** Whether the out-of-date strip shows: the preview is stale and no run of the definition is pending. */
+  readonly outdated: Signal<boolean>;
+  /** The problems badge, which the top row renders. */
+  readonly badge: Signal<TemplateRef<unknown> | undefined>;
 }
 
 /** The text a model member holds, or `''`. */
@@ -221,8 +308,16 @@ export class ɵTmStudioState {
   /** The collapsed columns. */
   readonly rails = signal<ɵTmStudioRails>({ fields: false, definition: false });
 
-  /** Whether the preview runs as the definition changes; the switch is the validation's. */
-  readonly autoPreview = signal(false);
+  // Spec 0034 §12.7 step 3 and §12.8: running after each valid query edit is the studio's behaviour, and Refresh
+  // alone the exception.
+  /** Whether the preview runs as the definition changes: on unless the author turns it off. */
+  readonly autoPreview = signal(true);
+
+  /** The validation's seam, once its chunk loads. */
+  readonly checks = signal<ɵTmStudioChecks | undefined>(undefined);
+
+  /** The settings of the parameters no expression names any more, kept for the session and never saved, by name ignoring case. */
+  readonly vanished = new Map<string, TmReportParameter>();
 
   /** Below `md`, which of the definition and the preview shows. */
   readonly view = signal<'definition' | 'preview'>('definition');
@@ -242,6 +337,12 @@ export class ɵTmStudioState {
 
   /** The preview's last result, or the held one. */
   readonly result = signal<TmReportResult | undefined>(undefined);
+
+  /** The report whose result the preview holds; while it is not `preview`'s, a run of that is loading. */
+  readonly shown = signal<TmReportRef | null>(null);
+
+  /** The preview's report host, while it shows one. */
+  readonly host = signal<TmReportHost | undefined>(undefined);
 
   /** The preview's title: the Title field in the active slot, else slot 1, else the default title. */
   readonly previewTitle: Signal<string> = computed(() => {
@@ -264,9 +365,22 @@ export class ɵTmStudioState {
    * @param result - The result.
    */
   hold(result: TmReportResult): void {
+    const report = this.#inline();
     this.held.set(result);
     this.result.set(result);
-    this.preview.set(this.#inline());
+    this.preview.set(report);
+    this.shown.set(report);
+  }
+
+  /**
+   * Keeps a run's result, as the preview's host settles it.
+   *
+   * @param report - The report that ran.
+   * @param result - Its result.
+   */
+  landed(report: TmReportRef, result: TmReportResult): void {
+    this.result.set(result);
+    this.shown.set(report);
   }
 
   /** The preview's report: an unnamed inline one over the document as it stands, a new object each time. */

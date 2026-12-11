@@ -92,6 +92,8 @@ export interface TmDetailsSetup<T> {
   readonly declaration?: Signal<TmDetailsDeclaration<string> | null>;
   /** The routed page's query, which reaches a hatch's inputs; absent elsewhere. */
   readonly query?: Signal<Readonly<Record<string, string>>>;
+  /** A source page's header form, which the routed page takes from its declaration; absent for the standard one. */
+  readonly header?: Signal<'standard' | 'compact'>;
   /** A source page's crumb, which the routed page draws from its entity's list; absent or `null` for none. */
   readonly crumb?: Signal<TmDetailsCrumb | null>;
   /** What a create's save says as it lands on a source page, in place of "Saved"; absent or `null` for that. */
@@ -323,7 +325,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   readonly ɵpage: Signal<{ readonly hatch: boolean; readonly edit: boolean; readonly refresh: boolean; readonly compact: boolean }> = computed(() => {
     const setup = this.#setupOf();
     const declared = setup.declaration?.() ?? null;
-    return { hatch: setup.hatch?.() ?? false, edit: declared?.edit === 'page', refresh: declared?.refresh === 'page', compact: declared?.header === 'compact' };
+    return { hatch: setup.hatch?.() ?? false, edit: declared?.edit === 'page', refresh: declared?.refresh === 'page', compact: (declared?.header ?? setup.header?.()) === 'compact' };
   });
 
   /** A source page's own crumb, or `null` for none. Internal: the frame draws it. */

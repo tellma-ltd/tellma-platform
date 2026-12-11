@@ -404,7 +404,6 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
   protected readonly announcement = signal('');
 
   constructor() {
-    this.#l10n.ɵregisterStrings('queryex', ɵTM_QUERYEX_STRINGS_EN);
     // A popup cell editor hosts the editor as its cell's editor.
     this.#cellHost?.register(this);
 

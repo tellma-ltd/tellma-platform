@@ -249,10 +249,11 @@ export class TmDetailsPage {
     constructor();
     readonly crumb: InputSignal<TmDetailsCrumb | null>;
     readonly hatch: InputSignalWithTransform<boolean, unknown>;
+    readonly header: InputSignal<'compact' | 'standard'>;
     readonly layout: InputSignal<TmLazyComponent | Type<unknown>>;
     readonly savedAnnouncement: InputSignal<string | null>;
     readonly source: InputSignal<TmDetailsSource<unknown>>;
-    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; "hatch": { "alias": "hatch"; "required": false; "isSignal": true; }; "crumb": { "alias": "crumb"; "required": false; "isSignal": true; }; "savedAnnouncement": { "alias": "savedAnnouncement"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmDetailsPage, "tm-details-page", never, { "source": { "alias": "source"; "required": true; "isSignal": true; }; "layout": { "alias": "layout"; "required": true; "isSignal": true; }; "hatch": { "alias": "hatch"; "required": false; "isSignal": true; }; "header": { "alias": "header"; "required": false; "isSignal": true; }; "crumb": { "alias": "crumb"; "required": false; "isSignal": true; }; "savedAnnouncement": { "alias": "savedAnnouncement"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDetailsPage, never>;
 }
 

@@ -27,7 +27,9 @@ import type { TmDetailsSource } from './tm-details-source';
 // It has the host's lifecycle, header and band, but no New, pager or clone:
 // it is not an entity's routed page. It draws a crumb only when the page
 // gives one, and its layout may fill the band as a page hatch does, as the
-// report studio's edit page has both (spec 0034 §12.1).
+// report studio's edit page has both (spec 0034 §12.1). Its header may be
+// the compact one (spec 0031 §5.4), which a routed page takes from its
+// declaration.
 
 /**
  * A details page over a given source and layout: the record's header,
@@ -36,7 +38,7 @@ import type { TmDetailsSource } from './tm-details-source';
  * @example
  * ```html
  * <tm-details-page [source]="source" [layout]="layout" />
- * <tm-details-page [source]="source" [layout]="studio" hatch [crumb]="{ url: reportUrl }" />
+ * <tm-details-page [source]="source" [layout]="studio" hatch header="compact" [crumb]="{ url: reportUrl }" />
  * ```
  */
 @Component({
@@ -63,6 +65,13 @@ export class TmDetailsPage {
   /** Whether the layout fills the band as the whole body region, with its own scroll, as a page hatch does; it does not when omitted. */
   readonly hatch: InputSignalWithTransform<boolean, unknown> = input(false, { transform: booleanAttribute });
 
+  /**
+   * The header's form: `compact` is one title row ending in the page's
+   * action bar, which shows the page's primary actions in every mode, as a
+   * hatch's compact header does; the standard header when omitted.
+   */
+  readonly header: InputSignal<'standard' | 'compact'> = input<'standard' | 'compact'>('standard');
+
   /** The link above the title, such as back to the record's own page; none when omitted. */
   readonly crumb: InputSignal<TmDetailsCrumb | null> = input<TmDetailsCrumb | null>(null);
 
@@ -77,6 +86,7 @@ export class TmDetailsPage {
       layout: this.layout,
       routed: false,
       hatch: this.hatch,
+      header: this.header,
       crumb: this.crumb,
       saved: this.savedAnnouncement,
     });

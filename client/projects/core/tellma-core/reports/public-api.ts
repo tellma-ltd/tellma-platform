@@ -32,6 +32,7 @@ export {
   type TmReportRefresh,
 } from './src/tm-report-context';
 export { TmReportCell } from './src/tm-report-cell';
+export { ɵinjectTmReportVisible } from './src/tm-report-visible';
 
 // The report pages: the core.Report declaration's details and search hatches, and the coded report route's page.
 export { TmCodedReportPage, TmReportPage } from './src/tm-report-page';

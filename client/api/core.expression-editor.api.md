@@ -185,6 +185,7 @@ export function tmQxInsert(text: string, caret: number, insertion: string): {
 
 // @public
 export interface TmQxParameter {
+    readonly comparedWith?: readonly string[];
     readonly conflicting: boolean;
     readonly entity?: string;
     readonly name: string;
