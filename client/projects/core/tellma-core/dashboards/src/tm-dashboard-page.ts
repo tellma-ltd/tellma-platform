@@ -64,8 +64,10 @@ import X from 'lucide/dist/esm/icons/x.mjs';
 import { ɵtmWidgetSources } from './tm-bind-widget-arguments';
 import { ɵTM_DASHBOARD_BAR, ɵtmTileBucket, type TmHeldTile } from './tm-dashboard-context';
 import { TmDashboardGrid, type TmTileState } from './tm-dashboard-grid';
+import type { TmDashboardTile } from './tm-dashboard-tile';
 import { tmDashboardModel, type TmDashboardModel } from './tm-dashboard-model';
 import { ɵtmDashboardPageStrings } from './tm-dashboard-page-strings';
+import { tmPrepareDashboards } from './tm-dashboard-setup';
 
 // The stored dashboard's page (spec 0035 §12), the `core.Dashboard` details
 // host's `page` hatch and a chunk of its own. The host draws the compact
@@ -159,6 +161,14 @@ function sameArgs(a: TmReportArgs, b: TmReportArgs): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => key in b && JSON.stringify(a[key]) === JSON.stringify(b[key]));
 }
 
+/** What shows a dashboard's tiles, the grid or the editor, as the page reads it. */
+interface TmTileSurface {
+  /** Each tile's state, in reading order. */
+  readonly tiles: Signal<readonly TmTileState[]>;
+  /** The tiles' components, in reading order. */
+  readonly ɵtileViews: Signal<readonly TmDashboardTile[]>;
+}
+
 /**
  * The stored dashboard's page: the parameter bar in the header's band, the
  * grid of its widgets, its actions and present mode. Internal:
@@ -183,12 +193,19 @@ function sameArgs(a: TmReportArgs, b: TmReportArgs): boolean {
       }
     </ng-template>
 
-    @if (ready()) {
+    @if (ready() && details.mode() !== 'view') {
+      <!-- Edit and create mode: the editor, a chunk of its own, in the grid's place -->
+      @if (editor(); as component) {
+        <ng-container #editorOutlet [ngComponentOutlet]="component" [ngComponentOutletInputs]="{ label: title(), parameters: args(), held: held() }" />
+      }
+    } @else if (ready()) {
       @if (model().widgets.length === 0) {
         <!-- No widgets: the empty state, which offers to add some to a user who may edit -->
         <tm-empty-state icon="layout-dashboard" [heading]="text('empty')">
           @if (details.can.edit()) {
-            <button tmButton tmEmptyStateActions type="button" variant="primary" (click)="details.edit()">{{ text('addWidgets') }}</button>
+            <button tmButton tmEmptyStateActions type="button" variant="primary" (pointerenter)="prefetch()" (focus)="prefetch()" (click)="details.edit()">
+              {{ text('addWidgets') }}
+            </button>
           }
         </tm-empty-state>
       } @else {
@@ -206,8 +223,8 @@ function sameArgs(a: TmReportArgs, b: TmReportArgs): boolean {
             [refreshMinutes]="model().refreshMinutes"
             [view]="view()"
             [presenting]="presenting()"
-            [mode]="details.mode() === 'view' ? 'view' : 'edit'"
-            [held]="held"
+            mode="view"
+            [held]="held()"
           />
         </div>
       }
@@ -253,6 +270,15 @@ export class TmDashboardPage {
   /** The grid, once it renders. */
   private readonly grid = viewChild<TmDashboardGrid>('grid');
 
+  /**
+   * What shows the tiles: the grid in view mode, the editor in edit and
+   * create mode. The page context, the parameter bar's agreed defaults, the
+   * page state a return restores and the visit's telemetry read whichever shows.
+   */
+  readonly #surface: Signal<TmTileSurface | undefined> = computed(
+    () => this.grid() ?? (this.editorOutlet()?.componentInstance as TmTileSurface | null | undefined) ?? undefined,
+  );
+
   /** The dashboard's id; `null` while it has none. */
   protected readonly id: Signal<number | null> = computed(() => {
     const id = Number(this.details.id());
@@ -287,8 +313,17 @@ export class TmDashboardPage {
   /** Whether the page shows its body: the record and the arguments are read. */
   protected readonly ready: Signal<boolean> = computed(() => this.#args() !== null);
 
-  /** What a return restores of each report tile, read once as the page opens. */
-  protected held: Readonly<Record<string, TmHeldTile>> = {};
+  /** What each report tile shows at once: a return's, read as the page opens, then what the grid or the editor last showed as the other takes over. */
+  protected readonly held = signal<Readonly<Record<string, TmHeldTile>>>({});
+
+  /** The editor's component, once its chunk loads. */
+  protected readonly editor = signal<Type<unknown> | null>(null);
+
+  /** The editor's chunk, once asked for. */
+  #editorChunk: Promise<Type<unknown>> | null = null;
+
+  /** The editor, while it shows; the parameter bar's outlet is another. */
+  private readonly editorOutlet = viewChild('editorOutlet', { read: NgComponentOutlet });
 
   /** The URL's query, kept current with each navigation. */
   readonly #query = signal(this.#queryOf(this.#router.url));
@@ -313,7 +348,7 @@ export class TmDashboardPage {
 
   /** Each report tile with its shown result, in reading order. */
   readonly #reports = computed(() =>
-    (this.grid()?.ɵtileViews() ?? []).flatMap((view) => (view.tile().report === null ? [] : [{ tile: view.tile(), result: view.ɵresult() }])),
+    (this.#surface()?.ɵtileViews() ?? []).flatMap((view) => (view.tile().report === null ? [] : [{ tile: view.tile(), result: view.ɵresult() }])),
   );
 
   /** The values each unset dashboard parameter takes on every tile it feeds, when they all agree. */
@@ -347,8 +382,11 @@ export class TmDashboardPage {
     run: () => this.grid()?.refreshAll(),
   };
 
-  /** Registers its glyphs, reads the arguments, and registers its actions, page context, page state and telemetry. */
+  /** Registers its glyphs and strings, reads the arguments, and registers its actions, page context, page state and telemetry. */
   constructor() {
+    // --- The entry point's strings and glyphs, which the editor's tiles and gallery read even where no grid renders, as on a new dashboard ---
+    tmPrepareDashboards();
+
     // --- The glyphs the page draws that the app has not registered ---
     const icons = inject(TmIconRegistry);
     const missing = Object.entries(ICONS).filter(([name]) => icons.get(name) === undefined);
@@ -408,6 +446,7 @@ export class TmDashboardPage {
     });
 
     this.#registerActions(this.#registerContext());
+    this.#editMode();
     this.#presentMode();
     this.#watchTiles();
     this.#destroyRef.onDestroy(() => this.#remember());
@@ -475,7 +514,7 @@ export class TmDashboardPage {
         reruns += rerun ? 1 : 0;
         held[widget.key] = rerun ? { ...tile, rerun } : tile;
       }
-      this.held = held;
+      this.held.set(held);
       if (reruns > 0) {
         this.#telemetry.event('tm.dashboard.refreshed', { trigger: 'resume', tiles: ɵtmTileBucket(reruns) });
       }
@@ -596,13 +635,13 @@ export class TmDashboardPage {
   /** Remembers the arguments, each report tile's result and view, and the scroll, as the page is left. */
   #remember(): void {
     const key = this.#stateKey();
-    const grid = untracked(this.grid);
-    if (key === null || untracked(this.#args) === null || grid === undefined) {
+    const surface = untracked(this.#surface);
+    if (key === null || untracked(this.#args) === null || surface === undefined) {
       return;
     }
-    // What each report tile shows: its result, view and the end of its last run.
+    // What each report tile shows, on the grid or the editor: its result, view and the end of its last run.
     const held = Object.fromEntries(
-      untracked(grid.ɵtileViews).flatMap((view) => {
+      untracked(surface.ɵtileViews).flatMap((view) => {
         const tile = view.ɵheld();
         return tile === undefined ? [] : [[view.tile().key, tile]];
       }),
@@ -860,13 +899,15 @@ export class TmDashboardPage {
       title: this.title,
       status: computed(() => this.details.status()),
       state: computed(() => {
-        const types = new Map(this.model().widgets.map((widget) => [widget.key, widget.type]));
+        // The tiles of whichever shows them: the grid, or the editor while editing.
+        const surface = this.#surface();
+        const types = new Map((surface?.ɵtileViews() ?? []).map((view) => [view.tile().key, view.tile().type]));
         return {
           dashboard: this.id(),
           mode: this.details.mode(),
           present: this.presenting(),
           parameters: this.args() as TmJsonObject,
-          widgets: (this.grid()?.tiles() ?? []).map((tile) => ({
+          widgets: (surface?.tiles() ?? []).map((tile) => ({
             key: tile.key,
             type: types.get(tile.key) ?? null,
             title: tile.title,
@@ -1045,6 +1086,89 @@ export class TmDashboardPage {
   }
 
   // ---------------------------------------------------------------------------
+  // Edit mode
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Loads the editor's chunk, once; Edit's menu entry, the More menu that
+   * holds it and the empty state's Add widgets ask for it ahead of the
+   * click. Internal: the template's prefetch calls it.
+   *
+   * @returns The editor's component.
+   */
+  prefetch(): Promise<Type<unknown>> {
+    // A failed load is forgotten, so the next ask, a hover's or Edit's, loads again.
+    this.#editorChunk ??= this.ɵloadEditor().catch((error: unknown) => {
+      this.#editorChunk = null;
+      throw error;
+    });
+    return this.#editorChunk;
+  }
+
+  /**
+   * Loads the editor's chunk. Internal: a test stands in for the network.
+   *
+   * @returns The editor's component.
+   */
+  ɵloadEditor = (): Promise<Type<unknown>> => import('./tm-dashboard-editor').then((module) => module.TmDashboardEditor as Type<unknown>);
+
+  // spec 0035 §13
+  /**
+   * Swaps the editor in for the grid in edit and create mode: its chunk
+   * loads ahead of Edit's click, on the pointer or focus
+   * reaching the More menu or Edit; each side hands the other what its
+   * tiles show, so neither runs a tile again.
+   */
+  #editMode(): void {
+    // --- The chunk, ahead of Edit: the More menu's trigger and Edit's entry, while the record may be edited ---
+    const ahead = (event: Event): void => {
+      const target = event.target as Element | null;
+      if (target?.closest?.('[data-tm-action="details.edit"], .tm-page-action-bar__more') != null && untracked(this.details.can.edit)) {
+        void this.prefetch().catch(() => undefined);
+      }
+    };
+    this.#document.addEventListener('pointerover', ahead, true);
+    this.#document.addEventListener('focusin', ahead, true);
+    this.#destroyRef.onDestroy(() => {
+      this.#document.removeEventListener('pointerover', ahead, true);
+      this.#document.removeEventListener('focusin', ahead, true);
+    });
+
+    // --- The swap: the side that leaves hands over what its tiles show; the editor loads when first needed ---
+    let editing: boolean | null = null;
+    effect(() => {
+      const now = this.details.mode() !== 'view';
+      untracked(() => {
+        if (editing !== null && now !== editing) {
+          const editor = this.editorOutlet()?.componentInstance as { ɵheld?: () => Readonly<Record<string, TmHeldTile>> } | null | undefined;
+          const grid = this.grid();
+          const held = now
+            ? grid === undefined
+              ? null
+              : Object.fromEntries(
+                  untracked(grid.ɵtileViews).flatMap((view) => {
+                    const tile = view.ɵheld();
+                    return tile === undefined ? [] : [[untracked(view.tile).key, tile]];
+                  }),
+                )
+            : (editor?.ɵheld?.() ?? null);
+          if (held !== null) {
+            this.held.set(held);
+          }
+        }
+        editing = now;
+        if (now && this.editor() === null) {
+          // A failed load is said, and the next edit asks for the chunk again.
+          this.prefetch().then(
+            (component) => this.editor.set(component),
+            () => void this.#injector.get(LiveAnnouncer).announce(this.text('editorFailed'), 'assertive'),
+          );
+        }
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // Telemetry
   // ---------------------------------------------------------------------------
 
@@ -1054,8 +1178,7 @@ export class TmDashboardPage {
     const reported = new Set<string>();
     let opened = false;
     effect(() => {
-      const grid = this.grid();
-      const tiles: readonly TmTileState[] = grid?.tiles() ?? [];
+      const tiles: readonly TmTileState[] = this.#surface()?.tiles() ?? [];
       untracked(() => {
         // --- Each tile's waiting, not-available, denied and stale state, once per tile per visit ---
         for (const tile of tiles) {

@@ -246,6 +246,12 @@ export interface TmWidgetRun {
 }
 
 // @public
+export interface TmWidgetSettingsEditorInputs {
+    readonly change: (settings: TmJson | null) => void;
+    readonly settings: TmJson | null;
+}
+
+// @public
 export interface TmWidgetTick {
     readonly background: boolean;
     readonly clear: boolean;

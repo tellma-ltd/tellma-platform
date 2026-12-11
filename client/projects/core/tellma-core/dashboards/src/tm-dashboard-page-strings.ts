@@ -27,6 +27,7 @@ export const TM_DASHBOARD_PAGE_STRINGS_EN = {
   reportDefault: 'Report default',
   empty: 'This dashboard has no widgets yet',
   addWidgets: 'Add widgets',
+  editorFailed: "The editor couldn't be loaded.",
 } as const satisfies TmStringTree;
 
 /**

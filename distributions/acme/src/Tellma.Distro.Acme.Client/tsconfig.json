@@ -30,6 +30,7 @@
       "@tellma/locale-ar/dashboards-strings": ["../../../../client/projects/locale/tellma-locale-ar/dashboards-strings/public-api.ts"],
       "@tellma/locale-ar/reports-strings": ["../../../../client/projects/locale/tellma-locale-ar/reports-strings/public-api.ts"],
       "@tellma/locale-ar/studio-strings": ["../../../../client/projects/locale/tellma-locale-ar/studio-strings/public-api.ts"],
+      "@tellma/locale-ar/dashboard-editor-strings": ["../../../../client/projects/locale/tellma-locale-ar/dashboard-editor-strings/public-api.ts"],
       "@tellma/locale-ar/platform-strings": ["../../../../client/projects/locale/tellma-locale-ar/platform-strings/public-api.ts"],
       "@tellma/locale-ar/admin-strings": ["../../../../client/projects/locale/tellma-locale-ar/admin-strings/public-api.ts"],
       "@tellma/locale-ar/details-strings": ["../../../../client/projects/locale/tellma-locale-ar/details-strings/public-api.ts"],

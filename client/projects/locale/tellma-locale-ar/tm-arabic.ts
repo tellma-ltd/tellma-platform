@@ -42,6 +42,7 @@ export function tmArabic(): TmLanguageDefinition {
         import('@tellma/locale-ar/pins-strings'),
         import('@tellma/locale-ar/details-strings'),
         import('@tellma/locale-ar/dashboards-strings'),
+        import('@tellma/locale-ar/dashboard-editor-strings'),
         import('@tellma/locale-ar/reports-strings'),
         import('@tellma/locale-ar/studio-strings'),
         import('@tellma/locale-ar/queryex-strings'),

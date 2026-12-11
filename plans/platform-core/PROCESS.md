@@ -123,6 +123,10 @@ A checkpoint off the two-review list has two commits; one on it has three. Fix c
 even when a review changes nothing: they then carry only the review file with its responses.
 PC-000 and `PC-Fnn` fixes take Review 1 only.
 
+Once Tier 3 is implemented, the open `PC-Fnn` items run in batches of five (D-517). Each batch
+`PC-FBnn` gets one fix agent, one commit, one Review 1 covering all five, one fix round and one
+integrate CI gate.
+
 An item holds (D-087) when, after its last fix round, other items are ahead of it in the release
 queue (§5.1). A held item does not merge platform-core or re-run the gates. It checks for
 conflicts with `git merge-tree`, reports them and pushes only its branch. It merges once, when the

@@ -80,5 +80,6 @@ export const TM_DASHBOARDS_STRINGS_AR: TmStringTree = {
     reportDefault: 'القيمة الافتراضية للتقرير',
     empty: 'لا تحتوي لوحة المعلومات هذه على أدوات بعد',
     addWidgets: 'إضافة أدوات',
+    editorFailed: 'تعذّر تحميل المحرر.',
   },
 };
