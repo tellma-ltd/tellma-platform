@@ -1,0 +1,338 @@
+// Copyright (c) Tellma Ltd. All rights reserved.
+//
+// This source code is licensed under the Apache-2.0 license found in the
+// LICENSE file in the root directory of this source tree.
+
+import type { Page } from '@playwright/test';
+
+import { type AcmeLanguage, expect, test } from '../support/acme';
+import {
+  DASHBOARD,
+  GRID_GAP,
+  GRID_ROW,
+  type StoredDashboard,
+  boxesOf,
+  dashboardAction,
+  deleteDashboards,
+  holdRuns,
+  recordTileRuns,
+  saveSalesOverview,
+  tilesSettled,
+} from '../support/dashboards';
+import { openTenant } from '../support/details';
+import { holdUserWrites, releaseUserWrites } from '../support/entity';
+import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { switchLanguage } from '../support/reports';
+import { type Box, restoreLanguage, storedLanguage } from '../support/shell';
+
+// The dashboard's stable layout (spec 0035 §8, §18's UI rules), over the
+// real server: every tile keeps its box, and each report tile its status
+// line, across the skeleton the open draws while the runs are held, the
+// data that replaces it, a silent refresh the scheduler starts under
+// Playwright's clock, a silent refresh that fails, a forced refresh that
+// fails, and a language switch, where the boxes mirror; and the page never
+// shifts. A tile is nine 30 px rows high, 10 px apart, whatever it shows.
+// The grid lays the tiles side by side from a column 768 px wide, and one
+// above another in reading order below it; from 1,920 px it is a centred
+// column 1,600 px wide, and present mode lifts the cap. The pull-request
+// tier checks the widths the flows' users meet most, 1,440 px in English
+// and 390 px in Arabic, and 1,920 px for the cap; the nightly tier every
+// width in both languages. Each flow saves "Sales overview" of its own,
+// refreshed every minute, and deletes it when it ends; the preference and
+// locale writes the page sends are held, and a switched language is put
+// back and read back.
+
+/** A report tile's status line, which holds its row before the first result. */
+const STATUS = `${DASHBOARD.tile} .tm-dashboard-tile__status`;
+
+/** The height of a tile nine rows high. */
+const NINE_ROWS = 9 * GRID_ROW + 8 * GRID_GAP;
+
+/** The width of the grid's centred column. */
+const COLUMN_CAP = 1600;
+
+/** The widths the layout is checked at, and the language each is checked in on pull requests. */
+const WIDTHS: readonly { readonly width: number; readonly pr: AcmeLanguage | null }[] = [
+  { width: 390, pr: 'ar' },
+  { width: 768, pr: null },
+  { width: 992, pr: null },
+  { width: 1440, pr: 'en' },
+  { width: 1920, pr: 'en' },
+  { width: 2560, pr: null },
+];
+
+/** The dashboard a flow saved, deleted when it ends. */
+let saved: StoredDashboard | null = null;
+
+/** The `Tellma-Client` header the app sends. */
+let client = '';
+
+/** The shared administrator's stored language as the flow found it. */
+let language: string | null = null;
+
+/**
+ * The tiles' boxes.
+ *
+ * @param page - The page.
+ * @returns The boxes, in DOM order.
+ */
+function measure(page: Page): Promise<Box[]> {
+  return boxesOf(page.locator(DASHBOARD.tile));
+}
+
+/**
+ * The boxes of the tiles and the report tiles' status lines, from the grid's
+ * block start and the inline start of its language, so a language whose
+ * title row is taller moves none of them.
+ *
+ * @param page - The page.
+ * @param rtl - Whether the language reads right to left.
+ * @returns The boxes, in DOM order.
+ */
+async function inGrid(page: Page, rtl: boolean): Promise<Box[]> {
+  const grid = (await boxesOf(page.locator(DASHBOARD.grid)))[0]!;
+  const parts = await boxesOf(page.locator(`${DASHBOARD.tile}, ${STATUS}`));
+  return parts.map((box) => ({
+    ...box,
+    x: rtl ? grid.x + grid.width - box.x - box.width : box.x - grid.x,
+    y: box.y - grid.y,
+  }));
+}
+
+/**
+ * The grid's box, the box inside its padding that the tiles fill, and the
+ * band's box, which the grid's column is centred in.
+ *
+ * @param page - The page.
+ * @returns The three, rounded to the pixel.
+ */
+function columnAndBand(
+  page: Page,
+): Promise<{ readonly grid: Box; readonly tiles: Box; readonly band: Box }> {
+  return page.locator(DASHBOARD.grid).evaluate((grid) => {
+    const round = (rect: { x: number; y: number; width: number; height: number }): Box => ({
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    });
+    const outer = grid.getBoundingClientRect();
+    const style = getComputedStyle(grid);
+    const start = parseFloat(style.paddingLeft);
+    const end = parseFloat(style.paddingRight);
+    return {
+      grid: round(outer),
+      tiles: round({
+        x: outer.x + start,
+        y: outer.y,
+        width: outer.width - start - end,
+        height: outer.height,
+      }),
+      band: round(grid.parentElement!.getBoundingClientRect()),
+    };
+  });
+}
+
+test.describe('the dashboard geometry', () => {
+  test.beforeEach(async ({ page, cast }) => {
+    client = await openTenant(page, cast.admin);
+    language = await storedLanguage(page.context());
+    await holdUserWrites(page.context());
+    saved = await saveSalesOverview(page, client, { refreshMinutes: 1 });
+  });
+
+  test.afterEach(async ({ page }) => {
+    if (saved !== null && !page.isClosed()) {
+      await deleteDashboards(page, client, [saved.id]);
+      saved = null;
+    }
+    if (!page.isClosed()) {
+      await releaseUserWrites(page);
+      await restoreLanguage(page.context(), language);
+    }
+  });
+
+  test('the tiles keep their boxes across the skeleton, the data, a silent refresh and two failures, with no shift', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await recordShifts(page);
+    await page.clock.install();
+    const runs = await holdRuns(page.context());
+    const sent = await recordTileRuns(page.context());
+    const statuses: Record<string, Box[]> = {};
+
+    // --- The skeleton, every run held ---
+    await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
+    await expect.poll(() => runs.held()).toBe(2);
+    await expect(page.locator(`${DASHBOARD.tile} .tm-report-host__skeleton`)).toHaveCount(2);
+    const skeleton = await measure(page);
+    expect(skeleton).toHaveLength(3);
+    expect(
+      skeleton.map((box) => box.height),
+      'tiles nine rows high',
+    ).toEqual([NINE_ROWS, NINE_ROWS, NINE_ROWS]);
+    statuses['skeleton'] = await boxesOf(page.locator(STATUS));
+
+    // --- The data ---
+    await runs.release();
+    await tilesSettled(page);
+    expect(await measure(page), 'the data against the skeleton').toEqual(skeleton);
+    statuses['data'] = await boxesOf(page.locator(STATUS));
+
+    // --- A silent refresh the scheduler starts a minute on ---
+    await page.clock.fastForward('01:05');
+    await expect.poll(() => sent.length).toBe(4);
+    await tilesSettled(page);
+    expect(await measure(page), 'after a silent refresh').toEqual(skeleton);
+
+    // --- A silent refresh that fails: the held output stays ---
+    await runs.fail();
+    await page.clock.fastForward('01:05');
+    await expect.poll(() => sent.length).toBeGreaterThanOrEqual(6);
+    await tilesSettled(page);
+    await expect(page.locator(`${DASHBOARD.tile} .tm-report-host__skeleton`)).toHaveCount(0);
+    expect(await measure(page), 'after a failed silent refresh').toEqual(skeleton);
+
+    // --- A forced refresh that fails: each report tile shows its failure in its box ---
+    await dashboardAction(page, 'dashboard.refresh').click();
+    await expect(page.locator(`${DASHBOARD.tile} tm-report-host[data-status="error"]`)).toHaveCount(
+      2,
+    );
+    expect(await measure(page), 'after a failed forced refresh').toEqual(skeleton);
+    const shifts = await settledShifts(page);
+
+    // The status line holds an 8 px skeleton bar before the first result and an 18 px line of
+    // text after it, so the body below it moves 10 px down when the data lands, and the page
+    // records the shift, where the rule asks that the line keep its row. A known gap, pinned as
+    // it stands so its fix shows; the steps above fail as usual.
+    test.fail(true, "A report tile's status line is 10 px shorter before its first result.");
+    expect(statuses['data'], 'the status lines with data, against the skeleton').toEqual(
+      statuses['skeleton'],
+    );
+    expect(
+      shifts.map((shift) => shift.value),
+      describeShifts(shifts),
+    ).toEqual([]);
+  });
+
+  test('a silent refresh that fails marks the held numbers stale, in the same boxes', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.install();
+    const runs = await holdRuns(page.context());
+    runs.pass();
+    const sent = await recordTileRuns(page.context());
+    await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
+    await tilesSettled(page);
+    const loaded = await boxesOf(page.locator(`${DASHBOARD.tile}, ${STATUS}`));
+
+    // --- The scheduler's next runs fail: the output stays, and the boxes with it ---
+    await runs.fail();
+    await page.clock.fastForward('01:05');
+    await expect.poll(() => sent.length).toBeGreaterThanOrEqual(4);
+    await tilesSettled(page);
+    expect(await boxesOf(page.locator(DASHBOARD.tile))).toEqual(
+      loaded.filter((_, index) => index % 2 === 0),
+    );
+
+    // A failed silent run leaves the host ready over its held result, so the tile reads the
+    // held time and clears the marker its failure should set. A known gap, pinned as it stands
+    // so its fix shows; the steps above fail as usual.
+    test.fail(true, 'A silent refresh that fails never marks the tile stale.');
+    await expect(page.locator(`${DASHBOARD.tile} .tm-dashboard-tile__stale`)).toHaveCount(2);
+    expect(await boxesOf(page.locator(`${DASHBOARD.tile}, ${STATUS}`))).toEqual(loaded);
+  });
+
+  test('a language switch keeps the boxes, their edges mirrored', async ({ page, lang }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
+    await tilesSettled(page);
+    const before = await inGrid(page, lang === 'ar');
+
+    // --- The other language: the same boxes in the grid, measured from the language's own start ---
+    const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
+    await switchLanguage(page, lang, other);
+    await tilesSettled(page);
+    expect(await inGrid(page, other === 'ar')).toEqual(before);
+  });
+
+  for (const { width, pr } of WIDTHS) {
+    for (const language of ['en', 'ar'] as const) {
+      test(
+        `at ${width} px in ${language === 'en' ? 'English' : 'Arabic'}, the tiles keep their boxes from the skeleton to the data, in the layout and the column the width takes`,
+        { tag: pr === language ? [] : ['@nightly'] },
+        async ({ page, lang }) => {
+          test.skip(lang !== language, `This test runs in ${language} only.`);
+          await page.setViewportSize({ width, height: 900 });
+          const runs = await holdRuns(page.context());
+
+          // --- The skeleton, then the data, in the same boxes ---
+          await page.goto(`/1/dashboards/${saved!.id}?p.Year=2024`);
+          await expect.poll(() => runs.held()).toBe(2);
+          const skeleton = await measure(page);
+          await runs.release();
+          await tilesSettled(page);
+          expect(await measure(page), 'the data against the skeleton').toEqual(skeleton);
+
+          // --- The layout: side by side from a 768 px column, else one above another in reading order ---
+          const tiles = await boxesOf(page.locator(DASHBOARD.tile));
+          const { grid, tiles: inner, band } = await columnAndBand(page);
+          expect(tiles.every((box) => box.height === NINE_ROWS)).toBe(true);
+          if (inner.width >= 768) {
+            expect(tiles[0]!.y, 'the two report tiles side by side').toBe(tiles[1]!.y);
+            expect(tiles[2]!.y).toBeGreaterThan(tiles[0]!.y);
+          } else {
+            expect(tiles.map((box) => [box.x, box.width])).toEqual(
+              tiles.map(() => [inner.x, inner.width]),
+            );
+            expect(tiles.map((box) => box.y)).toEqual(
+              [...tiles.map((box) => box.y)].sort((a, b) => a - b),
+            );
+          }
+          expect(
+            width < 768 ? inner.width < 768 : true,
+            'a phone takes the one-column layout',
+          ).toBe(true);
+          expect(width >= 1440 ? inner.width >= 768 : true, 'a desktop takes the wide layout').toBe(
+            true,
+          );
+          // Nothing scrolls sideways.
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+            ),
+          ).toBe(true);
+
+          // --- The column: the tiles capped at 1,600 px and centred once the band is wider; else the band's width ---
+          if (band.width > grid.width) {
+            expect(inner.width).toBe(COLUMN_CAP);
+            const before = grid.x - band.x;
+            const after = band.x + band.width - grid.x - grid.width;
+            expect(Math.abs(before - after), 'the column centred').toBeLessThanOrEqual(1);
+
+            // --- Present mode lifts the cap: the grid takes the band's whole width ---
+            await dashboardAction(page, 'dashboard.present').click();
+            await expect(page).toHaveURL(/[?&]present=/);
+            await expect
+              .poll(async () => {
+                const presented = await columnAndBand(page);
+                return [
+                  presented.grid.width === presented.band.width,
+                  presented.tiles.width > COLUMN_CAP,
+                ];
+              })
+              .toEqual([true, true]);
+            await page.keyboard.press('Escape');
+            await expect(page).not.toHaveURL(/[?&]present=/);
+            await expect.poll(async () => (await columnAndBand(page)).tiles.width).toBe(COLUMN_CAP);
+          } else {
+            expect(inner.width, 'no cap below 1,600 px of tiles').toBeLessThanOrEqual(COLUMN_CAP);
+            expect(grid.width).toBe(band.width);
+          }
+        },
+      );
+    }
+  }
+});

@@ -32,6 +32,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
+├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
 └── specs/                   # the flows
 ```
@@ -334,6 +335,18 @@ the development host on `ACME_WEB` or with another worktree.
   continued before it is unrouted. The telemetry a step sends is read with `recordTelemetry` and
   `sentTelemetry` before the next full navigation, which loses the batch the page sends as it
   unloads.
+- The dashboard and home flows (spec 0035) take their parts from `support/dashboards.ts`: the
+  texts in both languages (`DASHBOARD_TEXT`), the page's tiles and the editor's cells (`tile`,
+  `cell`, `placement`, `tilesSettled`), the editor (`openEditor`, `cancelEdit`, `dragTowardStart`)
+  and its announcements (`recordAnnouncements`), and "Sales overview", the Customer and Year
+  dashboard over the stored pivot, the coded credit exposure report and My assignments, which each
+  flow saves through the server under a fresh title and deletes when it ends
+  (`saveSalesOverview`, `deleteDashboards`). The tile runs go through the service worker, so a
+  flow records them with the headers each was sent with (`recordTileRuns`), holds, passes or fails
+  them on the context (`holdRuns`), and reads which of them the app itself aborted
+  (`recordRunFetches`, `runFetches`). A flow that times the scheduler installs Playwright's clock
+  before the page opens and moves it with `fastForward`. A flow that opens a dashboard holds the
+  user's writes (`holdUserWrites`), since the page remembers its parameters.
 - Tag a test `@nightly` or `@perf` for the nightly tier, `@cross-engine` for a behaviour each engine
   implements natively (such as a text drop and its undo), which the `firefox` and `webkit`
   projects run in English in the nightly tier, and `@quarantine` to take a flaky test out of the
