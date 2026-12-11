@@ -414,6 +414,7 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
   - Spec 0024 §12 sets the route at 80. It has been raised many times since (D-428 and later), well past D-031's three-raise trigger.
   - The credit exposure launcher patch adds 0.04–0.05 KB to Acme initialJs (244.56 of 245) and 0.03–0.04 to corePrimaryFirstFrame (56.40 of 56.5). That entry has to sit in the feature declaration, and it is accepted.
 - **Ruling (interim; nothing waits on Ahmad):** detailsRoute is raised to 92.5, the card keeps its skeleton, and the deferral is declared as a deviation.
+- Addendum (PC-201 fix2): the card is shown only to readers of `acme.SalesInvoiceLine` (spec 0034 §2.1). detailsRoute now measures 92.41 of 92.5.
 - **For Ahmad:** set the Acme detailsRoute figure (spec 0024 §12 says 80 and the route now measures about 92.4), or cut the Customer sales card from Acme.
 
 ## D-515 — PC-201 may run its own e2e specs locally
@@ -423,6 +424,9 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
   - The whole suite, Firefox/WebKit and visual baseline updates stay CI-only.
   - Local runs use the Docker SQL container (`TELLMA_E2E_SQL=container`) while LocalDB is unavailable on this machine.
   - The same exception applies to a CI fix's single failing spec (as in PC-200's CI fix).
+- Addendum (2026-12-11): extended to PC-205, which is also an e2e-only checkpoint.
+  - PC-201's CI rounds showed that per-spec runs miss leaks between specs: the shared admin's language, data other specs post, and a tile's first run landing late.
+  - So PC-205 also runs its specs, plus the specs that follow them alphabetically, on one worker and one database before it integrates.
 
 ## D-514 — First-navigation chunk failure reloads once (PC-200 CI fix)
 
