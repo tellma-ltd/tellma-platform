@@ -96,6 +96,14 @@ test.describe('entity language switch', () => {
     expect((await record).status()).toBe(200);
     const title = page.getByRole('heading', { level: 1 });
     await expect(title).toHaveText(`C-001 - ${FIRST_CUSTOMER[lang].name}`, { timeout: 15_000 });
+    // The page's sales card runs its report once the layout shows, after the record's read: the
+    // switch waits for that run to land too, so it is not taken for one the switch set off. The
+    // switch itself re-labels the card with no run (spec 0034 §3.5).
+    await expect(page.locator('main tm-report-host')).toHaveAttribute(
+      'data-status',
+      /^(?:ready|waiting|error)$/,
+      { timeout: 15_000 },
+    );
 
     const reads = recordEntityReads(page);
     await switchLanguage(page, lang, other);

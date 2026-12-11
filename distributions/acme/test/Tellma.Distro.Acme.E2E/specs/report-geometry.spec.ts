@@ -19,7 +19,7 @@ import {
   reportSettled,
   switchLanguage,
 } from '../support/reports';
-import { type Box, boxes } from '../support/shell';
+import { type Box, boxes, restoreLanguage, storedLanguage } from '../support/shell';
 
 // Stable layout (spec 0034 §3.3, §15's UI rules): the report page's header,
 // its parameter band and its output box keep their place and size across the
@@ -93,14 +93,37 @@ async function openPivot(page: Page): Promise<Measured> {
   return measure(page);
 }
 
+/**
+ * Ends a flow: releases its held user writes and closes its page, then puts
+ * the shared administrator's stored language back and reads it back, so a
+ * locale write that got past the held routes as the page left cannot
+ * outlive the flow.
+ *
+ * @param page - The flow's page.
+ * @param language - The stored language as the flow found it.
+ */
+async function endFlow(page: Page, language: string | null): Promise<void> {
+  await releaseUserWrites(page);
+  await restoreLanguage(page.context(), language);
+}
+
 test.describe('report geometry', () => {
+  /** The user writes the flow's pages sent, held unanswered. */
+  let held: readonly Route[] = [];
+  /** The shared administrator's stored language as the flow found it. */
+  let language: string | null = null;
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.admin);
-    await holdUserWrites(page.context());
+    language = await storedLanguage(page.context());
+    held = await holdUserWrites(page.context());
   });
 
   test.afterEach(async ({ page }) => {
-    await releaseUserWrites(page);
+    // A flow that ended itself has done both already.
+    if (!page.isClosed()) {
+      await endFlow(page, language);
+    }
   });
 
   test('the header, the band and the output keep their boxes across a reload, an error and no data', async ({
@@ -182,8 +205,19 @@ test.describe('report geometry', () => {
     const loaded = await openPivot(page);
     const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
     await switchLanguage(page, lang, other);
+    // The switch's locale write leaves 600 ms after it and is held, before the pin below can end
+    // the flow: a write still queued when the page leaves goes out with the page's departure, which
+    // can outrun the held routes and change the shared administrator's stored language.
+    await expect
+      .poll(() =>
+        held.some((route) => new URL(route.request().url()).pathname.endsWith('/users/me/locale')),
+      )
+      .toBe(true);
     await reportSettled(page);
     const switched = blockOf(await measure(page), other === 'ar', width);
+    // The flow ends before the pin below, so a failure to restore the stored language fails the
+    // test rather than passing for the pinned gap.
+    await endFlow(page, language);
 
     // The Arabic text sets the title row and the band 4 px taller than the English, and the
     // output box 4 px lower: the page's heights follow the language's line height, where the rule

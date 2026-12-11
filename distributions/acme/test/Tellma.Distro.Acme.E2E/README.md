@@ -310,7 +310,11 @@ the development host on `ACME_WEB` or with another worktree.
   pivot's grid and its sticky columns (`pivotGrid`, `stickyCount`, `expectedSticky`), the stored
   reports a flow saves and deletes through the server (`saveReport`, `deleteReports`), the studio
   (`openStudio`, `switchKind`, `focusField`, `addThroughMenu`, `chooseMenuItem`, `dragField`) and
-  the language switch through the session menu (`switchLanguage`). A keyboard flow reaches each
+  the language switch through the session menu (`switchLanguage`). A report flow that switches the
+  shared administrator's language reads its stored language first (`storedLanguage`, in
+  `support/shell.ts`) and, once its page is gone, writes it back and reads it back
+  (`restoreLanguage`), so a locale write that got past the held routes as the page left cannot
+  outlive the flow. A keyboard flow reaches each
   control with real Tab presses (`tabTo`), so a control out of the tab order fails it. A flow that
   needs a year with no sales uses `EMPTY_YEAR`, which no seeded invoice falls in whatever the
   date. Other flows post invoices on the same database, so a flow asserts what it reads or sets,

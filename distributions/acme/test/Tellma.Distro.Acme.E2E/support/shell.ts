@@ -314,12 +314,16 @@ const CLIENT_HEADER = 'web/e2e';
  * Posts one call of the web surface in tenant 1 as the context's signed-in
  * user, through the context's cookies.
  *
- * @param page - A page of the signed-in context.
+ * @param page - A page of the signed-in context, or the context itself.
  * @param route - The route under `/1/api/web/`.
  * @param body - The call's body.
  * @returns The response.
  */
-async function post(page: Page, route: string, body: unknown): Promise<APIResponse> {
+async function post(
+  page: Page | BrowserContext,
+  route: string,
+  body: unknown,
+): Promise<APIResponse> {
   const response = await page.request.post(`/1/api/web/${route}`, {
     headers: {
       'Content-Type': 'application/json',
@@ -381,6 +385,46 @@ export async function storePinnedBarVisible(page: Page, visible: boolean): Promi
  */
 export async function storeLanguage(page: Page, lang: AcmeLanguage): Promise<void> {
   await post(page, 'users/me/locale', { language: lang });
+}
+
+/**
+ * Reads the user's stored language in tenant 1 from the user's own
+ * envelope, through the context's own requests, which no route of the
+ * context's pages holds.
+ *
+ * @param context - The signed-in context.
+ * @returns The language, or `null` when the user keeps the tenant's default.
+ */
+export async function storedLanguage(context: BrowserContext): Promise<string | null> {
+  const response = await post(context, 'users/me', {});
+  // The envelope leaves out a member with no value.
+  const envelope = (await response.json()) as { user: { preferredLanguage?: string } };
+  return envelope.user.preferredLanguage ?? null;
+}
+
+/**
+ * Puts the user's stored language in tenant 1 back as a flow found it, with
+ * the write a language switch makes, sent through the context's own
+ * requests, which no route of the context's pages holds; then waits until it
+ * reads back so. A flow that switches a shared principal's language ends with
+ * it, after its pages are gone, so a write of theirs that got out cannot
+ * outlive the flow. A write of the language already stored writes nothing.
+ *
+ * @param context - The signed-in context.
+ * @param language - The language {@link storedLanguage} read before the flow, `null` for the tenant's default.
+ */
+export async function restoreLanguage(
+  context: BrowserContext,
+  language: string | null,
+): Promise<void> {
+  await post(
+    context,
+    'users/me/locale',
+    language === null ? { reset: ['Language'] } : { language },
+  );
+  await expect
+    .poll(() => storedLanguage(context), { message: 'the stored language, restored' })
+    .toBe(language);
 }
 
 /**

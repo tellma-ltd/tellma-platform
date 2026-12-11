@@ -288,7 +288,8 @@ const NATIVE_NAMES: Readonly<Record<AcmeLanguage, string>> = { en: 'English', ar
 /**
  * Switches the app's language through the session menu, and waits until the
  * page reads it. Hold the user's writes first (`holdUserWrites`), so the
- * shared principal's stored language never changes.
+ * shared principal's stored language never changes, and put it back once the
+ * page is gone (`restoreLanguage`), in case a write got past the hold.
  *
  * @param page - The page.
  * @param from - The language the page reads now.

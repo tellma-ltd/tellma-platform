@@ -548,6 +548,11 @@ async function warmReportPage(
     await page.goto(path, { waitUntil: 'commit' });
     shown.push(await (kind === 'list' ? anyHeadersShownAt(page) : reportShownAt(page)));
   }
+  // Every sample goes in the test's annotations, passed or failed, so each run's report holds them.
+  test.info().annotations.push({
+    type: 'warm launch',
+    description: `${path}: ${shown.map(Math.round).join(', ')} ms`,
+  });
   // The time is the skeleton step's to assert, so a shift's pin holds the shift alone.
   if (step === 'skeleton') {
     expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
