@@ -530,6 +530,19 @@ describe('the details host', () => {
     expect(reads()).toHaveLength(2);
   });
 
+  it('reads as background work only when the refresh asks, and the next read is the user’s again', async () => {
+    await start();
+    await openCustomer(5);
+
+    latest()!.details.refresh({ quiet: true, background: true });
+    await tmSettleUntil(() => reads().length === 2, 'the background refresh reads');
+    await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the background refresh lands');
+    latest()!.details.refresh({ quiet: true });
+    await tmSettleUntil(() => reads().length === 3, 'the quiet refresh reads');
+
+    expect(reads().map((call) => (call.options as { readonly background?: boolean }).background === true)).toEqual([false, true, false]);
+  });
+
   it('disables Edit and New without the Save permission, saying why', async () => {
     await widen();
     await start(['Read']);

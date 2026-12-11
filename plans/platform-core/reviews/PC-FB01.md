@@ -300,3 +300,24 @@ fix1 checks:
   - Acme Release build within budgets: initialJs 244.58 / 245, corePrimaryFirstFrame 56.40 / 56.5, detailsRoute 92.40 / 92.5.
 - e2e package: `lint` and `typecheck` pass.
 - e2e on chromium and chromium-ar, `--repeat-each 3`: `outgoing-emails` and `service-worker`, 30 passed.
+
+## Integration
+
+Merged origin/platform-core (07fa23f5) with no conflicts. Two files both sides touched, `report-journeys.spec.ts` and the AspNetCore README, merged cleanly.
+
+One fix the merge exposed:
+- The batch's typed keyboard tests in `tm-report-parameter-field.spec.ts` left focus and keyboard state on the shared browser page.
+- When the merged `tm-report-studio.spec.ts` ran after them in the same browser, its first create-mode test timed out waiting for the definition.
+- Each file passes on its own (studio: 45 passed twice), and the pair passes with the base version of the parameter spec.
+- The parameter spec's `afterEach` now calls `userEvent.cleanup()` and blurs the active element. With that, the pair passes (55 passed, twice).
+
+Integration checks:
+- .NET:
+  - `Tellma.slnx` build succeeded with 0 warnings.
+  - AspNetCore tests with the PR filter: 1145 passed.
+  - `dotnet format` clean on the touched files.
+- Client:
+  - `tokens:build-css`, `lint`, `typecheck`, `typecheck:emitted` and `api:check` pass.
+  - `build` and `size:check` pass: `@tellma/core` at 57.97 / 58.
+  - Acme Release build within budgets: initialJs 244.61 / 245, corePrimaryFirstFrame 56.42 / 56.5, detailsRoute 92.47 / 92.5.
+- e2e package: `lint` and `typecheck` pass.

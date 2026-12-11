@@ -39,6 +39,7 @@ import {
   type TmDetailsEditOptions,
   type TmDetailsFieldRef,
   type TmDetailsMode,
+  type TmDetailsRefreshOptions,
   type TmDetailsStatus,
   type TmDetailsUpdateOptions,
   type TmRelated,
@@ -77,7 +78,7 @@ export interface TmDetailsHostView<T> {
   /** Saves the record. */
   save(): Promise<boolean>;
   /** Reads the record again. */
-  refresh(options?: { readonly quiet?: boolean }): void;
+  refresh(options?: TmDetailsRefreshOptions): void;
   /** Writes the working copy in code; a seed moves the base with it. */
   update(recipe: (model: T) => T, options?: TmDetailsUpdateOptions): void;
 }
@@ -552,9 +553,9 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /**
    * Reads the record again.
    *
-   * @param options - Whether the read is quiet.
+   * @param options - Whether the read is quiet, and whether it is background work.
    */
-  refresh(options?: { readonly quiet?: boolean }): void {
+  refresh(options?: TmDetailsRefreshOptions): void {
     this.#host.refresh(options);
   }
 

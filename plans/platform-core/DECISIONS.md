@@ -386,6 +386,39 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-521 — PC-B08 (Tier 2 batch review): spec follow-ups for Ahmad
+
+2026-12-11. PC-B08 fixed all five of its findings (0/4/1) and landed at 0a4169cb. Its fixer needed a Docker Hub 504 rerun, done with an empty integrate commit as in D-410. It tried `gh api` for job logs; that was denied, it is forbidden, and it switched to `gh run view --log-failed`. The fixes add behaviour the specs don't yet describe. **Questions for Ahmad** (docs/ is his):
+1. Specs 0028 §10.2/§10.5, 0030 §15.2 and 0031 §8.3 should describe the new `volatile` declaration member, set on core.Notification, core.Job and core.Import.
+2. Should core.Export and core.OutgoingEmail also be volatile, since server workers move their rows too?
+3. Specs 0028 §10.5 and 0031 §4.1 should say that a job follow's poll and its job.changed refreshes are background reads.
+4. Specs 0016 §8.2 and 0018 §3.5 should name the tellma-test-notifications rate policy (Tellma:Api:TestNotificationsPerHourPerUser, 10 per hour per account).
+
+The fixer left out the findings' optional parts: Acme e2e for these rules, gating the attention page's actions on tenant state, and routing the test send through the outbox. Nothing requires them now.
+
+## D-520 — PC-FB02 lazy-chunk ceilings
+
+2026-12-11. PC-FB02's dashboard fixes raised three lazy-chunk ceilings just above their measured weight: `tm-dashboard-settings` 5.65 → 5.75 KB, `tm-share-dialog-body` 8 → 8.15 KB and `tm-dashboard-editor` 12.15 → 12.2 KB. They are lazy chunks, not first-frame or initial budgets, so the orchestrator accepts them under the same reasoning as D-513, pending Review 1's view. The ceilings Ahmad holds (Acme initialJs 245, corePrimaryFirstFrame 56.5, detailsRoute 92.5, core primary 58) did not move: 244.60, 56.40, 92.41 and 57.95. The agent also dropped its own slot's stale databases Tellma.e2e.pc3.acme.{1,2,catalog} after a migrate failed with SQL 2714, under the standing permission.
+
+Addendum (Review 1, 0/0/8): Review 1 found the ceilings acceptable once fix1 adds their budgetNotes entries (D-031). The `view` extra now runs three statements where 0035 §6.1 says two; the third reads the stored reports' definition documents, because the query schema holds no JSON column. The reviewer found it tenant- and permission-scoped like statement 1. **Question for Ahmad:** amend §6.1 to three statements (docs/ is his to edit).
+
+## D-519 — PC-F186 dropped from PC-FB01 on the core primary budget (question for Ahmad)
+
+2026-12-11. PC-FB01's fix for PC-F186 sends every API call with Angular's `ngsw-bypass` header, so the browser routes it past the service worker. That is needed because Chromium never passes a page's abort on to the worker's own upstream fetch. With the fix, `@tellma/core`'s primary bundle measured 58.02 KB against its 58 KB ceiling (57.95 KB without it). Under D-517 the item was dropped from the batch, back to todo, and the rest of the batch went on. The patch is kept in the orchestrator scratchpad (PC-FB01-F186.patch, plus PC-FB01-F186-docs.patch for its two doc paragraphs).
+
+**Question for Ahmad:** raise the core primary ceiling from 58 to 58.1 KB for this fix, or have a later batch free about 30 bytes elsewhere in that bundle first? Until then `run-supersede` keeps its test.fail at the upstream-cancel step.
+
+PC-FB01 also split two `outgoing-emails` steps that passed only because the page had no CSP: the email's `data:` font (PC-F172) and a link the email aims at its own frame, blocked by `frame-src` (new PC-F200). Both are pinned under PC-F172's ruling.
+
+## D-518 — PC-205 width coverage and the dashboard header's arrival shift
+
+- **Widths (deviation 6):** spec 0035 §17 asks for the e2e at 390/768/992/1440/1920/2560 in en and ar.
+  - `dashboard-geometry` covers the full matrix.
+  - `dashboard-widths` covers the key flows at 390, 768, 992 and 1440. The 768 and 992 widths may be nightly-only.
+  - The full journeys, feedback, scheduler and hang flows run at 1280 px only. Accepted: repeating whole journeys per width would add CI time without new layout coverage.
+- **Header arrival shift (R2-5):** spec 0035 §12.3 allows the header band (parameter bar) to appear when `dashboards/get` lands. §18's UI rules ask for zero layout shift. PC-205 follows §12.3 and excludes the allowed band shift from its zero-shift assertion, pinning only what §12.3 doesn't allow (PC-F197).
+- **For Ahmad:** does §18's zero-layout-shift rule override §12.3? If it does, the header band needs a reserved placeholder before `get` lands. PC-F197 then covers the whole 85 px shift.
+
 ## D-517 — Remaining fix items run in batches of five (Ahmad's ruling, 2026-12-10)
 
 - **Ruling (Ahmad):** once implementation is done, the remaining `PC-Fnn` items are handled five at a time.
