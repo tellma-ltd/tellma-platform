@@ -2035,6 +2035,10 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
   appends its groups to the completion batch the worker composes, after the outcome statement, and
   runs their post-commit phase once the worker reports the commit. A provisioning step runs inside
   a frame of its own, opened by `IProvisioningFrameOpener` around the step's creation and run.
+  The platform's own work may add raw, declared-write statements to an open frame through the
+  internal `IOpenWriteStatements.OnPersist` (the injected host implements it): the batch carries
+  them after every group, under the caller's authority and ahead of the access guards, recorded on
+  its first composition and replayed on a re-entry, as a front-door save's `OnPersist` is.
 - **`IApiActionInvoker`** accepts only the registry's own `ApiActionDescriptor` instance, resolves
   the handler for each request, requires the action's securable (or, for a member-only action, a
   connected member; the system scope passes), walks the body's annotations at the body's own member
@@ -2252,6 +2256,37 @@ another kind. A method builds its result with `IReportResults`: `Table` wraps ro
 or a summary of at most `MaxTake` rows, each column described from its row-set columns; `RunAsync`
 runs a document through the engine as `ReportSource.Code`, under the viewer's own permissions, so a
 report never reads more than its viewer may.
+
+## Standard reports
+
+A feature ships a standard report with `contribution.ReportSeed(seed)`: a `ReportSeed` names its
+code, root, kind, the embedded JSON resource of the feature's assembly that holds its document, its
+title and description keys, the roles it is published to and its version.
+`ReportSeedContributionRealizer` refuses, as a composition problem, a code that does not start with
+the feature's name and a dot (or is longer than 50 characters, or holds white space), a code another
+seed took, a version below 1, grants that name no role, a role twice or more than a report holds, a
+document resource the assembly does not embed, and a document that does not bind. Each seed it
+accepts becomes the provisioning step `core.report-seeds/<code>` (`ReportSeedProvisioningStep`), at
+order 900, after every pack's and distribution's step, whose version is the seed's: a new seed runs
+once in every tenant, a raised version re-runs its step alone, and a seed removed from the
+composition leaves its row as it is. The `core.report-seeds` startup check validates each document
+over its root and kind in every multilingual shape, and refuses a title, description or label key no
+composed resource declares.
+
+The step reads the row that holds the code, active or not:
+
+- **none:** it inserts the report as an enlisted save in its provisioning frame, with no owner and
+  its titles and descriptions rendered from the keys in each tenant language, and grants each named
+  role the tenant has by one declared-write statement into `core.ReportShares` in the same frame,
+  shared by the system user; a role the tenant lacks is skipped with the warning `SeedRoleMissing`;
+- **one no one owns:** it rewrites the root, kind, document, titles and descriptions, and leaves the
+  grants as they are, so an administrator's shares stick;
+- **one a user owns:** it writes nothing and warns `SeedCodeTaken`, so an upgrade never overwrites a
+  user's report.
+
+Outside a system scope a save that sets a report's code on insert, or changes it, to one starting
+with a composed feature's name and a dot is refused as `Report.CodeReserved` at `[i].Code`; a row
+that keeps such a code saves.
 
 ## Exporting a report
 
@@ -3411,7 +3446,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Outbox/` | `OutgoingEmailService`; internally the outbox, the stored address lists, the outgoing emails' model configuration, the sending job's handler and the composition step that binds the outbox's options. |
 | `Sharing/` | Internally: the share tables' model configuration, a shareable's shape in the model, the bespoke access criteria and the shared-with-me filter, the shares extra, the sharing commands behind share, publish and transfer, the `core.shareables` check and the composition step that binds `Tellma:Sharing`. The audience resolver (`IAudienceResolver`, one per scope, closed over the user and role leaves): one guarded read loads the row under the caller's `Share` decision (an invisible row is not found), its owner and grants and those of the rows seen through, the stored permissions of active roles that may reach the rows (any action on the resource, an owner up its chain or `*`), the current audience members of the roles named, the audience size, the first users by display name when a grant reaches everyone, and per data securable its readers' count and which of the named users read it (a bespoke `Read` criterion makes everyone a reader); a second read runs only when a filtered permission may reach the rows, one statement per distinct filter text under its own version; a filter that calls `me()` (`ViewerFilters`) is never evaluated: its grant is listed with `DependsOnViewer` and reaches no one. The `audience` route takes the `tellma-reports` rate policy. `AudienceComposer` merges the grants into members (access `Owner` > `Edit` > `View`), cuts them at `MaxAudienceMembers` with `Total` and `CannotRead` exact, and lists no member to a caller without `core.Role` × `Read`; `tellma.sharing.audience.members` records each audience's size by resource. |
 | `Dashboards/` | `DashboardService`, the dashboards' stack service with its sharing and `audience` actions, and `DashboardServiceDependencies`; internally the dashboards' model configuration, `DashboardValidator` and `DashboardRules`, the `view` extra's contributor, `DashboardReadThrough`, the share notice's type and the composition step that binds `Tellma:Dashboards` ([Stored dashboards](#stored-dashboards)); the widget type realizer, `WidgetTypeRegistry`, the key grammar, the `core.widget-types` check and the `widgetTypes` contributor ([Dashboard widget types](#dashboard-widget-types)). |
-| `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`) and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. |
+| `Reports/` | `ReportService`, the reports' stack service with its `audience` action (the report's root under `Read` as the data securable, its dashboards as the rows seen through), and `ReportServiceDependencies`; internally the reports' model configuration, the default titles, the document's binding (each failure mapped to a code at the member's JSON pointer) and expressions, `ReportValidator` (the save-time structural rules over the tenant's schema, and the normalization that stores a bare-path expression as its path), `ReportPath` (a term's path resolved to a value, text, navigation, image or file), `ReportDisplays` (the display vocabulary per type, the default display a path or outermost call infers, and the default decimals), `ReportDocumentSchema` (the document's JSON Schema, checked in at `client/projects/core/tellma-core/src/reports/report-document.schema.json` by `ReportDocumentSchemaTests`) and the composition step that binds `Tellma:Reports`. The coded reports' runtime: the realizer of a registration, `CodedReportRegistry` (both declaration forms, read from the stack registry's actions and the composition record, with every refusal of the `core.coded-reports` check), the arguments record's reader, the interceptor around every report action (the required arguments the method does not default, the run's span and metrics, the undeclared-default warning, the title, the kind), `ReportResults` (`IReportResults`) and the `codedReports` client metadata contributor. The standard reports: the seeds' realizer, their provisioning step `core.report-seeds/<code>` and the `core.report-seeds` check. |
 | `Support/` | `SupportRequestService` and `SupportRequestServiceDependencies`; internally the submit's shape rules and derived values, the self-scope criteria, the model configuration, the administrators' notice, the instrument, the log events and the composition step that binds `Tellma:Support` ([Support requests](#support-requests)). |
 | `Client/` | Internally: the client entity model, its data types, the action arguments' fields and schema, the declarations writer and the client-asset contributor; and `ClientSyncService`, the `client/sync` route. |
 | `Localization/` | `LanguageCatalog`, `LanguageDeclaration`, `LocalizationNegotiator`, `ValueSetRegistry`, `IcuStringLocalizerFactory`, `ConventionalStringKeys`; internally the catalogue's data, the declaration's resolution, the `Accept-Language` reader, the negotiated cultures, the pinned culture data with its reader, writer and generator source, the localizer's resource reader, ICU renderer, calendar formatter, argument reader and missing-key telemetry, the string-pack composer with its resource sources and client-asset contributor, the label provider, the label key chains, the named enums, the key conventions and the name humanizer. |

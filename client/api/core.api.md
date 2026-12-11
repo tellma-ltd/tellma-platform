@@ -2167,6 +2167,9 @@ export interface TmReportRowIdentity {
 export const tmReports: TmEntityDeclaration;
 
 // @public
+export const tmReportStudioPage: TmPageDeclaration;
+
+// @public
 export interface TmReportSummary {
     readonly columns: readonly TmReportTerm[];
     readonly having?: string;

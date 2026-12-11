@@ -47,7 +47,10 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   popover, the action bar, the reports page's empty states and launcher
   line) and the share and Change owner dialogs, in
   `reports-strings/strings-reports-ar.ts`, the
-  `@tellma/locale-ar/reports-strings` entry point, the Queryex tools' part,
+  `@tellma/locale-ar/reports-strings` entry point, the report studio's part,
+  its panel, sections, item editor, drop hints and preview, with the studio
+  page's title, in `studio-strings/strings-studio-ar.ts`, the
+  `@tellma/locale-ar/studio-strings` entry point, the Queryex tools' part,
   the expression editor's and the path picker's strings, in
   `queryex-strings/strings-queryex-ar.ts`, the
   `@tellma/locale-ar/queryex-strings` entry point, the search page's part,
@@ -115,7 +118,8 @@ Copy this package's structure:
    `report` scope the report host and its parameter bar register in English, and the
    `reportOutput` scope its drill-through and export register with their first use, the
    `reportPage` and `reportList` scopes the report pages register, and the `sharing` scope the
-   sharing dialogs register;
+   sharing dialogs register; `studio-strings/strings-studio-xx.ts` — the whole `studio`
+   scope (the `tm` table's studio page title and the keys the report studio registers in English);
    `queryex-strings/strings-queryex-xx.ts` — the `queryex`
    and `pathPicker` scopes the expression editor and the path picker register in
    English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`,
@@ -134,7 +138,7 @@ Copy this package's structure:
 4. `provide-tellma-locale-xx.ts` — register the strings; `tm-xx.ts` — the
    language definition `tmXx()`, with its direction and its tables, loaded
    together with `import()` from the `platform-strings`, `shell-strings`,
-   `pins-strings`, `details-strings`, `dashboards-strings`, `reports-strings`, `queryex-strings`, `search-strings`, `support-strings`, `attention-strings`, `admin-strings` and `strings` entry points;
+   `pins-strings`, `details-strings`, `dashboards-strings`, `reports-strings`, `studio-strings`, `queryex-strings`, `search-strings`, `support-strings`, `attention-strings`, `admin-strings` and `strings` entry points;
    `styles.css` — import the pack's fonts.
 5. If the script's leading differs from Latin, add the language to the token
    preset's `leadingByLang`; if it needs a new face, add the family to the

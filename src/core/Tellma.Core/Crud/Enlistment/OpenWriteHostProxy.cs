@@ -5,6 +5,7 @@
 
 using System.Numerics;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Validation;
 
@@ -19,7 +20,7 @@ namespace Tellma.Core.Crud.Enlistment
     // context's Host, so its write nests where it belongs, takes its frame's path map and is
     // matched on a re-run; through the injected host it would land at the open frame's top level.
     /// <summary>The injected open frame: forwards to the innermost open frame of the calling flow. Scoped.</summary>
-    internal sealed class OpenWriteHostProxy : IOpenWriteHost, IEnlistmentHost
+    internal sealed class OpenWriteHostProxy : IOpenWriteHost, IEnlistmentHost, IOpenWriteStatements
     {
         /// <inheritdoc />
         public WriteHostKind Kind => Frame.Kind;
@@ -60,6 +61,12 @@ namespace Tellma.Core.Crud.Enlistment
         public Task<EnlistedSave<TTarget>> EnlistSaveAsync<TTarget>(IEnlists<TTarget> writer, IReadOnlyList<TTarget> rows, EnlistSaveOptions options)
         {
             return EnlistingFrame.EnlistSaveAsync(writer, rows, options);
+        }
+
+        /// <inheritdoc />
+        public void OnPersist(Action<IDataBatch> append)
+        {
+            EnlistingFrame.OnPersist(append);
         }
 
         /// <inheritdoc />
