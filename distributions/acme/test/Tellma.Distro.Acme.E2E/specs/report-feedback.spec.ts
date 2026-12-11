@@ -8,6 +8,7 @@ import { signInAs } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import {
+  EMPTY_YEAR,
   REPORT_TEXT,
   SALES_BY_CENTER,
   clientHeader,
@@ -67,7 +68,7 @@ test.describe('report feedback', () => {
     // The context's route: the app's service worker may send the run, and a page's routes never see a worker's requests.
     await page.context().route('**/1/api/web/reports/run', (route) => void held.push(route));
     const field = page.locator('main tm-report-parameter-field input').first();
-    await field.fill(String(new Date().getFullYear() - 1));
+    await field.fill(String(EMPTY_YEAR));
     await watchFrame(page, 'keydown', [...RELOADING], { key: 'Enter' });
     await field.press('Enter');
     frames['commit'] = await shownFrame(page, "the commit's dimmed output and bar");

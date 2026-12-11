@@ -7,6 +7,8 @@ import type { Locator, Page } from '@playwright/test';
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { customerId } from '../support/details';
+import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import {
   CREDIT_EXPOSURE_PATH,
   CREDIT_EXPOSURE_RUN,
@@ -17,20 +19,27 @@ import {
   freshTitle,
   pageAction,
   pivotGrid,
+  recordRuns,
+  recordTelemetry,
   reportHost,
   reportId,
-  recordRuns,
   reportSettled,
   saveReport,
+  sentTelemetry,
+  tabTo,
 } from '../support/reports';
 import { launcherField } from '../support/shell';
 
 // The report page from the keyboard alone (spec 0034 §6.4, §15's WCAG row):
-// the launcher opens a report; the parameter bar takes a date, an entity
-// and a number from their keys; Enter on a pivot's value cell, a summary's
-// cell and a chart's table-view cell drills, and Back returns to the
-// report; the page's actions export and share from Enter. Focus moves only
-// where a key sends it: a run never moves it.
+// the launcher opens a report; the parameter bar takes every parameter type
+// from its keys (an entity, a number, a date, a date and time, an instant,
+// Yes or No, a month, a weekday, a choice, a text and a Guid); Enter on a
+// pivot's value cell, a summary's cell and a chart's table-view cell drills,
+// and Back returns to the report; the page's actions export and share from
+// Enter. Each control is reached with Tab, so one out of the tab order fails
+// the flow; focus moves only where a key sends it: a run never moves it. The
+// user's preference writes are held, so the arguments a run remembers stay
+// on the device and never reach the shared administrator.
 
 /** The drill-through list of the invoice lines. */
 const DRILLED = /\/1\/list\/sales-invoice-lines#d=/;
@@ -47,20 +56,26 @@ function parameterInput(page: Page, key: string): Locator {
 }
 
 /**
- * Presses a key until the focused element matches a selector.
+ * Presses a key until the focused element matches a selector. A grid moves
+ * its focus a render after the key, so each step waits briefly for the
+ * match before it presses again.
  *
  * @param page - The page.
  * @param key - The key.
  * @param selector - What the focused element must match.
  */
 async function pressUntil(page: Page, key: string, selector: string): Promise<void> {
+  const reached = (): Promise<boolean> =>
+    page
+      .waitForFunction((selector) => document.activeElement?.matches(selector) ?? false, selector, {
+        timeout: 500,
+      })
+      .then(
+        () => true,
+        () => false,
+      );
   for (let step = 0; step < 20; step++) {
-    if (
-      await page.evaluate(
-        (selector) => document.activeElement?.matches(selector) ?? false,
-        selector,
-      )
-    ) {
+    if (await reached()) {
       return;
     }
     await page.keyboard.press(key);
@@ -69,32 +84,63 @@ async function pressUntil(page: Page, key: string, selector: string): Promise<vo
 }
 
 /**
- * Focuses what the Tab key reaches in a grid, the grid itself or its active
- * cell, and moves to its first corner.
+ * Tabs into a grid, onto its one tab stop (the grid itself or its active
+ * cell), and moves to its first corner.
  *
  * @param page - The page.
- * @param grid - The grid.
+ * @param grid - The grid's selector.
  */
-async function enterGrid(page: Page, grid: Locator): Promise<void> {
-  await grid.evaluate((element) => {
-    const stop = element.matches('[tabindex="0"]')
-      ? element
-      : element.querySelector('[tabindex="0"]');
-    (stop as HTMLElement | null)?.focus();
-  });
+async function enterGrid(page: Page, grid: string): Promise<void> {
+  await tabTo(page, `${grid}[tabindex="0"], ${grid} [tabindex="0"]`);
   await page.keyboard.press('ControlOrMeta+Home');
 }
 
 /**
- * Focuses a page action and activates it with Enter.
+ * Tabs to a page action and activates it with Enter.
  *
  * @param page - The page.
  * @param id - The action's id.
  */
 async function enterAction(page: Page, id: string): Promise<void> {
-  const action = pageAction(page, id);
-  await action.focus();
-  await expect(action).toBeFocused();
+  await tabTo(page, `main [data-tm-action="${id}"]`);
+  await expect(pageAction(page, id)).toBeFocused();
+  await page.keyboard.press('Enter');
+}
+
+/**
+ * Tabs to a select parameter, opens it with Enter, and commits the option at
+ * a place in its list with the arrows and Enter: the place, not the label,
+ * so it reads the same in each language.
+ *
+ * @param page - The page.
+ * @param key - The parameter's key.
+ * @param place - The option's place, 0 for the first.
+ */
+async function selectByKeys(page: Page, key: string, place: number): Promise<void> {
+  await tabTo(page, `main tm-report-parameter-field[data-key="${key}"] [role="combobox"]`);
+  await page.keyboard.press('Enter');
+  const listbox = page.getByRole('listbox');
+  await expect(listbox).toBeVisible();
+  await page.keyboard.press('Home');
+  for (let step = 0; step < place; step++) {
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.keyboard.press('Enter');
+  await expect(listbox).toBeHidden();
+}
+
+/**
+ * Tabs to a typed parameter's input, types a value over it, and commits it
+ * with Enter.
+ *
+ * @param page - The page.
+ * @param key - The parameter's key.
+ * @param value - The text.
+ */
+async function typeByKeys(page: Page, key: string, value: string): Promise<void> {
+  await tabTo(page, `main tm-report-parameter-field[data-key="${key}"] input`);
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type(value);
   await page.keyboard.press('Enter');
 }
 
@@ -108,10 +154,12 @@ test.describe('report keyboard', () => {
     // Warm, so the shell's files come from the service worker; a cold chunk fetch can abort.
     await warmUp(page, '/1');
     client = await clientHeader(page);
+    await holdUserWrites(page.context());
   });
 
   test.afterEach(async ({ page }) => {
     await deleteReports(page, client, saved);
+    await releaseUserWrites(page);
   });
 
   test('the launcher opens a report, and its date and entity parameters are set from their keys', async ({
@@ -119,6 +167,7 @@ test.describe('report keyboard', () => {
     lang,
   }) => {
     const text = REPORT_TEXT[lang];
+    const noor = await customerId(page, client, 'C-001');
     // The credit exposure report runs through its own endpoint, its arguments in its body.
     const runs = await recordRuns(page.context(), CREDIT_EXPOSURE_RUN);
 
@@ -147,12 +196,9 @@ test.describe('report keyboard', () => {
     await expect(page).toHaveURL(new RegExp(`${CREDIT_EXPOSURE_PATH}(?:$|[?#])`));
     await reportSettled(page);
 
-    // --- The date: typed, then Enter commits it and runs ---
+    // --- The date: Tab reaches it; typed, then Enter commits it and runs ---
     const asOf = parameterInput(page, 'AsOf');
-    await asOf.click();
-    await page.keyboard.press('ControlOrMeta+A');
-    await page.keyboard.type('15/01/2026');
-    await page.keyboard.press('Enter');
+    await typeByKeys(page, 'AsOf', '15/01/2026');
     await expect(page).toHaveURL(/[?&]p[.]AsOf=2026-01-15(?:$|&)/);
     await expect.poll(() => runs.at(-1)).toMatchObject({ asOf: '2026-01-15' });
     await reportSettled(page);
@@ -168,8 +214,8 @@ test.describe('report keyboard', () => {
     await expect(page.getByRole('option').filter({ hasText: 'C-001' }).first()).toBeVisible();
     // The first match is active as the list opens; the arrows would pass it to the list's footer.
     await page.keyboard.press('Enter');
-    await expect.poll(() => runs.at(-1)).toMatchObject({ asOf: '2026-01-15', customer: 1000 });
-    await expect(page).toHaveURL(/[?&]p[.]Customer=1000(?:$|&)/);
+    await expect.poll(() => runs.at(-1)).toMatchObject({ asOf: '2026-01-15', customer: noor });
+    await expect(page).toHaveURL(new RegExp(`[?&]p[.]Customer=${noor}(?:$|&)`));
     await reportSettled(page);
   });
 
@@ -183,28 +229,150 @@ test.describe('report keyboard', () => {
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
     const year = new Date().getFullYear();
-    const field = parameterInput(page, 'Year');
     for (const value of [year - 1, year]) {
-      await field.click();
-      await page.keyboard.press('ControlOrMeta+A');
-      await page.keyboard.type(String(value));
-      await page.keyboard.press('Enter');
+      await typeByKeys(page, 'Year', String(value));
       await expect(page).toHaveURL(new RegExp(`[?&]p[.]Year=${value}(?:$|&)`));
       await reportSettled(page);
     }
+  });
+
+  test('Tab moves on from a number parameter', async ({ page }) => {
+    // The same key handler refuses Tab too: focus stays in the number field, so a keyboard user
+    // can reach nothing after it, the output included (WCAG 2.1.2). Pinned as it stands so its
+    // fix shows.
+    test.fail(true, 'A number or text parameter refuses Tab, which traps the focus.');
+    const id = await reportId(page, client, SALES_BY_CENTER);
+    await page.goto(`/1/reports/${id}`);
+    await reportSettled(page);
+    await tabTo(page, 'main tm-report-parameter-field[data-key="Year"] input');
+    await page.keyboard.press('Tab');
+    await expect(parameterInput(page, 'Year')).not.toBeFocused();
+  });
+
+  test('a choice, Yes or No, a month, a weekday and the dates are set from their keys', async ({
+    page,
+  }) => {
+    // One optional parameter of each remaining type; the filter uses each, so the page shows each.
+    const id = await saveReport(page, client, {
+      title: freshTitle('Keyboard parameters'),
+      root: 'acme.SalesInvoiceLine',
+      kind: 'List',
+      document: {
+        formatVersion: 1,
+        parameters: [
+          { key: 'Posted', type: 'Bool' },
+          { key: 'Month', type: 'Numeric', display: 'monthName' },
+          { key: 'Day', type: 'Numeric', display: 'weekdayName' },
+          {
+            key: 'Region',
+            type: 'String',
+            display: 'enum',
+            format: { choices: [{ value: 'East' }, { value: 'West' }] },
+          },
+          { key: 'Since', type: 'DateTime' },
+          { key: 'At', type: 'DateTimeOffset' },
+        ],
+        filter: [
+          'Invoice.IsPosted = @Posted',
+          'month(Invoice.PostingDate) = @Month',
+          'weekday(Invoice.PostingDate) = @Day',
+          'Description = @Region',
+          "cast(Invoice.PostingDate, 'datetime') >= @Since",
+          'Invoice.CreatedAt >= @At',
+        ].join(' and '),
+        list: { columns: [{ expr: 'Id' }] },
+      },
+    });
+    saved.push(id);
+    await page.goto(`/1/reports/${id}`);
+    await reportSettled(page);
+
+    // --- The selects, each from Tab, Enter, the arrows and Enter; an optional one lists Any first ---
+    for (const [key, place, text] of [
+      ['Posted', 1, 'true'],
+      ['Month', 3, '3'],
+      ['Day', 1, '1'],
+      ['Region', 2, 'West'],
+    ] as const) {
+      await selectByKeys(page, key, place);
+      await expect(page).toHaveURL(new RegExp(`[?&]p[.]${key}=${text}(?:$|&)`));
+      await reportSettled(page);
+    }
+
+    // --- The date and time: the day at midnight ---
+    await typeByKeys(page, 'Since', '15/01/2026');
+    await expect(page).toHaveURL(/[?&]p[.]Since=2026-01-15T00(?::|%3A)00(?::|%3A)00(?:$|&)/);
+    await reportSettled(page);
+
+    // --- The instant: the day's first instant in the display zone, written with its offset ---
+    await typeByKeys(page, 'At', '15/01/2026');
+    await expect(page).toHaveURL(
+      /[?&]p[.]At=2026-01-1[45]T\d\d(?::|%3A)\d\d(?::|%3A)00(?:%2B|\+|-)\d\d(?::|%3A)\d\d(?:$|&)/,
+    );
+    await reportSettled(page);
+  });
+
+  test('a text and a Guid parameter are set from their keys', async ({ page }) => {
+    // The text and Guid inputs share the number's key handler, which refuses every key but
+    // Enter. The same known gap, pinned as it stands so its fix shows.
+    test.fail(true, 'A number or text parameter refuses every key but Enter.');
+    const id = await saveReport(page, client, {
+      title: freshTitle('Keyboard text'),
+      root: 'acme.SalesInvoiceLine',
+      kind: 'List',
+      document: {
+        formatVersion: 1,
+        parameters: [
+          { key: 'Note', type: 'String' },
+          { key: 'Ref', type: 'Guid' },
+        ],
+        filter: "Description = @Note and Description = cast(@Ref, 'string')",
+        list: { columns: [{ expr: 'Id' }] },
+      },
+    });
+    saved.push(id);
+    await page.goto(`/1/reports/${id}`);
+    await reportSettled(page);
+    await typeByKeys(page, 'Note', 'East');
+    await expect(page).toHaveURL(/[?&]p[.]Note=East(?:$|&)/);
+    await reportSettled(page);
+    const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    await typeByKeys(page, 'Ref', guid);
+    await expect(page).toHaveURL(new RegExp(`[?&]p[.]Ref=${guid}(?:$|&)`));
   });
 
   test("Enter on a pivot's value cell drills, and Back returns to its row", async ({
     page,
     lang,
   }) => {
-    const id = await reportId(page, client, SALES_BY_CENTER);
+    // The seeded pivot's rows and measures without its Year: a number field swallows Tab (the
+    // test below), so on the seeded page no key reaches the pivot past it.
+    const id = await saveReport(page, client, {
+      title: freshTitle('Keyboard pivot'),
+      root: 'acme.SalesInvoiceLine',
+      kind: 'Pivot',
+      document: {
+        formatVersion: 1,
+        pivot: {
+          rows: [{ path: 'Center', expand: false, attributes: [{ path: 'Center.Code' }] }],
+          columns: [{ expr: 'quarter(Invoice.PostingDate)' }],
+          measures: [{ expr: 'sum(Amount)' }, { expr: 'count()' }],
+          rowTotals: true,
+          columnTotals: true,
+        },
+      },
+    });
+    saved.push(id);
+    const sent = await recordTelemetry(page.context());
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
     await expect(pivotGrid(page)).toBeVisible();
 
-    // --- From the first row's header, the arrows reach its first value cell; Enter drills ---
-    await pivotGrid(page).locator('tbody tr').first().getByRole('rowheader').focus();
+    // --- Tab into the pivot; the arrows reach the first row's first value cell; Enter drills ---
+    await enterGrid(page, 'main tm-report-host [role="treegrid"]');
+    // Mod+Home has landed on the corner before the arrows start.
+    await expect(pivotGrid(page).locator('thead th').first()).toBeFocused();
+    await pressUntil(page, 'ArrowDown', 'tbody [role="rowheader"]');
     await pressUntil(page, lang === 'ar' ? 'ArrowLeft' : 'ArrowRight', 'td.tm-pivot__value');
     const cell = page.locator('*:focus');
     const at = { row: await cell.getAttribute('data-r') };
@@ -218,6 +386,9 @@ test.describe('report keyboard', () => {
       'data-r',
       at.row!,
     );
+    // The restore is reported, with whether the result it shows is stale.
+    const restored = await sentTelemetry(page, sent, 'tm.report.restored');
+    expect(restored.at(-1)!.properties).toMatchObject({ stale: expect.any(Boolean) });
   });
 
   test("Enter on a summary's cell and on a chart's table-view cell drills", async ({ page }) => {
@@ -248,7 +419,7 @@ test.describe('report keyboard', () => {
     // --- The summary: its first row's amount, then Enter ---
     await page.goto(`/1/reports/${summary}`);
     await reportSettled(page);
-    await enterGrid(page, reportHost(page).locator('tm-report-table').getByRole('grid'));
+    await enterGrid(page, 'main tm-report-host tm-report-table [role="grid"]');
     await pressUntil(page, 'ArrowDown', '[role="gridcell"], [role="gridcell"] *');
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
@@ -260,7 +431,7 @@ test.describe('report keyboard', () => {
     await enterAction(page, 'report.toggle-table');
     const grid = reportHost(page).locator('tm-chart').getByRole('grid');
     await expect(grid).toBeVisible();
-    await enterGrid(page, grid);
+    await enterGrid(page, 'main tm-report-host tm-chart [role="grid"]');
     await pressUntil(page, 'ArrowDown', '[role="gridcell"], [role="gridcell"] *');
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
@@ -289,8 +460,8 @@ test.describe('report keyboard', () => {
     await reportSettled(page);
     await enterAction(page, 'report.share');
     const dialog = page.locator('tm-share-dialog');
-    const picker = dialog.locator('tm-sharing-picker input').first();
-    await picker.focus();
+    await expect(dialog.locator('tm-sharing-picker input').first()).toBeVisible();
+    await tabTo(page, 'tm-share-dialog tm-sharing-picker input');
     await page.keyboard.type('sales');
     await expect(page.getByRole('option').filter({ hasText: /sales/i }).first()).toBeVisible();
     // The first match is active as the list opens.
@@ -299,10 +470,11 @@ test.describe('report keyboard', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeVisible();
     const save = dialog.locator('[data-tm-save]');
-    await save.focus();
+    await tabTo(page, 'tm-share-dialog [data-tm-save]');
     await page.keyboard.press('Enter');
     await expect(save).toBeDisabled();
-    await dialog.locator('[data-tm-cancel]').focus();
+    // Save is disabled once saved, which takes it out of the tab order: Shift+Tab finds Cancel.
+    await tabTo(page, 'tm-share-dialog [data-tm-cancel]', 'Shift+Tab');
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
   });

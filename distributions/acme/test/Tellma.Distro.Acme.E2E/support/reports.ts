@@ -50,6 +50,8 @@ export interface ReportText {
   readonly noData: string;
   /** The output's state on a details page in create mode. */
   readonly notSaved: string;
+  /** A saved report's More actions item that opens the change of owner. */
+  readonly transfer: string;
 }
 
 /** A report's kind. */
@@ -74,6 +76,7 @@ export const REPORT_TEXT: Readonly<Record<AcmeLanguage, ReportText>> = {
     salesByMonth: 'Sales by month',
     noData: 'No data for these parameters',
     notSaved: 'Available after saving',
+    transfer: 'Transfer ownership',
   },
   ar: {
     kinds: { List: 'قائمة', Summary: 'ملخص', Pivot: 'جدول محوري', Chart: 'رسم بياني' },
@@ -92,6 +95,7 @@ export const REPORT_TEXT: Readonly<Record<AcmeLanguage, ReportText>> = {
     salesByMonth: 'المبيعات حسب الشهر',
     noData: 'لا توجد بيانات لهذه المعاملات',
     notSaved: 'متاح بعد الحفظ',
+    transfer: 'نقل الملكية',
   },
 };
 
@@ -99,6 +103,13 @@ export const REPORT_TEXT: Readonly<Record<AcmeLanguage, ReportText>> = {
 
 /** The code of the seeded pivot of sales by center, which the Sales role views. */
 export const SALES_BY_CENTER = 'acme.sales-by-center';
+
+/**
+ * A year no seeded invoice falls in, whatever today's date: the seed dates
+ * its invoices back from the day it runs, a few weeks at most, so a year
+ * this early never has sales, even early in January.
+ */
+export const EMPTY_YEAR = 2000;
 
 /** The key of Acme's coded report, and its page's path. */
 export const CREDIT_EXPOSURE_PATH = '/1/reports/acme-credit-exposure';
@@ -361,6 +372,31 @@ export async function addThroughMenu(
 /** A viewport tall enough to show the field tree's rows and the studio's term lists at once. */
 export const STUDIO_DRAG_VIEWPORT = { width: 1280, height: 1200 } as const;
 
+/** The most presses {@link tabTo} spends reaching a control, a page's whole tab order. */
+const MAX_TABS = 100;
+
+/**
+ * Moves focus with Tab, or Shift+Tab, until an element matching a selector
+ * holds it: the way a keyboard user reaches a control, so a control out of
+ * the tab order fails the flow.
+ *
+ * @param page - The page.
+ * @param selector - The element focus must reach.
+ * @param key - The key, Tab or Shift+Tab.
+ */
+export async function tabTo(
+  page: Page,
+  selector: string,
+  key: 'Tab' | 'Shift+Tab' = 'Tab',
+): Promise<void> {
+  const reached = (): Promise<boolean> =>
+    page.evaluate((selector) => document.activeElement?.matches(selector) ?? false, selector);
+  for (let press = 0; press < MAX_TABS && !(await reached()); press++) {
+    await page.keyboard.press(key);
+  }
+  expect(await reached(), `${key} reaches ${selector}`).toBe(true);
+}
+
 /**
  * Takes an item of the open menu from the keyboard: Home, then the arrows
  * to the item, then Enter.
@@ -393,7 +429,8 @@ export async function chooseMenuItem(page: Page, name: string): Promise<void> {
  * @param path - The field's path.
  */
 export async function focusField(page: Page, path: string): Promise<void> {
-  // The studio's own field tree: the drill-through columns' picker has no draggable rows.
+  // The studio's own field tree: the drill-through columns' picker has no draggable rows. Its
+  // roving tab stop is focused directly, as the flows test the tree's arrows, not its place in the tab order.
   const tree = page.locator('tm-path-picker:has(.tm-tree__row[draggable="true"]) [role="tree"]');
   await tree.evaluate((element) => {
     const stop = element.matches('[tabindex="0"]')

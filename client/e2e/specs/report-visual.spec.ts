@@ -3,7 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 
@@ -15,10 +16,12 @@ import { storyUrl, type StoryUrlOptions } from '../support/story-map';
 // RTL, with animations off, at a device pixel ratio of 1 and with the
 // showcase's own pinned fonts loaded. The baselines are generated on CI's
 // Linux runner, never on a developer's machine, by the nightly tier's
-// "Visual baselines" dispatch, which uploads them for a commit. Until a
-// baseline is committed its comparison is skipped, so a run with none never
-// writes one in place nor fails for want of one. The specs are tagged
-// @visual, which the PR tier leaves out: they compare in the nightly tier.
+// "Visual baselines" dispatch, which uploads them for a commit. Until this
+// file's baselines are first committed its comparisons are skipped, so a run
+// with none never writes one in place nor fails for want of one; once any
+// is committed, a missing one fails its comparison like a changed one. The
+// specs are tagged @visual, which the PR tier leaves out: they compare in
+// the nightly tier.
 
 /** The chart story's plots, one per type, by their test ids' suffixes. */
 const CHART_TYPES = ['column', 'bar', 'line', 'area', 'pie', 'doughnut'] as const;
@@ -34,9 +37,11 @@ const LOOKS = [
 test.use({ deviceScaleFactor: 1, viewport: { width: 1280, height: 900 } });
 
 /**
- * Skips the comparison while its baseline has not been generated: the
- * nightly tier's dispatch writes it on CI, and a local run must neither write
- * one nor fail for want of one.
+ * Skips the comparison while this file has no baselines at all: the nightly
+ * tier's dispatch writes them on CI, and until they are first committed a
+ * run must neither write one nor fail for want of one. Once the file's
+ * baseline folder holds any file, a missing baseline is not skipped: a
+ * renamed or deleted one fails its comparison.
  *
  * @param testInfo - The test's info.
  * @param name - The screenshot's name.
@@ -44,9 +49,12 @@ test.use({ deviceScaleFactor: 1, viewport: { width: 1280, height: 900 } });
 function needBaseline(testInfo: TestInfo, name: string): void {
   const updating =
     testInfo.config.updateSnapshots === 'all' || testInfo.config.updateSnapshots === 'changed';
+  // The condition: the folder of this file's baselines is missing or holds no file yet.
+  const folder = dirname(testInfo.snapshotPath(name, { kind: 'screenshot' }));
+  const none = !existsSync(folder) || readdirSync(folder).length === 0;
   test.skip(
-    !updating && !existsSync(testInfo.snapshotPath(name, { kind: 'screenshot' })),
-    `No baseline for ${name} yet: the nightly tier's "Visual baselines" dispatch generates it.`,
+    !updating && none,
+    `No baselines for this file yet: the nightly tier's "Visual baselines" dispatch generates them.`,
   );
 }
 

@@ -17,6 +17,7 @@ import {
   pivotGrid,
   reportSettled,
   studioItems,
+  tabTo,
 } from '../support/reports';
 
 // The studio from the keyboard alone (spec 0034 §12.5, §15's WCAG row): the
@@ -24,6 +25,8 @@ import {
 // tree opens its "Add to" menu, whose arrows and Enter add it to the
 // pivot's rows or measures; the reorder handle moves a measure with
 // Alt+ArrowUp; Enter on Save saves the pivot, which then draws its rows.
+// The segments, the title, the handle and Save are each reached with Tab,
+// so one out of the tab order fails the flow.
 
 test.describe('studio keyboard', () => {
   let client = '';
@@ -62,15 +65,19 @@ test.describe('studio keyboard', () => {
     );
     const to = names.indexOf(text.kinds.Pivot);
     expect(to, JSON.stringify(names)).toBeGreaterThan(from);
-    await radios.nth(from).focus();
+    // The radio group's one tab stop is its checked segment.
+    await tabTo(page, 'tm-studio-definition input[type="radio"]:checked');
     for (let step = from; step < to; step++) {
       await page.keyboard.press('ArrowDown');
       await expect(radios.nth(step + 1)).toBeChecked();
     }
 
     // --- The title, typed ---
-    const title = page.locator('tm-studio-definition [data-section="general"] input').first();
-    await title.focus();
+    await tabTo(
+      page,
+      'tm-studio-definition [data-section="general"] input:not([type="radio"])',
+      'Shift+Tab',
+    );
     await page.keyboard.type(freshTitle('Keyboard pivot'));
 
     // --- Center to the rows; Amount's sum and the descriptions' count to the measures ---
@@ -89,10 +96,10 @@ test.describe('studio keyboard', () => {
     const before = await measures.allTextContents();
 
     // --- The second measure's handle: Alt+ArrowUp moves it first ---
-    const handle = page
-      .locator('tm-studio-terms[data-list="measures"] .tm-reorder-list__handle')
-      .nth(1);
-    await handle.focus();
+    await tabTo(
+      page,
+      'tm-studio-terms[data-list="measures"] li:nth-of-type(2) .tm-reorder-list__handle',
+    );
     await page.keyboard.press('Alt+ArrowUp');
     await expect(measures).toHaveText([before[1]!, before[0]!]);
     // The handle keeps the focus as its item moves.
@@ -101,8 +108,8 @@ test.describe('studio keyboard', () => {
     ).toBeFocused();
 
     // --- Enter on Save saves; the saved pivot draws its rows ---
-    const save = page.locator('main [data-tm-action="details.save"]');
-    await save.focus();
+    // Save sits in the page's header, before the studio's columns.
+    await tabTo(page, 'main [data-tm-action="details.save"]', 'Shift+Tab');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/1\/reports\/\d+\/studio(?:$|[?#])/);
     const id = Number(/\/reports\/(\d+)\/studio/.exec(page.url())![1]);

@@ -4,13 +4,16 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page, Route } from '@playwright/test';
-import { expectNoAxeViolations, signInAs } from '@tellma/core-testing/e2e';
+import { type TmAxeViolation, signInAs, tmAxeViolations } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { DETAILS_TEXT } from '../support/details';
 import { animationsFinished } from '../support/entity';
 import {
+  EMPTY_YEAR,
   REPORT_TEXT,
   SALES_BY_CENTER,
+  chooseMenuItem,
   clientHeader,
   deleteReports,
   freshTitle,
@@ -25,40 +28,79 @@ import {
 } from '../support/reports';
 
 // The report pages under axe (spec 0034 §14, WCAG AA), in each project's
-// direction: the output's states (spec 0034 §3.3) on the seeded pivot's
-// page (ready, loading, no data, too much data, needs fixing and a failed
-// run), a report waiting for its required parameter, a chart's table view,
-// the share dialog, the studio with every section of a pivot, and a new
-// customer's sales card, "Available after saving". The light theme runs on
-// PR, the dark one nightly. A failed or held run is the browser context's
-// route: the app's service worker may send it, and a page's routes never see
-// a worker's requests. The known contrast gaps are pinned as they stand, as
-// expected failures, so their fixes show.
-
-/**
- * Why the English light scans of the report page fail: its muted text fails
- * AA's 4.5:1 against the page there.
- */
-const MUTED_TEXT =
-  'Muted text (#7C8E94 on white, about 3.4:1) fails color-contrast in English: the footer’s "Updated" time and a parameter’s "Default" tag.';
-
-/** Why the studio's light scans fail: its side panels are dark in the light theme. */
-const DARK_STUDIO =
-  'The studio’s Fields and Definition panels take dark backgrounds in the light theme, so their labels fail color-contrast.';
+// direction: every state of the output (spec 0034 §3.3) on the seeded
+// pivot's page (loading, a first run still going and then cancelled, ready,
+// reloading, no data, an invalid argument with its field's message, too much
+// data, needs fixing, a failed calculation, and a failed run), a report waiting
+// for its required parameter, a chart's table view, the share dialog, a
+// saved report's delete confirmation and change of owner, the studio with
+// every section of each kind, and a new customer's sales card, "Available
+// after saving". The light theme runs on PR, the dark one nightly. A failed
+// or held run is the browser context's route: the app's service worker may
+// send it, and a page's routes never see a worker's requests.
+//
+// Every scan runs every rule. The known contrast gaps alone are left out of
+// it, by rule and element, so every other rule still holds on those
+// surfaces; one separate test pins the gaps themselves, so their fix shows.
 
 /** The reports' run route. */
 const RUN = '**/1/api/web/reports/run';
 
 /**
- * Scans the page once its finite animations have run, the pointer resting
- * where no control is.
+ * The elements whose text is known to fail AA's 4.5:1 contrast, as axe
+ * names them in its targets: the footer's "Updated" time and a parameter's
+ * "Default" tag in English light (muted text, #7C8E94 on white, about
+ * 3.4:1), and the studio's Fields and Definition panels' labels and empty
+ * preview in the light theme, whose side panels take dark backgrounds.
+ */
+const KNOWN_CONTRAST: readonly RegExp[] = [
+  /tm-report-parameter-field__default/,
+  /(?:^|[\s>])time(?:$|[\s.[:])/,
+  /tm-path-picker__label/,
+  /tm-path-picker__pill/,
+  /tm-studio-preview__empty/,
+];
+
+/**
+ * Whether a violation's element is one of the known contrast gaps.
+ *
+ * @param rule - The violated rule.
+ * @param target - The element, as axe names it.
+ * @returns Whether it is known.
+ */
+function knownGap(rule: string, target: string): boolean {
+  return rule === 'color-contrast' && KNOWN_CONTRAST.some((known) => known.test(target));
+}
+
+/**
+ * Lets the page's finite animations run, the pointer resting where no
+ * control is, and returns what axe finds.
  *
  * @param page - The page.
+ * @returns The violations.
  */
-async function scan(page: Page): Promise<void> {
+async function violations(page: Page): Promise<readonly TmAxeViolation[]> {
   await page.mouse.move(0, 0);
   await animationsFinished(page);
-  await expectNoAxeViolations(page);
+  return tmAxeViolations(page);
+}
+
+/**
+ * Scans the page and asserts that it violates no rule, the known contrast
+ * gaps aside.
+ *
+ * @param page - The page.
+ * @param state - What the page shows, for the assertion's message.
+ */
+async function scan(page: Page, state: string): Promise<void> {
+  // Each violation keeps only the elements that are not a known gap; one left with none goes.
+  const unknown = (await violations(page))
+    .map((violation) => ({
+      ...violation,
+      targets: violation.targets.filter((target) => !knownGap(violation.id, target)),
+    }))
+    .filter((violation) => violation.targets.length > 0);
+  expect(unknown, `axe violations in ${state}`).toEqual([]);
 }
 
 /**
@@ -91,8 +133,19 @@ async function scanProblem(
     await expect(reportHost(page).locator(`tm-empty-state[data-state="${state}"]`)).toBeVisible();
   }
   await reportSettled(page);
-  await scan(page);
+  await scan(page, `the ${state} state`);
   await page.context().unroute(RUN);
+}
+
+/**
+ * Opens an item of a saved report's More actions menu.
+ *
+ * @param page - The page, on a saved report.
+ * @param name - The item's name.
+ */
+async function moreAction(page: Page, name: string): Promise<void> {
+  await page.locator('main button[aria-haspopup="menu"]').click();
+  await chooseMenuItem(page, name);
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -115,8 +168,7 @@ for (const theme of ['light', 'dark'] as const) {
         await deleteReports(page, client, saved);
       });
 
-      test("the pivot's page in each state of its output", async ({ page, lang }) => {
-        test.fail(theme === 'light' && lang === 'en', MUTED_TEXT);
+      test("the pivot's page in each state of its output", async ({ page }) => {
         const id = await reportId(page, client, SALES_BY_CENTER);
 
         // --- Loading: the first run held ---
@@ -126,29 +178,73 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(reportHost(page).locator('.tm-report-host__skeleton')).toBeVisible({
           timeout: 15_000,
         });
-        await scan(page);
-        await Promise.all(held.map((route) => route.fallback()));
-        await page.context().unroute(RUN);
+        await scan(page, 'the loading state');
 
-        // --- Ready: the pivot, a row expanded ---
+        // --- Still running past two seconds: Cancel shows; with nothing held, the report stops ---
+        const cancel = reportHost(page).locator('.tm-report-host__slow button');
+        await expect(cancel).toBeVisible({ timeout: 10_000 });
+        await scan(page, 'a run still going');
+        await cancel.click();
+        const cancelled = reportHost(page).locator('tm-empty-state[data-state="cancelled"]');
+        await expect(cancelled).toBeVisible();
+        await scan(page, 'the cancelled state');
+        // The cancelled run's request was aborted by the page: its route has nothing left to answer.
+        await page.context().unroute(RUN);
+        held.length = 0;
+
+        // --- Ready: Run again, the pivot, a row expanded ---
+        await cancelled.getByRole('button').click();
         await reportSettled(page);
         await pivotGrid(page)
           .locator('tr[aria-expanded="false"] .tm-pivot__twisty')
           .first()
           .click();
         await expect(pivotGrid(page).locator('tr[aria-expanded="true"]')).toHaveCount(1);
-        await scan(page);
+        await scan(page, 'the ready state');
 
-        // --- No data: last year ---
+        // --- Reloading: a refresh held, the output dimmed under the bar ---
+        await page.context().route(RUN, (route) => void held.push(route));
+        await pageAction(page, 'report.refresh').click();
+        await expect(reportHost(page).locator('.tm-report-host__body--reloading')).toBeVisible();
+        await expect.poll(() => held.length).toBe(1);
+        await scan(page, 'the reloading state');
+        // Released before the route goes: an unroute settles the requests it still holds.
+        await Promise.all(held.splice(0).map((route) => route.continue()));
+        await page.context().unroute(RUN);
+        await reportSettled(page);
+
+        // --- No data: a year without sales ---
         const field = page.locator('main tm-report-parameter-field[data-key="Year"] input');
-        await field.fill(String(new Date().getFullYear() - 1));
+        await field.fill(String(EMPTY_YEAR));
         await field.press('Enter');
         await expect(
           reportHost(page).locator('tm-empty-state[data-state="no-data"]'),
         ).toBeVisible();
-        await scan(page);
+        await scan(page, 'the no-data state');
 
-        // --- Too much data, needs fixing, and a failed run ---
+        // --- An invalid argument: the field marked, its message shown while it has focus ---
+        await scanProblem(
+          page,
+          422,
+          {
+            code: 'validation',
+            status: 422,
+            errors: [
+              {
+                code: 'Report.ArgumentInvalid',
+                path: 'arguments.Year',
+                arguments: { key: 'Year', type: 'Numeric' },
+              },
+            ],
+          },
+          'waiting',
+        );
+        // Focused directly: the scan needs the message shown, and the keyboard flows cover the tab order.
+        await field.focus();
+        await expect(page.locator('tm-error-popover')).toBeVisible();
+        await scan(page, "an invalid argument's message");
+
+        // --- Too much data, needs fixing, a failed calculation, and a failed run ---
         await scanProblem(
           page,
           413,
@@ -156,12 +252,32 @@ for (const theme of ['light', 'dark'] as const) {
           'too-much',
         );
         await scanProblem(page, 400, { code: 'query-invalid' }, 'needs-fixing');
+        await scanProblem(
+          page,
+          422,
+          {
+            code: 'validation',
+            status: 422,
+            errors: [
+              {
+                code: 'Report.MeasureFailed',
+                path: '',
+                arguments: {
+                  reason: 'divide-by-zero',
+                  pointer: '/pivot/measures/0',
+                  row: ['Head office'],
+                  column: [],
+                },
+              },
+            ],
+          },
+          'measure',
+        );
         await scanProblem(page, 500, { code: 'server' }, 'error');
       });
 
       test('a report waiting for its required parameter', async ({ page }) => {
-        // A year with no default: the page waits for it, and runs nothing, so it shows no
-        // "Updated" time.
+        // A year with no default: the page waits for it, and runs nothing.
         const id = await saveReport(page, client, {
           title: freshTitle('Axe waiting'),
           root: 'acme.SalesInvoiceLine',
@@ -178,11 +294,10 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(reportHost(page).locator('tm-empty-state[data-state="waiting"]')).toBeVisible({
           timeout: 15_000,
         });
-        await scan(page);
+        await scan(page, 'the waiting state');
       });
 
-      test("a chart's table view and the share dialog", async ({ page, lang }) => {
-        test.fail(theme === 'light' && lang === 'en', MUTED_TEXT);
+      test("a chart's table view and a saved report's dialogs", async ({ page, lang }) => {
         const id = await saveReport(page, client, {
           title: freshTitle('Axe chart'),
           root: 'acme.SalesInvoiceLine',
@@ -200,30 +315,58 @@ for (const theme of ['light', 'dark'] as const) {
         await page.goto(`/1/reports/${id}`);
         await reportSettled(page);
         await expect(reportHost(page).locator('tm-chart canvas').first()).toBeVisible();
-        await scan(page);
+        await scan(page, 'the chart');
 
         // --- The table view ---
         await pageAction(page, 'report.toggle-table').click();
         await expect(reportHost(page).locator('tm-chart').getByRole('grid')).toBeVisible();
-        await scan(page);
+        await scan(page, "the chart's table view");
 
         // --- The share dialog, a person's list open ---
         await pageAction(page, 'report.share').click();
         const dialog = page.locator('tm-share-dialog');
         await expect(dialog.locator('[data-tm-people]')).toBeVisible();
-        await scan(page);
+        await scan(page, 'the share dialog');
         await dialog.locator('tm-sharing-picker input').first().fill('sales');
         await expect(page.getByRole('option').first()).toBeVisible();
-        await scan(page);
+        await scan(page, "the share dialog's people list");
+        // One Escape closes the list, the next the dialog.
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('option')).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+
+        // --- The change of owner ---
+        await moreAction(page, REPORT_TEXT[lang].transfer);
+        const transfer = page
+          .getByRole('dialog')
+          .filter({ has: page.locator('tm-transfer-dialog') });
+        await expect(transfer.locator('tm-sharing-picker')).toBeVisible();
+        await scan(page, 'the change of owner');
+        await page.keyboard.press('Escape');
+        await expect(transfer).toBeHidden();
+
+        // --- The delete confirmation, left with its Cancel ---
+        await moreAction(page, DETAILS_TEXT[lang].delete);
+        const confirm = page.getByRole('alertdialog');
+        await expect(confirm).toBeVisible();
+        await scan(page, 'the delete confirmation');
+        await page.keyboard.press('Escape');
+        await expect(confirm).toBeHidden();
       });
 
-      test('the studio with every section of a pivot', async ({ page, lang }) => {
-        test.fail(theme === 'light', DARK_STUDIO);
+      test('the studio with every section of each kind', async ({ page, lang }) => {
         await openStudio(page, 'acme.SalesInvoiceLine');
-        await scan(page);
-        await switchKind(page, REPORT_TEXT[lang].kinds.Pivot);
-        await expect(page.locator('tm-studio-terms[data-list="rows"]')).toBeVisible();
-        await scan(page);
+        await scan(page, "the list's studio");
+        for (const kind of ['Summary', 'Pivot', 'Chart'] as const) {
+          await switchKind(page, REPORT_TEXT[lang].kinds[kind]);
+          // The kind's own sections: a summary's having, a pivot's rows, a chart's type.
+          const section = { Summary: 'having', Pivot: 'rows', Chart: 'chartType' }[kind];
+          await expect(
+            page.locator(`tm-studio-definition [data-section="${section}"]`),
+          ).toBeVisible();
+          await scan(page, `the ${kind.toLowerCase()}'s studio`);
+        }
       });
 
       test("a new customer's sales card, available after saving", async ({ page, lang }) => {
@@ -235,7 +378,25 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(card.locator('tm-empty-state[data-state="not-saved"]')).toBeVisible({
           timeout: 15_000,
         });
-        await scan(page);
+        await scan(page, "the card's not-saved state");
+      });
+
+      test('the known contrast gaps of the report page and the studio', async ({ page, lang }) => {
+        // The gaps the scans above leave out, pinned as they stand so their fix shows: in the light
+        // theme the report page's muted text fails in English, and the studio's dark side panels
+        // in both languages.
+        test.fail(theme === 'light', 'Known contrast gaps of the report page and the studio.');
+        const contrast = async (): Promise<readonly string[]> =>
+          (await violations(page))
+            .filter((violation) => violation.id === 'color-contrast')
+            .flatMap((violation) => violation.targets);
+        const id = await reportId(page, client, SALES_BY_CENTER);
+        await page.goto(`/1/reports/${id}`);
+        await reportSettled(page);
+        const found = [...(await contrast())];
+        await openStudio(page, 'acme.SalesInvoiceLine');
+        found.push(...(await contrast()));
+        expect(found, `contrast in ${lang}`).toEqual([]);
       });
     },
   );

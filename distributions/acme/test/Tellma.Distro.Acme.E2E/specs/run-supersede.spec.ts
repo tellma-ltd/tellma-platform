@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Request, Route } from '@playwright/test';
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import {
@@ -21,8 +21,11 @@ import {
 // keeps one resource, so each new commit aborts the run before it: the
 // browser reports the two superseded runs as aborted, the output shows the
 // last one's result, and the address carries its argument. The bar is never
-// disabled meanwhile. That an abort reaches SQL is the server's runs suite's
-// to show.
+// disabled meanwhile. The abort is then followed past the app's service
+// worker, which sends the runs once it controls the page: the request it
+// sent on must fail too, so the server sees its client go. That the server
+// then cancels the statement in SQL is the server's runs suite's to show,
+// since nothing of it reaches the page.
 
 test.describe('run supersede', () => {
   test('three commits in a row: the last applies, the two before it are aborted', async ({
@@ -30,11 +33,17 @@ test.describe('run supersede', () => {
     cast,
   }) => {
     await signInAs(page, cast.admin);
+    // Warm, so the service worker controls the page and sends its runs, as it does for a user.
+    await warmUp(page, '/1');
     const client = await clientHeader(page);
     const id = await reportId(page, client, SALES_BY_CENTER);
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
     await expect(pivotGrid(page)).toBeVisible();
+    expect(
+      await page.evaluate(() => navigator.serviceWorker.controller !== null),
+      'the service worker controls the page',
+    ).toBe(true);
 
     // --- Every run is held until the three commits are in ---
     const held: Route[] = [];
@@ -57,20 +66,32 @@ test.describe('run supersede', () => {
       await expect.poll(() => held.length).toBe(index + 1);
     }
 
-    // --- The two superseded runs were aborted; the last one answers and applies ---
+    // --- The two superseded runs were aborted in the page ---
     await expect.poll(() => aborted.length).toBe(2);
+
+    // --- The last one answers and applies ---
     const last = held.at(-1)!;
     expect(JSON.parse(last.request().postData() ?? '{}')).toMatchObject({
       arguments: { Year: year },
     });
-    // Released before the route goes: an unroute settles the requests it still holds.
     await last.continue();
-    await page.context().unroute('**/1/api/web/reports/run');
     await reportSettled(page);
     await expect(reportHost(page)).toHaveAttribute('data-status', 'ready');
     await expect(pivotGrid(page)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`[?&]p\\.Year=${year}(?:$|&)`));
-    // The aborted routes are dropped: their requests ended at the browser.
-    await Promise.all(held.slice(0, -1).map((route) => route.abort().catch(() => undefined)));
+
+    // --- Past the service worker: the superseded requests it sent on fail too ---
+    // A held route's request is the worker's own, the one the network would see: it fails only
+    // when the page's abort reaches it. The worker does not pass the abort on, so its requests
+    // stay open and, released, would run to the end on the server. A known gap, pinned as it
+    // stands so its fix shows; the steps above fail as usual.
+    test.fail(true, "The service worker does not pass a run's abort on to the request it sent.");
+    for (const route of held.slice(0, -1)) {
+      await expect
+        .poll(() => route.request().failure()?.errorText ?? null, {
+          message: 'the superseded run was aborted upstream',
+        })
+        .not.toBeNull();
+    }
   });
 });

@@ -3,12 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import {
+  EMPTY_YEAR,
   SALES_BY_CENTER,
   clientHeader,
   pageAction,
@@ -20,10 +21,11 @@ import {
 } from '../support/reports';
 import { type Box, boxes } from '../support/shell';
 
-// Stable layout (spec 0034 §15's UI rules): the report page's header, its
-// parameter band and its output box keep their place and size across the
-// first load, a refresh, a failed run, a run with no data and a language
-// switch. The band's height depends only on the parameters and the width,
+// Stable layout (spec 0034 §3.3, §15's UI rules): the report page's header,
+// its parameter band and its output box keep their place and size across the
+// first load (its skeleton, then the drawn output), a reload (the held output
+// dimmed under the bar, then the new one), a failed run, a run with no data
+// and a language switch. The band's height depends only on the parameters and the width,
 // and every state draws inside the output box. In the other language the
 // header's and the band's edges mirror, so their block offsets and heights
 // are compared there, and the output box whole.
@@ -34,6 +36,9 @@ const PARTS = {
   band: 'main tm-report-parameter-bar',
   output: 'main tm-report-host .tm-report-host__output',
 } as const;
+
+/** The reports' run route. */
+const RUN = '**/1/api/web/reports/run';
 
 /** The parts' boxes, by part. */
 type Measured = Readonly<Record<keyof typeof PARTS, Box>>;
@@ -98,22 +103,28 @@ test.describe('report geometry', () => {
     await releaseUserWrites(page);
   });
 
-  test('the header, the band and the output keep their boxes across load, refresh, error and no data', async ({
+  test('the header, the band and the output keep their boxes across a reload, an error and no data', async ({
     page,
   }) => {
-    // --- The first load ---
+    // --- The first load, settled ---
     const loaded = await openPivot(page);
 
-    // --- A refresh ---
-    const refreshed = page.waitForResponse((response) => response.url().endsWith('/reports/run'));
+    // --- A reload, its run held: the held output dims under the reloading bar, in the same boxes ---
+    const held: Route[] = [];
+    // The context's route: the app's service worker may send the run, and a page's routes never see a worker's requests.
+    await page.context().route(RUN, (route) => void held.push(route));
     await pageAction(page, 'report.refresh').click();
-    await refreshed;
+    await expect(reportHost(page).locator('.tm-report-host__body--reloading')).toBeVisible();
+    await expect.poll(() => held.length).toBe(1);
+    expect(await measure(page), 'while reloading').toEqual(loaded);
+    // Released before the route goes: an unroute settles the requests it still holds.
+    await Promise.all(held.map((route) => route.continue()));
+    await page.context().unroute(RUN);
     await reportSettled(page);
     expect(await measure(page), 'after a refresh').toEqual(loaded);
 
     // --- A failed run: the error state draws inside the output box ---
-    // The context's route: the app's service worker may send the run, and a page's routes never see a worker's requests.
-    await page.context().route('**/1/api/web/reports/run', (route) =>
+    await page.context().route(RUN, (route) =>
       route.fulfill({
         status: 500,
         contentType: 'application/problem+json',
@@ -124,32 +135,64 @@ test.describe('report geometry', () => {
     await expect(reportHost(page)).toHaveAttribute('data-status', 'error');
     await reportSettled(page);
     expect(await measure(page), 'after an error').toEqual(loaded);
-    await page.context().unroute('**/1/api/web/reports/run');
+    await page.context().unroute(RUN);
 
-    // --- No data: last year's sales ---
+    // --- No data: a year without sales ---
     const field = page.locator('main tm-report-parameter-field input').first();
-    await field.fill(String(new Date().getFullYear() - 1));
+    await field.fill(String(EMPTY_YEAR));
     await field.press('Enter');
     await expect(reportHost(page).locator('tm-empty-state[data-state="no-data"]')).toBeVisible();
     expect(await measure(page), 'with no data').toEqual(loaded);
   });
 
+  // While the skeleton shows, the band is in about one first load in eight 10 px taller than it
+  // settles at, before any run has answered: the rule is asserted, and quarantined while it
+  // flakes.
+  test(
+    'the first load draws its skeleton in the boxes the output then keeps',
+    { tag: '@quarantine' },
+    async ({ page }) => {
+      // --- The first load, its run held: the skeleton shows ---
+      const client = await clientHeader(page);
+      const id = await reportId(page, client, SALES_BY_CENTER);
+      const held: Route[] = [];
+      await page.context().route(RUN, (route) => void held.push(route));
+      await page.goto(`/1/reports/${id}`);
+      await expect(reportHost(page).locator('.tm-report-host__skeleton')).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect.poll(() => held.length).toBe(1);
+      // The record has landed: the title shows, so what differs is the state, not the page's own read.
+      await expect(page.locator('main h1')).not.toHaveText('');
+      const skeleton = await measure(page);
+
+      // --- The run answers: the pivot draws ---
+      await Promise.all(held.map((route) => route.continue()));
+      await page.context().unroute(RUN);
+      await reportSettled(page);
+      await expect(pivotGrid(page)).toBeVisible();
+      const loaded = await measure(page);
+
+      expect(skeleton, 'the skeleton against the drawn output').toEqual(loaded);
+    },
+  );
+
   test('a language switch keeps the boxes, their edges mirrored', async ({ page, lang }) => {
-    // The Arabic text sets the title row and the band 4 px taller than the
-    // English, and the output box 4 px lower: the page's heights follow the
-    // language's line height, where the rule asks that they not. A known
-    // gap, pinned as it stands so its fix shows.
-    test.fail(
-      true,
-      'The title row and the parameter band are 4 px taller in Arabic than in English.',
-    );
     const width = page.viewportSize()!.width;
     const loaded = await openPivot(page);
     const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
     await switchLanguage(page, lang, other);
     await reportSettled(page);
-    expect(blockOf(await measure(page), other === 'ar', width), 'in the other language').toEqual(
-      blockOf(loaded, lang === 'ar', width),
+    const switched = blockOf(await measure(page), other === 'ar', width);
+
+    // The Arabic text sets the title row and the band 4 px taller than the English, and the
+    // output box 4 px lower: the page's heights follow the language's line height, where the rule
+    // asks that they not. A known gap, pinned as it stands so its fix shows; the steps above fail
+    // as usual.
+    test.fail(
+      true,
+      'The title row and the parameter band are 4 px taller in Arabic than in English.',
     );
+    expect(switched, 'in the other language').toEqual(blockOf(loaded, lang === 'ar', width));
   });
 });

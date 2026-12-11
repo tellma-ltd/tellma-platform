@@ -173,7 +173,7 @@ test.describe('keyboard insert', () => {
     await expect.poll(() => columnKeys(page)).toEqual([...before, 'CreditLimit * 2']);
   });
 
-  test('a field inserts into an expression at its caret from the tree with Enter, as one undo step', async ({
+  test('a field inserts into an expression at its caret from the tree with Enter, as one undo step @cross-engine', async ({
     page,
     cast,
     lang,

@@ -10,6 +10,7 @@ import { expect, test } from '../support/acme';
 import { customerId } from '../support/details';
 import {
   CREDIT_EXPOSURE_PATH,
+  EMPTY_YEAR,
   REPORT_TEXT,
   SALES_BY_CENTER,
   type SavedReport,
@@ -172,18 +173,17 @@ test.describe('report journeys', () => {
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
     await expect(pivotGrid(page)).toBeVisible();
-    const year = new Date().getFullYear();
 
-    // --- Last year has no sales: the run says so, and the address carries the argument ---
+    // --- A year without sales: the run says so, and the address carries the argument ---
     const field = page.locator('main tm-report-parameter-field input').first();
-    await field.fill(String(year - 1));
+    await field.fill(String(EMPTY_YEAR));
     await field.press('Enter');
-    await expect.poll(() => runs.at(-1)?.['arguments']).toEqual({ Year: year - 1 });
+    await expect.poll(() => runs.at(-1)?.['arguments']).toEqual({ Year: EMPTY_YEAR });
     await reportSettled(page);
     await expect(reportHost(page).locator('tm-empty-state[data-state="no-data"]')).toHaveText(
       REPORT_TEXT[lang].noData,
     );
-    await expect(page).toHaveURL(new RegExp(`[?&]p\\.Year=${year - 1}(?:$|&)`));
+    await expect(page).toHaveURL(new RegExp(`[?&]p\\.Year=${EMPTY_YEAR}(?:$|&)`));
 
     // --- Reset returns the default, and the pivot ---
     await page.locator('main .tm-report-parameter-bar__reset').click();
@@ -284,10 +284,20 @@ test.describe('report journeys', () => {
         expect.objectContaining({ via: 'menu', target: 'sum' }),
       ]),
     );
-    expect((await sentTelemetry(page, sent, 'tm.studio.preview')).at(-1)!.properties).toMatchObject(
-      // The preview's kind is the document's own spelling, not the run's lower case.
-      { kind: 'Summary', outcome: 'ok' },
-    );
+    // The switch from the new report's list to a summary was reported; its case is the preview's.
+    const switched = await sentTelemetry(page, sent, 'tm.studio.kind-switched');
+    const { from, to } = switched.at(-1)!.properties as { from: string; to: string };
+    expect({ from: from.toLowerCase(), to: to.toLowerCase() }).toEqual({
+      from: 'list',
+      to: 'summary',
+    });
+    const preview = (await sentTelemetry(page, sent, 'tm.studio.preview')).at(-1)!.properties;
+    expect(preview).toMatchObject({ outcome: 'ok' });
+
+    // The preview's kind is the document's own spelling, 'Summary', where the run's is lower
+    // case. A known gap, pinned as it stands so its fix shows; the steps above fail as usual.
+    test.fail(true, "The studio preview's kind is capitalised, unlike the run's.");
+    expect(preview).toMatchObject({ kind: 'summary' });
   });
 
   test('each kind exports a workbook', async ({ page }) => {
@@ -343,6 +353,10 @@ test.describe('report journeys', () => {
       // Its telemetry, read before the next address unloads the page.
       await sentTelemetry(page, sent, 'tm.report.export', ids.indexOf(id) + 1);
     }
+
+    // The chart, opened last, loaded its engine, cold or from the cache.
+    const engine = await sentTelemetry(page, sent, 'tm.report.engine-loaded');
+    expect(engine.at(-1)!.properties).toMatchObject({ cached: expect.any(Boolean) });
 
     const exports = await sentTelemetry(page, sent, 'tm.report.export', ids.length);
     expect(exports.map((item) => item.properties['kind']).sort()).toEqual([

@@ -310,7 +310,11 @@ the development host on `ACME_WEB` or with another worktree.
   pivot's grid and its sticky columns (`pivotGrid`, `stickyCount`, `expectedSticky`), the stored
   reports a flow saves and deletes through the server (`saveReport`, `deleteReports`), the studio
   (`openStudio`, `switchKind`, `focusField`, `addThroughMenu`, `chooseMenuItem`, `dragField`) and
-  the language switch through the session menu (`switchLanguage`). A studio drag runs in
+  the language switch through the session menu (`switchLanguage`). A keyboard flow reaches each
+  control with real Tab presses (`tabTo`), so a control out of the tab order fails it. A flow that
+  needs a year with no sales uses `EMPTY_YEAR`, which no seeded invoice falls in whatever the
+  date. A flow whose runs remember their arguments holds the user's writes (`holdUserWrites`),
+  so they stay on the device. A studio drag runs in
   `STUDIO_DRAG_VIEWPORT`, since a native drag starts only when its row and its target are both in
   view. The app's service worker sends the report runs, so a flow holds, fails or records them on
   the browser context, never the page: `context.route`, and `recordRuns`, which reads each run's

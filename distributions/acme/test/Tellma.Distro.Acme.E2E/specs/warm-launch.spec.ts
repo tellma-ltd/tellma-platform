@@ -473,73 +473,97 @@ test.describe('warm launch, report pages', () => {
     },
   ] as const) {
     for (const step of ['skeleton', 'shift'] as const) {
-      const title =
-        step === 'skeleton'
-          ? `${report.name} shows its chrome and skeleton within a second with every server request held`
-          : `${report.name} draws its output in place of its skeleton with no shift`;
-      // A known gap on each page, pinned as it stands so its fix shows; one that shows in some
-      // launches only is quarantined, asserting the rule.
-      const quarantined = step === 'shift' && report.flaky;
-      test(title, { tag: quarantined ? '@quarantine' : [] }, async ({ page }) => {
-        test.fail(step === 'shift' && !report.flaky, report.shift);
+      // A page whose shift shows in some launches only runs one test per language: the English
+      // one, where it shows every time, is pinned on PR; the Arabic one is quarantined.
+      const only = step === 'shift' && report.flaky ? (['en', 'ar'] as const) : ([null] as const);
+      for (const language of only) {
+        const title =
+          step === 'skeleton'
+            ? `${report.name} shows its chrome and skeleton within a second with every server request held`
+            : `${report.name} draws its output in place of its skeleton with no shift${language === null ? '' : language === 'en' ? ', in English' : ', in Arabic'}`;
+        test(title, { tag: language === 'ar' ? '@quarantine' : [] }, async ({ page, lang }) => {
+          test.skip(language !== null && lang !== language, `This test runs in ${language} only.`);
+          await warmReportPage(page, report.kind, step);
+          if (step === 'skeleton') {
+            return;
+          }
 
-        // --- The page once, so the device remembers it ---
-        const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
-        await page.goto('/1');
-        const client = (await call).headers()['tellma-client']!;
-        const [pivot] = await firstRow(
-          page,
-          client,
-          'reports',
-          'Id',
-          "Code = 'acme.sales-by-center'",
-        );
-        const path =
-          report.kind === 'stored'
-            ? `/1/reports/${String(pivot)}`
-            : report.kind === 'coded'
-              ? '/1/reports/acme-credit-exposure'
-              : '/1/reports';
-        // The page lands whole, so every chunk it loads is in the service worker's cache.
-        await page.goto(path);
-        if (report.kind === 'list') {
-          await expect(gridRows(page).first()).toBeVisible({ timeout: 15_000 });
-          await settled(page);
-        } else {
-          await reportSettled(page);
-        }
-        await recordShifts(page);
-
-        // --- Warm, with every server request held, a few times ---
-        const hold = await holdNetwork(page);
-        const shown: number[] = [];
-        for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
-          await page.goto(path, { waitUntil: 'commit' });
-          shown.push(
-            await (report.kind === 'list' ? anyHeadersShownAt(page) : reportShownAt(page)),
-          );
-        }
-        expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
-          WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
-        );
-        await hold.release();
-        if (step === 'skeleton') {
-          return;
-        }
-
-        // --- The output or the rows replace the last sample's skeleton, and nothing moves ---
-        if (report.kind === 'list') {
-          await expect(gridRows(page).first()).toBeVisible();
-          await settled(page);
-        } else {
-          await reportSettled(page);
-        }
-        const shifts = await settledShifts(page);
-        expect(
-          shifts.map((shift) => shift.value),
-          `${path}: ${describeShifts(shifts)}`,
-        ).toEqual([]);
-      });
+          // A known gap on each page, pinned as it stands so its fix shows; one that shows in
+          // some launches only is quarantined, asserting the rule. The pin covers the shift's
+          // assertion alone: a failure in the steps before it fails the test as usual.
+          test.fail(!report.flaky || lang === 'en', report.shift);
+          const shifts = await settledShifts(page);
+          expect(
+            shifts.map((shift) => shift.value),
+            `${page.url()}: ${describeShifts(shifts)}`,
+          ).toEqual([]);
+        });
+      }
     }
   }
 });
+
+/**
+ * Opens a report page once, so the device remembers it, then opens it warm
+ * with every server request held: a few times, asserting the median time to
+ * its chrome and skeleton, for the skeleton's step; once, for the shift's
+ * step, which then releases the requests and waits for the output or the
+ * rows, its shifts recorded from the warm open on.
+ *
+ * @param page - The page, signed in.
+ * @param kind - Which page: the stored pivot's, the coded report's or the reports page.
+ * @param step - Which step.
+ */
+async function warmReportPage(
+  page: Page,
+  kind: 'stored' | 'coded' | 'list',
+  step: 'skeleton' | 'shift',
+): Promise<void> {
+  // --- The page once, so the device remembers it ---
+  const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+  await page.goto('/1');
+  const client = (await call).headers()['tellma-client']!;
+  const [pivot] = await firstRow(page, client, 'reports', 'Id', "Code = 'acme.sales-by-center'");
+  const path =
+    kind === 'stored'
+      ? `/1/reports/${String(pivot)}`
+      : kind === 'coded'
+        ? '/1/reports/acme-credit-exposure'
+        : '/1/reports';
+  // The page lands whole, so every chunk it loads is in the service worker's cache.
+  await page.goto(path);
+  if (kind === 'list') {
+    await expect(gridRows(page).first()).toBeVisible({ timeout: 15_000 });
+    await settled(page);
+  } else {
+    await reportSettled(page);
+  }
+  await recordShifts(page);
+
+  // --- Warm, with every server request held: timed a few times, or once to watch it land ---
+  const hold = await holdNetwork(page);
+  const shown: number[] = [];
+  const samples = step === 'skeleton' ? ACME_TIMING_SAMPLES : 1;
+  for (let sample = 0; sample < samples; sample++) {
+    await page.goto(path, { waitUntil: 'commit' });
+    shown.push(await (kind === 'list' ? anyHeadersShownAt(page) : reportShownAt(page)));
+  }
+  // The time is the skeleton step's to assert, so a shift's pin holds the shift alone.
+  if (step === 'skeleton') {
+    expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+      WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
+    );
+  }
+  await hold.release();
+  if (step === 'skeleton') {
+    return;
+  }
+
+  // --- The output or the rows replace the skeleton ---
+  if (kind === 'list') {
+    await expect(gridRows(page).first()).toBeVisible();
+    await settled(page);
+  } else {
+    await reportSettled(page);
+  }
+}
