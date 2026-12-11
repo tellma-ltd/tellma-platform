@@ -28,6 +28,7 @@ import {
 } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import {
+  provideTmPageScope,
   TM_NOW,
   tmPreferenceKey,
   TmPageActions,
@@ -42,6 +43,7 @@ import {
   type TmJson,
   type TmJsonObject,
   type TmPageActionInput,
+  type TmPageContext,
   type TmPreferenceKey,
   type TmReportArgs,
   type TmReportParameter,
@@ -72,7 +74,10 @@ import { ɵtmDashboardPageStrings } from './tm-dashboard-page-strings';
 // mode (§12.4), the page state a return restores (§11.4), the `dashboard`
 // page context and the dashboard's telemetry (§16). The supplied arguments
 // come from the URL, where any `p.*` key defines every parameter, else from
-// the page state, else from the remembered values, else none. The report
+// the page state, else from the remembered values, else none. A return shows
+// a tile's held result only when the tile sends the arguments it ran with.
+// Present mode publishes the page context again in a
+// page scope of its own, which holds its two actions alone. The report
 // codec and the parameter bar load from /reports on demand.
 
 /** What the page remembers for a return within the app. */
@@ -288,6 +293,9 @@ export class TmDashboardPage {
   /** The URL's query, kept current with each navigation. */
   readonly #query = signal(this.#queryOf(this.#router.url));
 
+  /** The path the page opened at, which a later navigation's URL must keep for the page to follow its query; `null` until it opens. */
+  #opened: string | null = null;
+
   /** Whether the page is in present mode: the URL holds `present`. */
   protected readonly presenting: Signal<boolean> = computed(() => this.#query().has('present'));
 
@@ -376,21 +384,30 @@ export class TmDashboardPage {
       }
     });
     this.#destroyRef.onDestroy(() => subscription.unsubscribe());
-    // --- A link to this dashboard with other arguments, followed while the page shows: the URL
-    // defines every parameter again; the page's own writes read back as the same values ---
+    // --- A link to this dashboard followed while the page shows: with `p.*`, the URL defines every
+    // parameter again, and the page's own writes read back as the same values; without, the page
+    // keeps its arguments and writes them back, so the address, Copy link and a pin keep them ---
     effect(() => {
       const query = this.#query();
-      const codec = untracked(this.#codec);
-      const args = untracked(this.#args);
-      const parameters = untracked(this.model).parameters as readonly TmReportParameter[];
-      const fromUrl = codec === null || args === null || parameters.length === 0 ? null : codec.from(query, parameters);
-      if (fromUrl !== null && args !== null && !sameArgs(supplied(fromUrl), args)) {
-        this.#args.set(supplied(fromUrl));
-      }
+      untracked(() => {
+        const codec = this.#codec();
+        const args = this.#args();
+        const parameters = this.model().parameters as readonly TmReportParameter[];
+        if (codec === null || args === null || parameters.length === 0 || this.#path(this.#router.url) !== this.#opened) {
+          return;
+        }
+        const fromUrl = codec.from(query, parameters);
+        if (fromUrl === null) {
+          if (Object.keys(args).length > 0) {
+            this.#writeUrl();
+          }
+        } else if (!sameArgs(supplied(fromUrl), args)) {
+          this.#args.set(supplied(fromUrl));
+        }
+      });
     });
 
-    this.#registerActions();
-    this.#registerContext();
+    this.#registerActions(this.#registerContext());
     this.#presentMode();
     this.#watchTiles();
     this.#destroyRef.onDestroy(() => this.#remember());
@@ -424,7 +441,9 @@ export class TmDashboardPage {
   /**
    * Reads the supplied arguments as the page opens: the URL's, where any
    * `p.*` key defines every parameter, else the page state's, else the
-   * remembered values, else none. A return's held tiles are read with them.
+   * remembered values, else none. A return's held tiles are read with them;
+   * each tile's body shows its held result only when it sends the arguments
+   * the result ran with.
    *
    * @param codec - The report codec.
    */
@@ -436,8 +455,10 @@ export class TmDashboardPage {
     const values = id === null || parameters.length === 0 ? null : this.#valuesKey(id);
     const fromUrl = parameters.length === 0 ? null : codec.from(this.#query(), parameters);
     this.#args.set(supplied(fromUrl ?? memory?.args ?? (values === null ? {} : this.#preferences.get(values)().args)));
+    this.#opened = this.#path(this.#router.url);
 
-    // --- A return: every held result shows at once; a stale entry, or an old result that nothing refreshes, runs once shown ---
+    // --- A return: every held result shows at once, unless its tile now sends other arguments than it
+    // ran with, which the tile's body decides; a stale entry, or an old result that nothing refreshes, runs once shown ---
     if (memory !== undefined && key !== null) {
       const stale = this.#pageState.isStale(key);
       const model = this.model();
@@ -548,6 +569,16 @@ export class TmDashboardPage {
     return new URLSearchParams(at < 0 ? '' : url.slice(at + 1).split('#', 1)[0]);
   }
 
+  /**
+   * A URL's path, without its query and fragment.
+   *
+   * @param url - The URL, as the router writes it.
+   * @returns Its path.
+   */
+  #path(url: string): string {
+    return url.split(/[?#]/, 1)[0]!;
+  }
+
   // ---------------------------------------------------------------------------
   // Page state
   // ---------------------------------------------------------------------------
@@ -621,21 +652,21 @@ export class TmDashboardPage {
   // ---------------------------------------------------------------------------
 
   /**
-   * Registers a page action while a condition holds, and removes it when it stops holding.
+   * Makes registrations while a condition holds, and ends them when it stops holding.
    *
-   * @param shown - Whether the action belongs on the page now.
-   * @param action - The action.
+   * @param shown - Whether the registrations belong on the page now.
+   * @param make - Makes them, ended by the lifetime it is given.
    */
-  #registerWhile(shown: Signal<boolean>, action: TmPageActionInput): void {
+  #while(shown: Signal<boolean>, make: (destroyRef: DestroyRef) => void): void {
     const parent = inject(EnvironmentInjector);
     let scope: EnvironmentInjector | null = null;
     effect(() => {
       const on = shown();
       untracked(() => {
         if (on && scope === null) {
-          // A scope of its own, whose end removes the registration.
+          // A scope of its own, whose end ends the registrations.
           scope = createEnvironmentInjector([], parent);
-          this.#actions.register(action, scope.get(DestroyRef));
+          make(scope.get(DestroyRef));
         } else if (!on && scope !== null) {
           scope.destroy();
           scope = null;
@@ -645,9 +676,26 @@ export class TmDashboardPage {
     this.#destroyRef.onDestroy(() => scope?.destroy());
   }
 
+  /**
+   * Registers a page action while a condition holds, and removes it when it stops holding.
+   *
+   * @param shown - Whether the action belongs on the page now.
+   * @param action - The action.
+   */
+  #registerWhile(shown: Signal<boolean>, action: TmPageActionInput): void {
+    this.#while(shown, (destroyRef) => this.#actions.register(action, destroyRef));
+  }
+
   // The dashboard page's own actions (spec 0035 §12.2, §12.4).
-  /** Registers the page's own actions: Share, Present, Refresh and Copy link, or present mode's two. */
-  #registerActions(): void {
+  /**
+   * Registers the page's own actions: Share, Present, Refresh and Copy link;
+   * and while presenting, the page context again in a page scope of its own
+   * with present mode's two actions alone, so it stands over the host's
+   * actions and their shortcuts, Edit's F2 among them.
+   *
+   * @param context - The `dashboard` page context.
+   */
+  #registerActions(context: TmPageContext): void {
     const done = { outcome: 'done' } as const;
     const viewing = computed(() => this.details.mode() === 'view' && !this.presenting());
 
@@ -713,30 +761,47 @@ export class TmDashboardPage {
       },
     });
 
+    // --- Present mode's page scope: the newest routed context while presenting, so the action bar shows
+    // its two actions alone and only their shortcuts are live; its end gives the host's back ---
+    const present = createEnvironmentInjector([provideTmPageScope()], inject(EnvironmentInjector));
+    this.#destroyRef.onDestroy(() => present.destroy());
+    const presentActions = present.get(TmPageActions);
+    this.#while(this.presenting, (destroyRef) => present.get(TmPageContexts).register(context, destroyRef));
+
     // --- Present mode's two: Full screen, while the document is not and may be; Exit presentation, on Escape too ---
-    this.#registerWhile(computed(() => this.presenting() && !this.#fullscreen() && this.#document.fullscreenEnabled === true), {
-      id: 'dashboard.fullscreen',
-      labelKey: 'tm.dashboardPage.fullscreen',
-      icon: 'maximize',
-      group: 'primary',
-      order: 10,
-      invoke: async () => {
-        this.#enteredFullscreen = await this.#requestFullscreen();
-        return done;
-      },
-    });
-    this.#registerWhile(this.presenting, {
-      id: 'dashboard.exit-presentation',
-      labelKey: 'tm.dashboardPage.exitPresentation',
-      icon: 'x',
-      group: 'primary',
-      order: 20,
-      shortcut: 'Escape',
-      invoke: () => {
-        this.#exit();
-        return Promise.resolve(done);
-      },
-    });
+    this.#while(computed(() => this.presenting() && !this.#fullscreen() && this.#document.fullscreenEnabled === true), (destroyRef) =>
+      presentActions.register(
+        {
+          id: 'dashboard.fullscreen',
+          labelKey: 'tm.dashboardPage.fullscreen',
+          icon: 'maximize',
+          group: 'primary',
+          order: 10,
+          invoke: async () => {
+            this.#enteredFullscreen = await this.#requestFullscreen();
+            return done;
+          },
+        },
+        destroyRef,
+      ),
+    );
+    this.#while(this.presenting, (destroyRef) =>
+      presentActions.register(
+        {
+          id: 'dashboard.exit-presentation',
+          labelKey: 'tm.dashboardPage.exitPresentation',
+          icon: 'x',
+          group: 'primary',
+          order: 20,
+          shortcut: 'Escape',
+          invoke: () => {
+            this.#exit();
+            return Promise.resolve(done);
+          },
+        },
+        destroyRef,
+      ),
+    );
   }
 
   /** Refreshes the dashboard: the record read again, and every tile cleared and run, announced politely. */
@@ -782,9 +847,13 @@ export class TmDashboardPage {
     );
   }
 
-  /** Registers the `dashboard` page context, which stands over the host's `details` one. */
-  #registerContext(): void {
-    inject(TmPageContexts).register({
+  /**
+   * Registers the `dashboard` page context, which stands over the host's `details` one.
+   *
+   * @returns The context.
+   */
+  #registerContext(): TmPageContext {
+    const context: TmPageContext = {
       kind: 'dashboard',
       entity: 'core.Dashboard',
       routeTemplate: '/:t/dashboards/:id',
@@ -808,7 +877,9 @@ export class TmDashboardPage {
       }),
       errors: signal([]).asReadonly(),
       actions: signal([]).asReadonly(),
-    });
+    };
+    inject(TmPageContexts).register(context);
+    return context;
   }
 
   // ---------------------------------------------------------------------------
@@ -827,11 +898,15 @@ export class TmDashboardPage {
     });
   }
 
-  /** Leaves present mode, removing `present` from the URL; the mode's end exits full screen and releases the wake lock. */
+  /**
+   * Leaves present mode, pushing the URL without `present`, so Back returns
+   * to the presentation as it was, arguments changed while presenting
+   * included; the mode's end exits full screen and releases the wake lock.
+   */
   #exit(): void {
     const tree = this.#router.parseUrl(this.#router.url);
     tree.queryParams = Object.fromEntries(Object.entries(tree.queryParams).filter(([name]) => name !== 'present'));
-    void this.#router.navigateByUrl(tree, { replaceUrl: true });
+    void this.#router.navigateByUrl(tree);
   }
 
   /**

@@ -1616,6 +1616,24 @@
   <data name="Core_Report_Tab_Shared" xml:space="preserve">
     <value>Shared with me</value>
   </data>
+  <data name="Core_Dashboard_Tab_All" xml:space="preserve">
+    <value>All dashboards</value>
+  </data>
+  <data name="Core_Dashboard_Tab_Mine" xml:space="preserve">
+    <value>My dashboards</value>
+  </data>
+  <data name="Core_Dashboard_Tab_Shared" xml:space="preserve">
+    <value>Shared with me</value>
+  </data>
+  <data name="Core_Dashboard_Empty_All" xml:space="preserve">
+    <value>No dashboards yet.</value>
+  </data>
+  <data name="Core_Dashboard_Empty_Mine" xml:space="preserve">
+    <value>You haven’t created a dashboard yet.</value>
+  </data>
+  <data name="Core_Dashboard_Empty_Shared" xml:space="preserve">
+    <value>Nothing has been shared with you yet.</value>
+  </data>
   <data name="Core_Dashboard" xml:space="preserve">
     <value>Dashboard</value>
   </data>

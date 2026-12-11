@@ -319,7 +319,7 @@ export interface TmTabDeclaration {
   readonly queryex?: string;
   /** The stack's named filter the tab applies. */
   readonly named?: string;
-  /** The string key of the tab's message when it has no rows; the entity's `emptyKey` by default. */
+  /** The server string key of the tab's message when it has no rows, such as `Core_Dashboard_Empty_Mine`; the entity's `emptyKey` by default. */
   readonly emptyKey?: string;
 }
 

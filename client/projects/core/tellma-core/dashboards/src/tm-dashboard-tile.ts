@@ -43,7 +43,7 @@ import { TmMenu, TmMenuTrigger, type TmMenuEntry } from '@tellma/core-ui/menu';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 
-import { ɵTM_DASHBOARD, type TmHeldTile, type TmTileReport, type ɵTmReportTileCommands } from './tm-dashboard-context';
+import { ɵTM_DASHBOARD, ɵTM_REPORT_TILE, type TmHeldTile, type TmTileReport, type ɵTmReportTile, type ɵTmReportTileCommands } from './tm-dashboard-context';
 import type { TmTileList } from './tm-list-tiles';
 import type { TmPlacement } from './tm-pack-dashboard';
 import { TM_WIDGET_CONTEXT, type TmWidgetContext, type TmWidgetRun, type TmWidgetTick } from './tm-widget-context';
@@ -382,13 +382,14 @@ export class TmDashboardTile {
     size: computed(() => this.tile().size, { equal: (a, b) => a.w === b.w && a.h === b.h }),
     tick: this.#tick.asReadonly(),
     report: (state) => this.#report(state),
-    ɵreport: computed(() => this.tile().report),
-    ɵcommands: this.#commands,
   };
 
-  /** The injector the body is created in, which provides its context. */
+  /** The injector the body is created in, which provides its context, and a report tile's resolution and menu seam. */
   protected readonly bodyInjector = Injector.create({
-    providers: [{ provide: TM_WIDGET_CONTEXT, useFactory: () => ({ ...this.#context, key: this.tile().key, type: this.tile().type }) }],
+    providers: [
+      { provide: TM_WIDGET_CONTEXT, useFactory: () => ({ ...this.#context, key: this.tile().key, type: this.tile().type }) },
+      { provide: ɵTM_REPORT_TILE, useValue: { report: computed(() => this.tile().report), commands: this.#commands } satisfies ɵTmReportTile },
+    ],
     parent: inject(Injector),
   });
 

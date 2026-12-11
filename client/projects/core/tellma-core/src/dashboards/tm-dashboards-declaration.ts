@@ -39,10 +39,11 @@ export const tmDashboards: TmEntityDeclaration = tmEntity('core.Dashboard', {
   columns: ['Title', 'Owner', 'RefreshMinutes', 'ModifiedAt'],
   orderBy: 'Title',
   tabs: [
-    { key: 'all', labelKey: 'tm.dashboard.tabAll', emptyKey: 'tm.dashboard.emptyAll' },
-    { key: 'mine', labelKey: 'tm.dashboard.tabMine', queryex: 'OwnerId = me()', emptyKey: 'tm.dashboard.emptyMine' },
+    // Server keys, as the reports page's tabs: their copy is in no bundle.
+    { key: 'all', labelKey: 'Core_Dashboard_Tab_All', emptyKey: 'Core_Dashboard_Empty_All' },
+    { key: 'mine', labelKey: 'Core_Dashboard_Tab_Mine', queryex: 'OwnerId = me()', emptyKey: 'Core_Dashboard_Empty_Mine' },
     // The dashboards shared with the viewer, by the stack's named query (spec 0033 §5.5).
-    { key: 'shared', labelKey: 'tm.dashboard.tabShared', named: 'shared-with-me', emptyKey: 'tm.dashboard.emptyShared' },
+    { key: 'shared', labelKey: 'Core_Dashboard_Tab_Shared', named: 'shared-with-me', emptyKey: 'Core_Dashboard_Empty_Shared' },
   ],
   details: {
     page: () => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.tmDashboardPage()),

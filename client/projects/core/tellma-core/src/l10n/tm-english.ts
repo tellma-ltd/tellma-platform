@@ -12,22 +12,11 @@ import type { TmLanguageDefinition, TmStringTree } from '../app/tm-app-config';
 // falls back to these strings key by key. The route error views are worded
 // as spec 0024 §11's table words them; the launcher's core sections and
 // entries as spec 0027 §3.2 names them. Their search synonyms are the
-// launcher's own strings, which it registers when it loads. The dashboards
-// page's tabs and their empty states (spec 0035 §14) are here, since the
-// search page reads them without loading the dashboards' entry point, whose
-// own strings merge beside them under `tm.dashboard`.
+// launcher's own strings, which it registers when it loads.
 
 /** The platform's English strings, under `tm`. */
 export const TM_STRINGS_EN = {
   home: { title: 'Home' },
-  dashboard: {
-    tabAll: 'All dashboards',
-    tabMine: 'My dashboards',
-    tabShared: 'Shared with me',
-    emptyAll: 'No dashboards yet.',
-    emptyMine: "You haven't created a dashboard yet.",
-    emptyShared: 'Nothing has been shared with you yet.',
-  },
   admin: {
     settings: { title: 'Settings' },
     me: { title: 'My settings' },

@@ -1852,10 +1852,10 @@ entry point registers), and the confirmation and action dialogs register `tm.con
 the same seam. `@tellma/core/details` registers `tm.details` when its first page is created, its save flow's
 chunk registers `tm.detailsSave` as it loads, and its dialogs' chunk registers `tm.detailsDialogs`; and
 `@tellma/core/dashboards` registers `tm.dashboard` and its keys of `tm.home` (the greeting and the
-grid's label, beside the title the route reads from the primary) when its first component is, beside
-the dashboards page's tabs and empty states that the primary holds under `tm.dashboard`, since the
-search page shows them without the entry point; the stored dashboard's page registers
-`tm.dashboardPage` from its chunk. `@tellma/core/attention`
+grid's label, beside the title the route reads from the primary) when its first component is; the
+dashboards page's tabs and empty states are the server's (`Core_Dashboard_Tab_All`,
+`Core_Dashboard_Empty_All` and the rest), as the reports page's are, so no bundle carries them; the
+stored dashboard's page registers `tm.dashboardPage` from its chunk. `@tellma/core/attention`
 registers `tm.attention` when its first service is created, its arrival toasts' chunk registers
 `tm.arrivals` as it loads, and its panels' chunk registers `tm.attentionPanels`;
 `@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the schedule page's `tm.admin.schedules` and the outgoing email page's its keys under `tm.admin.emails`, beside the primary's filter label, from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
@@ -1928,10 +1928,13 @@ and the preference. A tile with a refresh interval (its own,
 else the dashboard's) runs again on a timer from its last run's end, in a chunk of its own that
 loads only when a tile has one: one timer to the earliest due tile, held while the page is hidden,
 offline or edited, and caught up in reading order. Refresh reads the record and every tile again.
-Leaving the page keeps each tile's result, view and run end in the tab's memory, so a return shows
-them without a run, and a stale return runs them again. `?present` presents the dashboard alone:
+Leaving the page keeps each tile's result, view, run end and the arguments that fed it in the tab's
+memory, so a return shows them without a run, a stale return runs them again over what they show,
+and a tile whose arguments the return changed runs afresh. `?present` presents the dashboard alone:
 full screen with a wake lock, no menus, no drill-through, the pointer hidden while still, and
-Escape, Back or leaving full screen to exit. The page registers the `dashboard` page context and
+Escape, Back or leaving full screen to exit. While presenting, the `dashboard` page context stands
+in a page scope of its own that holds only Full screen and Exit presentation, so the details host's
+actions and their shortcuts are out of reach. The page registers the `dashboard` page context and
 its actions, and reports `tm.dashboard.*` telemetry.
 
 ## The search page's query model

@@ -3,11 +3,27 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { Location } from '@angular/common';
+import { SpyLocation } from '@angular/common/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
-import { TmApiError, type TmJsonObject } from '@tellma/core';
-import { TmPageState } from '@tellma/core/memory';
+import {
+  TM_NOW,
+  TmApiError,
+  tmPreferenceKey,
+  TmPreferences,
+  TmUrls,
+  type TmAccessSummary,
+  type TmJson,
+  type TmJsonObject,
+  type TmReportArgs,
+  type TmReportResult,
+} from '@tellma/core';
+import { TmPageState, tmPageStateKey, type TmPageStateKey } from '@tellma/core/memory';
+import type { ɵTmReportBarSource } from '@tellma/core/reports';
 import {
   TmDashboardPageHarness,
   TmPageContextHarness,
@@ -15,20 +31,29 @@ import {
   type TmDashboardGridHarness,
   type TmFakeApiCall,
 } from '@tellma/core-testing';
+import { type Mock } from 'vitest';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { TmDashboardPage } from './tm-dashboard-page';
 
 // The stored dashboard's page on a routed app with a scripted server: the
 // grid of its report tiles, titled from the `view` extra and run with the
 // dashboard's id; a required dashboard parameter that waits until the URL
 // supplies it, and the bar in the header's band; two tiles of one summary
 // report, each with its own grid state; the status line's omitted totals and
-// its empty line after a failed first run; the empty state; the page's own
-// actions and the `dashboard` page context; present mode, its two actions
-// and its exit; and the return to the page, which shows each held result
-// without a run, and a stale return, which runs every held tile.
+// its empty line after a failed first run; the empty state; a stored report
+// the server denies, and a coded one the user may not run or the app lacks;
+// the page's own actions and the `dashboard` page context, each tile loading
+// until its first run lands; Refresh and a tile's Refresh with their
+// announcements; a report tile's menu; where the arguments come from and
+// where a commit writes them, and the "Report default" a parameter shows;
+// present mode, its two actions, its browser APIs, the host's actions held
+// meanwhile, and its exits; the return to the page, which shows each held
+// result without a run unless the arguments that feed it changed, and a
+// stale return, which runs every held tile over what it shows; and the
+// page's telemetry.
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
@@ -99,6 +124,169 @@ const TWO: TmDashboardScript = {
   ],
 };
 
+/** The dashboard parameter Customer, which a report of the same parameter takes. */
+const CUSTOMER = { key: 'Customer', type: 'Numeric', required: false };
+
+/** Two tiles, the first fed by the dashboard parameter Customer, the second by nothing. */
+const FED: TmDashboardScript = {
+  parameters: [CUSTOMER],
+  widgets: [widget(41, 9, 0, 0), widget(42, 10, 6, 0)],
+  views: [
+    { widgetId: 41, missingAccess: null, report: summary(9, 'Sales by center', [CUSTOMER]) },
+    { widgetId: 42, missingAccess: null, report: summary(10, 'Credit exposure') },
+  ],
+};
+
+/**
+ * A summary's run whose one row names the customer it ran for.
+ *
+ * @param call - The run's call.
+ * @returns The result.
+ */
+function byCustomer(call: TmFakeApiCall): unknown {
+  const body = call.body as { readonly id: number; readonly arguments?: TmReportArgs };
+  const customer = body.arguments?.['Customer'];
+  return {
+    ...(tmReportResultFixture('Summary', {
+      id: body.id,
+      root: 'acme.Customer',
+      columns: [{ path: 'Name', label: 'Name' }],
+      rows: [[`Customer ${customer === undefined ? 'any' : String(customer)}`]],
+    }) as object),
+    executedAt: '2026-12-10T08:00:00Z',
+  };
+}
+
+/** A run held until the test releases it. */
+interface TmHeldRun {
+  /** The report it runs. */
+  readonly id: number;
+  /** Answers it: with its result, or with a server failure. */
+  readonly settle: (failed: boolean) => void;
+}
+
+/** The reports' runs: answered at once while open, held until released while closed. */
+class TmRunGate {
+  /** Whether runs are held. */
+  closed = false;
+
+  /** The held runs, oldest first. */
+  readonly pending: TmHeldRun[] = [];
+
+  /**
+   * Answers a run, or holds it.
+   *
+   * @param call - The run's call.
+   * @returns The result, or its promise.
+   */
+  readonly answer = (call: TmFakeApiCall): unknown => {
+    if (!this.closed) {
+      return byCustomer(call);
+    }
+    return new Promise((resolve, reject) =>
+      this.pending.push({
+        id: (call.body as { readonly id: number }).id,
+        settle: (failed) => (failed ? reject(new TmApiError({ kind: 'server', status: 500, code: 'server' })) : resolve(byCustomer(call))),
+      }),
+    );
+  };
+
+  /**
+   * Answers every held run.
+   *
+   * @param failing - The report whose run fails; none by default.
+   */
+  release(failing?: number): void {
+    for (const run of this.pending.splice(0)) {
+      run.settle(run.id === failing);
+    }
+  }
+}
+
+/** The browser's full screen and wake lock, stubbed. */
+interface TmPresentApis {
+  /** The full screen request on the document's root. */
+  readonly requestFullscreen: Mock;
+  /** The wake lock request. */
+  readonly request: Mock;
+  /** Each lock granted, oldest first. */
+  readonly locks: { released: boolean; readonly release: Mock }[];
+  /** Removes the stubs. */
+  restore(): void;
+}
+
+/**
+ * Stubs the browser's full screen and wake lock: full screen holds the root
+ * once asked for and announces each change, and each lock request grants one.
+ *
+ * @returns The stubs.
+ */
+function stubPresentApis(): TmPresentApis {
+  let element: Element | null = null;
+  const changed = (): void => void document.dispatchEvent(new Event('fullscreenchange'));
+  const locks: { released: boolean; readonly release: Mock }[] = [];
+  const requestFullscreen = vi.fn(() => {
+    element = document.documentElement;
+    changed();
+    return Promise.resolve();
+  });
+  const request = vi.fn(() => {
+    const lock: { released: boolean; readonly release: Mock } = {
+      released: false,
+      release: vi.fn(() => {
+        lock.released = true;
+        return Promise.resolve();
+      }),
+    };
+    locks.push(lock);
+    return Promise.resolve(lock);
+  });
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => element });
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => true });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  Object.defineProperty(document, 'exitFullscreen', {
+    configurable: true,
+    value: () => {
+      element = null;
+      changed();
+      return Promise.resolve();
+    },
+  });
+  Object.defineProperty(document.documentElement, 'requestFullscreen', { configurable: true, value: requestFullscreen });
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+  return {
+    requestFullscreen,
+    request,
+    locks,
+    restore: () => {
+      for (const name of ['fullscreenElement', 'fullscreenEnabled', 'visibilityState', 'exitFullscreen']) {
+        Reflect.deleteProperty(document, name);
+      }
+      Reflect.deleteProperty(document.documentElement, 'requestFullscreen');
+      Reflect.deleteProperty(navigator, 'wakeLock');
+    },
+  };
+}
+
+/**
+ * Presses a key on the page, as a user's keyboard does.
+ *
+ * @param key - The key.
+ */
+function press(key: string): void {
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+}
+
+/**
+ * The text a tile shows.
+ *
+ * @param key - The tile's key.
+ * @returns Its text.
+ */
+function tileText(key: string): string {
+  return document.querySelector(`[data-tile="${key}"]`)?.textContent ?? '';
+}
+
 describe('the dashboard page', () => {
   let rig: TmEntityRig;
 
@@ -107,11 +295,53 @@ describe('the dashboard page', () => {
    *
    * @param script - The dashboard.
    * @param run - Each run's answer, by its call.
+   * @param access - The user's access; the system user's by default.
    */
-  async function start(script: TmDashboardScript, run: (call: TmFakeApiCall) => unknown = (call) => ran((call.body as { id: number }).id)): Promise<void> {
-    rig = await tmEntityRig({ access: { isSystem: true }, labels: { en: { Core_Dashboard: 'Dashboard', Core_Dashboard_Plural: 'Dashboards' } } });
+  async function start(
+    script: TmDashboardScript,
+    run: (call: TmFakeApiCall) => unknown = (call) => ran((call.body as { id: number }).id),
+    access: Partial<TmAccessSummary> = { isSystem: true },
+  ): Promise<void> {
+    rig = await tmEntityRig({ access, labels: { en: { Core_Dashboard: 'Dashboard', Core_Dashboard_Plural: 'Dashboards' } } });
     rig.api.respond('dashboards/get', () => read(script));
     rig.api.respond('reports/run', run);
+  }
+
+  /**
+   * Invokes a page action, as its button does.
+   *
+   * @param id - The action's id.
+   */
+  async function invoke(id: string): Promise<void> {
+    await TestBed.inject(TmPageContextHarness).invoke(id);
+  }
+
+  /** The top page context's state. */
+  function state(): { readonly mode: string; readonly present: boolean; readonly widgets: readonly TmJsonObject[] } {
+    return TestBed.inject(TmPageContextHarness).top()!.state as never;
+  }
+
+  /**
+   * The properties of each telemetry item of a name.
+   *
+   * @param name - The item's name.
+   * @returns Their properties, oldest first.
+   */
+  function telemetry(name: string): unknown[] {
+    return rig.telemetry
+      .recent()
+      .filter((item) => item.name === name)
+      .map((item) => item.props);
+  }
+
+  /** What the page's parameter bar commits through. */
+  function source(): ɵTmReportBarSource {
+    return (rig.router.fixture.debugElement.query(By.directive(TmDashboardPage)).componentInstance as { readonly source: ɵTmReportBarSource }).source;
+  }
+
+  /** Where the page keeps its tiles for a return. */
+  function stateKey(): TmPageStateKey {
+    return tmPageStateKey(TestBed.inject(TmUrls).page('dashboards/3/tiles'));
   }
 
   /**
@@ -245,6 +475,7 @@ describe('the dashboard page', () => {
     await tmSettle();
     expect(calls('reports/run')).toHaveLength(0);
     expect(TestBed.inject(TmPageContextHarness).top()!.state).toMatchObject({ widgets: [{ key: 'w41', status: 'waiting' }] });
+    expect(telemetry('tm.dashboard.tile-state')).toEqual([{ state: 'waiting' }]);
     await tmSettleUntil(() => document.querySelector('tm-report-parameter-bar') !== null, 'the bar loads');
     expect(await (await harness()).hasParameterBar()).toBe(true);
 
@@ -331,5 +562,358 @@ describe('the dashboard page', () => {
     TestBed.inject(TmPageState).markStale({ tenantId: 17 });
     await open('/17/dashboards/3', 4);
     expect(calls('reports/run')).toHaveLength(4);
+  });
+
+  it("runs afresh on a return the tile whose arguments the link changed, and keeps every other tile's held result", async () => {
+    await start(FED, byCustomer);
+    await open('/17/dashboards/3?p.Customer=1012', 2);
+    expect(tileText('w41')).toContain('Customer 1012');
+
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    await open('/17/dashboards/3?p.Customer=2000', 3);
+    expect(calls('reports/run')).toHaveLength(3);
+    expect(calls('reports/run')[2]!.body).toMatchObject({ id: 9, arguments: { Customer: 2000 } });
+    expect(tileText('w41')).toContain('Customer 2000');
+    expect(tileText('w42')).toContain('Customer any');
+  });
+
+  it('reads each report tile as loading until its first run lands, and reports the opening then, failed when a run failed', async () => {
+    const gate = new TmRunGate();
+    gate.closed = true;
+    await start(TWO, gate.answer);
+    // The page never settles while its runs are held, so nothing here waits for it to.
+    void TestBed.inject(Router).navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => gate.pending.length === 2, 'both tiles run');
+
+    expect(telemetry('tm.dashboard.opened')).toEqual([]);
+    expect(state().widgets).toMatchObject([
+      { key: 'w41', status: 'loading' },
+      { key: 'w42', status: 'loading' },
+    ]);
+    const tiles = [...document.querySelectorAll('[data-tile]')];
+    expect(tiles.map((tile) => tile.querySelector('section')?.getAttribute('aria-busy'))).toEqual(['true', 'true']);
+    expect(tiles.map((tile) => tile.querySelector('tm-skeleton') !== null)).toEqual([true, true]);
+
+    gate.release(10);
+    await tmSettleUntil(() => telemetry('tm.dashboard.opened').length === 1, 'the opening is reported');
+    expect(telemetry('tm.dashboard.opened')[0]).toMatchObject({ widgets: '2-5', parameters: false, denied: '0', outcome: 'error' });
+    expect(state().widgets).toMatchObject([
+      { key: 'w41', status: 'ready' },
+      { key: 'w42', status: 'error' },
+    ]);
+  });
+
+  it('shows a stored report the server denies with its lock and the permission it needs, and runs nothing for it', async () => {
+    await start({
+      widgets: [widget(41, 9, 0, 0), widget(42, 10, 6, 0)],
+      views: [
+        { widgetId: 41, missingAccess: null, report: summary(9, 'Sales by center') },
+        { widgetId: 42, missingAccess: { resource: 'acme.Customer', action: 'Read' }, report: null },
+      ],
+    });
+    await open('/17/dashboards/3', 1);
+
+    const [, denied] = await (await grid()).getTiles();
+    expect(await denied!.getState()).toBe("You don't have permission for this");
+    expect(tileText('w42')).toContain('It needs');
+    expect(await denied!.hasMenu()).toBe(false);
+    expect(calls('reports/run').map((call) => (call.body as { id: number }).id)).toEqual([9]);
+    expect(state().widgets).toMatchObject([{ status: 'ready' }, { key: 'w42', status: 'denied' }]);
+    expect(telemetry('tm.dashboard.tile-state')).toEqual([{ state: 'denied' }]);
+    expect(telemetry('tm.dashboard.opened')[0]).toMatchObject({ denied: '1+', outcome: 'ok' });
+  });
+
+  it('denies a coded report by its securable, and shows a coded report the app lacks as not available', async () => {
+    const coded = (id: number, key: string, x: number): TmJsonObject => ({ ...widget(id, 0, x, 0), reportId: null, reportKey: key });
+    await start({ widgets: [coded(41, 'acme-credit-exposure', 0), coded(42, 'acme-gone', 6)] }, undefined, {
+      isSystem: false,
+      securables: [{ resource: 'core.Dashboard', action: 'Read', hasFilter: false }],
+    });
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-tile tm-empty-state').length === 2, 'both tiles show their state');
+    await tmSettle();
+
+    const [denied, missing] = await (await grid()).getTiles();
+    expect(await denied!.getState()).toBe("You don't have permission for this");
+    expect(await missing!.getState()).toBe("This widget isn't available.");
+    expect(calls('reports/run')).toHaveLength(0);
+    expect(telemetry('tm.dashboard.tile-state')).toEqual([{ state: 'denied' }, { state: 'not-available' }]);
+  });
+
+  it('clears every tile on Refresh, announcing it and its end, with no details.refresh, and refreshes one tile from its menu', async () => {
+    const gate = new TmRunGate();
+    await start(TWO, gate.answer);
+    await open('/17/dashboards/3', 2);
+    expect(actions()).toContain('dashboard.refresh');
+    expect(actions()).not.toContain('details.refresh');
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+    const said = (): unknown[] =>
+      announce.mock.calls.map(([message]) => message).filter((message) => message === 'Refreshing the dashboard' || message === 'Dashboard updated');
+
+    const tiles = await (await grid()).getTiles();
+    gate.closed = true;
+    await invoke('dashboard.refresh');
+    await tmSettleUntil(() => gate.pending.length === 2, 'both tiles run again');
+    // Cleared: each status line waits for its first result again (read without a harness, which would wait for the held runs).
+    expect([...document.querySelectorAll('[data-tile]')].map((tile) => tile.querySelector('.tm-dashboard-tile__status-bar') !== null)).toEqual([true, true]);
+    expect(said()).toEqual(['Refreshing the dashboard']);
+
+    gate.release();
+    await tmSettleUntil(() => said().length === 2, 'the end is announced');
+    expect(said()).toEqual(['Refreshing the dashboard', 'Dashboard updated']);
+    expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'force', tiles: '2-5' }]);
+
+    gate.closed = false;
+    await tiles[0]!.refresh();
+    await tmSettleUntil(() => calls('reports/run').length === 5, 'the tile runs again');
+    expect(calls('reports/run')[4]!.body).toMatchObject({ id: 9 });
+    expect(telemetry('tm.dashboard.refreshed')).toEqual([
+      { trigger: 'force', tiles: '2-5' },
+      { trigger: 'tile', tiles: '1' },
+    ]);
+  });
+
+  it("offers Open report, with the tile's arguments in the URL, and Export to Excel in a report tile's menu", async () => {
+    await start(FED, byCustomer);
+    await open('/17/dashboards/3?p.Customer=1012', 2);
+
+    const [sales] = await (await grid()).getTiles();
+    const menu = await sales!.openMenu();
+    expect(await menu.getItemLabels()).toEqual(['Refresh', 'Open report', 'Export to Excel']);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    await menu.clickItem('Open report');
+    await tmSettleUntil(() => navigate.mock.calls.length === 1, 'the report opens');
+    expect(String(navigate.mock.calls[0]![0])).toBe('/17/reports/9?p.Customer=1012');
+  });
+
+  it('takes the arguments from the URL, else the page state, else the preference, and writes a commit to the URL and the preference', async () => {
+    await start(FED, byCustomer);
+    await open('/17/dashboards/3?p.Customer=1012', 2);
+
+    // --- A commit: the tile it feeds runs, the URL entry is replaced, and the preference follows ---
+    source().setArgs({ Customer: 7 });
+    await tmSettleUntil(() => calls('reports/run').length === 3 && address().includes('p.Customer=7'), 'the change runs and reaches the URL');
+    expect((TestBed.inject(Location) as SpyLocation).urlChanges.at(-1)).toBe('replace: /17/dashboards/3?p.Customer=7');
+    const values = tmPreferenceKey<TmJson>('dashboard.3.params', 'write-behind', null);
+    expect(TestBed.inject(TmPreferences).get(values)()).toEqual({ v: 1, args: { Customer: 7 } });
+    expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'parameter', tiles: '1' }]);
+
+    // --- No p.*: the page state's arguments, written back to the URL, with the held tiles shown ---
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    await open('/17/dashboards/3', 3);
+    await tmSettleUntil(() => address().includes('p.Customer=7'), 'the URL gets the arguments');
+    expect(calls('reports/run')).toHaveLength(3);
+
+    // --- Nothing in the tab: the preference's ---
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    TestBed.inject(TmPageState).forget(stateKey());
+    await open('/17/dashboards/3', 5);
+    expect(calls('reports/run').slice(3).map((call) => call.body)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 9, arguments: { Customer: 7 } })]),
+    );
+    expect(address()).toContain('p.Customer=7');
+  });
+
+  it("writes the arguments back to the address when the dashboard's own link has no p.*", async () => {
+    await start(FED, byCustomer);
+    await open('/17/dashboards/3?p.Customer=1012', 2);
+
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => address().includes('p.Customer=1012'), 'the address gets the arguments back');
+    await tmSettle();
+    expect(calls('reports/run')).toHaveLength(2);
+    expect(tileText('w41')).toContain('Customer 1012');
+  });
+
+  it('shows the default every tile a parameter feeds agrees on, and "Report default" where they differ', async () => {
+    const region = { key: 'Region', type: 'Numeric', required: false };
+    await start(
+      {
+        parameters: [region, CUSTOMER],
+        widgets: [widget(41, 9, 0, 0), widget(42, 10, 6, 0)],
+        views: [
+          { widgetId: 41, missingAccess: null, report: summary(9, 'Sales by center', [region, CUSTOMER]) },
+          { widgetId: 42, missingAccess: null, report: summary(10, 'Credit exposure', [region, CUSTOMER]) },
+        ],
+      },
+      (call) => {
+        const id = (call.body as { id: number }).id;
+        const result = tmReportResultFixture('Summary', {
+          id,
+          root: 'acme.Customer',
+          columns: [{ path: 'Name', label: 'Name' }],
+          rows: [['Acme']],
+          arguments: [
+            { key: 'Region', value: 5, source: 'Default' },
+            { key: 'Customer', value: id, source: 'Default' },
+          ],
+        });
+        return { ...(result as object), executedAt: '2026-12-10T08:00:00Z' };
+      },
+    );
+    await open('/17/dashboards/3', 2);
+    await tmSettleUntil(() => document.querySelectorAll('tm-report-parameter-field input').length === 2, 'the bar shows its fields');
+    await tmSettle();
+
+    const [regionInput, customerInput] = [...document.querySelectorAll<HTMLInputElement>('tm-report-parameter-field input')];
+    expect(regionInput!.value).toBe('5');
+    expect(customerInput!.value).toBe('');
+    expect(customerInput!.placeholder).toBe('Report default');
+  });
+
+  it("pushes the exit from present mode, so Back returns to the presentation with an argument changed while presenting", async () => {
+    await start(FED, byCustomer);
+    // The router hears the history's steps, as a browser's Back.
+    TestBed.inject(Router).setUpLocationChangeListener();
+    await open('/17/dashboards/3?p.Customer=1012', 2);
+    await invoke('dashboard.present');
+    await tmSettleUntil(() => address().includes('present'), 'present mode starts');
+
+    source().setArgs({ Customer: 2000 });
+    await tmSettleUntil(() => calls('reports/run').length === 3 && address().includes('p.Customer=2000'), 'the change runs and reaches the URL');
+    expect(address()).toContain('present');
+
+    await invoke('dashboard.exit-presentation');
+    await tmSettleUntil(() => !address().includes('present'), 'present mode ends');
+    expect(address()).toBe('/17/dashboards/3?p.Customer=2000');
+
+    TestBed.inject(Location).back();
+    await tmSettleUntil(() => address().includes('present'), 'Back returns to the presentation');
+    await tmSettle();
+    expect(address()).toContain('p.Customer=2000');
+    expect(await (await harness()).isPresenting()).toBe(true);
+    expect(calls('reports/run')).toHaveLength(3);
+    expect(tileText('w41')).toContain('Customer 2000');
+  });
+
+  it("holds the host's actions and their shortcuts while presenting, F2's Edit among them, and Escape still exits", async () => {
+    await start(TWO);
+    await open('/17/dashboards/3', 2);
+    expect(actions()).toContain('details.edit');
+
+    await invoke('dashboard.present');
+    await tmSettleUntil(() => address().includes('present'), 'present mode starts');
+    await tmSettle();
+    expect(actions().filter((id) => id !== 'dashboard.fullscreen')).toEqual(['dashboard.exit-presentation']);
+    press('F2');
+    await tmSettle();
+    expect(state().mode).toBe('view');
+
+    press('Escape');
+    await tmSettleUntil(() => !address().includes('present'), 'Escape ends present mode');
+    await tmSettle();
+    expect(actions()).toContain('details.edit');
+    press('F2');
+    await tmSettleUntil(() => state().mode === 'edit', 'F2 edits outside present mode');
+  });
+
+  it('presents in full screen with a wake lock, asks for the lock again when visible, hides a still pointer, and leaves with full screen or Back', async () => {
+    const apis = stubPresentApis();
+    try {
+      await start(TWO);
+      // The router hears the history's steps, as a browser's Back.
+      TestBed.inject(Router).setUpLocationChangeListener();
+      await open('/17/dashboards/3', 2);
+
+      await invoke('dashboard.present');
+      await tmSettleUntil(() => telemetry('tm.dashboard.presented').length === 1, 'present mode is reported');
+      expect(apis.requestFullscreen).toHaveBeenCalledTimes(1);
+      expect(apis.request).toHaveBeenCalledWith('screen');
+      expect(telemetry('tm.dashboard.presented')).toEqual([{ fullscreen: true, wakeLock: true }]);
+      // Full screen is offered only while the document is not full screen.
+      expect(actions()).toEqual(['dashboard.exit-presentation']);
+
+      // --- The browser released the lock: it is asked for again once the document is visible ---
+      apis.locks[0]!.released = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await tmSettleUntil(() => apis.locks.length === 2, 'the lock is asked for again');
+
+      // --- The pointer hides after 3 s without moving ---
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true });
+      try {
+        document.dispatchEvent(new PointerEvent('pointermove'));
+        vi.advanceTimersByTime(2_999);
+        expect(document.documentElement.hasAttribute('data-tm-pointer-hidden')).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(document.documentElement.hasAttribute('data-tm-pointer-hidden')).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      // --- Leaving full screen leaves present mode, which shows the pointer and releases the lock ---
+      await document.exitFullscreen();
+      await tmSettleUntil(() => !address().includes('present'), 'present mode ends with full screen');
+      expect(document.documentElement.hasAttribute('data-tm-pointer-hidden')).toBe(false);
+      expect(apis.locks[1]!.release).toHaveBeenCalled();
+
+      // --- Back leaves it too ---
+      await invoke('dashboard.present');
+      await tmSettleUntil(() => address().includes('present'), 'present mode starts again');
+      TestBed.inject(Location).back();
+      await tmSettleUntil(() => !address().includes('present'), 'Back ends present mode');
+      expect(await (await harness()).isPresenting()).toBe(false);
+    } finally {
+      apis.restore();
+    }
+  });
+
+  it('keeps each held result shown while a stale return runs it again, and reports the resume', async () => {
+    const gate = new TmRunGate();
+    await start(TWO, gate.answer);
+    await open('/17/dashboards/3', 2);
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+
+    TestBed.inject(TmPageState).markStale({ tenantId: 17 });
+    gate.closed = true;
+    // The page never settles while its runs are held, so nothing here waits for it to.
+    void TestBed.inject(Router).navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => gate.pending.length === 2, 'the held tiles run again');
+    expect([...document.querySelectorAll('[data-tile] .tm-dashboard-tile__updated')].map((line) => line.textContent)).toEqual([
+      expect.stringContaining('Updated'),
+      expect.stringContaining('Updated'),
+    ]);
+    expect([tileText('w41'), tileText('w42')]).toEqual([expect.stringContaining('Customer any'), expect.stringContaining('Customer any')]);
+    expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'resume', tiles: '2-5' }]);
+    gate.release();
+    await tmSettle();
+  });
+
+  it("restores a held chart tile's table view and expansion on a return, and keeps them for the next", async () => {
+    const chart: TmReportResult = tmReportResultFixture('Chart', {
+      id: 9,
+      root: 'acme.Customer',
+      columns: [
+        { path: 'Region', label: 'Region' },
+        { role: 'Measure', type: 'Numeric', label: 'Credit', scale: 0 },
+      ],
+      rows: [['East', '1200']],
+      chart: { type: 'column' },
+      executedAt: '2026-12-10T08:00:00Z',
+    });
+    await start({
+      widgets: [widget(41, 9, 0, 0)],
+      views: [{ widgetId: 41, missingAccess: null, report: { ...summary(9, 'Credit by region'), kind: 'Chart' } }],
+    });
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    const expansion = { rows: [3], columns: [] };
+    TestBed.inject(TmPageState).remember(
+      stateKey(),
+      { args: {}, held: { w41: { result: chart, endedAt: TestBed.inject(TM_NOW)(), args: {}, asTable: true, expansion } }, scroll: 0 },
+      { keepStale: true },
+    );
+
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => document.querySelector('[data-tile="w41"] table, [data-tile="w41"] [role="grid"]') !== null, 'the chart shows as its table');
+    await tmSettle();
+    expect(calls('reports/run')).toHaveLength(0);
+
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    expect(TestBed.inject(TmPageState).recall<{ held: Record<string, TmJsonObject> }>(stateKey())!.held['w41']).toMatchObject({ asTable: true, expansion, args: {} });
   });
 });

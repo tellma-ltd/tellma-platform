@@ -6,7 +6,7 @@
 import { type Provider, signal, type Signal, type WritableSignal } from '@angular/core';
 import type { TmJson, TmReportArgs, TmWidgetSize } from '@tellma/core';
 // A widget body's unit test runs without a grid, so the fake gives the body its context through the entry point's own token.
-import { type TmWidgetContext, type TmWidgetRun, type TmWidgetTick, ɵTM_WIDGET_CONTEXT, type ɵTmReportTileCommands } from '@tellma/core/dashboards';
+import { type TmWidgetContext, type TmWidgetRun, type TmWidgetTick, ɵTM_WIDGET_CONTEXT } from '@tellma/core/dashboards';
 
 // What a dashboard gives one widget body, for the body's unit test: the
 // context injectTmWidget() returns, with every input writable, a refresh
@@ -84,9 +84,6 @@ export function tmFakeDashboard(options: TmFakeDashboardOptions): TmFakeDashboar
     size: size.asReadonly(),
     tick: tick.asReadonly(),
     report: (state) => reports.update((runs) => [...runs, state]),
-    // A fixture type's body shows no report and offers its tile nothing.
-    ɵreport: signal(null).asReadonly(),
-    ɵcommands: signal<ɵTmReportTileCommands | null>(null),
   };
   return {
     settings,

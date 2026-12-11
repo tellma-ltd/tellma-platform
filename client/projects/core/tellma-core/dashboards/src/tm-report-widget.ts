@@ -20,15 +20,16 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { TmIconRegistry } from '@tellma/core-ui/icon';
-import { TmLocalization, TmUrls, type TmReportArgs } from '@tellma/core';
+import { TmLocalization, TmUrls, type TmReportArgs, type TmReportResult } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
+import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmReportHost } from '@tellma/core/reports';
 import type { TmReportExpansion } from '@tellma/core/reports';
 import SlidersHorizontal from 'lucide/dist/esm/icons/sliders-horizontal.mjs';
 
 import { tmBindWidgetArguments } from './tm-bind-widget-arguments';
-import { ɵTM_DASHBOARD, ɵTM_DASHBOARD_BAR, type TmHeldTile } from './tm-dashboard-context';
+import { ɵTM_DASHBOARD, ɵTM_DASHBOARD_BAR, ɵTM_REPORT_TILE, type TmHeldTile } from './tm-dashboard-context';
 import { injectTmWidget } from './tm-widget-context';
 
 // The body of `core.report` (spec 0035 §9.1), a chunk of its own: the
@@ -39,10 +40,12 @@ import { injectTmWidget } from './tm-widget-context';
 // of lists never downloads it. While a required dashboard parameter that
 // feeds it is unset, the body waits (§8.6): no run, and "Fill in", which
 // focuses the bar's field. Each tick runs the host with the tick's flags;
-// each state the host reaches is reported to the tile, with a summary's
-// omitted totals. A return's held result shows at once (§11.4), with its
-// expansion and table view. The tile's menu reads the body's Open report
-// and Export to Excel.
+// the tile reads as loading until the host's code lands, then each state
+// the host reaches is reported to the tile, with a summary's omitted
+// totals. A return's held result shows at once (§11.4), with its expansion
+// and table view; the body remembers the arguments each result ran with,
+// so a return that sends other arguments runs afresh. The tile's menu reads
+// the body's Open report and Export to Excel.
 
 /**
  * The body of a report tile: the report host in widget mode, or the
@@ -50,7 +53,7 @@ import { injectTmWidget } from './tm-widget-context';
  */
 @Component({
   selector: 'tm-report-widget',
-  imports: [TmButton, TmEmptyState, TmReportHost],
+  imports: [TmButton, TmEmptyState, TmReportHost, TmSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (waiting(); as label) {
@@ -77,6 +80,9 @@ import { injectTmWidget } from './tm-widget-context';
           [(expansion)]="expansion"
           [(asTable)]="asTable"
         />
+      } @placeholder {
+        <!-- The host's code is loading: the rows a loading tile draws -->
+        <tm-skeleton class="tm-dashboard-frame__rows" shape="line" [lines]="5" />
       }
     }
   `,
@@ -89,6 +95,7 @@ import { injectTmWidget } from './tm-widget-context';
 })
 export class ɵTmReportWidget {
   readonly #widget = injectTmWidget();
+  readonly #tile = inject(ɵTM_REPORT_TILE);
   readonly #l10n = inject(TmLocalization);
   readonly #injector = inject(Injector);
 
@@ -98,9 +105,6 @@ export class ɵTmReportWidget {
   /** The dashboard page's parameter bar, which "Fill in" focuses; `null` without one. */
   protected readonly bar = inject(ɵTM_DASHBOARD_BAR, { optional: true });
 
-  /** What a return to the page restores of this tile; `undefined` on a first visit. */
-  protected readonly held: TmHeldTile | undefined = untracked(() => this.dashboard?.held()[this.#widget.key]);
-
   /** The report host in the view, which a deferred block can create before it binds the host's inputs. */
   private readonly hostQuery = viewChild<TmReportHost>('host');
 
@@ -108,19 +112,13 @@ export class ɵTmReportWidget {
   private readonly host = signal<TmReportHost | undefined>(undefined);
 
   /** The report the grid resolved for the tile. */
-  protected readonly report = this.#widget.ɵreport;
+  protected readonly report = this.#tile.report;
 
   /** Where the host keeps its grid state: per dashboard and tile, so two tiles of one report keep their own. */
   protected readonly scope = untracked(() => {
     const id = this.dashboard?.dashboardId();
     return id === undefined ? `home.${this.#widget.key}` : `d${String(id)}.${this.#widget.key}`;
   });
-
-  /** A pivot's expanded members: a return's, until the user changes them. */
-  protected readonly expansion = signal<TmReportExpansion | undefined>(this.held?.expansion as TmReportExpansion | undefined);
-
-  /** Whether a chart shows as its table: a return's, until the user changes it. */
-  protected readonly asTable = signal(this.held?.asTable ?? false);
 
   /** Whether the dashboard is presented, which turns drill-through off. */
   protected readonly presenting: Signal<boolean> = computed(() => this.dashboard?.presenting() ?? false);
@@ -149,6 +147,25 @@ export class ɵTmReportWidget {
     return own || (parameter?.labelKey ? this.#l10n.ɵtext(parameter.labelKey)() : key);
   });
 
+  /**
+   * What a return to the page restores of this tile; `undefined` on a first
+   * visit, and when the tile now sends other arguments than its held result
+   * ran with, so it runs afresh.
+   */
+  protected readonly held: TmHeldTile | undefined = untracked(() => {
+    const held = this.dashboard?.held()[this.#widget.key];
+    return held !== undefined && JSON.stringify(held.args) === JSON.stringify(this.bound().args) ? held : undefined;
+  });
+
+  /** The arguments the shown result ran with: a return's, then each new result's. */
+  #shownWith: TmReportArgs = this.held?.args ?? {};
+
+  /** A pivot's expanded members: a return's, until the user changes them. */
+  protected readonly expansion = signal<TmReportExpansion | undefined>(this.held?.expansion as TmReportExpansion | undefined);
+
+  /** Whether a chart shows as its table: a return's, until the user changes it. */
+  protected readonly asTable = signal(this.held?.asTable ?? false);
+
   /** Registers its glyph, offers the tile its commands, runs on each tick and reports each state. */
   constructor() {
     const icons = inject(TmIconRegistry);
@@ -162,7 +179,7 @@ export class ɵTmReportWidget {
 
     // --- The tile's menu after Refresh (Open report for a report the user
     // may open, Export to Excel when the host can), and what a return restores ---
-    this.#widget.ɵcommands.set({
+    this.#tile.commands.set({
       menu: computed(() => [
         ...(this.report()?.openable ? [{ id: 'open', label: this.text('openReport'), action: () => void this.#open() }] : []),
         ...(this.host()?.ɵexportable() ? [{ id: 'export', label: this.text('export'), action: () => void this.host()?.export() }] : []),
@@ -172,7 +189,7 @@ export class ɵTmReportWidget {
         const expansion = this.expansion();
         return result === undefined
           ? undefined
-          : { result, ...(expansion !== undefined && { expansion }), ...(this.asTable() && { asTable: true }) };
+          : { result, args: this.#shownWith, ...(expansion !== undefined && { expansion }), ...(this.asTable() && { asTable: true }) };
       },
     });
 
@@ -196,7 +213,8 @@ export class ɵTmReportWidget {
       }
     });
 
-    // --- Each state the tile shows: waiting, or the host's run ---
+    // --- Each state the tile shows: waiting, loading until the host renders, or the host's run ---
+    let seen: TmReportResult | undefined;
     effect(() => {
       if (this.bound().waitingFor !== null) {
         this.#widget.report({ status: 'waiting' });
@@ -204,10 +222,17 @@ export class ɵTmReportWidget {
       }
       const host = this.host();
       if (host === undefined) {
+        // The host's code is still loading: the tile has not run yet.
+        this.#widget.report({ status: 'loading' });
         return;
       }
       const status = host.status();
       const result = host.result();
+      // A new result ran with the arguments the tile sends now, which a return compares.
+      if (status === 'ready' && result !== undefined && result !== seen) {
+        seen = result;
+        this.#shownWith = untracked(this.bound).args;
+      }
       this.#widget.report({
         status: status === 'loading' ? 'loading' : status === 'error' ? 'error' : status === 'waiting' ? 'waiting' : 'ready',
         executedAt: host.executedAt(),

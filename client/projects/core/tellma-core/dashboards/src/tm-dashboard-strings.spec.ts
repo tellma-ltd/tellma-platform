@@ -14,8 +14,7 @@ import { TM_DASHBOARD_STRINGS_EN, TM_HOME_STRINGS_EN } from './tm-dashboard-stri
 // to English mid-page, and an argument it drops or invents deletes a value
 // from the sentence or renders empty text. The pack's `home` scope holds the
 // home page's title too, since the shallow merge under `tm` replaces the
-// scope, and its `dashboard` scope the dashboards page's tabs for the same
-// reason.
+// scope.
 
 /**
  * Each message of a string tree by its dotted key path.
@@ -51,10 +50,10 @@ function argumentsOf(message: string | undefined): string[] {
 
 describe("the home page's, the dashboard grid's and the dashboard page's strings", () => {
   it("have their Arabic under the same keys, the home page's title included, each message with the English arguments", async () => {
-    const platform = (await tmEnglish().strings())['tm'] as { readonly home: TmStringTree; readonly dashboard: TmStringTree };
+    const platform = (await tmEnglish().strings())['tm'] as { readonly home: TmStringTree };
     const english = messages({
       home: { ...platform.home, ...TM_HOME_STRINGS_EN },
-      dashboard: { ...platform.dashboard, ...TM_DASHBOARD_STRINGS_EN },
+      dashboard: TM_DASHBOARD_STRINGS_EN,
       dashboardPage: TM_DASHBOARD_PAGE_STRINGS_EN,
     });
     // The part holds the report host's scope too, which its own spec checks.

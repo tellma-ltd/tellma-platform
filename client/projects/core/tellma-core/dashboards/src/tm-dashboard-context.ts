@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { InjectionToken, type Signal, type Type } from '@angular/core';
+import { InjectionToken, type Signal, type Type, type WritableSignal } from '@angular/core';
 import type { TmDashboardParameter, TmReportArgs, TmReportParameter, TmReportRef, TmReportResult } from '@tellma/core';
 import type { TmMenuEntry } from '@tellma/core-ui/menu';
 
@@ -42,6 +42,8 @@ export interface TmHeldTile {
   readonly expansion?: TmHeldExpansion;
   /** Whether a chart showed as its table. */
   readonly asTable?: boolean;
+  /** The arguments its report ran with, by the report's parameter keys; a return that sends others runs the tile afresh. */
+  readonly args: TmReportArgs;
   /** Whether the return runs it once shown: a stale entry's tile, or an old result on a tile that never refreshes on its own. */
   readonly rerun?: boolean;
 }
@@ -53,6 +55,17 @@ export interface ɵTmReportTileCommands {
   /** What the tile shows, to remember; `undefined` before a result. */
   held(): Omit<TmHeldTile, 'endedAt'> | undefined;
 }
+
+/** What a report tile gives its body beside the widget context. Internal: the tile provides it under {@link ɵTM_REPORT_TILE}. */
+export interface ɵTmReportTile {
+  /** The report the tile shows, as its grid resolved it; `null` for any other type. */
+  readonly report: Signal<TmTileReport | null>;
+  /** What the body offers the tile; `null` until it offers anything. */
+  readonly commands: WritableSignal<ɵTmReportTileCommands | null>;
+}
+
+/** The report tile a body renders in. Internal: the report widget reads it. */
+export const ɵTM_REPORT_TILE = new InjectionToken<ɵTmReportTile>('ɵTM_REPORT_TILE');
 
 /** What a grid shares with its tiles' bodies. Internal: the grid provides itself under {@link ɵTM_DASHBOARD}. */
 export interface ɵTmDashboard {

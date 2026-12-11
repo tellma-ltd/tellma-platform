@@ -131,6 +131,7 @@ export interface TmHeldExpansion {
 
 // @public
 export interface TmHeldTile {
+    readonly args: TmReportArgs;
     readonly asTable?: boolean;
     readonly endedAt: number;
     readonly expansion?: TmHeldExpansion;

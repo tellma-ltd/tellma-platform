@@ -37,7 +37,7 @@ export { tmDashboardModel, type TmDashboardModel } from './src/tm-dashboard-mode
 export { tmBindWidgetArguments, type TmBoundArguments } from './src/tm-bind-widget-arguments';
 
 // The stored dashboard's page, a chunk of its own that core.Dashboard's details hatch loads.
-export { tmDashboardPage, type TmHeldExpansion, type TmHeldTile, type TmTileReport, type ɵTmReportTileCommands } from './src/tm-dashboard-context';
+export { tmDashboardPage, type TmHeldExpansion, type TmHeldTile, type TmTileReport } from './src/tm-dashboard-context';
 
 // What a widget type's body reads from its tile, and how it reports its runs.
 export { injectTmWidget, type TmWidgetContext, type TmWidgetRun, type TmWidgetTick } from './src/tm-widget-context';
