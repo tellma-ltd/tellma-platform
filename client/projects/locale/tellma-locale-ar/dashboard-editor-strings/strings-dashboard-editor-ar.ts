@@ -100,6 +100,7 @@ export const TM_DASHBOARD_EDITOR_STRINGS_AR: TmStringTree = {
       remove: 'إزالة {label}',
       bound: '{label} يغذّي {tiles}. عند إزالته تأخذ القيم الافتراضية لتقاريرها.',
       needed: '{label} يغذّي {tiles}، ومعاملاتها المطلوبة ليس لها قيم افتراضية. يلزم تحديد مصدر آخر لها قبل إزالته.',
+      stranded: 'لا يمكن لـ {tiles} اتّباع مفتاح فارغ أو مفتاح معامل آخر، فتبقى تأخذ {key}.',
       removeAnyway: 'إزالة على أي حال',
       keep: 'إبقاء',
       types: {

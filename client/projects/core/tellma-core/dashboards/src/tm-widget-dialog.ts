@@ -326,6 +326,7 @@ export class ɵTmWidgetDialog {
     const raw = this.#settings()?.['bindings'];
     const bindings = (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Readonly<Record<string, Readonly<Record<string, TmJson>> | null>>;
     const parameters = this.#data.report?.parameters ?? [];
+    const stored = 'id' in (this.#data.report?.ref ?? {});
     const sources = new Map(ɵtmWidgetSources(parameters, this.#settings(), declared));
     const errors = this.#errors();
     const refused = this.refused();
@@ -345,12 +346,12 @@ export class ɵTmWidgetDialog {
                 : 'same';
       const needsValue = parameter.required === true && parameter.default === undefined && parameter.hasDefault !== true;
       const label = this.labelOf(parameter);
-      // The Save's own error first; else the server's rule: a fixed value must not be empty, and a
-      // parameter without a default needs a fixed value or a required dashboard parameter.
+      // The Save's own error first; else the server's rule: a stored report's fixed value must not be
+      // empty, and a parameter without a default needs a fixed value or a required dashboard parameter.
       const saved = errors.find((error) => error.key?.toLowerCase() === parameter.key.toLowerCase())?.message;
       const rule = refused.has(parameter.key)
         ? 'widget.needsValue'
-        : !ɵtmRefusedSource(parameter, sources.get(parameter.key))
+        : !ɵtmRefusedSource(parameter, sources.get(parameter.key), stored)
           ? null
           : source === 'fixed'
             ? 'widget.needsFixed'

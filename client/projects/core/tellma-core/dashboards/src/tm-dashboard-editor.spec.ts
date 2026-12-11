@@ -9,7 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { getDebugNode } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { TmApiError, type TmDashboardWidgetModel, type TmJson, type TmJsonObject } from '@tellma/core';
+import { TmApiError, type TmClientMetadata, type TmDashboardWidgetModel, type TmJson, type TmJsonObject } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type TmDetailsContext } from '@tellma/core/details';
 import {
   TmDashboardEditorHarness,
@@ -19,6 +19,7 @@ import {
   TmDetailsPageHarness,
   TmPageContextHarness,
   tmReportResultFixture,
+  tmTestMetadata,
   TmWidgetDialogHarness,
   type TmFakeApiCall,
 } from '@tellma/core-testing';
@@ -152,9 +153,14 @@ describe('the dashboard editor', () => {
     await start();
   });
 
-  /** Starts the app over the scripted server. */
-  async function start(): Promise<void> {
+  /**
+   * Starts the app over the scripted server.
+   *
+   * @param metadata - The Core chunk's members to replace.
+   */
+  async function start(metadata?: Partial<TmClientMetadata>): Promise<void> {
     rig = await tmEntityRig({
+      metadata,
       access: { isSystem: true },
       labels: {
         en: {
@@ -223,8 +229,10 @@ describe('the dashboard editor', () => {
    * The gallery's one saved report, Open orders, with its parameters.
    *
    * @param parameters - Its definition's parameters.
+   * @param failing - The reports whose first read fails, as the server does when it is briefly unavailable.
    */
-  function galleryReport(parameters: readonly TmJsonObject[] = []): void {
+  function galleryReport(parameters: readonly TmJsonObject[] = [], failing: readonly number[] = []): void {
+    const failed = new Set<number>();
     rig.api.respond('reports/query', () => ({
       rows: {
         columns: [
@@ -236,6 +244,10 @@ describe('the dashboard editor', () => {
     }));
     rig.api.respond('reports/get', (call: TmFakeApiCall) => {
       const id = (call.body as { readonly id: number }).id;
+      if (failing.includes(id) && !failed.has(id)) {
+        failed.add(id);
+        throw new TmApiError({ kind: 'unavailable', status: 503, code: 'unavailable' });
+      }
       const titles: Readonly<Record<number, string>> = { 9: 'Sales by center', 10: 'Credit exposure', 12: 'Open orders' };
       return {
         entities: [
@@ -423,6 +435,23 @@ describe('the dashboard editor', () => {
 
     expect(Object.keys(boxes())).toEqual(['w41']);
     expect(await (await (await canvas()).getTile({ key: 'w41' })).isGripFocused()).toBe(true);
+  });
+
+  it('moves focus to Add widget when the only tile is removed', async () => {
+    rig.api.respond('dashboards/get', () => {
+      const result = read() as unknown as { entities: TmJsonObject[]; extras: { view: { widgets: TmJsonObject[] } } };
+      result.entities[0] = { ...result.entities[0]!, widgets: [widget(41, 9, 0, 0)] };
+      result.extras.view.widgets.splice(1);
+      return result;
+    });
+    await edit(1);
+    await (await (await canvas()).getTile({ key: 'w41' })).pressKey('Delete');
+    await tmSettle();
+
+    expect(rows()).toEqual([]);
+    const focused = document.activeElement;
+    expect(focused?.matches('[data-tm-action="dashboard.add-widget"], .tm-dashboard-editor__first')).toBe(true);
+    expect(focused?.textContent?.trim()).toBe('Add widget');
   });
 
   it('previews a pointer drag in animation frames from the layout it began with, and writes once on drop', async () => {
@@ -626,6 +655,31 @@ describe('the dashboard editor', () => {
     details().update((model) => ({ ...model, parametersJson: JSON.stringify([{ ...CUSTOMER, required: true }]) }));
     await tmSettle();
     expect(await dialog.getRefusal('Customer')).toBeNull();
+    await dialog.done();
+  });
+
+  it("takes an empty fixed value for a coded report's required parameter that has a default, which its run applies", async () => {
+    // Credit by customer's AsOf is required and has a default, which the server applies to a null.
+    await tmSettle();
+    TestBed.resetTestingModule();
+    await start({
+      codedReports: tmTestMetadata().codedReports.map((report) => ({ ...report, parameters: [{ key: 'AsOf', type: 'Date' as const, required: true, hasDefault: true }] })),
+    });
+    await edit();
+    await invoke('dashboard.add-widget');
+    await tmSettleUntil(() => document.querySelector('[data-group="built-in"] .tm-dashboard-gallery__title') !== null, 'the gallery opens');
+    await (await documentLoader().getHarness(TmDashboardGalleryHarness)).choose('Credit by customer');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-gallery') === null, 'the gallery closes');
+    await tmSettle();
+    // Its default feeds it, so its dialog does not open.
+    expect(document.querySelector('tm-widget-dialog')).toBeNull();
+
+    const dialog = await editWidget(await (await (await canvas()).getTiles())[2]!.getKey());
+    expect(await dialog.getRefusal('AsOf')).toBeNull();
+    await dialog.setSource('AsOf', 'Fixed value');
+    await tmSettle();
+    expect(await dialog.getRefusal('AsOf')).toBeNull();
+    expect(JSON.parse(String(rows()[2]!['settingsJson']))).toEqual({ bindings: { AsOf: { value: null } } });
     await dialog.done();
   });
 
@@ -955,6 +1009,23 @@ describe('the dashboard editor', () => {
     await dialog.done();
   });
 
+  it("reads a copy's report again when its dialog opens after a read that failed", async () => {
+    galleryReport([], [9]);
+    await rig.router.navigateByUrl('/17/dashboards/new?clone=3');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-editor .tm-dashboard-editor__grip').length === 2, "the copy's tiles show");
+    await tmSettleUntil(() => calls('reports/get').length === 2, "the copy's reports are read");
+    await tmSettle();
+    // The failed read leaves the tile its type's title.
+    expect(await (await canvas()).getTitles()).toEqual(['Report', 'Credit exposure']);
+
+    const dialog = await editWidget(await (await (await canvas()).getTiles())[0]!.getKey());
+    expect(calls('reports/get').map((call) => call.body)).toEqual([{ id: 9 }, { id: 10 }, { id: 9 }]);
+    expect(await dialog.getParameters()).toEqual(['Customer']);
+    await dialog.done();
+    await tmSettle();
+    expect(await (await canvas()).getTitles()).toEqual(['Sales by center', 'Credit exposure']);
+  });
+
   it('lists the tiles in the page context while editing, and holds their results when the page is left from edit mode', async () => {
     await edit();
     expect(TestBed.inject(TmPageContextHarness).top()!.state).toMatchObject({
@@ -1004,6 +1075,46 @@ describe('the dashboard editor', () => {
     );
     expect(await settings.canRemoveAnyway()).toBe(false);
     expect(await settings.getParameters()).toEqual(['Customer']);
+    await settings.done();
+  });
+
+  it("carries a parameter's bindings to its new key, explicit and by the same key, and names the tiles a key can't carry them to", async () => {
+    // Sales by center takes Customer by name for Client and by the same key for Customer.
+    rig.api.respond('dashboards/get', () =>
+      readBound(
+        [CUSTOMER, { key: 'Segment', type: 'String' }],
+        [{ key: 'Client', type: 'Numeric' }, CUSTOMER, { key: 'Region', type: 'String' }],
+        { Client: { parameter: 'Customer' } },
+      ),
+    );
+    await edit();
+    const settings = await openSettings();
+    const bindings = (): unknown => JSON.parse(String(rows()[0]!['settingsJson'] ?? 'null'));
+    const notice = (): string | null => document.querySelector('.tm-dashboard-settings__notice')?.textContent?.trim() ?? null;
+
+    await settings.setKey('Customer', 'Buyer');
+    await tmSettle();
+    expect(bindings()).toEqual({ bindings: { Client: { parameter: 'Buyer' }, Customer: { parameter: 'Buyer' } } });
+    expect(rows()[1]!['settingsJson']).toBeNull();
+    expect(notice()).toBeNull();
+
+    // Another parameter's key leaves the bindings on the one the edit began from, naming the tiles.
+    await settings.setKey('Buyer', 'Segment');
+    await tmSettle();
+    expect(bindings()).toEqual({ bindings: { Client: { parameter: 'Customer' } } });
+    expect(notice()).toBe("Sales by center can't follow a key that is empty or another parameter's, and still take Customer.");
+
+    // A key of its own carries them on. The edited parameter is the first one keyed Segment.
+    await settings.setKey('Segment', 'Region');
+    await tmSettle();
+    expect(bindings()).toEqual({ bindings: { Client: { parameter: 'Region' }, Customer: { parameter: 'Region' } } });
+    expect(notice()).toBeNull();
+
+    // Its first key again: the same-key binding goes back to taking it by its own key.
+    await settings.setKey('Region', 'Customer');
+    await tmSettle();
+    expect(bindings()).toEqual({ bindings: { Client: { parameter: 'Customer' } } });
+    expect(notice()).toBeNull();
     await settings.done();
   });
 

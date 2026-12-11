@@ -44,25 +44,24 @@ export function ɵtmReportSummary(row: TmJsonObject): TmWidgetReportSummary {
 
 /**
  * Whether a Save refuses a report parameter's source: a required parameter
- * takes no fixed `null`, and one without a default takes only a non-null
- * fixed value or a required dashboard parameter, since an unset optional
- * one sends nothing. Internal: the editor and its widget dialog share it.
+ * without a default takes only a non-null fixed value or a required
+ * dashboard parameter, since an unset optional one sends nothing; and a
+ * stored report's run refuses a sent `null`, so its required parameters
+ * take no fixed `null`, default or not. Internal: the editor and its widget
+ * dialog share it.
  *
  * @param parameter - The report's parameter.
  * @param source - Its source, as `ɵtmWidgetSources` gives it: a fixed value, a dashboard parameter, or `undefined` for none.
+ * @param stored - Whether the report is a stored one, not a coded one.
  * @returns Whether the source is refused.
  *
  * @example
  * ```ts
- * ɵtmRefusedSource({ key: 'AsOf', required: true }, { key: 'AsOf', type: 'Date' }); // true: the dashboard parameter is optional
+ * ɵtmRefusedSource({ key: 'AsOf', required: true }, { key: 'AsOf', type: 'Date' }, true); // true: the dashboard parameter is optional
  * ```
  */
-export function ɵtmRefusedSource(parameter: TmReportParameter, source: { readonly value: TmJson } | TmDashboardParameter | undefined): boolean {
-  if (parameter.required !== true) {
-    return false;
-  }
-  if (source !== undefined && 'value' in source) {
-    return source.value === null;
-  }
-  return parameter.default === undefined && parameter.hasDefault !== true && source?.required !== true;
+export function ɵtmRefusedSource(parameter: TmReportParameter, source: { readonly value: TmJson } | TmDashboardParameter | undefined, stored: boolean): boolean {
+  const unfed = parameter.default === undefined && parameter.hasDefault !== true;
+  // A fixed null sends nothing: a coded report's run applies its default (spec 0035 §5.3 rule 3, DashboardRules.CheckBindings).
+  return parameter.required === true && (source !== undefined && 'value' in source ? source.value === null && (stored || unfed) : unfed && source?.required !== true);
 }

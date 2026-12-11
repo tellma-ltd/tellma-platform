@@ -93,6 +93,7 @@ export const TM_DASHBOARD_EDITOR_STRINGS_EN = {
     remove: 'Remove {label}',
     bound: '{label} feeds {tiles}. Removing it lets them take their report defaults.',
     needed: "{label} feeds {tiles}, whose required parameters have no default. Give them another source before removing it.",
+    stranded: "{tiles} can't follow a key that is empty or another parameter's, and still take {key}.",
     removeAnyway: 'Remove anyway',
     keep: 'Keep',
     types: {

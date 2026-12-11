@@ -205,28 +205,45 @@ function keyOf(row: TmJsonObject, index: number): string {
 
 /**
  * A widget's settings with every binding that names a dashboard parameter
- * dropped, as removing that parameter leaves them.
+ * moved to its new key, or dropped as removing the parameter leaves them.
+ * A report parameter that took it by its own key takes the new key by name;
+ * one whose own key the new key is takes it by that key again.
  *
  * @param settings - The settings.
- * @param parameter - The parameter's key, lower-cased.
- * @returns The settings; the same object when no binding names it, `null` when nothing is left.
+ * @param from - The parameter's key, lower-cased.
+ * @param to - Its new key; `null` drops the bindings that name it.
+ * @param parameters - The report's parameters.
+ * @returns The settings; the same object when nothing changed, `null` when nothing is left.
  */
-function released(settings: TmJson | null, parameter: string): TmJson | null {
-  const object = settings !== null && typeof settings === 'object' && !Array.isArray(settings) ? (settings as TmJsonObject) : null;
-  const bindings = object?.['bindings'];
-  if (object === null || bindings === null || typeof bindings !== 'object' || Array.isArray(bindings)) {
-    return settings;
+function rebound(settings: TmJson | null, from: string, to: string | null, parameters: readonly { readonly key: string }[] = []): TmJson | null {
+  const object = (settings !== null && typeof settings === 'object' && !Array.isArray(settings) ? settings : {}) as TmJsonObject;
+  const raw = object['bindings'];
+  const bindings = (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Readonly<Record<string, TmJsonObject | null>>;
+  const lower = to?.toLowerCase();
+  const next: Record<string, TmJson> = {};
+  for (const [name, binding] of Object.entries(bindings)) {
+    const named = binding?.['parameter'];
+    if (typeof named !== 'string' || named.toLowerCase() !== from) {
+      next[name] = binding;
+    } else if (to !== null && name.toLowerCase() !== lower) {
+      // One the same key would make anyway goes.
+      next[name] = { parameter: to };
+    }
   }
-  const kept = Object.entries(bindings).filter(([, binding]) => {
-    const named = (binding as TmJsonObject | null)?.['parameter'];
-    return typeof named !== 'string' || named.toLowerCase() !== parameter;
-  });
-  if (kept.length === Object.keys(bindings).length) {
+  // --- A report parameter fed by its own key, with no source of its own, follows by name ---
+  for (const { key } of to === null || lower === from ? [] : parameters) {
+    const name = Object.keys(next).find((candidate) => candidate.toLowerCase() === key.toLowerCase()) ?? key;
+    const binding: object = Object(next[name]);
+    if (key.toLowerCase() === from && !['parameter', 'value', 'unbound'].some((member) => member in binding)) {
+      next[name] = { parameter: to };
+    }
+  }
+  if (JSON.stringify(next) === JSON.stringify(bindings)) {
     return settings;
   }
   const rest = Object.fromEntries(Object.entries(object).filter(([name]) => name !== 'bindings'));
-  const next: TmJsonObject = kept.length === 0 ? rest : { ...rest, bindings: Object.fromEntries(kept) };
-  return Object.keys(next).length === 0 ? null : next;
+  const result: TmJsonObject = Object.keys(next).length === 0 ? rest : { ...rest, bindings: next };
+  return Object.keys(result).length === 0 ? null : result;
 }
 
 /**
@@ -603,8 +620,14 @@ export class TmDashboardEditor implements ɵTmDashboard {
   /** The stored reports the view extra does not describe, by id: picked in the gallery, or read for a copy's or a restored draft's tiles. */
   readonly #summaries = signal<ReadonlyMap<number, TmWidgetReportSummary>>(new Map());
 
-  /** The stored reports read for tiles the view extra does not describe, by id, so each is read once. */
-  readonly #asked = new Set<number>();
+  /** The reads of stored reports for tiles the view extra does not describe, by id: one at a time, and none again once one answers. */
+  readonly #reads = new Map<number, Promise<void>>();
+
+  /** Cancels those reads when the editor goes. */
+  readonly #abort = new AbortController();
+
+  /** The API those reads go through. */
+  readonly #api = inject(TmApi);
 
   /** The stored reports such a read did not find, which the saver cannot read, by id. */
   readonly #unread = signal<ReadonlySet<number>>(new Set());
@@ -1403,7 +1426,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
     const declared = untracked(this.dashboardParameters);
     const unfed = ɵtmWidgetSources(parameters, null, declared).some(([name, source]) => {
       const parameter = parameters.find((candidate) => candidate.key === name);
-      return parameter !== undefined && ɵtmRefusedSource(parameter, source);
+      return parameter !== undefined && ɵtmRefusedSource(parameter, source, 'id' in (ref ?? {}));
     });
     if (unfed) {
       await this.editWidget(key);
@@ -1417,7 +1440,11 @@ export class TmDashboardEditor implements ɵTmDashboard {
    * @param focus - The member whose control takes focus, such as `title2`.
    */
   async editWidget(key: string, focus?: string): Promise<void> {
-    const dialog = await this.#load(() => import('./tm-widget-dialog').then((module) => module.ɵTmWidgetDialog));
+    // A report a failed read left unknown is read again, so the dialog shows its parameters.
+    const [dialog] = await Promise.all([
+      this.#load(() => import('./tm-widget-dialog').then((module) => module.ɵTmWidgetDialog)),
+      untracked(() => this.#need(this.widgets().filter((widget) => widget.key === key))),
+    ]);
     const index = untracked(this.widgets).findIndex((widget) => widget.key === key);
     const tile = untracked(this.#tiles).get(key);
     if (dialog === null || index < 0 || tile === undefined) {
@@ -1444,7 +1471,8 @@ export class TmDashboardEditor implements ɵTmDashboard {
    * @param focus - The member whose control takes focus, such as `code`.
    */
   async openSettings(focus?: string): Promise<void> {
-    const dialog = await this.#load(() => import('./tm-dashboard-settings').then((module) => module.ɵTmDashboardSettings));
+    // The reports a failed read left unknown are read again, so the parameters' warnings name their tiles.
+    const [dialog] = await Promise.all([this.#load(() => import('./tm-dashboard-settings').then((module) => module.ɵTmDashboardSettings)), untracked(() => this.#need(this.widgets()))]);
     if (dialog === null) {
       return;
     }
@@ -1452,7 +1480,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
       details: this.details,
       focus,
       feeds: (parameter) => this.#feeds(parameter),
-      release: (parameter, model) => this.#release(parameter, model),
+      rebind: (from, to, model) => this.#rebind(from, to, model),
       prefill: (parameter) => this.#prefill(parameter),
     };
     await this.#modal.open(dialog, { size: 'md', title: this.text('settings'), data }).closed;
@@ -1479,8 +1507,9 @@ export class TmDashboardEditor implements ɵTmDashboard {
       );
       if (fed.length > 0) {
         tiles.push(cell.tile.title);
-        const after = new Map(ɵtmWidgetSources(parameters, released(cell.tile.settings, lower), left));
-        if (parameters.some((candidate) => fed.includes(candidate.key) && ɵtmRefusedSource(candidate, after.get(candidate.key)))) {
+        const after = new Map(ɵtmWidgetSources(parameters, rebound(cell.tile.settings, lower, null), left));
+        const stored = 'id' in (cell.tile.report?.ref ?? {});
+        if (parameters.some((candidate) => fed.includes(candidate.key) && ɵtmRefusedSource(candidate, after.get(candidate.key), stored))) {
           needing.push(cell.tile.title);
         }
       }
@@ -1490,19 +1519,20 @@ export class TmDashboardEditor implements ɵTmDashboard {
 
   /**
    * The working copy with every binding that names a dashboard parameter
-   * dropped from its widgets' settings, as removing the parameter leaves them.
+   * moved to its new key, or dropped as removing it leaves them.
    *
-   * @param parameter - The parameter's key.
+   * @param from - The parameter's key.
+   * @param to - Its new key; `null` drops the bindings.
    * @param model - The working copy.
-   * @returns The working copy; a widget no binding of which names it keeps its row.
+   * @returns The working copy; a widget whose bindings did not change keeps its row.
    */
-  #release(parameter: string, model: TmJsonObject): TmJsonObject {
-    const rows = Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : [];
+  #rebind(from: string, to: string | null, model: TmJsonObject): TmJsonObject {
+    const keys = untracked(this.widgets).map((widget) => widget.key);
     return {
       ...model,
-      widgets: rows.map((row) => {
+      widgets: (Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : []).map((row, index) => {
         const settings = settingsOf(row);
-        const next = released(settings, parameter.toLowerCase());
+        const next = rebound(settings, from.toLowerCase(), to, untracked(this.#tiles).get(keys[index] ?? '')?.report?.parameters);
         return next === settings ? row : { ...row, settingsJson: next === null ? null : JSON.stringify(next) };
       }),
     };
@@ -1530,42 +1560,69 @@ export class TmDashboardEditor implements ɵTmDashboard {
   }
 
   /**
-   * Reads, once each, the stored reports of the tiles the view extra does
-   * not describe and the gallery did not pick: a copy's tiles, whose rows
-   * are new, and the new tiles of a restored draft. A report the read does
-   * not find is one the saver cannot read, and its tile says so before the
-   * Save.
+   * Reads the stored reports of the tiles the view extra does not describe
+   * and the gallery did not pick: a copy's tiles, whose rows are new, and
+   * the new tiles of a restored draft. A report the read does not find is
+   * one the saver cannot read, and its tile says so before the Save.
    */
   #readSummaries(): void {
-    const api = inject(TmApi);
-    const abort = new AbortController();
-    this.#destroyRef.onDestroy(() => abort.abort());
+    this.#destroyRef.onDestroy(() => this.#abort.abort());
+    // Each change to the working copy, or to what the view extra describes, asks again for those a
+    // failed read left unknown; another read's answer does not.
     effect(() => {
-      const view = this.details.extras()['view'] as unknown as { readonly widgets: readonly TmDashboardWidgetView[] } | undefined;
-      const known = this.#summaries();
-      const wanted = this.widgets().flatMap((widget) => {
+      const widgets = this.widgets();
+      this.details.extras();
+      untracked(() => void this.#need(widgets));
+    });
+  }
+
+  /**
+   * Reads the stored reports some widgets show that nothing describes yet.
+   *
+   * @param widgets - The widgets.
+   * @returns A promise that settles once the reads have.
+   */
+  #need(widgets: readonly TmDashboardWidgetModel[]): Promise<unknown> {
+    const view = this.details.extras()['view'] as unknown as { readonly widgets: readonly TmDashboardWidgetView[] } | undefined;
+    const known = this.#summaries();
+    return Promise.all(
+      widgets.flatMap((widget) => {
         const ref = widget.report;
         const described = view?.widgets.some((candidate) => `w${candidate.widgetId}` === widget.key) === true;
-        return ref !== undefined && 'id' in ref && !described && !known.has(ref.id) && !this.#asked.has(ref.id) ? [ref.id] : [];
-      });
-      for (const id of new Set(wanted)) {
-        this.#asked.add(id);
-        api.read<{ readonly entities: readonly TmJsonObject[] }>('reports/get', { id }, { signal: abort.signal }).then(
-          (read) => {
-            const row = read.entities[0];
-            if (row !== undefined) {
-              this.#summaries.update((summaries) => new Map(summaries).set(id, ɵtmReportSummary(row)));
-            }
-          },
-          (error: unknown) => {
-            // Not found: the saver cannot read it. Any other failure leaves the tile as it is.
-            if (error instanceof TmApiError && error.status === 404) {
-              this.#unread.update((unread) => new Set(unread).add(id));
-            }
-          },
-        );
-      }
-    });
+        return ref !== undefined && 'id' in ref && !described && !known.has(ref.id) ? [this.#read(ref.id)] : [];
+      }),
+    );
+  }
+
+  /**
+   * Reads a stored report's summary, once while the read is under way or
+   * has answered; a failure other than not found is forgotten, so the next
+   * need reads it again.
+   *
+   * @param id - The report's id.
+   * @returns The read.
+   */
+  #read(id: number): Promise<void> {
+    const read =
+      this.#reads.get(id) ??
+      this.#api.read<{ readonly entities: readonly TmJsonObject[] }>('reports/get', { id }, { signal: this.#abort.signal }).then(
+        (answer) => {
+          const row = answer.entities[0];
+          if (row !== undefined) {
+            this.#summaries.update((summaries) => new Map(summaries).set(id, ɵtmReportSummary(row)));
+          }
+        },
+        (error: unknown) => {
+          // Not found: the saver cannot read it. Any other failure is tried again when next needed.
+          if (error instanceof TmApiError && error.status === 404) {
+            this.#unread.update((unread) => new Set(unread).add(id));
+          } else {
+            this.#reads.delete(id);
+          }
+        },
+      );
+    this.#reads.set(id, read);
+    return read;
   }
 
   /**

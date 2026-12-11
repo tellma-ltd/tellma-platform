@@ -54,7 +54,10 @@ import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
 // to feed (spec 0035 §10.1). Removing a parameter that widgets bind names
 // those tiles first, and drops the bindings that name it; one whose removal
 // would leave a required report parameter without a source the Save takes
-// is refused, naming those tiles.
+// is refused, naming those tiles. A new key carries the parameter's
+// bindings with it, as each keystroke lands; a key that is empty or another
+// parameter's leaves them where they were, naming the tiles (D-513: spec
+// 0035 §13.5 covers removal only).
 
 /** What the editor gives the settings dialog. */
 export interface TmDashboardSettingsData {
@@ -64,8 +67,8 @@ export interface TmDashboardSettingsData {
   readonly focus?: string;
   /** The tiles a parameter feeds, by its key. */
   readonly feeds: (parameter: string) => TmParameterFeeds;
-  /** The working copy with the bindings that name a parameter dropped from its widgets' settings. */
-  readonly release: (parameter: string, model: TmJsonObject) => TmJsonObject;
+  /** The working copy with the bindings that name a parameter moved to its new key, or dropped for none. */
+  readonly rebind: (from: string, to: string | null, model: TmJsonObject) => TmJsonObject;
   /** The members a new parameter of a key takes from the first report parameter it would feed; `null` when it would feed none. */
   readonly prefill: (parameter: string) => Partial<TmDashboardParameter> | null;
 }
@@ -157,6 +160,10 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
               <tm-form-field [label]="text('parameters.key')">
                 <input tmInput class="tm-dashboard-settings__key" [value]="item.parameter.key" (valueChange)="rekey(item, $event)" maxlength="64" />
               </tm-form-field>
+              <!-- What a new key does to the tiles the parameter feeds, or comes to feed -->
+              @if (notice()?.id === item.id) {
+                <p class="tm-dashboard-settings__notice" role="status">{{ notice()!.text }}</p>
+              }
               @for (slot of slots(); track slot.member) {
                 <tm-form-field [label]="slot.label()">
                   <input tmInput [value]="$any(item.parameter)[slot.member] ?? ''" (valueChange)="patch(item, slotPatch(slot.member, $event))" />
@@ -323,7 +330,8 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
       padding: 0;
       border: none;
     }
-    .tm-dashboard-settings__confirm > p {
+    .tm-dashboard-settings__confirm > p,
+    .tm-dashboard-settings__notice {
       flex: 1 1 100%;
       margin: 0;
     }
@@ -369,6 +377,12 @@ export class ɵTmDashboardSettings {
 
   /** The parameters added in this dialog whose type, entity, display and format the user has not set, by item. */
   readonly #fresh = new Set<string>();
+
+  /** The key edit under way: its item, the key it began from, the widgets as they were, which each keystroke rebinds afresh, and the tiles the key fed. */
+  #renaming: { readonly id: string; readonly from: string; readonly widgets: TmJson | undefined; readonly tiles: readonly string[] } | null = null;
+
+  /** What the last key edit did to the tiles, under its item; `null` when it did nothing to tell. */
+  protected readonly notice = signal<{ readonly id: string; readonly text: string } | null>(null);
 
   /** The parameter whose removal waits for the user's answer; `null` when none does. */
   protected readonly confirming = signal<string | null>(null);
@@ -537,7 +551,18 @@ export class ɵTmDashboardSettings {
       // The first match prefills; later key changes leave what it set.
       this.#fresh.delete(item.id);
     }
-    this.patch(item, prefill === null ? { key } : { key, entity: undefined, display: undefined, format: undefined, ...prefill });
+    // --- The bindings follow the key, from where they were as the edit began ---
+    const from = item.parameter.key;
+    const renaming = this.#renaming?.id === item.id ? this.#renaming : { id: item.id, from, widgets: untracked(this.#details.model)['widgets'], tiles: this.feeds(from).tiles };
+    const lower = key.toLowerCase();
+    // A key that is empty or another parameter's leaves them on the old one, and says so.
+    const taken = !lower.trim() || untracked(this.items).some((candidate) => candidate.id !== item.id && candidate.parameter.key.toLowerCase() === lower);
+    this.patch(item, prefill === null ? { key } : { key, entity: undefined, display: undefined, format: undefined, ...prefill }, (model) => {
+      const before = { ...model, widgets: renaming.widgets ?? null };
+      return taken ? before : this.#data.rebind(renaming.from, key, before);
+    });
+    this.#renaming = renaming;
+    this.notice.set(taken && renaming.tiles.length > 0 ? { id: item.id, text: this.text('parameters.stranded', { key: renaming.from, tiles: renaming.tiles.join(', ') }) } : null);
   }
 
   /**
@@ -559,7 +584,7 @@ export class ɵTmDashboardSettings {
     // The bindings that name it go in the same write, so the tiles take their report defaults.
     this.#write(
       untracked(this.items).filter((candidate) => candidate.id !== item.id),
-      (model) => this.#data.release(item.parameter.key, model),
+      (model) => this.#data.rebind(item.parameter.key, null, model),
     );
   }
 
@@ -617,14 +642,18 @@ export class ɵTmDashboardSettings {
    *
    * @param item - The item.
    * @param changes - The members.
+   * @param also - Another change to the working copy, made in the same write.
    */
-  protected patch(item: TmParameterItem, changes: Partial<TmDashboardParameter> | TmJsonObject): void {
+  protected patch(item: TmParameterItem, changes: Partial<TmDashboardParameter> | TmJsonObject, also?: (model: TmJsonObject) => TmJsonObject): void {
     // A type, entity, display or format the user sets is the user's: no later key change prefills over it.
     if (['type', 'entity', 'display', 'format'].some((member) => member in changes) && !('key' in changes)) {
       this.#fresh.delete(item.id);
     }
     const parameter = Object.fromEntries(Object.entries({ ...item.parameter, ...changes }).filter(([, value]) => value !== undefined)) as unknown as TmDashboardParameter;
-    this.#write(untracked(this.items).map((candidate) => (candidate.id === item.id ? { id: item.id, parameter } : candidate)));
+    this.#write(
+      untracked(this.items).map((candidate) => (candidate.id === item.id ? { id: item.id, parameter } : candidate)),
+      also,
+    );
   }
 
   /**
@@ -634,6 +663,8 @@ export class ɵTmDashboardSettings {
    * @param also - Another change to the working copy, made in the same write.
    */
   #write(next: readonly TmParameterItem[], also: (model: TmJsonObject) => TmJsonObject = (model) => model): void {
+    // Any other edit ends a key edit: the widgets it began from are no longer the working copy's.
+    this.#renaming = null;
     this.items.set(next);
     const json = next.length === 0 ? null : JSON.stringify(next.map((item) => item.parameter as unknown as TmJson));
     this.#details.update((model) => also({ ...model, parametersJson: json }));
