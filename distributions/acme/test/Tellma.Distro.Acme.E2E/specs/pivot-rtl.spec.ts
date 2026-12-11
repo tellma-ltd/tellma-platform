@@ -113,14 +113,15 @@ test.describe('pivot rtl', () => {
   });
 
   test('a pivot wider than its box opens scrolled to its start', async ({ page, lang }) => {
+    const scroller = await openNarrow(page);
+
     // In Arabic the scroller opens 15 px from its start, the width of its
     // stable scrollbar gutter, so the first data column starts under the
-    // sticky block. A known gap, pinned as it stands so its fix shows.
+    // sticky block. A known gap, pinned from the offset's read so its fix shows.
     test.fail(
       lang === 'ar',
       'Right to left, the pivot opens scrolled by its scrollbar gutter’s width.',
     );
-    const scroller = await openNarrow(page);
     expect(await scroller.evaluate((element) => element.scrollLeft)).toBe(0);
   });
 });

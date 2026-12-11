@@ -34,7 +34,8 @@ import customerRules from './customer-rules';
 // Acme's own customer layout and rules, rendered over a fake details
 // context and the platform's recorded customer model: the layout in view
 // mode with its picture, its contacts grid, its sales by month (an inline
-// report bound to the record) and its collapsed audit card (whose users
+// report bound to the record, shown only to a user who may read the
+// invoice lines) and its collapsed audit card (whose users
 // link to their pages in the routed tenant), then in edit
 // mode, where the contacts grid edits, a touched empty field shows its
 // message once, and a corporate customer needs a credit limit.
@@ -238,6 +239,28 @@ describe("Acme's customer details layout", () => {
     const report = await TestbedHarnessEnvironment.loader(fixture).getHarness(TmReportHostHarness);
 
     expect(await report.getState()).toBe('not-saved');
+    expect(api.calls().slice(before).filter((call) => call.route === 'reports/run')).toEqual([]);
+  });
+
+  it('shows no sales card to a user who may not read the invoice lines, and runs nothing', async () => {
+    // --- The saved customer's page leaves, as a navigation would, so its grids' ids are free ---
+    shown.destroy();
+
+    // --- A user who reads customers but not the invoice lines the card sums ---
+    vi.spyOn(TmPermissions.prototype, 'can').mockImplementation((resource) => signal(resource !== 'acme.SalesInvoiceLine'));
+    const api = TestBed.inject(TmFakeApi);
+    const before = api.calls().length;
+    const fixture = TestBed.createComponent(AcmeTestLayoutHost);
+    fixture.componentRef.setInput('layout', CustomerDetails);
+    fixture.componentRef.setInput('injector', Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) }));
+    const page = fixture.nativeElement as HTMLElement;
+    await settleUntil(() => page.querySelector('tm-details-audit') !== null, 'the layout renders');
+    await settle();
+    const cards = await TestbedHarnessEnvironment.loader(fixture).getAllHarnesses(TmCardHarness);
+
+    // The customer, its contacts and the audit card, with neither the sales card nor its run.
+    expect(cards).toHaveLength(3);
+    expect(page.querySelector('tm-report-host')).toBeNull();
     expect(api.calls().slice(before).filter((call) => call.route === 'reports/run')).toEqual([]);
   });
 

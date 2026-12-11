@@ -3,10 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { ACME_PRINCIPALS, expect, test } from '../support/acme';
 import { customerId } from '../support/details';
 import {
   CREDIT_EXPOSURE_PATH,
@@ -53,10 +53,13 @@ import { launcherField } from '../support/shell';
 // kind exports a workbook; a report is shared with a user; and a pivot is
 // built by dragging a field and by the keyboard's "Add to" menu, then
 // saved. The Customer details page's card runs the inline report bound to
-// the customer. Each flow checks the telemetry its steps send (§15's
-// table). The flows sign in as the administrator, who holds the credit
-// exposure report's securable and may create reports; the reports they
-// save carry a fresh title and are deleted when they end.
+// the customer, and a user who may not read the invoice lines sees no card.
+// Each flow checks the telemetry its steps send (§15's table). The flows
+// sign in as the administrator, who holds the credit exposure report's
+// securable and may create reports; the reports they save carry a fresh
+// title and are deleted when they end. Other flows post invoices on the same
+// database, so a flow asserts what it reads or sets, never what the seed
+// alone would show.
 
 /** The stored reports a flow saved, deleted when it ends. */
 let saved: number[] = [];
@@ -80,6 +83,20 @@ function drillFilters(page: Page): Promise<readonly string[]> {
     .then(
       (request) => (JSON.parse(request.postData() ?? '{}') as { filters?: string[] }).filters ?? [],
     );
+}
+
+/**
+ * How many customers have posted, open invoices up to today: the rows the
+ * credit exposure report sums, one per customer, read with its own filter.
+ *
+ * @param page - A page of the app, signed in.
+ * @returns The customers' count.
+ */
+async function exposedCustomers(page: Page): Promise<number> {
+  const rows = await queryRows(page, client, 'sales-invoice-lines', 'Invoice.CustomerId', [
+    'Invoice.IsClosed = false and Invoice.IsPosted = true and Invoice.PostingDate <= today()',
+  ]);
+  return new Set(rows.map((row) => row[0])).size;
 }
 
 /**
@@ -116,6 +133,9 @@ test.describe('report journeys', () => {
   }) => {
     const text = REPORT_TEXT[lang];
     const sent = await recordTelemetry(page.context());
+    // Another flow may post an invoice meanwhile, and none unposts one, so the open run's
+    // customers lie between the counts read before and after it.
+    const before = await exposedCustomers(page);
 
     // --- The launcher finds the coded report Acme's patch places, and Enter opens it ---
     await page.goto('/1');
@@ -136,14 +156,41 @@ test.describe('report journeys', () => {
     // The coded report's page is a lazy chunk, which this first visit loads.
     await expect(page.locator('main h1')).toHaveText(text.creditExposure, { timeout: 15_000 });
     await reportSettled(page);
-    // Its document asks for posted, open invoices, which the seed has none of.
+
+    // --- Its run lists a row per customer with posted, open invoices up to today ---
+    const after = await exposedCustomers(page);
+    const shown = await tableRows(reportHost(page)).count();
+    expect(shown).toBeGreaterThanOrEqual(before);
+    expect(shown).toBeLessThanOrEqual(after);
+    if (shown === 0) {
+      await expect(reportHost(page).locator('tm-empty-state[data-state="no-data"]')).toHaveText(
+        text.noData,
+      );
+    }
+    const opened = await sentTelemetry(page, sent, 'tm.report.run');
+    expect(opened.at(-1)!.properties).toMatchObject({
+      source: 'coded',
+      trigger: 'open',
+      outcome: shown === 0 ? 'empty' : 'ok',
+    });
+
+    // --- A date before every invoice: the run says there is no data ---
+    const asOf = page.locator('main tm-report-parameter-field[data-key="AsOf"] input').first();
+    await asOf.fill(`01/01/${EMPTY_YEAR}`);
+    await asOf.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`[?&]p[.]AsOf=${EMPTY_YEAR}-01-01(?:$|&)`));
+    await reportSettled(page);
     await expect(reportHost(page).locator('tm-empty-state[data-state="no-data"]')).toHaveText(
       text.noData,
     );
 
-    // The coded report's run, read before the next address unloads the page.
-    const coded = await sentTelemetry(page, sent, 'tm.report.run');
-    expect(coded.at(-1)!.properties).toMatchObject({ source: 'coded', outcome: 'empty' });
+    // The coded report's runs, read before the next address unloads the page.
+    const coded = await sentTelemetry(page, sent, 'tm.report.run', opened.length + 1);
+    expect(coded.at(-1)!.properties).toMatchObject({
+      source: 'coded',
+      trigger: 'arguments',
+      outcome: 'empty',
+    });
 
     // --- The reports page lists the seeded pivot; its row opens it ---
     const id = await reportId(page, client, SALES_BY_CENTER);
@@ -155,11 +202,10 @@ test.describe('report journeys', () => {
 
     // --- Each open ran once, from its source: the coded report and the stored one ---
     const runs = await sentTelemetry(page, sent, 'tm.report.run', coded.length + 1);
-    expect(runs.map((run) => run.properties['source'])).toEqual(
-      expect.arrayContaining(['coded', 'stored']),
-    );
+    const opens = runs.filter((run) => run.properties['trigger'] === 'open');
+    expect(opens.map((run) => run.properties['source'])).toEqual(['coded', 'stored']);
     for (const run of runs) {
-      expect(run.properties).toMatchObject({ mode: 'page', trigger: 'open' });
+      expect(run.properties).toMatchObject({ mode: 'page' });
     }
   });
 
@@ -206,17 +252,27 @@ test.describe('report journeys', () => {
     await reportSettled(page);
     await expandAllRows(page);
 
-    // --- The first leaf row's Sales and Lines in the first quarter's columns ---
-    const leaf = leafRows(page).first();
-    const sales = leaf.locator('td.tm-pivot__value').nth(0);
-    const lines = leaf.locator('td.tm-pivot__value').nth(1);
-    const amount = readNumber((await sales.innerText()).trim());
-    const count = readNumber((await lines.innerText()).trim());
-    expect(count).toBeGreaterThan(0);
+    // --- The first leaf cell with lines, whatever the date: rows in turn, then each column's Sales and Lines ---
+    let sales: Locator | null = null;
+    let amount = 0;
+    let count = 0;
+    const leaves = leafRows(page);
+    for (let row = 0, rows = await leaves.count(); sales === null && row < rows; row++) {
+      const cells = leaves.nth(row).locator('td.tm-pivot__value');
+      const texts = (await cells.allInnerTexts()).map((text) => text.trim());
+      // A blank cell reads as 0.
+      const pair = texts.findIndex((text, index) => index % 2 === 1 && readNumber(text) > 0);
+      if (pair > 0) {
+        sales = cells.nth(pair - 1);
+        amount = readNumber(texts[pair - 1]!);
+        count = readNumber(texts[pair]!);
+      }
+    }
+    expect(sales, 'a leaf cell has lines').not.toBeNull();
 
     // --- The drill opens the list of its lines, under the report's filter and the cell's members ---
     const filters = drillFilters(page);
-    await sales.click();
+    await sales!.click();
     await expect(page).toHaveURL(/\/1\/list\/sales-invoice-lines#d=/);
     const drilled = await filters;
     // The list's data rows, its header row aside.
@@ -483,5 +539,26 @@ test.describe('report journeys', () => {
       mode: 'card',
       kind: 'summary',
     });
+  });
+
+  test("a customer's details page shows no sales card to a user who may not read the invoice lines", async ({
+    page,
+    lang,
+  }) => {
+    // The seed's one customer editor, who reads and saves customers but no invoice, reads Arabic.
+    test.skip(lang !== 'ar', 'The seeded customer editor reads Arabic.');
+    const id = await customerId(page, client, 'C-001');
+    await signInAs(page, ACME_PRINCIPALS.editor);
+    const runs = await recordRuns(page.context());
+    await page.goto(`/1/customers/${id}`);
+
+    // --- The page lands with its other cards, the audit card last, and the sales card never renders ---
+    await expect(page.locator('main tm-details-audit')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('main tm-child-grid')).toBeVisible();
+    await expect(
+      page.locator('main tm-details-card').filter({ hasText: REPORT_TEXT[lang].salesByMonth }),
+    ).toHaveCount(0);
+    await expect(page.locator('main tm-report-host')).toHaveCount(0);
+    expect(runs).toEqual([]);
   });
 });

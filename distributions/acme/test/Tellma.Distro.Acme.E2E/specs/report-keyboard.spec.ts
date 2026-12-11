@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Locator, Page } from '@playwright/test';
-import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+import { signInAs, tmBootFacts, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import { customerId } from '../support/details';
@@ -53,6 +53,98 @@ const DRILLED = /\/1\/list\/sales-invoice-lines#d=/;
  */
 function parameterInput(page: Page, key: string): Locator {
   return page.locator(`main tm-report-parameter-field[data-key="${key}"] input`).first();
+}
+
+/**
+ * The user's display zone in tenant 1 as the page holds it: their own
+ * preference, else the tenant's. A flow of another spec may move the
+ * administrator's preference while it runs, so the zone is read, not
+ * assumed.
+ *
+ * @param page - A page of tenant 1, signed in.
+ * @returns The zone's name, such as `UTC` or `Asia/Dubai`.
+ */
+async function displayZone(page: Page): Promise<string> {
+  const { sub } = await tmBootFacts(page);
+  const zone = await page.evaluate(
+    (partition) =>
+      new Promise<string | null>((resolve) => {
+        // The client store's documents, by partition and name; a name carries its format version.
+        const request = indexedDB.open('tm-app');
+        request.onupgradeneeded = () => request.transaction?.abort();
+        request.onerror = () => resolve(null);
+        request.onsuccess = () => {
+          const db = request.result;
+          const docs: Record<string, unknown> = {};
+          const cursor = db.transaction('docs', 'readonly').objectStore('docs').openCursor();
+          cursor.onsuccess = () => {
+            const at = cursor.result;
+            if (at !== null) {
+              const [part, name] = at.key as [string, string];
+              if (part === partition) {
+                docs[name.replace(/@\d+$/, '')] = (at.value as { readonly data?: unknown }).data;
+              }
+              at.continue();
+              return;
+            }
+            db.close();
+            const me = docs['me'] as
+              { readonly user?: { readonly preferredTimeZone?: string | null } } | undefined;
+            const settings = docs['settings'] as { readonly timeZone?: string } | undefined;
+            resolve(me?.user?.preferredTimeZone ?? settings?.timeZone ?? null);
+          };
+          cursor.onerror = () => {
+            db.close();
+            resolve(null);
+          };
+        };
+      }),
+    `u:${sub}/t1`,
+  );
+  expect(zone, 'the display zone is stored').not.toBeNull();
+  return zone!;
+}
+
+/**
+ * The first instant of a day in a zone, written in UTC as the instant
+ * parameter writes it, such as `2026-01-14T20:00:00+00:00` for Asia/Dubai.
+ *
+ * @param day - The day, `yyyy-MM-dd`.
+ * @param zone - The zone's name.
+ * @returns The instant.
+ */
+function startOfDay(day: string, zone: string): string {
+  const format = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  // The zone's offset at an instant: its wall time there, read as UTC, less the instant.
+  const offset = (at: number): number => {
+    const part = Object.fromEntries(
+      format.formatToParts(at).map((each) => [each.type, Number(each.value)]),
+    );
+    return (
+      Date.UTC(
+        part['year']!,
+        part['month']! - 1,
+        part['day'],
+        part['hour'],
+        part['minute'],
+        part['second'],
+      ) - at
+    );
+  };
+  // The day's midnight read as UTC, moved by the zone's offset there, then by the offset at the
+  // moved instant, which settles a day whose offset changes overnight.
+  const midnight = Date.parse(`${day}T00:00:00Z`);
+  const at = midnight - offset(midnight - offset(midnight));
+  return new Date(at).toISOString().replace(/\.000Z$/, '+00:00');
 }
 
 /**
@@ -220,14 +312,16 @@ test.describe('report keyboard', () => {
   });
 
   test('a number parameter is set from its keys', async ({ page }) => {
-    // The number and text parameters' inputs return false from their key
-    // handler for every key but Enter, which Angular takes as
-    // preventDefault: no typed character, Backspace or caret move reaches
-    // the input. A known gap, pinned as it stands so its fix shows.
-    test.fail(true, 'A number or text parameter refuses every key but Enter.');
     const id = await reportId(page, client, SALES_BY_CENTER);
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
+    await tabTo(page, 'main tm-report-parameter-field[data-key="Year"] input');
+
+    // The number and text parameters' inputs return false from their key
+    // handler for every key but Enter, which Angular takes as
+    // preventDefault: no typed character, Backspace or caret move reaches
+    // the input. A known gap, pinned from its first refused key so its fix shows.
+    test.fail(true, 'A number or text parameter refuses every key but Enter.');
     const year = new Date().getFullYear();
     for (const value of [year - 1, year]) {
       await typeByKeys(page, 'Year', String(value));
@@ -237,14 +331,15 @@ test.describe('report keyboard', () => {
   });
 
   test('Tab moves on from a number parameter', async ({ page }) => {
-    // The same key handler refuses Tab too: focus stays in the number field, so a keyboard user
-    // can reach nothing after it, the output included (WCAG 2.1.2). Pinned as it stands so its
-    // fix shows.
-    test.fail(true, 'A number or text parameter refuses Tab, which traps the focus.');
     const id = await reportId(page, client, SALES_BY_CENTER);
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
     await tabTo(page, 'main tm-report-parameter-field[data-key="Year"] input');
+
+    // The same key handler refuses Tab too: focus stays in the number field, so a keyboard user
+    // can reach nothing after it, the output included (WCAG 2.1.2). Pinned from the Tab press so
+    // its fix shows.
+    test.fail(true, 'A number or text parameter refuses Tab, which traps the focus.');
     await page.keyboard.press('Tab');
     await expect(parameterInput(page, 'Year')).not.toBeFocused();
   });
@@ -304,18 +399,16 @@ test.describe('report keyboard', () => {
     await expect(page).toHaveURL(/[?&]p[.]Since=2026-01-15T00(?::|%3A)00(?::|%3A)00(?:$|&)/);
     await reportSettled(page);
 
-    // --- The instant: the day's first instant in the display zone, written with its offset ---
+    // --- The instant: the day's first instant in the display zone, exactly, written in UTC ---
+    const at = startOfDay('2026-01-15', await displayZone(page));
     await typeByKeys(page, 'At', '15/01/2026');
-    await expect(page).toHaveURL(
-      /[?&]p[.]At=2026-01-1[45]T\d\d(?::|%3A)\d\d(?::|%3A)00(?:%2B|\+|-)\d\d(?::|%3A)\d\d(?:$|&)/,
-    );
+    // The address may escape the colons and the plus.
+    const written = at.replaceAll(':', '(?::|%3A)').replace('+', '(?:%2B|\\+)');
+    await expect(page).toHaveURL(new RegExp(`[?&]p[.]At=${written}(?:$|&)`));
     await reportSettled(page);
   });
 
   test('a text and a Guid parameter are set from their keys', async ({ page }) => {
-    // The text and Guid inputs share the number's key handler, which refuses every key but
-    // Enter. The same known gap, pinned as it stands so its fix shows.
-    test.fail(true, 'A number or text parameter refuses every key but Enter.');
     const id = await saveReport(page, client, {
       title: freshTitle('Keyboard text'),
       root: 'acme.SalesInvoiceLine',
@@ -331,12 +424,30 @@ test.describe('report keyboard', () => {
       },
     });
     saved.push(id);
+    const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+    // --- The document, its two fields and both values hold: from the address, the run takes them ---
+    const runs = await recordRuns(page.context());
+    await page.goto(`/1/reports/${id}?p.Note=East&p.Ref=${guid}`);
+    await reportSettled(page);
+    await expect(parameterInput(page, 'Note')).toHaveValue('East');
+    await expect(parameterInput(page, 'Ref')).toHaveValue(guid);
+    await expect.poll(() => runs.at(-1)?.['arguments']).toEqual({ Note: 'East', Ref: guid });
+    await expect(reportHost(page)).toHaveAttribute('data-status', 'ready');
+
+    // --- Unset, the keys reach the first field ---
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
+    await expect(parameterInput(page, 'Note')).toHaveValue('');
+    await expect(parameterInput(page, 'Ref')).toHaveValue('');
+    await tabTo(page, 'main tm-report-parameter-field[data-key="Note"] input');
+
+    // The text and Guid inputs share the number's key handler, which refuses every key but
+    // Enter. The same known gap, pinned from its first refused key so its fix shows.
+    test.fail(true, 'A number or text parameter refuses every key but Enter.');
     await typeByKeys(page, 'Note', 'East');
     await expect(page).toHaveURL(/[?&]p[.]Note=East(?:$|&)/);
     await reportSettled(page);
-    const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
     await typeByKeys(page, 'Ref', guid);
     await expect(page).toHaveURL(new RegExp(`[?&]p[.]Ref=${guid}(?:$|&)`));
   });

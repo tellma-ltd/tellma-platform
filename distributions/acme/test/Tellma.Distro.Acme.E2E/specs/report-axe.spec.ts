@@ -11,6 +11,7 @@ import { DETAILS_TEXT } from '../support/details';
 import { animationsFinished } from '../support/entity';
 import {
   EMPTY_YEAR,
+  KNOWN_CONTRAST,
   REPORT_TEXT,
   SALES_BY_CENTER,
   chooseMenuItem,
@@ -25,6 +26,7 @@ import {
   reportSettled,
   saveReport,
   switchKind,
+  withoutKnownContrast,
 } from '../support/reports';
 
 // The report pages under axe (spec 0034 §14, WCAG AA), in each project's
@@ -41,36 +43,17 @@ import {
 //
 // Every scan runs every rule. The known contrast gaps alone are left out of
 // it, by rule and element, so every other rule still holds on those
-// surfaces; one separate test pins the gaps themselves, so their fix shows.
+// surfaces; a test per gap pins it, so its fix shows.
 
 /** The reports' run route. */
 const RUN = '**/1/api/web/reports/run';
 
-/**
- * The elements whose text is known to fail AA's 4.5:1 contrast, as axe
- * names them in its targets: the footer's "Updated" time and a parameter's
- * "Default" tag in English light (muted text, #7C8E94 on white, about
- * 3.4:1), and the studio's Fields and Definition panels' labels and empty
- * preview in the light theme, whose side panels take dark backgrounds.
- */
-const KNOWN_CONTRAST: readonly RegExp[] = [
-  /tm-report-parameter-field__default/,
-  /(?:^|[\s>])time(?:$|[\s.[:])/,
-  /tm-path-picker__label/,
-  /tm-path-picker__pill/,
-  /tm-studio-preview__empty/,
+/** The known contrast gaps every scan here leaves out: the report page's muted text and the studio's panels. */
+const KNOWN_GAPS: readonly string[] = [
+  KNOWN_CONTRAST.footerTime,
+  KNOWN_CONTRAST.parameterDefault,
+  KNOWN_CONTRAST.studioPanels,
 ];
-
-/**
- * Whether a violation's element is one of the known contrast gaps.
- *
- * @param rule - The violated rule.
- * @param target - The element, as axe names it.
- * @returns Whether it is known.
- */
-function knownGap(rule: string, target: string): boolean {
-  return rule === 'color-contrast' && KNOWN_CONTRAST.some((known) => known.test(target));
-}
 
 /**
  * Lets the page's finite animations run, the pointer resting where no
@@ -93,13 +76,7 @@ async function violations(page: Page): Promise<readonly TmAxeViolation[]> {
  * @param state - What the page shows, for the assertion's message.
  */
 async function scan(page: Page, state: string): Promise<void> {
-  // Each violation keeps only the elements that are not a known gap; one left with none goes.
-  const unknown = (await violations(page))
-    .map((violation) => ({
-      ...violation,
-      targets: violation.targets.filter((target) => !knownGap(violation.id, target)),
-    }))
-    .filter((violation) => violation.targets.length > 0);
+  const unknown = await withoutKnownContrast(page, await violations(page), KNOWN_GAPS);
   expect(unknown, `axe violations in ${state}`).toEqual([]);
 }
 
@@ -381,21 +358,40 @@ for (const theme of ['light', 'dark'] as const) {
         await scan(page, "the card's not-saved state");
       });
 
-      test('the known contrast gaps of the report page and the studio', async ({ page, lang }) => {
-        // The gaps the scans above leave out, pinned as they stand so their fix shows: in the light
-        // theme the report page's muted text fails in English, and the studio's dark side panels
-        // in both languages.
-        test.fail(theme === 'light', 'Known contrast gaps of the report page and the studio.');
-        const contrast = async (): Promise<readonly string[]> =>
-          (await violations(page))
-            .filter((violation) => violation.id === 'color-contrast')
-            .flatMap((violation) => violation.targets);
+      test("the known contrast gap of the report page's muted text", async ({ page, lang }) => {
+        // The seeded pivot's page shows both muted texts: the footer's time and the Year's "Default" tag.
         const id = await reportId(page, client, SALES_BY_CENTER);
         await page.goto(`/1/reports/${id}`);
         await reportSettled(page);
-        const found = [...(await contrast())];
+        await expect(reportHost(page).locator(KNOWN_CONTRAST.footerTime)).toBeVisible();
+        await expect(page.locator(`main ${KNOWN_CONTRAST.parameterDefault}`).first()).toBeVisible();
+
+        // The gap the scans above leave out, pinned from the scan so its fix shows: in the light
+        // theme the muted text fails in English.
+        test.fail(
+          theme === 'light' && lang === 'en',
+          "The report page's muted text fails contrast.",
+        );
+        const found = (await violations(page)).filter(
+          (violation) => violation.id === 'color-contrast',
+        );
+        expect(found, `contrast in ${lang}`).toEqual([]);
+      });
+
+      test("the known contrast gap of the studio's panels", async ({ page, lang }) => {
         await openStudio(page, 'acme.SalesInvoiceLine');
-        found.push(...(await contrast()));
+        await expect(page.locator(KNOWN_CONTRAST.studioPanels).first()).toBeVisible();
+
+        // The gap the scans above leave out, pinned from the scan so its fix shows: in the light
+        // theme the dark side panels fail in both languages. The muted text the studio's preview
+        // may show is the other gap's, which its own test pins, so it is left out here.
+        test.fail(theme === 'light', "The studio's panels fail contrast.");
+        const found = (
+          await withoutKnownContrast(page, await violations(page), [
+            KNOWN_CONTRAST.footerTime,
+            KNOWN_CONTRAST.parameterDefault,
+          ])
+        ).filter((violation) => violation.id === 'color-contrast');
         expect(found, `contrast in ${lang}`).toEqual([]);
       });
     },
