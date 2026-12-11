@@ -42,6 +42,10 @@ export const TM_SHARING_STRINGS_EN = {
     user: "{name} can't read {data} and will see an empty report.",
     role: "{n} of {total} members of {role} can't read {data}.",
     everyone: "{n} of {total} people can't read {data}.",
+    tileUser: "{name} can't see {data}.",
+    tileRole: "{n} of {total} members of {role} can't see {data}.",
+    tileEveryone: "{n} of {total} people can't see {data}.",
+    builtIn: '{title} (built-in; access through roles)',
     showWho: 'Show who',
   },
   audience: {
@@ -51,6 +55,7 @@ export const TM_SHARING_STRINGS_EN = {
     cannotReadChip: "Can't read the data ({n})",
     cannotRead: "Can't read {data}",
     emptyReport: "They'll see an empty report",
+    lockedTile: "They'll see the tile locked",
     service: 'Service account',
     capped: 'Showing {shown} of {total} people',
     hidden: 'Only someone who may read roles sees who these people are.',

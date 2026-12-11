@@ -52,8 +52,8 @@ import { TmDashboardPage } from './tm-dashboard-page';
 // present mode, its two actions, its browser APIs, the host's actions held
 // meanwhile, and its exits; the return to the page, which shows each held
 // result without a run unless the arguments that feed it changed, and a
-// stale return, which runs every held tile over what it shows; and the
-// page's telemetry.
+// stale return, which runs every held tile over what it shows and marks
+// the held numbers stale when that run fails; and the page's telemetry.
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
@@ -880,6 +880,34 @@ describe('the dashboard page', () => {
     expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'resume', tiles: '2-5' }]);
     gate.release();
     await tmSettle();
+  });
+
+  it('marks the held numbers stale when a silent run fails over them, and clears the mark with the next result', async () => {
+    let fail = false;
+    await start(TWO, (call) => {
+      if (fail) {
+        throw new TmApiError({ kind: 'server', status: 500, code: 'server' });
+      }
+      return ran((call.body as { id: number }).id);
+    });
+    await open('/17/dashboards/3', 2);
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+
+    // --- A stale return runs each held tile silently over what it shows, and both runs fail ---
+    TestBed.inject(TmPageState).markStale({ tenantId: 17 });
+    fail = true;
+    await open('/17/dashboards/3', 4);
+    const tiles = await (await grid()).getTiles();
+    expect(await Promise.all(tiles.map((tile) => tile.isStale()))).toEqual([true, true]);
+    expect(await Promise.all(tiles.map((tile) => tile.getStatusLine()))).toEqual([expect.stringContaining('Updated'), expect.stringContaining('Updated')]);
+    expect(telemetry('tm.dashboard.tile-state')).toEqual([{ state: 'stale' }, { state: 'stale' }]);
+
+    // --- A tile's Refresh that lands clears its mark, and only its own ---
+    fail = false;
+    await tiles[0]!.refresh();
+    await tmSettleUntil(() => calls('reports/run').length === 5 && document.querySelectorAll('[data-tile] .tm-dashboard-tile__stale').length === 1, 'the tile runs again');
+    expect(await Promise.all(tiles.map((tile) => tile.isStale()))).toEqual([false, true]);
   });
 
   it("restores a held chart tile's table view and expansion on a return, and keeps them for the next", async () => {

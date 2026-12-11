@@ -9,6 +9,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Injector, signal, type Signal } from '@angular/core';
 import {
+  TM_APP_DECLARATIONS,
   TmApi,
   TmApiError,
   TmDisplayNames,
@@ -18,6 +19,7 @@ import {
   TmPermissions,
   TmTelemetry,
   TmUrls,
+  type TmDashboardView,
   type TmEntityDescriptor,
   type TmId,
   type TmJson,
@@ -55,7 +57,11 @@ import type { TmAudienceGrant, TmAudienceMember, TmAudienceReason, TmShareAccess
 // switch (Roles, while Publish is open), and warns, from the audience's
 // counts, which grantees can't read the data. The Who can see this tab
 // shows the audience's total, and, when the server lists the members, a
-// searchable list with each one's reasons. Save sends at most one `share`
+// searchable list with each one's reasons. A dashboard's data securables
+// are its report tiles' (spec 0035 §7.1): each warning and count names the
+// tiles behind its securable, from the read's `view` extra and the app's
+// coded reports, and says the grantees can't see them, since a tile whose
+// data its viewer can't read shows locked. Save sends at most one `share`
 // and at most one `publish`, each only when its grants changed, through the
 // action dialog's run, then reads the audience again; the dialog stays open.
 // Cancel with staged changes asks first. Closing reports the last run, and,
@@ -64,6 +70,9 @@ import type { TmAudienceGrant, TmAudienceMember, TmAudienceReason, TmShareAccess
 
 /** The user picker's filter: active individual members; queries leave inactive rows out by default. */
 const PEOPLE_FILTER = "Kind = 'Individual'";
+
+/** The most data securables a dashboard's audience counts, as the server caps them. */
+const MAX_DASHBOARD_DATA = 24;
 
 /** A user or role row of the dialog. */
 interface TmShareRow {
@@ -363,7 +372,7 @@ function numberOf(value: unknown): number | null {
                                 <tm-badge tone="neutral" data-tm-service>{{ text('audience.service') }}</tm-badge>
                               }
                               @if (member.cannotRead) {
-                                <tm-badge tone="warning" data-tm-cannot-read [tmTooltip]="text('audience.emptyReport')">{{ member.cannotRead }}</tm-badge>
+                                <tm-badge tone="warning" data-tm-cannot-read [tmTooltip]="text(dashboard ? 'audience.lockedTile' : 'audience.emptyReport')">{{ member.cannotRead }}</tm-badge>
                               }
                             </span>
                             <span class="tm-share-dialog__line">{{ member.access }} · {{ member.reasons }}</span>
@@ -417,6 +426,7 @@ export class ɵTmShareDialogBody {
   readonly #urls = inject(TmUrls);
   readonly #l10n = inject(TmL10n);
   readonly #launch = inject(TmLaunchCache);
+  readonly #declarations = inject(TM_APP_DECLARATIONS);
   readonly #confirm = inject(TmConfirm);
   readonly #localization: TmLocalization = ɵtmSharingStrings(this.#injector);
 
@@ -425,6 +435,9 @@ export class ɵTmShareDialogBody {
 
   /** The row. */
   readonly #id: TmId = this.dialog.ids[0]!;
+
+  /** Whether the row is a dashboard, whose data securables are its report tiles'. */
+  protected readonly dashboard = this.dialog.entity === 'core.Dashboard';
 
   /** The extras every read of the row asks for: its entity's, and `shares`. */
   readonly #include: readonly string[] = [...new Set([...this.#descriptor.extras, 'shares'])];
@@ -494,9 +507,13 @@ export class ɵTmShareDialogBody {
     () => tmShareArguments(this.#baseline(), this.staged()) !== null || tmPublishArguments(this.#baseline(), this.staged()) !== null,
   );
 
-  /** The labels of the audience query's data securables, by index: a report's root. */
+  /** The labels of the audience query's data securables, by index: a report's root; the tiles behind each of a dashboard's. */
   readonly #data: Signal<readonly string[]> = computed(() => {
-    const root = this.#record()?.entity['root'];
+    const record = this.#record();
+    if (this.dashboard) {
+      return record === null ? [] : this.#tiles(record);
+    }
+    const root = record?.entity['root'];
     return typeof root === 'string' && this.#entities.summary(root) !== undefined ? [this.#entities.label(root, true)()] : [];
   });
 
@@ -897,7 +914,56 @@ export class ɵTmShareDialogBody {
   }
 
   /**
-   * A grant's warning: who among its grantees can't read a data securable.
+   * A dashboard's data securables' labels, in the server's order: one per
+   * distinct securable its report tiles read, ordered by each securable's
+   * first tile by widget id, at most 24. A stored report's tile reads its
+   * report's root, as the `view` extra summarizes it; a coded report's tile
+   * reads the coded report's own securable, marked built-in, since only
+   * roles grant it; a tile whose report no longer exists, like a tile of any
+   * other type, reads none. Each label lists the tiles behind its securable.
+   *
+   * @param record - The dashboard's read, with its widgets and its `view` extra.
+   * @returns The labels, by index.
+   */
+  #tiles(record: TmShareRecord): readonly string[] {
+    const view = (record.extras['view'] as unknown as TmDashboardView | undefined)?.widgets ?? [];
+    const rows = Array.isArray(record.entity['widgets']) ? (record.entity['widgets'] as readonly TmJsonObject[]) : [];
+    const slot = this.#localization.contentSlot();
+    // A text in its content slots: the active slot's, else slot 1's; `undefined` when both are blank.
+    const slotted = (slots: readonly unknown[]): string | undefined =>
+      [slots[slot - 1], slots[0]].map((text) => (typeof text === 'string' ? text.trim() : '')).find((text) => text !== '');
+    const tiles = new Map<string, string[]>();
+    for (const row of [...rows].sort((a, b) => (numberOf(a['id']) ?? 0) - (numberOf(b['id']) ?? 0))) {
+      // --- The tile's securable and name: its own title, else its report's ---
+      const own = slotted([row['title'], row['title2'], row['title3']]);
+      const reportId = numberOf(row['reportId']);
+      const reportKey = row['reportKey'];
+      let securable: string;
+      let name: string;
+      if (reportId !== null) {
+        const summary = view.find((widget) => widget.widgetId === numberOf(row['id']))?.report;
+        if (summary === null || summary === undefined) {
+          continue;
+        }
+        securable = `${summary.root}:Read`;
+        name = own ?? slotted([summary.title, summary.title2, summary.title3]) ?? '';
+      } else {
+        const coded = typeof reportKey === 'string' ? this.#declarations.reports.find((candidate) => candidate.key === reportKey) : undefined;
+        if (coded?.securable === undefined) {
+          continue;
+        }
+        securable = coded.securable.join(':');
+        name = this.text('warning.builtIn', { title: own ?? this.#localization.ɵtext(coded.titleKey)() });
+      }
+      tiles.set(securable, [...(tiles.get(securable) ?? []), name]);
+    }
+    const list = new Intl.ListFormat(this.#l10n.locale(), { type: 'conjunction' });
+    return [...tiles.values()].slice(0, MAX_DASHBOARD_DATA).map((names) => list.format(names));
+  }
+
+  /**
+   * A grant's warning: who among its grantees can't read a data securable,
+   * or, on a dashboard, can't see the tiles behind it.
    *
    * @param grant - The grant.
    * @param n - How many of its grantees lack it.
@@ -907,13 +973,14 @@ export class ɵTmShareDialogBody {
   #warning(grant: TmAudienceGrant, n: number, data: string): string | null {
     const count = this.#l10n.formatNumber(n);
     const total = this.#l10n.formatNumber(grant.members);
+    const tile = this.dashboard;
     switch (grant.kind) {
       case 'UserShare':
-        return this.text('warning.user', { name: this.#row('core.User', grant.userId!, 'View').name, data });
+        return this.text(tile ? 'warning.tileUser' : 'warning.user', { name: this.#row('core.User', grant.userId!, 'View').name, data });
       case 'RoleShare':
-        return this.text('warning.role', { n: count, total, role: this.#row('core.Role', grant.roleId!, 'View').name, data });
+        return this.text(tile ? 'warning.tileRole' : 'warning.role', { n: count, total, role: this.#row('core.Role', grant.roleId!, 'View').name, data });
       case 'Everyone':
-        return this.text('warning.everyone', { n: count, total, data });
+        return this.text(tile ? 'warning.tileEveryone' : 'warning.everyone', { n: count, total, data });
       default:
         return null;
     }

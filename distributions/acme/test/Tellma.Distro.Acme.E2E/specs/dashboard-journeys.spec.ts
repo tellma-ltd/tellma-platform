@@ -462,14 +462,18 @@ test.describe('the Sales overview journeys', () => {
       }
       await expect(tile(viewer, assignments).locator('tm-assignments-widget')).toBeVisible();
 
-      // --- The share dialog warns, per tile, that the auditor cannot read its data ---
+      // --- The share dialog warns, per tile, that the auditor cannot see its data ---
       await dashboardAction(page, 'dashboard.share').click();
       await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
-      // The dialog reads a report's data securables from its root alone, and a dashboard has no
-      // root, so no tile's warning shows. A known gap, pinned as it stands so its fix shows; the
-      // steps above fail as usual.
-      test.fail(true, 'The share dialog warns of no tile whose data a grantee cannot read.');
-      await expect(dialog.locator('[data-tm-warning]').first()).toBeVisible();
+      // One warning per securable of the report tiles, each naming its tile: the pivot's root,
+      // then the credit exposure report's own securable, which only roles grant.
+      await expect(dialog.locator('[data-tm-warning]')).toHaveCount(2);
+      await expect(dialog.locator('[data-tm-warning]').first()).toContainText(
+        REPORT_TEXT[lang].salesByCenter,
+      );
+      await expect(dialog.locator('[data-tm-warning]').nth(1)).toContainText(
+        REPORT_TEXT[lang].creditExposure,
+      );
     } finally {
       await releaseUserWrites(viewer);
     }
@@ -485,10 +489,8 @@ test.describe('the Sales overview journeys', () => {
     const pivotRun = runs.find((run) => run.path === '/1/api/web/reports/run');
     expect(pivotRun, "the pivot's run").toBeDefined();
 
-    // The dashboard's read lists no parameter for the stored pivot, whose document declares
-    // Year, so the tile binds nothing and runs on the report's own default. A known gap, pinned
-    // as it stands so its fix shows; the steps above fail as usual.
-    test.fail(true, "The dashboard's read lists no parameters for a stored report's tile.");
+    // The dashboard's read lists the stored pivot's parameters from its document, so the tile
+    // binds its Year to the dashboard's Year of the same key.
     expect(pivotRun!.body['arguments']).toEqual({ Year: YEAR });
   });
 
@@ -513,10 +515,7 @@ test.describe('the Sales overview journeys', () => {
     expect(titles).toHaveLength(2);
     const labels = settings.locator('.tm-dashboard-settings__parameters .tm-form-field__label');
     await expect(labels.first()).toBeVisible();
-    // A label's slot is labelled as the title's slot with "Title" made "Label", and so the
-    // second language's slot reads as the title's own field. A known gap, pinned as it stands
-    // so its fix shows; the steps above fail as usual.
-    test.fail(true, "A parameter's second label field is labelled as the title's.");
+    // Each language's label field is labelled "Label" with its language, never as a title field.
     const texts = (await labels.allTextContents()).map((label) => label.trim());
     for (const title of titles) {
       expect(texts).not.toContain(title.trim());

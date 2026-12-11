@@ -8,7 +8,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import { TmApiError, type TmAccessSummary, type TmJsonObject } from '@tellma/core';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
-import { TmShareDialogHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { tmTestMetadata, TmShareDialogHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -28,7 +28,8 @@ import type { TmShareAudience, TmShareGrantView, TmShareList } from './tm-sharin
 // reaches no member, never for a role, with the server's reason when it
 // refuses a change to that grant; the owner never staged from Add people;
 // Service account; a capped audience; the members hidden from
-// a caller who may not read roles; and Cancel's question.
+// a caller who may not read roles; Cancel's question; and, over a
+// dashboard, warnings that name the tiles behind each data securable.
 
 /** The report the dialog shares: a summary of customers that Ahmad owns. */
 const REPORT: TmJsonObject = {
@@ -477,6 +478,70 @@ describe('the share dialog', () => {
     expect(document.querySelector('tm-share-dialog')).not.toBeNull();
     expect(await dialog.getGrants('people')).toEqual([]);
     expect(await dialog.isSaveEnabled()).toBe(true);
+  });
+
+  it("warns, on a dashboard, who can't see the tiles behind each data securable, a coded one marked built-in", async () => {
+    // Credit exposure needs Update on customers, so it has a securable of its own.
+    const [coded] = tmTestMetadata().codedReports;
+    rig = await tmEntityRig({
+      access: { isSystem: true },
+      labels: { en: { Acme_Report_CreditExposure: 'Credit exposure' } },
+      metadata: { codedReports: [{ ...coded!, securable: ['acme.Customer', 'Update'] }] },
+    });
+    // Out of id order: a stored tile with its own title, the coded tile, a stored tile, a list, and a tile whose report is gone.
+    const tile = (id: number, report: TmJsonObject): TmJsonObject => ({ id, dashboardId: 7, type: 'core.report', x: 0, y: 0, w: 6, h: 9, ...report });
+    const dashboard: TmJsonObject = {
+      id: 7,
+      title: 'Sales overview',
+      ownerId: 1,
+      isActive: true,
+      modifiedAt: '2026-12-01T08:00:00.0000000+00:00',
+      widgets: [
+        tile(4, { reportId: 6, title: 'Margins' }),
+        tile(3, { reportKey: 'acme-credit-exposure' }),
+        tile(1, { reportId: 5 }),
+        { ...tile(2, {}), type: 'core.recents' },
+        tile(5, { reportId: 9 }),
+      ],
+    };
+    const summary = (id: number, title: string): TmJsonObject => ({ id, title, kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: true });
+    const view = {
+      widgets: [
+        { widgetId: 1, missingAccess: null, report: summary(5, 'Sales by region') },
+        { widgetId: 2, missingAccess: null, report: null },
+        { widgetId: 3, missingAccess: null, report: null },
+        { widgetId: 4, missingAccess: null, report: summary(6, 'Margin by month') },
+        { widgetId: 5, missingAccess: null, report: null },
+      ],
+    };
+    const shares: TmShareList = { id: 7, grants: [OMAR, SALES] };
+    rig.api.respond('dashboards/get', () => ({ entities: [dashboard], related: RELATED, extras: { shares: [shares], view, permissions: [{ id: 7, refused: {} }] } }) as unknown as TmJsonObject);
+    rig.api.respond('dashboards/audience', () =>
+      audience({
+        cannotRead: [1, 1],
+        grants: [
+          { kind: 'UserShare', userId: 2, access: 'View', members: 1, cannotRead: [1, 1], dependsOnViewer: false },
+          { kind: 'RoleShare', roleId: 10, access: 'Edit', members: 9, cannotRead: [2, 0], dependsOnViewer: false },
+        ],
+      }),
+    );
+    outcome = TestBed.inject(TmEntityActions).dialog('core.Dashboard', 'share', [7]);
+    await tmSettleUntil(() => document.querySelector('tm-share-dialog-body[data-tm-state="ready"]') !== null, 'the dialog reads the dashboard');
+    await tmSettle();
+    dialog = await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmShareDialogHarness);
+
+    // --- The read asks for the view extra; the warnings name the tiles, by the server's order of their securables ---
+    expect(calls('dashboards/get').map((call) => call.body)).toEqual([expect.objectContaining({ id: 7, include: expect.arrayContaining(['view', 'shares']) as unknown })]);
+    expect(await dialog.getWarnings()).toEqual([
+      "Omar can't see Sales by region and Margins.",
+      "Omar can't see Credit exposure (built-in; access through roles).",
+      "2 of 9 members of Sales can't see Sales by region and Margins.",
+    ]);
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect(await dialog.getTotal()).toBe(
+      "4 people, 1 of them can't read Sales by region and Margins, 1 of them can't read Credit exposure (built-in; access through roles)",
+    );
   });
 
   it('shows a failed read with Try again, which reads both again', async () => {

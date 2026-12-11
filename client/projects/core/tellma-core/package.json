@@ -132,7 +132,7 @@
       "./admin": { "tm-invite-dialog": 2.5, "tm-credentials-dialog": 2.5, "tm-settings-layout": 3, "tm-setting-field-edit": 3, "tm-settings-save": 1, "tm-role-permissions": 9, "tm-role-members": 4, "tm-user-access-body": 7, "tm-access-page-body": 8, "tm-user-preferences-dialog": 3.5, "tm-me-region": 2.5, "tm-me-display": 1.5, "tm-export-details": 3, "tm-import-details": 5.5, "tm-schedule-details": 3, "tm-job-handler": 2, "tm-outgoing-email-details": 5.5 },
       "./attention-pages": { "tm-notification-settings-body": 8.5, "tm-notification-open-body": 2, "tm-job-details-body": 5.5 },
       "./attention": { "tm-arrival-toasts": 2, "tm-attention-calls": 1.5, "tm-attention-panels": 10.5, "tm-outcome-toasts-body": 0.5 },
-      "./dashboards": { "tm-dashboard-page": 15, "tm-report-widget": 2.5, "tm-dashboard-scheduler": 1, "tm-dashboard-editor": 12.15, "tm-dashboard-gallery": 3.05, "tm-widget-dialog": 4.05, "tm-dashboard-settings": 5.65 },
+      "./dashboards": { "tm-dashboard-page": 15, "tm-report-widget": 2.5, "tm-dashboard-scheduler": 1, "tm-dashboard-editor": 12.2, "tm-dashboard-gallery": 3.05, "tm-widget-dialog": 4.05, "tm-dashboard-settings": 5.75 },
       "./details": { "tm-child-grid-view": 3.5, "tm-child-files-body": 4, "tm-child-files-editor": 3.5, "tm-details-save": 7, "tm-details-dialogs-body": 1.5, "tm-details-actions": 5, "tm-details-action-run": 2, "tm-details-draft": 3, "tm-details-restore": 2, "tm-details-notice": 1, "tm-details-paging": 3, "tm-details-picker-page": 2, "tm-details-page-context": 2, "tm-page-action-bar-view": 2, "tm-details-follow": 0.5 },
       "./entity": { "tm-confirmations-dialog": 2.5, "tm-action-dialog": 4.25, "tm-action-run": 1 },
       "./entity-editing": { "tm-entity-paste": 2 },
@@ -140,7 +140,7 @@
       "./shell": { "tm-tenantless": 8.5, "tm-session-panels": 6, "tm-about-dialog": 4, "tm-shortcuts-dialog": 2.5, "tm-tenant-names": 0.5, "tm-shell-history": 1.5, "tm-launcher-panel": 10.5, "tm-launcher-icons": 2, "tm-launcher-sheet": 1.5, "tm-launcher-runs": 1, "tm-pin-overlays": 5.5, "tm-manage-pins-dialog": 6 },
       "./support": { "tm-support-request-details-body": 6 },
       "./reports": { "tm-report-parameter-bar": 2.5, "tm-report-parameter-control": 3, "tm-report-parameter-drawer": 1.5, "tm-report-pivot": 4, "tm-report-chart": 2.5, "tm-report-drill": 2.5, "tm-report-export": 1, "tm-report-output-strings": 0.5, "tm-report-page-body": 6, "tm-reports-page-body": 4.5 },
-      "./sharing": { "tm-share-dialog-body": 8, "tm-sharing-picker": 1 },
+      "./sharing": { "tm-share-dialog-body": 8.15, "tm-sharing-picker": 1 },
       "./report-studio": { "tm-studio-checks": 8.65, "tm-studio-definition": 11.05, "tm-studio-item-editor": 5, "tm-studio-preview": 1.7 }
     },
     "staticGraphExcludes": {

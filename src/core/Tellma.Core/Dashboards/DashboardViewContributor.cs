@@ -17,16 +17,19 @@ using Tellma.Core.Reports;
 namespace Tellma.Core.Dashboards
 {
     // Spec 0035 §6.1 and §6.2: the view extra tells the page, before any widget runs, which tiles
-    // the caller may see and what each stored report is. It is two statements of the details batch
-    // over the visible dashboards' ids. The first reads every widget with its report's summary
-    // columns through the widget's navigation, with no access filter on the reports, since reading
-    // the dashboard authorises them (spec 0033 §8.2). The extra carries each report's summary; the
-    // stack's default details expansion (Widgets.Report) separately puts the same reports' related
-    // projection among the read's related entities, which reading the dashboard authorises
-    // likewise. The second reads, under the caller's Read decision on the reports, which of those
-    // reports the caller reads directly; an unrestricted or a denied decision needs no statement. A tile's missing access is the caller's Read decision on its
-    // report's root, from the permission set the read was composed under; a child root composes
-    // its owner's decision, and the pair named is the decision's own.
+    // the caller may see and what each stored report is. It is three statements of the details
+    // batch over the visible dashboards' ids, so it adds no round trip. The first reads every
+    // widget with its report's summary columns through the widget's navigation, with no access
+    // filter on the reports, since reading the dashboard authorises them (spec 0033 §8.2). The
+    // extra carries each report's summary; the stack's default details expansion (Widgets.Report)
+    // separately puts the same reports' related projection among the read's related entities,
+    // which reading the dashboard authorises likewise. The second reads the same reports'
+    // definition documents, whose parameters the summaries carry: a JSON column is no member of
+    // the query schema, so no query reads it through a navigation. The third reads, under the
+    // caller's Read decision on the reports, which of those reports the caller reads directly; an
+    // unrestricted or a denied decision needs no statement. A tile's missing access is the
+    // caller's Read decision on its report's root, from the permission set the read was composed
+    // under; a child root composes its owner's decision, and the pair named is the decision's own.
     /// <summary>
     ///     Produces the dashboards' <c>view</c> details extra, a <see cref="DashboardView" />: every
     ///     widget of the visible dashboards, each stored report's widget with its report's summary
@@ -45,7 +48,10 @@ namespace Tellma.Core.Dashboards
             nameof(DashboardWidget.ReportId),
         ];
 
-        /// <summary>The report's columns a summary holds, each read when the tenant's schema holds it.</summary>
+        /// <summary>
+        ///     The report's columns a summary holds, each read when the tenant's schema holds it; the
+        ///     definition document, whose parameters it also holds, is read by a statement of its own.
+        /// </summary>
         private static readonly string[] ReportColumns =
         [
             nameof(Report.Id),
@@ -57,7 +63,6 @@ namespace Tellma.Core.Dashboards
             nameof(Report.Description3),
             nameof(Report.Kind),
             nameof(Report.Root),
-            nameof(Report.DefinitionJson),
             nameof(Report.IsActive),
         ];
 
@@ -93,7 +98,17 @@ namespace Tellma.Core.Dashboards
                 Restrictions = [new KeySetRestriction(nameof(DashboardWidget.DashboardId), plan.IdsSource.Name)],
             };
 
-            // --- Statement 2: the shown reports the caller reads directly, unless the decision settles it alone ---
+            // --- Statement 2: the definition documents of the stored reports the widgets show ---
+            BatchResult<RawResult> documents = plan.AddRead(
+                $"""
+                SELECT [r].[Id], [r].[DefinitionJson] FROM [core].[Reports] AS [r]
+                WHERE [r].[Id] IN (
+                    SELECT [w].[ReportId] FROM [core].[DashboardWidgets] AS [w]
+                    INNER JOIN {plan.IdsSource} AS [k] ON [k].[Id] = [w].[DashboardId]);
+                """,
+                new SqlOptions(resultSets: 1));
+
+            // --- Statement 3: the shown reports the caller reads directly, unless the decision settles it alone ---
             AccessDecision read = plan.Decide(CoreResources.Report, AccessActions.Read);
             BatchResult<RowPage>? readable = read.Outcome != AccessOutcome.Filtered
                 ? null
@@ -129,6 +144,7 @@ namespace Tellma.Core.Dashboards
                     visible,
                     rows,
                     Reports(related),
+                    Documents(documents.Value),
                     read.Outcome switch
                     {
                         AccessOutcome.Unrestricted => null,
@@ -143,6 +159,7 @@ namespace Tellma.Core.Dashboards
         /// <param name="visible">The visible dashboards, in request order.</param>
         /// <param name="rows">Their widgets, by dashboard then id.</param>
         /// <param name="reports">The stored reports the widgets show, by id.</param>
+        /// <param name="documents">Their definition documents, by report id.</param>
         /// <param name="readable">The reports the caller reads directly; null when the caller reads every report.</param>
         /// <param name="missing">The securable the caller lacks to read a root's data; null when the caller reads it.</param>
         /// <returns>The view.</returns>
@@ -150,12 +167,14 @@ namespace Tellma.Core.Dashboards
             IReadOnlyList<Dashboard> visible,
             IReadOnlyList<DashboardWidget> rows,
             IReadOnlyDictionary<int, Report> reports,
+            IReadOnlyDictionary<int, string> documents,
             IReadOnlySet<int>? readable,
             Func<string, SecurableRef?> missing)
         {
             ArgumentNullException.ThrowIfNull(visible);
             ArgumentNullException.ThrowIfNull(rows);
             ArgumentNullException.ThrowIfNull(reports);
+            ArgumentNullException.ThrowIfNull(documents);
             ArgumentNullException.ThrowIfNull(missing);
 
             // --- The widgets by dashboard in request order, each dashboard's by id ---
@@ -176,7 +195,7 @@ namespace Tellma.Core.Dashboards
                 }
 
                 // A document that no longer binds shows no parameters; its run reports the problem.
-                IReadOnlyList<ReportParameter> parameters = report.DefinitionJson is string json && ReportDocuments.TryParse(json, out ReportDocument? document, out _)
+                IReadOnlyList<ReportParameter> parameters = documents.TryGetValue(reportId, out string? json) && ReportDocuments.TryParse(json, out ReportDocument? document, out _)
                     ? document!.Parameters ?? []
                     : [];
                 WidgetReportSummary summary = new(
@@ -208,6 +227,24 @@ namespace Tellma.Core.Dashboards
                 .OfType<Report>()
                 .GroupBy(static report => report.Id)
                 .ToDictionary(static group => group.Key, static group => group.First());
+        }
+
+        /// <summary>The definition documents the documents' statement read, by report id.</summary>
+        /// <param name="result">The statement's result.</param>
+        /// <returns>The documents.</returns>
+        private static Dictionary<int, string> Documents(RawResult result)
+        {
+            // The statement selects the id, then the document, which is never null.
+            QueryRowSet rows = result.ResultSets[0];
+            int[] ids = (int[])rows.GetBuffer(0);
+            string[] definitions = (string[])rows.GetBuffer(1);
+            Dictionary<int, string> documents = new(rows.RowCount);
+            for (int row = 0; row < rows.RowCount; row++)
+            {
+                documents[ids[row]] = definitions[row];
+            }
+
+            return documents;
         }
 
         /// <summary>The reports a readable widgets' read found.</summary>

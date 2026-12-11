@@ -152,6 +152,10 @@ export const TM_REPORTS_STRINGS_AR: TmStringTree = {
       user: 'لا يمكن لـ {name} قراءة {data}، وسيظهر التقرير فارغًا.',
       role: '{n} من {total} من أعضاء {role} لا يمكنهم قراءة {data}.',
       everyone: '{n} من {total} أشخاص لا يمكنهم قراءة {data}.',
+      tileUser: 'لا يمكن لـ {name} رؤية {data}.',
+      tileRole: '{n} من {total} من أعضاء {role} لا يمكنهم رؤية {data}.',
+      tileEveryone: '{n} من {total} أشخاص لا يمكنهم رؤية {data}.',
+      builtIn: '{title} (مدمج؛ الوصول عبر الأدوار)',
       showWho: 'عرض الأسماء',
     },
     audience: {
@@ -161,6 +165,7 @@ export const TM_REPORTS_STRINGS_AR: TmStringTree = {
       cannotReadChip: 'لا يمكنهم قراءة البيانات ({n})',
       cannotRead: 'لا صلاحية لقراءة {data}',
       emptyReport: 'سيظهر لهم التقرير فارغًا',
+      lockedTile: 'ستظهر لهم الأداة مقفلة',
       service: 'حساب خدمة',
       capped: 'عرض {shown} من {total} شخص',
       hidden: 'لا يرى أسماء هؤلاء الأشخاص إلا من يمكنه قراءة الأدوار.',

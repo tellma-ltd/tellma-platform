@@ -157,10 +157,12 @@ describe('the dashboard editor', () => {
    * Starts the app over the scripted server.
    *
    * @param metadata - The Core chunk's members to replace.
+   * @param languages - The tenant's number of content languages; one when omitted.
    */
-  async function start(metadata?: Partial<TmClientMetadata>): Promise<void> {
+  async function start(metadata?: Partial<TmClientMetadata>, languages?: 1 | 2 | 3): Promise<void> {
     rig = await tmEntityRig({
       metadata,
+      ...(languages !== undefined && { languages }),
       access: { isSystem: true },
       labels: {
         en: {
@@ -704,6 +706,18 @@ describe('the dashboard editor', () => {
     await dialog.done();
   });
 
+  /**
+   * The labels of the fields in a parameter's first row of the settings dialog: its key, then its label in each content slot.
+   *
+   * @param key - The parameter's key.
+   * @returns The labels, in order.
+   */
+  function parameterLabels(key: string): string[] {
+    return [...document.querySelectorAll(`tm-dashboard-settings [data-parameter="${key}"] .tm-dashboard-settings__row:first-child .tm-form-field__label`)].map((label) =>
+      label.textContent.trim(),
+    );
+  }
+
   it('names the tiles a dashboard parameter feeds before the settings dialog removes it', async () => {
     await edit();
 
@@ -711,6 +725,8 @@ describe('the dashboard editor', () => {
     await tmSettleUntil(() => document.querySelector('tm-dashboard-settings') !== null, 'the settings open');
     const settings = await documentLoader().getHarness(TmDashboardSettingsHarness);
     expect(await settings.getParameters()).toEqual(['Customer']);
+    // A tenant of one language labels the parameter's one label field plainly.
+    expect(parameterLabels('Customer')).toEqual(['Key', 'Label']);
 
     await settings.removeParameter('Customer');
     expect(await settings.getBoundWarning()).toBe('Customer feeds Sales by center. Removing it lets them take their report defaults.');
@@ -719,6 +735,19 @@ describe('the dashboard editor', () => {
     expect(await settings.getParameters()).toEqual([]);
     expect(editor().dashboardParameters()).toEqual([]);
     await settings.done();
+  });
+
+  it("labels a parameter's label field in each content slot by the slot's language, never as the title's field", async () => {
+    // A tenant of two content languages, English then Arabic.
+    await tmSettle();
+    TestBed.resetTestingModule();
+    await start(undefined, 2);
+    await edit();
+
+    await invoke('dashboard.settings');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-settings') !== null, 'the settings open');
+    expect(parameterLabels('Customer')).toEqual(['Key', 'Label (En)', 'Label (ع)']);
+    await (await documentLoader().getHarness(TmDashboardSettingsHarness)).done();
   });
 
   it("marks the tiles a Save refused, words an unreadable stored report as such, and reports the Save's outcome", async () => {

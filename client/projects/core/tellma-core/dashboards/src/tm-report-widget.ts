@@ -42,7 +42,8 @@ import { injectTmWidget } from './tm-widget-context';
 // focuses the bar's field. Each tick runs the host with the tick's flags;
 // the tile reads as loading until the host's code lands, then each state
 // the host reaches is reported to the tile, with a summary's omitted
-// totals. A return's held result shows at once (§11.4), with its expansion
+// totals; a silent run that failed over the held result is reported as a
+// failure, which the tile marks stale (§8.5). A return's held result shows at once (§11.4), with its expansion
 // and table view; the body remembers the arguments each result ran with,
 // so a return that sends other arguments runs afresh. The tile's menu reads
 // the body's Open report and Export to Excel.
@@ -233,9 +234,13 @@ export class ɵTmReportWidget {
         seen = result;
         this.#shownWith = untracked(this.bound).args;
       }
+      // A silent run that failed leaves the host ready over its held result, and stale: the tile
+      // hears a failure with no new time, so it keeps the held time and marks it stale, and the
+      // runs that follow carry no time until one succeeds, so the marker stays meanwhile.
+      const stale = host.stale();
       this.#widget.report({
-        status: status === 'loading' ? 'loading' : status === 'error' ? 'error' : status === 'waiting' ? 'waiting' : 'ready',
-        executedAt: host.executedAt(),
+        status: stale && status === 'ready' ? 'error' : status,
+        executedAt: stale ? null : host.executedAt(),
         error: host.error(),
         totalsOmitted: result?.table?.totalsOmitted === true,
       });

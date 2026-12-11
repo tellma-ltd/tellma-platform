@@ -20,6 +20,7 @@ import {
 import { FormField, type FieldTree } from '@angular/forms/signals';
 import {
   TmEntities,
+  TmLaunchCache,
   TmLocalization,
   TmPermissions,
   ɵTmClientMetadataStore,
@@ -165,7 +166,7 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
                 <p class="tm-dashboard-settings__notice" role="status">{{ notice()!.text }}</p>
               }
               @for (slot of slots(); track slot.member) {
-                <tm-form-field [label]="slot.label()">
+                <tm-form-field [label]="slot.label">
                   <input tmInput [value]="$any(item.parameter)[slot.member] ?? ''" (valueChange)="patch(item, slotPatch(slot.member, $event))" />
                 </tm-form-field>
               }
@@ -236,7 +237,7 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
                           <input tmInput [value]="'' + choice.value" (valueChange)="choose(item, index, { value: choiceOf($event, item) })" />
                         </tm-form-field>
                         @for (slot of slots(); track slot.member) {
-                          <tm-form-field [label]="slot.label()">
+                          <tm-form-field [label]="slot.label">
                             <input tmInput [value]="$any(choice)[slot.member] ?? ''" (valueChange)="choose(item, index, slotPatch(slot.member, $event))" />
                           </tm-form-field>
                         }
@@ -354,6 +355,7 @@ export class ɵTmDashboardSettings {
   readonly #injector = inject(Injector);
   readonly #l10n: TmLocalization = ɵtmDashboardEditorStrings(this.#injector);
   readonly #entities = inject(TmEntities);
+  readonly #launch = inject(TmLaunchCache);
   readonly #permissions = inject(TmPermissions);
   readonly #metadata = inject(ɵTmClientMetadataStore);
   readonly #element: HTMLElement = inject(ElementRef).nativeElement;
@@ -400,17 +402,28 @@ export class ɵTmDashboardSettings {
     }),
   );
 
-  /** A label's content slots: one per slot the tenant has, labelled as the title's are. */
-  protected readonly slots = computed(() =>
-    [
-      ['Title', 'label'],
-      ['Title2', 'label2'],
-      ['Title3', 'label3'],
-    ].flatMap(([name, member]) => {
-      const property = this.#details.descriptor.property(name!);
-      return property === undefined ? [] : [{ member: member!, label: computed(() => property.label().replace(untracked(this.#details.descriptor.property('Title')!.label), this.text('parameters.label'))) }];
-    }),
-  );
+  /**
+   * A label's content slots: one per slot the tenant has, as the title has,
+   * each labelled "Label", with its language's symbol when the tenant has
+   * more than one language.
+   */
+  protected readonly slots = computed(() => {
+    const slots = (
+      [
+        [1, 'Title', 'label'],
+        [2, 'Title2', 'label2'],
+        [3, 'Title3', 'label3'],
+      ] as const
+    ).filter(([, name]) => this.#details.descriptor.property(name) !== undefined);
+    const languages = this.#launch.docs.settings()?.languages ?? [];
+    return slots.map(([slot, , member]) => ({
+      member,
+      label:
+        slots.length === 1
+          ? this.text('parameters.label')
+          : this.text('parameters.labelSlot', { language: languages[slot - 1]?.symbol ?? String(slot) }),
+    }));
+  });
 
   /** The searchable lists a number parameter may pick from, by label. */
   protected readonly entities = computed(() =>
