@@ -44,6 +44,18 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   which layer wins. A distribution themes by emitting its delta into
   `tm.theme`, or at runtime via `setProperty` (inline styles beat both
   layers).
+- **Nested dark scopes** — a custom property resolves its `var()`s where it
+  is declared, so a component variable declared only on `:root`
+  (`--badge-neutral-bg: var(--surface-sunken)`) would carry the light
+  value into a `[data-theme=dark]` element inside a light page. The dark
+  block therefore restates every shared variable that reaches a scheme
+  colour, and such a scope (the report studio's panel) paints its
+  components in dark. A distribution delta to one of those variables
+  applies to a nested scope only if it is stated for `[data-theme=dark]`
+  too.
+- **Text roles** — `text.secondary` and `text.muted` both carry words, so
+  each reads at 4.5:1 or more on every surface text sits on (page, subtle,
+  sunken, card, hover) in both schemes; the unit tests check it.
 - **Gate** — `tmValidateTokens(tokens)` runs at build time *and* ships as
   runtime code (for admin-authored token documents): every emitted `var()`
   reference must resolve within its scheme, including the `:lang()` leading

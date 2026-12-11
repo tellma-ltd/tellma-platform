@@ -81,11 +81,23 @@
   color: var(--text-muted);
 }
 
+/* Row 1 wraps rather than overflow: when the extras and the end slot do not
+   fit beside one another on the row, the end slot (then the extras) moves
+   onto a line of its own, inside the row's box, as on a phone in edit mode.
+   Every line keeps the row's centred alignment. */
+.tm-page-header__title-row {
+  flex-wrap: wrap;
+}
+
 /* The h1: 16 px semibold on one line, ellipsized before anything else in
-   the row gives way. */
+   the row gives way. Its basis is zero, so its length never wraps a line:
+   it takes the room its line leaves, up to its own width, and its growth
+   factor is far above the end slot's, so it reaches that width before the
+   end slot grows into the rest (a search field filling a phone's row). */
 .tm-page-header [tmPageTitle] {
-  flex: 0 1 auto;
+  flex: 10000 1 0;
   min-inline-size: 0;
+  max-inline-size: max-content;
   margin: 0;
   overflow: hidden;
   color: var(--text-strong);
@@ -95,11 +107,15 @@
   white-space: nowrap;
 }
 
+/* The extras keep their width beside the title; only on a line too narrow
+   for them alone do they shrink, wrapping their items onto more lines. */
 .tm-page-header__extra {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--page-header-gap);
+  min-inline-size: 0;
 }
 
 /* The end slots: pushed to the row's end and packed against it, so hiding

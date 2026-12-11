@@ -4,7 +4,6 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
-import { type TmAxeViolation } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage } from './acme';
 import { SHELL_TEXT, openSessionMenu, sessionButton } from './shell';
@@ -769,71 +768,4 @@ export async function sentTelemetry(
     })
     .toBeGreaterThanOrEqual(atLeast);
   return sent.filter((item) => item.name === name);
-}
-
-// --- The known contrast gaps ---
-
-/**
- * The report elements whose text is known to fail AA's 4.5:1 contrast, as
- * selectors of the elements axe names, one entry per gap: a scan of a report
- * surface leaves them out of the contrast rule alone, so every other rule
- * still holds on them, and each gap's own test pins it, so its fix shows and
- * its entry goes.
- */
-export const KNOWN_CONTRAST = {
-  /**
-   * A report host's footer "Updated" time, wherever a host shows: muted text
-   * in English light, #7C8E94 on white, about 3.4:1.
-   */
-  footerTime: '.tm-report-host__updated > time',
-  /** A parameter's "Default" tag: the same muted text in English light. */
-  parameterDefault: '.tm-report-parameter-field__default',
-  /**
-   * The studio's Fields and Definition panels' labels and pills, and its
-   * empty preview, in the light theme, whose side panels take dark
-   * backgrounds.
-   */
-  studioPanels: '.tm-path-picker__label, .tm-path-picker__pill, .tm-studio-preview__empty',
-} as const;
-
-/**
- * A scan's violations without the known contrast gaps given: a contrast
- * violation drops each element that is, or sits inside, one of them, and
- * goes once none is left. Each element is found in the page by the
- * selector axe names it with, which is unique, so a gap matches its own
- * element and no other, whatever the selector reads.
- *
- * @param page - The scanned page.
- * @param violations - The scan's violations.
- * @param gaps - The gaps to leave out, each a selector such as {@link KNOWN_CONTRAST}'s.
- * @returns The violations left.
- */
-export async function withoutKnownContrast(
-  page: Page,
-  violations: readonly TmAxeViolation[],
-  gaps: readonly string[],
-): Promise<readonly TmAxeViolation[]> {
-  const known = gaps.join(', ');
-  const left: TmAxeViolation[] = [];
-  for (const violation of violations) {
-    const targets =
-      violation.id !== 'color-contrast' || known === ''
-        ? violation.targets
-        : await page.evaluate(
-            ({ targets, known }) =>
-              targets.filter((target) => {
-                // A target that names no element of this document, such as a frame's, stays.
-                try {
-                  return document.querySelector(target)?.closest(known) == null;
-                } catch {
-                  return true;
-                }
-              }),
-            { targets: violation.targets, known },
-          );
-    if (targets.length > 0) {
-      left.push({ ...violation, targets });
-    }
-  }
-  return left;
 }

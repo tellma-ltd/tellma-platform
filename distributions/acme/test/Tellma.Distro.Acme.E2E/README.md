@@ -327,9 +327,7 @@ the development host on `ACME_WEB` or with another worktree.
   date. Other flows post invoices on the same database, so a flow asserts what it reads or sets,
   never what the seed alone would show. A flow whose runs remember their arguments holds the
   user's writes (`holdUserWrites`), so they stay on the device. A scan of a report surface, the
-  customer page's Sales card included, leaves out the known contrast gaps it shows
-  (`KNOWN_CONTRAST`, through `withoutKnownContrast`), the contrast rule alone and each by its own
-  element; each gap has a test that pins it. A studio drag runs in
+  customer page's Sales card included, runs every rule with nothing left out. A studio drag runs in
   `STUDIO_DRAG_VIEWPORT`, since a native drag starts only when its row and its target are both in
   view. The app's service worker sends the report runs, so a flow holds, fails or records them on
   the browser context, never the page: `context.route`, and `recordRuns`, which reads each run's

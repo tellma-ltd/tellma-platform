@@ -578,6 +578,26 @@ describe('the dashboard page', () => {
     expect(tileText('w42')).toContain('Customer any');
   });
 
+  it("draws its body's one block with the title row while the dashboard's read waits, and the grid in its place once it lands", async () => {
+    await start(TWO);
+    let answer: (value: unknown) => void = () => undefined;
+    rig.api.respond('dashboards/get', () => new Promise((resolve) => (answer = resolve)));
+    // The page never settles while the read is held, so nothing here waits for it to.
+    void TestBed.inject(Router).navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => calls('dashboards/get').length === 1 && document.querySelector('tm-dashboard-page') !== null, 'the page reads its record');
+
+    // The title row and the body's block, in one frame: the block holds no control and no tile.
+    expect(document.querySelector('.tm-page-header__title-row h1')).not.toBeNull();
+    const block = document.querySelector('tm-dashboard-page .tm-dashboard-page__skeleton tm-skeleton');
+    expect(block).not.toBeNull();
+    expect(block!.getBoundingClientRect().height).toBeGreaterThan(0);
+    expect(document.querySelector('tm-dashboard-page button, tm-dashboard-page [data-tile]')).toBeNull();
+
+    answer(read(TWO));
+    await tmSettleUntil(() => document.querySelectorAll('[data-tile]').length === 2, 'the tiles show');
+    expect(document.querySelector('.tm-dashboard-page__skeleton')).toBeNull();
+  });
+
   it('reads each report tile as loading until its first run lands, and reports the opening then, failed when a run failed', async () => {
     const gate = new TmRunGate();
     gate.closed = true;

@@ -18,7 +18,10 @@ import { TmIcon } from '@tellma/core-ui/icon';
  * - Title row: `[tmPageBack]` (the crumb link back to the list, followed by
  *   a chevron separator), `[tmPageTitle]` (the `h1`, 16 px semibold, one
  *   line with an ellipsis), `[tmPageTitleExtra]` (badges beside the title),
- *   then flexible space and `[tmPageHeaderEnd]` at the row's end.
+ *   then flexible space and `[tmPageHeaderEnd]` at the row's end. The title
+ *   gives way first; when the extras and the end slot still do not fit
+ *   beside one another, the row wraps the end slot onto a line of its own
+ *   rather than overflow, as on a phone with badges and edit actions.
  * - Toolbar row: `[tmPageToolbar]` at its start and `[tmPageToolbarEnd]` at
  *   its end. One line that clips; the row is absent while both slots are
  *   empty.

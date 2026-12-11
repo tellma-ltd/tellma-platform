@@ -387,6 +387,86 @@ describe('tmEmitCss', () => {
     expect(tmResolveVar(dark, '--field-bg')).toBe('#16252D');
     expect(tmResolveVar(light, '--field-text')).toBe('#001722');
   });
+
+  it('restates in the dark block every shared variable that reaches a scheme colour, so a nested dark scope paints its components dark', () => {
+    /** The declarations of one emitted block, by its selector. */
+    const declarations = (selector: string): Map<string, string> => {
+      const start = css.indexOf(`${selector} {`);
+      const body = css.slice(start, css.indexOf('\n  }', start));
+      return new Map(
+        [...body.matchAll(/^\s*(--[a-z0-9-]+): (.*);$/gm)].map((match) => [match[1], match[2]]),
+      );
+    };
+    const root = declarations(':root');
+    const dark = declarations('[data-theme=dark]');
+    // The scheme's own variables: every colour role of the dark scheme, by its emitted name.
+    const scheme = new Set<string>();
+    const walk = (path: string, node: unknown): void => {
+      if (typeof node === 'string') {
+        scheme.add(tmRefToVarName(path));
+      } else {
+        for (const [key, value] of Object.entries(node as object)) {
+          // The scheme's `colorScheme` is the color-scheme property, not a variable.
+          if (path !== '' || key !== 'colorScheme') {
+            walk(path === '' ? key : `${path}.${key}`, value);
+          }
+        }
+      }
+    };
+    walk('', tmTokensDefault.semantic.colorScheme.dark);
+    /** Whether a value reaches a scheme variable, directly or through shared ones. */
+    const reachesScheme = (value: string, seen = new Set<string>()): boolean =>
+      [...value.matchAll(/var\((--[a-z0-9-]+)/g)].some(([, ref]) => {
+        if (seen.has(ref)) {
+          return false;
+        }
+        seen.add(ref);
+        const shared = root.get(ref);
+        return scheme.has(ref) || (shared !== undefined && reachesScheme(shared, seen));
+      });
+
+    // A component variable over a semantic role, the composite ring, and a card's fill.
+    expect(dark.get('--badge-neutral-bg')).toBe('var(--surface-sunken)');
+    expect(dark.get('--focus-ring')).toBe(root.get('--focus-ring'));
+    expect(dark.get('--card-bg')).toBe('var(--surface-card)');
+    // Each shared variable is restated exactly when it reaches a scheme colour, with the value :root gives it.
+    for (const [name, value] of root) {
+      if (scheme.has(name)) {
+        continue;
+      }
+      expect(dark.has(name), name).toBe(reachesScheme(value));
+      if (dark.has(name)) {
+        expect(dark.get(name), name).toBe(value);
+      }
+    }
+    // Primitives stay out of the dark block: they never change with the scheme.
+    expect(dark.has('--teal-400')).toBe(false);
+    expect(dark.has('--radius-sm')).toBe(false);
+  });
+
+  it('reads secondary and muted text at 4.5:1 or more on every surface text sits on, in both schemes', () => {
+    const surfaces = [
+      '--surface-page',
+      '--surface-subtle',
+      '--surface-sunken',
+      '--surface-card',
+      '--surface-hover',
+    ];
+    for (const scheme of ['light', 'dark'] as const) {
+      const vars = tmEmittedSchemeVars(tmTokensDefault, scheme);
+      for (const ink of ['--text-secondary', '--text-muted']) {
+        const text = tmResolveVar(vars, ink);
+        expect(text, `${scheme} ${ink}`).toMatch(/^#[0-9A-Fa-f]{6}$/);
+        for (const surface of surfaces) {
+          const background = tmResolveVar(vars, surface);
+          expect(background, `${scheme} ${surface}`).toMatch(/^#[0-9A-Fa-f]{6}$/);
+          expect(contrast(background!, text!), `${scheme} ${ink} on ${surface}`).toBeGreaterThanOrEqual(
+            4.5,
+          );
+        }
+      }
+    }
+  });
 });
 
 describe('tmValidateTokens (missing-ref gate)', () => {

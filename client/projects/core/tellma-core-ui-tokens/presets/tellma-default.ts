@@ -21,7 +21,11 @@ const light: TmSchemeColors = {
     strong: '{ink.900}',
     body: '{grey.700}',
     secondary: '{grey.500}',
-    muted: '{grey.400}',
+    // Muted text still carries words, so it reads at 4.5:1 or more on every
+    // surface text sits on, the sunken one included (4.6:1 there, 5.1:1 on
+    // white). Grey-400, which was 3.4:1 on white, stays for the field roles
+    // below: their icons, and their placeholder and disabled text.
+    muted: '#5E7076',
     onDark: '{white}',
     link: '{teal.600}',
   },
@@ -119,7 +123,10 @@ const dark: TmSchemeColors = {
     strong: darkNeutral[900],
     body: darkNeutral[700],
     secondary: darkNeutral[500],
-    muted: darkNeutral[400],
+    // Lighter than the neutral 400, which was 4.2:1 on a card and 3.6:1 on a
+    // hovered row: 4.5:1 or more on the page, the subtle, sunken, card,
+    // hover and inverse surfaces, and on the studio's ink panels.
+    muted: '#87999F',
     onDark: darkNeutral[900],
     link: '{teal.300}',
   },

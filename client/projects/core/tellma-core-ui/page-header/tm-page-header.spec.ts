@@ -42,6 +42,29 @@ class Host {
   readonly band = signal(true);
 }
 
+/**
+ * A header whose title row holds more than a phone's width: a crumb, a
+ * long title, a wide badge and two wide end items, each item of a fixed
+ * width so the geometry does not depend on the test machine's fonts.
+ */
+@Component({
+  imports: [TmPageHeader],
+  template: `
+    <div [style.width.px]="width()">
+      <tm-page-header>
+        <a tmPageBack href="/centers">Centers</a>
+        <h1 tmPageTitle>The quarterly sales of the Jeddah and Riyadh centres, by month</h1>
+        <span tmPageTitleExtra class="tight-badge" style="display: inline-block; inline-size: 150px">Unsaved changes</span>
+        <button type="button" tmPageHeaderEnd class="tight-save" style="inline-size: 100px">Save</button>
+        <button type="button" tmPageHeaderEnd class="tight-more" style="inline-size: 100px">More</button>
+      </tm-page-header>
+    </div>
+  `,
+})
+class TightHost {
+  readonly width = signal(320);
+}
+
 /** The unit page loads no token stylesheet; the paddings need one. */
 let tokenSheet: HTMLStyleElement;
 
@@ -63,6 +86,19 @@ async function setup(configure: (host: Host) => void = () => undefined) {
   const shown = (selector: string): boolean =>
     getComputedStyle(root.querySelector(selector)!).display !== 'none';
   return { fixture, host: fixture.componentInstance, root, shown };
+}
+
+/**
+ * Renders the header whose title row holds more than a phone's width.
+ *
+ * @returns The fixture, its host and its root element.
+ */
+async function setupTight() {
+  TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+  const fixture = TestBed.createComponent(TightHost);
+  fixture.autoDetectChanges();
+  await fixture.whenStable();
+  return { fixture, host: fixture.componentInstance, root: fixture.nativeElement as HTMLElement };
 }
 
 describe('tm-page-header', () => {
@@ -103,6 +139,45 @@ describe('tm-page-header', () => {
     await fixture.whenStable();
     expect(getComputedStyle(inner).paddingBlockStart).toBe('10px');
     expect(getComputedStyle(inner).paddingInlineStart).toBe('10px');
+  });
+
+  it('wraps the end slot onto a line of its own rather than overflow the title row, the title still shown', async () => {
+    const { root } = await setupTight();
+    const row = root.querySelector('.tm-page-header__title-row')!.getBoundingClientRect();
+    for (const part of Array.from(root.querySelectorAll('.tm-page-header__title-row > *'))) {
+      const box = part.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) {
+        continue; // a slot left out while empty
+      }
+      expect(box.left, part.className).toBeGreaterThanOrEqual(row.left - 0.5);
+      expect(box.right, part.className).toBeLessThanOrEqual(row.right + 0.5);
+    }
+    const title = root.querySelector('h1')!.getBoundingClientRect();
+    const end = root.querySelector('.tm-page-header__title-row > .tm-page-header__end')!;
+    expect(title.width).toBeGreaterThan(0);
+    expect(end.getBoundingClientRect().top).toBeGreaterThanOrEqual(title.bottom);
+    // The end slot still packs its items against the inline end of its line.
+    expect(root.querySelector('.tight-more')!.getBoundingClientRect().right).toBeCloseTo(
+      row.right,
+      0,
+    );
+  });
+
+  it('keeps the title row on one line while its parts fit, the title ellipsized first', async () => {
+    const { fixture, host, root } = await setupTight();
+    host.width.set(560);
+    await fixture.whenStable();
+    const title = root.querySelector('h1')!;
+    const extra = root.querySelector('.tight-badge')!.getBoundingClientRect();
+    const end = root.querySelector('.tight-more')!.getBoundingClientRect();
+    const crumb = root.querySelector('[tmPageBack]')!;
+    // One line: every part shares the row's centre.
+    const centre = (box: DOMRect): number => box.top + box.height / 2;
+    expect(centre(extra)).toBeCloseTo(centre(title.getBoundingClientRect()), 0);
+    expect(centre(end)).toBeCloseTo(centre(title.getBoundingClientRect()), 0);
+    // The title gives way before the crumb does.
+    expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+    expect(crumb.scrollWidth).toBeLessThanOrEqual(crumb.clientWidth);
   });
 
   it('packs the end slot against the inline end: hiding its first item moves nothing', async () => {
