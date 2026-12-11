@@ -70,7 +70,11 @@ export const TM_STUDIO_STRINGS_EN = {
   },
   parameters: {
     none: 'Write @Name in the filter or an expression to add a parameter.',
-    named: 'Named in the expressions: {names}',
+    type: 'Type',
+    infer: 'From its uses',
+    required: 'Required',
+    entity: 'Entity',
+    compared: 'Compared with {entity}',
   },
   filterPlaceholder: 'Rows to keep, such as IsActive = true',
   havingPlaceholder: 'Groups to keep, such as sum(Amount) > 0',
@@ -213,6 +217,8 @@ export const TM_STUDIO_STRINGS_EN = {
     refresh: 'Refresh',
     export: 'Export',
   },
+  autoPreview: 'Auto-preview',
+  stale: 'Preview is out of date',
   previewEmpty: 'Refresh to preview the report.',
   previewRoot: 'Choose a root entity to preview the report.',
 } as const satisfies TmStringTree;

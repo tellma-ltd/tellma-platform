@@ -18,7 +18,9 @@ import { ɵtmStudioStrings } from './tm-report-studio-strings';
 // report page. A create's first save lands here with its snapshot
 // remembered, so the page reads nothing, and says "Report saved." in the
 // host's place (spec 0034 §12.9); the studio takes the create's workspace
-// from the handoff.
+// from the handoff. Its header is the compact one, as create mode's is, so
+// the studio's primary actions (Preview, Share) show in the action bar in
+// edit mode too (spec 0034 §13).
 
 /**
  * The studio's edit page at `/{t}/reports/{id}/studio`: a stored report in
@@ -33,7 +35,7 @@ import { ɵtmStudioStrings } from './tm-report-studio-strings';
   selector: 'tm-report-studio-page',
   imports: [TmDetailsPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<tm-details-page [source]="source" [layout]="studio" hatch [crumb]="crumb()" [savedAnnouncement]="saved()" />`,
+  template: `<tm-details-page [source]="source" [layout]="studio" hatch header="compact" [crumb]="crumb()" [savedAnnouncement]="saved()" />`,
   styles: `
     /* The page fills the shell's body region. */
     :host {

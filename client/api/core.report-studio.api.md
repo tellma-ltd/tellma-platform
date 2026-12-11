@@ -19,6 +19,7 @@ import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
 import { OnInit } from '@angular/core';
+import { OutputEmitterRef } from '@angular/core';
 import { PathKind } from '@angular/forms/signals';
 import { SchemaPath } from '@angular/forms/signals';
 import { SchemaPathRules } from '@angular/forms/signals';
@@ -45,10 +46,6 @@ export class TmReportStudio {
     protected readonly panelSize: Signal<number>;
     protected rail(column: 'definition' | 'fields', collapsed: boolean): void;
     readonly root: InputSignal<string | undefined>;
-    protected share(): Promise<void>;
-    protected readonly shareGlyph: lucide.IconNode;
-    protected readonly shareReason: Signal<string | null>;
-    protected readonly shareShown: Signal<boolean>;
     protected readonly state: ɵTmStudioState;
     protected text(key: string, params?: Readonly<Record<string, unknown>>): string;
     protected readonly wide: Signal<boolean>;

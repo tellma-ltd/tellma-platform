@@ -28,7 +28,7 @@ own.
 | `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the page state a return restores from with no request (the snapshot the page remembers as it is left and before it opens a row, and the rule that restores it when its rows still answer the query), loaded beside the first read; a tree entity's rows as a browse tree or, under a search, a search tree with its context rows and legend, with the Tree or List toggle, the remembered expansion and a too-large tree's list, whose model (with the toggle, the notice and the legend) and tree grid load beside a tree entity's first read and whose tree of tiles loads the first time it shows; the selection bar in the leading group's place while rows are selected (the count, the Actions menu with Activate, Deactivate, the entity's actions, the declared page actions over the selection and the deletes, and Clear selection), loaded once the first read has answered, and the bulk actions' runs through the confirmation loop, loaded with the first one; the host's page context and page actions; the drill-through list's fixed filter from its link, its crumb back to the page the drill came from (or to the reports for a bare link), and, in a chunk loaded right after the first render, its chips (the drill's own, or the server's parse of a bare link's filter) and its way to the entity's own search page, and a child entity's rows opening their owner on the row, whose way up loads in a chunk of its own before such a list reads; Export (a menu of the grid as shown, the selection and the import template, or one button where the entity takes no import) and Import in the page header, or under More below `sm`, loaded right after the first render, with the export's run (a direct download, or a background export past the direct cap that the bell tracks) in a chunk loaded with the first export, and the import dialog (the file, its check with the columns, the mode, the row key and All or nothing, and the result) in a chunk loaded with the first Import, whose check step is a chunk of its own; and, in a chunk of its own that the entity picker loads, the picker's Advanced search page (the host in picker mode in the picker's modal, which closes with the pick, or with a multi-picker's whole selection on Done). A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
 | `@tellma/core/import-result` | `tm-import-result-view` (`TmImportResultView`), what an import came to: a completed import's counts, its child rows' counts and its warnings, or a refused or failed import's errors (the first 100, the count of the rest, and Copy errors), and the rows a stopped import saved; it reads an import's outcome, a refused import's problem body and a background import's stored result, and registers `tm.importResult` with its first view | with the code that imports it |
 | `@tellma/core/reports` | The report host (`tm-report-host`, `TmReportHost`), which runs one report in a page, a card, a widget or the assistant: its run (one per change, a superseded run aborted), the reloading bar, the states (fill in, no data, too much, needs fixing, a calculation error, stopped), the footer and Export; the parameter bar, whose fields commit one at a time and which below `sm` is a Parameters button with a summary over a drawer; `tm-report-parameter-field` (`TmReportParameterField`), one parameter's field; `tmReportArgsFromUrl` and `tmReportArgsToUrl`, a page's arguments as `p.*` query parameters; the list and summary renderers over the grid, and the pivot and chart renderers, each in a chunk of its own that loads with the first result of its kind; drill-through from a summary row, a pivot cell or a chart point to the drill-through list, and Export to Excel, each loaded with its first use; `tm-report-cell` (`TmReportCell`), one value as the built-in tables render it; `injectTmReportHost()`, which a coded report's own component reads; and the report pages the reports declaration loads: `TmReportPage`, a stored report's page inside the details host (its About popover, its parameter band and its actions: Share, Refresh, Export, Show as table, Edit, Expand all, Collapse all and Copy link), `TmCodedReportPage`, a coded report's page at `/:t/reports/:key` under its own header (and the forbidden view for a user without its permission), and `TmReportsPage`, the reports page's results region (the kinds' icons, the Standard badge, each tab's empty state and the launcher line), each page's body in a chunk of its own; it registers `tm.report` with its first host | lazy, through `import()` |
-| `@tellma/core/report-studio` | The report studio, a stored report's definition in a dark panel beside its preview, the details host's body in both modes: `TmReportStudio`, the stored reports' create hatch at `/{t}/reports/new` (with `?root=` and `?clone=`), and `TmReportStudioPage`, the edit page at `/{t}/reports/{id}/studio` with its own draft key; the definition column, the item editor and the preview each load in a chunk of their own. It registers `tm.studio` with its first studio | lazy, through `import()`, when a route opens |
+| `@tellma/core/report-studio` | The report studio, a stored report's definition in a dark panel beside its preview, the details host's body in both modes: `TmReportStudio`, the stored reports' create hatch at `/{t}/reports/new` (with `?root=` and `?clone=`), and `TmReportStudioPage`, the edit page at `/{t}/reports/{id}/studio` with its own draft key; the definition column (with the parameter cards), the item editor and the preview each load in a chunk of their own, and the checks in another at idle. It registers `tm.studio` with its first studio | lazy, through `import()`, when a route opens |
 | `@tellma/core/sharing` | The sharing dialogs a shareable entity's actions declare through the primary's `tmShareDialog()` and `tmTransferDialog()`: `TmShareDialog`, which reads a row's grants and audience, stages user grants, role grants and the Everyone grant, warns who among them can't read the data, lists who can see the row and why, and saves at most one `share` and one `publish`, its body in a chunk of its own; and `TmTransferDialog`, Change owner's one field of active individual members. It loads none of `@tellma/core/reports` | lazy, through `import()`, when a dialog opens |
 | `@tellma/core/leader` | The leader election of the routed tenant over a Web Lock, and the leader tab's work: its realtime connection, the relay of hub events, the leader documents' reads and the polls of degraded mode; the app loads it with `import()` after its first render, and `TmLeader` reports what it decides | lazy, through `import()` after first render |
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
@@ -250,12 +250,11 @@ save lands on `/{t}/reports/{id}/studio`, the edit page, with the snapshot remem
 landing reads nothing and runs nothing and the host says "Report saved." in place of its "Saved",
 and the studio carries the create's workspace over, keyed by tenant and id: the panel's width, the
 collapsed columns, each report type's terms, the open item and the shown preview. The edit page is
-a `tm-details-page` with the studio as its hatch, a crumb back to the report's own page and a
+a `tm-details-page` with the studio as its hatch, the compact header, a crumb back to the report's own page and a
 draft under `TmDrafts.key(t, 'core.Report/studio', id)`, apart from the report page's. It enters
 edit mode quietly whenever the user may edit the report, and again after Save and after Cancel; a
 report the user may not edit shows read-only, its panel inert, with a "Save a copy" link to the
-create hatch with `?clone=` when the user may create a report. Share opens the share dialog while
-the user's grants and the record leave share or publish open.
+create hatch with `?clone=` when the user may create a report.
 
 From `md` the panel and the preview sit side by side across a `tm-splitter`; below, a segmented
 control switches between them. The panel's two columns, the fields and the definition, each
@@ -268,8 +267,8 @@ measure lists never take a date part, and add a number as its sum and anything e
 the attributes take the single row dimension's own paths. The definition column holds the report
 type, whose switch keeps each type's terms for the session while `definitionJson` holds the active
 type's block alone; General (the title and description in each content slot, the default title as
-the placeholder, and the code under More); the parameters the expressions name; the filter and
-the having on one Queryex draft; and each type's sections, with their term lists on
+the placeholder, and the code under More); a card per parameter the expressions name, in order of
+appearance; the filter and the having; and each type's sections, with their term lists on
 `tm-reorder-list`, order items, Top, the totals switches (a summary's unavailable, with its
 reason, until a column aggregates, and turned off when the last one goes), a chart's type, options
 and order, and the drill-through columns. An item's editor, below its list, edits its expression,
@@ -278,7 +277,33 @@ its label in each slot, its display and format with the preview's resolved value
 run reads none), a String or Bool term's Labels table (with Fill from preview, up to 100 labels)
 or its property's named enum (shown by default for a path to an enum property), and a dimension's order, auto-expand and tree (both on by default, stored only when
 turned off); a change of the display or the expression drops the format members it no longer
-shows. The preview runs on Refresh only, in `tm-report-host`.
+shows. The preview is a `tm-report-host` over an unnamed inline report.
+
+The checks load in a chunk of their own once the browser is idle. On every keystroke they run the
+lexer and the structural rules the save's validator applies (the term counts, paths, trees, Top,
+a chart's dimensions and measure, the order items' columns, and the parameters' keys and count),
+under the validator's own codes and pointers. One Queryex draft checks every expression of the
+report together: the filter, the having, the order expressions, the pivot's measures and a
+totalled summary's as `measures` (so a measure that cannot be rolled up shows `QX4010`), and the
+other terms as `select`, each term's span mapped back to it by the offsets it was joined at. A
+parameter card shows the type the check inferred as a tag, or a warning-toned pick when the uses
+leave it open or disagree; a picked type goes with every check, the open item's included. The
+card also holds Required, the label per slot, the Default, the display and format for the type,
+and the compared entity, or an entity to pick for a number. A Default of a whole year, quarter,
+day or week proposes the `integer` display without grouping, and a comparison with an enum
+property proposes its named labels. A name no expression holds any more keeps its settings for
+the session, unsaved. A preview's or a save's `422` maps by its `pointer`: to a term, a span, a
+parameter card, or General. The problems show as an error badge in the top row, whose list
+focuses each problem's source, its span selected, and each section's heading shows its count.
+With Auto-preview on, the preview runs 600 ms after the last query edit once no problem is left,
+and an edit stops the run it outdates; a presentation edit (a label, display, format, expansion,
+or a chart's options or type with the same dimension count) re-renders the held result through
+the host's `overlay`, with no request. With it off, a strip says "Preview is out of date". The
+checks also register the `studio` page context, the `studio.preview` action in both modes, the
+`studio.share` action on the edit page (in the header's action bar, which opens the share dialog
+while the user's grants and the record leave share or publish open), and General's controls and
+`DefinitionJson` as the details host's fields, so a save's error focuses its control. Each run of
+the preview records a `tm.studio.preview` timing with its kind and outcome.
 Each field added records a `tm.studio.field-added` event, each type switch a
 `tm.studio.kind-switched` event, and a restored draft a `tm.studio.draft-restored` event. The
 Arabic of `tm.studio` is in `@tellma/locale-ar/studio-strings`. `@tellma/core-testing` has
@@ -1804,7 +1829,9 @@ export default class CustomerDetails {
   focus, so the saved record's page can focus Edit.
 - **Other sources.** A settings page renders `<tm-details-page [source]="source" [layout]="layout" />`
   over a `TmDetailsSource` of its own, with the same lifecycle and header, unrouted. `hatch` lets
-  its layout fill the band as a page hatch does, `[crumb]` draws a link above the title (the
+  its layout fill the band as a page hatch does, `header="compact"` gives it the compact header a
+  hatch declares (one title row ending in the page's action bar, which shows the page's primary
+  actions in every mode), `[crumb]` draws a link above the title (the
   record's title unless it says), and `[savedAnnouncement]` is what a create's save says as it
   lands on the page, in place of "Saved". A layout's `edit({ quiet: true })` enters edit mode with
   no announcement and no focus move, and `update(recipe, { seed: true })` writes a new record's

@@ -36,7 +36,7 @@ export interface TmDetailsServerError {
   readonly segments: readonly (string | number)[];
   /** The node's value when the error was recorded; the error shows while the node holds it. */
   readonly value: unknown;
-  /** The error, with its message. */
+  /** The error, with its message; a server's also carries the item's `code` and `arguments`, such as a document's `pointer`. */
   readonly error: ValidationError.WithoutFieldTree;
 }
 

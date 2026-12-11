@@ -612,7 +612,12 @@ class TmDetailsSaveRun<T> {
       const target = this.#walk(segments);
       const json = segments.slice(0, target.path.length);
       const message = serverText.error(item, target.entity ?? source.entity)();
-      recorded.push({ segments: json, value: untracked(target.field().value), error: { kind: SERVER, message } as ValidationError.WithoutFieldTree });
+      // The item's code and arguments ride along, so a field that maps its own errors, such as a document's pointer, reads them.
+      recorded.push({
+        segments: json,
+        value: untracked(target.field().value),
+        error: { kind: SERVER, message, code: item.code, arguments: item['arguments'] } as ValidationError.WithoutFieldTree,
+      });
       found.push({
         json,
         names: target.path,

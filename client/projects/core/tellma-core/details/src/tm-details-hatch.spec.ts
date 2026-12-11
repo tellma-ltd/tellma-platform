@@ -192,14 +192,20 @@ class TmTestStudioPage {
   readonly layout: typeof TmTestStudioLayout = TmTestStudioLayout;
 }
 
+/** The header the studio's hatch page asks for; a test that sets it puts it back. */
+const hatchHeader = signal<'standard' | 'compact'>('standard');
+
 /** A studio's page that renders its layout as a hatch, with a crumb back to the customer's own page. */
 @Component({
   selector: 'tm-test-studio-hatch-page',
   imports: [TmDetailsPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<tm-details-page [source]="source" [layout]="layout" hatch [crumb]="crumb()" />`,
+  template: `<tm-details-page [source]="source" [layout]="layout" hatch [header]="header()" [crumb]="crumb()" />`,
 })
 class TmTestStudioHatchPage {
+  /** The header the page asks for. */
+  readonly header = hatchHeader.asReadonly();
+
   /** The customer's id, from the route. */
   readonly id: InputSignal<string> = input.required<string>();
 
@@ -833,6 +839,18 @@ describe("the details page's hatch", () => {
 
       expect(document.querySelector('.tm-details__band--hatch .tm-test-studio')).not.toBeNull();
       expect([await page.getCrumb(), await page.getCrumbHref()]).toEqual([await page.getTitle(), '/17/customers/5']);
+    });
+
+    it('gives a source page the compact header it asks for: its title row ends in the action bar, with no toolbar', async () => {
+      hatchHeader.set('compact');
+      try {
+        await start({ edit: 'page' });
+        await TestBed.inject(Router).navigateByUrl('/17/customer-hatch/5');
+        await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+        expect([document.querySelector('tm-details-frame tm-page-action-bar') !== null, document.querySelector('.tm-details__group')]).toEqual([true, null]);
+      } finally {
+        hatchHeader.set('standard');
+      }
     });
 
     it('enters edit mode quietly when the layout asks: nothing announced, and focus left where it was', async () => {

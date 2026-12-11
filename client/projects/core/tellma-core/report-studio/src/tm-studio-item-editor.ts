@@ -320,8 +320,13 @@ export class TmStudioItemEditor {
   readonly #entities = inject(TmEntities);
   readonly #l10n = inject(TmLocalization);
 
-  /** The editor's own draft: the root's, aggregating for every type but a list. */
-  protected readonly draft = injectTmQueryexDraft({ root: this.state.root, aggregate: computed(() => this.state.kind() !== 'List') });
+  // Spec 0034 §12.7 step 2: the open item checks on its own draft, with the parameter types the author picked.
+  /** The editor's own draft: the root's, aggregating for every type but a list, with the picked parameter types. */
+  protected readonly draft = injectTmQueryexDraft({
+    root: this.state.root,
+    aggregate: computed(() => this.state.kind() !== 'List'),
+    parameters: computed(() => this.state.checks()?.confirmed() ?? []),
+  });
 
   /** A select's "Default" choice. */
   protected readonly none = DEFAULT;

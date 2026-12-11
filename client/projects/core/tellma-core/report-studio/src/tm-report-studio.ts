@@ -23,8 +23,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { TmEntities, TmLaunchCache, TmPermissions, TmTelemetry, TmUrls } from '@tellma/core';
-import { TmEntityActions } from '@tellma/core/entity';
+import { TmTelemetry, TmUrls } from '@tellma/core';
 import { type TmPathNode, TmPathPicker } from '@tellma/core/path-picker';
 import { TmBreakpoints } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
@@ -36,16 +35,13 @@ import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmSplitter, TmSplitterPane } from '@tellma/core-ui/splitter';
 import PanelLeftClose from 'lucide/dist/esm/icons/panel-left-close.mjs';
 import PanelLeftOpen from 'lucide/dist/esm/icons/panel-left-open.mjs';
-import Share2 from 'lucide/dist/esm/icons/share-2.mjs';
 
 import { ɵTmReportStudioHandoff } from './tm-report-studio-handoff';
+import { TmStudioChecks } from './tm-studio-checks';
 import { TmStudioDefinition } from './tm-studio-definition';
 import { TmStudioPreview } from './tm-studio-preview';
 import { ɵTmStudioState } from './tm-studio-state';
 import type { ɵTmStudioTarget } from './tm-studio-model';
-
-/** The operations the stored reports' Share stands for. */
-type TmShareOperation = 'action:share' | 'action:publish';
 
 // The report studio (spec 0034 §12): the details host's body in both modes,
 // as create mode's hatch and as the edit page's layout. A dark panel at the
@@ -55,10 +51,9 @@ type TmShareOperation = 'action:share' | 'action:publish';
 // the other. The studio writes the host's working copy on every change, so
 // Save, Cancel, the draft and the leave guard are the host's; on the edit
 // page it re-enters edit mode on entry and after each save and cancel.
-// Share is a button of the studio's top row while the user may share: spec
-// 0034 §13 makes it the studio.share page action, but the details header
-// draws a page's primary actions in view mode only, and the edit page is
-// always in edit mode.
+// The checks, in a chunk of their own, validate the definition as it
+// changes, run the preview, register the page context with its Preview and
+// Share actions, and draw the problems badge in the top row.
 
 // Spec 0034 §12.2: the panel's default width.
 /** The splitter's panel width by default, at `xl` and below. */
@@ -101,6 +96,7 @@ let nextId = 0;
     TmSelect,
     TmSplitter,
     TmSplitterPane,
+    TmStudioChecks,
     TmStudioDefinition,
     TmStudioPreview,
   ],
@@ -109,8 +105,8 @@ let nextId = 0;
   host: { class: 'tm-report-studio' },
   template: `
     <!-- The top row: below md, the Definition / Preview toggle; a standard report's notice, with Save a copy when the user may
-    create; Share on the edit page while the user's grants and the record leave share or publish open. -->
-    @if (!wide() || state.readOnly() || shareShown()) {
+    create; the problems badge while the definition has problems. -->
+    @if (!wide() || state.readOnly() || (state.checks()?.problems() ?? []).length > 0) {
       <div class="tm-report-studio__top">
         @if (!wide()) {
           <tm-segmented size="sm" [ariaLabel]="text('view')" [value]="state.view()" (valueChange)="state.view.set($event ?? 'definition')">
@@ -129,14 +125,14 @@ let nextId = 0;
             }
           </p>
         }
-        @if (shareShown()) {
-          <!-- A read-only or frozen tenant disables it with its reason, as on the report page. -->
-          <button type="button" tmButton size="sm" class="tm-report-studio__share" [disabledReason]="shareReason()" (click)="share()">
-            <tm-icon [svg]="shareGlyph" />
-            {{ text('share') }}
-          </button>
-        }
+        <ng-container [ngTemplateOutlet]="state.checks()?.badge() ?? null" />
       </div>
+    }
+
+    <!-- The checks: the validation, the preview's runs, the page context and its actions; the badge is their template.
+    They load once the browser is idle, so opening the studio does not wait for them. -->
+    @defer (on idle) {
+      <tm-studio-checks />
     }
 
     <!-- The panel and the preview: side by side with a splitter from md, one at a time below. -->
@@ -276,10 +272,6 @@ let nextId = 0;
       margin-inline-start: var(--space-1);
     }
 
-    .tm-report-studio__share {
-      margin-inline-start: auto;
-    }
-
     .tm-report-studio__split {
       flex: 1 1 auto;
       min-block-size: 0;
@@ -402,9 +394,6 @@ export class TmReportStudio {
   readonly #telemetry = inject(TmTelemetry);
   readonly #handoff = inject(ɵTmReportStudioHandoff);
   readonly #breakpoints = inject(TmBreakpoints);
-  readonly #permissions = inject(TmPermissions);
-  readonly #entities = inject(TmEntities);
-  readonly #launch = inject(TmLaunchCache);
 
   /** The Root select. */
   private readonly rootSelect = viewChild<TmSelect<string>>('rootSelect');
@@ -423,9 +412,6 @@ export class TmReportStudio {
   /** The glyph on a collapsed column's rail. */
   protected readonly openGlyph: TmIconSource = { node: PanelLeftOpen, mirrorInRtl: true };
 
-  /** The glyph on Share. */
-  protected readonly shareGlyph = Share2;
-
   /** The id of the Fields column's heading. */
   protected readonly fieldsId = `tm-studio-fields-${nextId}`;
 
@@ -443,16 +429,6 @@ export class TmReportStudio {
     const id = this.state.details.id();
     return id === null || !this.state.details.can.create() ? null : this.#router.parseUrl(this.#urls.create('core.Report', { clone: id }));
   });
-
-  /** Whether Share shows: on the edit page of a ready report whose grants and record leave share or publish open. */
-  protected readonly shareShown = computed(
-    () => !this.state.creating() && this.state.details.status() === 'ready' && (this.#granted('action:share') || this.#granted('action:publish')),
-  );
-
-  /** Why Share is unavailable, such as a read-only tenant; `null` when it is available. */
-  protected readonly shareReason = computed(() =>
-    this.#permissions.disabledReason('core.Report', this.#granted('action:share') ? 'action:share' : 'action:publish')(),
-  );
 
   /** The field whose "Add to" menu is open, with its Queryex text. */
   readonly #adding = signal<{ readonly node: TmPathNode; readonly text: string } | null>(null);
@@ -567,44 +543,6 @@ export class TmReportStudio {
     }
   }
 
-  /**
-   * Whether the user holds what an operation of the stored reports needs,
-   * whatever the tenant's state, and the record does not refuse it: a
-   * read-only or frozen tenant disables Share with its reason rather than
-   * hiding it, as on the report page.
-   *
-   * @param operation - The operation.
-   * @returns Whether Share may stand for it.
-   */
-  #granted(operation: TmShareOperation): boolean {
-    if (this.state.details.refused()[operation] !== undefined) {
-      return false;
-    }
-    if (this.#permissions.allows('core.Report', operation)()) {
-      return true;
-    }
-    // Refused: by the tenant's state alone when the user holds the grant itself.
-    const state = this.#launch.docs.tenant()?.state;
-    if (state !== 'ReadOnly' && state !== 'Frozen') {
-      return false;
-    }
-    const permission = this.#entities.get('core.Report').actions.find((action) => `action:${action.name}` === operation)?.action;
-    return permission !== undefined && (permission === null || this.#permissions.can('core.Report', permission)());
-  }
-
-  /** Opens the share dialog of the stored report; a run that changed the grants reads its extras again. */
-  protected async share(): Promise<void> {
-    const details = this.state.details;
-    const id = details.id();
-    if (id === null) {
-      return;
-    }
-    const outcome = await this.#injector.get(TmEntityActions).dialog('core.Report', 'share', [id]);
-    if (outcome !== null && outcome.kind === 'entities') {
-      details.refresh({ quiet: true });
-    }
-  }
-
   /** The "Add to" menu's items for the field it is open for. */
   #items(): readonly TmMenuItem[] {
     const node = this.#adding()?.node;
@@ -664,6 +602,9 @@ export class TmReportStudio {
       state.rails.set(handed.rails);
       state.autoPreview.set(handed.autoPreview);
       state.adoptKindTerms(handed.kindTerms);
+      for (const [name, card] of Object.entries(handed.parameterCards)) {
+        state.vanished.set(name, card);
+      }
       state.reopen(handed.openItem);
       if (handed.preview !== undefined) {
         state.hold(handed.preview);
@@ -695,7 +636,7 @@ export class TmReportStudio {
       rails: untracked(state.rails),
       autoPreview: untracked(state.autoPreview),
       kindTerms: state.kindTerms(),
-      parameterCards: {},
+      parameterCards: Object.fromEntries(state.vanished),
       openItem: state.openItem(),
       preview: untracked(state.result),
     });

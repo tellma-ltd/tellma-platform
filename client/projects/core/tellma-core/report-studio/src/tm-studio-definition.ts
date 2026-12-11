@@ -7,8 +7,8 @@
 
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, type Signal, viewChild } from '@angular/core';
-import type { TmReportChart, TmReportChartOptions, TmReportKind, TmReportOrder, TmReportThreshold } from '@tellma/core';
-import { injectTmQueryexDraft, TmExpressionEditor, tmQxParameters } from '@tellma/core/expression-editor';
+import { TmLocalization, type TmReportChart, type TmReportChartOptions, type TmReportKind, type TmReportOrder, type TmReportThreshold } from '@tellma/core';
+import { TmExpressionEditor } from '@tellma/core/expression-editor';
 import { TmPathPicker } from '@tellma/core/path-picker';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmFormField } from '@tellma/core-ui/form-field';
@@ -27,18 +27,19 @@ import {
   ɵTM_STUDIO_CHART_GROUPS,
   ɵTM_STUDIO_KINDS,
   ɵTM_STUDIO_TOP,
-  type ɵTmStudioList,
 } from './tm-studio-model';
+import { TmStudioParameters } from './tm-studio-parameters';
 import { ɵTmStudioState } from './tm-studio-state';
 import { TmStudioTerms } from './tm-studio-terms';
 
 // The definition column (spec 0034 §12.3): the report type, then General,
 // Parameters and Filter for every type, then the type's own sections, and
-// the drill-through columns for every type but a list. The filter and the
-// having share one Queryex draft over the root, aggregating for every type
-// but a list; a field added to either through "Add to" lands at its caret.
-// The parameter cards with their inferred types are the validation's: this
-// column lists the names the expressions hold.
+// the drill-through columns for every type but a list. The filter, the
+// having and the order expressions show the checks' shared Queryex draft,
+// which checks every expression of the report at once (spec 0034 §12.7); a
+// field added to the filter or the having through "Add to" lands at its
+// caret. Each section shows how many problems it holds, and carries the
+// marks the problems list finds its controls by.
 
 /** A block's members the definition edits beside its terms. */
 type TmBlockMembers = Readonly<Record<string, unknown>>;
@@ -65,6 +66,7 @@ let nextId = 0;
     TmSegment,
     TmSegmented,
     TmSelect,
+    TmStudioParameters,
     TmStudioTerms,
     TmSwitch,
   ],
@@ -79,47 +81,43 @@ let nextId = 0;
     </tm-segmented>
 
     <!-- General: the title and the description in each content slot, and the code under More. -->
-    <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-general'">
-      <h3 class="tm-studio-definition__heading" [id]="id + '-general'">{{ text('section.general') }}</h3>
+    <section class="tm-studio-definition__section" data-section="general" [attr.aria-labelledby]="id + '-general'">
+      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'general', heading: text('section.general') }" />
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.title', slot.symbol)" size="sm">
-          <input tmInput [dir]="slot.dir" [value]="member('title' + slot.suffix)" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember('title' + slot.suffix, $event)" />
+          <input tmInput [attr.data-member]="'title' + slot.suffix" [dir]="slot.dir" [value]="member('title' + slot.suffix)" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember('title' + slot.suffix, $event)" />
         </tm-form-field>
       }
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.description', slot.symbol)" size="sm">
-          <textarea tmInput rows="2" [dir]="slot.dir" [value]="member('description' + slot.suffix)" [readonly]="!state.editable()" (valueChange)="state.setMember('description' + slot.suffix, $event)"></textarea>
+          <textarea tmInput rows="2" [attr.data-member]="'description' + slot.suffix" [dir]="slot.dir" [value]="member('description' + slot.suffix)" [readonly]="!state.editable()" (valueChange)="state.setMember('description' + slot.suffix, $event)"></textarea>
         </tm-form-field>
       }
       <details class="tm-studio-definition__more">
         <summary>{{ text('general.more') }}</summary>
         <tm-form-field [label]="text('general.code')" [hint]="text('general.codeHint')" size="sm">
-          <input tmInput dir="ltr" [value]="member('code')" [readonly]="!state.editable()" (valueChange)="state.setMember('code', $event)" />
+          <input tmInput data-member="code" dir="ltr" [value]="member('code')" [readonly]="!state.editable()" (valueChange)="state.setMember('code', $event)" />
         </tm-form-field>
       </details>
     </section>
 
-    <!-- Parameters: the names the expressions hold, in order of appearance. -->
-    <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-parameters'">
-      <h3 class="tm-studio-definition__heading" [id]="id + '-parameters'">{{ text('section.parameters') }}</h3>
-      @if (parameters().length === 0) {
+    <!-- Parameters: a card per name the expressions hold, in order of appearance. -->
+    <section class="tm-studio-definition__section" data-section="parameters" [attr.aria-labelledby]="id + '-parameters'">
+      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'parameters', heading: text('section.parameters') }" />
+      @if ((state.checks()?.cards() ?? []).length === 0) {
         <p class="tm-studio-definition__hint">{{ text('parameters.none') }}</p>
-      } @else {
-        <ul class="tm-studio-definition__parameters">
-          @for (name of parameters(); track name) {
-            <li class="tm-studio-definition__parameter" dir="ltr">&#64;{{ name }}</li>
-          }
-        </ul>
       }
+      <tm-studio-parameters />
     </section>
 
     <!-- Filter: the rows to keep. -->
-    <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-filter'">
-      <h3 class="tm-studio-definition__heading" [id]="id + '-filter'">{{ text('section.filter') }}</h3>
+    <section class="tm-studio-definition__section" data-section="filter" [attr.aria-labelledby]="id + '-filter'">
+      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'filter', heading: text('section.filter') }" />
       <tm-expression-editor
         #filter
         clause="filter"
-        [draft]="draft"
+        [draft]="state.checks()?.draft"
+        [root]="state.root()"
         [rows]="2"
         [readonly]="!state.editable()"
         [ariaLabel]="text('section.filter')"
@@ -158,8 +156,8 @@ let nextId = 0;
         <tm-switch [checked]="block()['columnTotals'] === true" (checkedChange)="setBlock({ columnTotals: $event || undefined })">{{ text('columnTotals') }}</tm-switch>
       }
       @case ('Chart') {
-        <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-chart-type'">
-          <h3 class="tm-studio-definition__heading" [id]="id + '-chart-type'">{{ text('section.chartType') }}</h3>
+        <section class="tm-studio-definition__section" data-section="chartType" [attr.aria-labelledby]="id + '-chartType'">
+          <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'chartType', heading: text('section.chartType') }" />
           <tm-select size="sm" [value]="chart().type" (valueChange)="setChart({ type: $event })" [aria-label]="text('section.chartType')" [readonly]="!state.editable()">
             @for (group of chartGroups; track group.key) {
               <tm-option-group [label]="text('chartGroup.' + group.key)">
@@ -175,8 +173,8 @@ let nextId = 0;
         <ng-container *ngTemplateOutlet="chartOptionsTemplate" />
         <ng-container *ngTemplateOutlet="havingTemplate" />
         <ng-container *ngTemplateOutlet="topTemplate" />
-        <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-chart-order'">
-          <h3 class="tm-studio-definition__heading" [id]="id + '-chart-order'">{{ text('section.orderBy') }}</h3>
+        <section class="tm-studio-definition__section" data-section="orderBy" [attr.aria-labelledby]="id + '-orderBy'">
+          <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'orderBy', heading: text('section.orderBy') }" />
           <div class="tm-studio-definition__row">
             <tm-select size="sm" [value]="chart().orderBy ?? ''" (valueChange)="setChart({ orderBy: $event || undefined })" [aria-label]="text('order.by')">
               <tm-option value="" [label]="text('order.none')">{{ text('order.none') }}</tm-option>
@@ -194,8 +192,8 @@ let nextId = 0;
 
     <!-- Drill-through columns: empty shows the root's default columns. -->
     @if (state.kind() !== 'List' && state.root() !== '') {
-      <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-drill'">
-        <h3 class="tm-studio-definition__heading" [id]="id + '-drill'">{{ text('section.drillColumns') }}</h3>
+      <section class="tm-studio-definition__section" data-section="drillColumns" [attr.aria-labelledby]="id + '-drillColumns'">
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'drillColumns', heading: text('section.drillColumns') }" />
         <p class="tm-studio-definition__hint">{{ text('drillHint') }}</p>
         <tm-path-picker
           class="tm-studio-definition__drill"
@@ -210,10 +208,20 @@ let nextId = 0;
       </section>
     }
 
+    <!-- A section's heading, with how many problems the section holds. -->
+    <ng-template #headingTemplate let-section="section" let-heading="heading">
+      <h3 class="tm-studio-definition__heading" [id]="id + '-' + section">
+        {{ heading }}
+        @if (state.checks()?.count(section); as count) {
+          <span class="tm-studio-definition__count">{{ problems(count) }}</span>
+        }
+      </h3>
+    </ng-template>
+
     <!-- A term list's section. -->
     <ng-template #termsTemplate let-list="list" let-heading="heading">
-      <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-' + list">
-        <h3 class="tm-studio-definition__heading" [id]="id + '-' + list">{{ heading }}</h3>
+      <section class="tm-studio-definition__section" [attr.data-section]="list" [attr.aria-labelledby]="id + '-' + list">
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: list, heading: heading }" />
         @if (list === 'attributes') {
           <p class="tm-studio-definition__hint">{{ text('attributesHint') }}</p>
         }
@@ -223,12 +231,13 @@ let nextId = 0;
 
     <!-- Having: the groups to keep. -->
     <ng-template #havingTemplate>
-      <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-having'">
-        <h3 class="tm-studio-definition__heading" [id]="id + '-having'">{{ text('section.having') }}</h3>
+      <section class="tm-studio-definition__section" data-section="having" [attr.aria-labelledby]="id + '-having'">
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'having', heading: text('section.having') }" />
         <tm-expression-editor
           #havingEditor
           clause="having"
-          [draft]="draft"
+          [draft]="state.checks()?.draft"
+          [root]="state.root()"
           [rows]="2"
           [readonly]="!state.editable()"
           [ariaLabel]="text('section.having')"
@@ -241,17 +250,17 @@ let nextId = 0;
 
     <!-- Top: a list's or a summary's or a chart's row cap. -->
     <ng-template #topTemplate>
-      <tm-form-field [label]="text('section.top')" [hint]="text('topHint', { max: topMax() })" size="sm">
+      <tm-form-field data-section="top" [label]="text('section.top')" [hint]="text('topHint', { max: topMax() })" size="sm">
         <input tmNumber [value]="topValue()" (valueChange)="setBlock({ top: $event ?? undefined })" [min]="1" [max]="topMax()" [readonly]="!state.editable()" />
       </tm-form-field>
     </ng-template>
 
     <!-- Order by: a list's or a summary's order items, each a column or an expression, ascending or descending. -->
     <ng-template #orderBy>
-      <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-orders'">
-        <h3 class="tm-studio-definition__heading" [id]="id + '-orders'">{{ text('section.orderBy') }}</h3>
+      <section class="tm-studio-definition__section" data-section="orderBy" [attr.aria-labelledby]="id + '-orderBy'">
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'orderBy', heading: text('section.orderBy') }" />
         @for (order of orders(); track $index; let index = $index) {
-          <div class="tm-studio-definition__order" role="group" [attr.aria-label]="text('order.item', { n: index + 1 })">
+          <div class="tm-studio-definition__order" role="group" [attr.data-order]="index" [attr.aria-label]="text('order.item', { n: index + 1 })">
             <div class="tm-studio-definition__row">
               <tm-select size="sm" [value]="orderKey(order)" (valueChange)="setOrderKey(index, $event)" [aria-label]="text('order.by')">
                 @for (column of state.terms('columns'); track $index; let at = $index) {
@@ -268,9 +277,12 @@ let nextId = 0;
               </button>
             </div>
             @if (order.term === undefined) {
+              <!-- The expression shows its problems from the shared check. -->
               <tm-expression-editor
+                data-field="expression"
                 clause="orderBy"
-                [root]="state.kind() === 'List' ? state.root() : undefined"
+                [draft]="state.checks()?.draftOf(orderPointer(index))"
+                [root]="state.root()"
                 [rows]="1"
                 [ariaLabel]="text('order.expression')"
                 [value]="order.expr ?? ''"
@@ -288,8 +300,8 @@ let nextId = 0;
 
     <!-- A chart's options: legend, stacking, markers, labels, palette, the axis range and the thresholds. -->
     <ng-template #chartOptionsTemplate>
-      <section class="tm-studio-definition__section" [attr.aria-labelledby]="id + '-options'">
-        <h3 class="tm-studio-definition__heading" [id]="id + '-options'">{{ text('section.options') }}</h3>
+      <section class="tm-studio-definition__section" data-section="options" [attr.aria-labelledby]="id + '-options'">
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'options', heading: text('section.options') }" />
         <tm-form-field [label]="text('options.legend')" size="sm">
           <tm-select size="sm" [value]="chartOptions().legend ?? 'auto'" (valueChange)="setOptions({ legend: $event === 'auto' ? undefined : $event })">
             @for (value of legends; track value) {
@@ -381,22 +393,11 @@ let nextId = 0;
       cursor: pointer;
     }
 
-    .tm-studio-definition__parameters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-1);
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .tm-studio-definition__parameter {
-      padding-inline: var(--space-1);
-      border-radius: var(--radius-sm);
-      background: var(--surface-sunken);
-      font-family: var(--font-mono);
-      font-size: var(--text-xs);
-      font-weight: 600;
+    .tm-studio-definition__count {
+      margin-inline-start: var(--space-1);
+      color: var(--error);
+      letter-spacing: normal;
+      text-transform: none;
     }
 
     .tm-studio-definition__row {
@@ -426,8 +427,7 @@ export class TmStudioDefinition {
   /** The studio's state. */
   protected readonly state = inject(ɵTmStudioState);
 
-  /** The filter's and the having's shared draft: the root's, aggregating for every type but a list. */
-  protected readonly draft = injectTmQueryexDraft({ root: this.state.root, aggregate: computed(() => this.state.kind() !== 'List') });
+  readonly #l10n = inject(TmLocalization);
 
   /** The filter's editor. */
   private readonly filterEditor = viewChild<TmExpressionEditor>('filter');
@@ -495,29 +495,6 @@ export class TmStudioDefinition {
     this.state.terms('columns').some((term) => ɵtmStudioAggregates(term.expr)) ? null : this.text('totalsReason'),
   );
 
-  /** The parameters the expressions name, in order of appearance, the declared ones first. */
-  protected readonly parameters = computed(() => {
-    const document = this.document();
-    const block = this.block();
-    const texts: string[] = [document.filter ?? '', this.havingText()];
-    for (const list of ['columns', 'rows', 'pivotColumns', 'measures', 'dimensions', 'measure'] as const satisfies readonly ɵTmStudioList[]) {
-      texts.push(...this.state.terms(list).map((term) => term.expr ?? ''));
-    }
-    texts.push(...((block['orderBy'] as readonly TmReportOrder[] | undefined) ?? []).map((order) => order.expr ?? ''));
-    const names = new Map<string, string>();
-    for (const declared of document.parameters ?? []) {
-      names.set(declared.key.toLowerCase(), declared.key);
-    }
-    for (const text of texts) {
-      for (const { name } of tmQxParameters(text)) {
-        if (!names.has(name.toLowerCase())) {
-          names.set(name.toLowerCase(), name);
-        }
-      }
-    }
-    return [...names.values()];
-  });
-
   /** Registers the filter's and the having's carets with the "Add to" menu while the column shows. */
   constructor() {
     const insert = (editor: TmExpressionEditor | undefined, text: string): boolean => {
@@ -538,6 +515,26 @@ export class TmStudioDefinition {
    */
   protected text(key: string, params?: Readonly<Record<string, unknown>>): string {
     return this.state.text(key, params);
+  }
+
+  /**
+   * A section's problem count, such as "2 problems".
+   *
+   * @param count - The count.
+   * @returns The text.
+   */
+  protected problems(count: number): string {
+    return this.#l10n.ɵtext('tm.queryex.problems', { count })();
+  }
+
+  /**
+   * An order expression's pointer in the written document.
+   *
+   * @param index - The order item.
+   * @returns The pointer.
+   */
+  protected orderPointer(index: number): string {
+    return `/${ɵTM_STUDIO_BLOCKS[this.state.kind()]}/orderBy/${index}/expr`;
   }
 
   /**
