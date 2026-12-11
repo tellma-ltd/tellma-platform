@@ -354,8 +354,11 @@ describe('the search picker page', () => {
       await field.typeQuery(text);
       await tmSettle();
     }
+    // A picker opened over another mounts a frame or more after the click; until then the one
+    // below is the topmost and already settled, so the wait also needs one more picker page.
+    const opened = document.querySelectorAll('tm-search-picker-page').length;
     await field.clickMagnifier();
-    await tmSettleUntil(pickerSettled, 'the picker page settles');
+    await tmSettleUntil(() => document.querySelectorAll('tm-search-picker-page').length > opened && pickerSettled(), 'the picker page opens and settles');
   }
 
   /** The routed page's customer field. */
