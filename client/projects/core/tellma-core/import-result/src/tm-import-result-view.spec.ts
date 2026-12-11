@@ -6,11 +6,11 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { TmJsonObject } from '@tellma/core';
+import { type TmJsonObject, TmLocalization, tmEnglish } from '@tellma/core';
 import { TmImportResultHarness } from '@tellma/core-testing';
 import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 
-import { tmAppRig, tmSettle } from '../../src/routes/tm-app.testing.util';
+import { tmAppRig, type TmAppRigOptions, tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { ɵTM_IMPORT_RESULT_STRINGS_EN } from './tm-import-result-strings';
 import { TmImportResultView } from './tm-import-result-view';
 
@@ -18,8 +18,15 @@ import { TmImportResultView } from './tm-import-result-view';
 // counts, child counts and warnings; a stopped import's saved rows; a
 // refused import's problem body with its errors, the count past the listed
 // ones and Copy errors' text; a failed background import's stored result,
-// whose members are flat; and the running bar. Then its Arabic against its
-// English.
+// whose members are flat, and a refusal of the caller's access it stored,
+// rendered from the server's packs in English and in Arabic; and the
+// running bar. Then its Arabic against its English.
+
+/** The server's message of a background import's denied save, as Core's English pack holds it. */
+const FORBIDDEN_EN = '{refusal, select, noGrant {This import needs “{resourceLabel}: {actionLabel}”. Ask your administrator to grant it.} outsideFilter {Your “{resourceLabel}: {actionLabel}” permission covers only some of the records this import saves. Ask your administrator if you need them.} restrictedPath {This import can’t read {path} of {resourceLabel}. Ask your administrator if you need it.} other {You don’t have permission for this import. Ask your administrator for access.}}';
+
+/** The same message as Core's Arabic pack holds it. */
+const FORBIDDEN_AR = '{refusal, select, noGrant {يتطلب هذا الاستيراد صلاحية «{resourceLabel}: {actionLabel}». اطلب من المسؤول منحك إياها.} outsideFilter {صلاحيتك «{resourceLabel}: {actionLabel}» تشمل بعض السجلات التي يحفظها هذا الاستيراد فقط. اطلب من المسؤول ذلك إن كنت تحتاج إليها.} restrictedPath {لا يمكن لهذا الاستيراد قراءة {path} في {resourceLabel}. اطلب من المسؤول ذلك إن كنت تحتاج إليه.} other {ليست لديك صلاحية لهذا الاستيراد. اطلب من المسؤول منحك الوصول.}}';
 
 /** A page showing the view over a result the spec sets. */
 @Component({
@@ -51,10 +58,11 @@ interface TmRig {
  *
  * @param result - The result.
  * @param running - Whether the import runs.
+ * @param options - The app's languages and strings; the rig's when omitted.
  * @returns What the spec drives.
  */
-async function render(result: TmJsonObject | null, running = false): Promise<TmRig> {
-  await tmAppRig();
+async function render(result: TmJsonObject | null, running = false, options: TmAppRigOptions = {}): Promise<TmRig> {
+  await tmAppRig(options);
   const fixture = TestBed.createComponent(TmResultPage);
   fixture.componentInstance.result.set(result);
   fixture.componentInstance.running.set(running);
@@ -113,6 +121,38 @@ describe('TmImportResultView', () => {
     const { view } = await render({ errors: [{ code: 'Excel.Import.Unknown', sheet: 'Customers', row: 2 }], totalErrors: 1, committedRowRanges: [] });
     expect(await view.getErrors()).toBe('1 error');
     expect(await view.getLines()).toEqual([{ sheet: 'Customers', row: '2', column: '', message: 'Excel.Import.Unknown' }]);
+  });
+
+  it("renders a stored refusal of the caller's access from the server's packs, with its labels, in English and in Arabic", async () => {
+    const denied: TmJsonObject = {
+      errors: [
+        {
+          code: 'Excel.Import.Forbidden',
+          arguments: {
+            resource: 'acme.Customer',
+            action: 'Save',
+            reason: 'outside-filter',
+            path: null,
+            refusal: 'outsideFilter',
+            resourceLabel: 'Customers',
+            actionLabel: 'Save',
+          },
+        },
+      ],
+      totalErrors: 1,
+      committedRowRanges: [],
+    };
+    const { view } = await render(denied, false, {
+      languages: [tmEnglish(), { code: 'ar', dir: 'rtl', strings: () => Promise.resolve({ tm: {}, tmUi: {} }) }],
+      strings: { en: { Excel_Import_Forbidden: FORBIDDEN_EN }, ar: { Excel_Import_Forbidden: FORBIDDEN_AR } },
+    });
+    const message = async (): Promise<string> => (await view.getLines())[0]!.message;
+    expect(await message()).toBe('Your “Customers: Save” permission covers only some of the records this import saves. Ask your administrator if you need them.');
+
+    TestBed.inject(TmLocalization).setLanguage('ar');
+    await tmSettleUntil(() => document.documentElement.dir === 'rtl', 'Arabic loads');
+    await tmSettle();
+    expect(await message()).toBe('صلاحيتك «Customers: Save» تشمل بعض السجلات التي يحفظها هذا الاستيراد فقط. اطلب من المسؤول ذلك إن كنت تحتاج إليها.');
   });
 
   it('shows the running bar while the import runs, and nothing else until its result', async () => {

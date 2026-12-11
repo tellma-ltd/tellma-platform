@@ -200,9 +200,15 @@ namespace Tellma.Core.IntegrationTests.Excel
             await fixture.RevokeAsync(RevokedId);
             PolledJob polled = Assert.Single(await fixture.PollAsync());
 
-            Ended(polled, JobStatus.Failed, "forbidden");
+            // --- One attempt, failed with the codec's code for the denial, its resource and action also as labels ---
+            Ended(polled, JobStatus.Failed, ExcelErrorCodes.ExportForbidden);
             JobRow failed = await fixture.JobAsync(accepted.JobId);
             Assert.Equal(1, failed.Attempts);
+            using var denial = JsonDocument.Parse((string)failed.Columns["ErrorArgumentsJson"]!);
+            JsonElement denied = denial.RootElement;
+            Assert.Equal((Widgets, AccessActions.Read, "no-grant"), (denied.GetProperty("resource").GetString(), denied.GetProperty("action").GetString(), denied.GetProperty("reason").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(denied.GetProperty("resourceLabel").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(denied.GetProperty("actionLabel").GetString()));
             Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Exports];"));
             Assert.DoesNotContain(fixture.Notices.Raised, static notice => notice.Type == ExcelJobs.ExportReadyType);
         }
@@ -536,9 +542,29 @@ namespace Tellma.Core.IntegrationTests.Excel
             Ended(polled, JobStatus.Failed, ExcelErrorCodes.ImportFailed);
             using var result = JsonDocument.Parse((string)(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]!);
             JsonElement error = Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray());
-            Assert.Equal("forbidden", error.GetProperty("code").GetString());
+            Assert.Equal(ExcelErrorCodes.ImportForbidden, error.GetProperty("code").GetString());
+            JsonElement denied = error.GetProperty("arguments");
+            Assert.Equal((Widgets, AccessActions.Save, "outside-filter"), (denied.GetProperty("resource").GetString(), denied.GetProperty("action").GetString(), denied.GetProperty("reason").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(denied.GetProperty("resourceLabel").GetString()));
             Assert.False(error.TryGetProperty("sheet", out _) || error.TryGetProperty("row", out _) || error.TryGetProperty("column", out _));
             Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] IN ('OK-1', 'NO-1');"));
+        }
+
+        [Fact]
+        public async Task A_background_import_whose_save_asks_for_a_recent_sign_in_fails_once_with_the_refusal_on_its_row()
+        {
+            (byte[] template, ImportPlan plan) = await TemplateAsync(CoreResources.Role);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Row(("Name", "Imported role"), ("Code", "IMP-1"), ("IsPublic", false))]));
+
+            // --- The start passes its step-up bar; the job's scope has no sign-in to show the role's save ---
+            JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest(), CoreResources.Role);
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ImportFailed);
+
+            // --- One attempt, its refusal on the row, nothing saved ---
+            Assert.Equal(1, (await fixture.JobAsync(accepted.JobId)).Attempts);
+            using var result = JsonDocument.Parse((string)(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]!);
+            Assert.Equal(ExcelErrorCodes.ImportStepUpRequired, Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
+            Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] = 'IMP-1';"));
         }
 
         [Fact]
@@ -555,7 +581,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             Assert.Equal(1, State(await fixture.JobAsync(accepted.JobId)).NextRow);
             Assert.Equal((1, 0), (await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'OK-1';"), await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'NO-1';")));
             using var result = JsonDocument.Parse((string)(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]!);
-            Assert.Equal("forbidden", Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
+            Assert.Equal(ExcelErrorCodes.ImportForbidden, Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
             Assert.Equal(
                 [(2, 2)],
                 result.RootElement.GetProperty("committedRowRanges").EnumerateArray().Select(static range => (range.GetProperty("from").GetInt32(), range.GetProperty("to").GetInt32())));
@@ -766,8 +792,14 @@ namespace Tellma.Core.IntegrationTests.Excel
             InvalidQueryException synchronous = await Assert.ThrowsAsync<InvalidQueryException>(() => InvokeAsync(ImporterId, Widgets, "export", request));
             JobAccepted accepted = Assert.IsType<JobAccepted>(await InvokeAsync(ImporterId, Widgets, "export/start", request));
 
-            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, synchronous.Diagnostics[0].Code);
-            Assert.Equal(1, (await fixture.JobAsync(accepted.JobId)).Attempts);
+            // --- One attempt, failed with the codec's code, which carries the diagnostic's code and its message ---
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ExportInvalidQuery);
+            JobRow failed = await fixture.JobAsync(accepted.JobId);
+            Assert.Equal(1, failed.Attempts);
+            using var diagnostic = JsonDocument.Parse((string)failed.Columns["ErrorArgumentsJson"]!);
+            Assert.Equal(synchronous.Diagnostics[0].Code, diagnostic.RootElement.GetProperty("code").GetString());
+            string? detail = diagnostic.RootElement.GetProperty("detail").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(detail) || detail == synchronous.Diagnostics[0].Code, $"The diagnostic's message was not rendered: {detail}");
             Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Exports];"));
         }
 

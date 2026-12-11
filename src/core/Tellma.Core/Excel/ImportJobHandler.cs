@@ -11,11 +11,11 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
-using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Localization;
 
 namespace Tellma.Core.Excel
 {
@@ -38,6 +38,7 @@ namespace Tellma.Core.Excel
     /// <param name="options">The codec's options: the chunk size, the atomic ceiling and the errors reported.</param>
     /// <param name="metrics">The codec's instruments.</param>
     /// <param name="loggers">The logger factory.</param>
+    /// <param name="texts">Renders a refusal's labels in the requester's language.</param>
     [JobHandler(
         ExcelJobs.ImportHandlerKey,
         BatchSize = 1,
@@ -54,7 +55,8 @@ namespace Tellma.Core.Excel
         IOpenWriteHost host,
         IOptions<ExcelOptions> options,
         ExcelMetrics metrics,
-        ILoggerFactory loggers) : IEntityJobHandler<Import>, IEnlists<Import>
+        ILoggerFactory loggers,
+        ResourceTexts texts) : IEntityJobHandler<Import>, IEnlists<Import>
     {
         /// <summary>The codec's options.</summary>
         private readonly ExcelOptions _options = (options ?? throw new ArgumentNullException(nameof(options))).Value;
@@ -255,17 +257,15 @@ namespace Tellma.Core.Excel
         /// </summary>
         /// <param name="failure">The failure.</param>
         /// <returns>The errors, or null.</returns>
-        private static ImportException? Refusal(Exception failure)
+        private ImportException? Refusal(Exception failure)
         {
-            return failure switch
-            {
-                ImportException refused => refused,
-                ForbiddenException or BadRequestException => new ImportException(
-                    [new ImportError(Sheet: null, Row: null, Column: null, Header: null, Property: null, ((TellmaException)failure).Code, ((TellmaException)failure).Arguments)],
-                    totalErrors: 1,
-                    committedRowRanges: []),
-                _ => null,
-            };
+            // A refusal of the caller's access, a step-up or a person's own action among them, is
+            // recorded once: a job's scope can never give what it asks for, so no retry gets past it.
+            return failure is ImportException refused
+                ? refused
+                : ExcelJobRefusals.Import(failure, texts) is ImportError error
+                    ? new ImportException([error], totalErrors: 1, committedRowRanges: [])
+                    : null;
         }
 
         /// <summary>

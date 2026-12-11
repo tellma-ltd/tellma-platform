@@ -34,8 +34,10 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // again; a 422 shows its errors, with Back and Choose another file, and Import
 // anyway when every error is a warning to confirm, sending the import again
 // with their codes; a large file starts in the background and closes the
-// dialog; a stopped import names the rows it saved; a file too large or a
-// first inspection that fails says why under the drop zone, and a later one
+// dialog, as does a file the tab's import finds too large after all, sent
+// once to the background; a stopped import names the rows it saved; a file
+// too large or a first inspection that fails says why under the drop zone,
+// a first inspection that asks for a step-up also presents it, and a later one
 // keeps the check, while another file starts from nothing of the last
 // one's; Import anyway over a refusal listing some of its warnings confirms
 // every round's codes, and a refusal mixing a warning with an error offers
@@ -488,6 +490,26 @@ describe('the search page’s import dialog', () => {
     expect(events(opened.rig, 'tm.search.import').at(-1)).toEqual({ stage: 'started', mode: 'insert', rows: '10001+' });
   });
 
+  it('sends a file the tab’s import finds too large to the background once, as it is, and closes', async () => {
+    const opened = await open();
+    const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+    opened.api.respond('customers/import', () => {
+      throw refusal([{ code: 'Excel.Import.TooLargeForSynchronous', arguments: { rows: '30000', maxRows: '10000', bytes: '4', maxBytes: '16777216' } }]);
+    });
+    opened.api.respond('customers/import/start', { jobId: 92, resourceId: 5 });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+
+    await dialog.import();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+    const sent = calls(opened.api, 'customers/import');
+    const background = calls(opened.api, 'customers/import/start');
+    expect([sent.length, background.length]).toEqual([1, 1]);
+    expect(background[0]!.body).toEqual({ ...(sent[0]!.body as TmJsonObject), atomic: false });
+    expect(started).toHaveBeenCalledWith(92);
+    expect(events(opened.rig, 'tm.search.import').at(-1)).toEqual({ stage: 'started', mode: 'insert', rows: '0-100' });
+  });
+
   it('names the rows a stopped import saved', async () => {
     const opened = await open();
     opened.api.respond('customers/import', { inserted: 40, updated: 0, warnings: [], stopped: true, committedRowRanges: [{ from: 2, to: 41 }] });
@@ -502,9 +524,27 @@ describe('the search page’s import dialog', () => {
     const opened = await open(() => {
       throw new TmApiError({ kind: 'offline', code: 'network' });
     });
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
     const dialog = await openDialog(opened);
     await dialog.chooseFile(FILE);
     await tmSettleUntil(() => document.querySelector('[data-tm-import-problem]') !== null, 'the problem shows');
+    expect(await dialog.getStep()).toBe('file');
+    expect(await dialog.getProblem()).not.toBeNull();
+    expect(presented).not.toHaveBeenCalled();
+  });
+
+  it('presents the step-up a first inspection asks for, so Continue signs in again, and keeps the file step', async () => {
+    const opened = await open(() => {
+      throw new TmApiError({ kind: 'step-up', status: 401, code: 'step-up-required' });
+    });
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    const dialog = await openDialog(opened);
+
+    await dialog.chooseFile(FILE);
+    await tmSettleUntil(() => presented.mock.calls.length === 1, 'the step-up is presented');
+    expect(presented.mock.calls[0]![0].kind).toBe('step-up');
     expect(await dialog.getStep()).toBe('file');
     expect(await dialog.getProblem()).not.toBeNull();
   });
