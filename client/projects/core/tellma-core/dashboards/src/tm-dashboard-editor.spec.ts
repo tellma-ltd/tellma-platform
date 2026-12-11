@@ -9,7 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { getDebugNode } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { TmApiError, type TmClientMetadata, type TmDashboardWidgetModel, type TmJson, type TmJsonObject } from '@tellma/core';
+import { TmApiError, TmLocalization, type TmClientMetadata, type TmDashboardWidgetModel, type TmJson, type TmJsonObject } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type TmDetailsContext } from '@tellma/core/details';
 import {
   TmDashboardEditorHarness,
@@ -588,6 +588,27 @@ describe('the dashboard editor', () => {
     expect(await added.isGripFocused()).toBe(true);
     expect(announced()).toContain('Added Open orders.');
     expect(telemetry('tm.dashboard.edited')).toEqual([{ op: 'add', via: 'menu' }]);
+  });
+
+  it("titles a new dashboard's Other list, and asks only for the report titles of the active content slot", async () => {
+    galleryReport();
+    // The page registers the entry point's strings itself: on a new dashboard no grid renders to do so.
+    const registered = vi.spyOn(TestBed.inject(TmLocalization), 'ɵregisterStrings');
+    await rig.router.navigateByUrl('/17/dashboards/new');
+    await tmSettleUntil(() => document.querySelector('.tm-dashboard-editor__first') !== null, 'the empty canvas shows');
+    await tmSettle();
+    expect(registered.mock.calls.map(([scope]) => scope)).toContain('dashboard');
+    await invoke('dashboard.add-widget');
+    await tmSettleUntil(() => document.querySelector('.tm-dashboard-gallery__title') !== null, 'the gallery opens');
+    await tmSettle();
+
+    // A tenant's schema has only the title slots its languages use.
+    expect(calls('reports/query').map((call) => (call.body as { readonly select: string }).select)).toEqual(['Id,Title']);
+    // No grid has rendered on a new dashboard, and the Other list still reads its types' titles.
+    const gallery = await documentLoader().getHarness(TmDashboardGalleryHarness);
+    await gallery.showKind('Other');
+    await tmSettle();
+    expect(await gallery.getEntries('other')).toContain('Recently visited');
   });
 
   it("opens an added report's dialog when a required parameter has no source, and refuses its report default there", async () => {

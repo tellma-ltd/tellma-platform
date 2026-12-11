@@ -67,6 +67,7 @@ import { TmDashboardGrid, type TmTileState } from './tm-dashboard-grid';
 import type { TmDashboardTile } from './tm-dashboard-tile';
 import { tmDashboardModel, type TmDashboardModel } from './tm-dashboard-model';
 import { ɵtmDashboardPageStrings } from './tm-dashboard-page-strings';
+import { tmPrepareDashboards } from './tm-dashboard-setup';
 
 // The stored dashboard's page (spec 0035 §12), the `core.Dashboard` details
 // host's `page` hatch and a chunk of its own. The host draws the compact
@@ -381,8 +382,11 @@ export class TmDashboardPage {
     run: () => this.grid()?.refreshAll(),
   };
 
-  /** Registers its glyphs, reads the arguments, and registers its actions, page context, page state and telemetry. */
+  /** Registers its glyphs and strings, reads the arguments, and registers its actions, page context, page state and telemetry. */
   constructor() {
+    // --- The entry point's strings and glyphs, which the editor's tiles and gallery read even where no grid renders, as on a new dashboard ---
+    tmPrepareDashboards();
+
     // --- The glyphs the page draws that the app has not registered ---
     const icons = inject(TmIconRegistry);
     const missing = Object.entries(ICONS).filter(([name]) => icons.get(name) === undefined);

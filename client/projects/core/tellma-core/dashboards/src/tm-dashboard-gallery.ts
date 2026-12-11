@@ -28,6 +28,7 @@ import {
   type TmReportRef,
   type TmWidgetDefinition,
   type TmWidgetReportSummary,
+  type TmWidgetTypeDeclaration,
 } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
@@ -196,11 +197,9 @@ const TAKE = 50;
     }
     .tm-dashboard-gallery__description,
     .tm-dashboard-gallery__empty {
+      margin: 0;
       color: var(--text-secondary);
       font-size: var(--text-xs);
-    }
-    .tm-dashboard-gallery__empty {
-      margin: 0;
     }
   `,
 })
@@ -246,10 +245,12 @@ export class ɵTmDashboardGallery {
 
   /** The saved reports that match the search, by title. */
   protected readonly saved = resource({
-    params: () => ({ search: this.search().trim() }),
+    params: () => ({ search: this.search().trim(), slot: this.#l10n.contentSlot() }),
     loader: async ({ params, abortSignal }) => {
       await this.#entities.load();
-      const body = { select: 'Id,Title,Title2,Title3', ...(params.search !== '' && { search: params.search }), orderBy: 'Title', take: TAKE };
+      // The first title and the active slot's: a tenant's schema has only the title slots its languages use.
+      const select = `Id,Title${params.slot > 1 ? `,Title${String(params.slot)}` : ''}`;
+      const body = { select, ...(params.search !== '' && { search: params.search }), orderBy: 'Title', take: TAKE };
       const page = await this.#api.read<{ readonly rows: TmQueryRowSet }>('reports/query', body, { signal: abortSignal });
       return tmRowsToObjects(this.#entities.get('core.Report'), page.rows);
     },
@@ -260,7 +261,8 @@ export class ɵTmDashboardGallery {
     const slot = this.#l10n.contentSlot();
     return (this.saved.hasValue() ? this.saved.value() : []).map((row) => {
       const id = Number(row['id']);
-      const own = row[slot === 1 ? 'title' : `title${String(slot)}`];
+      // The first slot has no `title1`, so it takes `title`, as an empty title in another slot does.
+      const own = row[`title${String(slot)}`];
       return {
         id: `id:${String(id)}`,
         title: (typeof own === 'string' && own.trim() !== '' ? own : String(row['title'] ?? '')).trim(),
@@ -273,8 +275,8 @@ export class ɵTmDashboardGallery {
 
   /** Other: the registered types other than the report widget, whose permission passes. */
   protected readonly others: Signal<readonly TmGalleryEntry[]> = computed(() =>
-    this.#declarations.widgets
-      .map((declaration) => declaration as typeof declaration & Partial<TmWidgetDefinition>)
+    // A declaration that carries its component is a definition: the assertion only widens its type.
+    (this.#declarations.widgets as readonly (TmWidgetTypeDeclaration & Partial<TmWidgetDefinition>)[])
       .filter((declaration) => declaration.key !== 'core.report' && declaration.component !== undefined)
       .filter((declaration) => declaration.requires === undefined || this.#permissions.can(declaration.requires[0], declaration.requires[1])())
       .map((declaration) => ({

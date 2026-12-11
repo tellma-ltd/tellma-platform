@@ -120,6 +120,8 @@ test.describe('dashboard keyboard', () => {
       await pressUntilFocused(page, 'Tab', EDITOR.kinds);
       await page.keyboard.press(end);
       await expect(page.locator('tm-dashboard-gallery [data-group="other"]')).toBeVisible();
+      // Titled, even on a new dashboard, where no grid has rendered before the editor.
+      await expect(page.locator(EDITOR.entry).filter({ hasText: text.recents })).toBeVisible();
       await focusEntry(page, text.recents);
       await page.keyboard.press('Enter');
       await expect(page.locator('tm-dashboard-gallery')).toHaveCount(0);
