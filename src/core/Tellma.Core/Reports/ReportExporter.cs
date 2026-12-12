@@ -17,7 +17,9 @@ using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Crud.Query;
 using Tellma.Core.Excel;
+using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
 {
@@ -238,20 +240,75 @@ namespace Tellma.Core.Reports
                     continue;
                 }
 
-                // --- The value binds its member's type, else it is refused naming the parameter's type ---
+                // --- The value converts by its parameter's type, as a run's does, then binds its member's type; else it is refused naming the parameter's type ---
                 Type member = type.GetProperty(parameter.Key, BindingFlags.Public | BindingFlags.Instance)?.PropertyType ?? typeof(JsonElement);
-                try
+                if (Member(parameter, member, given) is JsonNode bound)
                 {
-                    _ = JsonSerializer.Deserialize(given, member, TellmaJson.Options);
-                    body[parameter.Key] = JsonNode.Parse(given.GetRawText());
+                    body[parameter.Key] = bound;
                 }
-                catch (Exception failure) when (failure is JsonException or NotSupportedException or FormatException or OverflowException or InvalidOperationException)
+                else
                 {
                     errors.Add(Error(parameter.Key, ReportValidationCodes.ArgumentInvalid, ("key", parameter.Key), ("type", parameter.Type)));
                 }
             }
 
             return errors.Count > 0 ? throw new ValidationException(errors) : body.Deserialize(type, TellmaJson.Options);
+        }
+
+        // Spec 0033 §4.3: an argument converts by the scalar grammars of its parameter's type, or
+        // from its URL text, whichever route carries it. A result echoes a number as the wire's
+        // decimal text, so an export that sends a run's echo back (spec 0034 §9) hands an integer
+        // member "1012" rather than 1012; the member binds the converted value, written in the
+        // member's own type, and a fraction or a value past the range of an integer member is refused.
+        /// <summary>
+        ///     One argument as its arguments record's member binds it: converted by its parameter's
+        ///     type, as a run converts it, then written as the member's type.
+        /// </summary>
+        /// <param name="parameter">The parameter.</param>
+        /// <param name="member">The member's type.</param>
+        /// <param name="given">The argument, not null.</param>
+        /// <returns>The member's JSON value; null when the argument does not bind.</returns>
+        private static JsonNode? Member(CodedReportParameter parameter, Type member, JsonElement given)
+        {
+            // --- A parameter of a type the grammars know: converted, then narrowed to the member's type ---
+            Type underlying = Nullable.GetUnderlyingType(member) ?? member;
+            if (ReportValidator.ParameterType(parameter.Type) is (_, QueryexType declared))
+            {
+                return QueryArgumentValues.TryConvert(declared, given, urlText: true, out object? converted) && Narrow(converted!, underlying) is object typed
+                    ? JsonSerializer.SerializeToNode(typed, underlying, TellmaJson.Options)
+                    : null;
+            }
+
+            // --- Otherwise the member's own binding judges the value as it was sent ---
+            try
+            {
+                _ = JsonSerializer.Deserialize(given, member, TellmaJson.Options);
+                return JsonNode.Parse(given.GetRawText());
+            }
+            catch (Exception failure) when (failure is JsonException or NotSupportedException or FormatException or OverflowException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>A converted argument as a value of its member's type: a number narrowed to an integer member exactly, any other value as it is.</summary>
+        /// <param name="value">The converted argument.</param>
+        /// <param name="member">The member's type, its nullable wrapper removed.</param>
+        /// <returns>The value; null when it is a fraction or out of range for an integer member, or of another type than the member's.</returns>
+        private static object? Narrow(object value, Type member)
+        {
+            if (member.IsInstanceOfType(value))
+            {
+                return value;
+            }
+
+            // A number arrives as a decimal; an integer member takes it whole and within its range only.
+            return value is not decimal number || decimal.Truncate(number) != number ? null : member switch
+            {
+                _ when member == typeof(int) && number is >= int.MinValue and <= int.MaxValue => (int)number,
+                _ when member == typeof(long) && number is >= long.MinValue and <= long.MaxValue => (long)number,
+                _ => null,
+            };
         }
 
         /// <summary>A coded report's custom export: its export action invoked under the report's securable.</summary>

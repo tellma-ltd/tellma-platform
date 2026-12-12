@@ -437,9 +437,9 @@ export class ɵTmReportFormat {
   }
 
   /**
-   * A navigation cell's display-name row: its values under the JSON names
-   * (camelCase) of the display-name columns, which arrive in the order the
-   * display names read them. Made once per cell.
+   * A navigation cell's display-name row: its values under the wire names
+   * the target entity's metadata gives the display-name columns, which
+   * arrive in the order the display names read them. Made once per cell.
    *
    * @param entity - The target entity.
    * @param values - The id, then the display-name columns.
@@ -453,8 +453,11 @@ export class ɵTmReportFormat {
     }
     let row = this.#rows.get(values);
     if (row === undefined) {
+      // The metadata's JSON names, never a casing rule of our own: the server
+      // names an acronym-led property such as SKU `sku`, not `sKU`.
       const names = this.#names.select(entity);
-      row = Object.fromEntries(names.map((name, index) => [name.charAt(0).toLowerCase() + name.slice(1), values[index] ?? null]));
+      const descriptor = this.#entities.get(entity);
+      row = Object.fromEntries(names.map((name, index) => [descriptor.property(name)?.json ?? name, values[index] ?? null]));
       this.#rows.set(values, row);
     }
     return row;

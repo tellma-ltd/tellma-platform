@@ -85,6 +85,12 @@ export interface TmReportColumn {
   readonly axis?: number;
   /** Whether a pivot dimension opens expanded. */
   readonly expand?: boolean;
+  /**
+   * A pivot dimension's member order, sent only when descending: a
+   * navigation's or a text's members, sorted again by their labels, follow
+   * it.
+   */
+  readonly order?: 'asc' | 'desc';
 }
 
 /** How a list row opens its record. */

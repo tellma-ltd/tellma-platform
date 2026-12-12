@@ -6,6 +6,7 @@
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
@@ -16,11 +17,14 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
+using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore.Problems;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Core.IntegrationTests.Data;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 using Tellma.Core.Reports;
 using Tellma.Testing.Entities;
@@ -311,6 +315,78 @@ namespace Tellma.Core.IntegrationTests.Reports
         }
 
         [Fact]
+        public async Task A_coded_reports_integer_argument_binds_from_its_runs_own_echo_and_as_a_number_and_a_fraction_is_refused()
+        {
+            await using ServiceProvider instance = CreateInstance();
+            string subject = await CallerAsync("Numbered export", ReadWidgets, RunExported);
+
+            // --- The run's echo writes the number as the wire's decimal text; the export takes the echo back as it is ---
+            ReportResult run;
+            await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: instance))
+            {
+                ApiActionDescriptor action = scope.ServiceProvider.GetRequiredService<CodedReportRegistry>().ActionOf(ExportedReports.NumberedKey)!;
+                run = Assert.IsType<ReportResult>(await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(action, new NumberedArguments(3), Token));
+            }
+
+            ReportArgumentValue echoed = Assert.Single(run.Arguments);
+            Assert.Equal("\"3\"", echoed.Value?.GetRawText());
+            var echo = run.Arguments.ToDictionary(static argument => argument.Key, static argument => argument.Value!.Value, StringComparer.Ordinal);
+            await using (ExportOutcome outcome = await ExportAsync(subject, new ReportExportRequest(null, null, ExportedReports.NumberedKey, echo), instance))
+            {
+                Assert.Equal(["W1", "W2", "W3"], Sheet(outcome.Workbook).Skip(1).Select(static row => row["A"]));
+            }
+
+            // --- The background start binds the echo the same way, and a JSON number binds as before ---
+            _ = await StartAsync(subject, new ReportExportRequest(null, null, ExportedReports.NumberedKey, echo), instance);
+            await using (ExportOutcome number = await ExportAsync(subject, Coded(ExportedReports.NumberedKey, ("maxId", "2")), instance))
+            {
+                Assert.Equal(["W1", "W2"], Sheet(number.Workbook).Skip(1).Select(static row => row["A"]));
+            }
+
+            // --- A fraction, a number past the member's range and text that is no number are refused at the key ---
+            foreach (string refused in (string[])["\"2.5\"", "2.5", "3000000000", "\"three\""])
+            {
+                ValidationException invalid = await Assert.ThrowsAsync<ValidationException>(() => ExportAsync(subject, Coded(ExportedReports.NumberedKey, ("maxId", refused)), instance));
+                ValidationError error = Assert.Single(invalid.Errors);
+                Assert.Equal(("arguments.maxId", ReportValidationCodes.ArgumentInvalid), (ValidationPaths.Render(error.Path, ValidationRoot.Body), error.Code));
+            }
+        }
+
+        [Fact]
+        public async Task An_export_sending_null_for_a_defaulted_argument_omits_it_as_the_run_did_while_an_absent_one_takes_the_default()
+        {
+            string subject = await CallerAsync("Explicit omission", ReadWidgets);
+            const string Document = /*lang=json,strict*/ """
+                {
+                  "formatVersion": 1,
+                  "parameters": [ { "key": "MinId", "type": "Numeric", "default": "3" } ],
+                  "filter": "Id >= @MinId",
+                  "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] }
+                }
+                """;
+
+            // --- The run a cleared field asks for: the default not applied, every widget shown, the parameter echoed as omitted ---
+            ReportRunRequest cleared = Run(ReportKind.List, Document) with
+            {
+                Arguments = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["MinId"] = JsonSerializer.SerializeToElement<object?>(null) },
+            };
+            ReportResult run;
+            await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject))
+            {
+                run = await ReportRunDatabase.RunAsync(scope, cleared);
+            }
+
+            Assert.Equal(ReportArgumentSource.Omitted, Assert.Single(run.Arguments).Source);
+            Assert.Equal(5, run.Table!.Rows.RowCount);
+
+            // --- Its export with the explicit null writes the same rows; one without the key takes the default ---
+            await using ExportOutcome omitted = await ExportAsync(subject, Export(ReportKind.List, Document) with { Arguments = cleared.Arguments });
+            Assert.Equal(["W1", "W2", "W3", "W4", "W5"], Sheet(omitted.Workbook).Skip(1).Select(static row => row["A"]));
+            await using ExportOutcome defaulted = await ExportAsync(subject, Export(ReportKind.List, Document));
+            Assert.Equal(["W3", "W4", "W5"], Sheet(defaulted.Workbook).Skip(1).Select(static row => row["A"]));
+        }
+
+        [Fact]
         public async Task A_coded_reports_arguments_are_refused_at_their_keys_and_a_key_twice_in_two_cases_is_a_bad_request()
         {
             await using ServiceProvider instance = CreateInstance();
@@ -393,6 +469,43 @@ namespace Tellma.Core.IntegrationTests.Reports
             List<Dictionary<string, string>> sheet = Sheet(outcome.Workbook);
             Assert.Equal(["W1", "W2", "W3", "W4", "W5", "Total"], sheet.Skip(1).Select(static row => row["A"]));
             Assert.Equal(80.5m, decimal.Parse(sheet[^1]["B"], NumberStyles.Float, CultureInfo.InvariantCulture));
+        }
+
+        [Fact]
+        public async Task A_background_exports_localization_becomes_the_scopes_context_so_its_report_runs_in_the_requests_language()
+        {
+            await fixture.SetSecondTenantSecondaryLanguageAsync("ar");
+            await using ServiceProvider bilingual = fixture.Connect.CreateInstance(static services => services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], []))));
+            try
+            {
+                // --- A stored report titled in both languages, and a reader with no stored language: the job scope negotiates English ---
+                string subject = await fixture.SeedSecondTenantCallerAsync("Job language", ReadWidgets);
+                int id = await fixture.NextReportIdAsync();
+                await fixture.SeedStandardAsync(ConnectDatabase.TenantB, id, ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""");
+                await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantB, Invariant($"UPDATE [core].[Reports] SET [Title2] = N'تقرير {id}' WHERE [Id] = {id};"));
+                await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, tenantId: ConnectDatabase.TenantB, services: bilingual);
+                IRequestContextAccessor accessor = scope.ServiceProvider.GetRequiredService<IRequestContextAccessor>();
+                RequestContext negotiated = accessor.Current;
+                Assert.Equal(1, negotiated.ContentLanguageIndex);
+
+                // --- The request asked for Arabic: entered, the scope's context reads Arabic, and the engine titles the run in slot 2 ---
+                ExcelContextFactory contexts = scope.ServiceProvider.GetRequiredService<ExcelContextFactory>();
+                LocalizationContext arabic = contexts.Localize(ExcelJobCulture.Of(negotiated) with { Culture = "ar-SA", Language = "ar" });
+                using (contexts.Enter(arabic))
+                {
+                    Assert.Equal((2, "ar", "ar-SA"), (accessor.Current.ContentLanguageIndex, accessor.Current.Language, accessor.Current.Culture));
+                    Assert.Equal(2, LocalizationScope.Current?.ContentLanguageIndex);
+                    Assert.Equal(Invariant($"تقرير {id}"), (await ReportRunDatabase.RunAsync(scope, new ReportRunRequest(id, null, null))).Title);
+                }
+
+                // --- Left, the scope's own context is back ---
+                Assert.Same(negotiated, accessor.Current);
+                Assert.Equal(Invariant($"Standard {id}"), (await ReportRunDatabase.RunAsync(scope, new ReportRunRequest(id, null, null))).Title);
+            }
+            finally
+            {
+                await fixture.SetSecondTenantSecondaryLanguageAsync(null);
+            }
         }
 
         [Fact]
@@ -706,6 +819,10 @@ namespace Tellma.Core.IntegrationTests.Reports
     /// <param name="Kind">The kind.</param>
     public sealed record ExportedArguments([property: ReportParameter(required: true, hasDefault: false)] string? Kind);
 
+    /// <summary>The arguments of the numbered report: optionally the highest widget id shown.</summary>
+    /// <param name="MaxId">The highest id; every widget when omitted.</param>
+    public sealed record NumberedArguments([property: ReportParameter(required: false, hasDefault: false)] int? MaxId);
+
     /// <summary>
     ///     The exported coded reports' feature, <c>exported</c>: a report the platform exports, one with
     ///     its own export action, and one a client renders, which has no export.
@@ -755,12 +872,25 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The key of the report without an export.</summary>
         public const string NoneKey = "exported-none";
 
+        /// <summary>The key of the report the platform exports whose argument is an integer.</summary>
+        public const string NumberedKey = "exported-numbered";
+
         /// <summary>The widgets of a kind, by code.</summary>
         private const string OfKind = /*lang=json,strict*/ """
             {
               "formatVersion": 1,
               "parameters": [ { "key": "Kind", "type": "String", "required": true } ],
               "filter": "Kind = @Kind",
+              "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] }
+            }
+            """;
+
+        /// <summary>The widgets up to an id, by code.</summary>
+        private const string UpTo = /*lang=json,strict*/ """
+            {
+              "formatVersion": 1,
+              "parameters": [ { "key": "MaxId", "type": "Numeric" } ],
+              "filter": "Id <= @MaxId",
               "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] }
             }
             """;
@@ -782,6 +912,24 @@ namespace Tellma.Core.IntegrationTests.Reports
             runs.RanPlatform();
             Dictionary<string, JsonElement> values = new(StringComparer.Ordinal) { ["Kind"] = JsonSerializer.SerializeToElement(arguments.Kind, TellmaJson.Options) };
             return results.RunAsync(ReportRunDatabase.Widgets, ReportKind.List, Document(OfKind), values, cancellationToken: cancellationToken);
+        }
+
+        /// <summary>The widgets up to an id; the platform exports it.</summary>
+        /// <param name="arguments">The arguments.</param>
+        /// <param name="cancellationToken">Cancels the run.</param>
+        /// <returns>The list, its id echoed as the engine echoes a number.</returns>
+        [ApiAction("numbered", Resource = Resource, Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true)]
+        [CodedReport(NumberedKey, "Exported_Numbered", ReportKind.List)]
+        public Task<ReportResult> NumberedAsync(NumberedArguments arguments, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(arguments);
+            Dictionary<string, JsonElement> values = new(StringComparer.Ordinal);
+            if (arguments.MaxId is int maxId)
+            {
+                values["MaxId"] = JsonSerializer.SerializeToElement(maxId, TellmaJson.Options);
+            }
+
+            return results.RunAsync(ReportRunDatabase.Widgets, ReportKind.List, Document(UpTo), values, cancellationToken: cancellationToken);
         }
 
         /// <summary>Every widget; exported by <see cref="CustomExportAsync" />.</summary>

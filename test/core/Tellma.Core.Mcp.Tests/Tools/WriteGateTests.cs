@@ -106,6 +106,19 @@ namespace Tellma.Core.Mcp.Tests.Tools
             }
         }
 
+        [Theory]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.Report","action":"run","input":{"inline":{"root":"core.User","kind":"List","document":{"formatVersion":1,"list":{"columns":[{"path":"Name"}]}}}}}""", "run")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.Report","action":"audience","input":{"id":1}}""", "audience")]
+        [InlineData(/*lang=json,strict*/ """{"entity":"core.Dashboard","action":"audience","input":{"id":1}}""", "audience")]
+        public async Task A_report_run_and_an_audience_are_answered_as_unknown_actions_outside_the_report_lanes(string arguments, string action)
+        {
+            string refused = await RefusedAsync(1, McpToolNames.Action, arguments);
+
+            using var problem = JsonDocument.Parse(refused);
+            Assert.Equal("bad-request", problem.RootElement.GetProperty("code").GetString());
+            Assert.Contains($"has no action '{action}'", problem.RootElement.GetProperty("detail").GetString()!, StringComparison.Ordinal);
+        }
+
         [Fact]
         public async Task A_hidden_action_is_answered_as_an_unknown_one()
         {

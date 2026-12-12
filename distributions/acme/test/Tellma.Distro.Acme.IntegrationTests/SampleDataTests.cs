@@ -856,7 +856,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     The credit exposure report exports by its key through the reports' export, and through its
         ///     start in a job the worker runs: its action runs under its own securable with the arguments
         ///     bound by key ignoring case, and each workbook, named by the report's title, holds the rows
-        ///     the report shows.
+        ///     the report shows; with a customer picked, the arguments the run echoes export as they are.
         /// </summary>
         /// <returns>A task that completes when the exports are checked.</returns>
         [Fact]
@@ -872,6 +872,17 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     new Permission { Resource = AcmeReports.CreditExposureResource, Action = AccessActions.Read },
                     new Permission { Resource = "acme.SalesInvoice", Action = AccessActions.Read },
                     new Permission { Resource = "acme.Customer", Action = AccessActions.Read });
+
+                // The sample posts no invoice: the open invoices 10 and 11 that the exposure sums test
+                // posts are posted here too when it has not run first, so a customer has a row to pick.
+                List<string> drafts = await ColumnAsync(
+                    development.Acme.TenantConnectionString(Sandbox),
+                    "SELECT CONCAT([Id], '') FROM [acme].[SalesInvoices] WHERE [SerialNumber] IN (10, 11) AND [IsPosted] = 0;");
+                if (drafts.Count > 0)
+                {
+                    EntityService<SalesInvoice, int> invoices = system.Services.GetRequiredService<EntityService<SalesInvoice, int>>();
+                    _ = await invoices.ExecuteActionAsync(SalesInvoiceService.PostAction, [.. drafts.Select(static id => int.Parse(id, CultureInfo.InvariantCulture))], null, new ActionOptions(), Token);
+                }
             }
 
             await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, member);
@@ -897,6 +908,19 @@ namespace Tellma.Distro.Acme.IntegrationTests
             // --- The same export started in the background: the worker runs the action in the job and keeps the workbook ---
             JobAccepted accepted = Assert.IsType<JobAccepted>(await ReportsActionAsync(scope, "export/start", new ReportExportRequest(null, null, AcmeReports.CreditExposureKey, arguments)));
             await AssertExportedAsync(accepted.JobId, outcome.Rows, shown.Title!);
+
+            // --- With a customer picked: the export sends the run's own echo back, which writes the customer as decimal text ---
+            Assert.True(shown.Table.Rows.RowCount > 0, "The sample data holds no open posted invoice.");
+            int customer = Convert.ToInt32(shown.Table.Rows.GetBuffer(shown.Table.ColumnOrdinals[0][0]).GetValue(0), CultureInfo.InvariantCulture);
+            ReportResult picked = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, customer));
+            var echoed = picked.Arguments
+                .Where(static argument => argument.Value is not null)
+                .ToDictionary(static argument => argument.Key, static argument => argument.Value!.Value, StringComparer.Ordinal);
+            Assert.Equal(JsonValueKind.String, echoed[nameof(CreditExposureArguments.Customer)].ValueKind);
+            await using ExportOutcome one = Assert.IsType<ExportOutcome>(await ReportsActionAsync(scope, "export", new ReportExportRequest(null, null, AcmeReports.CreditExposureKey, echoed)));
+            Assert.Equal((1, 1), (picked.Table!.Rows.RowCount, one.Rows));
+            JobAccepted started = Assert.IsType<JobAccepted>(await ReportsActionAsync(scope, "export/start", new ReportExportRequest(null, null, AcmeReports.CreditExposureKey, echoed)));
+            await AssertExportedAsync(started.JobId, 1, shown.Title!);
         }
 
         /// <summary>

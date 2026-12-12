@@ -413,10 +413,17 @@ namespace Tellma.Core.Reports
                     ReportPlannedTerm planned = Plan.Terms[index];
                     if (index < dimensions)
                     {
-                        // --- A dimension: its key column, its place on its axis ---
+                        // --- A dimension: its key column, its place on its axis, and a descending order, which a client re-sorting its members by text follows ---
                         (int axis, int position) = index < pivot.Rows.Count ? (0, index) : (1, index - pivot.Rows.Count);
                         ReportDimension dimension = axis == 0 ? pivot.Rows[position] : pivot.Columns[position];
-                        columns.Add(Column(planned, dimension, read.Columns[planned.Ordinals[0]]) with { Dimension = position, Axis = axis, Expand = dimension.Expand ?? true });
+                        bool descending = (axis == 0 ? layout.Rows[position] : layout.Columns[position]).Descending;
+                        columns.Add(Column(planned, dimension, read.Columns[planned.Ordinals[0]]) with
+                        {
+                            Dimension = position,
+                            Axis = axis,
+                            Expand = dimension.Expand ?? true,
+                            Order = descending ? ReportSortOrder.Desc : null,
+                        });
                     }
                     else if (index < dimensions + attributes.Count)
                     {

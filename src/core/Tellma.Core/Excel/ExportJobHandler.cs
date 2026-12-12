@@ -73,9 +73,9 @@ namespace Tellma.Core.Excel
             JobItem<Job> item = batch.Single;
             ExportJobArguments arguments = item.Arguments<ExportJobArguments>();
 
-            // --- The requester's localization, which the workbook, its labels and its messages render in ---
+            // --- The requester's localization, which the workbook, its labels and its messages render in, and a report runs in ---
             LocalizationContext localization = contexts.Localize(arguments.Culture);
-            using IDisposable culture = LocalizationScope.Enter(localization);
+            using IDisposable culture = contexts.Enter(localization);
             try
             {
                 await RunAsync(item, arguments, contexts.Create(localization)).ConfigureAwait(false);

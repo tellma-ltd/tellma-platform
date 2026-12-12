@@ -580,7 +580,7 @@ describe('TmReportHost', () => {
       expect(bodyOf(calls()[1])).toEqual({ id: 42, arguments: { CustomerId: 7 }, take: 200, includeCount: true });
     });
 
-    it("exports the shown result's arguments, its defaults as that run evaluated them, while another run is pending", async () => {
+    it("exports the shown result's arguments, its defaults as that run evaluated them and a cleared one as null, while another run is pending", async () => {
       const shown = tmReportResultFixture('List', {
         id: 42,
         root: 'acme.Customer',
@@ -603,7 +603,8 @@ describe('TmReportHost', () => {
 
       rig.api.respond('reports/export', { fileName: 'r.xlsx', contentType: 'application/octet-stream', blob: new Blob(['x']) });
       await page.host().export();
-      expect(bodyOf(calls('reports/export')[0])).toEqual({ id: 42, arguments: { From: '2026-01-01', To: '2026-12-09' } });
+      // The omitted Region is sent as null: an absent key would take its default on the server, which the screen's run did not.
+      expect(bodyOf(calls('reports/export')[0])).toEqual({ id: 42, arguments: { From: '2026-01-01', To: '2026-12-09', Region: null } });
     });
 
     it('reads the stored report once beside the run when it shows the bar without declarations, and never in a widget', async () => {

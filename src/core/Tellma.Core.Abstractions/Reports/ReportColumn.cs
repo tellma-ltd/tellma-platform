@@ -29,6 +29,11 @@ namespace Tellma.Core.Abstractions.Reports
     /// </param>
     /// <param name="Axis">A pivot dimension's or attribute's axis: 0 for rows, 1 for columns; null otherwise.</param>
     /// <param name="Expand">Whether a pivot dimension opens expanded; null otherwise.</param>
+    /// <param name="Order">
+    ///     A pivot dimension's member order when it is descending, which a client that sorts a
+    ///     navigation's or a text's members by their display text again follows; null otherwise,
+    ///     ascending.
+    /// </param>
     public sealed record ReportColumn(
         ReportColumnRole Role,
         ReportColumnKind Kind,
@@ -46,7 +51,8 @@ namespace Tellma.Core.Abstractions.Reports
         string? BlobKind,
         int? Dimension,
         int? Axis,
-        bool? Expand);
+        bool? Expand,
+        ReportSortOrder? Order = null);
 
     /// <summary>What a term is in a report's result.</summary>
     public enum ReportColumnRole
