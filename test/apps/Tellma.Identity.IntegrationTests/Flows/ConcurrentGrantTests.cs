@@ -152,8 +152,8 @@ namespace Tellma.Identity.IntegrationTests.Flows
         {
             // The session's row is deleted, as a sign-out's prune would, between the grant's read
             // of the registration and its insert. The insert's failure is not a lost race: the
-            // grant fails, and no code is issued under a session that no longer exists, which no
-            // logout could ever end.
+            // grant is refused as an ended session's is, and no code is issued under a session that
+            // no longer exists, which no logout could ever end.
             using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idgrantended", CliSeed);
             SessionEnder ender = new(factory.ConfigurationOverrides["TellmaIdentity:ConnectionString"]!, SessionEnder.Delete);
             factory.ServiceOverrides.Add(services => services.ConfigureDbContext<TellmaIdentityDbContext>(
@@ -170,12 +170,39 @@ namespace Tellma.Identity.IntegrationTests.Flows
         }
 
         [Fact]
+        public async Task A_grant_whose_session_is_deleted_while_it_updates_the_clients_registration_gets_no_code()
+        {
+            // The session's two grants leave two authorizations registered under it: one for
+            // tenant 17, then one with a further scope for tenant 18, which the client's row now
+            // names. A third grant for tenant 17 uses the first again, so its save only points the
+            // client's row back at it, inserting nothing. The session's row, and the client's with
+            // it, is deleted before that save: the update finds no row, which is the session having
+            // ended, not a failure, so the grant is refused as an ended session's is.
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idgrantdeleted", CliSeed);
+            SessionEnder ender = new(factory.ConfigurationOverrides["TellmaIdentity:ConnectionString"]!, SessionEnder.Delete);
+            factory.ServiceOverrides.Add(services => services.ConfigureDbContext<TellmaIdentityDbContext>(
+                (_, builder) => builder.AddInterceptors(ender)));
+            using OidcFlowClient flow = factory.CreateFlowClient();
+            await ConsentTests.SignInAsync(factory, flow, "deleted@example.com");
+            _ = await AuthorizeForCodeAsync(flow, Tenant17, DefaultScope);
+            _ = await AuthorizeForCodeAsync(flow, Tenant18, DefaultScope + " profile");
+            Assert.Equal(2, (await RegisteredAuthorizationIdsAsync(factory)).Count);
+
+            ender.Arm();
+            using HttpResponseMessage response = await AuthorizeAsync(flow, Tenant17);
+
+            Assert.True(ender.Ended, "The session was not ended while the client's registration was updated.");
+            AssertLoginRequired(response);
+            Assert.Empty(await RegisteredAuthorizationIdsAsync(factory));
+        }
+
+        [Fact]
         public async Task A_grant_under_a_session_whose_row_was_pruned_asks_the_client_to_sign_in_again()
         {
             // The session ended, and the sweep deleted its row once it was past retention, while the
             // browser kept its cookie, which the authority's cookie validation still accepts. The
             // grant must not register the client under the missing row: it is refused as an ended
-            // session's grant is, so the client signs the user in again, and nothing is recorded.
+            // session's grant is, telling the client to sign the user in again, and nothing is recorded.
             using StandaloneFactory factory = CreateFactory("idgrantpruned");
             using OidcFlowClient flow = factory.CreateFlowClient();
             await ConsentTests.SignInAsync(factory, flow, "pruned@example.com");
@@ -814,8 +841,8 @@ namespace Tellma.Identity.IntegrationTests.Flows
 
         /// <summary>
         ///     Once armed, ends the session from another connection when a save is about to
-        ///     register a client under it, between the grant's read of the registration and its
-        ///     insert. It acts once.
+        ///     register a client under it or update the client's registration, between the grant's
+        ///     read of the registration and its write. It acts once.
         /// </summary>
         /// <param name="connectionString">The store's connection string.</param>
         /// <param name="statement">How it ends the session, given the session's id as <c>@sid</c>.</param>
@@ -850,7 +877,7 @@ namespace Tellma.Identity.IntegrationTests.Flows
                 ArgumentNullException.ThrowIfNull(eventData);
                 IdentitySessionClient? registering = Volatile.Read(ref _armed) == 1 && eventData.Context is { } context
                     ? context.ChangeTracker.Entries<IdentitySessionClient>()
-                        .Where(static entry => entry.State == EntityState.Added)
+                        .Where(static entry => entry.State is EntityState.Added or EntityState.Modified)
                         .Select(static entry => entry.Entity)
                         .FirstOrDefault()
                     : null;

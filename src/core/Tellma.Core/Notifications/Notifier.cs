@@ -37,7 +37,10 @@ namespace Tellma.Core.Notifications
     ///         A run's requests share a type, a duplicate policy and a delivery, and no two of them
     ///         name one recipient under one duplicate key (compared as the database compares keys), so
     ///         the one statement does what one statement per request, in call order, would. A request
-    ///         that breaks the run starts the next.
+    ///         that breaks the run starts the next, and a request whose key leaves printable ASCII runs
+    ///         alone. The rows' creation times are the one difference: the statement stamps them, not
+    ///         each request, so a user's rows from one run fall to their ids in the inbox's order, and
+    ///         a row inserted for an earlier request lists above a row refreshed for a later one.
     ///     </para>
     ///     <para>
     ///         The first call on a batch registers the batch's one commit callback; every later
@@ -321,7 +324,9 @@ namespace Tellma.Core.Notifications
         /// <summary>
         ///     Cuts a call's shaped requests into runs, each written by one statement: a request joins
         ///     the run before it when it shares the run's shape and names none of the run's recipients
-        ///     under a duplicate key the run already names them under.
+        ///     under a duplicate key the run already names them under. A request whose duplicate key
+        ///     holds a character outside printable ASCII runs alone, since the database may compare
+        ///     such a key as equal to one this process calls different.
         /// </summary>
         /// <param name="shaped">The call's shaped requests, in call order.</param>
         /// <returns>The runs, in call order.</returns>
@@ -330,18 +335,24 @@ namespace Tellma.Core.Notifications
             List<NotificationRun> runs = [];
             List<ShapedNotification> run = [];
             HashSet<(int UserId, string Key)> keyed = new(KeyedRecipientComparer.Instance);
+            bool alone = false;
             foreach (ShapedNotification request in shaped)
             {
                 // A request whose writes could meet an earlier one's (the duplicate predicate of one
                 // reading the row of the other) ends the run, so their statements run in call order.
+                // Where a key leaves printable ASCII, the comparer here and the collation there are
+                // different implementations that need not agree, so such a request and the run
+                // around it are kept apart rather than trusted to differ.
+                bool unsure = request.DedupKey is string candidate && !IsPrintableAscii(candidate);
                 bool meets = request.DedupKey is string key && request.Recipients.Any(userId => keyed.Contains((userId, key)));
-                if (run.Count > 0 && (meets || !request.SharesShapeWith(run[0])))
+                if (run.Count > 0 && (alone || unsure || meets || !request.SharesShapeWith(run[0])))
                 {
                     runs.Add(NotificationRun.Of(run));
                     run = [];
                     keyed.Clear();
                 }
 
+                alone = unsure;
                 run.Add(request);
                 if (request.DedupKey is string added)
                 {
@@ -355,6 +366,17 @@ namespace Tellma.Core.Notifications
             }
 
             return runs;
+        }
+
+        /// <summary>
+        ///     Whether a duplicate key is spelled only in printable ASCII, where the collation ignores
+        ///     nothing but case and trailing spaces, both of which the key comparer folds alike.
+        /// </summary>
+        /// <param name="key">The key.</param>
+        /// <returns>True when every character lies between a space and a tilde.</returns>
+        private static bool IsPrintableAscii(string key)
+        {
+            return !key.AsSpan().ContainsAnyExceptInRange(' ', '~');
         }
 
         /// <summary>Refuses a call whose statements would take the batch past its parameter cap.</summary>

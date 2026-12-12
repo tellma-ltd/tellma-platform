@@ -66,48 +66,59 @@ namespace Tellma.Core.AspNetCore.Surfaces
             // --- One read statement: the page, each row with its sender and its document's size, and
             // whether the request the page starts after exists ---
             BatchResult<RawResult>? page = null;
-            IReadOnlyList<AdminSupportRequest> requests = await scope.Services.GetRequiredService<IGuardedBatchRunner>().RunAsync(
-                BatchPurpose.Read,
-                (_, batch) =>
-                {
-                    // IX_SupportRequests_CreatedAt holds the rows newest first, (CreatedAt, Id) both
-                    // descending, which the read walks from the cursor's place.
-                    page = before is int cursor
-                        ? batch.Sql(
-                            $"""
-                            SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
-                                R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
-                                CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
-                            FROM [core].[SupportRequests] AS C
-                            INNER JOIN [core].[SupportRequests] AS R
-                                ON R.[CreatedAt] <= C.[CreatedAt] AND (R.[CreatedAt] < C.[CreatedAt] OR R.[Id] < C.[Id])
-                            INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
-                            WHERE C.[Id] = {cursor}
-                            ORDER BY R.[CreatedAt] DESC, R.[Id] DESC;
-                            SELECT COUNT(*) FROM [core].[SupportRequests] WHERE [Id] = {cursor};
-                            """,
-                            new SqlOptions(resultSets: 2))
-                        : batch.Sql(
-                            $"""
-                            SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
-                                R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
-                                CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
-                            FROM [core].[SupportRequests] AS R INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
-                            ORDER BY R.[CreatedAt] DESC, R.[Id] DESC;
-                            """,
-                            new SqlOptions(resultSets: 1));
-                    return ValueTask.CompletedTask;
-                },
-                (_, _) =>
-                {
-                    // A cursor the tenant does not hold has no place in the order: deleted by the
-                    // retention or an administrator since the previous page, or never sent.
-                    IReadOnlyList<QueryRowSet> sets = page!.Value.ResultSets;
-                    return before is int cursor && ((int[])sets[1].GetBuffer(0))[0] == 0
-                        ? throw new NotFoundException(CoreResources.SupportRequest, [cursor.ToString(CultureInfo.InvariantCulture)])
-                        : Rows(sets[0]);
-                },
-                cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<AdminSupportRequest> requests;
+            try
+            {
+                requests = await scope.Services.GetRequiredService<IGuardedBatchRunner>().RunAsync(
+                    BatchPurpose.Read,
+                    (_, batch) =>
+                    {
+                        // IX_SupportRequests_CreatedAt holds the rows newest first, (CreatedAt, Id) both
+                        // descending, which the read walks from the cursor's place.
+                        page = before is int cursor
+                            ? batch.Sql(
+                                $"""
+                                SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
+                                    R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
+                                    CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
+                                FROM [core].[SupportRequests] AS C
+                                INNER JOIN [core].[SupportRequests] AS R
+                                    ON R.[CreatedAt] <= C.[CreatedAt] AND (R.[CreatedAt] < C.[CreatedAt] OR R.[Id] < C.[Id])
+                                INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
+                                WHERE C.[Id] = {cursor}
+                                ORDER BY R.[CreatedAt] DESC, R.[Id] DESC;
+                                SELECT COUNT(*) FROM [core].[SupportRequests] WHERE [Id] = {cursor};
+                                """,
+                                new SqlOptions(resultSets: 2))
+                            : batch.Sql(
+                                $"""
+                                SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
+                                    R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
+                                    CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
+                                FROM [core].[SupportRequests] AS R INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
+                                ORDER BY R.[CreatedAt] DESC, R.[Id] DESC;
+                                """,
+                                new SqlOptions(resultSets: 1));
+                        return ValueTask.CompletedTask;
+                    },
+                    (_, _) =>
+                    {
+                        // A cursor the tenant does not hold has no place in the order: deleted by the
+                        // retention or an administrator since the previous page, or never sent.
+                        IReadOnlyList<QueryRowSet> sets = page!.Value.ResultSets;
+                        return before is int cursor && ((int[])sets[1].GetBuffer(0))[0] == 0
+                            ? throw new NotFoundException(CoreResources.SupportRequest, [cursor.ToString(CultureInfo.InvariantCulture)])
+                            : Rows(sets[0]);
+                    },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (NotFoundException) when (before is int refused)
+            {
+                // Every call is audited (spec 0026 §12.7), a refused one too: the refusal tells the
+                // caller whether that request exists, so the line names the request asked after.
+                Audit(services, tenantId, [refused], clientId);
+                throw;
+            }
 
             Audit(services, tenantId, requests.Select(static request => request.Id), clientId);
             return requests;

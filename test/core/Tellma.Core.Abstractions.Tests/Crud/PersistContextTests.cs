@@ -58,6 +58,26 @@ namespace Tellma.Core.Abstractions.Tests.Crud
         }
 
         [Fact]
+        public void A_list_of_notifications_is_copied_so_the_caller_may_reuse_it()
+        {
+            (INotifier notifier, RecordingProxy recorder) = RecordingProxy.For<INotifier>();
+            SavePersistContext<Widget> context = With(CrudTestItems.SavePersistContext([]), CrudTestItems.UnusedBatch(), notifier: notifier);
+            NotificationRequest first = Request with { TargetId = 1 };
+            NotificationRequest second = Request with { TargetId = 2 };
+            NotificationRequest third = Request with { TargetId = 3 };
+
+            // --- One list raised in two chunks: a batch that reads it later must still see each chunk
+            List<NotificationRequest> chunk = [first, second];
+            context.Notify(chunk);
+            chunk.Clear();
+            chunk.Add(third);
+            context.Notify(chunk);
+
+            Assert.Equal([first, second], (IEnumerable<NotificationRequest>)recorder.Calls[0].Arguments[1]!);
+            Assert.Equal([third], (IEnumerable<NotificationRequest>)recorder.Calls[1].Arguments[1]!);
+        }
+
+        [Fact]
         public void Assignments_are_refused_as_unsupported_while_the_host_registers_no_service()
         {
             SavePersistContext<Widget> context = CrudTestItems.SavePersistContext([]);

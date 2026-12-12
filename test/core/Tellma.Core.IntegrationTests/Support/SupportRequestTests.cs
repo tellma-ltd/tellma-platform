@@ -566,6 +566,21 @@ namespace Tellma.Core.IntegrationTests.Support
         }
 
         [Fact]
+        public async Task A_list_refused_for_a_request_the_tenant_does_not_hold_is_audited_with_that_request()
+        {
+            int tenant = ConnectDatabase.TenantA;
+            string client = string.Create(CultureInfo.InvariantCulture, $"support-{Guid.NewGuid():N}");
+
+            _ = await Assert.ThrowsAsync<NotFoundException>(() => AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: int.MaxValue, take: 1, client, Token));
+
+            // --- The refusal tells the caller the request does not exist, so it is logged like any read ---
+            FakeLogRecord audit = Assert.Single(fixture.Logs.GetSnapshot(), record => record.Id.Name == "SupportRequestRead"
+                && record.GetStructuredStateValue("ClientId") == client);
+            Assert.Equal(tenant.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("TenantId"));
+            Assert.Equal(int.MaxValue.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("RequestIds"));
+        }
+
+        [Fact]
         public async Task The_lists_order_by_when_requests_were_sent_so_a_later_request_with_a_lower_number_comes_first()
         {
             int tenant = ConnectDatabase.TenantA;

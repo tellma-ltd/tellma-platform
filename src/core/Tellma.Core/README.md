@@ -1235,7 +1235,12 @@ stack.
 refusing a rule broken with `InvalidOperationException`, then appends one statement per run of
 consecutive requests to the caller's persist batch. A run's requests share a type, a duplicate
 policy and a delivery, and no two name one recipient under one duplicate key (compared as the
-platform collation compares keys), so the statement does what one per request would; it binds the
+platform collation compares keys; a request whose key leaves printable ASCII, where the two
+comparisons need not agree, runs alone), so the statement does what one per request would. The one
+difference is the rows' `CreatedAt`, which the statement stamps rather than each request: a
+user's rows from one run share the millisecond the column keeps, so the inbox lists them by id,
+newest first, which puts a row inserted for an earlier request above a row refreshed in place for a
+later one. Statements one per request, run back to back, mostly shared that millisecond too. It binds the
 type and the muting flag as scalars, each request's values as a `NotificationRequestList` row and
 every recipient, naming its request, as a `NotificationRowList` row, so a call of hundreds of
 requests binds a handful of parameters. The statement reserves one id range for the run's

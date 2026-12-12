@@ -358,7 +358,8 @@ namespace Tellma.Core.Abstractions.Validation
         public void Notify(IReadOnlyList<NotificationRequest> requests)
         {
             ArgumentNullException.ThrowIfNull(requests);
-            ContextNotifier.Require(Notifier).Notify(Batch, requests);
+            // A copy: a deferred batch reads the requests only when it composes, by which time the caller may have reused its list.
+            ContextNotifier.Require(Notifier).Notify(Batch, [.. requests]);
         }
 
         /// <summary>Appends a withdrawal of notifications to <see cref="Batch" />; it applies when the action commits.</summary>

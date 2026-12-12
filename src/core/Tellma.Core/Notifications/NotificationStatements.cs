@@ -236,7 +236,11 @@ namespace Tellma.Core.Notifications
             // --- Replace only: the unread duplicates become their request's rows, ahead of the insert ---
             // The insert's duplicate predicate then skips every row refreshed here, so a recipient
             // gets a refreshed row or a new one, never both. No two requests of a run name one
-            // recipient under one key, so each duplicate meets one recipient's row at most.
+            // recipient under one key, so each duplicate meets one recipient's row at most. The
+            // refreshed rows are dated by this statement, not by their requests: at the column's
+            // millisecond the run's rows mostly tie, and the inbox's order falls to their ids, where
+            // a refreshed row keeps its older one. Stamping each request a millisecond apart would
+            // keep call order, at the price of dating a long run's rows into the future.
             if (request.Policy == DuplicatePolicy.Replace)
             {
                 _ = text.Append(CultureInfo.InvariantCulture, $"UPDATE [n] SET [Type] = {type}, [Severity] = [q].[Severity], [ArgumentsJson] = [q].[ArgumentsJson], [TargetResource] = [q].[TargetResource],\n")

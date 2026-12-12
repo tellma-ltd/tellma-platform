@@ -238,7 +238,9 @@ revoke, so a grant that loses to a logout answers `login_required` rather than h
 authorization no logout reaches. A session whose row is gone (the sweep deletes an ended session
 past retention, and a user's deletion deletes their sessions) is ended too, while a browser may
 still hold its cookie: a grant under it inserts nothing and answers `login_required`, and so does a
-grant whose session's row is deleted while it registers, so the client signs the user in again. The consent and device-approval pages name each place (`ConsentTargetCatalog`: a distribution's host
+grant whose session's row is deleted while it registers. The authority's cookie validation does not
+read the session store yet, so it still accepts that cookie and sends no one to sign in: each grant
+under it is refused the same way, and none is issued a code. The consent and device-approval pages name each place (`ConsentTargetCatalog`: a distribution's host
 in ASCII form, or its host and a tenant id). `Seed:InterimClients` holds such entries keyed by client id (each must be a third-party
 `Native` entry whose client id is its key); they seed beside `Seed:Clients`, and any entry of either
 with `Enabled=false` is neither validated nor seeded.

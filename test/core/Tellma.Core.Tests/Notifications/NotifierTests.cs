@@ -402,6 +402,27 @@ namespace Tellma.Core.Tests.Notifications
         }
 
         [Fact]
+        public void A_request_whose_key_leaves_printable_ascii_gets_a_statement_of_its_own()
+        {
+            DataBatch batch = _plain.Batch(BatchPurpose.Persist);
+
+            // The superscript two may compare equal to a plain two in the database whatever this
+            // process says, so that request shares with neither neighbour, even across recipients.
+            Notifier(_plain).Notify(batch,
+            [
+                Order([5], dedupKey: "acme.Order:42"),
+                Order([6], dedupKey: "acme.Order:4\u00B2"),
+                Order([7], dedupKey: "acme.Order:43"),
+                Order([8]),
+            ]);
+
+            Assert.Equal(3, batch.Statements.Count);
+            Assert.Equal(["acme.Order:42"], Rows(batch.Statements[0], "@tb0_t0").Select(static request => request["DedupKey"]));
+            Assert.Equal(["acme.Order:4\u00B2"], Rows(batch.Statements[1], "@tb1_t0").Select(static request => request["DedupKey"]));
+            Assert.Equal(["acme.Order:43", null], Rows(batch.Statements[2], "@tb2_t0").Select(static request => request["DedupKey"]));
+        }
+
+        [Fact]
         public void A_request_of_another_type_policy_or_delivery_starts_the_next_statement()
         {
             DataBatch batch = _delivering.Batch(BatchPurpose.Persist);

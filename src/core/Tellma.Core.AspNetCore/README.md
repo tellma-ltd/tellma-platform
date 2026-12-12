@@ -170,7 +170,8 @@ and a `Suspended` one `403 tenant-suspended`, as the rest of the admin surface d
 request, or a request without a screenshot, answers `404 not-found`. Every answer carries
 `Cache-Control: no-store`, and the two files the blob downloads' guards (`nosniff`, `frame-ancestors
 'self'`). Each read logs `SupportRequestRead` with the tenant, the request ids it returned and the
-control plane's client, so the support team's reads are audited.
+control plane's client, so the support team's reads are audited; a list refused for an unknown
+`before` logs that id, since the refusal tells whether it exists.
 
 ### The web API
 
