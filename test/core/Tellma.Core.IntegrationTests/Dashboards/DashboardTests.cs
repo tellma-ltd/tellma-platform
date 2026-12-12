@@ -466,19 +466,32 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         public async Task The_view_extra_lists_each_stored_reports_parameters_from_its_document()
         {
             (_, string owner) = await fixture.SeedCallerAsync("Parameters owner", ReadWidgets);
+            (int viewer, string viewerSubject) = await fixture.SeedCallerAsync("Parameters viewer", ReadWidgets);
             int dated = await fixture.SaveAsync(owner, ReportKind.List, Dated);
             int plain = await fixture.SaveAsync(owner, ReportKind.List, Codes);
             DashboardWidget bound = Report(dated, x: 0);
             bound.SettingsJson = /*lang=json,strict*/ """{ "bindings": { "AsOf": { "value": "2026-12-31" } } }""";
             int id = await CreateAsync(owner, "Board", bound, Report(plain, x: 4));
+            await ActAsync(owner, ShareableNames.ShareAction, [id], new ShareArguments([new UserGrant(viewer, ShareAccess.View)], null));
 
             // --- The document's parameter, as it declares it; a report that declares none lists none ---
             JsonElement[] view = await ViewAsync(owner, id);
-            JsonElement parameter = Assert.Single(view[0].GetProperty("report").GetProperty("parameters").EnumerateArray());
-            Assert.Equal(
-                ("AsOf", "Date", true, "As of"),
-                (parameter.GetProperty("key").GetString(), parameter.GetProperty("type").GetString(), parameter.GetProperty("required").GetBoolean(), parameter.GetProperty("label").GetString()));
-            Assert.Empty(view[1].GetProperty("report").GetProperty("parameters").EnumerateArray());
+            AssertParameters(view);
+
+            // --- A viewer who reads the reports only through the dashboard is told the same parameters ---
+            JsonElement[] viewerView = await ViewAsync(viewerSubject, id);
+            Assert.Equal([false, false], viewerView.Select(static tile => tile.GetProperty("report").GetProperty("readable").GetBoolean()));
+            AssertParameters(viewerView);
+
+            // The parameter the dated report declares, and none for the other.
+            static void AssertParameters(JsonElement[] tiles)
+            {
+                JsonElement parameter = Assert.Single(tiles[0].GetProperty("report").GetProperty("parameters").EnumerateArray());
+                Assert.Equal(
+                    ("AsOf", "Date", true, "As of"),
+                    (parameter.GetProperty("key").GetString(), parameter.GetProperty("type").GetString(), parameter.GetProperty("required").GetBoolean(), parameter.GetProperty("label").GetString()));
+                Assert.Empty(tiles[1].GetProperty("report").GetProperty("parameters").EnumerateArray());
+            }
         }
 
         [Fact]

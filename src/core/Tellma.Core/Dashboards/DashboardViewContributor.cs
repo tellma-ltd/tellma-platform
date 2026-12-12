@@ -122,7 +122,7 @@ namespace Tellma.Core.Dashboards
                     },
                     arguments: null);
 
-            // --- The extra, computed once both statements ran ---
+            // --- The extra, computed once all three statements ran ---
             Dictionary<string, SecurableRef?> missing = new(StringComparer.OrdinalIgnoreCase);
             SecurableRef? Missing(string root)
             {

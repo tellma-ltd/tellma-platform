@@ -67,6 +67,12 @@ let client = '';
 /** The year the flows open their dashboards on: any year will do, since no flow reads the numbers. */
 const YEAR = 2024;
 
+/** A dashboard parameter's label fields in each project's language, for the tenant's English and Arabic. */
+const PARAMETER_LABELS: Readonly<Record<AcmeLanguage, readonly string[]>> = {
+  en: ['Label (E)', 'Label (ع)'],
+  ar: ['التسمية (E)', 'التسمية (ع)'],
+};
+
 /** The credit exposure report's run, as the app sends it. */
 const EXPOSURE_RUN = '/1/api/web/acme-reports/credit-exposure';
 
@@ -506,19 +512,19 @@ test.describe('the Sales overview journeys', () => {
     const settings = page.locator('tm-dashboard-settings');
     await expect(settings).toBeVisible();
 
-    // --- Each parameter's label fields: one per language, none named after the title ---
-    const titles = await settings
-      .locator(
-        '[data-field="title"] .tm-form-field__label, [data-field="title2"] .tm-form-field__label',
-      )
-      .allTextContents();
-    expect(titles).toHaveLength(2);
-    const labels = settings.locator('.tm-dashboard-settings__parameters .tm-form-field__label');
-    await expect(labels.first()).toBeVisible();
-    // Each language's label field is labelled "Label" with its language, never as a title field.
-    const texts = (await labels.allTextContents()).map((label) => label.trim());
-    for (const title of titles) {
-      expect(texts).not.toContain(title.trim());
+    // --- Each parameter's label fields: "Label" with each language's symbol, as the title's read ---
+    const titles = settings.locator(
+      '[data-field="title"] .tm-form-field__label, [data-field="title2"] .tm-form-field__label',
+    );
+    // A pattern meets the label's raw text, so it allows the template's surrounding spaces.
+    await expect(titles).toHaveText([/\(E\)\s*$/, /\(ع\)\s*$/]);
+    for (const key of ['Customer', 'Year']) {
+      const row = settings.locator(`[data-parameter="${key}"] .tm-dashboard-settings__row`).first();
+      // The row's first field is the key's; the label fields follow it.
+      await expect(row.locator('.tm-form-field__label'), `${key}'s fields`).toHaveText([
+        /\S/,
+        ...PARAMETER_LABELS[lang],
+      ]);
     }
   });
 });

@@ -74,6 +74,25 @@ const PEOPLE_FILTER = "Kind = 'Individual'";
 /** The most data securables a dashboard's audience counts, as the server caps them. */
 const MAX_DASHBOARD_DATA = 24;
 
+/**
+ * A data securable's key, as the dialog matches the server's to its own.
+ *
+ * @param resource - The securable's resource.
+ * @param action - Its action.
+ * @returns `resource:action`, lowercased.
+ */
+function dataKey(resource: string, action: string): string {
+  return `${resource}:${action}`.toLowerCase();
+}
+
+/** A data securable the dialog knows, keyed as the server names it. */
+interface TmShareData {
+  /** The securable, `resource:action`, lowercased. */
+  readonly key: string;
+  /** Its label: a report's root, or the tiles behind it on a dashboard. */
+  readonly label: string;
+}
+
 /** A user or role row of the dialog. */
 interface TmShareRow {
   /** The grantee's id. */
@@ -358,7 +377,7 @@ function numberOf(value: unknown): number | null {
                         @if (onlyLacking()) {
                           <tm-icon name="check" />
                         }
-                        {{ text('audience.cannotReadChip', { n: lacking() }) }}
+                        {{ text(dashboard ? 'audience.tileCannotSeeChip' : 'audience.cannotReadChip', { n: lacking() }) }}
                       </button>
                     }
                     <ul class="tm-share-dialog__list tm-share-dialog__members">
@@ -507,14 +526,39 @@ export class ɵTmShareDialogBody {
     () => tmShareArguments(this.#baseline(), this.staged()) !== null || tmPublishArguments(this.#baseline(), this.staged()) !== null,
   );
 
-  /** The labels of the audience query's data securables, by index: a report's root; the tiles behind each of a dashboard's. */
-  readonly #data: Signal<readonly string[]> = computed(() => {
+  /** The data securables the dialog reads from the record, in the server's order: a report's root; each of a dashboard's, with the tiles behind it. */
+  readonly #data: Signal<readonly TmShareData[]> = computed(() => {
     const record = this.#record();
     if (this.dashboard) {
       return record === null ? [] : this.#tiles(record);
     }
     const root = record?.entity['root'];
-    return typeof root === 'string' && this.#entities.summary(root) !== undefined ? [this.#entities.label(root, true)()] : [];
+    return typeof root === 'string' && this.#entities.summary(root) !== undefined
+      ? [{ key: dataKey(root, 'Read'), label: this.#entities.label(root, true)() }]
+      : [];
+  });
+
+  /**
+   * The label of each count the audience answers, by the server's index. A
+   * count is named by its securable's key, as the server echoes the query's
+   * securables; one the dialog does not know, because the record changed
+   * between the two reads or the app's declarations are older than the
+   * server's, is named generically rather than after other tiles or left
+   * out. A server that echoes none is matched by position.
+   */
+  readonly #labels: Signal<readonly string[]> = computed(() => {
+    const audience = this.audience();
+    if (audience === null) {
+      return [];
+    }
+    const data = this.#data();
+    const byKey = new Map(data.map((item) => [item.key, item.label]));
+    const unknown = this.text(this.dashboard ? 'warning.someTiles' : 'warning.someData');
+    return audience.cannotRead.map((_, index) => {
+      const securable = audience.data?.[index];
+      const label = securable === undefined ? data[index]?.label : byKey.get(dataKey(securable.resource, securable.action));
+      return label ?? unknown;
+    });
   });
 
   /** The owner's row; `null` for a row with no owner. */
@@ -543,7 +587,7 @@ export class ɵTmShareDialogBody {
   /** The Sharing tab's warnings: each saved grant whose grantees lack a data securable. */
   protected readonly warnings: Signal<readonly TmShareWarning[]> = computed(() => {
     const audience = this.audience();
-    const data = this.#data();
+    const data = this.#labels();
     const staged = this.staged();
     if (audience === null) {
       return [];
@@ -561,23 +605,25 @@ export class ɵTmShareDialogBody {
     );
   });
 
-  /** "431 people, 12 of them can't read Sales invoice lines". */
+  /** "431 people, 12 of them can't read Sales invoice lines"; on a dashboard, who can't see each securable's tiles, one securable after another. */
   protected readonly total: Signal<string> = computed(() => {
     const audience = this.audience();
     if (audience === null) {
       return '';
     }
-    const data = this.#data();
+    const data = this.#labels();
+    const key = this.dashboard ? 'audience.tileCannotSeeOf' : 'audience.cannotReadOf';
     const parts = audience.cannotRead.flatMap((n, index) =>
-      n > 0 && data[index] !== undefined ? [this.text('audience.cannotReadOf', { n: this.#l10n.formatNumber(n), data: data[index] })] : [],
+      n > 0 && data[index] !== undefined ? [this.text(key, { n: this.#l10n.formatNumber(n), data: data[index] })] : [],
     );
-    return [this.text('audience.people', { total: audience.total }), ...parts].join(', ');
+    const people = this.text('audience.people', { total: audience.total });
+    return parts.length === 0 ? people : [people, parts.join(this.text('audience.dataSeparator'))].join(', ');
   });
 
   /** Every listed member's row. */
   readonly #members: Signal<readonly TmAudienceRow[]> = computed(() => {
     const audience = this.audience();
-    const data = this.#data();
+    const data = this.#labels();
     return (audience?.members ?? []).map((member) => this.#member(member, audience!, data));
   });
 
@@ -923,9 +969,9 @@ export class ɵTmShareDialogBody {
    * other type, reads none. Each label lists the tiles behind its securable.
    *
    * @param record - The dashboard's read, with its widgets and its `view` extra.
-   * @returns The labels, by index.
+   * @returns The securables, each with its label, by index.
    */
-  #tiles(record: TmShareRecord): readonly string[] {
+  #tiles(record: TmShareRecord): readonly TmShareData[] {
     const view = (record.extras['view'] as unknown as TmDashboardView | undefined)?.widgets ?? [];
     const rows = Array.isArray(record.entity['widgets']) ? (record.entity['widgets'] as readonly TmJsonObject[]) : [];
     const slot = this.#localization.contentSlot();
@@ -945,20 +991,20 @@ export class ɵTmShareDialogBody {
         if (summary === null || summary === undefined) {
           continue;
         }
-        securable = `${summary.root}:Read`;
+        securable = dataKey(summary.root, 'Read');
         name = own ?? slotted([summary.title, summary.title2, summary.title3]) ?? '';
       } else {
         const coded = typeof reportKey === 'string' ? this.#declarations.reports.find((candidate) => candidate.key === reportKey) : undefined;
         if (coded?.securable === undefined) {
           continue;
         }
-        securable = coded.securable.join(':');
+        securable = dataKey(coded.securable[0], coded.securable[1]);
         name = this.text('warning.builtIn', { title: own ?? this.#localization.ɵtext(coded.titleKey)() });
       }
       tiles.set(securable, [...(tiles.get(securable) ?? []), name]);
     }
     const list = new Intl.ListFormat(this.#l10n.locale(), { type: 'conjunction' });
-    return [...tiles.values()].slice(0, MAX_DASHBOARD_DATA).map((names) => list.format(names));
+    return [...tiles].slice(0, MAX_DASHBOARD_DATA).map(([key, names]) => ({ key, label: list.format(names) }));
   }
 
   /**
@@ -998,6 +1044,7 @@ export class ɵTmShareDialogBody {
     const row = this.#related('core.User', member.userId);
     const name = row === undefined ? `#${member.userId}` : this.#names.of('core.User', row)();
     const lacks = member.cannotRead.flatMap((index) => data[index] ?? []);
+    const lacking = this.dashboard ? 'audience.tileCannotSee' : 'audience.cannotRead';
     return {
       id: member.userId,
       name,
@@ -1007,7 +1054,7 @@ export class ɵTmShareDialogBody {
       service: row?.['kind'] === 'Service',
       access: this.text(`audience.${member.access === 'Owner' ? 'owner' : member.access === 'Edit' ? 'edit' : 'view'}`),
       reasons: member.reasons.map((reason) => this.#reason(reason, audience)).join(' · '),
-      cannotRead: lacks.length === 0 ? '' : this.text('audience.cannotRead', { data: lacks.join(', ') }),
+      cannotRead: lacks.length === 0 ? '' : this.text(lacking, { data: lacks.join(this.text('audience.dataSeparator')) }),
     };
   }
 
