@@ -59,6 +59,8 @@ function numberOf(value: TmJson | undefined): number | null {
  */
 @Component({
   selector: 'tm-report-parameter-control',
+  // Set by its first update pass, with its form field's: the field shows it, and hides its stand-in, only then.
+  host: { '[class.tm-report-parameter-control--ready]': 'true' },
   imports: [TmDatePicker, TmEntityField, TmFormField, TmInput, TmNumber, TmOption, TmSelect],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The styles are prefixed with the field's own block, so they apply to its children unscoped.

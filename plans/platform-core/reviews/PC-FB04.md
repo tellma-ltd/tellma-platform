@@ -550,3 +550,43 @@ E2E on `chromium` and `chromium-ar`, against the Acme e2e host on this tree:
 | run-supersede, typing-aborts, paging-aborts, discover-abort, `--repeat-each 3` | 24 of 24 |
 | warm-launch `:303` (relay held) and prefs-apply, `--repeat-each 3` | 18 of 18 |
 | session and entity-language-switch | 20 passed, 2 skipped |
+
+## Integration: CI fix 2 (run 48966429067 on 4827c29c)
+
+**The stored pivot's band collapsed for one frame as its field's control landed.** This was
+warm-launch `:468`, chromium-ar, flaky.
+- In CI, for about 6 ms the band was 14.7 px shorter: the form field's box sat at the band's top
+  at 38 px (no label line, no `--sm`), then took its label and its 30 px box.
+- That is the control's form field after the defer block's creation pass, before its first update
+  pass:
+  - The block removes its `@placeholder` and inserts the control at once.
+  - The label's `@if` and the size class bind only in the update pass.
+  - A frame can paint in between.
+- The search page's segmented stand-ins already handle the same Angular behaviour (tm-search.css).
+- Locally the swap landed whole in every recorded frame (12 of 12 passed before the fix too), so
+  the CI frame was not reproduced. The fix follows the mechanism the CI geometry shows.
+- Fix, in `tm-report-parameter-field.ts`:
+  - The stand-in moves from the block's `@placeholder` to beside the block (`aria-hidden`).
+  - The control binds `tm-report-parameter-control--ready` in its first update pass (a host class
+    binding, compiled as `hostBindings`, not a static class).
+  - Until then the control takes no room. The stand-in gives way only once the control is ready,
+    so the swap is whole in one frame.
+- The field's unit test now:
+  - asserts the stand-in hides once the control renders;
+  - asserts that a control without the ready class takes no room while the stand-in keeps the
+    same field box.
+- The dashboards helper `headerSettled` waits for no *visible* stand-in, since the stand-in now
+  stays in the DOM, hidden.
+
+Checks:
+
+| Check | Result |
+| --- | --- |
+| warm-launch "the stored pivot's page draws its output…", chromium-ar, `--repeat-each 12` | 12 of 12 |
+| warm-launch report pages, both projects, `--repeat-each 3` | 42 passed (`:492` failing as pinned) |
+| report-geometry, both projects, `--repeat-each 3` | 9 + 9 passed (`:198` failing as pinned) |
+| dashboard-geometry, both projects | 20 passed, 12 skipped (`:324` failing as pinned) |
+| `ng test core`: reports and dashboards | 376 passed (26 files) |
+| lint (touched files), `typecheck` | pass |
+| `size:check` | pass: `@tellma/core` 58.04 of 58.1, `@tellma/core/reports` 20.15 of 20.25 |
+| Acme build | initialJs 244.72 (245), corePrimaryFirstFrame 56.48 (56.5), searchRoute 117.81 (118), detailsRoute 92.49 (92.5) |

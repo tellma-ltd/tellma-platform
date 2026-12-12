@@ -74,18 +74,19 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
   encapsulation: ViewEncapsulation.None,
   host: { class: 'tm-report-parameter-field', '[attr.data-key]': 'parameter().key' },
   template: `
-    <!-- The control loads with its chunk and the editors' code; until then, a box of the field's size -->
+    <!-- The control loads with its chunk and the editors' code -->
     @defer (on immediate) {
       <tm-report-parameter-control />
-    } @placeholder {
-      <!-- The label's line and the control's box, at the size the form field will take, so the bar keeps its height as the control lands -->
-      <div class="tm-report-parameter-field__placeholder" [attr.data-size]="placeholderSize()">
-        @if (!labelInside()) {
-          <span class="tm-report-parameter-field__label">{{ label() }}</span>
-        }
-        <span class="tm-report-parameter-field__box"></span>
-      </div>
     }
+    <!-- Until it shows, its stand-in: the label's line and the control's box, at the size the form field will take,
+         so the bar keeps its height as the control lands. The stand-in sits beside the block rather than in its
+         placeholder, which the block removes as it inserts the control, before the control's first update pass. -->
+    <div class="tm-report-parameter-field__placeholder" [attr.data-size]="placeholderSize()" aria-hidden="true">
+      @if (!labelInside()) {
+        <span class="tm-report-parameter-field__label">{{ label() }}</span>
+      }
+      <span class="tm-report-parameter-field__box"></span>
+    </div>
   `,
   styles: `
     .tm-report-parameter-field {
@@ -97,6 +98,17 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
       display: flex;
       flex-direction: column;
       gap: var(--field-label-gap);
+    }
+
+    /* A frame may paint between the block inserting the control and the control's first update pass, which
+       binds its form field's label and size: the control takes no room until that pass marks it ready, and its
+       stand-in gives way only then, so the control replaces it whole, in one frame. */
+    tm-report-parameter-control:not(.tm-report-parameter-control--ready) {
+      display: none;
+    }
+
+    .tm-report-parameter-control--ready ~ .tm-report-parameter-field__placeholder {
+      display: none;
     }
 
     .tm-report-parameter-field__label {

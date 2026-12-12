@@ -132,7 +132,7 @@ export async function tilesSettled(page: Page, timeout = 20_000): Promise<void> 
 
 /**
  * Waits until the dashboard's header band has settled: its parameter bar
- * shows, no field still draws its placeholder, and either a field's control
+ * shows, no field still shows its stand-in, and either a field's control
  * or the compact bar's button shows. The band's chunks load after the
  * record, and may land after the tiles' runs are sent, so a flow that
  * measures the body waits for them first.
@@ -142,7 +142,7 @@ export async function tilesSettled(page: Page, timeout = 20_000): Promise<void> 
 export async function headerSettled(page: Page): Promise<void> {
   const bar = page.locator('main tm-report-parameter-bar');
   await expect(bar).toBeVisible();
-  await expect(bar.locator('.tm-report-parameter-field__placeholder')).toHaveCount(0);
+  await expect(bar.locator('.tm-report-parameter-field__placeholder:visible')).toHaveCount(0);
   await expect(
     bar
       .locator('tm-report-parameter-control:visible, .tm-report-parameter-bar__compact:visible')

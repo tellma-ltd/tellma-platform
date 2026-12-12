@@ -117,7 +117,7 @@ describe('TmReportParameterField', () => {
     }
   });
 
-  it('holds the place of the form field that replaces it, label and box, while its control loads', async () => {
+  it('holds the place of the form field that replaces it, label and box, until its control has rendered', async () => {
     await tmEntityRig({ deferBlocks: DeferBlockBehavior.Manual });
     const fixture = TestBed.createComponent(TmReportParameterFieldTest);
     fixture.componentInstance.parameter.set({ key: 'Region', type: 'String' });
@@ -140,8 +140,6 @@ describe('TmReportParameterField', () => {
 
     // --- The control's code still loading: the label's line and the box ---
     const [block] = await fixture.getDeferBlocks();
-    await block!.render(DeferBlockState.Placeholder);
-    await tmSettle();
     expect(element.querySelector('tm-form-field')).toBeNull();
     const held = field();
 
@@ -149,6 +147,16 @@ describe('TmReportParameterField', () => {
     await block!.render(DeferBlockState.Complete);
     await tmSettleUntil(() => element.querySelector('tm-form-field') !== null, 'the control lands');
     await tmSettle();
+    expect({ width: held.width, height: held.height }).toEqual({ width: field().width, height: field().height });
+    const control = element.querySelector('tm-report-parameter-control')!;
+    const standIn = element.querySelector('.tm-report-parameter-field__placeholder')!;
+    expect(getComputedStyle(standIn).display).toBe('none');
+
+    // --- A frame between the control's insertion and its first update pass: the control takes no room, and the
+    // stand-in still holds the label's line and the box ---
+    control.classList.remove('tm-report-parameter-control--ready');
+    expect(getComputedStyle(control).display).toBe('none');
+    expect(getComputedStyle(standIn).display).not.toBe('none');
     expect({ width: held.width, height: held.height }).toEqual({ width: field().width, height: field().height });
   });
 
