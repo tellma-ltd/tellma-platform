@@ -317,11 +317,7 @@ test.describe('report keyboard', () => {
     await reportSettled(page);
     await tabTo(page, 'main tm-report-parameter-field[data-key="Year"] input');
 
-    // The number and text parameters' inputs return false from their key
-    // handler for every key but Enter, which Angular takes as
-    // preventDefault: no typed character, Backspace or caret move reaches
-    // the input. A known gap, pinned from its first refused key so its fix shows.
-    test.fail(true, 'A number or text parameter refuses every key but Enter.');
+    // Typed over the value shown, then committed with Enter: each year runs.
     const year = new Date().getFullYear();
     for (const value of [year - 1, year]) {
       await typeByKeys(page, 'Year', String(value));
@@ -336,12 +332,22 @@ test.describe('report keyboard', () => {
     await reportSettled(page);
     await tabTo(page, 'main tm-report-parameter-field[data-key="Year"] input');
 
-    // The same key handler refuses Tab too: focus stays in the number field, so a keyboard user
-    // can reach nothing after it, the output included (WCAG 2.1.2). Pinned from the Tab press so
-    // its fix shows.
-    test.fail(true, 'A number or text parameter refuses Tab, which traps the focus.');
+    // Tab leaves the field for the next stop after it, so the keyboard reaches what follows it,
+    // the output included (WCAG 2.1.2).
+    const year = parameterInput(page, 'Year');
     await page.keyboard.press('Tab');
-    await expect(parameterInput(page, 'Year')).not.toBeFocused();
+    await expect(year).not.toBeFocused();
+    expect(
+      await year.evaluate(
+        (input) =>
+          document.activeElement !== null &&
+          document.activeElement !== document.body &&
+          (input.compareDocumentPosition(document.activeElement) &
+            Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0,
+      ),
+      'the focus is on a stop after the field',
+    ).toBe(true);
   });
 
   test('a choice, Yes or No, a month, a weekday and the dates are set from their keys', async ({
@@ -442,38 +448,22 @@ test.describe('report keyboard', () => {
     await expect(parameterInput(page, 'Ref')).toHaveValue('');
     await tabTo(page, 'main tm-report-parameter-field[data-key="Note"] input');
 
-    // The text and Guid inputs share the number's key handler, which refuses every key but
-    // Enter. The same known gap, pinned from its first refused key so its fix shows.
-    test.fail(true, 'A number or text parameter refuses every key but Enter.');
+    // --- Each typed and committed with Enter, in the address and the run ---
     await typeByKeys(page, 'Note', 'East');
     await expect(page).toHaveURL(/[?&]p[.]Note=East(?:$|&)/);
     await reportSettled(page);
     await typeByKeys(page, 'Ref', guid);
     await expect(page).toHaveURL(new RegExp(`[?&]p[.]Ref=${guid}(?:$|&)`));
+    await expect.poll(() => runs.at(-1)?.['arguments']).toEqual({ Note: 'East', Ref: guid });
+    await reportSettled(page);
   });
 
   test("Enter on a pivot's value cell drills, and Back returns to its row", async ({
     page,
     lang,
   }) => {
-    // The seeded pivot's rows and measures without its Year: a number field swallows Tab (the
-    // test below), so on the seeded page no key reaches the pivot past it.
-    const id = await saveReport(page, client, {
-      title: freshTitle('Keyboard pivot'),
-      root: 'acme.SalesInvoiceLine',
-      kind: 'Pivot',
-      document: {
-        formatVersion: 1,
-        pivot: {
-          rows: [{ path: 'Center', expand: false, attributes: [{ path: 'Center.Code' }] }],
-          columns: [{ expr: 'quarter(Invoice.PostingDate)' }],
-          measures: [{ expr: 'sum(Amount)' }, { expr: 'count()' }],
-          rowTotals: true,
-          columnTotals: true,
-        },
-      },
-    });
-    saved.push(id);
+    // The seeded pivot, where a user meets it: Tab passes its Year on the way into the grid.
+    const id = await reportId(page, client, SALES_BY_CENTER);
     const sent = await recordTelemetry(page.context());
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);

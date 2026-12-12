@@ -97,7 +97,7 @@ function numberOf(value: TmJson | undefined): number | null {
             [placeholder]="placeholder()"
             [attr.aria-label]="ariaLabel()"
             (valueChange)="hold($event)"
-            (keydown)="$event.key === 'Enter' && field.flush()"
+            (keydown)="commitOnEnter($event)"
             (blur)="field.flush()"
           />
         }
@@ -128,7 +128,7 @@ function numberOf(value: TmJson | undefined): number | null {
             [placeholder]="placeholder()"
             [attr.aria-label]="ariaLabel()"
             (valueChange)="hold($event)"
-            (keydown)="$event.key === 'Enter' && field.flush()"
+            (keydown)="commitOnEnter($event)"
             (blur)="field.flush()"
           />
         }
@@ -339,6 +339,21 @@ export class ɵTmReportParameterControl {
    */
   protected hold(value: TmJson | undefined): void {
     this.field.ɵdraft = value;
+  }
+
+  /**
+   * Commits what is typed on Enter. Every other key, Tab included, is left
+   * to the input: the handler returns nothing, since an Angular event
+   * handler that returns `false` cancels the key's default action. Enter
+   * that ends an IME composition commits nothing.
+   *
+   * @param event - The key.
+   */
+  protected commitOnEnter(event: KeyboardEvent): void {
+    // keyCode 229 is the composition key some engines report instead of isComposing.
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+      this.field.flush();
+    }
   }
 
   /**

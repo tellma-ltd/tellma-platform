@@ -755,7 +755,8 @@ export class ɵTmStudioState {
     const block = ɵTM_STUDIO_BLOCKS[to];
     this.open.set(null);
     this.#write(document[block] === undefined ? ({ ...document, [block]: ɵtmStudioEmptyBlock(to) } as TmReportDocument) : document, { kind: to });
-    this.#telemetry.event('tm.studio.kind-switched', { from, to });
+    // The kinds in lower case, as every report event reports them.
+    this.#telemetry.event('tm.studio.kind-switched', { from: from.toLowerCase(), to: to.toLowerCase() });
   }
 
   /**
