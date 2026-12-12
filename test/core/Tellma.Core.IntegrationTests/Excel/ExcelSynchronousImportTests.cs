@@ -324,7 +324,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
-        public async Task A_file_above_the_synchronous_rows_is_refused_whole_naming_the_background_route()
+        public async Task A_file_above_the_synchronous_rows_is_refused_whole_pointing_at_the_background_without_a_route()
         {
             (int userId, string subject) = await WidgetCallerAsync();
             (byte[] template, ImportPlan plan) = await TemplateAsync(userId, subject, Widgets);
@@ -337,7 +337,11 @@ namespace Tellma.Core.IntegrationTests.Excel
 
             ImportError error = Assert.Single(refused.Errors);
             Assert.Equal((ExcelErrorCodes.ImportTooLargeForSynchronous, (object?)(long)rows, (object?)(long)ExcelImportDatabase.MaxSynchronousRows), (error.Code, error.Arguments["rows"], error.Arguments["maxRows"]));
-            Assert.Contains("import/start", new ResourceManager(CoreStrings.BaseName, Assembly.Load(CoreStrings.Assembly)).GetString("Excel_Import_TooLargeForSynchronous", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            // The message points the user at the background, which the import dialog starts on this
+            // refusal itself, rather than at a route the user never sees.
+            string message = new ResourceManager(CoreStrings.BaseName, Assembly.Load(CoreStrings.Assembly)).GetString("Excel_Import_TooLargeForSynchronous", CultureInfo.InvariantCulture)!;
+            Assert.Contains("in the background", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("import/start", message, StringComparison.Ordinal);
             Assert.Equal(0, await CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] LIKE 'L-%';"));
         }
 

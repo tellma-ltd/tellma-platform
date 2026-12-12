@@ -3386,8 +3386,15 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   answer names both. `ExportJobHandler` checks the run-as user's `Read` again, writes the workbook
   through the same planner and writer with the job's progress, stages it as an `export-file` blob and
   inserts the `core.Exports` row that commits it, then notifies the requester
-  (`core.export.ready`); a denial, the row cap (`MaxExportRows`), a refused blob or a query's
-  arithmetic failure fails the job with its code. `ImportJobHandler` commits in steps: it parses the
+  (`core.export.ready`); a refusal no attempt gets past fails the job once (`ExcelJobRefusals`),
+  each under a code the string packs hold a message for: a denial as `Excel.Export.Forbidden` (the
+  resource and action also as labels in the requester's language), a step-up or a person's own
+  action as `Excel.Export.StepUpRequired` or `IndividualRequired` (a job's scope carries no sign-in),
+  a malformed request as `Excel.Export.Refused`, a query that no longer compiles as
+  `Excel.Export.InvalidQuery` (its first diagnostic's code and rendered message), a ceiling as its
+  own code when it has a message (the row cap `MaxExportRows`, a cell's length) else
+  `Excel.Export.LimitExceeded`, a refused blob or a query's arithmetic failure with its code, and a
+  report gone as `Excel.Export.ReportNotFound`. `ImportJobHandler` commits in steps: it parses the
   committed upload whole, then saves it chunk by chunk, each chunk at most `ImportChunkRows` parent
   rows (grown only to the next boundary no row's references cross, within the save's ceilings) and
   committed with its checkpoint (`ImportCheckpointState`: the next position, the order's hash, the
@@ -3397,7 +3404,10 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   the chunk in flight commit, then records a stopped outcome; a lost lease or a host stop rolls the
   chunk back. A chunk's warnings leave the job waiting for its initiator at the rows' cells, and a
   chunk's errors stop the import, recording at most `MaxReportedErrors` errors with the ranges
-  already committed on the row. `atomic` saves the whole file as one chunk, refused above
+  already committed on the row; a refusal of the initiator's access or of the request is recorded
+  there once as one error placed nowhere (`Excel.Import.Forbidden`, `StepUpRequired`,
+  `IndividualRequired` or `Refused`), so the save of a stack whose `Save` is sensitive, which a job's
+  scope cannot step up for, ends at its first chunk rather than retrying. `atomic` saves the whole file as one chunk, refused above
   `MaxAtomicImportRows` (`Import.TooLargeForAtomic`). The outcome is recorded on the `core.Imports`
   row and the requester notified (`core.import.completed`); the chunks and resumptions are counted
   and logged (`ImportChunkCommitted`, `ImportResumed`).

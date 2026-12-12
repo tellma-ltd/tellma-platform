@@ -350,3 +350,25 @@ CI-fix checks:
 - `my-settings.spec.ts` on chromium with the PR filter (`--grep-invert "@nightly|@perf|@quarantine"`) and `--repeat-each 3`:
   - On one worker, 15 passed.
   - On six workers, 14 passed. The profile Save failed once with a 409, because two copies of the same test were saving the steward's row at once. CI never runs two copies of a test.
+
+### Re-merge after PC-B09
+
+PC-B09 landed on platform-core at c7370d7e with its own fix for the same region test. In English, the test now picks the United States, which formats dates differently on every day.
+- The merge took PC-B09's fix and dropped this batch's `@quarantine` tag and note. `my-settings.spec.ts` now matches platform-core's.
+- Arabic still takes the first region whose sample differs.
+  - That path is not date-dependent. The Arabic list offers only the Arabic language's regions. `Intl` writes each of them day-first, in the same layout, so they differ only in digits and separators, and the pick is the same on every day.
+
+Re-merge checks:
+- .NET:
+  - `Tellma.slnx` built with 0 warnings.
+  - AspNetCore tests with the PR filter: 1145 passed.
+  - `dotnet format` clean on the touched files.
+- Client:
+  - `tokens:build-css`, `lint`, `typecheck`, `typecheck:emitted` and `api:check` pass.
+  - `ng test core` passed on the batch's specs and PC-B09's import and export specs (94 tests).
+  - `build` and `size:check` pass: `@tellma/core` at 57.97 / 58.
+  - Acme Release build within budgets: initialJs 244.61 / 245, corePrimaryFirstFrame 56.41 / 56.5, detailsRoute 92.46 / 92.5.
+- e2e package: `lint` and `typecheck` pass.
+- e2e, `my-settings.spec.ts` on chromium and chromium-ar with the PR filter and `--repeat-each 3`, one worker: 36 passed.
+  - That includes the region test 3 times in each project.
+  - The run was on 12 Dec UTC, a day whose day and month numbers match.

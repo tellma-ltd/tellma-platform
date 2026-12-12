@@ -6,7 +6,7 @@
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import type { TmJsonObject } from '@tellma/core';
+import type { TmEntitySummary, TmJsonObject } from '@tellma/core';
 import { tmFakeDetails } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
 
@@ -18,7 +18,8 @@ import { TmExportDetails } from './tm-export-details';
 // The export page's layout over a fake details record in a test app routed
 // into tenant 17: Download first, over the exported file; the resource as
 // the entity's plural label linked to its search page, or as stored for an
-// entity the app does not know; the expiry as how long is left beside the
+// entity the app does not know, and as the label alone for a child surface,
+// which has no search page; the expiry as how long is left beside the
 // date; the File field's own download link; and the request, collapsed,
 // indented and cut to six lines until Show all. Then the Resource column's
 // cell, which renders the same label.
@@ -28,6 +29,20 @@ const NOW = Date.parse('2026-12-09T08:00:00.000Z');
 
 /** A request longer than the six lines the field shows before Show all. */
 const REQUEST = JSON.stringify({ kind: 'Excel', select: ['Code', 'Name', 'CreditLimit'], filter: 'IsActive', orderBy: 'Code', take: 100 });
+
+/** A child surface's summary: a segment, but only as a drill-through list. */
+const LINES: TmEntitySummary = {
+  name: 'acme.SalesInvoiceLine',
+  segment: 'sales-invoice-lines',
+  labelKey: 'Acme_SalesInvoiceLine',
+  pluralLabelKey: 'Acme_SalesInvoiceLine_Plural',
+  newLabelKey: 'Acme_SalesInvoiceLine_New',
+  labelFallback: 'acme.SalesInvoiceLine',
+  operations: ['query'],
+  capabilities: [],
+  displayName: { source: 'Name', multilingual: false },
+  kind: 'child',
+};
 
 /** Renders a layout in a details record's injector, as the page's frame does. */
 @Component({
@@ -74,7 +89,11 @@ function anExport(members: Readonly<Record<string, unknown>> = {}): TmJsonObject
  * @returns The fixture.
  */
 async function render(row: TmJsonObject): Promise<ComponentFixture<TmTestExportHost>> {
-  await tmEntityRig({ providers: [{ provide: TM_NOW, useValue: () => NOW }] });
+  await tmEntityRig({
+    providers: [{ provide: TM_NOW, useValue: () => NOW }],
+    summaries: [LINES],
+    labels: { en: { Acme_SalesInvoiceLine_Plural: 'Sales invoice lines' } },
+  });
   const details = TestBed.runInInjectionContext(() =>
     tmFakeDetails<TmJsonObject>({
       entity: 'core.Export',
@@ -134,6 +153,15 @@ describe('tm-export-details', () => {
     expect(element(fixture).querySelector('tm-transfer-resource a')).toBeNull();
     const text = element(fixture).querySelector('tm-transfer-resource span[dir="ltr"]');
     expect(text?.textContent?.trim()).toBe('acme.Gone');
+  });
+
+  it("shows a child surface's resource as its plural label with no link, since no route opens it alone", async () => {
+    const fixture = await render(anExport({ resource: 'acme.SalesInvoiceLine' }));
+
+    expect(element(fixture).querySelector('tm-transfer-resource a')).toBeNull();
+    const text = element(fixture).querySelector('tm-transfer-resource span');
+    expect(text?.textContent?.trim()).toBe('Sales invoice lines');
+    expect(text?.hasAttribute('dir')).toBe(false);
   });
 
   it('says how long the export has left beside its date', async () => {
