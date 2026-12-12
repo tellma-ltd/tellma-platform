@@ -3010,19 +3010,22 @@ export class TmSearchHost implements OnInit {
     return this.#returns;
   }
 
-  /** Loads the return's code beside a first read, once per tab; a failed load leaves the pages remembering nothing. */
-  #loadReturn(): void {
+  /**
+   * Loads the return's code beside a first read, once per tab; a failed load
+   * leaves the pages remembering nothing.
+   *
+   * @returns Settles once the code has loaded or failed to.
+   */
+  async #loadReturn(): Promise<void> {
     if (returnModule === null && this.mode !== 'picker') {
-      import('./tm-search-return').then(
-        (module) => {
-          returnModule = module;
-          this.#returnNow();
-        },
-        (error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }),
-      );
-    } else {
-      this.#returnNow();
+      try {
+        returnModule = await import('./tm-search-return');
+      } catch (error: unknown) {
+        this.#telemetry.error(error, { area: 'tm.search' });
+        return;
+      }
     }
+    this.#returnNow();
   }
 
   /**
@@ -3190,11 +3193,13 @@ export class TmSearchHost implements OnInit {
     }
     const descriptor = untracked(this.descriptor);
     // A tree entity's model loads beside its read, so the rows show once both have landed; the return's code loads
-    // beside the first read too, so a row opened as soon as the rows land is remembered.
+    // beside the first read too, and the rows wait for it as well, so a row opened as soon as they land is remembered:
+    // a read can land before the code does.
     const tree = tmSearchIsTree(descriptor) ? this.#treeReady() : null;
-    this.#loadReturn();
+    const returning = this.#loadReturn();
     try {
       const wire = await this.#api.read<TmSearchWire>(key.request.route, key.request.body, { signal });
+      await returning;
       const missing = await tree;
       if (missing !== null && missing !== undefined) {
         throw missing;

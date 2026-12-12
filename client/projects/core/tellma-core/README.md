@@ -617,13 +617,14 @@ production both reject `server` unsent.
 - **Every call** carries `Tellma-Client`, `Accept-Language` and a fresh `traceparent`; tenant calls
   add `Tellma-Calendar` and, for described routes, `Tellma-Contract`. Reads may add
   `Tellma-Activity: background` and `Tellma-Priority: low`, writes `Tellma-Confirm`.
-- **Past the service worker.** Every call, and the `online` probe, carries `ngsw-bypass`, so
-  Angular's worker leaves it to the browser. A browser never passes a page's abort on to a fetch
-  the worker relays, so through the worker an aborted read would run on at the server; and the
-  worker answers a request that finds no network with a `504` of its own, which would read as the
-  server's answer rather than as a network failure. A keepalive `send` (telemetry, preferences,
-  the locale) goes through the worker: nothing aborts it, and the worker's relay of it outlives
-  the page's unload, where the page's own request can be cancelled.
+- **Past the service worker.** Every call a caller can abort (a read, a download, an upload, a
+  blob read), and the `online` probe, carries `ngsw-bypass`, so Angular's worker leaves it to the
+  browser. A browser never passes a page's abort on to a fetch the worker relays, so through the
+  worker an aborted read would run on at the server; and the worker answers a request that finds
+  no network with a `504` of its own, which would read as the server's answer rather than as a
+  network failure. A write and a keepalive `send` (telemetry, preferences, the locale), which
+  nothing aborts, go through the worker: its relay of a send outlives the page's unload, where
+  the page's own request can be cancelled.
 - **Around every call** the profile cookie is checked before the send and again on the answer:
   no session runs the expiry path and rejects `unauthenticated`; another user runs the
   changed-user path and rejects `cancelled`, discarding the answer. The sign-out's answer, which

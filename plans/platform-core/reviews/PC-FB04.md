@@ -457,3 +457,96 @@ test (`:257`) passed every run. My settings' timing missed 3 of 20 even on the b
 header, so this machine's timing is noisy at these margins.
 
 The D-524 pin on the stored report's title row stays. PC-F214 is closed by fix1.
+
+## Integration: CI fixes (run 48954033677 on 1ac9d89d)
+
+Three causes. Each was reproduced locally before it was fixed. One note on method: the e2e host
+rebuilds the client from the working tree each time it starts. Each "base" or "probe" build
+below therefore had its source in place for the whole time the host ran.
+
+**1. Held preference writes reached the server.** This was behind search-page `:41`, `:82` and
+`:155`, telemetry `:55`, view-toggle `:55` and `:101`, and layout-shift `:28`.
+- The address carried preference values nobody set in it: `cols=Code,Name,CreditLimit` from
+  path-picker `:71`, then `size=20` and `view=…` as the failing tests ran long enough to flush.
+- In CI, layout-shift `:28`'s page showed a stored expression column (`ƒ Cre…`), and its header
+  moved as that column settled.
+- Every one of these flows holds the user's preference writes and aborts them at its end. On
+  1ac9d89d, the page-hide flush got past that anyway:
+  - Calls carried `ngsw-bypass` while sends went through the worker.
+  - Playwright reported the worker's relay as failed, yet the host logged the set (`499`) and the
+    value was stored.
+- Local leak check: clear the user's `search.*` keys, run path-picker `:71`, read the keys back.
+
+  | Build | Leaked |
+  | --- | --- |
+  | Base 9d18d820 | 0 of 2 |
+  | 1ac9d89d | every run |
+  | Every request past the worker, sends included (fix-time behaviour) | 2 of 3 |
+  | Only abortable calls past the worker (this fix) | 0 of 2, and none after path-picker + view-toggle + column-filter-geometry + expression-editor + keyboard-only + search-axe |
+
+- Fix, in `tm-http-api.ts`: `#headers` sets the bypass only for a call its caller can abort.
+  That covers reads, downloads and blob reads (`call.cancel !== null`), and uploads. Writes, whose
+  `cancel` is `null`, and keepalive sends stay with the worker, as every request did before
+  PC-F186. The online probe keeps its header.
+- PC-F186's purpose still holds: a read's abort reaches the server. run-supersede,
+  typing-aborts, paging-aborts and discover-abort passed 24 of 24.
+- A unit assertion pins that a write carries no bypass header.
+- prefs-apply's comment goes back to its base text, which is true again.
+- Not root-caused: why Chromium lets a page-hide keepalive escape the route abort in one
+  arrangement and not the other. The fix restores the base arrangement for writes and sends, and
+  the evidence is the leak check above.
+
+**2. A row opened as soon as the rows landed was not remembered.** This was page-state-return
+`:58`; Back read the server.
+- `#loadReturn` loads the return's code beside the first read without awaiting it. Past the
+  worker, the read now lands in about 20 ms, while the return chunk can take over 1 s on a cold
+  worker. So the test opened a row before the page had a return to remember itself with.
+- A trace showed:
+  - Failing runs: the chunk landed at about 1430 ms, the row was opened at about 470 ms.
+  - Passing runs: the chunk landed at about 310 ms.
+- Results:
+
+  | Build | page-state-return `:58` |
+  | --- | --- |
+  | Base | 6 of 6 |
+  | Base + the HTTP layer alone | 2 of 6 |
+  | HEAD | 2 of 6 |
+
+- Fix, in `tm-search-host.ts`: `#loadReturn` returns a promise that settles once the code has
+  loaded or failed, and the first read awaits it before its rows land, as a tree's model already
+  is awaited. A failed load still settles, and the page then remembers nothing, as before.
+
+**3. The fixture's `initialJs` was 243.01 KB against its 243 warn line.** This is the PC-F186
+header code in the primary (accepted under D-519).
+- The fix's bytes are neutral: the fixture measured 243.00 locally with the HTTP change, and
+  243.02 with both fixes.
+- The warn line goes to 243.5, the next 0.5 KB, with a sentence appended to its note. The fixture
+  spec's table assertion moves with it, as on earlier raises. The error level and Acme's 245 are
+  untouched.
+
+CI's other reds:
+- warm-launch report pages `:468` (s1 flaky, s2 credit exposure failed twice) and pivot-rtl `:65`
+  (s2, flaky) did not reproduce: 42 of 42, both projects ×3. They ran after the leaks above in
+  CI and may share the cause; they were not traced further.
+- warm-launch `:492` and pivot-rtl `:115` fail as pinned.
+
+Checks on the fix tree:
+
+| Check | Result |
+| --- | --- |
+| `ng test core`: `tm-http-api`, `tm-api-online` | 158 passed |
+| `ng test core`: search host, search host tree, search return | 160 passed |
+| `pnpm run lint`, `typecheck` | pass |
+| `size:check` | pass, `@tellma/core` 58.04 of 58.1 |
+| Acme build | pass: initialJs 244.73 (245), corePrimaryFirstFrame 56.49 (56.5), searchRoute 117.81 (118), detailsRoute 92.48 (92.5) |
+| Fixture build spec (`--project fixture-build`) | 15 passed; initialJs 243.02 against 243.5 |
+
+E2E on `chromium` and `chromium-ar`, against the Acme e2e host on this tree:
+
+| Run | Result |
+| --- | --- |
+| search-page, telemetry `:55`, page-state-return `:58`, layout-shift `:28`, view-toggle, `--repeat-each 3` | 36 of 36 per project |
+| warm-launch `:468`, pivot-rtl `:65`, `--repeat-each 3` | 42 of 42 |
+| run-supersede, typing-aborts, paging-aborts, discover-abort, `--repeat-each 3` | 24 of 24 |
+| warm-launch `:303` (relay held) and prefs-apply, `--repeat-each 3` | 18 of 18 |
+| session and entity-language-switch | 20 passed, 2 skipped |

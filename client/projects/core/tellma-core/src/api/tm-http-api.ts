@@ -409,9 +409,8 @@ export class TmHttpApi implements TmApi {
       client,
       tmRandomHex(16, this.#random),
       json === undefined ? null : 'application/json',
+      false,
     );
-    // A send's worth is in outliving the page, which the worker's relay of it does; nothing aborts it, so it stays with the worker.
-    delete headers[TM_WORKER_BYPASS_HEADER];
     if (options.background === true) {
       headers['Tellma-Activity'] = 'background';
     }
@@ -785,22 +784,28 @@ export class TmHttpApi implements TmApi {
   }
 
   /**
-   * The headers every call sends, with a fresh span id, and the header that
-   * sends the call past the service worker, so an abort reaches the server;
-   * a send takes that header off.
+   * The headers every call sends, with a fresh span id, and for a call its
+   * caller can abort the header that sends it past the service worker, so
+   * the abort reaches the server. A write and a send, which nothing aborts,
+   * stay with the worker.
    *
    * @param tenantId - The call's tenant, or `null`.
    * @param client - The `Tellma-Client` value.
    * @param traceId - The call's trace id.
    * @param contentType - The body's media type, or `null` without a body.
+   * @param abortable - Whether the call's caller can abort it.
    * @returns The headers.
    */
-  #headers(tenantId: number | null, client: string, traceId: string, contentType: string | null): Record<string, string> {
+  #headers(tenantId: number | null, client: string, traceId: string, contentType: string | null, abortable: boolean): Record<string, string> {
     const headers: Record<string, string> = {
       'Tellma-Client': client,
       traceparent: `00-${traceId}-${tmRandomHex(8, this.#random)}-01`,
-      [TM_WORKER_BYPASS_HEADER]: 'true',
     };
+    // Only a call its caller can abort gains from going past the worker; a write and a send stay with it, and the
+    // worker's relay of a send outlives the page's unload.
+    if (abortable) {
+      headers[TM_WORKER_BYPASS_HEADER] = 'true';
+    }
     const language = this.#locale.acceptLanguage();
     if (language !== '') {
       headers['Accept-Language'] = language;
@@ -902,7 +907,7 @@ export class TmHttpApi implements TmApi {
     try {
       response = await this.#host.fetch(call.url, {
         method: call.method,
-        headers: { ...this.#headers(call.tenantId, call.client, call.traceId, call.body === undefined ? null : 'application/json'), ...call.headers },
+        headers: { ...this.#headers(call.tenantId, call.client, call.traceId, call.body === undefined ? null : 'application/json', call.cancel !== null), ...call.headers },
         body: call.body,
         credentials: 'same-origin',
         signal: controller.signal,
@@ -932,7 +937,7 @@ export class TmHttpApi implements TmApi {
    */
   #xhrAttempt(call: TmCall, file: Blob, onProgress: ((fraction: number) => void) | undefined): Promise<TmAttempt<TmBlobDescriptor>> {
     // An empty type would leave the body undeclared, which the server refuses.
-    const headers = this.#headers(call.tenantId, call.client, call.traceId, file.type === '' ? 'application/octet-stream' : file.type);
+    const headers = this.#headers(call.tenantId, call.client, call.traceId, file.type === '' ? 'application/octet-stream' : file.type, true);
     return import('./tm-api-transfer').then(
       ({ tmSendFile }) =>
         tmSendFile(

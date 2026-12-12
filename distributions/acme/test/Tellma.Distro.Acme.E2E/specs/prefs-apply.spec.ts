@@ -73,8 +73,9 @@ test.describe('preferences apply', () => {
     page,
   }) => {
     const written: number[] = [];
-    // The write is the first request carrying the key, whichever side of the service worker
-    // Playwright reports it from: the app sends its calls past the worker.
+    // The service worker sends the write and the route holds it there; the page's own request is
+    // reported only once the worker answers, which a held write never is. So the write is the
+    // first request carrying the key, from either side.
     page.context().on('request', (request) => {
       if (
         request.url().includes('/users/me/preferences/') &&

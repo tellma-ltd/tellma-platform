@@ -288,6 +288,8 @@ describe('TmHttpApi', () => {
       expect(request.header('Tellma-Contract')).toBe('fp-save');
       expect(request.header('Tellma-Activity')).toBeNull();
       expect(request.header('Tellma-Priority')).toBeNull();
+      // Nothing aborts a write, so it stays with the service worker, as a read does not.
+      expect(request.header('ngsw-bypass')).toBeNull();
     });
 
     it('refuses malformed confirmations in development', async () => {

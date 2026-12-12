@@ -13,15 +13,16 @@ import type { TmApiErrorKind, TmProblem } from './tm-api-error';
 
 /**
  * The request header that sends a request past the service worker, straight
- * to the network. Every request the HTTP layer makes carries it, except a
- * keepalive send, whose worth is in outliving the page: the worker's relay
- * of it survives the page's unload, which the page's own may not. The worker
- * caches no API response, and a request it relays would keep running on the
- * server after the page aborts it: a browser does not abort a worker's fetch
- * when the page's own fetch is aborted, and Chromium never aborts the fetch
- * event's request signal. Past the worker, an abort reaches the server at
- * once, and a request that finds no network fails as a network failure
- * rather than as the worker's own `504` answer.
+ * to the network. Every request the HTTP layer makes that its caller can
+ * abort carries it (a read, a download, an upload, a blob read), and so does
+ * the online probe. A write and a keepalive send, which nothing aborts, stay
+ * with the worker, whose relay of a send survives the page's unload. The
+ * worker caches no API response, and a request it relays would keep running
+ * on the server after the page aborts it: a browser does not abort a
+ * worker's fetch when the page's own fetch is aborted, and Chromium never
+ * aborts the fetch event's request signal. Past the worker, an abort reaches
+ * the server at once, and a request that finds no network fails as a
+ * network failure rather than as the worker's own `504` answer.
  */
 export const TM_WORKER_BYPASS_HEADER = 'ngsw-bypass';
 
