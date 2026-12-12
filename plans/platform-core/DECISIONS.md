@@ -386,6 +386,18 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-525 — PC-FB05 spec deviations (questions for Ahmad)
+
+2026-12-12. PC-FB05 (PC-F150, F162, F131, F145, F205) departs from the specs in ways only Ahmad can amend (docs/ is his). Review 1 judges them first.
+1. 0020 §9: English job log text renders in the `en` culture, not the invariant culture, so ICU plural `one` works.
+2. 0026 §12.7: the admin support list orders by (CreatedAt desc, Id desc), and `before` is a cursor naming the previous page's last request. The spec's `?before=1043&take=1` example no longer reads request 1042, because ids from IIdAllocator's buffered ranges don't follow insert order. The stack's default order changes to match, with a new index.
+3. 0021: notify writes one statement per run of compatible requests, not one per request, through a new table type `NotificationRequestList` and new `Notify(IReadOnlyList<…>)` overloads. Acme's assign cap of 100 is dropped.
+4. 0003/0016: a grant whose session row is gone answers `login_required` instead of 500.
+
+The agent also dropped its own slot's stale databases Tellma.e2e.pc3.acme.{1,2,catalog} on LocalDB, under the standing permission, after it regenerated a migration.
+
+Addendum (PC-FB05 R1, 0/0/7, Fable): all seven deviations are judged justified, and PC-F150's security change is sound: there's one insert path, the race with logout is kept, it can't revive an ended session, and it leaks no state. **Two more questions for Ahmad:** (5) the support cursor removes the by-number read of one request's list row, and a cursor deleted by retention between pages answers 404: should the admin surface get an exact read by request number (`?id=` or `GET …/support-requests/{requestId}`)? (6) With Acme's assign cap gone, one assign of 10,000 invoices enqueues 10,000 delivery jobs and 10,000 emails to the assignee: is a product cap or a digest email wanted? Dropping the cap is safe for correctness.
+
 ## D-524 — Stored report and dashboard title rows move when their record lands (question for Ahmad)
 
 2026-12-12. PC-FB04 fixed the rest of PC-F181's warm-launch shifts. For a stored report it excused the parameter band arriving with the record, as spec 0034 §3.2 step 2 allows and as D-518 did for dashboards. One shift is left on both pages: the title row moves when the record lands, because the title's width isn't known until then. The stored report's test keeps a pin narrowed to the title row, and so does dashboard-geometry's (PC-F197). **Question for Ahmad:** (a) excuse the title row's arrival like the band; (b) remember the last title per record and draw it in the first frame; or (c) change the page header so its end slot doesn't move with the title's width.
