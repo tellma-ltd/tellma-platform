@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-523 — PC-B10 (reports batch review): rulings for Ahmad
+
+2026-12-12. PC-B10 found 11 issues (0/6/5) and fixed them all in 1d7b9e01. Its first CI run failed on a fourth context writer and the goldens; ca98b5c1 fixed both and went green. Its push to platform-core was rejected because PC-FB02 had landed first, so it merged, re-recorded the goldens, and left the landing to the orchestrator. PC-B10 and PC-FB03 ran CI at the same time (D-087 drift); the second to finish re-merges. **Questions for Ahmad:**
+1. Should the MCP ActionTool take an action's route policy (tellma-reports, export or import) and the tenant permit? Under 0016 §11.5 coded report actions stay visible to agents, and today they get only the tellma-mcp rate, unlike the Excel export and inspect-import actions. The fixer pushed back on this part of FCS-1.
+2. Should specs 0016 §11.5 and 0033 say that reports run/audience and dashboards audience stay Mcp=Hidden until tellma_report ships, and that the hidden-stack check for a run belongs there (FCS-2)? docs/ is Ahmad's.
+
 ## D-522 — PC-B09 (Excel batch review): rulings for Ahmad
 
 2026-12-12. PC-B09 fixed its seven findings (0/4/3) and landed at c7370d7e. Its CI needed two fixes: a route assertion, and the date-dependent my-settings region pick, which it fixed in the test; PC-FB01's parallel quarantine of the same test is being dropped. It tried `gh api` for job logs, which is forbidden and was denied. **Questions for Ahmad:**

@@ -52,7 +52,8 @@ import { gridRows, settled } from '../support/search';
 // second, and the reports page its headers and skeleton rows; each then
 // draws its output or its rows with no layout shift (spec 0034 §14). A
 // dashboard's page, "Sales overview" saved by the flow, shows its title row
-// and each tile's frame and skeleton within that second too (spec 0035 §17).
+// within that second too, with its body's skeleton in the same frame while
+// its record's read waits (spec 0035 §12.3, §17).
 
 /** One page of each route family, and the heading its chrome shows. */
 const FAMILIES = [
@@ -590,33 +591,42 @@ const DASHBOARD_SKELETON = [
   'main tm-dashboard-tile',
 ].join(', ');
 
+/** When a dashboard page's title row first showed, and whether its body's skeleton showed in that frame. */
+interface DashboardShown {
+  /** When the title row, with its actions, first showed, in milliseconds from the document's start. */
+  readonly at: number;
+  /** Whether the body's skeleton showed in the same frame. */
+  readonly body: boolean;
+}
+
 /**
  * When a dashboard page's title row, with its actions, first showed,
- * measured in the page from the document's start. The title is the
- * record's, which the page reads: until then the row holds its placeholder.
+ * measured in the page from the document's start, and whether the body's
+ * skeleton showed in that same frame. The title is the record's, which the
+ * page reads: until then the row holds its placeholder.
  *
  * @param page - The page, navigating to a dashboard page.
- * @returns The time, in milliseconds.
+ * @returns The time, and whether the body showed with it.
  */
-function dashboardHeaderShownAt(page: Page): Promise<number> {
+function dashboardHeaderShownAt(page: Page): Promise<DashboardShown> {
   return page
     .waitForFunction(
-      () => {
+      (skeleton) => {
         const visible = (selector: string): boolean =>
           document.querySelector(selector)?.checkVisibility() ?? false;
         return visible('main h1') && visible('main [data-tm-action="dashboard.refresh"]')
-          ? performance.now()
+          ? { at: performance.now(), body: visible(skeleton) }
           : null;
       },
-      null,
+      DASHBOARD_SKELETON,
       { polling: 'raf' },
     )
-    .then((handle) => handle.jsonValue() as Promise<number>);
+    .then((handle) => handle.jsonValue() as Promise<DashboardShown>);
 }
 
 // A dashboard's page, as an administrator, who reads every tile's data.
 test.describe('warm launch, dashboard pages', () => {
-  test("a dashboard shows its title row within a second with every server request held, and its body's skeleton", async ({
+  test("a dashboard shows its title row within a second with every server request held, and its body's skeleton in the same frame", async ({
     page,
     cast,
   }) => {
@@ -632,7 +642,7 @@ test.describe('warm launch, dashboard pages', () => {
     await holdUserWrites(page.context());
     const saved = await saveSalesOverview(page, client);
     const path = `/1/dashboards/${saved.id}?p.Year=2024`;
-    // Released in the finally block, so a failure before the pin cannot hold the clean-up's request.
+    // Released in the finally block, so a failure cannot hold the clean-up's request.
     let hold: Awaited<ReturnType<typeof holdNetwork>> | null = null;
     try {
       await page.goto(path);
@@ -640,30 +650,23 @@ test.describe('warm launch, dashboard pages', () => {
 
       // --- Warm, with every server request held, a few times: the title row ---
       hold = await holdNetwork(page);
-      const shown: number[] = [];
+      const shown: DashboardShown[] = [];
       for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
         await page.goto(path, { waitUntil: 'commit' });
         shown.push(await dashboardHeaderShownAt(page));
       }
-      test.info().annotations.push({
-        type: 'warm launch',
-        description: `${path}: ${shown.map(Math.round).join(', ')} ms`,
-      });
-      expect(median(shown), `${path}: ${shown.map(Math.round).join(', ')} ms`).toBeLessThan(
+      const times = shown.map((sample) => Math.round(sample.at)).join(', ');
+      test.info().annotations.push({ type: 'warm launch', description: `${path}: ${times} ms` });
+      expect(median(shown.map((sample) => sample.at)), `${path}: ${times} ms`).toBeLessThan(
         WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
       );
 
-      // The body draws nothing under the title row until the record's read answers, where the
-      // rule asks for the dashboard's skeleton with only the read and the runs waiting. A known
-      // gap, pinned as it stands so its fix shows; the steps above fail as usual. The finally
-      // block releases the requests, so the dashboard is still deleted.
-      test.fail(
-        true,
-        "A warm dashboard draws no skeleton under its title row while its record's read waits.",
-      );
-      await expect(page.locator(DASHBOARD_SKELETON).first()).toBeVisible({
-        timeout: WARM_CHROME_MS * ACME_PERF_MULTIPLIER,
-      });
+      // The body draws its skeleton in the frame that draws the title row, while the record's
+      // read and the runs still wait, so the body is never empty under the header.
+      expect(
+        shown.map((sample) => sample.body),
+        "the body's skeleton, in the title row's frame",
+      ).toEqual(shown.map(() => true));
     } finally {
       await hold?.release();
       await deleteDashboards(page, client, [saved.id]);

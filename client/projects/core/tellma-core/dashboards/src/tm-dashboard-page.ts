@@ -56,6 +56,7 @@ import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
 import { TmIconRegistry, type TmIconSource } from '@tellma/core-ui/icon';
 import type { TmMenuGroup } from '@tellma/core-ui/menu';
+import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import Maximize from 'lucide/dist/esm/icons/maximize.mjs';
 import Presentation from 'lucide/dist/esm/icons/presentation.mjs';
 import Share2 from 'lucide/dist/esm/icons/share-2.mjs';
@@ -71,10 +72,12 @@ import { tmPrepareDashboards } from './tm-dashboard-setup';
 
 // The stored dashboard's page (spec 0035 §12), the `core.Dashboard` details
 // host's `page` hatch and a chunk of its own. The host draws the compact
-// header, its modes and its record actions; the page adds the parameter bar
-// in the header's band (§10.3), the grid, its own actions (§12.2), present
-// mode (§12.4), the page state a return restores (§11.4), the `dashboard`
-// page context and the dashboard's telemetry (§16). The supplied arguments
+// header, its modes and its record actions. The page adds the body's
+// skeleton while the record loads (§12.3), drawn in the frame that draws the
+// header's title row, and then the parameter bar in the header's band
+// (§10.3), the grid, its own actions (§12.2), present mode (§12.4), the page
+// state a return restores (§11.4), the `dashboard` page context and the
+// dashboard's telemetry (§16). The supplied arguments
 // come from the URL, where any `p.*` key defines every parameter, else from
 // the page state, else from the remembered values, else none. A return shows
 // a tile's held result only when the tile sends the arguments it ran with.
@@ -176,7 +179,7 @@ interface TmTileSurface {
  */
 @Component({
   selector: 'tm-dashboard-page',
-  imports: [NgComponentOutlet, TmButton, TmDashboardGrid, TmDetailsHeaderBand, TmEmptyState],
+  imports: [NgComponentOutlet, TmButton, TmDashboardGrid, TmDetailsHeaderBand, TmEmptyState, TmSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The pointer rule reaches the document's root, which present mode marks.
   encapsulation: ViewEncapsulation.None,
@@ -193,12 +196,20 @@ interface TmTileSurface {
       }
     </ng-template>
 
-    @if (ready() && details.mode() !== 'view') {
+    @if (!ready()) {
+      <!-- Until the record and the arguments are read: the body's one block on the grid's band, in the centred
+           column, holding no control, drawn with the header's title row so the body is never empty -->
+      <div class="tm-dashboard-band">
+        <div class="tm-dashboard-column tm-dashboard-page__skeleton">
+          <tm-skeleton shape="block" height="24rem" />
+        </div>
+      </div>
+    } @else if (details.mode() !== 'view') {
       <!-- Edit and create mode: the editor, a chunk of its own, in the grid's place -->
       @if (editor(); as component) {
         <ng-container #editorOutlet [ngComponentOutlet]="component" [ngComponentOutletInputs]="{ label: title(), parameters: args(), held: held() }" />
       }
-    } @else if (ready()) {
+    } @else {
       @if (model().widgets.length === 0) {
         <!-- No widgets: the empty state, which offers to add some to a user who may edit -->
         <tm-empty-state icon="layout-dashboard" [heading]="text('empty')">
@@ -236,6 +247,11 @@ interface TmTileSurface {
       flex-direction: column;
       flex: 1 1 auto;
       min-block-size: 100%;
+    }
+
+    /* The body's block while the record loads, inset as the grid insets its tiles. */
+    .tm-dashboard-page__skeleton {
+      padding: var(--tm-dashboard-padding-block) var(--tm-dashboard-padding-inline);
     }
 
     /* Present mode lifts the column's cap. */

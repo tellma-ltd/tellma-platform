@@ -19,27 +19,19 @@ import {
   tilesSettled,
 } from '../support/dashboards';
 import { animationsFinished, holdUserWrites, releaseUserWrites } from '../support/entity';
-import { KNOWN_CONTRAST, clientHeader, withoutKnownContrast } from '../support/reports';
+import { clientHeader } from '../support/reports';
 
 // The home and the dashboard pages under axe (spec 0035 §17, WCAG AA), in
 // each project's direction: the home, its tiles drawn; "Sales overview",
 // saved by the flow, while its runs are held and once they land; present
 // mode; the editor's canvas; and its dialogs: the gallery, a tile's
 // settings, the dashboard's settings and the share dialog. The light theme
-// runs on PR, the dark one nightly. Every scan runs every rule; the known
-// contrast gaps alone are left out of it, by rule and element: the report
-// pages' muted text, which their own suite pins, and present mode's
-// parameter summary, which a test here pins, so its fix shows.
+// runs on PR, the dark one nightly. Every scan runs every rule, and a test
+// reads the contrast of present mode's parameter summary, a muted text that
+// once failed it, on its own.
 
 /** Present mode's compact parameter bar's summary of the arguments. */
 const PRESENT_SUMMARY = '.tm-report-parameter-bar__summary';
-
-/** The known contrast gaps every scan here leaves out. */
-const KNOWN_GAPS: readonly string[] = [
-  KNOWN_CONTRAST.footerTime,
-  KNOWN_CONTRAST.parameterDefault,
-  PRESENT_SUMMARY,
-];
 
 /**
  * Lets the page's finite animations run, the pointer resting where no
@@ -55,15 +47,13 @@ async function violations(page: Page): Promise<readonly TmAxeViolation[]> {
 }
 
 /**
- * Scans the page and asserts that it violates no rule, the known contrast
- * gaps aside.
+ * Scans the page and asserts that it violates no rule.
  *
  * @param page - The page.
  * @param state - What the page shows, for the assertion's message.
  */
 async function scan(page: Page, state: string): Promise<void> {
-  const unknown = await withoutKnownContrast(page, await violations(page), KNOWN_GAPS);
-  expect(unknown, `axe violations in ${state}`).toEqual([]);
+  expect(await violations(page), `axe violations in ${state}`).toEqual([]);
 }
 
 /**
@@ -179,18 +169,15 @@ for (const theme of ['light', 'dark'] as const) {
         await cancelEdit(page, lang);
       });
 
-      test("the known contrast gap of present mode's parameter summary", async ({ page, lang }) => {
+      test("present mode's parameter summary reads at AA contrast", async ({ page, lang }) => {
         saved = await saveSalesOverview(page, client);
         await page.goto(`/1/dashboards/${saved.id}?p.Year=2024&present=`);
         await tilesSettled(page);
         await expect(page.locator(PRESENT_SUMMARY)).toBeVisible();
 
-        // The gap the scans above leave out, pinned from the scan so its fix shows: in the light
-        // theme the summary's muted text fails in both languages.
-        test.fail(theme === 'light', "Present mode's parameter summary fails contrast.");
-        const found = (
-          await withoutKnownContrast(page, await violations(page), KNOWN_GAPS.slice(0, 2))
-        ).filter((violation) => violation.id === 'color-contrast');
+        const found = (await violations(page)).filter(
+          (violation) => violation.id === 'color-contrast',
+        );
         expect(found, `contrast in ${lang}`).toEqual([]);
       });
     },

@@ -307,9 +307,10 @@ test.describe('the Sales overview journeys', () => {
       await expect(page.getByRole('listbox')).toBeVisible();
       await page.getByRole('option', { name: key, exact: true }).click();
       await expect(binding.nth(1)).toHaveText(key);
-      // A pick of the value the select already holds closes its list a frame later than a
-      // change does; until then the list holds the focus and takes the next key.
+      // A pointer pick, of a new value or the one the select holds, closes the list and leaves
+      // the focus on the select, so the next key reaches the dialog.
       await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expect(binding.nth(1)).toBeFocused();
     }
     await page.keyboard.press('Escape');
     await expect(page.locator('tm-widget-dialog')).toHaveCount(0);

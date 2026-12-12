@@ -352,11 +352,11 @@ test.describe('the dashboard at a phone, a tablet, a small laptop and a desktop 
     const [rowBox] = await boxesOf(row);
     const parts = await boxesOf(row.locator(':scope > *:visible'));
 
-    // The badges and the edit actions neither shrink nor give way on a phone: the title shrinks
-    // to nothing and the actions run past the row's end, into the page's padding, so the page
-    // scrolls sideways by a few pixels. A known gap, pinned as it stands so its fix shows; the
-    // steps above fail as usual.
-    test.fail(true, "On a phone, the editor's badges and actions overflow the title row.");
+    // On a phone the row wraps the edit actions onto a line of their own rather than run past
+    // its end, into the page's padding, which would scroll the page sideways; the title stays
+    // shown beside the badges.
+    const [title] = await boxesOf(row.locator(':scope > h1'));
+    expect(title!.width, 'the title keeps a width').toBeGreaterThan(0);
     for (const part of parts) {
       expect(part.x, 'a part of the title row: inline start').toBeGreaterThanOrEqual(
         rowBox!.x - 0.5,

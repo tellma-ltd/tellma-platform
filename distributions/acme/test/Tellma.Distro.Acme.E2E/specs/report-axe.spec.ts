@@ -11,7 +11,6 @@ import { DETAILS_TEXT } from '../support/details';
 import { animationsFinished } from '../support/entity';
 import {
   EMPTY_YEAR,
-  KNOWN_CONTRAST,
   REPORT_TEXT,
   SALES_BY_CENTER,
   chooseMenuItem,
@@ -26,7 +25,6 @@ import {
   reportSettled,
   saveReport,
   switchKind,
-  withoutKnownContrast,
 } from '../support/reports';
 
 // The report pages under axe (spec 0034 §14, WCAG AA), in each project's
@@ -41,19 +39,21 @@ import {
 // or held run is the browser context's route: the app's service worker may
 // send it, and a page's routes never see a worker's requests.
 //
-// Every scan runs every rule. The known contrast gaps alone are left out of
-// it, by rule and element, so every other rule still holds on those
-// surfaces; a test per gap pins it, so its fix shows.
+// Every scan runs every rule. Two tests read the contrast of the texts that
+// once failed it on their own: the report page's muted footer time and
+// "Default" tag, and the studio's dark panel inside the light theme.
 
 /** The reports' run route. */
 const RUN = '**/1/api/web/reports/run';
 
-/** The known contrast gaps every scan here leaves out: the report page's muted text and the studio's panels. */
-const KNOWN_GAPS: readonly string[] = [
-  KNOWN_CONTRAST.footerTime,
-  KNOWN_CONTRAST.parameterDefault,
-  KNOWN_CONTRAST.studioPanels,
-];
+/** A report host's footer "Updated" time, in muted text. */
+const FOOTER_TIME = '.tm-report-host__updated > time';
+
+/** A parameter's "Default" tag, in muted text. */
+const PARAMETER_DEFAULT = '.tm-report-parameter-field__default';
+
+/** The studio's Fields and Definition panels' labels and pills, on the panel's dark scope in either theme. */
+const STUDIO_PANELS = '.tm-path-picker__label, .tm-path-picker__pill';
 
 /**
  * Lets the page's finite animations run, the pointer resting where no
@@ -69,15 +69,13 @@ async function violations(page: Page): Promise<readonly TmAxeViolation[]> {
 }
 
 /**
- * Scans the page and asserts that it violates no rule, the known contrast
- * gaps aside.
+ * Scans the page and asserts that it violates no rule.
  *
  * @param page - The page.
  * @param state - What the page shows, for the assertion's message.
  */
 async function scan(page: Page, state: string): Promise<void> {
-  const unknown = await withoutKnownContrast(page, await violations(page), KNOWN_GAPS);
-  expect(unknown, `axe violations in ${state}`).toEqual([]);
+  expect(await violations(page), `axe violations in ${state}`).toEqual([]);
 }
 
 /**
@@ -123,6 +121,27 @@ async function scanProblem(
 async function moreAction(page: Page, name: string): Promise<void> {
   await page.locator('main button[aria-haspopup="menu"]').click();
   await chooseMenuItem(page, name);
+}
+
+/**
+ * Waits until the studio's preview and definition are drawn with their
+ * bindings applied, so a scan reads their controls' names.
+ *
+ * @param page - The page, on the studio.
+ */
+async function studioDrawn(page: Page): Promise<void> {
+  // Both are deferred blocks that land when their code arrives. A deferred block's elements enter
+  // the page a task before its first change detection binds them, so a scan in between reads the
+  // toolbar's buttons and switch with no text. A bound attribute of each view is set in the same
+  // pass as its texts, so its presence means the view is drawn.
+  await expect(page.locator('tm-studio-preview [role="toolbar"]')).toHaveAttribute(
+    'aria-label',
+    /\S/,
+  );
+  await expect(page.locator('tm-studio-definition [data-section="general"]')).toHaveAttribute(
+    'aria-labelledby',
+    /\S/,
+  );
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -334,6 +353,7 @@ for (const theme of ['light', 'dark'] as const) {
 
       test('the studio with every section of each kind', async ({ page, lang }) => {
         await openStudio(page, 'acme.SalesInvoiceLine');
+        await studioDrawn(page);
         await scan(page, "the list's studio");
         for (const kind of ['Summary', 'Pivot', 'Chart'] as const) {
           await switchKind(page, REPORT_TEXT[lang].kinds[kind]);
@@ -358,40 +378,31 @@ for (const theme of ['light', 'dark'] as const) {
         await scan(page, "the card's not-saved state");
       });
 
-      test("the known contrast gap of the report page's muted text", async ({ page, lang }) => {
+      test("the report page's muted text reads at AA contrast", async ({ page, lang }) => {
         // The seeded pivot's page shows both muted texts: the footer's time and the Year's "Default" tag.
         const id = await reportId(page, client, SALES_BY_CENTER);
         await page.goto(`/1/reports/${id}`);
         await reportSettled(page);
-        await expect(reportHost(page).locator(KNOWN_CONTRAST.footerTime)).toBeVisible();
-        await expect(page.locator(`main ${KNOWN_CONTRAST.parameterDefault}`).first()).toBeVisible();
+        await expect(reportHost(page).locator(FOOTER_TIME)).toBeVisible();
+        await expect(page.locator(`main ${PARAMETER_DEFAULT}`).first()).toBeVisible();
 
-        // The gap the scans above leave out, pinned from the scan so its fix shows: in the light
-        // theme the muted text fails in English.
-        test.fail(
-          theme === 'light' && lang === 'en',
-          "The report page's muted text fails contrast.",
-        );
         const found = (await violations(page)).filter(
           (violation) => violation.id === 'color-contrast',
         );
         expect(found, `contrast in ${lang}`).toEqual([]);
       });
 
-      test("the known contrast gap of the studio's panels", async ({ page, lang }) => {
+      test("the studio's dark panel reads at AA contrast in either theme", async ({
+        page,
+        lang,
+      }) => {
         await openStudio(page, 'acme.SalesInvoiceLine');
-        await expect(page.locator(KNOWN_CONTRAST.studioPanels).first()).toBeVisible();
+        await studioDrawn(page);
+        await expect(page.locator(STUDIO_PANELS).first()).toBeVisible();
 
-        // The gap the scans above leave out, pinned from the scan so its fix shows: in the light
-        // theme the dark side panels fail in both languages. The muted text the studio's preview
-        // may show is the other gap's, which its own test pins, so it is left out here.
-        test.fail(theme === 'light', "The studio's panels fail contrast.");
-        const found = (
-          await withoutKnownContrast(page, await violations(page), [
-            KNOWN_CONTRAST.footerTime,
-            KNOWN_CONTRAST.parameterDefault,
-          ])
-        ).filter((violation) => violation.id === 'color-contrast');
+        const found = (await violations(page)).filter(
+          (violation) => violation.id === 'color-contrast',
+        );
         expect(found, `contrast in ${lang}`).toEqual([]);
       });
     },
