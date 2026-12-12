@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Data;
@@ -137,6 +138,7 @@ namespace Tellma.Core.Reports
                 IReadOnlyList<QueryRowSet> members = [.. executed.Members.Select(static member => member.Value.Rows)];
                 MeasureEvaluator evaluator = Evaluator(read, sorted, measures);
                 RequestContext request = engine._accessor.Current;
+                LocalizationContext localization = ReportLocalization.Of(request);
                 ReportCube cube;
                 try
                 {
@@ -147,7 +149,7 @@ namespace Tellma.Core.Reports
                         measures,
                         evaluator,
                         new CubeLimits(options.MaxPivotRowMembers, options.MaxPivotColumnMembers, options.MaxPivotCells, options.MaxPivotCellPartials),
-                        new CubeCulture(engine._collaborators.DisplayNames, request.ContentLanguageIndex, request.CultureInfo, request.CalendarSystem),
+                        new CubeCulture(engine._collaborators.DisplayNames, localization.ContentLanguageIndex, localization.Culture, localization.Calendar),
                         cancellationToken);
                 }
                 catch (LimitExceededException failure)

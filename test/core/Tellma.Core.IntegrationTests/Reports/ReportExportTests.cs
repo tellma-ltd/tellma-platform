@@ -472,7 +472,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         }
 
         [Fact]
-        public async Task A_background_exports_localization_becomes_the_scopes_context_so_its_report_runs_in_the_requests_language()
+        public async Task A_report_runs_in_a_background_exports_entered_localization_rather_than_the_job_scopes_negotiated_one()
         {
             await fixture.SetSecondTenantSecondaryLanguageAsync("ar");
             await using ServiceProvider bilingual = fixture.Connect.CreateInstance(static services => services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], []))));
@@ -488,18 +488,18 @@ namespace Tellma.Core.IntegrationTests.Reports
                 RequestContext negotiated = accessor.Current;
                 Assert.Equal(1, negotiated.ContentLanguageIndex);
 
-                // --- The request asked for Arabic: entered, the scope's context reads Arabic, and the engine titles the run in slot 2 ---
+                // --- The request asked for Arabic, which the export job enters as its localization: the
+                // scope's context still reads English, yet the engine titles the run in slot 2 ---
                 ExcelContextFactory contexts = scope.ServiceProvider.GetRequiredService<ExcelContextFactory>();
                 LocalizationContext arabic = contexts.Localize(ExcelJobCulture.Of(negotiated) with { Culture = "ar-SA", Language = "ar" });
-                using (contexts.Enter(arabic))
+                Assert.Equal(2, arabic.ContentLanguageIndex);
+                using (LocalizationScope.Enter(arabic))
                 {
-                    Assert.Equal((2, "ar", "ar-SA"), (accessor.Current.ContentLanguageIndex, accessor.Current.Language, accessor.Current.Culture));
-                    Assert.Equal(2, LocalizationScope.Current?.ContentLanguageIndex);
+                    Assert.Same(negotiated, accessor.Current);
                     Assert.Equal(Invariant($"تقرير {id}"), (await ReportRunDatabase.RunAsync(scope, new ReportRunRequest(id, null, null))).Title);
                 }
 
-                // --- Left, the scope's own context is back ---
-                Assert.Same(negotiated, accessor.Current);
+                // --- Left, the request's own slot again ---
                 Assert.Equal(Invariant($"Standard {id}"), (await ReportRunDatabase.RunAsync(scope, new ReportRunRequest(id, null, null))).Title);
             }
             finally

@@ -31349,6 +31349,9 @@
               "boolean"
             ],
             "description": "Whether a pivot dimension opens expanded; null otherwise."
+          },
+          "order": {
+            "description": "A pivot dimension's member order when it is descending, which a client that sorts a\nnavigation's or a text's members by their display text again follows; null otherwise,\nascending."
           }
         },
         "description": "One column of a report's result: a term of its document, with what it reads and how it displays."

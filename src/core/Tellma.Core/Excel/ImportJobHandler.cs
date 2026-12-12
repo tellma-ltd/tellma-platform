@@ -80,9 +80,8 @@ namespace Tellma.Core.Excel
 
             ThrowIfInterrupted(item);
             ImportJobArguments arguments = item.Arguments<ImportJobArguments>();
-            // --- The requester's localization, which the saves' messages and the result render in ---
             LocalizationContext localization = contexts.Localize(arguments.Culture);
-            using IDisposable culture = contexts.Enter(localization);
+            using IDisposable culture = LocalizationScope.Enter(localization);
             await RunAsync(item, arguments, contexts.Create(localization)).ConfigureAwait(false);
         }
 

@@ -83,7 +83,7 @@ namespace Tellma.Core.Reports
         {
             get
             {
-                LocalizationContext localization = LocalizationScope.Current ?? _accessor.Current.Localization;
+                LocalizationContext localization = ReportLocalization.Of(_accessor.Current);
                 return new ReportCulture(localization.Culture, localization.Calendar, localization.TimeZone, localization.ContentLanguageIndex);
             }
         }

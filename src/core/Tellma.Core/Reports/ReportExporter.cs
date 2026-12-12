@@ -164,7 +164,7 @@ namespace Tellma.Core.Reports
                 _ = await _access.RequireAsync(coded.Securable.Resource, coded.Securable.Action, cancellationToken).ConfigureAwait(false);
                 _ = Bind(coded, action, request.Arguments);
                 RequestContext context = _accessor.Current;
-                title = _titles.Keyed(coded.TitleKey, context.TenantSettings, context.ContentLanguageIndex - 1);
+                title = _titles.Keyed(coded.TitleKey, context.TenantSettings, ReportLocalization.Slot(context) - 1);
             }
             else
             {

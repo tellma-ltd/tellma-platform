@@ -106,11 +106,11 @@ namespace Tellma.Core.Reports
                     }
                 }
 
-                // --- A result without a title takes the report's, in the request's content slot ---
+                // --- A result without a title takes the report's, in the content slot the report runs in ---
                 if (string.IsNullOrWhiteSpace(result.Title))
                 {
                     RequestContext context = _accessor.Current;
-                    result = result with { Title = _titles.Keyed(report.TitleKey, context.TenantSettings, context.ContentLanguageIndex - 1) };
+                    result = result with { Title = _titles.Keyed(report.TitleKey, context.TenantSettings, ReportLocalization.Slot(context) - 1) };
                 }
 
                 // --- Timed; the rows the method read itself, unless the engine read them and recorded them ---

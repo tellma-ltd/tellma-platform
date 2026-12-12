@@ -9,7 +9,6 @@ using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
-using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Excel
 {
@@ -19,20 +18,20 @@ namespace Tellma.Core.Excel
     ///     the reader's culture, calendar and display zone: the request's own, or, for a background
     ///     export or import, the one negotiated again from the request that started it. Scoped.
     /// </summary>
-    /// <param name="holder">The scope's request context, which a job's localization is entered into.</param>
+    /// <param name="accessor">The scope's request context.</param>
     /// <param name="deployment">The deployment's identity.</param>
     /// <param name="labels">The label provider.</param>
     /// <param name="catalog">The language catalog.</param>
     /// <param name="negotiator">The locale negotiator, which a job's stored localization is negotiated again through.</param>
     internal sealed class ExcelContextFactory(
-        IRequestContextHolder holder,
+        IRequestContextAccessor accessor,
         DeploymentIdentity deployment,
         ILabelProvider labels,
         ILanguageCatalog catalog,
         ILocalizationNegotiator negotiator)
     {
         /// <summary>The scope's request context.</summary>
-        private readonly IRequestContextHolder _holder = holder ?? throw new ArgumentNullException(nameof(holder));
+        private readonly IRequestContextAccessor _accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
 
         /// <summary>The deployment's identity.</summary>
         private readonly DeploymentIdentity _deployment = deployment ?? throw new ArgumentNullException(nameof(deployment));
@@ -51,7 +50,7 @@ namespace Tellma.Core.Excel
         /// <exception cref="InvalidOperationException">The scope is not bound to a tenant.</exception>
         public ExcelContext Create()
         {
-            RequestContext request = _holder.Current;
+            RequestContext request = _accessor.Current;
             return Create(request, request.CultureInfo, request.CalendarSystem, request.Localization.TimeZone);
         }
 
@@ -68,7 +67,7 @@ namespace Tellma.Core.Excel
         public LocalizationContext Localize(ExcelJobCulture culture)
         {
             ArgumentNullException.ThrowIfNull(culture);
-            RequestContext request = _holder.Current;
+            RequestContext request = _accessor.Current;
             TenantSettings settings = request.TenantSettings
                 ?? throw new InvalidOperationException("The job scope's tenant settings are not loaded, so the job's localization cannot be negotiated.");
             return _negotiator.Negotiate(new NegotiationInput(
@@ -84,38 +83,6 @@ namespace Tellma.Core.Excel
                 settings));
         }
 
-        // Spec 0019 §12.2 again: the job scope negotiated its own context from the run-as user's
-        // stored preferences alone, while the request that started the job may have negotiated
-        // another language from its headers. What reads the scope's context rather than the
-        // localization scope (a report's content slot, the order of its names, its stored title, a
-        // pivot's captions, a save's messages) would then differ from the workbook's labels, and
-        // from the same export run while the user waits. So both take the job's localization.
-        /// <summary>
-        ///     Enters a background export's or import's localization: the scope's request context and
-        ///     the calling flow's localization scope both take it, until the result is disposed.
-        /// </summary>
-        /// <param name="localization">The localization <see cref="Localize" /> negotiated.</param>
-        /// <returns>Restores the scope's context and leaves the localization scope when disposed.</returns>
-        /// <exception cref="InvalidOperationException">The scope is not bound to a tenant.</exception>
-        public IDisposable Enter(LocalizationContext localization)
-        {
-            ArgumentNullException.ThrowIfNull(localization);
-            RequestContext scope = _holder.Current;
-            _ = scope.RequireTenant();
-
-            // --- The members the locale negotiation sets, as it would have set them for the request ---
-            _holder.Set(scope with
-            {
-                Language = localization.Language,
-                Culture = localization.CultureTag,
-                CultureInfo = localization.Culture,
-                CalendarSystem = localization.Calendar,
-                TimeZone = localization.TimeZone.Id,
-                ContentLanguageIndex = localization.ContentLanguageIndex,
-            });
-            return new Entered(_holder, scope, LocalizationScope.Enter(localization));
-        }
-
         /// <summary>The context of a background export or import, in the localization it renders in.</summary>
         /// <param name="localization">The localization <see cref="Localize" /> negotiated.</param>
         /// <returns>The context, at the job scope's instant.</returns>
@@ -123,7 +90,7 @@ namespace Tellma.Core.Excel
         public ExcelContext Create(LocalizationContext localization)
         {
             ArgumentNullException.ThrowIfNull(localization);
-            return Create(_holder.Current, localization.Culture, localization.Calendar, localization.TimeZone);
+            return Create(_accessor.Current, localization.Culture, localization.Calendar, localization.TimeZone);
         }
 
         /// <summary>The context of a scope in a culture, calendar and zone.</summary>
@@ -143,26 +110,6 @@ namespace Tellma.Core.Excel
                 : tenant.Languages;
 
             return new ExcelContext(tenant.Id, _deployment.DeploymentId, request.Now, languages, culture, calendar, zone, _labels, _catalog);
-        }
-
-        /// <summary>An entered job localization: leaves the localization scope and restores the scope's context, once.</summary>
-        /// <param name="holder">The scope's request context.</param>
-        /// <param name="scope">The context the scope held before.</param>
-        /// <param name="entered">The localization scope entered.</param>
-        private sealed class Entered(IRequestContextHolder holder, RequestContext scope, IDisposable entered) : IDisposable
-        {
-            /// <summary>Whether the localization has been left.</summary>
-            private int _left;
-
-            /// <inheritdoc />
-            public void Dispose()
-            {
-                if (Interlocked.Exchange(ref _left, 1) == 0)
-                {
-                    entered.Dispose();
-                    holder.Set(scope);
-                }
-            }
         }
     }
 }

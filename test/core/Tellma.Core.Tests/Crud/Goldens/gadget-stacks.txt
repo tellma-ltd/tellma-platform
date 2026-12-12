@@ -297,8 +297,8 @@ stack core.Report
   action share: entity Share filtered args ShareArguments; mutation; result EntitiesResult<Report>; mcp Full, revision 0; Shares reports with users.
   action publish: entity Publish filtered args PublishArguments; mutation; result EntitiesResult<Report>; mcp Full, revision 0; Shares reports with roles or everyone.
   action transfer: entity Transfer filtered args TransferArguments; mutation; result EntitiesResult<Report>; mcp Full, revision 0; Changes the owner of reports.
-  action audience: api core.Report:Share body IdRequest handler ReportService; idempotent, long; result ShareAudience; mcp Full, revision 0; -
-  action run: api core.Report:Read body ReportRunRequest handler ReportService; idempotent, long; result ReportResult; mcp Full, revision 0; -
+  action audience: api core.Report:Share body IdRequest handler ReportService; idempotent, long; result ShareAudience; mcp Hidden, revision 0; -
+  action run: api core.Report:Read body ReportRunRequest handler ReportService; idempotent, long; result ReportResult; mcp Hidden, revision 0; -
   action export: api core.Report:Read body ReportExportRequest handler ReportService; idempotent, long; result ExportOutcome; mcp Hidden, revision 0; -
   action export/start: api core.Report:Read body ReportExportRequest handler ReportService; mutation, read-only-ok; result JobAccepted; mcp Hidden, revision 0; -
 stack core.Dashboard
@@ -328,7 +328,7 @@ stack core.Dashboard
   action share: entity Share filtered args ShareArguments; mutation; result EntitiesResult<Dashboard>; mcp Full, revision 0; Shares dashboards with users.
   action publish: entity Publish filtered args PublishArguments; mutation; result EntitiesResult<Dashboard>; mcp Full, revision 0; Shares dashboards with roles or everyone.
   action transfer: entity Transfer filtered args TransferArguments; mutation; result EntitiesResult<Dashboard>; mcp Full, revision 0; Changes the owner of dashboards.
-  action audience: api core.Dashboard:Share body IdRequest handler DashboardService; idempotent, long; result ShareAudience; mcp Full, revision 0; -
+  action audience: api core.Dashboard:Share body IdRequest handler DashboardService; idempotent, long; result ShareAudience; mcp Hidden, revision 0; -
 stack sm.SmGadget
   segment: gadgets
   entity: Tellma.Core.Tests.Crud.SmGadget
