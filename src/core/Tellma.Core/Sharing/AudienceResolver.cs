@@ -105,7 +105,8 @@ namespace Tellma.Core.Sharing
                 : await EvaluateAsync(read, cancellationToken).ConfigureAwait(false);
 
             // --- The audience, composed, with its projections ---
-            ShareAudience audience = Finish(read, satisfied);
+            // The query's data securables are echoed, so a reader matches each count to its securable by key.
+            ShareAudience audience = Finish(read, satisfied) with { Data = [.. query.Data] };
             metrics.RecordAudience(main.Shape.Entity.Name, audience.Total);
             return audience;
         }

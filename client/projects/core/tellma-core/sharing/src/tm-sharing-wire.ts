@@ -106,6 +106,12 @@ export interface TmShareAudience {
   readonly capped: boolean;
   /** Per data securable, the audience users who lack it. */
   readonly cannotRead: readonly number[];
+  /**
+   * The data securables `cannotRead` and each member's and grant's indexes
+   * point at, in order, so a reader names each count by its securable;
+   * absent from a server that predates it.
+   */
+  readonly data?: readonly { readonly resource: string; readonly action: string }[];
   /** Each audience user; `null` unless the caller may read the roles. */
   readonly members?: readonly TmAudienceMember[] | null;
   /** One row per grant that can reach the row. */

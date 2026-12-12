@@ -310,11 +310,8 @@ test.describe('the dashboard geometry', () => {
       `the arrival's shifts inside the grid: ${describeShifts(inTiles)}`,
     ).toEqual([]);
 
-    // The status line holds an 8 px skeleton bar before the first result and an 18 px line of
-    // text after it, so the body below it moves 10 px down when the data lands, and the page
-    // records the shift, where the rule asks that the line keep its row. A known gap, pinned as
-    // it stands so its fix shows; the steps above fail as usual.
-    test.fail(true, "A report tile's status line is 10 px shorter before its first result.");
+    // The status line keeps one text line's height from the skeleton bar to the time, so the
+    // body below it stays put when the data lands, and the page records no shift.
     expect(statuses['data'], 'the status lines with data, against the skeleton').toEqual(
       statuses['skeleton'],
     );
@@ -386,10 +383,7 @@ test.describe('the dashboard geometry', () => {
       loaded.filter((_, index) => index % 2 === 0),
     );
 
-    // A failed silent run leaves the host ready over its held result, so the tile reads the
-    // held time and clears the marker its failure should set. A known gap, pinned as it stands
-    // so its fix shows; the steps above fail as usual.
-    test.fail(true, 'A silent refresh that fails never marks the tile stale.');
+    // The failed silent run marks each tile's held time stale, in the status line's own box.
     await expect(page.locator(`${DASHBOARD.tile} .tm-dashboard-tile__stale`)).toHaveCount(2);
     expect(await boxesOf(page.locator(`${DASHBOARD.tile}, ${STATUS}`))).toEqual(loaded);
   });

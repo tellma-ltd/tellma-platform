@@ -76,6 +76,7 @@ export const TM_DASHBOARD_EDITOR_STRINGS_EN = {
     none: 'No parameters yet',
     key: 'Key',
     label: 'Label',
+    labelSlot: 'Label ({language})',
     type: 'Type',
     entity: 'Entity',
     noEntity: 'None',

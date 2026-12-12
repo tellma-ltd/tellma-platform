@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Data;
 
 namespace Tellma.Core.Abstractions.Sharing
@@ -26,5 +27,13 @@ namespace Tellma.Core.Abstractions.Sharing
         IReadOnlyList<int> CannotRead,
         IReadOnlyList<AudienceMember>? Members,
         IReadOnlyList<AudienceGrant> Grants,
-        RelatedEntities Related);
+        RelatedEntities Related)
+    {
+        /// <summary>
+        ///     The query's data securables, in its order, which the audience's, each member's and
+        ///     each grant's cannot-read counts index: a reader names each count by its securable
+        ///     rather than by a list of its own that may have drifted from the server's.
+        /// </summary>
+        public IReadOnlyList<SecurableRef> Data { get; init; } = [];
+    }
 }

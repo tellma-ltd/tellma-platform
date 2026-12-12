@@ -3188,10 +3188,11 @@ notifies its grantee with `core.dashboard.shared`. `Tellma:Dashboards` binds `Da
   save that leaves the widgets out keeps them; when it changes the parameters, the stored widgets
   load in the same round trip and their bindings are judged as kept, their reports read in a
   second one.
-- **View extra.** The `view` details extra (`DashboardViewContributor`) adds two statements to the
-  details batch: every widget of the visible dashboards with its stored report's summary, read
-  through the widget with no access filter on the reports, and, under the caller's `Read` decision
-  on the reports, which of them the caller reads directly. Each tile's `MissingAccess` is the
+- **View extra.** The `view` details extra (`DashboardViewContributor`) adds three statements to
+  the details batch: every widget of the visible dashboards with its stored report's summary, read
+  through the widget with no access filter on the reports; those reports' definition documents,
+  whose parameters the summaries carry, read raw since the query schema holds no JSON column; and,
+  under the caller's `Read` decision on the reports, which of them the caller reads directly. Each tile's `MissingAccess` is the
   caller's denied `Read` decision on its report's root, a child root composing its owner's.
 - **Read-through.** `DashboardReadThrough` (`IDashboardReadThrough`, scoped) answers the reports'
   run with the tree that admits a report a widget of the named dashboard shows, under the caller's
