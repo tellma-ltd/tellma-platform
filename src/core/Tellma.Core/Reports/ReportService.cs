@@ -108,6 +108,11 @@ namespace Tellma.Core.Reports
             return Commands.TransferAsync(context, arguments);
         }
 
+        // Spec 0033's non-goals and spec 0016 §11.5: report tools for agents are a later release, under the
+        // reserved tellma_report. Until then run and audience stay off tellma_action: the agent
+        // endpoint's one limit is the tellma-mcp rate, so an agent would run reports outside the
+        // tellma-reports lanes (spec 0016 §8.2), and a run's root is not checked against the stacks
+        // hidden from agents, which every other tool keeps out of an agent's context.
         /// <summary>
         ///     Says which users see a report and why: each member with its reasons and highest access,
         ///     each grant with its members, and who among them cannot read the report's root; the
@@ -117,7 +122,7 @@ namespace Tellma.Core.Reports
         /// <param name="cancellationToken">Cancels the reads.</param>
         /// <returns>The audience.</returns>
         /// <exception cref="NotFoundException">The caller cannot read or share the report, or it does not exist.</exception>
-        [ApiAction("audience", Action = AccessActions.Share, Mutation = false, Idempotent = true, Long = true)]
+        [ApiAction("audience", Action = AccessActions.Share, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
         [RatePolicy(TellmaRatePolicies.Reports)]
         public async Task<ShareAudience> AudienceAsync(IdRequest request, CancellationToken cancellationToken = default)
         {
@@ -149,6 +154,7 @@ namespace Tellma.Core.Reports
                 cancellationToken).ConfigureAwait(false);
         }
 
+        // Hidden from agents until tellma_report ships, as audience is.
         /// <summary>
         ///     Runs a stored or an inline report under the caller's permissions: a stored one the caller
         ///     may see directly or through a dashboard, an inline one validated in full. A list or a
@@ -169,7 +175,7 @@ namespace Tellma.Core.Reports
         /// </exception>
         /// <exception cref="InvalidQueryException">The stored report's document no longer compiles.</exception>
         /// <exception cref="LimitExceededException">The page, or the chart's points, exceed their limit.</exception>
-        [ApiAction(RunAction, Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true)]
+        [ApiAction(RunAction, Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
         [RatePolicy(TellmaRatePolicies.Reports, HonorsPriority = true)]
         public async Task<ReportResult> RunAsync(ReportRunRequest request, CancellationToken cancellationToken = default)
         {

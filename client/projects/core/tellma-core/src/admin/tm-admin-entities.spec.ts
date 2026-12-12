@@ -111,6 +111,11 @@ describe('the core feature’s stock declarations', () => {
     expect(tmImports['emptyKey']).toBe('Core_Import_Empty');
   });
 
+  it('declares the entities whose rows server workers move volatile, so a return to their pages reads them again', () => {
+    // Export jobs add exports, import jobs move imports and the outbox moves emails.
+    expect([tmExports, tmImports, tmOutgoingEmails].map((declaration) => declaration['volatile'])).toEqual([true, true, true]);
+  });
+
   describe("users' actions", () => {
     it('offers Invite to an active person who has not joined', () => {
       expect(visible(tmUsers, 'invite', { kind: 'Individual', state: 'Invited', isActive: true })).toBe(true);

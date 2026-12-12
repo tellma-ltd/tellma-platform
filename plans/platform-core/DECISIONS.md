@@ -386,6 +386,78 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-525 — PC-FB05 spec deviations (questions for Ahmad)
+
+2026-12-12. PC-FB05 (PC-F150, F162, F131, F145, F205) departs from the specs in ways only Ahmad can amend (docs/ is his). Review 1 judges them first.
+1. 0020 §9: English job log text renders in the `en` culture, not the invariant culture, so ICU plural `one` works.
+2. 0026 §12.7: the admin support list orders by (CreatedAt desc, Id desc), and `before` is a cursor naming the previous page's last request. The spec's `?before=1043&take=1` example no longer reads request 1042, because ids from IIdAllocator's buffered ranges don't follow insert order. The stack's default order changes to match, with a new index.
+3. 0021: notify writes one statement per run of compatible requests, not one per request, through a new table type `NotificationRequestList` and new `Notify(IReadOnlyList<…>)` overloads. Acme's assign cap of 100 is dropped.
+4. 0003/0016: a grant whose session row is gone answers `login_required` instead of 500.
+
+The agent also dropped its own slot's stale databases Tellma.e2e.pc3.acme.{1,2,catalog} on LocalDB, under the standing permission, after it regenerated a migration.
+
+Addendum (PC-FB05 R1, 0/0/7, Fable): all seven deviations are judged justified, and PC-F150's security change is sound: there's one insert path, the race with logout is kept, it can't revive an ended session, and it leaks no state. **Two more questions for Ahmad:** (5) the support cursor removes the by-number read of one request's list row, and a cursor deleted by retention between pages answers 404: should the admin surface get an exact read by request number (`?id=` or `GET …/support-requests/{requestId}`)? (6) With Acme's assign cap gone, one assign of 10,000 invoices enqueues 10,000 delivery jobs and 10,000 emails to the assignee: is a product cap or a digest email wanted? Dropping the cap is safe for correctness.
+
+## D-524 — Stored report and dashboard title rows move when their record lands (question for Ahmad)
+
+2026-12-12. PC-FB04 fixed the rest of PC-F181's warm-launch shifts. For a stored report it excused the parameter band arriving with the record, as spec 0034 §3.2 step 2 allows and as D-518 did for dashboards. One shift is left on both pages: the title row moves when the record lands, because the title's width isn't known until then. The stored report's test keeps a pin narrowed to the title row, and so does dashboard-geometry's (PC-F197). **Question for Ahmad:** (a) excuse the title row's arrival like the band; (b) remember the last title per record and draw it in the first frame; or (c) change the page header so its end slot doesn't move with the title's width.
+
+Addendum (PC-FB04 R1): spec 0034 §15 has a no-shift rule that the title row's move breaks; it's the same gap as PC-F197 and D-518. PC-F186's `ngsw-bypass` header also isn't in 0024 §10.2's header table. **Question for Ahmad:** amend that table (docs/ is his).
+
+## D-523 — PC-B10 (reports batch review): rulings for Ahmad
+
+2026-12-12. PC-B10 found 11 issues (0/6/5) and fixed them all in 1d7b9e01. Its first CI run failed on a fourth context writer and the goldens; ca98b5c1 fixed both and went green. Its push to platform-core was rejected because PC-FB02 had landed first, so it merged, re-recorded the goldens, and left the landing to the orchestrator. PC-B10 and PC-FB03 ran CI at the same time (D-087 drift); the second to finish re-merges. **Questions for Ahmad:**
+1. Should the MCP ActionTool take an action's route policy (tellma-reports, export or import) and the tenant permit? Under 0016 §11.5 coded report actions stay visible to agents, and today they get only the tellma-mcp rate, unlike the Excel export and inspect-import actions. The fixer pushed back on this part of FCS-1.
+2. Should specs 0016 §11.5 and 0033 say that reports run/audience and dashboards audience stay Mcp=Hidden until tellma_report ships, and that the hidden-stack check for a run belongs there (FCS-2)? docs/ is Ahmad's.
+
+## D-522 — PC-B09 (Excel batch review): rulings for Ahmad
+
+2026-12-12. PC-B09 fixed its seven findings (0/4/3) and landed at c7370d7e. Its CI needed two fixes: a route assertion, and the date-dependent my-settings region pick, which it fixed in the test; PC-FB01's parallel quarantine of the same test is being dropped. It tried `gh api` for job logs, which is forbidden and was denied. **Questions for Ahmad:**
+1. D-106: a job scope has no sign-in, so a background import or export of a stack whose Save is sensitive (core.User, core.Role, core.Schedule) is refused with StepUpRequired at its first chunk. The batch now records that refusal once instead of retrying three times. Should the job scope admit the pair, or should import/start refuse up front?
+2. Spec 0019 §12.3/§12.6: refusals are now stored under Excel.Export.* and Excel.Import.* codes, with resources and label arguments, not under the problem or exception code. Accept and amend the spec?
+3. Spec 0030 §13.3: on TooLargeForSynchronous the import dialog now falls back to import/start, and the message no longer names a route. Accept and amend?
+4. A child surface's resource is now shown without a link. Accept?
+
+The locale-sample defect it found is logged as PC-F211.
+
+## D-521 — PC-B08 (Tier 2 batch review): spec follow-ups for Ahmad
+
+2026-12-11. PC-B08 fixed all five of its findings (0/4/1) and landed at 0a4169cb. Its fixer needed a Docker Hub 504 rerun, done with an empty integrate commit as in D-410. It tried `gh api` for job logs; that was denied, it is forbidden, and it switched to `gh run view --log-failed`. The fixes add behaviour the specs don't yet describe. **Questions for Ahmad** (docs/ is his):
+1. Specs 0028 §10.2/§10.5, 0030 §15.2 and 0031 §8.3 should describe the new `volatile` declaration member, set on core.Notification, core.Job and core.Import.
+2. Should core.Export and core.OutgoingEmail also be volatile, since server workers move their rows too?
+3. Specs 0028 §10.5 and 0031 §4.1 should say that a job follow's poll and its job.changed refreshes are background reads.
+4. Specs 0016 §8.2 and 0018 §3.5 should name the tellma-test-notifications rate policy (Tellma:Api:TestNotificationsPerHourPerUser, 10 per hour per account).
+
+The fixer left out the findings' optional parts: Acme e2e for these rules, gating the attention page's actions on tenant state, and routing the test send through the outbox. Nothing requires them now.
+
+**Ruling (Ahmad, 2026-12-11): "D-521 changes accepted".** The `volatile` member, background reads for job follows and the test-notification rate policy stand as PC-B08 built them. The spec text in docs/ is left for Ahmad. Question 2 (whether core.Export and core.OutgoingEmail should also be volatile) is not a change PC-B08 made, so the orchestrator reads it as still open and has asked. **Ruling (Ahmad, 2026-12-11): "Yes, both".** core.Export and core.OutgoingEmail become volatile too: fix item PC-F205.
+
+## D-520 — PC-FB02 lazy-chunk ceilings
+
+2026-12-11. PC-FB02's dashboard fixes raised three lazy-chunk ceilings just above their measured weight: `tm-dashboard-settings` 5.65 → 5.75 KB, `tm-share-dialog-body` 8 → 8.15 KB and `tm-dashboard-editor` 12.15 → 12.2 KB. They are lazy chunks, not first-frame or initial budgets, so the orchestrator accepts them under the same reasoning as D-513, pending Review 1's view. The ceilings Ahmad holds (Acme initialJs 245, corePrimaryFirstFrame 56.5, detailsRoute 92.5, core primary 58) did not move: 244.60, 56.40, 92.41 and 57.95. The agent also dropped its own slot's stale databases Tellma.e2e.pc3.acme.{1,2,catalog} after a migrate failed with SQL 2714, under the standing permission.
+
+Addendum (Review 1, 0/0/8): Review 1 found the ceilings acceptable once fix1 adds their budgetNotes entries (D-031). The `view` extra now runs three statements where 0035 §6.1 says two; the third reads the stored reports' definition documents, because the query schema holds no JSON column. The reviewer found it tenant- and permission-scoped like statement 1. **Question for Ahmad:** amend §6.1 to three statements (docs/ is his to edit).
+
+**Ruling (Ahmad, 2026-12-11): "three queries is accepted".** The `view` extra's third statement stands. 0035 §6.1 still says two: the orchestrator does not edit docs/, so the wording is left for Ahmad.
+
+Addendum (fix1 8c46058e): to match share-dialog counts to tiles by key (R1-6), `ShareAudience` gains `Data`, the query's data securables in order. The audience routes' fingerprints changed and were re-recorded. The share-dialog-body ceiling went to 8.3 KB (budgetNotes updated). **Question for Ahmad:** amend 0033 §6.1 to add `ShareAudience.Data` (docs/ is his).
+
+## D-519 — PC-F186 dropped from PC-FB01 on the core primary budget (question for Ahmad)
+
+2026-12-11. PC-FB01's fix for PC-F186 sends every API call with Angular's `ngsw-bypass` header, so the browser routes it past the service worker. That is needed because Chromium never passes a page's abort on to the worker's own upstream fetch. With the fix, `@tellma/core`'s primary bundle measured 58.02 KB against its 58 KB ceiling (57.95 KB without it). Under D-517 the item was dropped from the batch, back to todo, and the rest of the batch went on. The patch is kept in the orchestrator scratchpad (PC-FB01-F186.patch, plus PC-FB01-F186-docs.patch for its two doc paragraphs).
+
+**Question for Ahmad:** raise the core primary ceiling from 58 to 58.1 KB for this fix, or have a later batch free about 30 bytes elsewhere in that bundle first? Until then `run-supersede` keeps its test.fail at the upstream-cancel step.
+
+Addendum (PC-FB04 integrate): warm-launch's held-relay test showed that the bypass header also sent the pagehide keepalive telemetry past the worker relay that 0024 designs for unload, and the browser then cancels it. The orchestrator chose to keep that send (and any send meant to outlive the page) on the worker, since abort propagation means nothing there. It is a small integration-time correction to PC-F186, covered by the restored relay test and a new unit test, and not re-reviewed (D-517: Review 1 only).
+
+Second addendum (PC-FB04 CI fix 4827c29c): CI 48954033677 showed held preference writes reaching the server (stored with a 499) once ordinary calls bypassed the worker, so leaked `cols`, `size` and `view` keys turned up in later search addresses. The bypass is now narrowed to calls a caller can abort: reads, downloads, blob reads and uploads. Writes and keepalive sends stay with the worker, as every request did before PC-F186. Aborts still reach the server for superseded reads, which is what PC-F186 is about. Reads past the worker land before the lazily loaded return code on a cold worker, so the first rows now wait for it. The fixture app's initialJs warn level went 243 → 243.5 (budgetNotes), the D-519 cost; its error level and Acme's 245 are unchanged. corePrimaryFirstFrame is at 56.49/56.5.
+
+PC-FB01 also split two `outgoing-emails` steps that passed only because the page had no CSP: the email's `data:` font (PC-F172) and a link the email aims at its own frame, blocked by `frame-src` (new PC-F200). Both are pinned under PC-F172's ruling.
+
+Addendum (Review 1, fix1 874f3277): Review 1 showed the frame-link refusal is spec 0032 §10.2 working as written. Fix1 made it a passing test, and PC-F200 closes with this batch. PC-215's deviation 12 still says the remote page loads; that happened only without the policy, so it needs correcting. Fix1 also sets the shell's headers on every `text/html` response of the development endpoint; under the old path check `/%5Cindex.html` had been served with no policy. A full single-worker chromium run under the policy found no CSP violation.
+
+**Ruling (Ahmad, 2026-12-11): "D-519 raise it".** The `@tellma/core` primary ceiling goes from 58 to 58.1 KB, with a budgetNotes entry (D-031) naming PC-F186. PC-F186 goes into the next fix batch with the kept patch; that batch also removes run-supersede's test.fail at the upstream-cancel step.
+
 ## D-518 — PC-205 width coverage and the dashboard header's arrival shift
 
 - **Widths (deviation 6):** spec 0035 §17 asks for the e2e at 390/768/992/1440/1920/2560 in en and ar.

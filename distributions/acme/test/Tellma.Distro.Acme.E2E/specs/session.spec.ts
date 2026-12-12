@@ -248,11 +248,9 @@ test.describe('session', () => {
     // The order the sign-out's requests leave in, and the events the batches before the logout carry.
     const sent: string[] = [];
     const events: string[] = [];
-    // The service worker carries these pages' requests: its own request is the one that leaves
-    // for the server, while Playwright reports the page's side only once the worker answers it,
-    // which for a batch answered after the logout comes after the logout's, and for a batch the
-    // page's leaving cuts short may come with no body. So each request counts at whichever side
-    // shows it first, a batch once by its body.
+    // Each request counts at whichever side of the service worker Playwright shows it from
+    // first, a batch once by its body: a batch the page's leaving cuts short may come with no
+    // body.
     const batches = new Set<string>();
     context.on('request', (request) => {
       const { pathname } = new URL(request.url());

@@ -94,6 +94,16 @@ namespace Tellma.Core.Mcp.Tests.Describe
         }
 
         [Fact]
+        public void A_description_leaves_out_a_reports_run_and_the_audiences_which_agents_reach_only_through_a_report_tool()
+        {
+            foreach ((string resource, string action) in ((string, string)[])[(CoreResources.Report, "run"), (CoreResources.Report, "audience"), (CoreResources.Dashboard, "audience")])
+            {
+                Assert.Contains(Registry.Find(resource)!.Actions, candidate => candidate is { Mcp: McpExposure.Hidden } && candidate.Name == action);
+                Assert.DoesNotContain($"\n### {action}\n", Describe(resource, MultilingualShape.All), StringComparison.Ordinal);
+            }
+        }
+
+        [Fact]
         public void Whoami_s_matrix_leaves_out_sensitive_grants_and_hidden_entities_and_lists_filtered_ones()
         {
             McpEntities entities = new(new Hiding(Registry, CoreResources.Job));

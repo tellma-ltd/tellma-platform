@@ -12,8 +12,10 @@
    The view toggle's stand-in takes the control's geometry from the same
    tokens and rules: the host box, the track with its border and inset, and
    two segments, each an icon's box and a label that folds under the same
-   container rule as the toggle's. The tabs' stand-in keeps the control's
-   height; Export's and Import's are the same buttons. The rules are global,
+   container rule as the toggle's. The tabs' segmented stand-in is the same
+   track with one segment per tab, its label's text unpainted, and the menu
+   button's keeps the control's height; Export's and Import's are the same
+   buttons. The rules are global,
    not the search page's own, so the route's code does not carry them. Any
    change to tm-segmented's geometry must be made here too. */
 
@@ -79,6 +81,38 @@
     block-size: var(--field-height);
   }
 
+  /* The segmented tabs' stand-in: the host box, as tm-segmented's. */
+  .tm-search-host__segmented-placeholder:has(> .tm-search-tabs-standin) {
+    vertical-align: middle;
+    font-family: var(--font-ui);
+  }
+
+  /* Its track: the sunken box, as the control's. */
+  .tm-search-tabs-standin {
+    display: inline-flex;
+    gap: var(--segmented-inset);
+    block-size: var(--field-height);
+    box-sizing: border-box;
+    padding: var(--segmented-inset);
+    border: var(--border-width) solid var(--border-subtle);
+    border-radius: var(--field-radius);
+    background: var(--surface-sunken);
+  }
+
+  /* A tab's segment, its label's text unpainted, its figures as the control's label sets them. */
+  .tm-search-tabs-standin > span {
+    display: inline-flex;
+    align-items: center;
+    padding-inline: var(--field-padding-x);
+    border: var(--border-width) solid transparent;
+    font-size: var(--field-font-size);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--leading-tight);
+    white-space: nowrap;
+    color: transparent;
+  }
+
   /* The view toggle's stand-in: the host box. */
   .tm-search-view-standin {
     display: inline-block;
@@ -107,6 +141,7 @@
     border: var(--border-width) solid transparent;
     font-size: var(--field-font-size);
     font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
     line-height: var(--leading-tight);
     white-space: nowrap;
     color: transparent;

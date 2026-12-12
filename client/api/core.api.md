@@ -935,6 +935,7 @@ export interface TmEntityDeclarationInput<N extends string = string> {
         readonly default: TmEntityRules<TmEntityType<N>>;
     }>;
     readonly visibleWhen?: (context: TmNavContext) => boolean;
+    readonly volatile?: boolean;
 }
 
 // @public
@@ -1993,6 +1994,7 @@ export interface TmReportColumn {
     readonly label2?: string;
     readonly label3?: string;
     readonly labelKey?: string;
+    readonly order?: 'asc' | 'desc';
     readonly path?: string;
     readonly role: TmReportColumnRole;
     readonly scale?: number;

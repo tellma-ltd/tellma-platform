@@ -229,6 +229,36 @@ function sharedVars(tokens: TmTokens): VarMap {
   return vars;
 }
 
+/**
+ * The shared variables whose values reach a scheme variable, directly or
+ * through other shared variables (`--badge-neutral-bg: var(--surface-sunken)`,
+ * `--focus-ring`'s gap in `--surface-page`), in their emitted order. A custom
+ * property resolves its `var()`s where it is declared and descendants
+ * inherit the result, so one declared only on `:root` keeps the light
+ * scheme's value inside a nested `[data-theme=dark]` scope; the dark block
+ * declares these again so they resolve against the scope's own colours.
+ */
+function schemeDependentVars(shared: VarMap, scheme: VarMap): VarMap {
+  const references = (value: string): string[] =>
+    [...value.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1]);
+  const dependent = new Set<string>();
+  // A fixed point: each pass adds the variables that reach one found so far.
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [name, value] of shared) {
+      if (
+        !dependent.has(name) &&
+        references(value).some((ref) => scheme.has(ref) || dependent.has(ref))
+      ) {
+        dependent.add(name);
+        grew = true;
+      }
+    }
+  }
+  return new Map([...shared].filter(([name]) => dependent.has(name)));
+}
+
 function block(selector: string, vars: VarMap, indent: string): string {
   const lines = [...vars.entries()].map(([name, value]) => `${indent}  ${name}: ${value};`);
   return `${indent}${selector} {\n${lines.join('\n')}\n${indent}}`;
@@ -237,10 +267,15 @@ function block(selector: string, vars: VarMap, indent: string): string {
 /**
  * Emits the full static stylesheet for a preset: shared + light under
  * `:root`, dark under `[data-theme=dark]`, both inside `@layer tm.base`.
+ * The dark block also restates every shared variable that reaches a scheme
+ * colour, so a `[data-theme=dark]` scope inside a light page (the report
+ * studio's panel) paints its components in dark too.
  */
 export function tmEmitCss(tokens: TmTokens): string {
-  const rootVars = new Map([...sharedVars(tokens), ...schemeVars(tokens.semantic.colorScheme.light)]);
-  const darkVars = schemeVars(tokens.semantic.colorScheme.dark);
+  const shared = sharedVars(tokens);
+  const rootVars = new Map([...shared, ...schemeVars(tokens.semantic.colorScheme.light)]);
+  const dark = schemeVars(tokens.semantic.colorScheme.dark);
+  const darkVars = new Map([...schemeDependentVars(shared, dark), ...dark]);
 
   const langBlocks = Object.entries(tokens.semantic.leadingByLang).map(([lang, value]) =>
     block(

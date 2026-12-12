@@ -2427,7 +2427,7 @@
     <value>{reason, select, InsertMode {New records are being added, so the {path} column isn’t used to find existing records.} NoManifest {This file wasn’t exported for import, so the {path} column isn’t used to find existing records.} other {This file was exported from another tenant, so the {path} column isn’t used to find existing records.}}</value>
   </data>
   <data name="Excel_Import_TooLargeForSynchronous" xml:space="preserve">
-    <value>This file is too large to import while you wait: {rows, number} rows and {bytes, number} bytes, where the most allowed is {maxRows, number} rows and {maxBytes, number} bytes. Import it in the background instead (import/start).</value>
+    <value>This file is too large to import while you wait: {rows, number} rows and {bytes, number} bytes, where the most allowed is {maxRows, number} rows and {maxBytes, number} bytes. Import it in the background instead.</value>
   </data>
   <data name="Excel_Import_OwnerSheetAbsent" xml:space="preserve">
     <value>The rows of this sheet belong to rows of another sheet, which the workbook is missing or which has no Id column.</value>
@@ -2480,6 +2480,42 @@
   <!-- Background exports and imports: their failure codes, their jobs' labels and progress messages, their handlers' labels and their notices -->
   <data name="Excel_Export_RowLimitExceeded" xml:space="preserve">
     <value>This export has {actual, number} rows. The most a sheet may hold is {maximum, number}. Narrow the rows and export again.</value>
+  </data>
+  <data name="Excel_Export_CellTooLong" xml:space="preserve">
+    <value>A value in this export has {actual, number} characters, more than the {maximum, number} an Excel cell holds. Export the rows for viewing instead, which cuts long values, or shorten the value.</value>
+  </data>
+  <data name="Excel_Export_Forbidden" xml:space="preserve">
+    <value>{refusal, select, noGrant {This export needs “{resourceLabel}: {actionLabel}”. Ask your administrator to grant it.} outsideFilter {Your “{resourceLabel}: {actionLabel}” permission covers only some of the records this export reads. Ask your administrator if you need them.} restrictedPath {This export can’t read {path} of {resourceLabel}. Ask your administrator if you need it.} other {You don’t have permission for this export. Ask your administrator for access.}}</value>
+  </data>
+  <data name="Excel_Export_StepUpRequired" xml:space="preserve">
+    <value>These records need a recent sign-in to read, which an export in the background can’t give. Narrow the rows so the export runs while you wait.</value>
+  </data>
+  <data name="Excel_Export_IndividualRequired" xml:space="preserve">
+    <value>Only a person can export these records, and this export runs as a service account.</value>
+  </data>
+  <data name="Excel_Export_Refused" xml:space="preserve">
+    <value>This export’s request isn’t valid any more. Export again.</value>
+  </data>
+  <data name="Excel_Export_InvalidQuery" xml:space="preserve">
+    <value>This export’s query isn’t valid any more: {detail} Change it and export again.</value>
+  </data>
+  <data name="Excel_Export_LimitExceeded" xml:space="preserve">
+    <value>This export is too large: it has {actual, number}, and the most allowed is {maximum, number}. Narrow the rows and export again.</value>
+  </data>
+  <data name="Excel_Export_ReportNotFound" xml:space="preserve">
+    <value>The report no longer exists, or you can’t see it any more.</value>
+  </data>
+  <data name="Excel_Import_Forbidden" xml:space="preserve">
+    <value>{refusal, select, noGrant {This import needs “{resourceLabel}: {actionLabel}”. Ask your administrator to grant it.} outsideFilter {Your “{resourceLabel}: {actionLabel}” permission covers only some of the records this import saves. Ask your administrator if you need them.} restrictedPath {This import can’t read {path} of {resourceLabel}. Ask your administrator if you need it.} other {You don’t have permission for this import. Ask your administrator for access.}}</value>
+  </data>
+  <data name="Excel_Import_StepUpRequired" xml:space="preserve">
+    <value>These records need a recent sign-in to change, which an import in the background can’t give. Split the file into files small enough to import while you wait.</value>
+  </data>
+  <data name="Excel_Import_IndividualRequired" xml:space="preserve">
+    <value>Only a person can change these records, and this import runs as a service account.</value>
+  </data>
+  <data name="Excel_Import_Refused" xml:space="preserve">
+    <value>This import’s request isn’t valid any more. Start the import again.</value>
   </data>
   <data name="Excel_Import_TooLargeForAtomic" xml:space="preserve">
     <value>This file is too large to import all at once: {rows, number} rows, where the most allowed is {maxRows, number}. Import it in parts instead.</value>

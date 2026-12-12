@@ -212,6 +212,73 @@ namespace Tellma.Core.IntegrationTests.Notifications
         }
 
         [Fact]
+        public async Task Requests_of_one_type_in_one_call_write_each_recipients_row_with_its_own_requests_values()
+        {
+            await NotifyAsync(Held(101) with { DedupKey = ShipmentKey });
+            fixture.Events.Clear();
+            using MetricCollector<long> replaced = Collector(NotificationsTelemetryNames.Replaced);
+            using MetricCollector<long> created = Collector(NotificationsTelemetryNames.Created);
+
+            // --- One statement: 101's unread row of the first key is refreshed, the rest inserted ---
+            await NotifyAsync(
+                Shipped(101, 102) with { DedupKey = ShipmentKey, OnDuplicate = DuplicatePolicy.Replace, Arguments = new { N = 1 }, ActorUserId = 105 },
+                Shipped(102, 103) with { DedupKey = OtherKey, OnDuplicate = DuplicatePolicy.Replace, Arguments = new { N = 2 }, Severity = NotificationSeverity.Error });
+
+            // --- Each row carries its own request's values ---
+            IReadOnlyList<Row> rows = await RowsAsync();
+            Assert.Equal(
+                [
+                    (101, ShipmentKey, /*lang=json,strict*/ """{"n":1}""", nameof(NotificationSeverity.Info), 105),
+                    (102, ShipmentKey, /*lang=json,strict*/ """{"n":1}""", nameof(NotificationSeverity.Info), 105),
+                    (102, OtherKey, /*lang=json,strict*/ """{"n":2}""", nameof(NotificationSeverity.Error), null),
+                    (103, OtherKey, /*lang=json,strict*/ """{"n":2}""", nameof(NotificationSeverity.Error), null),
+                ],
+                rows.Select(static row => (row.UserId, row.DedupKey, row.ArgumentsJson, row.Severity, row.ActorUserId)));
+            Assert.All(rows, static row => Assert.Equal(FixtureNotifications.Shipped, row.Type));
+
+            // --- The inserted ids follow the recipients' order across the requests ---
+            Assert.Equal([rows[1].Id + 1, rows[1].Id + 2], rows.Skip(2).Select(static row => row.Id));
+            Assert.Equal((1, 3), (Sum(replaced), Sum(created)));
+            Assert.Equal([101, 102, 103], Assert.Single(InboxEvents()).UserIds);
+        }
+
+        [Fact]
+        public async Task A_request_naming_a_recipient_again_under_its_key_meets_the_row_the_earlier_request_wrote()
+        {
+            using MetricCollector<long> suppressed = Collector(NotificationsTelemetryNames.Suppressed);
+
+            // The second request names 101 under the first's key, spelled in another case: it runs
+            // after the first, whose row suppresses it, as two calls would.
+            await NotifyAsync(Held(101) with { DedupKey = ShipmentKey }, Held(101, 102) with { DedupKey = ShipmentKey.ToUpperInvariant() });
+
+            Assert.Equal([(101, ShipmentKey), (102, ShipmentKey.ToUpperInvariant())], (await RowsAsync()).Select(static row => (row.UserId, row.DedupKey)));
+            Assert.Equal(1, Sum(suppressed));
+        }
+
+        [Fact]
+        public async Task Five_hundred_requests_in_one_batch_commit_their_rows_and_delivery_jobs_within_the_command_timeout()
+        {
+            // --- Five hundred requests of one type, each under its own key, to every active user ---
+            NotificationRequest[] requests = [.. Enumerable.Range(0, 500).Select(static index => Held(ActiveUserIds) with
+            {
+                DedupKey = string.Create(CultureInfo.InvariantCulture, $"fixture.Shipment:{index}"),
+                Arguments = new { N = index },
+            })];
+
+            await NotifyAsync(requests);
+
+            // --- Every recipient's row, and one delivery job per slice of every request ---
+            IReadOnlyList<Row> rows = await RowsAsync();
+            Assert.Equal(500 * ActiveUsers, rows.Count);
+            Assert.Equal(
+                Enumerable.Range(0, 500).Select(static index => string.Create(CultureInfo.InvariantCulture, $$"""{"n":{{index}}}""")),
+                rows.Where(static row => row.UserId == FirstUserId).Select(static row => row.ArgumentsJson));
+            IReadOnlyList<JobRow> jobs = await JobsAsync();
+            Assert.Equal(500 * ((ActiveUsers + SliceSize - 1) / SliceSize), jobs.Count);
+            Assert.Equal(ActiveUserIds.Take(SliceSize), Delivery(jobs[0]).RecipientIds);
+        }
+
+        [Fact]
         public async Task A_withdrawal_for_everyone_deletes_the_read_and_unread_rows_of_its_key_and_tells_exactly_those_users()
         {
             await NotifyAsync(Held(101, 102, 103) with { DedupKey = ShipmentKey }, Held(104) with { DedupKey = OtherKey });

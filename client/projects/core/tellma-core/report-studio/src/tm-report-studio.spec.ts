@@ -342,11 +342,77 @@ describe('the report studio', () => {
       expect(await (await page()).getBadges()).toContain('Unsaved changes');
     });
 
+    it("preselects the query's root when the address gains it in place, and asks before a new one clears the terms", async () => {
+      await start();
+      // From a report's page, then the create page with no root: the studio stays as the address gains one.
+      await TestBed.inject(Router).navigateByUrl('/17/reports/5');
+      await tmSettleUntil(() => document.querySelector('tm-report-host') !== null, "the report's page loads");
+      const harness = await open('/17/reports/new');
+      // The Root select shows its placeholder.
+      expect(await harness.getRoot()).toBe('Choose what the report reads');
+
+      await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
+      await tmSettle();
+      expect(await harness.getRoot()).toBe('Customers');
+      expect(await (await page()).getBadges()).not.toContain('Unsaved changes');
+
+      // Another root in place, over a term: the author confirms the change first.
+      await harness.addField('Name', 'Columns');
+      await tmSettle();
+      await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.CustomerContact');
+      await tmSettle();
+      await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Change');
+      await tmSettle();
+      expect([await harness.getRoot(), await harness.getTerms('columns')]).toEqual(['Customer contact · Customers', []]);
+    });
+
     it('focuses the Root select when the query names no root', async () => {
       await start();
       await open('/17/reports/new');
       await tmSettleUntil(() => document.activeElement?.closest('.tm-report-studio__root') !== null && document.activeElement !== null, 'the Root select takes focus');
       expect(document.activeElement?.closest('.tm-report-studio__root')).not.toBeNull();
+    });
+
+    it("preselects the query's root once the Root select comes to list it after the studio opens", async () => {
+      // The user may create reports and read customer contacts, but not yet customers: the query's root is not listed.
+      const grants = [
+        { resource: 'core.Report', action: 'Read', hasFilter: false },
+        { resource: 'core.Report', action: 'Save', hasFilter: false },
+        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false },
+      ];
+      await start({}, { access: { isSystem: false, securables: grants } });
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      expect(await harness.getRootOptions()).not.toContain('Customers');
+      expect(await harness.getRoot()).toBe('Choose what the report reads');
+
+      // The grant arrives: the root the address named is preselected, as the page's starting point.
+      const docs = rig.docs;
+      await rig.move({
+        ...docs,
+        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false }] } },
+      });
+      await tmSettle();
+      expect(await harness.getRoot()).toBe('Customers');
+      expect(await (await page()).getBadges()).not.toContain('Unsaved changes');
+    });
+
+    it('focuses the Root select when a restored draft has no root', async () => {
+      await start();
+      const harness = await open('/17/reports/new');
+      const drafts = TestBed.inject(TmDrafts);
+      // A create's draft is the details page's own, under the new record's key.
+      const key = drafts.key(17, 'core.Report', 'new');
+      await harness.switchKind('Summary');
+      await tmSettleUntil(() => drafts.load(key) !== undefined, 'the draft is written');
+      const draft = drafts.load(key) as TmJson;
+
+      TestBed.resetTestingModule();
+      await start();
+      TestBed.inject(TmDrafts).save(key, draft);
+      const restored = await open('/17/reports/new');
+      expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
+      expect([await restored.getKind(), await restored.getRoot()]).toEqual(['Summary', 'Choose what the report reads']);
+      await tmSettleUntil(() => document.activeElement?.closest('.tm-report-studio__root') != null, 'the Root select takes focus');
     });
 
     it("mirrors the panel's hide and show glyphs in right-to-left text", async () => {
@@ -426,11 +492,18 @@ describe('the report studio', () => {
 
       await harness.addField('startOfMonth(local(CreatedAt))', 'Columns');
       await harness.addField('CreditLimit', 'Columns (sum)');
+      await tmSettle();
+      // A field added to a list gives the focus back to its row.
+      expect(document.activeElement?.closest('tm-path-picker [role="treeitem"]')?.getAttribute('data-key')).toBe('CreditLimit');
       await harness.addField('Name', 'Filter');
       await tmSettle();
 
       expect(await harness.getTermTexts('columns')).toEqual(['startOfMonth(local(CreatedAt))', 'sum(CreditLimit)']);
       expect(await (await harness.getFilter())!.getValue()).toContain('Name');
+      // A field inserted into the filter leaves the focus in its editor, the field selected.
+      const filter = document.querySelector<HTMLTextAreaElement>('tm-studio-definition [data-section="filter"] textarea')!;
+      expect(document.activeElement).toBe(filter);
+      expect(filter.value.slice(filter.selectionStart, filter.selectionEnd)).toBe('Name');
       expect(telemetry('tm.studio.field-added')).toEqual([
         { via: 'menu', target: 'columns' },
         { via: 'menu', target: 'sum' },
@@ -642,7 +715,14 @@ describe('the report studio', () => {
       await harness.switchKind('Pivot');
       await tmSettle();
       expect(await harness.getTermTexts('rows')).toEqual(['Name']);
-      expect(telemetry('tm.studio.kind-switched').length).toBe(5);
+      // Each switch is reported with its kinds in lower case, as every report event spells them.
+      expect(telemetry('tm.studio.kind-switched')).toEqual([
+        { from: 'list', to: 'summary' },
+        { from: 'summary', to: 'pivot' },
+        { from: 'pivot', to: 'list' },
+        { from: 'list', to: 'summary' },
+        { from: 'summary', to: 'pivot' },
+      ]);
     });
 
     it('fills the Labels table from the preview, keeping at most 100 labels', async () => {
@@ -1234,7 +1314,10 @@ describe('the report studio', () => {
         document.querySelectorAll<HTMLButtonElement>('tm-studio-terms[data-list="columns"] .tm-studio-terms__remove')[1]!.click();
         await tmSettle();
         expect((second.options as { readonly signal: AbortSignal }).signal.aborted).toBe(true);
-        expect(telemetry('tm.studio.preview').map((props) => props['outcome'])).toEqual(['ok', 'cancelled']);
+        expect(telemetry('tm.studio.preview').map(({ kind, outcome }) => ({ kind, outcome }))).toEqual([
+          { kind: 'list', outcome: 'ok' },
+          { kind: 'list', outcome: 'cancelled' },
+        ]);
       } finally {
         vi.useRealTimers();
       }

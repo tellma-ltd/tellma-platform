@@ -15,6 +15,7 @@ import { TmLaunch } from '../launch/tm-launch';
 import { TmClientMetadataStore, type TmContracts } from '../metadata/tm-client-metadata';
 import { TM_METADATA_LOADERS, type TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 import { TmTelemetry } from '../observe/tm-telemetry';
+import { TM_TELEMETRY_ROUTE } from '../observe/tm-telemetry-pipeline';
 import { TmRequestLog } from '../requests/tm-request-log';
 import { tmUnhandled, tmWaitUntil } from '../routes/tm-app.testing.util';
 import { tmProfileCookies, tmProfileCookieValue } from '../session/tm-profile.testing.util';
@@ -248,6 +249,8 @@ describe('TmHttpApi', () => {
       expect(request.header('Tellma-Priority')).toBe('low');
       expect(request.header('Content-Type')).toBe('application/json');
       expect(request.header('Tellma-Time-Zone')).toBeNull();
+      // Past the service worker, so an abort reaches the server.
+      expect(request.header('ngsw-bypass')).toBe('true');
 
       request.answer(tmAnswer(200, { result: [] }));
       await flush();
@@ -285,6 +288,8 @@ describe('TmHttpApi', () => {
       expect(request.header('Tellma-Contract')).toBe('fp-save');
       expect(request.header('Tellma-Activity')).toBeNull();
       expect(request.header('Tellma-Priority')).toBeNull();
+      // Nothing aborts a write, so it stays with the service worker, as a read does not.
+      expect(request.header('ngsw-bypass')).toBeNull();
     });
 
     it('refuses malformed confirmations in development', async () => {
@@ -1432,6 +1437,7 @@ describe('TmHttpApi', () => {
         'Content-Type': 'image/png',
         'Accept-Language': 'ar-SA',
         'Tellma-Calendar': 'uq',
+        'ngsw-bypass': 'true',
       });
       expect(xhr.headers['traceparent']).toMatch(TRACEPARENT);
       expect(xhr.body).toBeInstanceOf(Blob);
@@ -1539,11 +1545,34 @@ describe('TmHttpApi', () => {
       const request = rig.host.last();
       expect(request.url).toBe('/17/api/web/users/me/preferences');
       expect(request.init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'same-origin', body: '{"theme":"dark"}' });
+      // Through the service worker, whose relay outlives the page.
+      expect(request.header('ngsw-bypass')).toBeNull();
       expect(request.header('Tellma-Activity')).toBe('background');
       expect(request.header('Content-Type')).toBe('application/json');
       expect(request.header('traceparent')).toMatch(TRACEPARENT);
       request.fail();
       await flush();
+    });
+
+    it("sends the telemetry relay's batch through the service worker, where an ordinary call goes past it", async () => {
+      const rig = await setUp();
+      rig.api.send(TM_TELEMETRY_ROUTE, { items: [] }, { background: true });
+      await flush();
+      const relayed = rig.host.last();
+      expect(relayed.url).toBe('/api/client-telemetry');
+      expect(relayed.init).toMatchObject({ method: 'POST', keepalive: true });
+      // The worker's relay of the batch outlives the page's unload.
+      expect(relayed.header('ngsw-bypass')).toBeNull();
+      relayed.fail();
+      await flush();
+
+      const read = track(rig.api.read('/bff/user', undefined, { ...signal(), method: 'GET' }));
+      await flush();
+      const request = rig.host.last();
+      expect(request.header('ngsw-bypass')).toBe('true');
+      request.answer(tmAnswer(200, { sub: FARAH }));
+      await flush();
+      expect(read.value).toEqual({ sub: FARAH });
     });
 
     it('goes to the tenant it names rather than the routed one', async () => {
@@ -1619,6 +1648,7 @@ describe('TmHttpApi', () => {
       expect(request.init.method).toBe('GET');
       expect(request.header('If-None-Match')).toBe('"v1"');
       expect(request.header('Tellma-Client')).toBe(`web/${UI_VERSION}`);
+      expect(request.header('ngsw-bypass')).toBe('true');
       request.answer(tmAnswer(304, undefined, { ETag: '"v1"' }));
       await flush();
       expect(fetched.value).toEqual({ status: 304, blob: null, etag: '"v1"' });

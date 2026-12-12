@@ -15,16 +15,22 @@ using Tellma.Core.Localization;
 
 namespace Tellma.Core.Jobs
 {
-    // Spec 0020 §9: a progress or error key is rendered for the log in English, in the invariant
-    // culture, through the ICU localizers: from the handler's assembly's Strings first, then Core's,
-    // which holds the platform's Jobs.* keys. A key neither holds is logged as it is. The keys each
-    // assembly holds are read once, so a key a handler never declared is no missing-resource count.
+    // Spec 0020 §9: a progress or error key is rendered for the log in English through the ICU
+    // localizers: from the handler's assembly's Strings first, then Core's, which holds the
+    // platform's Jobs.* keys. A key neither holds is logged as it is. The keys each assembly holds
+    // are read once, so a key a handler never declared is no missing-resource count. The spec says
+    // the invariant culture, but the ICU plural rules are a language's: under the invariant culture
+    // a count of one falls to `other` ("Deleted 1 exports"), so the log renders in the neutral
+    // English culture, whose resources are the same neutral ones.
     /// <summary>Renders a job's progress and error keys in English for the log.</summary>
     internal sealed class JobLogText
     {
-        /// <summary>The context the log renders in: English, the Gregorian calendar, UTC.</summary>
+        /// <summary>
+        ///     The context the log renders in: English, whose plural rules the messages' <c>plural</c>
+        ///     branches need, the Gregorian calendar, UTC.
+        /// </summary>
         private static readonly LocalizationContext English = new(
-            CultureInfo.InvariantCulture, new GregorianCalendarSystem(), TimeZoneInfo.Utc, 1, [], "en", "en");
+            CultureInfo.GetCultureInfo("en"), new GregorianCalendarSystem(), TimeZoneInfo.Utc, 1, [], "en", "en");
 
         /// <summary>Creates the localizer of each assembly's resources.</summary>
         private readonly IStringLocalizerFactory _localizers;

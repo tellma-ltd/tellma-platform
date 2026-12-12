@@ -11,6 +11,21 @@ import type { TmApiErrorKind, TmProblem } from './tm-api-error';
 // headers the layer reads are parsed. Only the HTTP layer imports this file;
 // every other part of the app sees a TmApiError.
 
+/**
+ * The request header that sends a request past the service worker, straight
+ * to the network. Every request the HTTP layer makes that its caller can
+ * abort carries it (a read, a download, an upload, a blob read), and so does
+ * the online probe. A write and a keepalive send, which nothing aborts, stay
+ * with the worker, whose relay of a send survives the page's unload. The
+ * worker caches no API response, and a request it relays would keep running
+ * on the server after the page aborts it: a browser does not abort a
+ * worker's fetch when the page's own fetch is aborted, and Chromium never
+ * aborts the fetch event's request signal. Past the worker, an abort reaches
+ * the server at once, and a request that finds no network fails as a
+ * network failure rather than as the worker's own `504` answer.
+ */
+export const TM_WORKER_BYPASS_HEADER = 'ngsw-bypass';
+
 /** The internal marker of a response the outdated-client verdict judges: `412 client-outdated` or `404 route-not-found`. */
 export const TM_OUTDATED = 'outdated';
 

@@ -161,9 +161,7 @@ export interface TmDetailsContext<T = TmJsonObject> {
     readonly id: Signal<TmId | null>;
     readonly mode: Signal<TmDetailsMode>;
     readonly model: Signal<T>;
-    refresh(options?: {
-        readonly quiet?: boolean;
-    }): void;
+    refresh(options?: TmDetailsRefreshOptions): void;
     readonly refused: Signal<Readonly<Record<string, string>>>;
     registerCollection(name: string, collection: TmDetailsCollectionRef, destroyRef?: DestroyRef): void;
     registerField(path: string, field: TmDetailsFieldRef, destroyRef?: DestroyRef): void;
@@ -261,10 +259,21 @@ export class TmDetailsPage {
 export function tmDetailsPlatformSchema<T>(p: SchemaPathTree<T>, descriptor: TmEntityDescriptor, options?: TmDetailsSchemaOptions): void;
 
 // @public
+export interface TmDetailsReadOptions {
+    readonly background?: boolean;
+}
+
+// @public
 export interface TmDetailsRecord<T> {
     readonly entity: T;
     readonly extras?: Readonly<Record<string, TmJson>>;
     readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+}
+
+// @public
+export interface TmDetailsRefreshOptions {
+    readonly background?: boolean;
+    readonly quiet?: boolean;
 }
 
 // @public
@@ -304,7 +313,7 @@ export interface TmDetailsSource<T> {
     readonly kind: 'details' | 'settings';
     readonly looseMembers?: readonly string[];
     readonly pageTitle?: Signal<string>;
-    read(signal: AbortSignal): Promise<TmDetailsRecord<T>>;
+    read(signal: AbortSignal, options?: TmDetailsReadOptions): Promise<TmDetailsRecord<T>>;
     rebase?(base: T): T | null;
     resume?(draft: T, fresh: T): TmDetailsResumed<T>;
     readonly saveSecurable?: Signal<TmSecurableRef | null>;

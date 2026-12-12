@@ -19,7 +19,7 @@ import {
   openTenant,
 } from '../support/details';
 import { animationsFinished } from '../support/entity';
-import { KNOWN_CONTRAST, reportSettled, withoutKnownContrast } from '../support/reports';
+import { reportSettled } from '../support/reports';
 import { chooseMenuItem } from '../support/search';
 
 // The details page under axe (spec 0031 §17, §18 WCAG AA): in the light and
@@ -32,8 +32,7 @@ import { chooseMenuItem } from '../support/search';
 // an entity action's generated dialog); and with its actions disabled, each
 // with its reason, left to right and right to left. No flow saves: the dialogs that answer a save meet answers the
 // test serves, and every edit is discarded. A customer's sales card settles
-// before each scan, and its footer's time, a known contrast gap of the report
-// host's muted text in English light, is left out of the contrast rule alone.
+// before each scan, which runs every rule.
 
 /** The themes. */
 const THEMES = ['light', 'dark'] as const;
@@ -46,15 +45,8 @@ const STEP_UP_CHALLENGE =
   'Bearer error="insufficient_user_authentication", acr_values="mfa", max_age=300';
 
 /**
- * The sales card's footer time on a customer's page: the report host's
- * muted "Updated" time, which fails contrast in English light, the one known
- * gap a details page shows. Its own pin is the report pages' muted-text test.
- */
-const CARD_FOOTER_TIME = `tm-details-card ${KNOWN_CONTRAST.footerTime}`;
-
-/**
  * Scans the page once a customer's sales card has settled and its finite
- * animations have run, the card's footer time aside.
+ * animations have run.
  *
  * @param page - The page.
  */
@@ -68,7 +60,7 @@ async function scan(page: Page): Promise<void> {
   }
   // Mid-fade, a text reads as faded as it is drawn.
   await animationsFinished(page);
-  const found = await withoutKnownContrast(page, await tmAxeViolations(page), [CARD_FOOTER_TIME]);
+  const found = await tmAxeViolations(page);
   expect(
     found,
     found

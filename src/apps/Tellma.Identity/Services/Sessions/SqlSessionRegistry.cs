@@ -184,6 +184,18 @@ namespace Tellma.Identity.Services.Sessions
             string sid, string clientId, string? authorizationId, DateTimeOffset now, CancellationToken cancellationToken)
         {
             await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+            // --- A session that has ended, or whose row is gone, registers nothing ---
+            // A cookie outlives its session's row: the prune deletes an ended session's row (and its
+            // registrations) once it is past retention, and a user's deletion deletes their sessions'.
+            // A grant under such a cookie is the session having ended, not a failure, so it inserts
+            // nothing, which would only fail on the missing parent row.
+            if (!await IsActiveAsync(sid, cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
             for (int attempt = 1; ; attempt++)
             {
                 List<object> added = await StageRegistrationAsync(sid, clientId, authorizationId, now, cancellationToken);
@@ -200,12 +212,28 @@ namespace Tellma.Identity.Services.Sessions
                     // reads it and inserts only what is still missing. The failed save rolled
                     // back to its own savepoint, so the transaction goes on. The refused rows are
                     // forgotten first: left tracked, every later save on this context would insert
-                    // them again and fail the same way. Any other failure, a foreign key on a
-                    // session deleted meanwhile among them, is not caught, so the grant fails.
+                    // them again and fail the same way.
                     foreach (object row in added)
                     {
                         context.Entry(row).State = EntityState.Detached;
                     }
+                }
+                catch (DbUpdateException exception) when (IsOrphaned(exception))
+                {
+                    // The session's row was deleted between the check above and this save, taking
+                    // the client's registration with it: a registration row lost its parent, or the
+                    // update of the client's row found none. That is the session ending meanwhile,
+                    // so the grant is refused as an ended session's is. The failed save rolled back
+                    // to its own savepoint, so the transaction can still tell; any other cause fails
+                    // the grant.
+                    if (await IsActiveAsync(sid, cancellationToken))
+                    {
+                        throw;
+                    }
+
+                    await transaction.RollbackAsync(cancellationToken);
+                    ForgetRegistrations(sid);
+                    return false;
                 }
             }
 
@@ -242,6 +270,12 @@ namespace Tellma.Identity.Services.Sessions
                 .Include(static c => c.Authorizations)
                 .Where(c => sids.Contains(c.Sid))
                 .ToListAsync(cancellationToken);
+        }
+
+        /// <summary>Whether a session is in the store and has not ended.</summary>
+        private Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken)
+        {
+            return context.Set<IdentitySession>().AnyAsync(s => s.Sid == sid && s.TerminatedUtc == null, cancellationToken);
         }
 
         /// <summary>
@@ -316,6 +350,17 @@ namespace Tellma.Identity.Services.Sessions
         {
             // 2627: a primary key or unique constraint; 2601: a unique index.
             return exception.InnerException is SqlException { Number: 2627 or 2601 };
+        }
+
+        /// <summary>
+        ///     Whether a save failed because a registration's parent row is gone: an insert under a
+        ///     missing session or client row, or an update of a client row that no longer exists.
+        /// </summary>
+        private static bool IsOrphaned(DbUpdateException exception)
+        {
+            // 547: a foreign key (the only constraints the registration rows carry besides their
+            // keys are the foreign keys to their session and their client registration).
+            return exception is DbUpdateConcurrencyException || exception.InnerException is SqlException { Number: 547 };
         }
 
         /// <summary>Bounds free-text columns to their configured lengths.</summary>

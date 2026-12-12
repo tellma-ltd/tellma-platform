@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestKey } from '@angular/cdk/testing';
 import { disabled, form, FormField, required } from '@angular/forms/signals';
+import { page, userEvent } from 'vitest/browser';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 import { TmFormField } from '@tellma/core-ui/form-field';
@@ -159,6 +160,52 @@ describe('tm-select (§3.4)', () => {
       await fixture.whenStable();
       expect(await select.isOpen()).toBe(false);
       expect(fixture.componentInstance.value()).toBe(3);
+    });
+
+    // Real pointer input: the press lands before the click, as a user's does,
+    // so a press that moved focus into the panel would leave it on the body
+    // once the commit removes the panel.
+    it('a pointer pick commits, closes and leaves focus on the trigger', async () => {
+      const { fixture, select } = await setup(Host);
+      const trigger = fixture.nativeElement.querySelector('.tm-select__trigger') as HTMLElement;
+      await userEvent.click(trigger);
+      await fixture.whenStable();
+      expect(await select.isOpen()).toBe(true);
+
+      await userEvent.click(page.getByRole('option', { name: 'Ethiopia' }));
+      await fixture.whenStable();
+      expect(fixture.componentInstance.value()).toBe(3);
+      expect(await select.isOpen()).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('a pointer re-pick of the held value closes and leaves focus on the trigger', async () => {
+      const { fixture, select } = await setup(Host);
+      fixture.componentInstance.value.set(3);
+      await fixture.whenStable();
+      const trigger = fixture.nativeElement.querySelector('.tm-select__trigger') as HTMLElement;
+      await userEvent.click(trigger);
+      await fixture.whenStable();
+
+      await userEvent.click(page.getByRole('option', { name: 'Ethiopia' }));
+      // Closed by the time the click resolves. The click's round trip spans frames, so this read
+      // pins that the re-pick closes, not how soon; the focus assertion below is what tells the
+      // fixed behaviour from the old.
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      await fixture.whenStable();
+      expect(await select.isOpen()).toBe(false);
+      expect(fixture.componentInstance.value()).toBe(3);
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('a press inside the panel never takes focus from the trigger', async () => {
+      const { fixture, select } = await setup(Host);
+      await select.open();
+      await fixture.whenStable();
+      const row = document.querySelectorAll('.tm-option__row')[1] as HTMLElement;
+      const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      row.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
     });
 
     it('keyboard: arrows move the active option, Enter commits, focus stays on the trigger', async () => {

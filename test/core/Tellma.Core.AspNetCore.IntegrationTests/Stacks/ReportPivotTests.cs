@@ -93,6 +93,16 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                     column["dimension"]?.GetValue<int>(),
                     column["axis"]?.GetValue<int>(),
                     column["expand"]?.GetValue<bool>())));
+            Assert.All(sales["columns"]!.AsArray(), static column => Assert.Null(column!["order"]));
+
+            // --- A descending dimension says so on the wire, so a client sorting its members again by text keeps the direction ---
+            JsonNode descending = await RunAsync(admin, $$"""
+                { "formatVersion": 1, "filter": "year(Invoice.PostingDate) = {{Year}}", "pivot": { "rows": [ { "path": "Center", "order": "desc" } ], "columns": [ { "expr": "quarter(Invoice.PostingDate)", "order": "desc" } ], "measures": [ { "expr": "count()" } ] } }
+                """);
+            Assert.Equal(["desc", "desc", null], descending["columns"]!.AsArray().Select(static column => column!["order"]?.GetValue<string>()));
+            Assert.Equal(["4", "3", "2", "1"], descending["cube"]!["columnMembers"]!.AsArray()
+                .Where(static member => member!["kind"]!.GetValue<string>() == "Member")
+                .Select(static member => member!["key"]!.ToJsonString()));
 
             // --- A share and an average line, each a division of the rolled-up partials, never an average of averages ---
             const string Measures = /*lang=json,strict*/ """

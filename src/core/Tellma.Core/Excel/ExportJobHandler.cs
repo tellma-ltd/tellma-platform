@@ -10,14 +10,12 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Crud;
-using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
-using Tellma.Core.Abstractions.Validation;
-using Tellma.Core.Queryex;
+using Tellma.Core.Localization;
 using Tellma.Core.Reports;
 
 namespace Tellma.Core.Excel
@@ -42,6 +40,7 @@ namespace Tellma.Core.Excel
     /// <param name="host">The job frame, which the Export row's insert is enlisted with.</param>
     /// <param name="accessor">The job scope's context, whose clock dates the export's expiry.</param>
     /// <param name="options">The codec's options: how long an export is kept.</param>
+    /// <param name="texts">Renders a refusal's labels in the requester's language.</param>
     [JobHandler(
         ExcelJobs.ExportHandlerKey,
         BatchSize = 1,
@@ -58,7 +57,8 @@ namespace Tellma.Core.Excel
         IBlobService blobs,
         IOpenWriteHost host,
         IRequestContextAccessor accessor,
-        IOptions<ExcelOptions> options) : IJobHandler, IEnlists<Export>
+        IOptions<ExcelOptions> options,
+        ResourceTexts texts) : IJobHandler, IEnlists<Export>
     {
         /// <summary>The members of the Export row the handler writes though no client may.</summary>
         private static readonly IReadOnlySet<string> ServerOwned = new HashSet<string>(StringComparer.Ordinal) { nameof(Export.JobId) };
@@ -80,56 +80,11 @@ namespace Tellma.Core.Excel
             {
                 await RunAsync(item, arguments, contexts.Create(localization)).ConfigureAwait(false);
             }
-            catch (Exception refused) when (Refusal(refused, arguments is ReportExportJobArguments) is JobError error)
+            catch (Exception refused) when (ExcelJobRefusals.Export(refused, arguments is ReportExportJobArguments, texts) is JobError error)
             {
                 // A refusal no attempt gets past, which the worker's failure notice reports.
                 item.Fail(error);
             }
-        }
-
-        /// <summary>
-        ///     The error a refusal of the run fails the job with: a denied read, a ceiling exceeded, a
-        ///     file the store refuses, a query its rows cannot compute, or a request its plan or its
-        ///     clauses refuse; null for any other failure, which the worker records or retries.
-        /// </summary>
-        /// <param name="failure">The failure.</param>
-        /// <param name="report">Whether the job exports a report, whose report may be gone or no longer valid.</param>
-        /// <returns>The error, or null.</returns>
-        private static JobError? Refusal(Exception failure, bool report)
-        {
-            // The start plans the request's columns, paths and named filters and checks its ceilings,
-            // but its filters, ordering and search compile only here, and only the rows reveal a
-            // cell above its length or a sheet above its cap. These arms are what refuses those,
-            // and a request its stack stopped admitting while the job waited.
-            return failure switch
-            {
-                ForbiddenException forbidden => new JobError(forbidden.Code, forbidden.Arguments),
-                BadRequestException bad => new JobError(bad.Code, bad.Arguments),
-                InvalidQueryException { Diagnostics: [QueryexDiagnostic first, ..] } => new JobError(first.Code, Arguments(first)),
-                LimitExceededException exceeded => new JobError(exceeded.Limit, exceeded.Arguments),
-                BlobRejectedException rejected => new JobError(rejected.Code, rejected.Arguments),
-                ValidationException { Errors: [ValidationError { Code: ValidationCodes.QueryArithmeticFailed } arithmetic] } => new JobError(arithmetic.Code, arithmetic.Arguments),
-
-                // A report deleted or unshared while the job waited, its document or arguments no longer valid.
-                NotFoundException missing when report => new JobError(missing.Code, missing.Arguments),
-                ValidationException { Errors: [ValidationError first, ..] } when report => new JobError(first.Code, first.Arguments),
-                _ => null,
-            };
-        }
-
-        /// <summary>The arguments of a query's first diagnostic, with the clause it is in.</summary>
-        /// <param name="diagnostic">The diagnostic.</param>
-        /// <returns>The arguments.</returns>
-        private static Dictionary<string, object?> Arguments(QueryexDiagnostic diagnostic)
-        {
-            Dictionary<string, object?> arguments = new(StringComparer.Ordinal);
-            foreach ((string key, string value) in diagnostic.Arguments)
-            {
-                arguments[key] = value;
-            }
-
-            arguments["location"] = diagnostic.Location;
-            return arguments;
         }
 
         /// <summary>The run's steps: the read checked, the workbook written and staged, the row enlisted and the requester notified.</summary>

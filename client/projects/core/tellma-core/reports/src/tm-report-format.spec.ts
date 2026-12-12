@@ -5,11 +5,12 @@
 
 import { computed, createEnvironmentInjector, EnvironmentInjector, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TmEntities, type TmReportColumn } from '@tellma/core';
+import { TmEntities, type TmEntitiesChunk, type TmReportColumn } from '@tellma/core';
 import { TmFormats } from '@tellma/core/entity';
 import { TM_DEVICE_TIME_ZONE, TM_NOW, TM_TIME_ZONE, TmL10n } from '@tellma/core-ui';
 import { tmUmalquraCalendar } from '@tellma/core-ui/calendar-umalqura';
 import { tmGregorianCalendar } from '@tellma/core-ui/l10n';
+import { tmTestEntities } from '@tellma/core-testing';
 
 import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -116,6 +117,26 @@ describe('ɵTmReportFormat', () => {
       expect(before).not.toBe('Acme');
       await TestBed.inject(TmEntities).load();
       expect(text()).toBe('Acme');
+    });
+
+    it("names a navigation's row by its metadata's wire names, an acronym-led name's leading capitals all lowercased", async () => {
+      // A currency named by an ISOCode property, whose wire name the server writes isoCode, not iSOCode.
+      const { summaries, chunk } = tmTestEntities();
+      const iso = { source: 'ISOCode', multilingual: false } as const;
+      const patched: TmEntitiesChunk = {
+        ...chunk,
+        entities: chunk.entities.map((entity) =>
+          entity.name === 'acme.Currency'
+            ? { ...entity, displayName: iso, properties: entity.properties.map((property) => (property.name === 'Code' ? { ...property, name: 'ISOCode', json: 'isoCode' } : property)) }
+            : entity,
+        ),
+      };
+      const service = await format({
+        chunk: patched,
+        metadata: { entities: summaries.map((summary) => (summary.name === 'acme.Currency' ? { ...summary, displayName: iso } : summary)) },
+      });
+      const currency = column({ kind: 'Navigation', entity: 'acme.Currency', path: 'Currency' });
+      expect(service.text(currency, [7, 'SAR'])).toBe('SAR');
     });
 
     it("writes a named enum's value by the choices before the metadata loads, and by the enum's label once it does", async () => {

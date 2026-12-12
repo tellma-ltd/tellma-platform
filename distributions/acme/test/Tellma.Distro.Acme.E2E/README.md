@@ -327,12 +327,10 @@ the development host on `ACME_WEB` or with another worktree.
   date. Other flows post invoices on the same database, so a flow asserts what it reads or sets,
   never what the seed alone would show. A flow whose runs remember their arguments holds the
   user's writes (`holdUserWrites`), so they stay on the device. A scan of a report surface, the
-  customer page's Sales card included, leaves out the known contrast gaps it shows
-  (`KNOWN_CONTRAST`, through `withoutKnownContrast`), the contrast rule alone and each by its own
-  element; each gap has a test that pins it. A studio drag runs in
+  customer page's Sales card included, runs every rule with nothing left out. A studio drag runs in
   `STUDIO_DRAG_VIEWPORT`, since a native drag starts only when its row and its target are both in
-  view. The app's service worker sends the report runs, so a flow holds, fails or records them on
-  the browser context, never the page: `context.route`, and `recordRuns`, which reads each run's
+  view. A flow holds, fails or records the report runs on the browser context, which sees every
+  tab's, never the page: `context.route`, and `recordRuns`, which reads each run's
   body as sent (`CREDIT_EXPOSURE_RUN` for the coded report's own route); a held route is
   continued before it is unrouted. The telemetry a step sends is read with `recordTelemetry` and
   `sentTelemetry` before the next full navigation, which loses the batch the page sends as it
@@ -347,9 +345,9 @@ the development host on `ACME_WEB` or with another worktree.
   (`saveSalesOverview`, `deleteDashboards`); one flow makes it in the editor instead and reads
   back what the server stored (`readDashboard`). A flow that counts the editor's writes records the
   drafts the page persists (`recordDraftWrites`, `draftWrites`) and runs the drafts' debounce out on
-  Playwright's clock. The tile runs go through the service worker, so a
-  flow records them with the headers each was sent with (`recordTileRuns`), holds, passes or fails
-  them on the context (`holdRuns`), and reads which of them the app itself aborted
+  Playwright's clock. A flow records the tile runs with the headers each was sent with
+  (`recordTileRuns`), holds, passes or fails them on the context (`holdRuns`), and reads which of
+  them the app itself aborted
   (`recordRunFetches`, `runFetches`). A flow that times the scheduler installs Playwright's clock
   before the page opens and moves it with `fastForward`. A flow that opens a dashboard holds the
   user's writes (`holdUserWrites`), since the page remembers its parameters.

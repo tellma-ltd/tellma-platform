@@ -196,7 +196,9 @@ together. A field left to its default shows the run's value hinted "Default", a 
 with no default is marked Required, and Reset drops every supplied value. A value the server
 refuses (`Report.ArgumentInvalid`) marks its field and the host waits; Fill in focuses the first
 field a run waits for, opening the drawer below `sm`. The bar, its drawer and the fields'
-editors load in chunks of their own.
+editors load in chunks of their own; the report page loads the bar with its own code, so a band
+whose parameters are known draws with the page's first frame. Until its editor's code lands, a
+field holds its place with its label's line and a box of the size its form field takes.
 
 In page mode the arguments are in the address, one `p.<key>` query parameter each beside the
 others, in the declared spelling and order (`tmReportArgsToUrl` writes them, `tmReportArgsFromUrl`
@@ -310,9 +312,11 @@ checks also register the `studio` page context, the `studio.preview` action in b
 `studio.share` action on the edit page (in the header's action bar, which opens the share dialog
 while the user's grants and the record leave share or publish open), and General's controls and
 `DefinitionJson` as the details host's fields, so a save's error focuses its control. Each run of
-the preview records a `tm.studio.preview` timing with its kind and outcome.
+the preview records a `tm.studio.preview` timing with its kind, in lower case as every report event
+spells it, and its outcome.
 Each field added records a `tm.studio.field-added` event, each type switch a
-`tm.studio.kind-switched` event, and a restored draft a `tm.studio.draft-restored` event. The
+`tm.studio.kind-switched` event with the two kinds in lower case, and a restored draft a
+`tm.studio.draft-restored` event. The
 Arabic of `tm.studio` is in `@tellma/locale-ar/studio-strings`. `@tellma/core-testing` has
 `TmReportStudioHarness`.
 
@@ -613,6 +617,14 @@ production both reject `server` unsent.
 - **Every call** carries `Tellma-Client`, `Accept-Language` and a fresh `traceparent`; tenant calls
   add `Tellma-Calendar` and, for described routes, `Tellma-Contract`. Reads may add
   `Tellma-Activity: background` and `Tellma-Priority: low`, writes `Tellma-Confirm`.
+- **Past the service worker.** Every call a caller can abort (a read, a download, an upload, a
+  blob read), and the `online` probe, carries `ngsw-bypass`, so Angular's worker leaves it to the
+  browser. A browser never passes a page's abort on to a fetch the worker relays, so through the
+  worker an aborted read would run on at the server; and the worker answers a request that finds
+  no network with a `504` of its own, which would read as the server's answer rather than as a
+  network failure. A write and a keepalive `send` (telemetry, preferences, the locale), which
+  nothing aborts, go through the worker: its relay of a send outlives the page's unload, where
+  the page's own request can be cancelled.
 - **Around every call** the profile cookie is checked before the send and again on the answer:
   no session runs the expiry path and rejects `unauthenticated`; another user runs the
   changed-user path and rejects `cancelled`, discarding the answer. The sign-out's answer, which

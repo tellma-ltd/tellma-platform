@@ -15,21 +15,32 @@ using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Jobs;
 
 namespace Tellma.Core.Notifications
 {
     /// <summary>
-    ///     The scoped notifier: checks and shapes the requests, appends one fixed statement per
-    ///     request to the caller's batch, and, once the batch commits, announces the changed inboxes
-    ///     in one <c>inbox.changed</c> event and wakes this instance's poller for the delivery jobs.
+    ///     The scoped notifier: checks and shapes the requests, appends one fixed statement per run of
+    ///     consecutive requests of one type to the caller's batch, and, once the batch commits,
+    ///     announces the changed inboxes in one <c>inbox.changed</c> event and wakes this instance's
+    ///     poller for the delivery jobs.
     /// </summary>
     /// <remarks>
     ///     <para>
     ///         Every refusal here is a programming error, thrown before anything is appended, so a
     ///         refused call leaves the batch as it found it. The parameter cap of the batch is measured
     ///         for the whole call first, for the same reason.
+    ///     </para>
+    ///     <para>
+    ///         A run's requests share a type, a duplicate policy and a delivery, and no two of them
+    ///         name one recipient under one duplicate key (compared as the database compares keys), so
+    ///         the one statement does what one statement per request, in call order, would. A request
+    ///         that breaks the run starts the next, and a request whose key leaves printable ASCII runs
+    ///         alone. The rows' creation times are the one difference: the statement stamps them, not
+    ///         each request, so a user's rows from one run fall to their ids in the inbox's order, and
+    ///         a row inserted for an earlier request lists above a row refreshed for a later one.
     ///     </para>
     ///     <para>
     ///         The first call on a batch registers the batch's one commit callback; every later
@@ -162,14 +173,15 @@ namespace Tellma.Core.Notifications
                 }
             }
 
-            // --- The batch's parameter cap, for the whole call, then the statements ---
-            EnsureCapacity(data, shaped.Sum(static statement => statement.ParameterCount));
-            foreach (ShapedNotification statement in shaped)
+            // --- The runs, then the batch's parameter cap for the whole call, then one statement per run ---
+            List<NotificationRun> runs = Runs(shaped);
+            EnsureCapacity(data, runs.Sum(static run => run.ParameterCount));
+            foreach (NotificationRun run in runs)
             {
-                BatchResult<NotifyOutcome> result = NotificationStatements.Notify(data, statement);
+                BatchResult<NotifyOutcome> result = NotificationStatements.Notify(data, run);
                 // The recipients an inbox type writes rows for, which a proven commit announces to.
-                IReadOnlyList<int> inboxes = statement.Inbox ? [.. statement.Recipients.Select(static recipient => recipient.UserId)] : [];
-                Requests(data).Notified.Add(new NotifiedRequest(statement.Type, statement.Inbox, inboxes, statement.Slices is not null, result));
+                IReadOnlyList<int> inboxes = run.Inbox ? [.. run.Recipients.Select(static recipient => recipient.UserId).Distinct()] : [];
+                Requests(data).Notified.Add(new NotifiedRequest(run.Type, run.Inbox, inboxes, run.Slices is not null, result));
             }
         }
 
@@ -309,6 +321,64 @@ namespace Tellma.Core.Notifications
                         nameof(batch));
         }
 
+        /// <summary>
+        ///     Cuts a call's shaped requests into runs, each written by one statement: a request joins
+        ///     the run before it when it shares the run's shape and names none of the run's recipients
+        ///     under a duplicate key the run already names them under. A request whose duplicate key
+        ///     holds a character outside printable ASCII runs alone, since the database may compare
+        ///     such a key as equal to one this process calls different.
+        /// </summary>
+        /// <param name="shaped">The call's shaped requests, in call order.</param>
+        /// <returns>The runs, in call order.</returns>
+        private static List<NotificationRun> Runs(List<ShapedNotification> shaped)
+        {
+            List<NotificationRun> runs = [];
+            List<ShapedNotification> run = [];
+            HashSet<(int UserId, string Key)> keyed = new(KeyedRecipientComparer.Instance);
+            bool alone = false;
+            foreach (ShapedNotification request in shaped)
+            {
+                // A request whose writes could meet an earlier one's (the duplicate predicate of one
+                // reading the row of the other) ends the run, so their statements run in call order.
+                // Where a key leaves printable ASCII, the comparer here and the collation there are
+                // different implementations that need not agree, so such a request and the run
+                // around it are kept apart rather than trusted to differ.
+                bool unsure = request.DedupKey is string candidate && !IsPrintableAscii(candidate);
+                bool meets = request.DedupKey is string key && request.Recipients.Any(userId => keyed.Contains((userId, key)));
+                if (run.Count > 0 && (alone || unsure || meets || !request.SharesShapeWith(run[0])))
+                {
+                    runs.Add(NotificationRun.Of(run));
+                    run = [];
+                    keyed.Clear();
+                }
+
+                alone = unsure;
+                run.Add(request);
+                if (request.DedupKey is string added)
+                {
+                    keyed.UnionWith(request.Recipients.Select(userId => (userId, added)));
+                }
+            }
+
+            if (run.Count > 0)
+            {
+                runs.Add(NotificationRun.Of(run));
+            }
+
+            return runs;
+        }
+
+        /// <summary>
+        ///     Whether a duplicate key is spelled only in printable ASCII, where the collation ignores
+        ///     nothing but case and trailing spaces, both of which the key comparer folds alike.
+        /// </summary>
+        /// <param name="key">The key.</param>
+        /// <returns>True when every character lies between a space and a tilde.</returns>
+        private static bool IsPrintableAscii(string key)
+        {
+            return !key.AsSpan().ContainsAnyExceptInRange(' ', '~');
+        }
+
         /// <summary>Refuses a call whose statements would take the batch past its parameter cap.</summary>
         /// <param name="data">The batch.</param>
         /// <param name="parameters">The parameters the call's statements bind.</param>
@@ -410,10 +480,8 @@ namespace Tellma.Core.Notifications
                 actor = null;
             }
 
-            List<NotificationRowList> recipients = [.. distinct.Select(static (userId, ordinal) => new NotificationRowList { Ordinal = ordinal, UserId = userId })];
-
             // --- The delivery slices, unless the request is inbox-only or no channel delivers ---
-            List<NotificationSliceList>? slices = null;
+            List<string>? slices = null;
             if (!request.InboxOnly && condition is not null)
             {
                 slices = Slices(type, severity, arguments, request.TargetResource, request.TargetId, actor, distinct);
@@ -435,15 +503,16 @@ namespace Tellma.Core.Notifications
                 request.OnDuplicate,
                 descriptor.Mutable,
                 descriptor.Inbox,
-                recipients,
+                distinct,
                 slices,
+                _options.DeliverySliceSize,
                 slices is null ? null : condition,
                 slices is null ? null : traceParent);
         }
 
         /// <summary>
-        ///     Cuts the distinct recipients into slices of at most the configured size, each with the
-        ///     arguments of the delivery job that would carry it.
+        ///     Cuts the distinct recipients into slices of at most the configured size, and serialises
+        ///     the arguments of the delivery job that would carry each.
         /// </summary>
         /// <param name="type">The type key.</param>
         /// <param name="severity">The resolved severity.</param>
@@ -452,23 +521,17 @@ namespace Tellma.Core.Notifications
         /// <param name="targetId">The target row's id.</param>
         /// <param name="actor">The resolved actor.</param>
         /// <param name="recipients">The distinct recipients, in first-seen order.</param>
-        /// <returns>The slices, numbered from 0.</returns>
-        private List<NotificationSliceList> Slices(
+        /// <returns>Each slice's delivery arguments as JSON, in recipient order.</returns>
+        private List<string> Slices(
             string type, NotificationSeverity severity, string? arguments, string? targetResource, long? targetId, int? actor, List<int> recipients)
         {
             int size = _options.DeliverySliceSize;
-            List<NotificationSliceList> slices = new((recipients.Count + size - 1) / size);
+            List<string> slices = new((recipients.Count + size - 1) / size);
             for (int first = 0; first < recipients.Count; first += size)
             {
                 int count = Math.Min(size, recipients.Count - first);
                 NotificationDeliveryArguments delivery = new(type, severity, arguments, targetResource, targetId, actor, recipients.GetRange(first, count));
-                slices.Add(new NotificationSliceList
-                {
-                    SliceOrdinal = slices.Count,
-                    FirstOrdinal = first,
-                    LastOrdinal = first + count - 1,
-                    ArgumentsJson = JsonSerializer.Serialize(delivery, TellmaJson.Options),
-                });
+                slices.Add(JsonSerializer.Serialize(delivery, TellmaJson.Options));
             }
 
             return slices;
@@ -709,13 +772,35 @@ namespace Tellma.Core.Notifications
             public List<WithdrawnRequest> Withdrawn { get; } = [];
         }
 
-        /// <summary>One raised request on a batch.</summary>
+        /// <summary>One run of raised requests on a batch, which one statement writes.</summary>
         /// <param name="Type">Its type key.</param>
         /// <param name="Inbox">Whether its type writes inbox rows.</param>
-        /// <param name="Recipients">The users it may write inbox rows for; empty when its type writes none.</param>
+        /// <param name="Recipients">The distinct users it may write inbox rows for; empty when its type writes none.</param>
         /// <param name="Enqueues">Whether its statement may enqueue delivery jobs.</param>
         /// <param name="Result">What its statement did, once the batch executed.</param>
         private sealed record NotifiedRequest(string Type, bool Inbox, IReadOnlyList<int> Recipients, bool Enqueues, BatchResult<NotifyOutcome> Result);
+
+        /// <summary>
+        ///     Compares a recipient and a duplicate key as the database compares the pair: the user by
+        ///     id, the key under the platform collation.
+        /// </summary>
+        private sealed class KeyedRecipientComparer : IEqualityComparer<(int UserId, string Key)>
+        {
+            /// <summary>The one instance.</summary>
+            public static KeyedRecipientComparer Instance { get; } = new();
+
+            /// <inheritdoc />
+            public bool Equals((int UserId, string Key) x, (int UserId, string Key) y)
+            {
+                return x.UserId == y.UserId && ContextLoader.CollationKeyComparer.Instance.Equals(x.Key, y.Key);
+            }
+
+            /// <inheritdoc />
+            public int GetHashCode((int UserId, string Key) obj)
+            {
+                return HashCode.Combine(obj.UserId, ContextLoader.CollationKeyComparer.Instance.GetHashCode(obj.Key));
+            }
+        }
 
         /// <summary>One withdrawal on a batch.</summary>
         /// <param name="Key">The withdrawn key.</param>

@@ -31349,6 +31349,9 @@
               "boolean"
             ],
             "description": "Whether a pivot dimension opens expanded; null otherwise."
+          },
+          "order": {
+            "description": "A pivot dimension's member order when it is descending, which a client that sorts a\nnavigation's or a text's members by their display text again follows; null otherwise,\nascending."
           }
         },
         "description": "One column of a report's result: a term of its document, with what it reads and how it displays."
@@ -33102,6 +33105,13 @@
           "related": {
             "description": "The display projections of the users (with their kind) and roles the grants and members\nname, and of the rows seen through that the caller may read.",
             "$ref": "#/components/schemas/RelatedEntities"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecurableRef"
+            },
+            "description": "The query's data securables, in its order, which the audience's, each member's and\neach grant's cannot-read counts index: a reader names each count by its securable\nrather than by a list of its own that may have drifted from the server's."
           }
         },
         "description": "Who can see a shareable row, and why."

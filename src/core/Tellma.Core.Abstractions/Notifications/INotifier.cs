@@ -31,9 +31,11 @@ namespace Tellma.Core.Abstractions.Notifications
     public interface INotifier
     {
         /// <summary>
-        ///     Appends one statement per request to <paramref name="batch" />: the inbox rows (and, under
+        ///     Appends the requests' statements to <paramref name="batch" />: the inbox rows (and, under
         ///     <see cref="DuplicatePolicy.Replace" />, the refresh of the duplicates), then the delivery
-        ///     to the other channels. Returns at once; nothing runs until the batch executes.
+        ///     to the other channels. Consecutive requests of one type, duplicate policy and delivery
+        ///     share one statement, unless two of them name one recipient under one duplicate key.
+        ///     Returns at once; nothing runs until the batch executes.
         /// </summary>
         /// <param name="batch">The caller's persist batch.</param>
         /// <param name="requests">The requests.</param>

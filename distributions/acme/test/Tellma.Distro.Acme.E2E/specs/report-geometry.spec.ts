@@ -134,7 +134,7 @@ test.describe('report geometry', () => {
 
     // --- A reload, its run held: the held output dims under the reloading bar, in the same boxes ---
     const held: Route[] = [];
-    // The context's route: the app's service worker may send the run, and a page's routes never see a worker's requests.
+    // The context's route, which sees the runs of every tab of the context.
     await page.context().route(RUN, (route) => void held.push(route));
     await pageAction(page, 'report.refresh').click();
     await expect(reportHost(page).locator('.tm-report-host__body--reloading')).toBeVisible();
@@ -168,37 +168,32 @@ test.describe('report geometry', () => {
     expect(await measure(page), 'with no data').toEqual(loaded);
   });
 
-  // While the skeleton shows, the band is in about one first load in eight 10 px taller than it
-  // settles at, before any run has answered: the rule is asserted, and quarantined while it
-  // flakes.
-  test(
-    'the first load draws its skeleton in the boxes the output then keeps',
-    { tag: '@quarantine' },
-    async ({ page }) => {
-      // --- The first load, its run held: the skeleton shows ---
-      const client = await clientHeader(page);
-      const id = await reportId(page, client, SALES_BY_CENTER);
-      const held: Route[] = [];
-      await page.context().route(RUN, (route) => void held.push(route));
-      await page.goto(`/1/reports/${id}`);
-      await expect(reportHost(page).locator('.tm-report-host__skeleton')).toBeVisible({
-        timeout: 15_000,
-      });
-      await expect.poll(() => held.length).toBe(1);
-      // The record has landed: the title shows, so what differs is the state, not the page's own read.
-      await expect(page.locator('main h1')).not.toHaveText('');
-      const skeleton = await measure(page);
+  // The band's fields hold their place at their control's size while the controls' code loads, so
+  // the skeleton's band is the settled band whichever lands first.
+  test('the first load draws its skeleton in the boxes the output then keeps', async ({ page }) => {
+    // --- The first load, its run held: the skeleton shows ---
+    const client = await clientHeader(page);
+    const id = await reportId(page, client, SALES_BY_CENTER);
+    const held: Route[] = [];
+    await page.context().route(RUN, (route) => void held.push(route));
+    await page.goto(`/1/reports/${id}`);
+    await expect(reportHost(page).locator('.tm-report-host__skeleton')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect.poll(() => held.length).toBe(1);
+    // The record has landed: the title shows, so what differs is the state, not the page's own read.
+    await expect(page.locator('main h1')).not.toHaveText('');
+    const skeleton = await measure(page);
 
-      // --- The run answers: the pivot draws ---
-      await Promise.all(held.map((route) => route.continue()));
-      await page.context().unroute(RUN);
-      await reportSettled(page);
-      await expect(pivotGrid(page)).toBeVisible();
-      const loaded = await measure(page);
+    // --- The run answers: the pivot draws ---
+    await Promise.all(held.map((route) => route.continue()));
+    await page.context().unroute(RUN);
+    await reportSettled(page);
+    await expect(pivotGrid(page)).toBeVisible();
+    const loaded = await measure(page);
 
-      expect(skeleton, 'the skeleton against the drawn output').toEqual(loaded);
-    },
-  );
+    expect(skeleton, 'the skeleton against the drawn output').toEqual(loaded);
+  });
 
   test('a language switch keeps the boxes, their edges mirrored', async ({ page, lang }) => {
     const width = page.viewportSize()!.width;

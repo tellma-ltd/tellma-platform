@@ -65,7 +65,7 @@ test.describe('report feedback', () => {
 
     // --- A commit, its run held: the output dims and the bar starts ---
     const held: Route[] = [];
-    // The context's route: the app's service worker may send the run, and a page's routes never see a worker's requests.
+    // The context's route, which sees the runs of every tab of the context.
     await page.context().route('**/1/api/web/reports/run', (route) => void held.push(route));
     const field = page.locator('main tm-report-parameter-field input').first();
     await field.fill(String(EMPTY_YEAR));

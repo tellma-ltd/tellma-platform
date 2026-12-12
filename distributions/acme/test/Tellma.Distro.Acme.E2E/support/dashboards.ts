@@ -132,7 +132,7 @@ export async function tilesSettled(page: Page, timeout = 20_000): Promise<void> 
 
 /**
  * Waits until the dashboard's header band has settled: its parameter bar
- * shows, no field still draws its placeholder, and either a field's control
+ * shows, no field still shows its stand-in, and either a field's control
  * or the compact bar's button shows. The band's chunks load after the
  * record, and may land after the tiles' runs are sent, so a flow that
  * measures the body waits for them first.
@@ -142,7 +142,7 @@ export async function tilesSettled(page: Page, timeout = 20_000): Promise<void> 
 export async function headerSettled(page: Page): Promise<void> {
   const bar = page.locator('main tm-report-parameter-bar');
   await expect(bar).toBeVisible();
-  await expect(bar.locator('.tm-report-parameter-field__placeholder')).toHaveCount(0);
+  await expect(bar.locator('.tm-report-parameter-field__placeholder:visible')).toHaveCount(0);
   await expect(
     bar
       .locator('tm-report-parameter-control:visible, .tm-report-parameter-bar__compact:visible')
@@ -570,11 +570,10 @@ export function isRun(url: URL): boolean {
 }
 
 /**
- * Records every report run the context's pages and their service worker
- * send, oldest first, with the headers that set its lane. A context route
- * sees them all: the service worker may send a run, and neither a page's
- * routes nor its request events see a worker's requests. Each run goes on
- * to the server untouched, through any route registered before this one.
+ * Records every report run the context's pages send, oldest first, with the
+ * headers that set its lane. A context route sees the runs of every tab of
+ * the context. Each run goes on to the server untouched, through any route
+ * registered before this one.
  *
  * @param context - The context.
  * @returns The runs, which grow as the pages send more.

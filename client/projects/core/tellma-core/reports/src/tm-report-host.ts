@@ -2207,9 +2207,9 @@ export class TmReportHost {
 
   /**
    * The shown result's effective arguments, as a run takes them: the
-   * supplied values and the defaults as the run evaluated them, so an export
-   * holds what the screen shows even while another run is pending or a
-   * default such as today's date has moved on.
+   * supplied values and the defaults as the run evaluated them, and each
+   * omission as `null`, so an export holds what the screen shows even while
+   * another run is pending or a default such as today's date has moved on.
    *
    * @returns The arguments; the next run's while nothing is held.
    */
@@ -2218,10 +2218,13 @@ export class TmReportHost {
     if (result === undefined) {
       return this.#sent();
     }
+    // An omission is sent as null, never left out: the server applies a
+    // parameter's default to an absent key, which would export rows the
+    // screen's run did not show.
     return Object.fromEntries(
-      result.arguments
-        .filter((argument) => argument.source !== 'Omitted' && argument.value !== undefined)
-        .map((argument) => [argument.key, argument.value as TmJson]),
+      result.arguments.flatMap((argument): [string, TmJson][] =>
+        argument.source === 'Omitted' ? [[argument.key, null]] : argument.value === undefined ? [] : [[argument.key, argument.value]],
+      ),
     );
   }
 

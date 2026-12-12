@@ -12,9 +12,10 @@ import { TmValue } from '@tellma/core/entity';
 
 // The fields the Exports and Imports pages share (spec 0032 §11): the
 // resource, the stored entity name shown as the entity's plural label and
-// linked to its search page, or as stored for an entity the app does not
-// know; and the expiry, "in 6 days" beside the date and time. Both are
-// view-only, as the pages are.
+// linked to its search page when it is a stack, as the label alone for a
+// child surface (reachable only as a drill-through list), or as stored for
+// an entity the app does not know; and the expiry, "in 6 days" beside the
+// date and time. Both are view-only, as the pages are.
 
 /**
  * The value descriptor of a field's property, for the empty value's dash.
@@ -28,8 +29,8 @@ function descriptorOf(property: unknown): TmValueDescriptor | null {
 
 /**
  * The `Resource` field of an export or an import: the entity's plural
- * label, linked to its search page. Internal: the Exports and Imports
- * pages' layouts render it.
+ * label, linked to its search page when it has one. Internal: the Exports
+ * and Imports pages' layouts render it.
  */
 @Component({
   selector: 'tm-transfer-resource',
@@ -43,9 +44,14 @@ function descriptorOf(property: unknown): TmValueDescriptor | null {
   template: `
     <tm-field path="Resource">
       <ng-template tmFieldView let-value let-property="property">
-        @if (linkOf(value); as link) {
-          <!-- A known entity: its plural label, opening its search page. -->
-          <a [routerLink]="link.url">{{ link.label }}</a>
+        @if (entityOf(value); as entity) {
+          @if (entity.url !== null) {
+            <!-- A stack: its plural label, opening its search page. -->
+            <a [routerLink]="entity.url">{{ entity.label }}</a>
+          } @else {
+            <!-- A child surface, which has no search page of its own: its plural label alone. -->
+            <span>{{ entity.label }}</span>
+          }
         } @else if (textOf(value); as text) {
           <!-- An entity the app does not know: the name as stored, left to right. -->
           <span dir="ltr">{{ text }}</span>
@@ -64,15 +70,21 @@ export class ɵTmTransferResource {
   protected readonly descriptor = descriptorOf;
 
   /**
-   * A known entity's link: its search page and its plural label.
+   * A known entity's plural label, and its search page when it is a stack:
+   * a child surface's segment names only a drill-through list, which no
+   * URL reaches without its owner's payload.
    *
    * @param value - The stored entity name.
-   * @returns The link, or `null` for no value or an entity the app does not know.
+   * @returns The label and the URL (`null` for none), or `null` for no value or an entity the app does not know.
    */
-  protected linkOf(value: unknown): { readonly url: string; readonly label: string } | null {
+  protected entityOf(value: unknown): { readonly url: string | null; readonly label: string } | null {
     const name = this.textOf(value);
     const summary = name === null ? undefined : this.#entities.summary(name);
-    return summary?.segment ? { url: this.#urls.search(summary.name), label: this.#entities.label(summary.name, true)() } : null;
+    if (summary === undefined) {
+      return null;
+    }
+    const url = summary.kind === 'stack' && summary.segment ? this.#urls.search(summary.name) : null;
+    return { url, label: this.#entities.label(summary.name, true)() };
   }
 
   /**

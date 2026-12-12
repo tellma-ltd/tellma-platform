@@ -459,10 +459,7 @@ namespace Tellma.Core.IntegrationTests.Support
 
         // --- The admin surface's reads ---
 
-        // Quarantined: ids need not follow insert order (buffered ranges), so the page below the second
-        // request can list another; runs nightly until the list's order is fixed.
         [Fact]
-        [Trait("Category", "Nightly")]
         public async Task The_support_team_lists_a_tenants_requests_and_reads_each_document_and_screenshot_in_every_state_that_serves_maintenance()
         {
             int tenant = ConnectDatabase.TenantA;
@@ -483,8 +480,12 @@ namespace Tellma.Core.IntegrationTests.Support
             }
 
             // --- The list: newest first, each with its sender and its document's size ---
+            // Ids need not follow the order requests are sent in, so the order is by time, the id
+            // breaking a tie.
             IReadOnlyList<AdminSupportRequest> page = await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: null, take: AdminSupportRequests.MaxTake, ControlPlane, Token);
-            Assert.Equal([.. page.Select(static request => request.Id).OrderDescending()], page.Select(static request => request.Id));
+            Assert.Equal(
+                [.. page.OrderByDescending(static request => request.CreatedAt).ThenByDescending(static request => request.Id).Select(static request => request.Id)],
+                page.Select(static request => request.Id));
             AdminSupportRequest listedFirst = Assert.Single(page, request => request.Id == first);
             AdminSupportRequest listedSecond = Assert.Single(page, request => request.Id == second);
             Assert.Equal(("Rea Der", $"{subject}@example.com"), (listedFirst.CreatedByName, listedFirst.CreatedByEmail));
@@ -493,7 +494,7 @@ namespace Tellma.Core.IntegrationTests.Support
             Assert.Equal((true, true, 2L * withPage.Length), (listedFirst.HasScreenshot, listedFirst.IncludesPageData, listedFirst.DumpBytes));
             Assert.Equal((false, false, 2L * plain.Length), (listedSecond.HasScreenshot, listedSecond.IncludesPageData, listedSecond.DumpBytes));
 
-            // --- A page below a request, one at a time ---
+            // --- The page after a request, one at a time: the request sent before it ---
             IReadOnlyList<AdminSupportRequest> below = await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: second, take: 1, ControlPlane, Token);
             Assert.Equal([first], below.Select(static request => request.Id));
 
@@ -562,6 +563,59 @@ namespace Tellma.Core.IntegrationTests.Support
             TenantUnavailableException unknown = await Assert.ThrowsAsync<TenantUnavailableException>(
                 () => AdminSupportRequests.ListAsync(fixture.Instance, 99, before: null, take: 10, ControlPlane, Token));
             Assert.Equal(TenantProblemCodes.NotFound, unknown.Code);
+        }
+
+        [Fact]
+        public async Task A_list_refused_for_a_request_the_tenant_does_not_hold_is_audited_with_that_request()
+        {
+            int tenant = ConnectDatabase.TenantA;
+            string client = string.Create(CultureInfo.InvariantCulture, $"support-{Guid.NewGuid():N}");
+
+            _ = await Assert.ThrowsAsync<NotFoundException>(() => AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: int.MaxValue, take: 1, client, Token));
+
+            // --- The refusal tells the caller the request does not exist, so it is logged like any read ---
+            FakeLogRecord audit = Assert.Single(fixture.Logs.GetSnapshot(), record => record.Id.Name == "SupportRequestRead"
+                && record.GetStructuredStateValue("ClientId") == client);
+            Assert.Equal(tenant.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("TenantId"));
+            Assert.Equal(int.MaxValue.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("RequestIds"));
+        }
+
+        [Fact]
+        public async Task The_lists_order_by_when_requests_were_sent_so_a_later_request_with_a_lower_number_comes_first()
+        {
+            int tenant = ConnectDatabase.TenantA;
+            (_, string subject) = await fixture.SeedMemberAsync(tenant, "Lat Er");
+            int[] sent;
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
+            {
+                sent = [(await SubmitAsync(scope, Body())).Id, (await SubmitAsync(scope, Body())).Id];
+            }
+
+            // --- The lower number sent a second after the higher, as a number a refused submit gave
+            // back, or another process's earlier range, reaches a later request. Both are dated before
+            // every other request, so they are the last two in every newest-first order ---
+            int lower = sent.Min();
+            int higher = sent.Max();
+            await fixture.Connect.ExecuteAsync(
+                tenant,
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[SupportRequests] SET [CreatedAt] = '2000-01-01T00:00:01+00:00' WHERE [Id] = {lower};"),
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[SupportRequests] SET [CreatedAt] = '2000-01-01T00:00:00+00:00' WHERE [Id] = {higher};"));
+
+            // --- The support team's list: the later request, then the earlier, then nothing ---
+            Assert.Equal([higher], (await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: lower, take: AdminSupportRequests.MaxTake, ControlPlane, Token)).Select(static request => request.Id));
+            Assert.Empty(await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: higher, take: AdminSupportRequests.MaxTake, ControlPlane, Token));
+            int[] all = [.. (await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: null, take: AdminSupportRequests.MaxTake, ControlPlane, Token)).Select(static request => request.Id)];
+            Assert.Equal([lower, higher], all[^2..]);
+
+            // --- A page after a request the tenant does not hold has no place in the order ---
+            _ = await Assert.ThrowsAsync<NotFoundException>(() => AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: int.MaxValue, take: 1, ControlPlane, Token));
+
+            // --- The stack's own default order, the Support requests page's: the sender's two, the later first ---
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
+            {
+                RowPage own = await Service(scope).QueryAsync(new QueryRequest { Select = nameof(SupportRequest.Id) }, Token);
+                Assert.Equal([lower, higher], ((int[])own.Rows.GetBuffer(0))[..own.Rows.RowCount]);
+            }
         }
 
         // --- Helpers ---

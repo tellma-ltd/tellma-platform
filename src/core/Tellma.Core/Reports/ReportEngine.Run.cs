@@ -52,8 +52,8 @@ namespace Tellma.Core.Reports
             private TenantSettings Settings => engine._accessor.Current.TenantSettings
                 ?? throw new InvalidOperationException("The tenant's settings are not loaded in this scope, so a report has no schema to run against.");
 
-            /// <summary>The request's content slot, 1 to 3.</summary>
-            private int Slot => engine._accessor.Current.ContentLanguageIndex;
+            /// <summary>The content slot the report runs in, 1 to 3: a background export's requester's, else the request's.</summary>
+            private int Slot => ReportLocalization.Slot(engine._accessor.Current);
 
             /// <summary>The report's plan, once planned.</summary>
             private ReportPlan Plan

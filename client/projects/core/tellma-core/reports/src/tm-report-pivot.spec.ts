@@ -20,7 +20,8 @@ import { TmReportHost } from './tm-report-host';
 
 // The Pivot renderer over a held cube: members labelled and ordered as the
 // pivot shows them (a navigation by its display name, siblings and roots by
-// label, the phantom first and "(None)" last, again on a language switch),
+// label in their dimension's direction, the phantom first and "(None)" last,
+// again on a language switch),
 // a dimension named by its axis and its position on it, cells formatted by
 // their measure and each measure's widest value, the initial expansion and
 // the host's, which Expand all and Collapse all set axis by axis, which a
@@ -443,6 +444,23 @@ describe('the pivot renderer', () => {
     await click(pivot, 'أ', 0);
     expect(navigate.mock.calls.map(([url]) => url)).toEqual([TestBed.inject(TmUrls).list('customers', { filter: "Name = 'Gamma' and Name2 = 'أ' and (Id > 0)" })]);
     expect(test.drilled[0]?.chips[0]).toEqual({ label: 'Name', value: 'أ' });
+  });
+
+  it('sorts a descending text dimension by label from last to first, again on a language switch', async () => {
+    const names = byName();
+    const descending: TmReportResult = { ...names, columns: [{ ...names.columns[0]!, order: 'desc' }, names.columns[1]!] };
+    const { pivot } = await render(descending, { languages: 2 });
+    expect(await pivot.getRowLabels()).toEqual(['Gamma', 'Beta', 'Alpha']);
+
+    TestBed.inject(TmLocalization).setLanguage('ar');
+    await tmSettleUntil(() => document.querySelector('tm-pivot')?.textContent?.includes('أ') === true, 'the labels follow the language');
+    expect(await pivot.getRowLabels()).toEqual(['ت', 'ب', 'أ']);
+  });
+
+  it('sorts the siblings of a descending navigation tree by label from last to first, the phantom still first and "(None)" still last', async () => {
+    const tree = centers();
+    const { pivot } = await render({ ...tree, columns: [{ ...tree.columns[0]!, order: 'desc' }, ...tree.columns.slice(1)] });
+    expect(await pivot.getRowLabels()).toEqual(['Beta', 'Beta (direct)', 'Beta 2', 'Alpha', '(None)', 'Total']);
   });
 
   it("drills a text member by its slots' wire names, an acronym's leading capitals all lowercased", async () => {

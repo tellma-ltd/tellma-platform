@@ -1232,11 +1232,21 @@ user, type and channel that differs from the channel's default). `Notification` 
 stack.
 
 `Notifier` (scoped `INotifier`) checks and shapes every request in C# before it appends anything,
-refusing a rule broken with `InvalidOperationException`, then appends one statement per request to
-the caller's persist batch. The statement reserves one id range for the request's distinct
+refusing a rule broken with `InvalidOperationException`, then appends one statement per run of
+consecutive requests to the caller's persist batch. A run's requests share a type, a duplicate
+policy and a delivery, and no two name one recipient under one duplicate key (compared as the
+platform collation compares keys; a request whose key leaves printable ASCII, where the two
+comparisons need not agree, runs alone), so the statement does what one per request would. The one
+difference is the rows' `CreatedAt`, which the statement stamps rather than each request: a
+user's rows from one run share the millisecond the column keeps, so the inbox lists them by id,
+newest first, which puts a row inserted for an earlier request above a row refreshed in place for a
+later one. Statements one per request, run back to back, mostly shared that millisecond too. It binds the
+type and the muting flag as scalars, each request's values as a `NotificationRequestList` row and
+every recipient, naming its request, as a `NotificationRowList` row, so a call of hundreds of
+requests binds a handful of parameters. The statement reserves one id range for the run's
 recipients and inserts a row for each one who is active, has not muted a mutable type, and holds no
-duplicate (an unread row of the key, or any row under `Ongoing`); under `Replace` it first refreshes
-each unread duplicate in place. It then enqueues one `core.notification-delivery` job per slice of
+duplicate of its request (an unread row of the key, or any row under `Ongoing`); under `Replace` it
+first refreshes each unread duplicate in place. It then enqueues one `core.notification-delivery` job per slice of
 `DeliverySliceSize` recipients in which an active recipient receives a channel other than the inbox,
 by the user's preference or the channel's default. The delivering channels are the registered ones
 an `INotificationChannel` sender serves, resolved once by `NotificationDeliveryChannels`; with none,
@@ -3188,10 +3198,11 @@ notifies its grantee with `core.dashboard.shared`. `Tellma:Dashboards` binds `Da
   save that leaves the widgets out keeps them; when it changes the parameters, the stored widgets
   load in the same round trip and their bindings are judged as kept, their reports read in a
   second one.
-- **View extra.** The `view` details extra (`DashboardViewContributor`) adds two statements to the
-  details batch: every widget of the visible dashboards with its stored report's summary, read
-  through the widget with no access filter on the reports, and, under the caller's `Read` decision
-  on the reports, which of them the caller reads directly. Each tile's `MissingAccess` is the
+- **View extra.** The `view` details extra (`DashboardViewContributor`) adds three statements to
+  the details batch: every widget of the visible dashboards with its stored report's summary, read
+  through the widget with no access filter on the reports; those reports' definition documents,
+  whose parameters the summaries carry, read raw since the query schema holds no JSON column; and,
+  under the caller's `Read` decision on the reports, which of them the caller reads directly. Each tile's `MissingAccess` is the
   caller's denied `Read` decision on its report's root, a child root composing its owner's.
 - **Read-through.** `DashboardReadThrough` (`IDashboardReadThrough`, scoped) answers the reports'
   run with the tree that admits a report a widget of the named dashboard shows, under the caller's
@@ -3210,7 +3221,9 @@ A member reports a problem from inside the app through `SupportRequestService` (
 `support-requests`, hidden from MCP), which stores one `core.SupportRequests` row a report. Its
 stack offers query, details, delete and enlist, never a save: the only way in is the member-only
 `submit` action, a mutation that is not idempotent. It takes a `SupportRequestSubmission` and
-answers a `SupportRequestReceipt` with the new id and whether any administrator was told.
+answers a `SupportRequestReceipt` with the new id and whether any administrator was told. Lists are
+newest first by `CreatedAt`, the id breaking a tie (`IX_SupportRequests_CreatedAt`): ids come from
+ranges each process reserves ahead, so a later request may carry a lower one.
 
 - The body's shape is checked before any round trip (`SupportSubmissions`): every trace id is 32
   lowercase hexadecimal characters and at most twenty are sent (`SupportRequests.TraceId`); the
@@ -3386,8 +3399,15 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   answer names both. `ExportJobHandler` checks the run-as user's `Read` again, writes the workbook
   through the same planner and writer with the job's progress, stages it as an `export-file` blob and
   inserts the `core.Exports` row that commits it, then notifies the requester
-  (`core.export.ready`); a denial, the row cap (`MaxExportRows`), a refused blob or a query's
-  arithmetic failure fails the job with its code. `ImportJobHandler` commits in steps: it parses the
+  (`core.export.ready`); a refusal no attempt gets past fails the job once (`ExcelJobRefusals`),
+  each under a code the string packs hold a message for: a denial as `Excel.Export.Forbidden` (the
+  resource and action also as labels in the requester's language), a step-up or a person's own
+  action as `Excel.Export.StepUpRequired` or `IndividualRequired` (a job's scope carries no sign-in),
+  a malformed request as `Excel.Export.Refused`, a query that no longer compiles as
+  `Excel.Export.InvalidQuery` (its first diagnostic's code and rendered message), a ceiling as its
+  own code when it has a message (the row cap `MaxExportRows`, a cell's length) else
+  `Excel.Export.LimitExceeded`, a refused blob or a query's arithmetic failure with its code, and a
+  report gone as `Excel.Export.ReportNotFound`. `ImportJobHandler` commits in steps: it parses the
   committed upload whole, then saves it chunk by chunk, each chunk at most `ImportChunkRows` parent
   rows (grown only to the next boundary no row's references cross, within the save's ceilings) and
   committed with its checkpoint (`ImportCheckpointState`: the next position, the order's hash, the
@@ -3397,7 +3417,10 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   the chunk in flight commit, then records a stopped outcome; a lost lease or a host stop rolls the
   chunk back. A chunk's warnings leave the job waiting for its initiator at the rows' cells, and a
   chunk's errors stop the import, recording at most `MaxReportedErrors` errors with the ranges
-  already committed on the row. `atomic` saves the whole file as one chunk, refused above
+  already committed on the row; a refusal of the initiator's access or of the request is recorded
+  there once as one error placed nowhere (`Excel.Import.Forbidden`, `StepUpRequired`,
+  `IndividualRequired` or `Refused`), so the save of a stack whose `Save` is sensitive, which a job's
+  scope cannot step up for, ends at its first chunk rather than retrying. `atomic` saves the whole file as one chunk, refused above
   `MaxAtomicImportRows` (`Import.TooLargeForAtomic`). The outcome is recorded on the `core.Imports`
   row and the requester notified (`core.import.completed`); the chunks and resumptions are counted
   and logged (`ImportChunkCommitted`, `ImportResumed`).

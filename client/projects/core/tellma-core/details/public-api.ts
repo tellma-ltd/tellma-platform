@@ -36,6 +36,7 @@ export {
   type TmDetailsEditOptions,
   type TmDetailsFieldRef,
   type TmDetailsMode,
+  type TmDetailsRefreshOptions,
   type TmDetailsStatus,
   type TmDetailsUpdateOptions,
   type TmRelated,
@@ -70,6 +71,7 @@ export { type TmConflictInfo, TmDetailsDialogs } from './src/tm-details-dialogs'
 export {
   type TmDetailsAbilities,
   type TmDetailsChange,
+  type TmDetailsReadOptions,
   type TmDetailsRecord,
   type TmDetailsResumed,
   type TmDetailsSource,

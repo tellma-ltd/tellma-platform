@@ -83,6 +83,7 @@ export const TM_DASHBOARD_EDITOR_STRINGS_AR: TmStringTree = {
       none: 'لا توجد معاملات بعد',
       key: 'المفتاح',
       label: 'التسمية',
+      labelSlot: 'التسمية ({language})',
       type: 'النوع',
       entity: 'الكيان',
       noEntity: 'لا شيء',

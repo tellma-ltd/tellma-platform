@@ -33,7 +33,9 @@ namespace Tellma.Core.Abstractions.Tests.Crud
             NotSupportedException refused = Assert.Throws<NotSupportedException>(() => context.Notify(Request));
             Assert.Contains(nameof(INotifier), refused.Message, StringComparison.Ordinal);
             _ = Assert.Throws<NotSupportedException>(() => context.Withdraw(new WithdrawRequest("widget:4")));
-            _ = Assert.Throws<ArgumentNullException>(() => context.Notify(null!));
+            _ = Assert.Throws<NotSupportedException>(() => context.Notify([Request]));
+            _ = Assert.Throws<ArgumentNullException>(() => context.Notify((NotificationRequest)null!));
+            _ = Assert.Throws<ArgumentNullException>(() => context.Notify((IReadOnlyList<NotificationRequest>)null!));
         }
 
         [Fact]
@@ -46,11 +48,33 @@ namespace Tellma.Core.Abstractions.Tests.Crud
 
             context.Notify(Request);
             context.Withdraw(withdraw);
+            context.Notify([Request, Request]);
 
-            Assert.Equal(["Notify", "Withdraw"], recorder.Calls.Select(static call => call.Method.Name));
+            Assert.Equal(["Notify", "Withdraw", "Notify"], recorder.Calls.Select(static call => call.Method.Name));
             Assert.All(recorder.Calls, call => Assert.Same(batch, call.Arguments[0]));
             Assert.Equal([Request], (IEnumerable<NotificationRequest>)recorder.Calls[0].Arguments[1]!);
             Assert.Equal([withdraw], (IEnumerable<WithdrawRequest>)recorder.Calls[1].Arguments[1]!);
+            Assert.Equal([Request, Request], (IEnumerable<NotificationRequest>)recorder.Calls[2].Arguments[1]!);
+        }
+
+        [Fact]
+        public void A_list_of_notifications_is_copied_so_the_caller_may_reuse_it()
+        {
+            (INotifier notifier, RecordingProxy recorder) = RecordingProxy.For<INotifier>();
+            SavePersistContext<Widget> context = With(CrudTestItems.SavePersistContext([]), CrudTestItems.UnusedBatch(), notifier: notifier);
+            NotificationRequest first = Request with { TargetId = 1 };
+            NotificationRequest second = Request with { TargetId = 2 };
+            NotificationRequest third = Request with { TargetId = 3 };
+
+            // --- One list raised in two chunks: a batch that reads it later must still see each chunk
+            List<NotificationRequest> chunk = [first, second];
+            context.Notify(chunk);
+            chunk.Clear();
+            chunk.Add(third);
+            context.Notify(chunk);
+
+            Assert.Equal([first, second], (IEnumerable<NotificationRequest>)recorder.Calls[0].Arguments[1]!);
+            Assert.Equal([third], (IEnumerable<NotificationRequest>)recorder.Calls[1].Arguments[1]!);
         }
 
         [Fact]

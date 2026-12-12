@@ -232,11 +232,15 @@ the authorization's id and the attempts it took. `SessionClients.AuthorizationId
 the latest of them for one more release, because the previous engine release reads only that
 column during a rollout or after a rollback, and a logout revokes it too, which covers the
 registrations that release made. Grants of one session registering the same client at once both
-succeed: a lost insert's duplicate key is read as the other grant's row, and any other failure,
-such as the session's row being deleted meanwhile, fails the grant. A registration commits only
+succeed: a lost insert's duplicate key is read as the other grant's row. A registration commits only
 while its session is still active, and a logout marks the session ended before it reads what to
 revoke, so a grant that loses to a logout answers `login_required` rather than holding an
-authorization no logout reaches. The consent and device-approval pages name each place (`ConsentTargetCatalog`: a distribution's host
+authorization no logout reaches. A session whose row is gone (the sweep deletes an ended session
+past retention, and a user's deletion deletes their sessions) is ended too, while a browser may
+still hold its cookie: a grant under it inserts nothing and answers `login_required`, and so does a
+grant whose session's row is deleted while it registers. The authority's cookie validation does not
+read the session store yet, so it still accepts that cookie and sends no one to sign in: each grant
+under it is refused the same way, and none is issued a code. The consent and device-approval pages name each place (`ConsentTargetCatalog`: a distribution's host
 in ASCII form, or its host and a tenant id). `Seed:InterimClients` holds such entries keyed by client id (each must be a third-party
 `Native` entry whose client id is its key); they seed beside `Seed:Clients`, and any entry of either
 with `Enabled=false` is neither validated nor seeded.

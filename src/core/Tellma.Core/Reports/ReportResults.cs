@@ -274,7 +274,7 @@ namespace Tellma.Core.Reports
             }
 
             RequestContext context = _accessor.Current;
-            return _titles.Keyed(titleKey, context.TenantSettings, context.ContentLanguageIndex - 1);
+            return _titles.Keyed(titleKey, context.TenantSettings, ReportLocalization.Slot(context) - 1);
         }
     }
 }

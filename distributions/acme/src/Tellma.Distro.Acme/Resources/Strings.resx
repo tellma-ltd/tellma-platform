@@ -324,9 +324,6 @@
   <data name="Acme_Customers_NegativeCreditLimit" xml:space="preserve">
     <value>A credit limit cannot be negative.</value>
   </data>
-  <data name="Acme_SalesInvoices_TooManyToAssign" xml:space="preserve">
-    <value>Assign at most {max, plural, one {# invoice} other {# invoices}} at a time.</value>
-  </data>
   <data name="Acme_Settings_InvoicePaddingOutOfRange" xml:space="preserve">
     <value>An invoice number shows between 1 and 12 digits.</value>
   </data>

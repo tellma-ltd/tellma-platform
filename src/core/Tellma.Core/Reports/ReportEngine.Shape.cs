@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Data;
@@ -137,6 +138,7 @@ namespace Tellma.Core.Reports
                 IReadOnlyList<QueryRowSet> members = [.. executed.Members.Select(static member => member.Value.Rows)];
                 MeasureEvaluator evaluator = Evaluator(read, sorted, measures);
                 RequestContext request = engine._accessor.Current;
+                LocalizationContext localization = ReportLocalization.Of(request);
                 ReportCube cube;
                 try
                 {
@@ -147,7 +149,7 @@ namespace Tellma.Core.Reports
                         measures,
                         evaluator,
                         new CubeLimits(options.MaxPivotRowMembers, options.MaxPivotColumnMembers, options.MaxPivotCells, options.MaxPivotCellPartials),
-                        new CubeCulture(engine._collaborators.DisplayNames, request.ContentLanguageIndex, request.CultureInfo, request.CalendarSystem),
+                        new CubeCulture(engine._collaborators.DisplayNames, localization.ContentLanguageIndex, localization.Culture, localization.Calendar),
                         cancellationToken);
                 }
                 catch (LimitExceededException failure)
@@ -413,10 +415,17 @@ namespace Tellma.Core.Reports
                     ReportPlannedTerm planned = Plan.Terms[index];
                     if (index < dimensions)
                     {
-                        // --- A dimension: its key column, its place on its axis ---
+                        // --- A dimension: its key column, its place on its axis, and a descending order, which a client re-sorting its members by text follows ---
                         (int axis, int position) = index < pivot.Rows.Count ? (0, index) : (1, index - pivot.Rows.Count);
                         ReportDimension dimension = axis == 0 ? pivot.Rows[position] : pivot.Columns[position];
-                        columns.Add(Column(planned, dimension, read.Columns[planned.Ordinals[0]]) with { Dimension = position, Axis = axis, Expand = dimension.Expand ?? true });
+                        bool descending = (axis == 0 ? layout.Rows[position] : layout.Columns[position]).Descending;
+                        columns.Add(Column(planned, dimension, read.Columns[planned.Ordinals[0]]) with
+                        {
+                            Dimension = position,
+                            Axis = axis,
+                            Expand = dimension.Expand ?? true,
+                            Order = descending ? ReportSortOrder.Desc : null,
+                        });
                     }
                     else if (index < dimensions + attributes.Count)
                     {

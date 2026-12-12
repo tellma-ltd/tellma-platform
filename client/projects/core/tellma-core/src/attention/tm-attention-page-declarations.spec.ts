@@ -92,6 +92,11 @@ describe("the core feature's attention pages", () => {
     expect(member(tmJobs, 'details')).toBeTypeOf('function');
   });
 
+  it('declare the inbox and the jobs volatile, so a return to either page reads it again', () => {
+    expect(member(tmNotifications, 'volatile')).toBe(true);
+    expect(member(tmJobs, 'volatile')).toBe(true);
+  });
+
   it('join the Assignments page to the core feature with its tabs, leaving the tray actions out of pages', () => {
     expect(TM_CORE_FEATURE.entities).toContain(tmAssignments);
     expect(member(tmAssignments, 'actions')).toEqual([{ name: 'summary' }, { name: 'seen' }]);

@@ -50,7 +50,7 @@ namespace Tellma.Core.IntegrationTests.Excel
     /// <param name="sql">The SQL Server fixture.</param>
     public sealed class ExcelJobsDatabase(SqlServerFixture sql) : IAsyncLifetime
     {
-        /// <summary>A member who reads and saves widgets and nodes, and runs every export and import.</summary>
+        /// <summary>A member who reads and saves widgets, nodes and roles, and runs every export and import.</summary>
         public const int ImporterId = 301;
 
         /// <summary>A member who only reads widgets.</summary>
@@ -158,6 +158,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                 UserInsert(RevokedId),
                 RoleInsert("Widget importers", [ImporterId], "fixture.Widget", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Node importers", [ImporterId], "fixture.Node", [AccessActions.Read, AccessActions.Save], filter: null),
+                RoleInsert("Role importers", [ImporterId], CoreResources.Role, [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Widget readers", [ReaderId, FilteredId, RevokedId], "fixture.Widget", [AccessActions.Read], filter: null),
                 RoleInsert("Filtered savers", [FilteredId], "fixture.Widget", [AccessActions.Save], filter: "Code = 'OK-1'"),
                 RoleInsert("Exported report runners", [ImporterId], ExportedReports.Resource, [AccessActions.Read], filter: null));

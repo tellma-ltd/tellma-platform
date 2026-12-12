@@ -89,6 +89,8 @@ namespace Tellma.Core.Dashboards
             return Commands.TransferAsync(context, arguments);
         }
 
+        // Hidden from agents as the reports' audience is: the agent endpoint applies only the
+        // tellma-mcp rate, never the tellma-reports lanes this route runs in (spec 0016 §8.2).
         /// <summary>
         ///     Says which users see a dashboard and why: each member with its reasons and highest
         ///     access, each grant with its members, and, for each distinct securable the dashboard's
@@ -98,7 +100,7 @@ namespace Tellma.Core.Dashboards
         /// <param name="cancellationToken">Cancels the reads.</param>
         /// <returns>The audience.</returns>
         /// <exception cref="NotFoundException">The caller cannot read or share the dashboard, or it does not exist.</exception>
-        [ApiAction("audience", Action = AccessActions.Share, Mutation = false, Idempotent = true, Long = true)]
+        [ApiAction("audience", Action = AccessActions.Share, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
         [RatePolicy(TellmaRatePolicies.Reports)]
         public async Task<ShareAudience> AudienceAsync(IdRequest request, CancellationToken cancellationToken = default)
         {

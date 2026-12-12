@@ -371,12 +371,14 @@ export class ɵTmReportPivot {
         }
         return known;
       };
-      // Navigations and text by label, values as the server ordered them; the phantom first, "(None)" last.
+      // Navigations and text by label in their dimension's direction, values as the server ordered
+      // them; the phantom first and "(None)" last whatever the direction, as the server ranks them.
       const order = (siblings: readonly TmReportCubeMember[]): TmReportCubeMember[] =>
         [...siblings].sort((a, b) => {
-          const kind = facts.dimensions.get(ɵtmReportDimensionKey(axis.axis, a.dimension))?.column.kind;
-          const byLabel = a.dimension === b.dimension && a.kind === 'Member' && b.kind === 'Member' && (kind === 'Navigation' || kind === 'Text');
-          return RANKS[a.kind] - RANKS[b.kind] || (byLabel ? collator.compare(text(a), text(b)) : 0);
+          const column = facts.dimensions.get(ɵtmReportDimensionKey(axis.axis, a.dimension))?.column;
+          const byLabel = a.dimension === b.dimension && a.kind === 'Member' && b.kind === 'Member' && (column?.kind === 'Navigation' || column?.kind === 'Text');
+          const direction = column?.order === 'desc' ? -1 : 1;
+          return RANKS[a.kind] - RANKS[b.kind] || (byLabel ? direction * collator.compare(text(a), text(b)) : 0);
         });
       const members: TmPivotMember[] = [];
       const visit = (member: TmReportCubeMember): void => {

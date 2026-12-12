@@ -5,11 +5,12 @@
 
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
-import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TmLocalization, type TmJson, type TmReportParameter } from '@tellma/core';
 import { TmDatePicker } from '@tellma/core-ui/date-picker';
 import { TmSelectHarness } from '@tellma/core-ui-testing';
+import { userEvent } from 'vitest/browser';
 
 import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -19,7 +20,8 @@ import { TmReportParameterField } from './tm-report-parameter-field';
 // select's options ("Any" first when optional, the months, the weekdays,
 // Yes and No, a value outside the choices as its text), the "Default" hint
 // over the run's effective value, "Required" on a cleared required field,
-// and the typed value each commit emits.
+// and the typed value each commit emits. A typed field takes its keys from a
+// real keyboard: typing, editing and Tab reach the input, and Enter commits.
 
 /** The page under test: one field. */
 @Component({
@@ -28,6 +30,8 @@ import { TmReportParameterField } from './tm-report-parameter-field';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <tm-report-parameter-field [parameter]="parameter()" [value]="value()" [effective]="effective()" (committed)="commits.push($event)" />
+    <!-- The next stop in the tab order, which Tab must reach -->
+    <button type="button" class="next">Next</button>
   `,
 })
 class TmReportParameterFieldTest {
@@ -85,7 +89,13 @@ async function options(mounted: { readonly fixture: ComponentFixture<TmReportPar
 }
 
 describe('TmReportParameterField', () => {
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(async () => {
+    TestBed.resetTestingModule();
+    // The page is shared with the files after this one: the real keyboard lets go of its keys,
+    // and no element keeps the focus a typed flow left on it.
+    await userEvent.cleanup();
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
 
   it('renders the control each type and display chooses', async () => {
     const cases: readonly [TmReportParameter, string][] = [
@@ -105,6 +115,49 @@ describe('TmReportParameterField', () => {
       expect(element.querySelector('tm-report-parameter-field')!.getBoundingClientRect().width).toBe(168);
       TestBed.resetTestingModule();
     }
+  });
+
+  it('holds the place of the form field that replaces it, label and box, until its control has rendered', async () => {
+    await tmEntityRig({ deferBlocks: DeferBlockBehavior.Manual });
+    const fixture = TestBed.createComponent(TmReportParameterFieldTest);
+    fixture.componentInstance.parameter.set({ key: 'Region', type: 'String' });
+    const element = fixture.nativeElement as HTMLElement;
+    // The field size ladder, which the app's token sheet sets and the test page does not load.
+    const ladder = {
+      '--field-height': '38px',
+      '--field-height-sm': '30px',
+      '--field-height-lg': '46px',
+      '--field-label-gap': '6px',
+      '--field-label-gap-sm': '4px',
+      '--field-label-gap-lg': '7px',
+      '--field-label-font-size': '13px',
+    };
+    for (const [name, value] of Object.entries(ladder)) {
+      element.style.setProperty(name, value);
+    }
+    await tmSettle();
+    const field = (): DOMRect => element.querySelector('tm-report-parameter-field')!.getBoundingClientRect();
+
+    // --- The control's code still loading: the label's line and the box ---
+    const [block] = await fixture.getDeferBlocks();
+    expect(element.querySelector('tm-form-field')).toBeNull();
+    const held = field();
+
+    // --- The control lands in the same box ---
+    await block!.render(DeferBlockState.Complete);
+    await tmSettleUntil(() => element.querySelector('tm-form-field') !== null, 'the control lands');
+    await tmSettle();
+    expect({ width: held.width, height: held.height }).toEqual({ width: field().width, height: field().height });
+    const control = element.querySelector('tm-report-parameter-control')!;
+    const standIn = element.querySelector('.tm-report-parameter-field__placeholder')!;
+    expect(getComputedStyle(standIn).display).toBe('none');
+
+    // --- A frame between the control's insertion and its first update pass: the control takes no room, and the
+    // stand-in still holds the label's line and the box ---
+    control.classList.remove('tm-report-parameter-control--ready');
+    expect(getComputedStyle(control).display).toBe('none');
+    expect(getComputedStyle(standIn).display).not.toBe('none');
+    expect({ width: held.width, height: held.height }).toEqual({ width: field().width, height: field().height });
   });
 
   it('offers "Any" first when optional, the months, the weekdays, Yes and No, and a value outside the choices as its text', async () => {
@@ -168,6 +221,61 @@ describe('TmReportParameterField', () => {
     ref.dispatchEvent(new Event('input'));
     ref.dispatchEvent(new Event('blur'));
     expect(guid.page.commits).toEqual(['0f8fad5b-d9cb-469f-a165-70867728950e']);
+  });
+
+  it('takes typing, editing and Tab from the keyboard in a number, a text, a Guid and an untyped field, and commits on Enter', async () => {
+    const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const cases: readonly [TmReportParameter, string, TmJson][] = [
+      [{ key: 'Year', type: 'Numeric', integer: true, display: 'integer', format: { grouping: false } }, '2027', 2027],
+      [{ key: 'Region', type: 'String' }, 'East', 'East'],
+      [{ key: 'Ref', type: 'Guid' }, guid.toUpperCase(), guid],
+      [{ key: 'Note' }, 'North', 'North'],
+    ];
+    for (const [parameter, typed, committed] of cases) {
+      const { page, element } = await mount(parameter);
+      const input = element.querySelector<HTMLInputElement>('input')!;
+      input.focus();
+
+      // --- Typed, then edited: a character too many, taken back with Backspace ---
+      await userEvent.keyboard(`${typed}0{Backspace}`);
+      expect({ key: parameter.key, value: input.value }).toEqual({ key: parameter.key, value: typed });
+      expect(page.commits).toEqual([]);
+
+      // --- Enter commits, once ---
+      await userEvent.keyboard('{Enter}');
+      expect({ key: parameter.key, commits: page.commits }).toEqual({ key: parameter.key, commits: [committed] });
+
+      // --- Tab moves on to the next stop, committing nothing more ---
+      await userEvent.keyboard('{Tab}');
+      expect({ key: parameter.key, focused: document.activeElement?.className }).toEqual({ key: parameter.key, focused: 'next' });
+      expect(page.commits).toEqual([committed]);
+      TestBed.resetTestingModule();
+    }
+  });
+
+  it('commits nothing on an Enter that ends an input method composition, in a number and a text field', async () => {
+    const cases: readonly [TmReportParameter, string, TmJson][] = [
+      [{ key: 'Year', type: 'Numeric', integer: true, display: 'integer', format: { grouping: false } }, '2027', 2027],
+      [{ key: 'Region', type: 'String' }, 'East', 'East'],
+    ];
+    for (const [parameter, typed, committed] of cases) {
+      const { page, element } = await mount(parameter);
+      const input = element.querySelector<HTMLInputElement>('input')!;
+      input.focus();
+      await userEvent.keyboard(typed);
+
+      // --- The Enter an input method takes to end its composition, by its flag and by the keyCode some engines report instead ---
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+      const legacy = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      Object.defineProperty(legacy, 'keyCode', { value: 229 });
+      input.dispatchEvent(legacy);
+      expect({ key: parameter.key, commits: page.commits }).toEqual({ key: parameter.key, commits: [] });
+
+      // --- The next Enter commits, once ---
+      await userEvent.keyboard('{Enter}');
+      expect({ key: parameter.key, commits: page.commits }).toEqual({ key: parameter.key, commits: [committed] });
+      TestBed.resetTestingModule();
+    }
   });
 
   it("selects the option of a link's text, numbers by value and text ignoring case, and commits the option's value", async () => {

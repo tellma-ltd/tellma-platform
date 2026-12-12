@@ -186,8 +186,8 @@ test.describe('support', () => {
   });
 
   test.describe('with the worker blocked', () => {
-    // The worker carries the relay's calls, and the page's side of a call it carries is reported
-    // without its body or its answer: blocked, the call is the page's own, body and answer both.
+    // Blocked, no worker stands in the page's way, so each of the relay's calls is the page's own,
+    // read with its body and its answer.
     test.use({ serviceWorkers: 'block' });
 
     test('the pagehide flush takes what the page recorded to the relay', async ({

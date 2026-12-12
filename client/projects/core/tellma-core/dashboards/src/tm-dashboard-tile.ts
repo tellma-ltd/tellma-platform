@@ -244,10 +244,13 @@ let tiles = 0;
       block-size: var(--card-line-height);
     }
 
-    /* The status line: one line, the description ellipsized first, then the time. */
+    /* The status line: one line, the description ellipsized first, then the time. It is one
+       text line tall whatever it holds, so the skeleton bar before the first result, the text
+       after it and the empty line after a failed first run all keep the header's height. */
     .tm-dashboard-tile__status {
       display: flex;
       align-items: center;
+      block-size: var(--card-subtitle-line-height);
       gap: var(--space-1);
       min-inline-size: 0;
       overflow: hidden;
@@ -263,11 +266,16 @@ let tiles = 0;
       content: '·';
       margin-inline-end: var(--space-1);
     }
+    /* The time, the stale marker and the totals note are items of the line itself, so the marker
+       comes and goes after the time without resizing a box around it: in a right-to-left line a
+       growing wrapper would move the time inside it, which the browser records as a shift. None
+       of them shrinks; the description gives way first. */
     .tm-dashboard-tile__updated {
-      display: inline-flex;
+      display: contents;
+    }
+    .tm-dashboard-tile__updated > *,
+    .tm-dashboard-tile__updated::before {
       flex: none;
-      align-items: center;
-      gap: var(--space-1);
     }
     .tm-dashboard-tile__updated > span::before {
       content: '·';

@@ -52,8 +52,8 @@ import { TmDashboardPage } from './tm-dashboard-page';
 // present mode, its two actions, its browser APIs, the host's actions held
 // meanwhile, and its exits; the return to the page, which shows each held
 // result without a run unless the arguments that feed it changed, and a
-// stale return, which runs every held tile over what it shows; and the
-// page's telemetry.
+// stale return, which runs every held tile over what it shows and marks
+// the held numbers stale when that run fails; and the page's telemetry.
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
@@ -578,6 +578,26 @@ describe('the dashboard page', () => {
     expect(tileText('w42')).toContain('Customer any');
   });
 
+  it("draws its body's one block with the title row while the dashboard's read waits, and the grid in its place once it lands", async () => {
+    await start(TWO);
+    let answer: (value: unknown) => void = () => undefined;
+    rig.api.respond('dashboards/get', () => new Promise((resolve) => (answer = resolve)));
+    // The page never settles while the read is held, so nothing here waits for it to.
+    void TestBed.inject(Router).navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => calls('dashboards/get').length === 1 && document.querySelector('tm-dashboard-page') !== null, 'the page reads its record');
+
+    // The title row and the body's block, in one frame: the block holds no control and no tile.
+    expect(document.querySelector('.tm-page-header__title-row h1')).not.toBeNull();
+    const block = document.querySelector('tm-dashboard-page .tm-dashboard-page__skeleton tm-skeleton');
+    expect(block).not.toBeNull();
+    expect(block!.getBoundingClientRect().height).toBeGreaterThan(0);
+    expect(document.querySelector('tm-dashboard-page button, tm-dashboard-page [data-tile]')).toBeNull();
+
+    answer(read(TWO));
+    await tmSettleUntil(() => document.querySelectorAll('[data-tile]').length === 2, 'the tiles show');
+    expect(document.querySelector('.tm-dashboard-page__skeleton')).toBeNull();
+  });
+
   it('reads each report tile as loading until its first run lands, and reports the opening then, failed when a run failed', async () => {
     const gate = new TmRunGate();
     gate.closed = true;
@@ -880,6 +900,75 @@ describe('the dashboard page', () => {
     expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'resume', tiles: '2-5' }]);
     gate.release();
     await tmSettle();
+  });
+
+  it("marks the held numbers stale when a scheduled silent run fails over them, keeps the mark through the next one, and clears it with that one's result", async () => {
+    // The page's clock, moved by the test; each run answers with the time set when it was sent, at once
+    // while the gate is open and held while it is closed.
+    let now = Date.now();
+    const held: ((failed: boolean) => void)[] = [];
+    let closed = false;
+    let at = '2026-12-10T08:00:00Z';
+    rig = await tmEntityRig({
+      access: { isSystem: true },
+      labels: { en: { Core_Dashboard: 'Dashboard', Core_Dashboard_Plural: 'Dashboards' } },
+      providers: [{ provide: TM_NOW, useValue: () => now }],
+    });
+    rig.api.respond('dashboards/get', () => read({ ...TWO, widgets: TWO.widgets!.map((row) => ({ ...row, refreshMinutes: 1 })) }));
+    rig.api.respond('reports/run', (call: TmFakeApiCall) => {
+      const result = { ...(ran((call.body as { id: number }).id) as TmJsonObject), executedAt: at };
+      return closed
+        ? new Promise((resolve, reject) => held.push((failed) => (failed ? reject(new TmApiError({ kind: 'server', status: 500, code: 'server' })) : resolve(result))))
+        : result;
+    });
+    await open('/17/dashboards/3', 2);
+    const first = await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()));
+
+    /** Hides the tab, moves the clock past the tiles' minute, and shows it again, so the scheduler runs both silently, held. */
+    async function minuteLater(): Promise<void> {
+      let state: DocumentVisibilityState = 'hidden';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+        TestBed.tick();
+        now += 61_000;
+        closed = true;
+        state = 'visible';
+        document.dispatchEvent(new Event('visibilitychange'));
+        // The page never settles while its runs are held, so nothing here waits for it to.
+        await tmSettleUntil(() => held.length === 2, 'the scheduler runs both tiles');
+      } finally {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+    }
+
+    /** The tiles that mark their numbers stale, read from the page, since a harness waits for the held runs. */
+    const staleTiles = (): number => document.querySelectorAll('[data-tile] .tm-dashboard-tile__stale').length;
+
+    // --- Both scheduled runs fail: each tile keeps its numbers and its time, marked stale ---
+    await minuteLater();
+    expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'auto', tiles: '2-5' }]);
+    for (const settle of held.splice(0)) {
+      settle(true);
+    }
+    await tmSettleUntil(() => staleTiles() === 2, 'the tiles mark their numbers stale');
+    await tmSettle();
+    expect(await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()))).toEqual(first);
+
+    // --- The next scheduled run keeps the mark while it loads, as the time it follows is still the held one ---
+    at = '2026-12-10T09:30:00Z';
+    await minuteLater();
+    expect(staleTiles()).toBe(2);
+
+    // --- Its result clears the mark and writes its own time ---
+    for (const settle of held.splice(0)) {
+      settle(false);
+    }
+    await tmSettleUntil(() => staleTiles() === 0, 'the tiles clear their marks');
+    await tmSettle();
+    const last = await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()));
+    expect(last).toEqual([expect.stringContaining('Updated'), expect.stringContaining('Updated')]);
+    expect(last).not.toEqual(first);
   });
 
   it("restores a held chart tile's table view and expansion on a return, and keeps them for the next", async () => {

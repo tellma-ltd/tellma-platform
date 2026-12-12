@@ -573,6 +573,28 @@ describe('the details restore', () => {
     expect(telemetry('tm.details.load').at(-1)).toEqual({ source: 'stale', outcome: 'ok' });
   });
 
+  it("reads a volatile entity's remembered record again on return, showing the remembered copy meanwhile", async () => {
+    await start({ volatile: true });
+    await open('/17/customers/5');
+    TestBed.inject(Router).setUpLocationChangeListener();
+    await router.navigateByUrl('/17');
+    await tmSettle();
+    expect(TestBed.inject(TmPageState).isStale(tmPageStateKey('/17/customers/5'))).toBe(true);
+    let release: () => void = () => undefined;
+    rig.api.respond('customers/get', () => new Promise((resolve) => (release = () => resolve(customer(5, 'Customer 5 (moved)')))));
+    TmTestRestoreLayout.latest = null;
+
+    TestBed.inject(Location).back();
+    await tmSettleUntil(
+      () => TmTestRestoreLayout.latest?.details.entity()?.['name'] === 'Customer 5' && reads().length === 2,
+      'the remembered record shows while its read runs',
+    );
+
+    release();
+    await tmSettleUntil(() => layout().details.entity()?.['name'] === 'Customer 5 (moved)', 'the read refreshes it');
+    expect(telemetry('tm.details.load').at(-1)).toEqual({ source: 'stale', outcome: 'ok' });
+  });
+
   it('marks a remembered record stale for a write to an entity among its related rows or its declaration embeds, and for none other', async () => {
     await start({ embeds: ['gl.Center'] });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => ({

@@ -21,11 +21,12 @@ import {
 // keeps one resource, so each new commit aborts the run before it: the
 // browser reports the two superseded runs as aborted, the output shows the
 // last one's result, and the address carries its argument. The bar is never
-// disabled meanwhile. The abort is then followed past the app's service
-// worker, which sends the runs once it controls the page: the request it
-// sent on must fail too, so the server sees its client go. That the server
-// then cancels the statement in SQL is the server's runs suite's to show,
-// since nothing of it reaches the page.
+// disabled meanwhile. The abort is then followed to the network, under the
+// app's service worker: the runs go past the worker, which relays none of
+// them, so the request that left for the server is the page's own and fails
+// with its abort, and the server sees its client go. That the server then
+// cancels the statement in SQL is the server's runs suite's to show, since
+// nothing of it reaches the page.
 
 test.describe('run supersede', () => {
   test('three commits in a row: the last applies, the two before it are aborted', async ({
@@ -47,12 +48,19 @@ test.describe('run supersede', () => {
 
     // --- Every run is held until the three commits are in ---
     const held: Route[] = [];
-    // The context's route: the app's service worker may send the run, and a page's routes never see a worker's requests.
+    // The context's route, which would see a run the worker relayed as well as the page's own.
     await page.context().route('**/1/api/web/reports/run', (route) => void held.push(route));
     const aborted: Request[] = [];
     page.on('requestfailed', (request) => {
       if (request.url().endsWith('/reports/run')) {
         aborted.push(request);
+      }
+    });
+    // A run the worker sent on in the page's place, which would outlive the page's abort.
+    const relayed: Request[] = [];
+    page.context().on('request', (request) => {
+      if (request.url().endsWith('/reports/run') && request.serviceWorker() !== null) {
+        relayed.push(request);
       }
     });
 
@@ -80,16 +88,16 @@ test.describe('run supersede', () => {
     await expect(pivotGrid(page)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`[?&]p\\.Year=${year}(?:$|&)`));
 
-    // --- Past the service worker: the superseded requests it sent on fail too ---
-    // A held route's request is the worker's own, the one the network would see: it fails only
-    // when the page's abort reaches it. The worker does not pass the abort on, so its requests
-    // stay open and, released, would run to the end on the server. A known gap, pinned as it
-    // stands so its fix shows; the steps above fail as usual.
-    test.fail(true, "The service worker does not pass a run's abort on to the request it sent.");
+    // --- To the network: the superseded requests that left for the server fail too ---
+    // A held route's request is the one the network would see. The worker relayed none of the
+    // runs, so each is the page's own, and it fails once the page aborts it: released, it would
+    // never reach the server.
+    expect(relayed, 'the runs the service worker sent on').toEqual([]);
     for (const route of held.slice(0, -1)) {
+      expect(route.request().serviceWorker(), "the run is the page's own").toBeNull();
       await expect
         .poll(() => route.request().failure()?.errorText ?? null, {
-          message: 'the superseded run was aborted upstream',
+          message: 'the superseded run was aborted on the network',
         })
         .not.toBeNull();
     }

@@ -496,9 +496,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
            label at sm and md; below sm they sit in the Filters popup. -->
       <!-- Each form's code (the segmented control with the form-field contract it implements, the menu button
            with its menu) loads apart from the route's, right after the first render, over a stand-in of its
-           height. The segmented control's wrapper hands its size step down, and its stand-in sits beside the
-           block: the block inserts the control before its first update, which the control sits out of layout
-           until, and the global styles hide the stand-in only then. -->
+           height; the segmented control's stand-in is its track with each tab's label unpainted, so it also
+           takes the control's width and nothing after it on the row moves as the control lands. The segmented
+           control's wrapper hands its size step down, and its stand-in sits beside the block: the block inserts
+           the control before its first update, which the control sits out of layout until, and the global
+           styles hide the stand-in only then. -->
       @if (tabsForm() === 'segmented') {
         <span tmPageTitleExtra class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
@@ -508,7 +510,13 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
               }
             </tm-segmented>
           }
-          <span class="tm-search-host__segmented-placeholder"></span>
+          <span class="tm-search-host__segmented-placeholder" aria-hidden="true">
+            <span class="tm-search-tabs-standin">
+              @for (tab of tabs(); track tab.key) {
+                <span>{{ tab.label }}</span>
+              }
+            </span>
+          </span>
         </span>
       }
       @if (tabsForm() === 'menu') {
@@ -3002,19 +3010,22 @@ export class TmSearchHost implements OnInit {
     return this.#returns;
   }
 
-  /** Loads the return's code beside a first read, once per tab; a failed load leaves the pages remembering nothing. */
-  #loadReturn(): void {
+  /**
+   * Loads the return's code beside a first read, once per tab; a failed load
+   * leaves the pages remembering nothing.
+   *
+   * @returns Settles once the code has loaded or failed to.
+   */
+  async #loadReturn(): Promise<void> {
     if (returnModule === null && this.mode !== 'picker') {
-      import('./tm-search-return').then(
-        (module) => {
-          returnModule = module;
-          this.#returnNow();
-        },
-        (error: unknown) => this.#telemetry.error(error, { area: 'tm.search' }),
-      );
-    } else {
-      this.#returnNow();
+      try {
+        returnModule = await import('./tm-search-return');
+      } catch (error: unknown) {
+        this.#telemetry.error(error, { area: 'tm.search' });
+        return;
+      }
     }
+    this.#returnNow();
   }
 
   /**
@@ -3182,11 +3193,13 @@ export class TmSearchHost implements OnInit {
     }
     const descriptor = untracked(this.descriptor);
     // A tree entity's model loads beside its read, so the rows show once both have landed; the return's code loads
-    // beside the first read too, so a row opened as soon as the rows land is remembered.
+    // beside the first read too, and the rows wait for it as well, so a row opened as soon as they land is remembered:
+    // a read can land before the code does.
     const tree = tmSearchIsTree(descriptor) ? this.#treeReady() : null;
-    this.#loadReturn();
+    const returning = this.#loadReturn();
     try {
       const wire = await this.#api.read<TmSearchWire>(key.request.route, key.request.body, { signal });
+      await returning;
       const missing = await tree;
       if (missing !== null && missing !== undefined) {
         throw missing;
@@ -3542,7 +3555,8 @@ export class TmSearchHost implements OnInit {
   /**
    * Registers one of the declaration's page actions that does not act on
    * the selection: shown while its permission holds, and run in the host's
-   * injection context with the page's context.
+   * injection context with the page's context. The host presents the run's
+   * API error, as the selection's run does for an action over the selection.
    *
    * @param declared - The declared action.
    */
@@ -3559,12 +3573,33 @@ export class TmSearchHost implements OnInit {
         ...(declared.confirm !== undefined && { confirm: declared.confirm }),
         enabled: permitted,
         invoke: async () => {
-          await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
+          try {
+            await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
+          } catch (error) {
+            // The dispatcher leaves an API error to the action (spec 0026 §9.5): the error presenter shows it, and the
+            // rows stay as they are. Anything else is a fault the dispatcher reports.
+            if (!(error instanceof TmApiError)) {
+              throw error;
+            }
+            void this.#presentFailure(error);
+            return { outcome: 'failed', error };
+          }
           return { outcome: 'done' };
         },
       },
       this.#destroyRef,
     );
+  }
+
+  /**
+   * Shows a declared page action's failure through the error presenter,
+   * loaded on first use.
+   *
+   * @param error - The failure.
+   */
+  async #presentFailure(error: TmApiError): Promise<void> {
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    await this.#injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: untracked(this.descriptor).name });
   }
 }
 

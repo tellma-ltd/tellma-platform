@@ -28,7 +28,8 @@ import { REPORT_TEXT, chooseMenuItem, focusField, openStudio } from '../support/
 // preferences. The insertion of a field into an expression at its caret
 // from the tree (insertAtCaret) is the report studio's (spec 0034 §12.5):
 // Enter on a field opens its "Add to" menu, whose Filter inserts it at the
-// filter's last caret, selected, as one native undo step.
+// filter's last caret, selected, as one native undo step, and leaves the
+// focus in the filter.
 
 /**
  * Moves the keyboard's focus with Tab until an element has it, or holds it
@@ -192,6 +193,8 @@ test.describe('keyboard insert', () => {
     await chooseMenuItem(page, REPORT_TEXT[lang].addTo.filter);
     // No space before an operator: only a name, a digit or a closing bracket beside it takes one.
     await expect(filter.textarea).toHaveValue('Amount> 0');
+    // The menu closes with the focus left in the filter, so the author goes on typing there.
+    await expect(filter.textarea).toBeFocused();
     expect(
       await filter.textarea.evaluate((element: HTMLTextAreaElement) => [
         element.selectionStart,
@@ -200,8 +203,7 @@ test.describe('keyboard insert', () => {
       'the inserted field is selected',
     ).toEqual([0, 'Amount'.length]);
 
-    // --- Back in the filter, one undo takes the whole insertion back ---
-    await filter.textarea.focus();
+    // --- Still in the filter, one undo takes the whole insertion back ---
     await page.keyboard.press('ControlOrMeta+z');
     await expect(filter.textarea).toHaveValue('> 0');
   });
