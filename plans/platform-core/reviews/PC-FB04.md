@@ -400,3 +400,60 @@ Fix1 checks, on the final code:
 | `size:check` | pass: `@tellma/core` 58.03 of 58.1, `./report-studio` 11.44 of 11.5, `./reports` 20.15 of 20.25, `./search` 30.17 of 30.5, `@tellma/core-ui` 9.24 of 9.26 |
 | Acme Release build | pass: initialJs 244.72 (245), corePrimaryFirstFrame 56.48 (56.5), detailsRoute 92.47 (92.5), searchRoute 117.79 (118), initialCss 9.63 (40) |
 | Acme E2E `lint`, `typecheck` | pass |
+
+## Integration
+
+origin/platform-core (9d18d820, with PC-B10's 4c7b5551) was already an ancestor of the branch, so
+nothing was merged and nothing conflicted. The integration commit carries one correction to
+PC-F186, found by the touched e2e run.
+
+**The keepalive send goes through the service worker again** (an integration-time correction to
+PC-F186).
+- **What broke.** PC-F186 put `ngsw-bypass` on every request, the keepalive `send` included. The
+  pagehide telemetry post then left from the page itself, and the browser cancels it as the page
+  unloads; the worker's relay of it, which spec 0024's design relies on, outlives the unload.
+- **How it showed.** `warm-launch` "every route family shows its chrome within a second with the
+  telemetry relay held open" failed 5 of 10: its route held no relay call (`held` stayed 0). Each
+  relay request was seen from the page (`serviceWorker()` null, `ngsw-bypass: true`) and then
+  failed `net::ERR_ABORTED`. A scratch build without the header passed 5 of 5, holding 4 to 7
+  calls through the worker.
+- **The fix.** `send` takes the header off the headers every call builds, with a comment. A send's
+  worth is in outliving the page, and nothing aborts it, so it gains nothing from the bypass. Its
+  callers are the telemetry relay, preferences and the locale write. Calls, uploads, blob reads
+  and the `online` probe keep the header.
+- **Docs.** `TM_WORKER_BYPASS_HEADER`'s TSDoc, the core README's "Past the service worker" bullet
+  and ARCHITECTURE.md's PWA bullet name the exception.
+- **Tests.**
+  - The keepalive send test now expects no bypass header.
+  - New `tm-http-api` test: "sends the telemetry relay's batch through the service worker, where
+    an ordinary call goes past it".
+  - Both fail with the header put back on `send`.
+- The held-relay assertion in `warm-launch` is unchanged.
+
+Checks on the integration tree:
+
+| Check | Result |
+| --- | --- |
+| `ng test core`: `src/api`, `src/observe`, `src/state/prefs`, `src/l10n` | 483 passed (19 files) |
+| `pnpm run lint`, `typecheck`, `typecheck:emitted`, `build` | pass |
+| `api:check` | pass, no drift |
+| `size:check` | pass: `@tellma/core` 58.04 of 58.1, its gzip 9 cap 57.95 of 58 |
+| Acme Release build | pass, none broken: corePrimaryFirstFrame 56.50 (56.5, compared unrounded; no headroom left), detailsRoute 92.49 (92.5), initialJs 244.74 (245), searchRoute 117.79 (118), initialCss 9.63 (40) |
+
+E2E, on `chromium` and `chromium-ar` against the Acme e2e host on this build:
+
+| Run | Result |
+| --- | --- |
+| `warm-launch:303`, the relay held open, `--repeat-each 5`, twice | 18 of 20. The relay assertion held in all 20; both misses were "a search page" timing (medians 1064 and 1101 ms against 1000) |
+| `warm-launch`, whole file, `--repeat-each 2` | 62 passed, 2 failed, every pinned step failing as pinned. `:303` 4 of 4. The two misses were in My settings (`:415`): one timing miss (1011 ms) and one `page.goto('/1')` aborted. That test then passed 10 of 10 on its own |
+| `run-supersede`, `typing-aborts`, `paging-aborts`, `discover-abort`, `--repeat-each 3` | 24 passed |
+
+Before the correction, the earlier run also included report-geometry and report-journeys (3 per project); outside the failures above, everything passed. Those failures included:
+- `report-journeys:536`, the goto interrupted by a navigation to `/` after the cookie swap. It also failed 1 of 10 on the build without the header, so this batch didn't cause it; the orchestrator is logging it.
+- One EPERM on the sign-in file's rename (PC-F212).
+
+The "a search page" timing misses in `:303` fell from 5 of 18 to 2 of 20, and the plain launch
+test (`:257`) passed every run. My settings' timing missed 3 of 20 even on the build without the
+header, so this machine's timing is noisy at these margins.
+
+The D-524 pin on the stored report's title row stays. PC-F214 is closed by fix1.

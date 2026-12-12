@@ -410,6 +410,8 @@ export class TmHttpApi implements TmApi {
       tmRandomHex(16, this.#random),
       json === undefined ? null : 'application/json',
     );
+    // A send's worth is in outliving the page, which the worker's relay of it does; nothing aborts it, so it stays with the worker.
+    delete headers[TM_WORKER_BYPASS_HEADER];
     if (options.background === true) {
       headers['Tellma-Activity'] = 'background';
     }
@@ -784,7 +786,8 @@ export class TmHttpApi implements TmApi {
 
   /**
    * The headers every call sends, with a fresh span id, and the header that
-   * sends the call past the service worker, so an abort reaches the server.
+   * sends the call past the service worker, so an abort reaches the server;
+   * a send takes that header off.
    *
    * @param tenantId - The call's tenant, or `null`.
    * @param client - The `Tellma-Client` value.

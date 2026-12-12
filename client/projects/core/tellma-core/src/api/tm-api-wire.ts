@@ -13,7 +13,9 @@ import type { TmApiErrorKind, TmProblem } from './tm-api-error';
 
 /**
  * The request header that sends a request past the service worker, straight
- * to the network. Every request the HTTP layer makes carries it. The worker
+ * to the network. Every request the HTTP layer makes carries it, except a
+ * keepalive send, whose worth is in outliving the page: the worker's relay
+ * of it survives the page's unload, which the page's own may not. The worker
  * caches no API response, and a request it relays would keep running on the
  * server after the page aborts it: a browser does not abort a worker's fetch
  * when the page's own fetch is aborted, and Chromium never aborts the fetch

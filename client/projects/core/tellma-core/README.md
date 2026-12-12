@@ -621,7 +621,9 @@ production both reject `server` unsent.
   Angular's worker leaves it to the browser. A browser never passes a page's abort on to a fetch
   the worker relays, so through the worker an aborted read would run on at the server; and the
   worker answers a request that finds no network with a `504` of its own, which would read as the
-  server's answer rather than as a network failure.
+  server's answer rather than as a network failure. A keepalive `send` (telemetry, preferences,
+  the locale) goes through the worker: nothing aborts it, and the worker's relay of it outlives
+  the page's unload, where the page's own request can be cancelled.
 - **Around every call** the profile cookie is checked before the send and again on the answer:
   no session runs the expiry path and rejects `unauthenticated`; another user runs the
   changed-user path and rejects `cancelled`, discarding the answer. The sign-out's answer, which

@@ -15,6 +15,7 @@ import { TmLaunch } from '../launch/tm-launch';
 import { TmClientMetadataStore, type TmContracts } from '../metadata/tm-client-metadata';
 import { TM_METADATA_LOADERS, type TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 import { TmTelemetry } from '../observe/tm-telemetry';
+import { TM_TELEMETRY_ROUTE } from '../observe/tm-telemetry-pipeline';
 import { TmRequestLog } from '../requests/tm-request-log';
 import { tmUnhandled, tmWaitUntil } from '../routes/tm-app.testing.util';
 import { tmProfileCookies, tmProfileCookieValue } from '../session/tm-profile.testing.util';
@@ -1542,12 +1543,34 @@ describe('TmHttpApi', () => {
       const request = rig.host.last();
       expect(request.url).toBe('/17/api/web/users/me/preferences');
       expect(request.init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'same-origin', body: '{"theme":"dark"}' });
-      expect(request.header('ngsw-bypass')).toBe('true');
+      // Through the service worker, whose relay outlives the page.
+      expect(request.header('ngsw-bypass')).toBeNull();
       expect(request.header('Tellma-Activity')).toBe('background');
       expect(request.header('Content-Type')).toBe('application/json');
       expect(request.header('traceparent')).toMatch(TRACEPARENT);
       request.fail();
       await flush();
+    });
+
+    it("sends the telemetry relay's batch through the service worker, where an ordinary call goes past it", async () => {
+      const rig = await setUp();
+      rig.api.send(TM_TELEMETRY_ROUTE, { items: [] }, { background: true });
+      await flush();
+      const relayed = rig.host.last();
+      expect(relayed.url).toBe('/api/client-telemetry');
+      expect(relayed.init).toMatchObject({ method: 'POST', keepalive: true });
+      // The worker's relay of the batch outlives the page's unload.
+      expect(relayed.header('ngsw-bypass')).toBeNull();
+      relayed.fail();
+      await flush();
+
+      const read = track(rig.api.read('/bff/user', undefined, { ...signal(), method: 'GET' }));
+      await flush();
+      const request = rig.host.last();
+      expect(request.header('ngsw-bypass')).toBe('true');
+      request.answer(tmAnswer(200, { sub: FARAH }));
+      await flush();
+      expect(read.value).toEqual({ sub: FARAH });
     });
 
     it('goes to the tenant it names rather than the routed one', async () => {
