@@ -471,15 +471,17 @@ test.describe('the Sales overview journeys', () => {
       // --- The share dialog warns, per tile, that the auditor cannot see its data ---
       await dashboardAction(page, 'dashboard.share').click();
       await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
-      // One warning per securable of the report tiles, each naming its tile: the pivot's root,
-      // then the credit exposure report's own securable, which only roles grant.
+      // One warning per securable of the report tiles, each naming its tile: the pivot's root and
+      // the credit exposure report's own securable, which only roles grant. They come in the order
+      // of each one's tile by id, which a save of several widgets need not assign in their order.
+      const named = [
+        { id: pivot, title: REPORT_TEXT[lang].salesByCenter },
+        { id: exposure, title: REPORT_TEXT[lang].creditExposure },
+      ].sort((a, b) => a.id - b.id);
       await expect(dialog.locator('[data-tm-warning]')).toHaveCount(2);
-      await expect(dialog.locator('[data-tm-warning]').first()).toContainText(
-        REPORT_TEXT[lang].salesByCenter,
-      );
-      await expect(dialog.locator('[data-tm-warning]').nth(1)).toContainText(
-        REPORT_TEXT[lang].creditExposure,
-      );
+      for (const [index, { title }] of named.entries()) {
+        await expect(dialog.locator('[data-tm-warning]').nth(index)).toContainText(title);
+      }
     } finally {
       await releaseUserWrites(viewer);
     }

@@ -318,3 +318,28 @@ All eight findings are addressed in fix1 (the commit titled "PC-FB02: fix1").
   - `Tellma.Core.Tests` (route and stack goldens, Sharing; PR filter): 65 passed.
   - `WireSnapshotTests` passed.
 
+
+**Integration (merge of origin/platform-core, with PC-B09 and PC-FB01)**
+- The merge had no conflicts; `src/core/Tellma.Core/README.md` merged automatically (FB01's Excel
+  text and fix1's view-extra text sit in separate sections).
+- One e2e change: the dashboard share step's two warnings follow the order of each securable's
+  first tile by id, and a save of several widgets need not assign ids in array order. One
+  chromium-ar run listed credit exposure first, so the step now expects the order of the tiles'
+  ids, not of the saved array.
+- Checks on the merged tree:
+  - `dotnet build Tellma.slnx`: 0 warnings, 0 errors. `dotnet format` on the touched files: clean.
+  - `DashboardTests` and `ReportAudienceTests`: 30 passed. `WireSnapshotTests`: 3 passed.
+    `Tellma.Core.Tests` (route and stack goldens, Sharing): 65 passed.
+  - lint, typecheck, build, typecheck:emitted, size:check, api:check: OK. E2E lint and
+    typecheck: OK.
+  - `ng test` dashboards and sharing: 181 passed. Acme client: 41 passed.
+  - Acme Release budgets: initialJs 244.62 of 245, corePrimaryFirstFrame 56.42 of 56.5,
+    detailsRoute 92.46 of 92.5, searchRoute 117.75 of 118.
+  - E2E on chromium and chromium-ar, `--repeat-each 3`:
+    - `report-keyboard`: 48 passed.
+    - `report-journeys`: first run 47 passed, 3 skipped, 4 failed, all on chromium in its first
+      minute (a studio preview row twice, an export's telemetry, the quarantined share test);
+      second run 51 passed, 3 skipped.
+    - `dashboard-journeys`: two runs each lost one test to an `EPERM` rename of a sign-in state
+      file in the shared e2e sign-in helper, and the second also to the warning order above.
+      After the order fix: 42 passed.

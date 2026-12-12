@@ -136,7 +136,10 @@ Maps the tenantless platform routes and returns the tenant route groups:
 A defaults bundle contributes routes of its own through the internal `IPlatformEndpointSource`
 seam: `MapTellma` maps each source's endpoints anonymous and tenantless, stamped as the platform's,
 so they may sit under the `api` words the audit reserves. A build's static web assets also map a
-development endpoint that serves files from disk; it is stamped like the published files.
+development endpoint that serves files from disk; it is stamped like the published files, and
+every HTML document it serves, `index.html` under any spelling, carries the shell's security
+headers and cache policy, since the service worker caches the shell from whichever endpoint
+answers it.
 
 | Group | Route | Policy | Guard | Rate policies | Timeout |
 |---|---|---|---|---|---|
@@ -290,6 +293,7 @@ one account that walks tenant ids to a bounded rate and a bounded number of part
 | `tellma-anonymous` | client address (IPv6 by its /64) | `AnonymousRequestsPerMinutePerIp` 60, fixed minute |
 | `tellma-export`, `tellma-import` | tenant and caller | `ConcurrentExportsPerUser` 2, `ConcurrentImportsPerUser` 1 concurrent |
 | `tellma-reports` | tenant, caller and lane | interactive `ConcurrentReportsPerUser` 4, queue `ReportQueuePerUser` 8; batch `ConcurrentBatchReportsPerUser` 6, queue `BatchReportQueuePerUser` 24 |
+| `tellma-test-notifications` | caller | `TestNotificationsPerHourPerUser` 10, fixed hour: a member's test messages to themselves, each a real send to an address nobody verified |
 | `tellma-telemetry` | caller | `TelemetryBatchesPerMinutePerUser` 60, sliding minute |
 | `tellma-blobs` | tenant | `ConcurrentBlobReadsPerTenant` 32, queue `BlobReadQueuePerTenant` 256 |
 | `tellma-mcp` | tenant and caller | `Tellma:Mcp:ToolCallsPerMinutePerUser` 120, sliding minute |

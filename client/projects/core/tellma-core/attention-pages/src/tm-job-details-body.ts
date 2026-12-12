@@ -532,7 +532,8 @@ export class TmJobDetailsBody {
       status: this.status,
       mine: this.#mine,
       reading: computed(() => this.#details.status() === 'loading'),
-      refresh: () => this.#details.refresh({ quiet: true }),
+      // The follow's own reads are background work; the page's verbs re-read as the user's.
+      refresh: ({ background }) => this.#details.refresh({ quiet: true, background }),
       announcement: (status) => {
         const key = ANNOUNCED[status];
         return key === undefined ? null : this.#l10n.ɵtext(key, { message: untracked(this.error) ?? '' })();

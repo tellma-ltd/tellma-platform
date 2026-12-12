@@ -935,6 +935,7 @@ export interface TmEntityDeclarationInput<N extends string = string> {
         readonly default: TmEntityRules<TmEntityType<N>>;
     }>;
     readonly visibleWhen?: (context: TmNavContext) => boolean;
+    readonly volatile?: boolean;
 }
 
 // @public

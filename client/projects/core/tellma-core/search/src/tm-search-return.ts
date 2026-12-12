@@ -433,7 +433,8 @@ export class ɵTmSearchReturn {
         highlight: host.lastOpened ?? host.highlight(),
         scroll: tiles ? this.#tilesOffset : undefined,
       });
-      this.#pageState.remember(host.from, snapshot, { keepStale });
+      // A volatile entity's rows are held stale, so a return reads them again.
+      this.#pageState.remember(host.from, snapshot, { keepStale, volatile: host.descriptor().declaration['volatile'] === true });
     });
   }
 }

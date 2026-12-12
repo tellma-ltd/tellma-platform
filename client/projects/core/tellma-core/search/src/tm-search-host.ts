@@ -3542,7 +3542,8 @@ export class TmSearchHost implements OnInit {
   /**
    * Registers one of the declaration's page actions that does not act on
    * the selection: shown while its permission holds, and run in the host's
-   * injection context with the page's context.
+   * injection context with the page's context. The host presents the run's
+   * API error, as the selection's run does for an action over the selection.
    *
    * @param declared - The declared action.
    */
@@ -3559,12 +3560,33 @@ export class TmSearchHost implements OnInit {
         ...(declared.confirm !== undefined && { confirm: declared.confirm }),
         enabled: permitted,
         invoke: async () => {
-          await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
+          try {
+            await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
+          } catch (error) {
+            // The dispatcher leaves an API error to the action (spec 0026 §9.5): the error presenter shows it, and the
+            // rows stay as they are. Anything else is a fault the dispatcher reports.
+            if (!(error instanceof TmApiError)) {
+              throw error;
+            }
+            void this.#presentFailure(error);
+            return { outcome: 'failed', error };
+          }
           return { outcome: 'done' };
         },
       },
       this.#destroyRef,
     );
+  }
+
+  /**
+   * Shows a declared page action's failure through the error presenter,
+   * loaded on first use.
+   *
+   * @param error - The failure.
+   */
+  async #presentFailure(error: TmApiError): Promise<void> {
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    await this.#injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: untracked(this.descriptor).name });
   }
 }
 

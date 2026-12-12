@@ -642,7 +642,14 @@ describe('the report studio', () => {
       await harness.switchKind('Pivot');
       await tmSettle();
       expect(await harness.getTermTexts('rows')).toEqual(['Name']);
-      expect(telemetry('tm.studio.kind-switched').length).toBe(5);
+      // Each switch is reported with its kinds in lower case, as every report event spells them.
+      expect(telemetry('tm.studio.kind-switched')).toEqual([
+        { from: 'list', to: 'summary' },
+        { from: 'summary', to: 'pivot' },
+        { from: 'pivot', to: 'list' },
+        { from: 'list', to: 'summary' },
+        { from: 'summary', to: 'pivot' },
+      ]);
     });
 
     it('fills the Labels table from the preview, keeping at most 100 labels', async () => {
@@ -1234,7 +1241,10 @@ describe('the report studio', () => {
         document.querySelectorAll<HTMLButtonElement>('tm-studio-terms[data-list="columns"] .tm-studio-terms__remove')[1]!.click();
         await tmSettle();
         expect((second.options as { readonly signal: AbortSignal }).signal.aborted).toBe(true);
-        expect(telemetry('tm.studio.preview').map((props) => props['outcome'])).toEqual(['ok', 'cancelled']);
+        expect(telemetry('tm.studio.preview').map(({ kind, outcome }) => ({ kind, outcome }))).toEqual([
+          { kind: 'list', outcome: 'ok' },
+          { kind: 'list', outcome: 'cancelled' },
+        ]);
       } finally {
         vi.useRealTimers();
       }

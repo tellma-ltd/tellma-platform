@@ -169,8 +169,8 @@ describe('tm-job-details', () => {
     changed(5);
     await tmSettle();
     expect(refreshes(details)).toBe(1);
-    // Quiet: the record stays on screen while it is read again.
-    expect(details.refreshes()).toEqual([{ quiet: true }]);
+    // Quiet: the record stays on screen while it is read again; background work, which renews no session.
+    expect(details.refreshes()).toEqual([{ quiet: true, background: true }]);
 
     details.land({ entity: job({ status: 'Succeeded', progressPercent: 100 }), related: {}, extras: {} });
     await tmSettle();
@@ -192,7 +192,7 @@ describe('tm-job-details', () => {
     details.status.set('ready');
     await tmSettle();
     expect(refreshes(details)).toBe(1);
-    expect(details.refreshes()).toEqual([{ quiet: true }]);
+    expect(details.refreshes()).toEqual([{ quiet: true, background: true }]);
   });
 
   it('polls every 5 s a job someone else requested, whatever the hub', async () => {
@@ -203,7 +203,7 @@ describe('tm-job-details', () => {
 
     vi.advanceTimersByTime(5000);
     expect(refreshes(details)).toBe(1);
-    expect(details.refreshes()).toEqual([{ quiet: true }]);
+    expect(details.refreshes()).toEqual([{ quiet: true, background: true }]);
   });
 
   it("polls the user's own job every 5 s while the hub is down, and every 30 s once it connects", async () => {
@@ -343,6 +343,8 @@ describe('tm-job-details', () => {
       expect(rig.api.calls().filter((call) => call.route === 'jobs/confirm').map((call) => call.body)).toEqual([
         { ids: [4], arguments: { keys: ['Import.Duplicates', 'Import.Overwrites'] } },
       ]);
+      // The user's own verb re-reads as the user's, not as background work.
+      expect(details.refreshes()).toEqual([{ quiet: true, background: false }]);
     });
 
     it('shows anyone else the badge and the message alone', async () => {
