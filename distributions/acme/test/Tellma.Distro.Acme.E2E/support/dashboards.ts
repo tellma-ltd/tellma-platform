@@ -570,11 +570,10 @@ export function isRun(url: URL): boolean {
 }
 
 /**
- * Records every report run the context's pages and their service worker
- * send, oldest first, with the headers that set its lane. A context route
- * sees them all: the service worker may send a run, and neither a page's
- * routes nor its request events see a worker's requests. Each run goes on
- * to the server untouched, through any route registered before this one.
+ * Records every report run the context's pages send, oldest first, with the
+ * headers that set its lane. A context route sees the runs of every tab of
+ * the context. Each run goes on to the server untouched, through any route
+ * registered before this one.
  *
  * @param context - The context.
  * @returns The runs, which grow as the pages send more.

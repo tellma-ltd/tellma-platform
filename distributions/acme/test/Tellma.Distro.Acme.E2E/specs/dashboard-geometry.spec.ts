@@ -349,13 +349,9 @@ test.describe('the dashboard geometry', () => {
       .filter((shift) => shift.sources.length > 0);
 
     // The title row draws an 8 px placeholder in a wider box than the title that replaces it,
-    // so the title and the row's end move as the record lands; and once the band shows, its
-    // parameter fields settle 10 px shorter, moving the body up. A known gap, pinned as it
-    // stands so its fix shows.
-    test.fail(
-      true,
-      "The dashboard's title row moves as its record lands, and its band shrinks once shown.",
-    );
+    // so the title and the row's end move as the record lands. A known gap, pinned as it stands
+    // so its fix shows.
+    test.fail(true, "The dashboard's title row moves as its record lands.");
     expect(
       departures.map((shift) => shift.value),
       describeShifts(departures),

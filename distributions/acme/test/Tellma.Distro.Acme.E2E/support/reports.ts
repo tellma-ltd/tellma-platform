@@ -674,11 +674,10 @@ export type SentRun = Readonly<Record<string, unknown>>;
 export const CREDIT_EXPOSURE_RUN = '**/1/api/web/acme-reports/credit-exposure';
 
 /**
- * Records the body of every run of a route the context's pages and their
- * service worker send, oldest first. A context route sees them all: the
- * service worker may send a run, and neither a page's routes nor its
- * request events see a worker's requests. Each run goes on to the server
- * untouched, through any route registered before this one.
+ * Records the body of every run of a route the context's pages send, oldest
+ * first. A context route sees the runs of every tab of the context. Each run
+ * goes on to the server untouched, through any route registered before this
+ * one.
  *
  * @param context - The context.
  * @param url - The runs' route: the reports' own by default; a coded report with its own endpoint runs through that.
@@ -718,9 +717,9 @@ interface TelemetryWindow extends Window {
 /**
  * Records the telemetry items the app hands to `fetch` in every page of a
  * context, across its navigations. The batches are read in the page, not on
- * the network: the service worker carries them, and the page's side of such a
- * post is reported unreliably. Install it before the context's first
- * navigation, and read it with {@link sentTelemetry}.
+ * the network, so a batch the page sends as it unloads, which may never
+ * leave, is counted too. Install it before the context's first navigation,
+ * and read it with {@link sentTelemetry}.
  *
  * @param context - The context.
  * @returns The items, which grow as the pages send more.

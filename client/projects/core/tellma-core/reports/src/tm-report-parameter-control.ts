@@ -148,11 +148,14 @@ function numberOf(value: TmJson | undefined): number | null {
     </tm-form-field>
   `,
   styles: `
+    /* A line height of its own text's size, so the hint, which shows once a run applies a default, fits the
+       label's line in every script and never makes the field taller than its placeholder. */
     .tm-report-parameter-field__default {
       margin-inline-start: var(--space-1);
       color: var(--text-muted);
       font-size: var(--text-xs);
       font-weight: normal;
+      line-height: 1;
     }
 
     .tm-report-parameter-field__guid {

@@ -248,6 +248,8 @@ describe('TmHttpApi', () => {
       expect(request.header('Tellma-Priority')).toBe('low');
       expect(request.header('Content-Type')).toBe('application/json');
       expect(request.header('Tellma-Time-Zone')).toBeNull();
+      // Past the service worker, so an abort reaches the server.
+      expect(request.header('ngsw-bypass')).toBe('true');
 
       request.answer(tmAnswer(200, { result: [] }));
       await flush();
@@ -1432,6 +1434,7 @@ describe('TmHttpApi', () => {
         'Content-Type': 'image/png',
         'Accept-Language': 'ar-SA',
         'Tellma-Calendar': 'uq',
+        'ngsw-bypass': 'true',
       });
       expect(xhr.headers['traceparent']).toMatch(TRACEPARENT);
       expect(xhr.body).toBeInstanceOf(Blob);
@@ -1539,6 +1542,7 @@ describe('TmHttpApi', () => {
       const request = rig.host.last();
       expect(request.url).toBe('/17/api/web/users/me/preferences');
       expect(request.init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'same-origin', body: '{"theme":"dark"}' });
+      expect(request.header('ngsw-bypass')).toBe('true');
       expect(request.header('Tellma-Activity')).toBe('background');
       expect(request.header('Content-Type')).toBe('application/json');
       expect(request.header('traceparent')).toMatch(TRACEPARENT);
@@ -1619,6 +1623,7 @@ describe('TmHttpApi', () => {
       expect(request.init.method).toBe('GET');
       expect(request.header('If-None-Match')).toBe('"v1"');
       expect(request.header('Tellma-Client')).toBe(`web/${UI_VERSION}`);
+      expect(request.header('ngsw-bypass')).toBe('true');
       request.answer(tmAnswer(304, undefined, { ETag: '"v1"' }));
       await flush();
       expect(fetched.value).toEqual({ status: 304, blob: null, etag: '"v1"' });

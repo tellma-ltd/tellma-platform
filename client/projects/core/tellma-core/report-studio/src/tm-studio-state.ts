@@ -667,14 +667,17 @@ export class ɵTmStudioState {
    * @param text - The field's Queryex text.
    * @param via - How it came: a drag or the "Add to" menu.
    * @param index - Where in the list it goes; the end when omitted.
+   * @returns Whether the field went into a shown expression editor at its
+   * caret, which then has the focus.
    */
-  add(target: ɵTmStudioTarget, node: TmPathNode, text: string, via: 'drag' | 'menu', index?: number): void {
+  add(target: ɵTmStudioTarget, node: TmPathNode, text: string, via: 'drag' | 'menu', index?: number): boolean {
     if (!untracked(this.editable)) {
-      return;
+      return false;
     }
     const name = this.text(`addTo.${target}`);
+    let inserted = false;
     if (target === 'filter' || target === 'having') {
-      const inserted = this.inserters.get(target)?.(text) ?? false;
+      inserted = this.inserters.get(target)?.(text) ?? false;
       if (!inserted) {
         // The definition column is collapsed: the text goes at the expression's end.
         const block = ɵTM_STUDIO_BLOCKS[untracked(this.kind)];
@@ -691,7 +694,7 @@ export class ɵTmStudioState {
       const terms = untracked(() => this.terms(list));
       if (terms.length >= untracked(() => this.max(list))) {
         this.announce(this.text('addTo.full', { target: name }));
-        return;
+        return false;
       }
       const term = ɵtmStudioTermOf(target, node, text);
       const at = index === undefined ? terms.length : Math.max(0, Math.min(index, terms.length));
@@ -699,6 +702,7 @@ export class ɵTmStudioState {
     }
     this.announce(this.text('addTo.added', { field: untracked(node.pathLabel), target: name }));
     this.#telemetry.event('tm.studio.field-added', { via, target });
+    return inserted;
   }
 
   // ---------------------------------------------------------------------------

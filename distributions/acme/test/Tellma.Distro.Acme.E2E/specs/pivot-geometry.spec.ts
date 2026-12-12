@@ -80,7 +80,7 @@ test.describe('pivot geometry', () => {
     expect(await headerBoxes(page), 'collapsed').toEqual(headers);
 
     // --- A refresh whose values are a billion times larger: wider than their columns ---
-    // The context's route: the app's service worker may send the run, and a page's routes never see a worker's requests.
+    // The context's route, which sees the runs of every tab of the context.
     await page.context().route('**/1/api/web/reports/run', async (route) => {
       const response = await route.fetch();
       const result = (await response.json()) as { cube: { cells: unknown[][] } };

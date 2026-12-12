@@ -5,7 +5,7 @@
 
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
-import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TmLocalization, type TmJson, type TmReportParameter } from '@tellma/core';
 import { TmDatePicker } from '@tellma/core-ui/date-picker';
@@ -115,6 +115,41 @@ describe('TmReportParameterField', () => {
       expect(element.querySelector('tm-report-parameter-field')!.getBoundingClientRect().width).toBe(168);
       TestBed.resetTestingModule();
     }
+  });
+
+  it('holds the place of the form field that replaces it, label and box, while its control loads', async () => {
+    await tmEntityRig({ deferBlocks: DeferBlockBehavior.Manual });
+    const fixture = TestBed.createComponent(TmReportParameterFieldTest);
+    fixture.componentInstance.parameter.set({ key: 'Region', type: 'String' });
+    const element = fixture.nativeElement as HTMLElement;
+    // The field size ladder, which the app's token sheet sets and the test page does not load.
+    const ladder = {
+      '--field-height': '38px',
+      '--field-height-sm': '30px',
+      '--field-height-lg': '46px',
+      '--field-label-gap': '6px',
+      '--field-label-gap-sm': '4px',
+      '--field-label-gap-lg': '7px',
+      '--field-label-font-size': '13px',
+    };
+    for (const [name, value] of Object.entries(ladder)) {
+      element.style.setProperty(name, value);
+    }
+    await tmSettle();
+    const field = (): DOMRect => element.querySelector('tm-report-parameter-field')!.getBoundingClientRect();
+
+    // --- The control's code still loading: the label's line and the box ---
+    const [block] = await fixture.getDeferBlocks();
+    await block!.render(DeferBlockState.Placeholder);
+    await tmSettle();
+    expect(element.querySelector('tm-form-field')).toBeNull();
+    const held = field();
+
+    // --- The control lands in the same box ---
+    await block!.render(DeferBlockState.Complete);
+    await tmSettleUntil(() => element.querySelector('tm-form-field') !== null, 'the control lands');
+    await tmSettle();
+    expect({ width: held.width, height: held.height }).toEqual({ width: field().width, height: field().height });
   });
 
   it('offers "Any" first when optional, the months, the weekdays, Yes and No, and a value outside the choices as its text', async () => {

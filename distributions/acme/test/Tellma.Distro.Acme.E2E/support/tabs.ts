@@ -440,8 +440,8 @@ interface LeaderWindow {
  * Records, in every tab of a context, how the tab became the leader: each
  * `tm.realtime.leader-acquired` event's `how`, read from the telemetry
  * batches the app hands to `fetch`. The batches are read in the page, not
- * on the network: the service worker carries them, and the page's side of
- * such a post is reported unreliably, often as aborted and without its body.
+ * on the network, so a batch the tab sends as it unloads, which may never
+ * leave, is counted too.
  * Install it before the context's first navigation, and read it with
  * {@link leaderAcquired}.
  *

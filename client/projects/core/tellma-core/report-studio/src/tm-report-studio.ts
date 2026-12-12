@@ -446,7 +446,17 @@ export class TmReportStudio {
   /** The "Add to" menu's name. */
   protected readonly addLabel = computed(() => this.text('addTo.title', { field: this.#adding()?.node.pathLabel() ?? '' }));
 
-  /** Sets the studio up: the entry, the edit page's automatic edit mode and the handoff. */
+  /** Whether the studio has had its first ready frame. */
+  readonly #entered = signal(false);
+
+  /**
+   * The `?root=` value the studio has taken: each value the query takes
+   * applies once. A restored draft's root and a copy's stand over the
+   * value the page opened with.
+   */
+  #rootTaken: string | undefined = undefined;
+
+  /** Sets the studio up: the entry, the query's root, the edit page's automatic edit mode and the handoff. */
   constructor() {
     const details = this.state.details;
 
@@ -459,14 +469,35 @@ export class TmReportStudio {
 
     // --- The first ready frame in edit or create mode, or of a report the user only views: a restored draft, then
     // the create's query or the edit's handoff ---
-    let entered = false;
     effect(() => {
       const mode = details.mode();
-      if (entered || details.status() !== 'ready' || (mode === 'view' && details.can.edit())) {
+      if (untracked(this.#entered) || details.status() !== 'ready' || (mode === 'view' && details.can.edit())) {
         return;
       }
-      entered = true;
-      untracked(() => this.#enter(details.dirty()));
+      untracked(() => {
+        this.#enter(details.dirty());
+        this.#entered.set(true);
+      });
+    });
+
+    // --- Spec 0034 §12.1: `?root=` preselects a new report's root once the Root select lists it. The query can
+    // change while the studio stays, as a link to the create page followed from it does: a root it then names
+    // applies as the author's own choice would, asking first when terms would be lost ---
+    effect(() => {
+      const root = this.root();
+      const state = this.state;
+      if (!this.#entered() || !state.creating() || root === undefined || root === this.#rootTaken || !state.roots().some((option) => option.name === root)) {
+        return;
+      }
+      this.#rootTaken = root;
+      untracked(() => {
+        if (state.root() === '') {
+          // The query's root is where the new report starts, not an edit: the page stays clean.
+          state.setRoot(root, true);
+        } else {
+          void this.chooseRoot(root);
+        }
+      });
     });
 
     // --- A create's first save hands the workspace to the edit studio it lands on ---
@@ -552,14 +583,18 @@ export class TmReportStudio {
   }
 
   /**
-   * Adds the field the menu is open for to a target.
+   * Adds the field the menu is open for to a target. A field inserted into
+   * the filter or the having leaves the focus in that expression's editor,
+   * so the author goes on typing there; the menu then closes without giving
+   * the focus back to the field's row.
    *
    * @param target - The target.
    */
   #add(target: ɵTmStudioTarget): void {
     const adding = untracked(this.#adding);
-    if (adding !== null) {
-      this.state.add(target, adding.node, adding.text, 'menu');
+    // Spec 0034 §12.5 and spec 0029 §10.4: Filter and Having insert through insertAtCaret, which focuses the editor.
+    if (adding !== null && this.state.add(target, adding.node, adding.text, 'menu')) {
+      this.addMenu().close({ restoreFocus: false });
     }
   }
 
@@ -590,7 +625,8 @@ export class TmReportStudio {
       this.#telemetry.event('tm.studio.draft-restored', {});
     }
     if (state.creating()) {
-      // --- Create: ?clone= prefixes the titles once; ?root= preselects the root, else the select takes focus ---
+      // --- Create: ?clone= prefixes the titles once; ?root= preselects the root (the effect above), else the select
+      // takes focus ---
       if (!restored && this.clone() !== undefined) {
         details.update((model) => {
           const next = { ...model };
@@ -604,10 +640,10 @@ export class TmReportStudio {
         });
       }
       const root = this.root();
-      if (!restored && state.root() === '' && root !== undefined && state.roots().some((option) => option.name === root)) {
-        // The query's root is where the new report starts, not an edit: the page stays clean.
-        state.setRoot(root, true);
-      } else if (state.root() === '') {
+      if (restored || state.root() !== '') {
+        // A restored draft's root, or the copy's, is the author's: the query's root of the opening stands aside.
+        this.#rootTaken = root;
+      } else if (root === undefined || !state.roots().some((option) => option.name === root)) {
         afterNextRender(() => this.rootSelect()?.focus(), { injector: this.#injector });
       }
       return;

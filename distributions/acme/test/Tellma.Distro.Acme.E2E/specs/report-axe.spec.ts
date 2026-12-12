@@ -36,8 +36,7 @@ import {
 // saved report's delete confirmation and change of owner, the studio with
 // every section of each kind, and a new customer's sales card, "Available
 // after saving". The light theme runs on PR, the dark one nightly. A failed
-// or held run is the browser context's route: the app's service worker may
-// send it, and a page's routes never see a worker's requests.
+// or held run is the browser context's route, which sees every tab's runs.
 //
 // Every scan runs every rule. Two tests read the contrast of the texts that
 // once failed it on their own: the report page's muted footer time and

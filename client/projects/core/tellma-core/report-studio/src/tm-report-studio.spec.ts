@@ -342,6 +342,30 @@ describe('the report studio', () => {
       expect(await (await page()).getBadges()).toContain('Unsaved changes');
     });
 
+    it("preselects the query's root when the address gains it in place, and asks before a new one clears the terms", async () => {
+      await start();
+      // From a report's page, then the create page with no root: the studio stays as the address gains one.
+      await TestBed.inject(Router).navigateByUrl('/17/reports/5');
+      await tmSettleUntil(() => document.querySelector('tm-report-host') !== null, "the report's page loads");
+      const harness = await open('/17/reports/new');
+      // The Root select shows its placeholder.
+      expect(await harness.getRoot()).toBe('Choose what the report reads');
+
+      await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
+      await tmSettle();
+      expect(await harness.getRoot()).toBe('Customers');
+      expect(await (await page()).getBadges()).not.toContain('Unsaved changes');
+
+      // Another root in place, over a term: the author confirms the change first.
+      await harness.addField('Name', 'Columns');
+      await tmSettle();
+      await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.CustomerContact');
+      await tmSettle();
+      await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Change');
+      await tmSettle();
+      expect([await harness.getRoot(), await harness.getTerms('columns')]).toEqual(['Customer contact · Customers', []]);
+    });
+
     it('focuses the Root select when the query names no root', async () => {
       await start();
       await open('/17/reports/new');
@@ -426,11 +450,18 @@ describe('the report studio', () => {
 
       await harness.addField('startOfMonth(local(CreatedAt))', 'Columns');
       await harness.addField('CreditLimit', 'Columns (sum)');
+      await tmSettle();
+      // A field added to a list gives the focus back to its row.
+      expect(document.activeElement?.closest('tm-path-picker [role="treeitem"]')?.getAttribute('data-key')).toBe('CreditLimit');
       await harness.addField('Name', 'Filter');
       await tmSettle();
 
       expect(await harness.getTermTexts('columns')).toEqual(['startOfMonth(local(CreatedAt))', 'sum(CreditLimit)']);
       expect(await (await harness.getFilter())!.getValue()).toContain('Name');
+      // A field inserted into the filter leaves the focus in its editor, the field selected.
+      const filter = document.querySelector<HTMLTextAreaElement>('tm-studio-definition [data-section="filter"] textarea')!;
+      expect(document.activeElement).toBe(filter);
+      expect(filter.value.slice(filter.selectionStart, filter.selectionEnd)).toBe('Name');
       expect(telemetry('tm.studio.field-added')).toEqual([
         { via: 'menu', target: 'columns' },
         { via: 'menu', target: 'sum' },

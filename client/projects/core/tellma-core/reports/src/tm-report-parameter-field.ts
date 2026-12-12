@@ -19,7 +19,7 @@ import {
   type Signal,
 } from '@angular/core';
 import type { TmJson, TmReportColumn, TmReportParameter } from '@tellma/core';
-import type { TmControlSize } from '@tellma/core-ui';
+import { ɵtmControlSize, type TmControlSize } from '@tellma/core-ui';
 
 import { ɵtmReportArgText } from './tm-report-args-url';
 import { ɵTmReportFormat } from './tm-report-format';
@@ -78,8 +78,8 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
     @defer (on immediate) {
       <tm-report-parameter-control />
     } @placeholder {
-      <!-- The label's line and the control's box, so the bar keeps its height as the control lands -->
-      <div class="tm-report-parameter-field__placeholder">
+      <!-- The label's line and the control's box, at the size the form field will take, so the bar keeps its height as the control lands -->
+      <div class="tm-report-parameter-field__placeholder" [attr.data-size]="placeholderSize()">
         @if (!labelInside()) {
           <span class="tm-report-parameter-field__label">{{ label() }}</span>
         }
@@ -108,6 +108,23 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
 
     .tm-report-parameter-field__box {
       block-size: var(--field-height);
+    }
+
+    /* The form field's other steps: its label's gap and its box's height. */
+    .tm-report-parameter-field__placeholder[data-size='sm'] {
+      gap: var(--field-label-gap-sm);
+    }
+
+    .tm-report-parameter-field__placeholder[data-size='sm'] .tm-report-parameter-field__box {
+      block-size: var(--field-height-sm);
+    }
+
+    .tm-report-parameter-field__placeholder[data-size='lg'] {
+      gap: var(--field-label-gap-lg);
+    }
+
+    .tm-report-parameter-field__placeholder[data-size='lg'] .tm-report-parameter-field__box {
+      block-size: var(--field-height-lg);
     }
   `,
 })
@@ -161,6 +178,9 @@ export class TmReportParameterField {
 
   /** The label, as the placeholder shows it. */
   protected readonly label: Signal<string> = this.ɵlabel;
+
+  /** The size step the control's form field takes: `size`, else the workspace's default at this width. */
+  protected readonly placeholderSize: Signal<TmControlSize> = ɵtmControlSize(this.size);
 
   /** Registers the strings. */
   constructor() {

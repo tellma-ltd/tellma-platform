@@ -28,7 +28,7 @@ import {
 import { deleteDashboards, saveSalesOverview, tilesSettled } from '../support/dashboards';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
-import { describeShifts, recordShifts, settledShifts } from '../support/layout';
+import { type AcmeShift, describeShifts, recordShifts, settledShifts } from '../support/layout';
 import { reportSettled } from '../support/reports';
 import { gridRows, settled } from '../support/search';
 
@@ -459,54 +459,104 @@ test.describe('warm launch, report pages', () => {
     {
       name: "the stored pivot's page",
       kind: 'stored',
-      shift:
-        "A stored report's page shifts as its record lands: its title, its actions and its parameter band.",
-      flaky: false,
+      // The title row still moves as the record lands: the title replaces a placeholder of
+      // another width. A known gap, pinned as it stands so its fix shows.
+      shift: "A stored report's title row moves as its record lands.",
     },
-    {
-      name: "the credit exposure report's page",
-      kind: 'coded',
-      shift: "A coded report's parameter band lands after the skeleton and moves the output down.",
-      flaky: false,
-    },
-    {
-      name: 'the reports page',
-      kind: 'list',
-      shift: "The reports page's header actions shift as its title row fills.",
-      // It shifts in every English launch and in about one Arabic launch in three.
-      flaky: true,
-    },
+    { name: "the credit exposure report's page", kind: 'coded', shift: null },
+    { name: 'the reports page', kind: 'list', shift: null },
   ] as const) {
     for (const step of ['skeleton', 'shift'] as const) {
-      // A page whose shift shows in some launches only runs one test per language: the English
-      // one, where it shows every time, is pinned on PR; the Arabic one is quarantined.
-      const only = step === 'shift' && report.flaky ? (['en', 'ar'] as const) : ([null] as const);
-      for (const language of only) {
-        const title =
-          step === 'skeleton'
-            ? `${report.name} shows its chrome and skeleton within a second with every server request held`
-            : `${report.name} draws its output in place of its skeleton with no shift${language === null ? '' : language === 'en' ? ', in English' : ', in Arabic'}`;
-        test(title, { tag: language === 'ar' ? '@quarantine' : [] }, async ({ page, lang }) => {
-          test.skip(language !== null && lang !== language, `This test runs in ${language} only.`);
-          await warmReportPage(page, report.kind, step);
-          if (step === 'skeleton') {
-            return;
-          }
+      const title =
+        step === 'skeleton'
+          ? `${report.name} shows its chrome and skeleton within a second with every server request held`
+          : `${report.name} draws its output in place of its skeleton with no shift`;
+      test(title, async ({ page }) => {
+        await warmReportPage(page, report.kind, step);
+        if (step === 'skeleton') {
+          return;
+        }
 
-          // A known gap on each page, pinned as it stands so its fix shows; one that shows in
-          // some launches only is quarantined, asserting the rule. The pin covers the shift's
-          // assertion alone: a failure in the steps before it fails the test as usual.
-          test.fail(!report.flaky || lang === 'en', report.shift);
-          const shifts = await settledShifts(page);
-          expect(
-            shifts.map((shift) => shift.value),
-            `${page.url()}: ${describeShifts(shifts)}`,
-          ).toEqual([]);
-        });
-      }
+        // A stored report's band appears when its record lands, as its height depends on the
+        // report's parameters (spec 0034 §3.2), and moves the body down: that appearance alone is
+        // allowed. A source whose box stays put moves nothing the user sees: Chrome names an
+        // Arabic date field's inner text box so as its value fills.
+        const shifts = await settledShifts(page);
+        const departures = withoutStill(
+          report.kind === 'stored' ? withoutBandAppearance(shifts) : shifts,
+        );
+        // The pin covers the shift's assertion alone: a failure in the steps before it fails the
+        // test as usual.
+        test.fail(report.shift !== null, report.shift ?? '');
+        expect(
+          departures.map((shift) => shift.value),
+          `${page.url()}: ${describeShifts(departures)}`,
+        ).toEqual([]);
+      });
     }
   }
 });
+
+/**
+ * A stored report page's shifts without its band's appearance: in the first
+ * shift that moves the details body down, the body's move, and every part
+ * of it that had no box before and so appears rather than moves.
+ *
+ * @param shifts - The shifts the page reported.
+ * @returns The shifts, each with the sources left, without those left with none.
+ */
+function withoutBandAppearance(shifts: readonly AcmeShift[]): AcmeShift[] {
+  /** Whether a source is the details body moving down. */
+  const bodyDown = (source: AcmeShift['sources'][number]): boolean =>
+    source.node.startsWith('div.tm-details__body') &&
+    rectOf(source.currentRect).y > rectOf(source.previousRect).y;
+  const appearance = shifts.findIndex((shift) => shift.sources.some(bodyDown));
+  return shifts
+    .map((shift, index) => ({
+      ...shift,
+      sources: shift.sources.filter(
+        (source) =>
+          index !== appearance ||
+          !(
+            bodyDown(source) ||
+            rectOf(source.previousRect).width * rectOf(source.previousRect).height === 0
+          ),
+      ),
+    }))
+    .filter((shift) => shift.sources.length > 0);
+}
+
+/**
+ * Shifts without the sources whose box is the same before and after them:
+ * what moved, if anything, moved inside a box that stayed put. A shift the
+ * browser names no source for is kept.
+ *
+ * @param shifts - The shifts.
+ * @returns The shifts, each with the sources left, without those whose every source stayed put.
+ */
+function withoutStill(shifts: readonly AcmeShift[]): AcmeShift[] {
+  return shifts
+    .filter(
+      (shift) =>
+        shift.sources.length === 0 ||
+        shift.sources.some((source) => source.previousRect !== source.currentRect),
+    )
+    .map((shift) => ({
+      ...shift,
+      sources: shift.sources.filter((source) => source.previousRect !== source.currentRect),
+    }));
+}
+
+/**
+ * A box as a shift's source gives it, `x,y widthxheight`, parsed.
+ *
+ * @param rect - The box's text.
+ * @returns Its offsets and size.
+ */
+function rectOf(rect: string): { x: number; y: number; width: number; height: number } {
+  const [x, y, width, height] = rect.split(/[, x]/).map(Number) as [number, number, number, number];
+  return { x, y, width, height };
+}
 
 /**
  * Opens a report page once, so the device remembers it, then opens it warm

@@ -41,6 +41,7 @@ import {
 } from './tm-api-seams';
 import {
   TM_OUTDATED,
+  TM_WORKER_BYPASS_HEADER,
   tmKindOf,
   tmParseProblem,
   tmParseStepUp,
@@ -782,7 +783,8 @@ export class TmHttpApi implements TmApi {
   }
 
   /**
-   * The headers every call sends, with a fresh span id.
+   * The headers every call sends, with a fresh span id, and the header that
+   * sends the call past the service worker, so an abort reaches the server.
    *
    * @param tenantId - The call's tenant, or `null`.
    * @param client - The `Tellma-Client` value.
@@ -794,6 +796,7 @@ export class TmHttpApi implements TmApi {
     const headers: Record<string, string> = {
       'Tellma-Client': client,
       traceparent: `00-${traceId}-${tmRandomHex(8, this.#random)}-01`,
+      [TM_WORKER_BYPASS_HEADER]: 'true',
     };
     const language = this.#locale.acceptLanguage();
     if (language !== '') {

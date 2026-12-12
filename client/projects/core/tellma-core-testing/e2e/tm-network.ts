@@ -9,11 +9,11 @@ import { tmCallsRoute, tmIsServerPath, type TmFakeProblem, tmProblemResponse } f
 
 // The network seams of the e2e helpers (spec 0024 §13): holding the server's
 // requests, going offline, and answering one route with a problem. Each acts
-// on the page's browser context rather than on the page, because a page that
-// the service worker controls sends its requests through the worker, which
-// page-level routes never see; context-level routes and offline mode do. So
-// a helper reaches every tab of the context, which is what a multi-tab flow
-// wants. None of them unroutes to let go: a request the browser intercepts
+// on the page's browser context rather than on the page: the service worker
+// relays the requests the app does not send past it, which page-level routes
+// never see, while context-level routes and offline mode see every request.
+// So a helper reaches every tab of the context, which is what a multi-tab
+// flow wants. None of them unroutes to let go: a request the browser intercepts
 // while its route is removed can be lost, never sent and never answered. So a
 // helper that lets go keeps its route and passes every later request on.
 

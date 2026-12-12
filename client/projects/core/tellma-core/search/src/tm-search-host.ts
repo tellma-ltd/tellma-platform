@@ -496,9 +496,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
            label at sm and md; below sm they sit in the Filters popup. -->
       <!-- Each form's code (the segmented control with the form-field contract it implements, the menu button
            with its menu) loads apart from the route's, right after the first render, over a stand-in of its
-           height. The segmented control's wrapper hands its size step down, and its stand-in sits beside the
-           block: the block inserts the control before its first update, which the control sits out of layout
-           until, and the global styles hide the stand-in only then. -->
+           height; the segmented control's stand-in is its track with each tab's label unpainted, so it also
+           takes the control's width and nothing after it on the row moves as the control lands. The segmented
+           control's wrapper hands its size step down, and its stand-in sits beside the block: the block inserts
+           the control before its first update, which the control sits out of layout until, and the global
+           styles hide the stand-in only then. -->
       @if (tabsForm() === 'segmented') {
         <span tmPageTitleExtra class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
@@ -508,7 +510,13 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
               }
             </tm-segmented>
           }
-          <span class="tm-search-host__segmented-placeholder"></span>
+          <span class="tm-search-host__segmented-placeholder" aria-hidden="true">
+            <span class="tm-search-tabs-standin">
+              @for (tab of tabs(); track tab.key) {
+                <span>{{ tab.label }}</span>
+              }
+            </span>
+          </span>
         </span>
       }
       @if (tabsForm() === 'menu') {

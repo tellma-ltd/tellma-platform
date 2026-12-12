@@ -200,12 +200,11 @@ function numberOf(value: unknown): number | null {
       }
     </ng-template>
 
-    <!-- The parameter bar, for the host's parameters; its code loads with the first report that has any -->
+    <!-- The parameter bar, for the host's parameters: its code comes with the page's, so a band whose
+         parameters are known draws with the page's first frame (spec 0034 §3.2), at its final height -->
     <ng-template #parameterBar>
       @if (barHost(); as host) {
-        @defer (on immediate) {
-          <tm-report-parameter-bar [host]="host" />
-        }
+        <tm-report-parameter-bar [host]="host" />
       }
     </ng-template>
 
