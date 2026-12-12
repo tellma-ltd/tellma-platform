@@ -69,6 +69,7 @@ namespace Tellma.Core.Abstractions.Tests.Api
                     [nameof(TellmaRatePolicies.Export)] = "tellma-export",
                     [nameof(TellmaRatePolicies.Import)] = "tellma-import",
                     [nameof(TellmaRatePolicies.Reports)] = "tellma-reports",
+                    [nameof(TellmaRatePolicies.TestNotifications)] = "tellma-test-notifications",
                     [nameof(TellmaRatePolicies.Telemetry)] = "tellma-telemetry",
                     [nameof(TellmaRatePolicies.Blobs)] = "tellma-blobs",
                     [nameof(TellmaRatePolicies.Mcp)] = "tellma-mcp",

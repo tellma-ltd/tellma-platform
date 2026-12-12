@@ -202,18 +202,25 @@ export function pivotGrid(page: Page): Locator {
 
 /**
  * Expands every collapsed row of the page's pivot, one row at a time, until
- * none is left collapsed.
+ * none is left collapsed, and starts over when a run that lands meanwhile
+ * puts the pivot back to its initial expansion.
  *
  * @param page - The page.
  */
 export async function expandAllRows(page: Page): Promise<void> {
   const collapsed = pivotGrid(page).locator('tr[aria-expanded="false"] .tm-pivot__twisty');
-  for (let opened = 0; opened < 100 && (await collapsed.count()) > 0; opened++) {
-    const before = await pivotGrid(page).locator('tbody tr').count();
-    await collapsed.first().click();
-    await expect.poll(() => pivotGrid(page).locator('tbody tr').count()).toBeGreaterThan(before);
-  }
-  await expect(collapsed).toHaveCount(0);
+  // A run that lands while the rows are opened redraws the pivot: the count can read 0 while the
+  // table is replaced, and the host carries the expansion the clicks built only by its members'
+  // identities, so a row can come back collapsed with no click. The rows are opened again until
+  // none stays collapsed for a second.
+  await expect(async () => {
+    for (let opened = 0; opened < 100 && (await collapsed.count()) > 0; opened++) {
+      const before = await pivotGrid(page).locator('tbody tr').count();
+      await collapsed.first().click();
+      await expect.poll(() => pivotGrid(page).locator('tbody tr').count()).toBeGreaterThan(before);
+    }
+    await expect(collapsed).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /**

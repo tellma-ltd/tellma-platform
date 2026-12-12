@@ -18,6 +18,7 @@ import {
   type TmDetailsContext,
   type TmDetailsMode,
   type TmDetailsRecord,
+  type TmDetailsRefreshOptions,
   type TmDetailsSource,
   type TmDetailsStatus,
   type TmDetailsUpdateOptions,
@@ -78,8 +79,8 @@ export interface TmFakeDetails<T> extends TmDetailsContext<T> {
   readonly busy: WritableSignal<boolean>;
   /** The commands the layout called, oldest first. */
   readonly calls: Signal<readonly TmFakeDetailsCall[]>;
-  /** Each refresh's options, oldest first: `undefined` for a refresh given none, so a test tells a quiet refresh from a full one. */
-  readonly refreshes: Signal<readonly ({ readonly quiet?: boolean } | undefined)[]>;
+  /** Each refresh's options, oldest first: `undefined` for a refresh given none, so a test tells a quiet or background refresh from a full one. */
+  readonly refreshes: Signal<readonly (TmDetailsRefreshOptions | undefined)[]>;
   /** The providers that give a component under test this context through `injectTmDetails()`, and the layout kit its record. */
   readonly providers: Provider[];
   /**
@@ -108,7 +109,7 @@ class TmFakeDetailsHost<T> implements ɵTmDetailsHostView<T> {
   readonly calls = signal<readonly TmFakeDetailsCall[]>([]);
 
   /** Each refresh's options, `undefined` for a refresh given none. */
-  readonly refreshes = signal<readonly ({ readonly quiet?: boolean } | undefined)[]>([]);
+  readonly refreshes = signal<readonly (TmDetailsRefreshOptions | undefined)[]>([]);
 
   /** The record the commands act on, once created. */
   record: ɵTmDetailsRecordState<T> | null = null;
@@ -159,9 +160,9 @@ class TmFakeDetailsHost<T> implements ɵTmDetailsHostView<T> {
    * Records the refresh and its options; the test lands a record when it
    * wants one.
    *
-   * @param options - Whether the refresh is quiet, as the layout asked.
+   * @param options - Whether the refresh is quiet and background work, as the layout asked.
    */
-  refresh(options?: { readonly quiet?: boolean }): void {
+  refresh(options?: TmDetailsRefreshOptions): void {
     this.#call('refresh');
     this.refreshes.update((refreshes) => [...refreshes, options]);
   }

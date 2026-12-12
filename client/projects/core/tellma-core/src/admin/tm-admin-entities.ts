@@ -285,6 +285,10 @@ export const tmImports: TmEntityDeclaration = tmEntity('core.Import', {
   columns: ['CreatedAt', resource, 'Mode', 'Job.Status', 'RowCount', 'ErrorCount', 'CreatedBy'],
   emptyKey: 'Core_Import_Empty',
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.import()),
+  // An import's job moves it on, so a return to the list or to an import's
+  // page reads it again: the job's follow rule then starts from the server's
+  // status, not a remembered one.
+  volatile: true,
 });
 
 /**

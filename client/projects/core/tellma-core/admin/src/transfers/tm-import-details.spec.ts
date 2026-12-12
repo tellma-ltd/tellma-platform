@@ -257,7 +257,7 @@ describe('tm-import-details', () => {
     changed(4);
     await tmSettle();
     expect(refreshes(details)).toBe(1);
-    expect(details.refreshes()).toEqual([{ quiet: true }]);
+    expect(details.refreshes()).toEqual([{ quiet: true, background: true }]);
   });
 
   it('keeps at most one read in flight and one queued', async () => {
@@ -283,7 +283,7 @@ describe('tm-import-details', () => {
 
     vi.advanceTimersByTime(5000);
     expect(refreshes(details)).toBe(1);
-    expect(details.refreshes()).toEqual([{ quiet: true }]);
+    expect(details.refreshes()).toEqual([{ quiet: true, background: true }]);
   });
 
   it("polls the user's own import every 5 s while the hub is down, every 30 s once it connects, and not once it is held", async () => {
@@ -445,7 +445,7 @@ describe('tm-import-details', () => {
       await tmSettleUntil(() => refreshes(details) === 1, 'the import is read again');
 
       expect(callsTo(rig, 'jobs/confirm')).toEqual([{ ids: [4], arguments: { keys: ['Import.Duplicates', 'Import.Overwrites'] } }]);
-      expect(details.refreshes()).toEqual([{ quiet: true }]);
+      expect(details.refreshes()).toEqual([{ quiet: true, background: false }]);
     });
 
     it('re-reads and says why when its warnings moved on before the confirmation landed', async () => {
@@ -513,7 +513,7 @@ describe('tm-import-details', () => {
       );
       await tmSettleUntil(() => refreshes(details) === 1, 'the import is read again');
 
-      expect(details.refreshes()).toEqual([{ quiet: true }]);
+      expect(details.refreshes()).toEqual([{ quiet: true, background: false }]);
       expect(await (await buttonOf(fixture, 'confirm')).isPending()).toBe(true);
       expect(element(fixture).querySelector('tm-import-result-view')).toBeNull();
       expect(callsTo(rig, 'jobs/confirm')).toEqual([]);

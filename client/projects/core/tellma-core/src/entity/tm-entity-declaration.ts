@@ -156,7 +156,9 @@ export interface TmSearchPageActionDeclaration {
    * what it changes. An action over the selection runs through the
    * server's warnings: its write sends `confirmations` as its own, and when
    * the server warns, the user confirms and the action runs again with the
-   * keys confirmed, over the rows the user kept.
+   * keys confirmed, over the rows the user kept. A `TmApiError` it rejects
+   * with is presented by the search page, in the error dialog, and the rows
+   * stay as they are; the action shows nothing of its own.
    *
    * @param search - The search page's context.
    * @param ids - The selected rows' ids when `selection` is set, less any the user left out of a warning; else none.
@@ -426,6 +428,13 @@ export interface TmEntityDeclarationInput<N extends string = string> {
    * on return.
    */
   readonly embeds?: readonly string[];
+  /**
+   * Whether the entity's rows move on the server without a write from this
+   * tab, such as a job's progress or a user's inbox: a return to one of its
+   * remembered search or details pages shows the remembered rows and reads
+   * them again, as a stale page does, rather than trusting them.
+   */
+  readonly volatile?: boolean;
   /** Reserved: the string key of the entity's help. */
   readonly helpKey?: string;
 }

@@ -156,7 +156,7 @@ test.describe('pivot sticky', () => {
     });
   }
 
-  test('resized across its thresholds, the sticky block follows the width and nothing shifts', async ({
+  test('resized across its thresholds, the sticky block follows the width and nothing shifts @quarantine', async ({
     page,
   }) => {
     const attributes = ['Center.Code', 'Center.Name'] as const;

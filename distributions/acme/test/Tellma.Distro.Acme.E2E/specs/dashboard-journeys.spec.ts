@@ -67,6 +67,12 @@ let client = '';
 /** The year the flows open their dashboards on: any year will do, since no flow reads the numbers. */
 const YEAR = 2024;
 
+/** A dashboard parameter's label fields in each project's language, for the tenant's English and Arabic. */
+const PARAMETER_LABELS: Readonly<Record<AcmeLanguage, readonly string[]>> = {
+  en: ['Label (E)', 'Label (ع)'],
+  ar: ['التسمية (E)', 'التسمية (ع)'],
+};
+
 /** The credit exposure report's run, as the app sends it. */
 const EXPOSURE_RUN = '/1/api/web/acme-reports/credit-exposure';
 
@@ -463,14 +469,20 @@ test.describe('the Sales overview journeys', () => {
       }
       await expect(tile(viewer, assignments).locator('tm-assignments-widget')).toBeVisible();
 
-      // --- The share dialog warns, per tile, that the auditor cannot read its data ---
+      // --- The share dialog warns, per tile, that the auditor cannot see its data ---
       await dashboardAction(page, 'dashboard.share').click();
       await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
-      // The dialog reads a report's data securables from its root alone, and a dashboard has no
-      // root, so no tile's warning shows. A known gap, pinned as it stands so its fix shows; the
-      // steps above fail as usual.
-      test.fail(true, 'The share dialog warns of no tile whose data a grantee cannot read.');
-      await expect(dialog.locator('[data-tm-warning]').first()).toBeVisible();
+      // One warning per securable of the report tiles, each naming its tile: the pivot's root and
+      // the credit exposure report's own securable, which only roles grant. They come in the order
+      // of each one's tile by id, which a save of several widgets need not assign in their order.
+      const named = [
+        { id: pivot, title: REPORT_TEXT[lang].salesByCenter },
+        { id: exposure, title: REPORT_TEXT[lang].creditExposure },
+      ].sort((a, b) => a.id - b.id);
+      await expect(dialog.locator('[data-tm-warning]')).toHaveCount(2);
+      for (const [index, { title }] of named.entries()) {
+        await expect(dialog.locator('[data-tm-warning]').nth(index)).toContainText(title);
+      }
     } finally {
       await releaseUserWrites(viewer);
     }
@@ -486,10 +498,8 @@ test.describe('the Sales overview journeys', () => {
     const pivotRun = runs.find((run) => run.path === '/1/api/web/reports/run');
     expect(pivotRun, "the pivot's run").toBeDefined();
 
-    // The dashboard's read lists no parameter for the stored pivot, whose document declares
-    // Year, so the tile binds nothing and runs on the report's own default. A known gap, pinned
-    // as it stands so its fix shows; the steps above fail as usual.
-    test.fail(true, "The dashboard's read lists no parameters for a stored report's tile.");
+    // The dashboard's read lists the stored pivot's parameters from its document, so the tile
+    // binds its Year to the dashboard's Year of the same key.
     expect(pivotRun!.body['arguments']).toEqual({ Year: YEAR });
   });
 
@@ -505,22 +515,19 @@ test.describe('the Sales overview journeys', () => {
     const settings = page.locator('tm-dashboard-settings');
     await expect(settings).toBeVisible();
 
-    // --- Each parameter's label fields: one per language, none named after the title ---
-    const titles = await settings
-      .locator(
-        '[data-field="title"] .tm-form-field__label, [data-field="title2"] .tm-form-field__label',
-      )
-      .allTextContents();
-    expect(titles).toHaveLength(2);
-    const labels = settings.locator('.tm-dashboard-settings__parameters .tm-form-field__label');
-    await expect(labels.first()).toBeVisible();
-    // A label's slot is labelled as the title's slot with "Title" made "Label", and so the
-    // second language's slot reads as the title's own field. A known gap, pinned as it stands
-    // so its fix shows; the steps above fail as usual.
-    test.fail(true, "A parameter's second label field is labelled as the title's.");
-    const texts = (await labels.allTextContents()).map((label) => label.trim());
-    for (const title of titles) {
-      expect(texts).not.toContain(title.trim());
+    // --- Each parameter's label fields: "Label" with each language's symbol, as the title's read ---
+    const titles = settings.locator(
+      '[data-field="title"] .tm-form-field__label, [data-field="title2"] .tm-form-field__label',
+    );
+    // A pattern meets the label's raw text, so it allows the template's surrounding spaces.
+    await expect(titles).toHaveText([/\(E\)\s*$/, /\(ع\)\s*$/]);
+    for (const key of ['Customer', 'Year']) {
+      const row = settings.locator(`[data-parameter="${key}"] .tm-dashboard-settings__row`).first();
+      // The row's first field is the key's; the label fields follow it.
+      await expect(row.locator('.tm-form-field__label'), `${key}'s fields`).toHaveText([
+        /\S/,
+        ...PARAMETER_LABELS[lang],
+      ]);
     }
   });
 });

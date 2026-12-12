@@ -98,6 +98,18 @@ export interface TmDetailsUpdateOptions {
   readonly seed?: boolean;
 }
 
+/** How a page reads its record again. */
+export interface TmDetailsRefreshOptions {
+  /** Whether the read shows no progress bar and no busy state, for a page that follows a job. */
+  readonly quiet?: boolean;
+  /**
+   * Whether the read is background work rather than the user's: it renews
+   * no session and stamps no activity, as a follow's poll and event
+   * refreshes must not keep an unattended session alive.
+   */
+  readonly background?: boolean;
+}
+
 /** How a page enters edit mode. */
 export interface TmDetailsEditOptions {
   /**
@@ -172,9 +184,9 @@ export interface TmDetailsContext<T = TmJsonObject> {
   /**
    * Reads the record again: in view mode the whole record; in edit mode its related rows and extras only.
    *
-   * @param options - `quiet` shows no progress bar and no busy state, for a page that follows a job.
+   * @param options - `quiet` shows no progress bar and no busy state; `background` marks the read as background work.
    */
-  refresh(options?: { readonly quiet?: boolean }): void;
+  refresh(options?: TmDetailsRefreshOptions): void;
   /**
    * Writes the working copy in code, in edit and create mode; the record turns dirty, unless the write seeds a new record.
    *
