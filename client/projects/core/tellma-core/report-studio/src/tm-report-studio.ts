@@ -643,7 +643,9 @@ export class TmReportStudio {
       if (restored || state.root() !== '') {
         // A restored draft's root, or the copy's, is the author's: the query's root of the opening stands aside.
         this.#rootTaken = root;
-      } else if (root === undefined || !state.roots().some((option) => option.name === root)) {
+      }
+      // Spec 0034 §12.1: with no root to start from, the Root select opens focused, a restored draft's included.
+      if (state.root() === '' && (restored || root === undefined || !state.roots().some((option) => option.name === root))) {
         afterNextRender(() => this.rootSelect()?.focus(), { injector: this.#injector });
       }
       return;

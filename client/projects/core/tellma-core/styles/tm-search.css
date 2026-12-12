@@ -99,7 +99,7 @@
     background: var(--surface-sunken);
   }
 
-  /* A tab's segment, its label's text unpainted. */
+  /* A tab's segment, its label's text unpainted, its figures as the control's label sets them. */
   .tm-search-tabs-standin > span {
     display: inline-flex;
     align-items: center;
@@ -107,6 +107,7 @@
     border: var(--border-width) solid transparent;
     font-size: var(--field-font-size);
     font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
     line-height: var(--leading-tight);
     white-space: nowrap;
     color: transparent;

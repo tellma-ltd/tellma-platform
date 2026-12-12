@@ -219,3 +219,184 @@ Before the fixes, scratch copies of the shift steps recorded, per page, each shi
 frame-by-frame record of the header, band, fields and output boxes; that is where the causes above
 come from. Not run: `report-journeys` and `studio-overlay`, which open `?root=` by `page.goto` and
 have no pin here.
+
+## Review 1
+
+Reviewed commit b337a2f8 by reading the diff, the five LEDGER rows, D-517, D-519, spec 0024 §5 and
+§10, spec 0034 §3.2, §4.1-§4.2, §12.1, §12.5 and §15, PC-201's findings 4, 7 and 8, and the product
+code the changes touch (`tm-http-api.ts`, `tm-api-online.ts`, `tm-menu.ts`, `tm-form-field.css`,
+`tm-segmented.css`, `tm-control-size.ts`, the details frame's hatch inputs). Nothing was built or
+run (D-424); where a claim needs a run, the finding says so. The pc/PC-FB04 CI run (48943085976)
+was skipped on push, so no CI evidence exists yet.
+
+Confirmed and not raised:
+- **PC-F186, the bypass.** Every path out of the HTTP layer builds its headers in `#headers`: the
+  fetch attempt, the XHR upload, `send`'s keepalive post (so telemetry batches go past the worker
+  too) and the blob fetcher. The `online` probe sets the header itself. The only other `fetch` in
+  `src/` is `tm-metadata-loaders.ts`, whose files the worker should keep serving, and the build's
+  `as="fetch"` preloads are those same metadata files. Spec 0024 §5.3 has no data groups, so no API
+  response was ever cached and none is lost. Every call already sent `Tellma-Client` and
+  `traceparent`, so the new header changes no CORS status, even after a cross-origin redirect.
+- **Offline.** Through the worker, a call with no network got Angular's synthetic 504, and the
+  probe took that 504 as "any HTTP answer", so it could set `online` back to true while the network
+  was down. Past the worker, both fail at the network level and classify `offline` per §10.6. That
+  is the spec's behaviour, so the change corrects it rather than regressing it. The worker's idle
+  tasks (update checks) now run sooner, since API traffic no longer postpones them, and spec 0024
+  §5.5's checks don't rely on that traffic.
+- **run-supersede.** `relayed` reads `context.on('request')`, which reports a worker's own requests
+  with `serviceWorker()` set. Before the fix every run went through the worker, so the new
+  assertion would have failed. The `test.fail` is gone, as D-519 ruled.
+- **PC-F182.** `TmMenu.ɵactivate` runs the action before its own `close()`. So `#add` closing with
+  `restoreFocus: false` wins, and the later `close()` returns early. When the editor is hidden,
+  `add` returns `false`, the menu gives focus back to the row, and the text goes at the
+  expression's end. Filter and Having behave the same way. Drags ignore the return value. The unit
+  test and `keyboard-insert` would both fail without the fix.
+- **PC-F187 and the 10 px settle.** `ɵtmControlSize` is the same function `tm-form-field` resolves
+  its step with, read from the same injector chain and given the same `size` input. The
+  placeholder's gap and box heights per step match `tm-form-field.css`'s three steps. The unit test
+  failed against the old placeholder.
+- **PC-F181, coded page.** Spec 0034 §3.2 step 3 asks for the band at once. Rendering the bar
+  without `@defer` does that. The bar's fields still defer their controls behind correctly sized
+  placeholders.
+- **0024 §10.2** (deviation 1) and the stored report's title row (deviation 2) are flagged for
+  Ahmad. Neither is raised again here.
+
+### Findings
+
+**Major**
+
+- **R1-1. `withoutStill` can hide a real shift: content that moves inside a clip it overflows**
+  (`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/warm-launch.spec.ts:537-547`, applied at
+  `:485` to all three report pages).
+  - **Cause.** The layout-instability sources' `previousRect` and `currentRect` are visual rects,
+    clipped by the viewport and by clipping ancestors. Chrome counts a node as shifted when its
+    starting point moves, even if its clipped rect does not change. The date input's inner text is
+    exactly this case. The notes' claim "moves nothing the user sees" holds only for that case.
+  - **Scenario.** An element taller or wider than its scroller or the viewport moves inside it: a
+    pivot or list body under a sticky header that grows, or the output inside a fixed-height host
+    that the band pushes. Its clipped rect is the clip's box before and after, so the string
+    compare drops the source. A shift whose sources all look still is then removed entirely,
+    whatever its `value`, and the test passes while the user sees the content jump.
+  - **Suggested fix.** Narrow the filter to the observed case:
+    - drop a still source only when its node is the text inside an `input` (the path ends in
+      `input`, or is `(removed node)`);
+    - keep any shift whose `value` is above an epsilon, for example 0.0001; the observed one was
+      0.00001.
+    - Better still, fix the cause (an explicit line height on in-field inputs, as Open risks
+      suggests) and delete the filter.
+- **R1-2. The stored report's no-shift step is pinned as a whole, so the band fix on that page is
+  unverified, and so is the new band filter** (`warm-launch.spec.ts:464`, `:490`, `:508-529`).
+  - **Cause.** `test.fail` covers the one `toEqual([])`. Any departure keeps it "failing as
+    expected":
+    - the band settling at the wrong height;
+    - the output moving;
+    - `bodyDown` matching nothing, for example after a class rename (`appearance` is then `-1`, and
+      nothing is filtered).
+  - **What wasn't checked.** The notes lifted the dashboard pin once to confirm that only the title
+    row is left. They did no such check for the stored report. So the narrowed message ("title row
+    moves") is asserted nowhere.
+  - **Suggested fix.** Split the step:
+    - one unpinned test drops the title row's sources (the `h1` and the end slot inside
+      `tm-page-header`'s title row) and asserts the rest is `[]`;
+    - a second, pinned test asserts only the title row's sources.
+    - Confirming that the unpinned part passes needs a run.
+- **R1-3. PC-F178: the cause the row names has no regression test** (`client/projects/core/tellma-core/report-studio/src/tm-report-studio.ts:486-501`;
+  test `tm-report-studio.spec.ts:345`).
+  - **Is the reported bug gone?** By construction, very likely. The old code read `?root=` once, in
+    `#enter`, and dropped it for good if the Root select did not yet list it. The new effect tracks
+    `#entered`, `root()` and `state.roots()`, so the root applies whichever of the three arrives
+    last. That covers the row's hypothesis (the studio opens before its root list loads). It also
+    covers a hatch input that arrives after the first ready frame.
+  - **The gap.** The only new test covers the in-place query change, a path the implementer found.
+    No test opens the studio with `?root=` while `roots()` lacks the root and then supplies it. PC-201's
+    sequence never reproduced, so nothing would catch a regression of the reported bug.
+  - **Suggested fix.** Add a unit test: grant `query` on `acme.Customer` only after the studio's
+    first ready frame, and assert that the root is then preselected, with no "Unsaved changes"
+    badge. Without the fix it would fail, since the old `#enter` focused the select and never
+    looked again. If convenient, add PC-201's exact in-app sequence (`/1/reports` → a report →
+    `/1/reports/new?root=…`) as a step of an existing studio e2e.
+
+**Minor**
+
+- **R1-4. A restored create draft with no root no longer focuses the Root select**
+  (`tm-report-studio.ts:642-648`).
+  - **Before.** `else if (state.root() === '')` focused the select whenever no root was set,
+    restored or not.
+  - **Now.** `if (restored || state.root() !== '')` takes every restored draft. A draft saved
+    before its author chose a root (titles typed, no root) reopens with nothing focused. Spec 0034
+    §12.1 says "without it, the Root entity select opens focused".
+  - **Suggested fix.** Keep `#rootTaken = root` for the restored or copied case, then focus the
+    select when `state.root() === ''` and either the draft was restored, the query has no root, or
+    the query's root isn't listed. Add a unit test with a rootless draft.
+- **R1-5. The tabs' stand-in lacks `tabular-nums`, unlike the control it stands for**
+  (`client/projects/core/tellma-core/styles/tm-search.css:103-113` against
+  `client/projects/core/tellma-core-ui/segmented/tm-segmented.css:125-128`).
+  - **Cause.** `.tm-segmented__label` sets `font-variant-numeric: tabular-nums`. The commit adds it
+    to the view toggle's stand-in (`:143`) but not to the new tabs' stand-in. The notes say the
+    stand-in "uses the same … `tabular-nums`".
+  - **Scenario.** A distribution's tab label with digits ("2026", "Q1") measures differently in the
+    stand-in than in the control. The title row's end slot then moves when the control lands, on
+    every search page with tabs from `lg`.
+  - **Suggested fix.** Add `font-variant-numeric: tabular-nums;` to `.tm-search-tabs-standin > span`.
+- **R1-6. Some e2e covering touched behaviour did not run locally** (PLAN.md §7.1 item 4).
+  - **Offline.** The bypass changes what every call does without a network, and what the probe
+    sees. The offline flows didn't run:
+    - `updates-network` (the offline banner opens and closes);
+    - `attention-warm` (offline launch);
+    - `attention-banners`;
+    - `warm-launch` "every route family shows its chrome within a second offline".
+  - **Search tabs.** The tabs' stand-in changes every search page with tabs. `search-geometry`'s
+    tabs step and `search-page` didn't run.
+  - **The un-quarantined first-load test.** It flaked about 1 run in 8 and passed 6 local runs.
+    With the old flake rate, 6 runs pass about 45 % of the time. The unit test pins only the `lg`
+    step, while the desktop failure was at `sm`.
+  - **Suggested fix.** Under D-424 these can't run here. Cite the pc/PC-FB04 CI run once it
+    exists, and close LEDGER's two Flaky rows (report-warm-launch Arabic, report-geometry first
+    load) only after nightly confirms them.
+
+### Responses
+
+R1-1: fixed in fix1 at the cause, and the filter is gone (PC-F214 closed).
+- `withoutStill` is deleted; the report pages' no-shift tests count every source again.
+- `.tm-input--in-field` (`tm-input.css`) now sets `line-height: var(--leading-snug)` (17.55 px at the 13 px field font, inside the 18 px box) in place of the UA's `normal`. Under `normal`, an Arabic figure from the fallback font made the text's line taller than the input, so the browser re-centred the inner editor as the value filled or cleared. That was the 0.00001 shift with identical rects.
+- A scratch probe on the coded report in `chromium-ar` clears the date input, refills it, clears it and types an ASCII date. Before the change it logged a layout shift on each fill. After it, none.
+- Every in-field input sits in a box of `--field-height`, so the input's own line height moves nothing else. No screenshot baselines exist in the client.
+
+R1-2: fixed in fix1. The stored page's no-shift step is now two tests.
+- "the stored pivot's page draws its output in place of its skeleton with no shift" has no pin. It drops the band's appearance as before, and the title row's sources (`inTitleRow`: the `h1`, or `span.tm-page-header__end`, directly in `div.tm-page-header__title-row`). It asserts that the rest is `[]`. It passed 4 of 4 (2 per project).
+- "the stored pivot's page draws its title in place of its placeholder with no shift" asserts only the title row's sources. It is pinned with `test.fail` ("A stored report's title row moves as its record lands.", pending D-524). It failed as pinned 4 of 4.
+- With its pin lifted (once per project), it fails on the title row alone:
+  - `chromium`: the end slot moves 323→331→266 and the `h1` grows from the 224x8 placeholder;
+  - `chromium-ar`: the `h1` alone.
+- The coded and list pages filter nothing.
+
+R1-3: fixed in fix1. New studio test: "preselects the query's root once the Root select comes to list it after the studio opens".
+- The user may create reports and read customer contacts, but not customers. The studio opens on `/17/reports/new?root=acme.Customer`, and the Root select neither lists nor shows Customers.
+- The access document then moves to a summary that grants `acme.Customer` Read. The root is preselected, with no "Unsaved changes" badge.
+- Against the studio before this batch, it fails, as does the in-place test.
+
+R1-4: fixed in fix1. In `#enter`'s create branch, a restored or copied root still marks the query's root as taken. Then the Root select is focused whenever no root is set and the draft was restored, the query names no root, or the query's root is not listed.
+- New test: "focuses the Root select when a restored draft has no root". A create with no root switches to Summary, and its draft is written under the create key. A fresh app restores it: the notice shows, the kind is Summary, the Root select shows its placeholder and takes focus.
+- Against the first commit's studio, it fails.
+
+R1-5: fixed in fix1. `.tm-search-tabs-standin > span` sets `font-variant-numeric: tabular-nums`, as `.tm-segmented__label` does. The view toggle's stand-in keeps its own, which it already had.
+
+R1-6: run locally, as the coordinator asked (`chromium` and `chromium-ar`, against the Acme e2e host on the fix1 Release build).
+- Offline: `updates-network`, `attention-warm` and `attention-banners` (whole files, `--repeat-each 3`): 42 passed, 18 skipped (the three pre-existing `test.fixme` 412 flows). `warm-launch` "every route family shows its chrome within a second offline": 6 of 6.
+- Search tabs: `search-geometry` (whole file) 126 of 126 and `search-page` (whole file) 36 of 36, `--repeat-each 3`.
+- `report-geometry` "the first load draws its skeleton in the boxes the output then keeps", `--repeat-each 12`: 24 of 24 passed (12 per project).
+- `warm-launch` report pages (all seven tests, `--repeat-each 2`): 28 passed, the title test failing as pinned in each of its 4 runs.
+- LEDGER's Flaky rows stay for the orchestrator to close after nightly, as the review asks.
+
+Fix1 checks, on the final code:
+
+| Check | Result |
+| --- | --- |
+| `ng test core`: `report-studio`, `reports`, `tm-search-host` | 431 passed (19 files) |
+| `ng test core-ui`: input, date picker, date-time, entity picker, number, form field | 345 passed (10 files) |
+| The two new studio tests against the old studio | the late-root test fails against the pre-batch studio; the rootless-draft test fails against b337a2f8 |
+| `pnpm run lint`, `typecheck`, `build` | pass |
+| `api:check` | pass, no drift |
+| `size:check` | pass: `@tellma/core` 58.03 of 58.1, `./report-studio` 11.44 of 11.5, `./reports` 20.15 of 20.25, `./search` 30.17 of 30.5, `@tellma/core-ui` 9.24 of 9.26 |
+| Acme Release build | pass: initialJs 244.72 (245), corePrimaryFirstFrame 56.48 (56.5), detailsRoute 92.47 (92.5), searchRoute 117.79 (118), initialCss 9.63 (40) |
+| Acme E2E `lint`, `typecheck` | pass |

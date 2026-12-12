@@ -373,6 +373,48 @@ describe('the report studio', () => {
       expect(document.activeElement?.closest('.tm-report-studio__root')).not.toBeNull();
     });
 
+    it("preselects the query's root once the Root select comes to list it after the studio opens", async () => {
+      // The user may create reports and read customer contacts, but not yet customers: the query's root is not listed.
+      const grants = [
+        { resource: 'core.Report', action: 'Read', hasFilter: false },
+        { resource: 'core.Report', action: 'Save', hasFilter: false },
+        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false },
+      ];
+      await start({}, { access: { isSystem: false, securables: grants } });
+      const harness = await open('/17/reports/new?root=acme.Customer');
+      expect(await harness.getRootOptions()).not.toContain('Customers');
+      expect(await harness.getRoot()).toBe('Choose what the report reads');
+
+      // The grant arrives: the root the address named is preselected, as the page's starting point.
+      const docs = rig.docs;
+      await rig.move({
+        ...docs,
+        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false }] } },
+      });
+      await tmSettle();
+      expect(await harness.getRoot()).toBe('Customers');
+      expect(await (await page()).getBadges()).not.toContain('Unsaved changes');
+    });
+
+    it('focuses the Root select when a restored draft has no root', async () => {
+      await start();
+      const harness = await open('/17/reports/new');
+      const drafts = TestBed.inject(TmDrafts);
+      // A create's draft is the details page's own, under the new record's key.
+      const key = drafts.key(17, 'core.Report', 'new');
+      await harness.switchKind('Summary');
+      await tmSettleUntil(() => drafts.load(key) !== undefined, 'the draft is written');
+      const draft = drafts.load(key) as TmJson;
+
+      TestBed.resetTestingModule();
+      await start();
+      TestBed.inject(TmDrafts).save(key, draft);
+      const restored = await open('/17/reports/new');
+      expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
+      expect([await restored.getKind(), await restored.getRoot()]).toEqual(['Summary', 'Choose what the report reads']);
+      await tmSettleUntil(() => document.activeElement?.closest('.tm-report-studio__root') != null, 'the Root select takes focus');
+    });
+
     it("mirrors the panel's hide and show glyphs in right-to-left text", async () => {
       await start();
       const harness = await open('/17/reports/new?root=acme.Customer');

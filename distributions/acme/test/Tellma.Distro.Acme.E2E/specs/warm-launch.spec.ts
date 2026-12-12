@@ -456,15 +456,9 @@ test.describe('warm launch, report pages', () => {
   // The stored pivot's page, the coded credit exposure report's and the reports page: each
   // shows its chrome and skeleton warm, and then, the requests released, draws with no shift.
   for (const report of [
-    {
-      name: "the stored pivot's page",
-      kind: 'stored',
-      // The title row still moves as the record lands: the title replaces a placeholder of
-      // another width. A known gap, pinned as it stands so its fix shows.
-      shift: "A stored report's title row moves as its record lands.",
-    },
-    { name: "the credit exposure report's page", kind: 'coded', shift: null },
-    { name: 'the reports page', kind: 'list', shift: null },
+    { name: "the stored pivot's page", kind: 'stored' },
+    { name: "the credit exposure report's page", kind: 'coded' },
+    { name: 'the reports page', kind: 'list' },
   ] as const) {
     for (const step of ['skeleton', 'shift'] as const) {
       const title =
@@ -479,15 +473,12 @@ test.describe('warm launch, report pages', () => {
 
         // A stored report's band appears when its record lands, as its height depends on the
         // report's parameters (spec 0034 §3.2), and moves the body down: that appearance alone is
-        // allowed. A source whose box stays put moves nothing the user sees: Chrome names an
-        // Arabic date field's inner text box so as its value fills.
+        // allowed. Its title row is asserted apart, below.
         const shifts = await settledShifts(page);
-        const departures = withoutStill(
-          report.kind === 'stored' ? withoutBandAppearance(shifts) : shifts,
-        );
-        // The pin covers the shift's assertion alone: a failure in the steps before it fails the
-        // test as usual.
-        test.fail(report.shift !== null, report.shift ?? '');
+        const departures =
+          report.kind === 'stored'
+            ? sourcesWhere(withoutBandAppearance(shifts), (source) => !inTitleRow(source))
+            : shifts;
         expect(
           departures.map((shift) => shift.value),
           `${page.url()}: ${describeShifts(departures)}`,
@@ -495,7 +486,55 @@ test.describe('warm launch, report pages', () => {
       });
     }
   }
+
+  // The stored pivot's title row: the title replaces a placeholder of another width, which
+  // moves the row's end slot. A known gap, pinned as it stands so its fix shows.
+  test("the stored pivot's page draws its title in place of its placeholder with no shift", async ({
+    page,
+  }) => {
+    await warmReportPage(page, 'stored', 'shift');
+    const moves = sourcesWhere(await settledShifts(page), inTitleRow);
+    // The pin covers the shift's assertion alone: a failure in the steps before it fails the
+    // test as usual.
+    test.fail(true, "A stored report's title row moves as its record lands.");
+    expect(
+      moves.map((shift) => shift.value),
+      `${page.url()}: ${describeShifts(moves)}`,
+    ).toEqual([]);
+  });
 });
+
+/**
+ * Whether a shift's source is the details page's title row: its title, or
+ * the end slot beside it, which the title's width moves.
+ *
+ * @param source - The source.
+ * @returns Whether it is in the title row.
+ */
+function inTitleRow(source: AcmeShift['sources'][number]): boolean {
+  return /^(#text < )?(h1|span\.tm-page-header__end)(?![\w-])[^ ]* < div\.tm-page-header__row\.tm-page-header__title-row(?![\w-])/.test(
+    source.node,
+  );
+}
+
+/**
+ * Shifts with only the sources a test keeps, without those left with none.
+ *
+ * @param shifts - The shifts.
+ * @param keep - Whether to keep a source, given it and its shift's index.
+ * @returns The shifts, each with the sources kept.
+ */
+function sourcesWhere(
+  shifts: readonly AcmeShift[],
+  keep: (source: AcmeShift['sources'][number], index: number) => boolean,
+): AcmeShift[] {
+  return shifts
+    .map((shift, index) => ({
+      ...shift,
+      sources: shift.sources.filter((source) => keep(source, index)),
+    }))
+    .filter((shift) => shift.sources.length > 0);
+}
 
 /**
  * A stored report page's shifts without its band's appearance: in the first
@@ -511,40 +550,15 @@ function withoutBandAppearance(shifts: readonly AcmeShift[]): AcmeShift[] {
     source.node.startsWith('div.tm-details__body') &&
     rectOf(source.currentRect).y > rectOf(source.previousRect).y;
   const appearance = shifts.findIndex((shift) => shift.sources.some(bodyDown));
-  return shifts
-    .map((shift, index) => ({
-      ...shift,
-      sources: shift.sources.filter(
-        (source) =>
-          index !== appearance ||
-          !(
-            bodyDown(source) ||
-            rectOf(source.previousRect).width * rectOf(source.previousRect).height === 0
-          ),
+  return sourcesWhere(
+    shifts,
+    (source, index) =>
+      index !== appearance ||
+      !(
+        bodyDown(source) ||
+        rectOf(source.previousRect).width * rectOf(source.previousRect).height === 0
       ),
-    }))
-    .filter((shift) => shift.sources.length > 0);
-}
-
-/**
- * Shifts without the sources whose box is the same before and after them:
- * what moved, if anything, moved inside a box that stayed put. A shift the
- * browser names no source for is kept.
- *
- * @param shifts - The shifts.
- * @returns The shifts, each with the sources left, without those whose every source stayed put.
- */
-function withoutStill(shifts: readonly AcmeShift[]): AcmeShift[] {
-  return shifts
-    .filter(
-      (shift) =>
-        shift.sources.length === 0 ||
-        shift.sources.some((source) => source.previousRect !== source.currentRect),
-    )
-    .map((shift) => ({
-      ...shift,
-      sources: shift.sources.filter((source) => source.previousRect !== source.currentRect),
-    }));
+  );
 }
 
 /**
