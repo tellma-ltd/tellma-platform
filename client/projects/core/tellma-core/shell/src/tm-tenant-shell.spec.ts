@@ -122,6 +122,7 @@ const BAR_THEME = {
   '--ink-900': '#001722',
   '--white': '#fefefe',
   '--accent': '#4ca0b6',
+  '--teal-400': '#4ca0b6',
   '--focus-ring-color': '#3e899d',
   '--focus-ring-width': '2px',
   '--focus-ring-offset': '2px',
@@ -650,12 +651,15 @@ describe('the tenant shell', () => {
         const menu = bar.querySelector<HTMLElement>('.tm-app-bar__menu')!;
         expect(document.activeElement).toBe(menu);
         expect(menu.matches(':focus-visible')).toBe(true);
-        // The ring is Menu's own or its group's: a solid line of the ring's width, at 3:1 against the bar.
+        // The ring is Menu's own or its group's, at 3:1 against the bar: the outer shadow of the token ring,
+        // or, in forced colors, where shadows are removed, the solid outline of the ring's width beneath it.
         const background = getComputedStyle(bar).backgroundColor;
-        const rings = [menu, menu.closest<HTMLElement>('.tm-app-bar__group')!]
-          .map((element) => getComputedStyle(element))
+        const styles = [menu, menu.closest<HTMLElement>('.tm-app-bar__group')!].map((element) => getComputedStyle(element));
+        const outlines = styles
           .filter((style) => style.outlineStyle === 'solid' && Number.parseFloat(style.outlineWidth) >= 2)
-          .map((style) => contrastOn(style.outlineColor, background));
+          .map((style) => style.outlineColor);
+        const shadows = styles.flatMap((style) => style.boxShadow.match(/rgba?\([^)]*\)/g)?.slice(-1) ?? []);
+        const rings = [...outlines, ...shadows].map((color) => contrastOn(color, background));
         expect(Math.max(0, ...rings)).toBeGreaterThanOrEqual(3);
       });
     }

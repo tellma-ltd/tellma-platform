@@ -174,6 +174,16 @@ describe('TmRecents', () => {
     expect(urls(rig)).toEqual(['/17/credit-review', '/17/roles', '/17/settings/general', '/17/dashboards/7', '/17/reports/42', '/17/centers']);
   });
 
+  it("never counts a record's create page, even under a listed kind, and counts the record once it is saved", async () => {
+    const rig = await setUp();
+    await rig.visit('/17/dashboards/new', 'dashboard', 'New');
+    await tick(2_000);
+    expect(urls(rig)).toEqual([]);
+    await rig.visit('/17/dashboards/7', 'dashboard', 'Sales');
+    await tick(2_000);
+    expect(urls(rig)).toEqual(['/17/dashboards/7']);
+  });
+
   it('never counts a page left, or hidden, before 2 s; showing it again starts the 2 s afresh', async () => {
     const rig = await setUp();
     await rig.visit('/17/centers', 'search');

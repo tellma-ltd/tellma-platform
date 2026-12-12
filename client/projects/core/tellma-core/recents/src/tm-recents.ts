@@ -29,7 +29,8 @@ import {
 // the routed tenant, at most ten, kept in the write-behind preference
 // `nav.recent` so they follow the user to every tab and browser. A visit is a
 // page whose context (`TmPageContexts.current`) is of a listed kind, not the
-// drill-through list, and stays current for 2 s while the document is
+// drill-through list nor a record's create page (`/:t/:segment/new`, which a
+// dashboard's context also stands over), and stays current for 2 s while the document is
 // visible. The launcher entry of a page names and draws it, and the
 // navigation registry's `resolve` filters the list on read, so a page whose
 // access returns comes back. A tab keeps
@@ -99,6 +100,15 @@ function pathOf(url: string): string {
 }
 
 /**
+ * Whether a path is a record's create page, `/:t/:segment/new`, such as a
+ * new dashboard's: a record not saved yet is no page to come back to.
+ */
+function isCreate(path: string): boolean {
+  const segments = path.split('/');
+  return segments.length === 4 && segments[3] === 'new';
+}
+
+/**
  * The newest visits of the lists, by path: a path keeps its latest visit,
  * the first list's on a tie, newest first and at most ten.
  */
@@ -153,8 +163,9 @@ export class TmRecents {
             const entry = this.#navigation.byHref(url);
             return { url, kind: k, title: signal(entry?.label ?? n).asReadonly(), icon: entry?.icon ?? null, visitedAt: at * 1_000 };
           })
-          // Filtered on read: the stored list keeps a page for when access returns.
-          .filter((page) => this.#navigation.resolve(page.url) === 'ok');
+          // Filtered on read: the stored list keeps a page for when access returns. A create page
+          // that an earlier version counted is dropped here too.
+          .filter((page) => !isCreate(page.url) && this.#navigation.resolve(page.url) === 'ok');
   });
 
   /** The path whose dwell is being timed, or `null` while none is. */
@@ -193,7 +204,7 @@ export class TmRecents {
       const shown = visible();
       navigated();
       untracked(() => {
-        const counts = routed !== null && routed.routeTemplate !== LIST && KINDS.includes(routed.kind);
+        const counts = routed !== null && routed.routeTemplate !== LIST && KINDS.includes(routed.kind) && !isCreate(pathOf(router.url));
         const path = counts ? pathOf(router.url) : null;
         if (path !== this.#path) {
           this.#path = path;

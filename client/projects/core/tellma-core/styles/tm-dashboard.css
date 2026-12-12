@@ -33,11 +33,28 @@
     }
   }
 
-  /* The home page: the greeting over the band, which fills the rest of main. */
+  /* The home page: the greeting over the band, which fills the rest of main
+     and scrolls on its own, as a details page's band does. Its gutter is
+     kept, so nothing shifts when it starts, and it is painted in the band's
+     own surface, so no strip of another colour shows beside the tiles. */
   .tm-home {
     display: flex;
     flex-direction: column;
-    min-block-size: 100%;
+    block-size: 100%;
+  }
+
+  .tm-home > .tm-dashboard-band {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+
+  /* The dashboard tiles' edge: the subtle border, the band's top rule's,
+     lighter than a form card's. */
+  .tm-dashboard-tile,
+  .tm-dashboard-frame {
+    --card-border: var(--border-subtle);
   }
 
   /* The column that caps the tiles' width on large monitors, centred, its
@@ -166,7 +183,9 @@
     --tm-row-narrow: 19;
   }
 
-  /* A list row, such as a recent page's: a fixed height, its text inset like the card's header. */
+  /* A list row, such as a recent page's: a fixed height, its 13 px text
+     inset like the card's header. Every row but the last has a divider
+     below it, inside its height, so the rows keep the skeleton's places. */
   .tm-dashboard-list-row {
     display: flex;
     box-sizing: border-box;
@@ -174,6 +193,22 @@
     gap: var(--space-2);
     block-size: var(--tm-dashboard-list-row);
     padding-inline: var(--card-header-padding-x);
+    font-size: var(--card-font-size);
+  }
+
+  li:not(:last-child) > .tm-dashboard-list-row {
+    border-block-end: var(--border-width) solid var(--divider);
+  }
+
+  /* A list row's keyboard ring: drawn inside the row, since the tile's body
+     clips anything outside it; the ring at the edge, the gap inside it. The
+     transparent outline is what forced colors repaint. */
+  .tm-dashboard-list-row:focus-visible {
+    outline: var(--focus-ring-width) solid transparent;
+    outline-offset: calc(-1 * var(--focus-ring-width));
+    box-shadow:
+      inset 0 0 0 var(--focus-ring-width) var(--focus-ring-color),
+      inset 0 0 0 calc(var(--focus-ring-width) + var(--focus-ring-offset)) var(--card-bg);
   }
 
   /* The home page's greeting: a 16/600 heading on one line, then the 12 px

@@ -273,6 +273,8 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       block-size: 100%;
       /* Spec 0027 §8.1's chip text, which no token holds. */
       --tm-pinned-bar-text: #c6d4d8;
+      /* The keyboard ring on ink, as the app bar's: teal-400 past a gap of the bar's own ink. */
+      --tm-pinned-bar-focus-color: var(--teal-400);
     }
 
     /* The row: ink, with a hairline above. */
@@ -380,9 +382,14 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       background: rgb(255 255 255 / 0.08);
     }
 
+    /* A chip fills the row, which clips: the bar's ring goes inside its edge, the gap inside the ring.
+       The transparent real outline is what forced colors repaint. */
     .tm-pinned-bar__chip:focus-visible {
-      outline: var(--focus-ring-width) solid var(--text-on-dark);
-      outline-offset: -2px;
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: calc(-1 * var(--focus-ring-width));
+      box-shadow:
+        inset 0 0 0 var(--focus-ring-width) var(--tm-pinned-bar-focus-color),
+        inset 0 0 0 calc(var(--focus-ring-width) + var(--focus-ring-offset)) var(--ink-800);
     }
 
     .tm-pinned-bar__label {
@@ -416,6 +423,9 @@ function sameLayout(a: TmPinnedBarLayout | null, b: TmPinnedBarLayout): boolean 
       /* Ghost buttons use the subtle disabled surface token. */
       --button-disabled-bg-subtle: transparent;
       --button-disabled-text: rgb(255 255 255 / 0.4);
+      /* The bar's ring, set on the button alone so the light popovers it anchors keep the page's ring. */
+      --focus-ring: 0 0 0 var(--focus-ring-offset) var(--ink-800),
+        0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-width)) var(--tm-pinned-bar-focus-color);
     }
 
     .tm-pinned-bar__control--pinned svg {

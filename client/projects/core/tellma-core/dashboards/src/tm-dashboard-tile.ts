@@ -240,6 +240,13 @@ let tiles = 0;
     .tm-dashboard-tile__view-all:hover {
       text-decoration: underline;
     }
+    /* The token ring, with a transparent real outline beneath it that forced colors repaint. */
+    .tm-dashboard-tile__view-all:focus-visible {
+      border-radius: var(--radius-xs);
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--focus-ring);
+    }
     .tm-dashboard-tile > .tm-dashboard-tile__section > .tm-card > .tm-card__header > .tm-card__heading-row > .tm-card__actions {
       block-size: var(--card-line-height);
     }
