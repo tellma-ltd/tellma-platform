@@ -12671,7 +12671,7 @@
       "relatedSelect": [
         "Id"
       ],
-      "defaultOrderBy": "Id desc",
+      "defaultOrderBy": "CreatedAt desc, Id desc",
       "searchable": [
         "Message"
       ],

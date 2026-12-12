@@ -2458,6 +2458,10 @@ namespace Tellma.Testing.Entities.Migrations
                         .HasDatabaseName("UX_SupportRequests_ScreenshotId")
                         .HasFilter("[ScreenshotId] IS NOT NULL");
 
+                    b.HasIndex("CreatedAt", "Id")
+                        .IsDescending()
+                        .HasDatabaseName("IX_SupportRequests_CreatedAt");
+
                     b.HasIndex("CreatedById", "CreatedAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("IX_SupportRequests_CreatedBy");
@@ -22329,8 +22333,20 @@ namespace Tellma.Testing.Entities.Migrations
                 .HasKey("Type", "Channel")
                 .HasGrants("tellma_app"));
 
+            modelBuilder.HasTableTypeDefinition("NotificationRequestList", "dbo", type => type
+                .Column(name: "RequestOrdinal", storeType: "int")
+                .Column(name: "Severity", storeType: "varchar(8)")
+                .Column(name: "ArgumentsJson", storeType: "nvarchar(4000)", nullable: true, maxLength: 4000)
+                .Column(name: "TargetResource", storeType: "varchar(128)", nullable: true)
+                .Column(name: "TargetId", storeType: "bigint", nullable: true)
+                .Column(name: "ActorUserId", storeType: "int", nullable: true)
+                .Column(name: "DedupKey", storeType: "nvarchar(128)", nullable: true, maxLength: 128)
+                .HasKey("RequestOrdinal")
+                .HasGrants("tellma_app"));
+
             modelBuilder.HasTableTypeDefinition("NotificationRowList", "dbo", type => type
                 .Column(name: "Ordinal", storeType: "int")
+                .Column(name: "RequestOrdinal", storeType: "int")
                 .Column(name: "UserId", storeType: "int")
                 .HasKey("Ordinal")
                 .HasGrants("tellma_app"));

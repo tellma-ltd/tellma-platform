@@ -48,7 +48,8 @@ namespace Tellma.Core.Abstractions.Tests.TableTypes
         }
 
         [Theory]
-        [InlineData(typeof(NotificationRowList), new[] { "Ordinal" }, new[] { "Ordinal", "UserId" })]
+        [InlineData(typeof(NotificationRequestList), new[] { "RequestOrdinal" }, new[] { "RequestOrdinal", "Severity", "ArgumentsJson", "TargetResource", "TargetId", "ActorUserId", "DedupKey" })]
+        [InlineData(typeof(NotificationRowList), new[] { "Ordinal" }, new[] { "Ordinal", "RequestOrdinal", "UserId" })]
         [InlineData(typeof(NotificationSliceList), new[] { "SliceOrdinal" }, new[] { "SliceOrdinal", "FirstOrdinal", "LastOrdinal", "ArgumentsJson" })]
         [InlineData(typeof(NotificationPreferenceList), new[] { "Type", "Channel" }, new[] { "Type", "Channel", "Enabled" })]
         public void Each_notification_list_is_a_table_type_class_with_its_columns_and_key(Type list, string[] key, string[] columns)
@@ -65,6 +66,12 @@ namespace Tellma.Core.Abstractions.Tests.TableTypes
         {
             Assert.Equal(64, typeof(NotificationPreferenceList).GetProperty(nameof(NotificationPreferenceList.Type))!.GetCustomAttribute<MaxLengthAttribute>()!.Length);
             Assert.Equal("varchar(16)", typeof(NotificationPreferenceList).GetProperty(nameof(NotificationPreferenceList.Channel))!.GetCustomAttribute<ColumnAttribute>()!.TypeName);
+
+            // A request's values are typed as the notification table's columns.
+            Assert.Equal("varchar(8)", typeof(NotificationRequestList).GetProperty(nameof(NotificationRequestList.Severity))!.GetCustomAttribute<ColumnAttribute>()!.TypeName);
+            Assert.Equal(4000, typeof(NotificationRequestList).GetProperty(nameof(NotificationRequestList.ArgumentsJson))!.GetCustomAttribute<MaxLengthAttribute>()!.Length);
+            Assert.Equal("varchar(128)", typeof(NotificationRequestList).GetProperty(nameof(NotificationRequestList.TargetResource))!.GetCustomAttribute<ColumnAttribute>()!.TypeName);
+            Assert.Equal(128, typeof(NotificationRequestList).GetProperty(nameof(NotificationRequestList.DedupKey))!.GetCustomAttribute<MaxLengthAttribute>()!.Length);
 
             // The slice's arguments are unbounded: an unannotated string maps to nvarchar(max).
             PropertyInfo arguments = typeof(NotificationSliceList).GetProperty(nameof(NotificationSliceList.ArgumentsJson))!;

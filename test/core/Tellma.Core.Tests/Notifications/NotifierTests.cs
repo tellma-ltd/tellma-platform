@@ -44,28 +44,28 @@ namespace Tellma.Core.Tests.Notifications
         /// <summary>The tenant the harness's connection reports.</summary>
         private const int TenantId = 1;
 
-        /// <summary>The golden insert of a request at ordinal 0, under Suppress and Replace.</summary>
+        /// <summary>The golden insert of a statement at ordinal 0, under Suppress and Replace.</summary>
         private const string Insert =
             """
-            DECLARE @tb0_n int = (SELECT COUNT(*) FROM @tb0_t0);
+            DECLARE @tb0_n int = (SELECT COUNT(*) FROM @tb0_t1);
             DECLARE @tb0_first sql_variant;
             EXEC sys.sp_sequence_get_range @sequence_name = N'core.sq_Notifications', @range_size = @tb0_n, @range_first_value = @tb0_first OUTPUT;
             INSERT INTO [core].[Notifications] ([Id], [UserId], [Type], [Severity], [ArgumentsJson], [TargetResource], [TargetId], [ActorUserId], [DedupKey], [CreatedAt])
             OUTPUT [inserted].[UserId]
-            SELECT CAST(@tb0_first AS int) + [r].[Ordinal], [r].[UserId], @tb0_p0, @tb0_p1, @tb0_p2, @tb0_p3, @tb0_p4, @tb0_p5, @tb0_p6, SYSUTCDATETIME()
-            FROM @tb0_t0 AS [r]
+            SELECT CAST(@tb0_first AS int) + [r].[Ordinal], [r].[UserId], @tb0_p0, [q].[Severity], [q].[ArgumentsJson], [q].[TargetResource], [q].[TargetId], [q].[ActorUserId], [q].[DedupKey], SYSUTCDATETIME()
+            FROM @tb0_t1 AS [r] JOIN @tb0_t0 AS [q] ON [q].[RequestOrdinal] = [r].[RequestOrdinal]
             WHERE EXISTS (SELECT 1 FROM [core].[Users] AS [u] WHERE [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1)
-              AND (@tb0_p7 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p] WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = @tb0_p0 AND [p].[Channel] = 'inbox' AND [p].[Enabled] = 0))
-              AND (@tb0_p6 IS NULL OR NOT EXISTS (SELECT 1 FROM [core].[Notifications] AS [n] WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = @tb0_p6 AND [n].[ReadAt] IS NULL));
+              AND (@tb0_p1 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p] WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = @tb0_p0 AND [p].[Channel] = 'inbox' AND [p].[Enabled] = 0))
+              AND ([q].[DedupKey] IS NULL OR NOT EXISTS (SELECT 1 FROM [core].[Notifications] AS [n] WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = [q].[DedupKey] AND [n].[ReadAt] IS NULL));
             """;
 
-        /// <summary>The golden delivery enqueue of a request at ordinal 0 under the delivering composition's condition.</summary>
+        /// <summary>The golden delivery enqueue of a statement at ordinal 0 under the delivering composition's condition.</summary>
         private const string Enqueue =
             """
             DECLARE @tb0_qualified TABLE ([SliceOrdinal] int NOT NULL PRIMARY KEY);
             INSERT INTO @tb0_qualified ([SliceOrdinal])
-            SELECT [s].[SliceOrdinal] FROM @tb0_t1 AS [s]
-            WHERE EXISTS (SELECT 1 FROM @tb0_t0 AS [r] INNER JOIN [core].[Users] AS [u] ON [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1
+            SELECT [s].[SliceOrdinal] FROM {3} AS [s]
+            WHERE EXISTS (SELECT 1 FROM {2} AS [r] INNER JOIN [core].[Users] AS [u] ON [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1
                 WHERE [r].[Ordinal] BETWEEN [s].[FirstOrdinal] AND [s].[LastOrdinal]
                   AND (COALESCE((SELECT [p].[Enabled] FROM [core].[NotificationPreferences] AS [p] WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = {0} AND [p].[Channel] = 'email'), 0) = 1
                     OR COALESCE((SELECT [p].[Enabled] FROM [core].[NotificationPreferences] AS [p] WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = {0} AND [p].[Channel] = 'push'), 1) = 1));
@@ -75,13 +75,13 @@ namespace Tellma.Core.Tests.Notifications
             OUTPUT [inserted].[Id]
             SELECT CAST(@tb0_jobFirst AS int) + ROW_NUMBER() OVER (ORDER BY [s].[SliceOrdinal]) - 1, N'core.notification-delivery', 'Pending',
                 SYSUTCDATETIME(), 0, [s].[ArgumentsJson], {1}, 1, NULL, SYSUTCDATETIME()
-            FROM @tb0_t1 AS [s] INNER JOIN @tb0_qualified AS [q] ON [q].[SliceOrdinal] = [s].[SliceOrdinal];
+            FROM {3} AS [s] INNER JOIN @tb0_qualified AS [q] ON [q].[SliceOrdinal] = [s].[SliceOrdinal];
             """;
 
         /// <summary>The first line of every statement that enqueues.</summary>
         private const string Guard = "IF @@TRANCOUNT = 0 THROW 50422, N'Jobs.EnqueueOutsideTransaction', 1;";
 
-        /// <summary><see cref="Enqueue" /> as a format: the type's parameter, then the trace parent's.</summary>
+        /// <summary><see cref="Enqueue" /> as a format: the type's parameter, the trace parent's, the recipients' and the slices'.</summary>
         private static readonly CompositeFormat EnqueueFormat = CompositeFormat.Parse(Enqueue);
 
         /// <summary>Arguments that serialise to a JSON array.</summary>
@@ -144,25 +144,24 @@ namespace Tellma.Core.Tests.Notifications
         }
 
         [Fact]
-        public void The_scalars_bind_with_the_columns_types_in_the_statements_order()
+        public void The_type_and_the_muting_bind_as_scalars_and_each_requests_values_as_a_row()
         {
             DataBatch batch = _plain.Batch(BatchPurpose.Persist);
 
             Notifier(_plain).Notify(batch, [Order([5], dedupKey: "acme.Order:42")]);
 
-            List<ScalarParameter> scalars = [.. Assert.Single(batch.Statements).Parameters.OfType<ScalarParameter>()];
+            BatchStatement statement = Assert.Single(batch.Statements);
+            List<ScalarParameter> scalars = [.. statement.Parameters.OfType<ScalarParameter>()];
             Assert.Equal(
                 [
                     ("@tb0_p0", SqlDbType.NVarChar, (object?)Shipped, 64),
-                    ("@tb0_p1", SqlDbType.VarChar, "Info", 8),
-                    ("@tb0_p2", SqlDbType.NVarChar, /*lang=json,strict*/ """{"number":"SO-42"}""", 4000),
-                    ("@tb0_p3", SqlDbType.VarChar, OrderResource, 128),
-                    ("@tb0_p4", SqlDbType.BigInt, 42L, null),
-                    ("@tb0_p5", SqlDbType.Int, UserId, null),
-                    ("@tb0_p6", SqlDbType.NVarChar, "acme.Order:42", 128),
-                    ("@tb0_p7", SqlDbType.Bit, true, null),
+                    ("@tb0_p1", SqlDbType.Bit, true, null),
                 ],
                 scalars.Select(static scalar => (scalar.Name, scalar.Type, scalar.Value, scalar.Size)));
+            IReadOnlyDictionary<string, object?> request = Assert.Single(Rows(statement, "@tb0_t0"));
+            object?[] expected = [0, "Info", /*lang=json,strict*/ """{"number":"SO-42"}""", OrderResource, 42L, UserId, "acme.Order:42"];
+            object?[] actual = [request["RequestOrdinal"], request["Severity"], request["ArgumentsJson"], request["TargetResource"], request["TargetId"], request["ActorUserId"], request["DedupKey"]];
+            Assert.Equal(expected, actual);
         }
 
         [Fact]
@@ -172,8 +171,8 @@ namespace Tellma.Core.Tests.Notifications
 
             Notifier(_plain).Notify(batch, [Order([9, 5, 9, 6, 5])]);
 
-            List<IReadOnlyDictionary<string, object?>> rows = Rows(Assert.Single(batch.Statements), "@tb0_t0");
-            Assert.Equal([(0, 9), (1, 5), (2, 6)], rows.Select(static row => ((int)row["Ordinal"]!, (int)row["UserId"]!)));
+            List<IReadOnlyDictionary<string, object?>> rows = Rows(Assert.Single(batch.Statements), "@tb0_t1");
+            Assert.Equal([(0, 0, 9), (1, 0, 5), (2, 0, 6)], rows.Select(static row => ((int)row["Ordinal"]!, (int)row["RequestOrdinal"]!, (int)row["UserId"]!)));
         }
 
         [Fact]
@@ -185,13 +184,14 @@ namespace Tellma.Core.Tests.Notifications
 
             Assert.Equal(
                 """
-                UPDATE [n] SET [Type] = @tb0_p0, [Severity] = @tb0_p1, [ArgumentsJson] = @tb0_p2, [TargetResource] = @tb0_p3,
-                    [TargetId] = @tb0_p4, [ActorUserId] = @tb0_p5, [CreatedAt] = SYSUTCDATETIME()
+                UPDATE [n] SET [Type] = @tb0_p0, [Severity] = [q].[Severity], [ArgumentsJson] = [q].[ArgumentsJson], [TargetResource] = [q].[TargetResource],
+                    [TargetId] = [q].[TargetId], [ActorUserId] = [q].[ActorUserId], [CreatedAt] = SYSUTCDATETIME()
                 OUTPUT [inserted].[UserId]
-                FROM [core].[Notifications] AS [n] JOIN @tb0_t0 AS [r] ON [r].[UserId] = [n].[UserId]
-                WHERE [n].[DedupKey] = @tb0_p6 AND [n].[ReadAt] IS NULL
+                FROM [core].[Notifications] AS [n] JOIN @tb0_t1 AS [r] ON [r].[UserId] = [n].[UserId]
+                    JOIN @tb0_t0 AS [q] ON [q].[RequestOrdinal] = [r].[RequestOrdinal]
+                WHERE [n].[DedupKey] = [q].[DedupKey] AND [n].[ReadAt] IS NULL
                   AND EXISTS (SELECT 1 FROM [core].[Users] AS [u] WHERE [u].[Id] = [r].[UserId] AND [u].[IsActive] = 1)
-                  AND (@tb0_p7 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p] WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = @tb0_p0 AND [p].[Channel] = 'inbox' AND [p].[Enabled] = 0));
+                  AND (@tb0_p1 = 0 OR NOT EXISTS (SELECT 1 FROM [core].[NotificationPreferences] AS [p] WHERE [p].[UserId] = [r].[UserId] AND [p].[Type] = @tb0_p0 AND [p].[Channel] = 'inbox' AND [p].[Enabled] = 0));
 
                 """ + Insert,
                 Assert.Single(batch.Statements).Text,
@@ -206,7 +206,7 @@ namespace Tellma.Core.Tests.Notifications
             Notifier(_plain).Notify(batch, [Order([5], dedupKey: "acme.Order:42", policy: DuplicatePolicy.Ongoing)]);
 
             Assert.EndsWith(
-                "AND (@tb0_p6 IS NULL OR NOT EXISTS (SELECT 1 FROM [core].[Notifications] AS [n] WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = @tb0_p6));",
+                "AND ([q].[DedupKey] IS NULL OR NOT EXISTS (SELECT 1 FROM [core].[Notifications] AS [n] WHERE [n].[UserId] = [r].[UserId] AND [n].[DedupKey] = [q].[DedupKey]));",
                 Assert.Single(batch.Statements).Text,
                 StringComparison.Ordinal);
         }
@@ -222,7 +222,7 @@ namespace Tellma.Core.Tests.Notifications
                 new NotificationRequest(Held, [5], null, null, null, null, null, Severity: NotificationSeverity.Error),
             ]);
 
-            Assert.Equal(["Warning", "Error"], batch.Statements.Select(static statement => Scalar(statement, 1)));
+            Assert.Equal(["Warning", "Error"], Rows(Assert.Single(batch.Statements), "@tb0_t0").Select(static request => request["Severity"]));
         }
 
         [Fact]
@@ -234,8 +234,8 @@ namespace Tellma.Core.Tests.Notifications
             Notifier(_plain, UserScope).Notify(user, [Order([5], actor: null), Order([5], actor: 12), Order([5], actor: WellKnownIds.SystemUserId)]);
             Notifier(_plain, SystemScope).Notify(system, [Order([5], actor: null), Order([5], actor: 12), Order([5], actor: WellKnownIds.SystemUserId)]);
 
-            Assert.Equal([UserId, 12, null], user.Statements.Select(static statement => Scalar(statement, 5)));
-            Assert.Equal([null, 12, null], system.Statements.Select(static statement => Scalar(statement, 5)));
+            Assert.Equal([UserId, 12, null], Rows(Assert.Single(user.Statements), "@tb0_t0").Select(static request => request["ActorUserId"]));
+            Assert.Equal([null, 12, null], Rows(Assert.Single(system.Statements), "@tb0_t0").Select(static request => request["ActorUserId"]));
         }
 
         [Fact]
@@ -260,14 +260,14 @@ namespace Tellma.Core.Tests.Notifications
 
             BatchStatement statement = Assert.Single(batch.Statements);
             Assert.Equal(
-                Guard + "\n" + Insert + "\n" + string.Format(CultureInfo.InvariantCulture, EnqueueFormat, "@tb0_p0", "@tb0_p8"),
+                Guard + "\n" + Insert + "\n" + string.Format(CultureInfo.InvariantCulture, EnqueueFormat, "@tb0_p0", "@tb0_p2", "@tb0_t1", "@tb0_t2"),
                 statement.Text,
                 ignoreLineEndingDifferences: true);
             Assert.Equal(
                 [new TableName("core", "Jobs"), new TableName("core", "Notifications")],
                 statement.Writes.OrderBy(static table => table.Delimited, StringComparer.Ordinal));
-            Assert.Equal(11, statement.Parameters.Count);
-            Assert.Equal(SqlDbType.NVarChar, Assert.IsType<ScalarParameter>(statement.Parameters.Single(static parameter => parameter.Name == "@tb0_p8")).Type);
+            Assert.Equal(6, statement.Parameters.Count);
+            Assert.Equal(SqlDbType.NVarChar, Assert.IsType<ScalarParameter>(statement.Parameters.Single(static parameter => parameter.Name == "@tb0_p2")).Type);
         }
 
         [Fact]
@@ -277,7 +277,7 @@ namespace Tellma.Core.Tests.Notifications
 
             Notifier(_delivering).Notify(batch, [Order([5, 6, 5, 7, 8, 9], severity: NotificationSeverity.Success)]);
 
-            List<IReadOnlyDictionary<string, object?>> slices = Rows(Assert.Single(batch.Statements), "@tb0_t1");
+            List<IReadOnlyDictionary<string, object?>> slices = Rows(Assert.Single(batch.Statements), "@tb0_t2");
             Assert.Equal([(0, 0, 1), (1, 2, 3), (2, 4, 4)], slices.Select(static slice => ((int)slice["SliceOrdinal"]!, (int)slice["FirstOrdinal"]!, (int)slice["LastOrdinal"]!)));
             List<NotificationDeliveryArguments> arguments = [.. slices.Select(static slice => JsonSerializer.Deserialize<NotificationDeliveryArguments>((string)slice["ArgumentsJson"]!, TellmaJson.Options)!)];
             Assert.Equal([[5, 6], [7, 8], [9]], arguments.Select(static argument => argument.RecipientIds.ToArray()));
@@ -338,7 +338,7 @@ namespace Tellma.Core.Tests.Notifications
 
             BatchStatement statement = Assert.Single(batch.Statements);
             Assert.Equal(
-                Guard + "\n" + string.Format(CultureInfo.InvariantCulture, EnqueueFormat, "@tb0_p0", "@tb0_p1"),
+                Guard + "\n" + string.Format(CultureInfo.InvariantCulture, EnqueueFormat, "@tb0_p0", "@tb0_p1", "@tb0_t0", "@tb0_t1"),
                 statement.Text,
                 ignoreLineEndingDifferences: true);
             Assert.Equal([new TableName("core", "Jobs")], statement.Writes);
@@ -354,6 +354,83 @@ namespace Tellma.Core.Tests.Notifications
 
             Assert.Empty(batch.Statements);
             Assert.Empty(batch.CommittedCallbacks);
+        }
+
+        // --- The runs: one statement for consecutive requests of one shape ---
+
+        [Fact]
+        public void Consecutive_requests_of_one_shape_share_one_statement_their_recipients_and_slices_numbered_across_it()
+        {
+            DataBatch batch = _delivering.Batch(BatchPurpose.Persist);
+
+            Notifier(_delivering).Notify(batch, [Order([5, 6, 7]), Order([6, 8], severity: NotificationSeverity.Success)]);
+
+            // --- One statement: each recipient names its request, the ordinals run on across them ---
+            BatchStatement statement = Assert.Single(batch.Statements);
+            Assert.Equal(6, statement.Parameters.Count);
+            Assert.Equal([(0, "Info"), (1, "Success")], Rows(statement, "@tb0_t0").Select(static request => ((int)request["RequestOrdinal"]!, (string?)request["Severity"])));
+            Assert.Equal(
+                [(0, 0, 5), (1, 0, 6), (2, 0, 7), (3, 1, 6), (4, 1, 8)],
+                Rows(statement, "@tb0_t1").Select(static row => ((int)row["Ordinal"]!, (int)row["RequestOrdinal"]!, (int)row["UserId"]!)));
+
+            // --- Each request's slices cover its own recipients' ordinals and carry its own values ---
+            List<IReadOnlyDictionary<string, object?>> slices = Rows(statement, "@tb0_t2");
+            Assert.Equal([(0, 0, 1), (1, 2, 2), (2, 3, 4)], slices.Select(static slice => ((int)slice["SliceOrdinal"]!, (int)slice["FirstOrdinal"]!, (int)slice["LastOrdinal"]!)));
+            List<NotificationDeliveryArguments> arguments = [.. slices.Select(static slice => JsonSerializer.Deserialize<NotificationDeliveryArguments>((string)slice["ArgumentsJson"]!, TellmaJson.Options)!)];
+            Assert.Equal([[5, 6], [7], [6, 8]], arguments.Select(static argument => argument.RecipientIds.ToArray()));
+            Assert.Equal([NotificationSeverity.Info, NotificationSeverity.Info, NotificationSeverity.Success], arguments.Select(static argument => argument.Severity));
+        }
+
+        [Fact]
+        public void A_request_naming_a_recipient_under_a_key_the_run_names_them_under_starts_the_next_statement()
+        {
+            DataBatch batch = _plain.Batch(BatchPurpose.Persist);
+
+            // The second key differs in case and a trailing space only, which the database's
+            // comparison ignores: 7 is new to the run, so it joins; 6 again under the key does not.
+            Notifier(_plain).Notify(batch,
+            [
+                Order([5, 6], dedupKey: "acme.Order:42"),
+                Order([7], dedupKey: "ACME.order:42 "),
+                Order([6], dedupKey: "Acme.Order:42"),
+                Order([6], dedupKey: "acme.Order:43"),
+            ]);
+
+            Assert.Equal(2, batch.Statements.Count);
+            Assert.Equal(["acme.Order:42", "ACME.order:42 "], Rows(batch.Statements[0], "@tb0_t0").Select(static request => request["DedupKey"]));
+            Assert.Equal(["Acme.Order:42", "acme.Order:43"], Rows(batch.Statements[1], "@tb1_t0").Select(static request => request["DedupKey"]));
+        }
+
+        [Fact]
+        public void A_request_of_another_type_policy_or_delivery_starts_the_next_statement()
+        {
+            DataBatch batch = _delivering.Batch(BatchPurpose.Persist);
+
+            Notifier(_delivering).Notify(batch,
+            [
+                Order([5]),
+                Order([5]),
+                Order([5]) with { InboxOnly = true },
+                Order([5], dedupKey: "acme.Order:42", policy: DuplicatePolicy.Replace),
+                new NotificationRequest(Held, [5], null, null, null, null, null),
+            ]);
+
+            Assert.Equal(4, batch.Statements.Count);
+            Assert.Equal(2, Rows(batch.Statements[0], "@tb0_t0").Count);
+        }
+
+        [Fact]
+        public void Five_hundred_requests_of_one_type_bind_one_statements_parameters()
+        {
+            DataBatch batch = _delivering.Batch(BatchPurpose.Persist);
+
+            // One statement per request would bind past the batch's 2,000 parameters.
+            Notifier(_delivering).Notify(batch, [.. Enumerable.Range(0, 500).Select(static index => Order([5, 6, 7], dedupKey: string.Create(CultureInfo.InvariantCulture, $"acme.Order:{index}")))]);
+
+            BatchStatement statement = Assert.Single(batch.Statements);
+            Assert.Equal(6, statement.Parameters.Count);
+            Assert.Equal(1500, Rows(statement, "@tb0_t1").Count);
+            Assert.Equal(1000, Rows(statement, "@tb0_t2").Count);
         }
 
         // --- The withdrawal ---
@@ -524,9 +601,10 @@ namespace Tellma.Core.Tests.Notifications
         {
             DataBatch batch = _plain.Batch(BatchPurpose.Persist);
 
-            // Nine parameters each: 222 requests and the fingerprint take 1,999, so a 223rd passes the 2,000.
+            // Four parameters a statement: 499 statements and the fingerprint take 1,997, so a 500th
+            // passes the 2,000. The types alternate, so each request is a statement of its own.
             InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-                () => Notifier(_plain).Notify(batch, [.. Enumerable.Repeat(new NotificationRequest(Held, [5], null, null, null, null, null), 223)]));
+                () => Notifier(_plain).Notify(batch, [.. Enumerable.Range(0, 500).Select(static index => index % 2 == 0 ? new NotificationRequest(Held, [5], null, null, null, null, null) : Order([5]))]));
 
             Assert.Contains("more than the 2000 one batch may declare", exception.Message, StringComparison.Ordinal);
             Assert.Empty(batch.Statements);
@@ -832,15 +910,6 @@ namespace Tellma.Core.Tests.Notifications
             }
 
             return table;
-        }
-
-        /// <summary>The value of a statement's scalar <c>p{index}</c>.</summary>
-        /// <param name="statement">The statement.</param>
-        /// <param name="index">The scalar's index.</param>
-        private static object? Scalar(BatchStatement statement, int index)
-        {
-            string name = ReservedSqlNames.Statement(statement.Ordinal, ReservedSqlNames.StatementNames.Scalar(index));
-            return Assert.IsType<ScalarParameter>(statement.Parameters.Single(parameter => parameter.Name == name)).Value;
         }
 
         /// <summary>The rows one of a statement's table parameters binds, each copied column by column.</summary>

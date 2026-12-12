@@ -203,7 +203,7 @@ stack core.SupportRequest
   default-select: Id,Message,UiVersion,ServerVersion,RouteTemplate,ScreenshotId,IncludesPageData,ExpiresAt,CreatedAt,CreatedById
   related-select: Id
   details-expand: CreatedBy, ModifiedBy, Screenshot
-  default-order-by: Id desc
+  default-order-by: CreatedAt desc, Id desc
   display-name: Id group - prefix -
   extras: permissions
   named-filters: -

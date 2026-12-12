@@ -251,6 +251,9 @@ export const tmOutgoingEmails: TmEntityDeclaration = tmEntity('core.OutgoingEmai
     { name: 'cancel', visible: (email) => facts<TmOutgoingEmailFacts>(email).state === 'Pending' },
   ],
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.outgoingEmail()),
+  // The outbox moves an email's state and its provider's delivery status
+  // on, so a return to the list or to an email's page reads it again.
+  volatile: true,
 });
 
 /** The column of an export's or an import's entity, shown as the entity's plural label; its text filter matches the stored name. */
@@ -271,6 +274,10 @@ export const tmExports: TmEntityDeclaration = tmEntity('core.Export', {
   columns: ['CreatedAt', resource, 'Kind', 'File', 'RowCount', 'ExpiresAt', 'CreatedBy'],
   emptyKey: 'Core_Export_Empty',
   details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.export()),
+  // An export job adds its row when it finishes, and the file retention
+  // deletes expired ones, so a return to the list or to an export's page
+  // reads it again.
+  volatile: true,
 });
 
 /**

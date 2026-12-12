@@ -33,7 +33,9 @@ namespace Tellma.Core.Abstractions.Tests.Crud
             NotSupportedException refused = Assert.Throws<NotSupportedException>(() => context.Notify(Request));
             Assert.Contains(nameof(INotifier), refused.Message, StringComparison.Ordinal);
             _ = Assert.Throws<NotSupportedException>(() => context.Withdraw(new WithdrawRequest("widget:4")));
-            _ = Assert.Throws<ArgumentNullException>(() => context.Notify(null!));
+            _ = Assert.Throws<NotSupportedException>(() => context.Notify([Request]));
+            _ = Assert.Throws<ArgumentNullException>(() => context.Notify((NotificationRequest)null!));
+            _ = Assert.Throws<ArgumentNullException>(() => context.Notify((IReadOnlyList<NotificationRequest>)null!));
         }
 
         [Fact]
@@ -46,11 +48,13 @@ namespace Tellma.Core.Abstractions.Tests.Crud
 
             context.Notify(Request);
             context.Withdraw(withdraw);
+            context.Notify([Request, Request]);
 
-            Assert.Equal(["Notify", "Withdraw"], recorder.Calls.Select(static call => call.Method.Name));
+            Assert.Equal(["Notify", "Withdraw", "Notify"], recorder.Calls.Select(static call => call.Method.Name));
             Assert.All(recorder.Calls, call => Assert.Same(batch, call.Arguments[0]));
             Assert.Equal([Request], (IEnumerable<NotificationRequest>)recorder.Calls[0].Arguments[1]!);
             Assert.Equal([withdraw], (IEnumerable<WithdrawRequest>)recorder.Calls[1].Arguments[1]!);
+            Assert.Equal([Request, Request], (IEnumerable<NotificationRequest>)recorder.Calls[2].Arguments[1]!);
         }
 
         [Fact]

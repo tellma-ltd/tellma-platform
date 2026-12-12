@@ -227,6 +227,8 @@ namespace Tellma.Core.Abstractions.Tests.Validation
             ActionContext<Widget, int> action = Action();
 
             _ = Assert.Throws<NotSupportedException>(() => action.Notify(new NotificationRequest("widget.archived", [1], null, null, null, null, null)));
+            _ = Assert.Throws<NotSupportedException>(() => action.Notify([new NotificationRequest("widget.archived", [1], null, null, null, null, null)]));
+            _ = Assert.Throws<ArgumentNullException>(() => action.Notify((IReadOnlyList<NotificationRequest>)null!));
             _ = Assert.Throws<NotSupportedException>(() => action.Withdraw(new WithdrawRequest("widget:1")));
             _ = Assert.Throws<NotSupportedException>(() => action.Assignments);
         }

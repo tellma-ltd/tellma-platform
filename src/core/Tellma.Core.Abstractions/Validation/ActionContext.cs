@@ -24,7 +24,7 @@ namespace Tellma.Core.Abstractions.Validation
     ///         The hook and the method run as a validator and a mutator over one context: errors
     ///         collect in <see cref="Errors" />; <see cref="Save" /> and <see cref="Update(IReadOnlyDictionary{string, object})" /> compose
     ///         the writes to the stack's own rows; <see cref="Batch" /> takes statements with declared
-    ///         writes; <see cref="Notify" />, <see cref="Withdraw" /> and <see cref="Assignments" />
+    ///         writes; <see cref="Notify(NotificationRequest)" />, <see cref="Withdraw" /> and <see cref="Assignments" />
     ///         append to the same batch; <see cref="Host" /> takes enlisted writes into other stacks.
     ///         Any error fails the action and nothing composed is written.
     ///     </para>
@@ -195,7 +195,7 @@ namespace Tellma.Core.Abstractions.Validation
         /// <summary>The stack's entity name, which the assignments bind; set by the pipeline.</summary>
         internal string? Resource { get; init; }
 
-        /// <summary>The scope's notifier, which <see cref="Notify" /> and <see cref="Withdraw" /> append through; set by the pipeline.</summary>
+        /// <summary>The scope's notifier, which <see cref="Notify(NotificationRequest)" /> and <see cref="Withdraw" /> append through; set by the pipeline.</summary>
         internal INotifier? Notifier { get; init; }
 
         /// <summary>The scope's assignments service; null while the host registers none.</summary>
@@ -344,6 +344,21 @@ namespace Tellma.Core.Abstractions.Validation
         {
             ArgumentNullException.ThrowIfNull(request);
             ContextNotifier.Require(Notifier).Notify(Batch, [request]);
+        }
+
+        /// <summary>
+        ///     Appends notifications to <see cref="Batch" />; they are raised when the action commits.
+        ///     Consecutive requests of one type are written by one statement, so raising many at once
+        ///     costs far less than raising each alone.
+        /// </summary>
+        /// <param name="requests">The notifications, in the order they are raised.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="requests" /> or one of them is null.</exception>
+        /// <exception cref="InvalidOperationException">A request breaks a rule of the notifier; nothing is appended.</exception>
+        /// <exception cref="NotSupportedException">The host registers no notifier.</exception>
+        public void Notify(IReadOnlyList<NotificationRequest> requests)
+        {
+            ArgumentNullException.ThrowIfNull(requests);
+            ContextNotifier.Require(Notifier).Notify(Batch, requests);
         }
 
         /// <summary>Appends a withdrawal of notifications to <see cref="Batch" />; it applies when the action commits.</summary>

@@ -245,6 +245,7 @@ namespace Tellma.Core.Composition
                 .Entity<Notification>()
                 .Model<NotificationConfiguration>()
                 .Model<NotificationPreferenceRowConfiguration>()
+                .TableType<NotificationRequestList>()
                 .TableType<NotificationRowList>()
                 .TableType<NotificationSliceList>()
                 .TableType<NotificationPreferenceList>()

@@ -584,39 +584,33 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         /// <summary>
-        ///     Assign hands on at most <see cref="SalesInvoiceService.MaxAssignTargets" /> invoices in
-        ///     one action, each emailing its assignee within the batch's parameters; one more is refused
-        ///     with <see cref="AcmeValidationCodes.TooManyInvoicesToAssign" /> and writes nothing.
+        ///     Assign hands on hundreds of invoices in one action: their emails are raised together, so
+        ///     the action's one batch binds a handful of parameters for them however many there are.
         /// </summary>
-        /// <returns>A task that completes when the bound is checked.</returns>
+        /// <returns>A task that completes when the invoices are assigned.</returns>
         [Fact]
-        public async Task Assign_hands_on_at_most_its_bound_of_invoices_in_one_action()
+        public async Task Assign_hands_on_hundreds_of_invoices_in_one_action()
         {
             await using TenantScope scope = await SystemScopeAsync(development.Host, Sandbox);
             EntityService<SalesInvoice, int> invoices = scope.Services.GetRequiredService<EntityService<SalesInvoice, int>>();
             string db = development.Acme.TenantConnectionString(Sandbox);
             int member = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.CustomerEditor.Email}';");
 
-            // --- One invoice past the bound, of a customer no other test reads the invoices of ---
+            // --- Hundreds of invoices, of a customer no other test reads the invoices of: one email
+            // statement per invoice would bind past the batch's parameter cap ---
+            const int Count = 600;
             int customerId = Assert.Single(await IdsAsync(scope.Services.GetRequiredService<EntityService<Customer, int>>(), "Code", "C-050"));
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             EntitiesResult<SalesInvoice> saved = await invoices.SaveAsync(
-                [.. Enumerable.Range(1001, SalesInvoiceService.MaxAssignTargets + 1).Select(serial => new SalesInvoice { SerialNumber = serial, PostingDate = today, CustomerId = customerId, Lines = [] })],
+                [.. Enumerable.Range(1001, Count).Select(serial => new SalesInvoice { SerialNumber = serial, PostingDate = today, CustomerId = customerId, Lines = [] })],
                 new SaveOptions { ReturnEntities = false },
                 Token);
             int[] ids = [.. saved.Ids.Select(static id => checked((int)id))];
             string count = string.Create(CultureInfo.InvariantCulture, $"SELECT COUNT(*) FROM [core].[Assignments] WHERE [Resource] = 'acme.SalesInvoice' AND [State] = 'Open' AND [AssigneeId] = {member};");
 
-            // --- One past the bound: refused at the root, nothing assigned ---
-            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => invoices.ExecuteActionAsync(
-                SalesInvoiceService.AssignAction, ids, new AssignInvoiceArguments(member, null), new ActionOptions(), Token));
-            ValidationError tooMany = Assert.Single(refused.Errors);
-            Assert.Equal((AcmeValidationCodes.TooManyInvoicesToAssign, (object?)SalesInvoiceService.MaxAssignTargets), (tooMany.Code, tooMany.Arguments[SalesInvoiceService.MaxArgument]));
-            Assert.Equal(0, await ScalarAsync<int>(db, count));
-
-            // --- At the bound: every invoice assigned, its email composed in the same batch ---
-            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, ids[..SalesInvoiceService.MaxAssignTargets], new AssignInvoiceArguments(member, null), new ActionOptions(), Token);
-            Assert.Equal(SalesInvoiceService.MaxAssignTargets, await ScalarAsync<int>(db, count));
+            // --- Every invoice assigned, its email composed in the same batch ---
+            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, ids, new AssignInvoiceArguments(member, null), new ActionOptions(), Token);
+            Assert.Equal(Count, await ScalarAsync<int>(db, count));
         }
 
         /// <summary>

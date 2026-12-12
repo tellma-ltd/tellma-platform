@@ -4170,6 +4170,13 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_SupportRequests_CreatedAt",
+                schema: "core",
+                table: "SupportRequests",
+                columns: new[] { "CreatedAt", "Id" },
+                descending: new bool[0]);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_SupportRequests_CreatedBy",
                 schema: "core",
                 table: "SupportRequests",
@@ -4986,14 +4993,34 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 grants: new[] { "tellma_app" });
 
             migrationBuilder.CreateTableType(
-                name: "NotificationRowList",
-                physicalName: "NotificationRowList_2c2b24d8",
+                name: "NotificationRequestList",
+                physicalName: "NotificationRequestList_ce85c577",
                 schema: "dbo",
                 scope: "tellma.tenant",
-                definitionHash: "2c2b24d8c87ca20cd830850e4eba8d0b1bbc7be30c3f4a9c5400fae6205b8005",
+                definitionHash: "ce85c5773f3e6d99a5f4daa5f40b28e4f50a8bc8e259c92d65908e74c47f779a",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "RequestOrdinal", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Severity", StoreType = "varchar(8)" },
+                    new TableTypeColumnDefinition { Name = "ArgumentsJson", StoreType = "nvarchar(4000)", IsNullable = true, MaxLength = 4000 },
+                    new TableTypeColumnDefinition { Name = "TargetResource", StoreType = "varchar(128)", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "TargetId", StoreType = "bigint", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "ActorUserId", StoreType = "int", IsNullable = true },
+                    new TableTypeColumnDefinition { Name = "DedupKey", StoreType = "nvarchar(128)", IsNullable = true, MaxLength = 128 },
+                },
+                primaryKey: new[] { "RequestOrdinal" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
+                name: "NotificationRowList",
+                physicalName: "NotificationRowList_09a87408",
+                schema: "dbo",
+                scope: "tellma.tenant",
+                definitionHash: "09a874083471e14cc9305c8007eafe93ee4d14b46fc72cb5287b521d755f0082",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Ordinal", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "RequestOrdinal", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "UserId", StoreType = "int" },
                 },
                 primaryKey: new[] { "Ordinal" },
@@ -5141,7 +5168,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
 
-            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_4d3fa103", "DashboardsList_60ceffbd", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRowList_2c2b24d8", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
+            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_4d3fa103", "DashboardsList_60ceffbd", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
         }
 
         /// <inheritdoc />

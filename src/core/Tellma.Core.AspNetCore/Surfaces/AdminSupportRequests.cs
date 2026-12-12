@@ -36,46 +36,77 @@ namespace Tellma.Core.AspNetCore.Surfaces
         public const int MaxTake = 100;
 
         /// <summary>
-        ///     A page of a tenant's support requests, newest first: those numbered below
-        ///     <paramref name="before" />, or the newest when it is null.
+        ///     A page of a tenant's support requests, newest first by when they were sent, the later
+        ///     number first between two sent at the same instant: those after the request
+        ///     <paramref name="before" /> in that order, or the newest when it is null.
         /// </summary>
+        /// <remarks>
+        ///     The order is by time, not by number: numbers come from ranges each process reserves
+        ///     ahead, and a number a refused submit gave back goes to a later one, so a later request
+        ///     may carry a lower number.
+        /// </remarks>
         /// <param name="services">The application's services.</param>
         /// <param name="tenantId">The tenant.</param>
-        /// <param name="before">The number the page starts below; null for the newest.</param>
+        /// <param name="before">The request the page starts after, the last of the previous page; null for the newest.</param>
         /// <param name="take">The page's size, from 1 to <see cref="MaxTake" />.</param>
         /// <param name="clientId">The control plane's client that reads, for the audit log.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
         /// <returns>The page.</returns>
         /// <exception cref="TenantUnavailableException">The tenant is suspended, retired, unknown or still provisioning.</exception>
+        /// <exception cref="NotFoundException">The tenant holds no request <paramref name="before" />.</exception>
         public static async Task<IReadOnlyList<AdminSupportRequest>> ListAsync(
             IServiceProvider services, int tenantId, int? before, int take, string clientId, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentOutOfRangeException.ThrowIfLessThan(take, 1);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(take, MaxTake);
-            int below = before ?? int.MaxValue;
 
             await using TenantScope scope = await OpenAsync(services, tenantId, cancellationToken).ConfigureAwait(false);
 
-            // --- One read statement: the page, each row with its sender and its document's size ---
+            // --- One read statement: the page, each row with its sender and its document's size, and
+            // whether the request the page starts after exists ---
             BatchResult<RawResult>? page = null;
             IReadOnlyList<AdminSupportRequest> requests = await scope.Services.GetRequiredService<IGuardedBatchRunner>().RunAsync(
                 BatchPurpose.Read,
                 (_, batch) =>
                 {
-                    page = batch.Sql(
-                        $"""
-                        SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
-                            R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
-                            CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
-                        FROM [core].[SupportRequests] AS R INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
-                        WHERE R.[Id] < {below}
-                        ORDER BY R.[Id] DESC;
-                        """,
-                        new SqlOptions(resultSets: 1));
+                    // IX_SupportRequests_CreatedAt holds the rows newest first, (CreatedAt, Id) both
+                    // descending, which the read walks from the cursor's place.
+                    page = before is int cursor
+                        ? batch.Sql(
+                            $"""
+                            SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
+                                R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
+                                CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
+                            FROM [core].[SupportRequests] AS C
+                            INNER JOIN [core].[SupportRequests] AS R
+                                ON R.[CreatedAt] <= C.[CreatedAt] AND (R.[CreatedAt] < C.[CreatedAt] OR R.[Id] < C.[Id])
+                            INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
+                            WHERE C.[Id] = {cursor}
+                            ORDER BY R.[CreatedAt] DESC, R.[Id] DESC;
+                            SELECT COUNT(*) FROM [core].[SupportRequests] WHERE [Id] = {cursor};
+                            """,
+                            new SqlOptions(resultSets: 2))
+                        : batch.Sql(
+                            $"""
+                            SELECT TOP ({take}) R.[Id], R.[CreatedAt], U.[Name], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
+                                R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
+                                CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
+                            FROM [core].[SupportRequests] AS R INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
+                            ORDER BY R.[CreatedAt] DESC, R.[Id] DESC;
+                            """,
+                            new SqlOptions(resultSets: 1));
                     return ValueTask.CompletedTask;
                 },
-                (_, _) => Rows(page!.Value.ResultSets[0]),
+                (_, _) =>
+                {
+                    // A cursor the tenant does not hold has no place in the order: deleted by the
+                    // retention or an administrator since the previous page, or never sent.
+                    IReadOnlyList<QueryRowSet> sets = page!.Value.ResultSets;
+                    return before is int cursor && ((int[])sets[1].GetBuffer(0))[0] == 0
+                        ? throw new NotFoundException(CoreResources.SupportRequest, [cursor.ToString(CultureInfo.InvariantCulture)])
+                        : Rows(sets[0]);
+                },
                 cancellationToken).ConfigureAwait(false);
 
             Audit(services, tenantId, requests.Select(static request => request.Id), clientId);

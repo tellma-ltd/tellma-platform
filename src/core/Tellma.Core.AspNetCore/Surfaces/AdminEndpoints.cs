@@ -170,12 +170,12 @@ namespace Tellma.Core.AspNetCore.Surfaces
 
         /// <summary>
         ///     <c>GET tenants/{id}/support-requests?before=&amp;take=</c>: a page of the tenant's support
-        ///     requests, newest first, below <c>before</c> when it is given; <c>take</c> from 1 to 100,
-        ///     50 by default.
+        ///     requests, newest first, after the request <c>before</c> when it is given (404 when the
+        ///     tenant holds no such request); <c>take</c> from 1 to 100, 50 by default.
         /// </summary>
         /// <param name="context">The request.</param>
         /// <param name="id">The tenant id.</param>
-        /// <param name="before">The number the page starts below; null for the newest.</param>
+        /// <param name="before">The request the page starts after, the last of the previous page; null for the newest.</param>
         /// <param name="take">The page's size; null for the default.</param>
         /// <returns>A task that completes when the answer is written.</returns>
         internal static async Task SupportRequestsAsync(HttpContext context, int id, int? before, int? take)

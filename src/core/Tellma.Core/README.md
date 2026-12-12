@@ -1232,11 +1232,16 @@ user, type and channel that differs from the channel's default). `Notification` 
 stack.
 
 `Notifier` (scoped `INotifier`) checks and shapes every request in C# before it appends anything,
-refusing a rule broken with `InvalidOperationException`, then appends one statement per request to
-the caller's persist batch. The statement reserves one id range for the request's distinct
+refusing a rule broken with `InvalidOperationException`, then appends one statement per run of
+consecutive requests to the caller's persist batch. A run's requests share a type, a duplicate
+policy and a delivery, and no two name one recipient under one duplicate key (compared as the
+platform collation compares keys), so the statement does what one per request would; it binds the
+type and the muting flag as scalars, each request's values as a `NotificationRequestList` row and
+every recipient, naming its request, as a `NotificationRowList` row, so a call of hundreds of
+requests binds a handful of parameters. The statement reserves one id range for the run's
 recipients and inserts a row for each one who is active, has not muted a mutable type, and holds no
-duplicate (an unread row of the key, or any row under `Ongoing`); under `Replace` it first refreshes
-each unread duplicate in place. It then enqueues one `core.notification-delivery` job per slice of
+duplicate of its request (an unread row of the key, or any row under `Ongoing`); under `Replace` it
+first refreshes each unread duplicate in place. It then enqueues one `core.notification-delivery` job per slice of
 `DeliverySliceSize` recipients in which an active recipient receives a channel other than the inbox,
 by the user's preference or the channel's default. The delivering channels are the registered ones
 an `INotificationChannel` sender serves, resolved once by `NotificationDeliveryChannels`; with none,
@@ -3211,7 +3216,9 @@ A member reports a problem from inside the app through `SupportRequestService` (
 `support-requests`, hidden from MCP), which stores one `core.SupportRequests` row a report. Its
 stack offers query, details, delete and enlist, never a save: the only way in is the member-only
 `submit` action, a mutation that is not idempotent. It takes a `SupportRequestSubmission` and
-answers a `SupportRequestReceipt` with the new id and whether any administrator was told.
+answers a `SupportRequestReceipt` with the new id and whether any administrator was told. Lists are
+newest first by `CreatedAt`, the id breaking a tie (`IX_SupportRequests_CreatedAt`): ids come from
+ranges each process reserves ahead, so a later request may carry a lower one.
 
 - The body's shape is checked before any round trip (`SupportSubmissions`): every trace id is 32
   lowercase hexadecimal characters and at most twenty are sent (`SupportRequests.TraceId`); the

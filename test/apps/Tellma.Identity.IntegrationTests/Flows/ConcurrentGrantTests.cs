@@ -23,6 +23,7 @@ using Tellma.Identity.Data;
 using Tellma.Identity.Data.Entities;
 using Tellma.Identity.IntegrationTests.Infrastructure;
 using Tellma.Identity.Services.AuthenticationPolicy;
+using Tellma.Identity.Services.Sessions;
 using Tellma.Identity.TestSupport;
 
 namespace Tellma.Identity.IntegrationTests.Flows
@@ -164,7 +165,25 @@ namespace Tellma.Identity.IntegrationTests.Flows
             using HttpResponseMessage response = await AuthorizeAsync(flow, Tenant17);
 
             Assert.True(ender.Ended, "The session was not ended while the client was registered.");
-            Assert.Null(Code(response));
+            AssertLoginRequired(response);
+            Assert.Empty(await RegisteredAuthorizationIdsAsync(factory));
+        }
+
+        [Fact]
+        public async Task A_grant_under_a_session_whose_row_was_pruned_asks_the_client_to_sign_in_again()
+        {
+            // The session ended, and the sweep deleted its row once it was past retention, while the
+            // browser kept its cookie, which the authority's cookie validation still accepts. The
+            // grant must not register the client under the missing row: it is refused as an ended
+            // session's grant is, so the client signs the user in again, and nothing is recorded.
+            using StandaloneFactory factory = CreateFactory("idgrantpruned");
+            using OidcFlowClient flow = factory.CreateFlowClient();
+            await ConsentTests.SignInAsync(factory, flow, "pruned@example.com");
+            await EndAndPruneSessionsAsync(factory);
+
+            using HttpResponseMessage response = await AuthorizeAsync(flow, Tenant17);
+
+            AssertLoginRequired(response);
             Assert.Empty(await RegisteredAuthorizationIdsAsync(factory));
         }
 
@@ -186,10 +205,7 @@ namespace Tellma.Identity.IntegrationTests.Flows
             using HttpResponseMessage response = await AuthorizeAsync(flow, Tenant17);
 
             Assert.True(ender.Ended, "The session was not ended while the client was registered.");
-            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-            Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(response.Headers.Location!.Query);
-            Assert.False(query.ContainsKey("code"), "A code was issued under the ended session.");
-            Assert.Equal("login_required", (string?)query["error"]);
+            AssertLoginRequired(response);
             Assert.Empty(await RegisteredAuthorizationIdsAsync(factory));
         }
 
@@ -664,6 +680,43 @@ namespace Tellma.Identity.IntegrationTests.Flows
             using var details = JsonDocument.Parse(audit.DetailsJson);
             Assert.Equal(authorizationId, details.RootElement.GetProperty("authorizationId").GetString());
             Assert.Equal(attempts, details.RootElement.GetProperty("attempts").GetInt32());
+        }
+
+        /// <summary>
+        ///     Asserts that an authorization was refused back to the client with <c>login_required</c>,
+        ///     as a grant under an ended session is, and carries no code.
+        /// </summary>
+        private static void AssertLoginRequired(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(response.Headers.Location!.Query);
+            Assert.False(query.ContainsKey("code"), "A code was issued under the ended session.");
+            Assert.Equal("login_required", (string?)query["error"]);
+        }
+
+        /// <summary>
+        ///     Ends every session in the store and sweeps their rows away, as a sign-out followed by
+        ///     the prune past retention does, leaving the browsers' cookies as they were.
+        /// </summary>
+        private static async Task EndAndPruneSessionsAsync(StandaloneFactory factory)
+        {
+            using IServiceScope scope = factory.Services.CreateScope();
+            ISessionRegistry registry = scope.ServiceProvider.GetRequiredService<ISessionRegistry>();
+            TellmaIdentityDbContext db = scope.ServiceProvider.GetRequiredService<TellmaIdentityDbContext>();
+            List<string> sids = await db.Set<IdentitySession>()
+                .Select(static session => session.Sid)
+                .ToListAsync(TestContext.Current.CancellationToken);
+            Assert.NotEmpty(sids);
+            foreach (string sid in sids)
+            {
+                _ = await registry.TerminateAsync(sid, TestContext.Current.CancellationToken);
+            }
+
+            // A retention cutoff just ahead of now reaches the sessions ended a moment ago.
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            SessionPruneResult pruned = await registry.PruneAsync(
+                idleSince: now.AddDays(-1), terminatedSince: now.AddMinutes(1), TestContext.Current.CancellationToken);
+            Assert.Equal(sids.Count, pruned.Removed);
         }
 
         /// <summary>The code a redirect back to the client carries, if it carries one.</summary>

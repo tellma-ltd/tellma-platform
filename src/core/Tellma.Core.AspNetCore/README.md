@@ -160,7 +160,7 @@ The provider's support team reads a tenant's support requests over the admin sur
 
 | Route | Answer |
 |---|---|
-| `GET tenants/{id}/support-requests?before=&take=` | A page of `AdminSupportRequest`, newest first: each request below `before` (all when absent), at most `take` (1 to 100, default 50), with its sender's name and email, the trace ids as a list, whether it has a screenshot and the document's size. A `take` or `before` out of range answers `400 bad-request`. |
+| `GET tenants/{id}/support-requests?before=&take=` | A page of `AdminSupportRequest`, newest first by when each was sent (the higher number first between two sent at once): each request after the request `before` in that order, the last of the previous page (from the newest when absent), at most `take` (1 to 100, default 50), with its sender's name and email, the trace ids as a list, whether it has a screenshot and the document's size. A `take` or `before` out of range answers `400 bad-request`, and a `before` the tenant holds no request of answers `404 not-found`. Numbers are not issued in the order requests are sent, so the page is by time, not below a number. |
 | `GET tenants/{id}/support-requests/{requestId}/dump` | The diagnostic document exactly as stored, `application/json`, as the attachment `support-request-{id}-{requestId}.json`. |
 | `GET tenants/{id}/support-requests/{requestId}/screenshot` | The screenshot under its own type, as the attachment `support-request-{id}-{requestId}.{png,jpg,webp}`. |
 
