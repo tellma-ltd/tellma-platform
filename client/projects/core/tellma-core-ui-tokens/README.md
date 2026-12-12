@@ -14,6 +14,14 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   comfortable type and padding reads as a squeezed comfortable control.
   The shipped default is `sm`; `provideTellmaForms({ formFieldDefaults })`
   moves it, and each component's `size` input overrides one instance.
+- **Colour groups for data** — `categorical` (eight slots, each a solid
+  `mark` for chart series plus a `tint`/`onTint` pair for keyed avatars) and
+  `sequential` (a seven-step magnitude ramp over the brand teal, step 1 the
+  faintest). Both live in the scheme shape because the component tier emits
+  once, in `:root`, while these need their own values in dark. A slot keeps
+  its place across releases, so a series or an avatar keeps its colour; a
+  distribution re-brands a slot's values in `@layer tm.theme`, never the
+  order.
 - **Kebab hazard** — the emitter splits `heightSm` into `--field-height-sm`
   but leaves two ADJACENT capitals joined, so `paddingXSm` would emit
   `--field-padding-xsm`. Keys whose name would hit that are spelled the way
@@ -23,11 +31,34 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   computed-value time. **`tokens:check` gates this** — it scans every library
   stylesheet and fails on any `var(--…)` no token emits, because nothing else
   in the stack notices.
+- **Component variables are internal**, except the few a consumer may set:
+  `--icon-size` (a container sizing the icons inside it),
+  `--icon-stroke-width` (a host that needs a heavier glyph),
+  `--counter-halo` (the host of an overlay counter, set to the colour the
+  counter sits on), `--toast-offset-block-start` (the app shell, to keep
+  toasts clear of its top bar) and `--busy-overlay-delay` (how long the busy
+  overlay blocks invisibly before its scrim shows). The `--chip-*` group is
+  the one group a consumer may read, for chip-shaped controls of its own.
 - **Emitter** — `tmEmitCss(tokens)` produces a static stylesheet; every sheet
   opens with `@layer tm.base, tm.theme;` so load order can never change
   which layer wins. A distribution themes by emitting its delta into
   `tm.theme`, or at runtime via `setProperty` (inline styles beat both
   layers).
+- **Nested dark scopes** — a custom property resolves its `var()`s where it
+  is declared, so a component variable declared only on `:root`
+  (`--badge-neutral-bg: var(--surface-sunken)`) would carry the light
+  value into a `[data-theme=dark]` element inside a light page. The dark
+  block therefore restates every shared variable that reaches a scheme
+  colour, and such a scope (the report studio's panel) paints its
+  components in dark. A distribution delta to one of those variables
+  applies to a nested scope only if it is stated for `[data-theme=dark]`
+  too.
+- **Text roles** — `text.secondary` and `text.muted` both carry words, so
+  each reads at 4.5:1 or more on the page, subtle, sunken, card and hover
+  surfaces in both schemes; the unit tests check those five. `text.muted`
+  is not for a selected or highlighted fill (a selected row, the selection,
+  a grid's range highlight), where the dark scheme's reads under 4.5:1:
+  text there takes `text.secondary`.
 - **Gate** — `tmValidateTokens(tokens)` runs at build time *and* ships as
   runtime code (for admin-authored token documents): every emitted `var()`
   reference must resolve within its scheme, including the `:lang()` leading

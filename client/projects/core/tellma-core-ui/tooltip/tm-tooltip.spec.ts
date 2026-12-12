@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Component, signal } from '@angular/core';
+import { Component, Directive, ElementRef, inject, input, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 
@@ -13,8 +13,40 @@ import { TmMenu } from '@tellma/core-ui/menu';
 
 import { TmTooltip } from './tm-tooltip';
 
+/**
+ * Blurs its host while Angular renders the change that sets it, the way a
+ * browser may blur a focused button that the same render disables.
+ */
+@Directive({
+  selector: '[tmTestBlurWhen]',
+  // A host binding is evaluated inside the view's render, as the button's
+  // own `disabled` write is; an input's transform or a lifecycle hook runs
+  // outside it, where a blur would not test the tooltip's guard.
+  host: { '[attr.data-test-blurred]': 'blurred()' },
+})
+class TmTestBlurWhen {
+  /** The host element to blur. */
+  readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /** Whether the host loses focus in this render. */
+  readonly when = input(false, { alias: 'tmTestBlurWhen' });
+
+  /**
+   * Blurs the host while `when` is on.
+   *
+   * @returns `true` once blurred, else `null`, which drops the attribute.
+   */
+  protected blurred(): true | null {
+    if (this.when()) {
+      this.#host.nativeElement.blur();
+      return true;
+    }
+    return null;
+  }
+}
+
 @Component({
-  imports: [TmTooltip],
+  imports: [TmTooltip, TmTestBlurWhen],
   // Inset from the viewport edges: a tooltip centered on a host near an
   // edge is deliberately pushed back on-screen, which would mask the
   // centering these tests are about.
@@ -22,11 +54,27 @@ import { TmTooltip } from './tm-tooltip';
     <div style="padding-inline: 200px">
       <button class="first" [tmTooltip]="firstText()" style="--tooltip-delay: 0ms">Refresh</button>
       <button class="second" tmTooltip="Second tooltip" style="--tooltip-delay: 0ms">Post</button>
+      <!--
+        When Chromium blurs a focused button that gets disabled differs by
+        platform: on Windows inside the render that disables it, on Linux
+        not by the next tick. The test directive blurs it inside that render
+        on every platform, so the tooltip is tested against the worst case.
+      -->
+      <button
+        class="third"
+        tmTooltip="Save the record"
+        [disabled]="busy()"
+        [tmTestBlurWhen]="busy()"
+        style="--tooltip-delay: 0ms"
+      >
+        Save
+      </button>
     </div>
   `,
 })
 class Host {
   readonly firstText = signal('Refresh the list');
+  readonly busy = signal(false);
 }
 
 async function setup(): Promise<{ fixture: ComponentFixture<Host>; host: Host; root: HTMLElement }> {
@@ -214,6 +262,22 @@ describe('tmTooltip', () => {
     expect(panel()).toBeNull();
   });
 
+  it('hides when its focused host is disabled while it renders', async () => {
+    const { fixture, host, root } = await setup();
+    const button = root.querySelector('.third') as HTMLElement;
+    button.focus();
+    pointerEnter(button);
+    await tick(fixture);
+    expect(panel()).not.toBeNull();
+
+    // Disabling the focused button blurs it inside the render that disables
+    // it; the tooltip must hide without writing state during that render.
+    host.busy.set(true);
+    await tick(fixture);
+    expect(document.activeElement).not.toBe(button);
+    expect(panel()).toBeNull();
+  });
+
   it('one Escape dismisses ONE layer: the tooltip first, an open menu second', async () => {
     @Component({
       imports: [TmTooltip, TmMenu],
@@ -265,5 +329,67 @@ describe('tmTooltip', () => {
     await tick(fixture, 30);
     expect(await harness.isTooltipVisible()).toBe(true);
     expect(await harness.getTooltipText()).toBe('Refresh the list');
+  });
+});
+
+describe('tmTooltip show on tap', () => {
+  @Component({
+    imports: [TmTooltip],
+    template: `
+      <div style="padding-inline: 200px">
+        <button class="tap" tmTooltip="Tap to read" [ɵshowOnTap]="tap()">Info</button>
+      </div>
+    `,
+  })
+  class TapHost {
+    readonly tap = signal(true);
+  }
+
+  /** A touch press lifted where it started, with optional travel. */
+  function tap(element: Element, travel = 0): void {
+    const init = { pointerType: 'touch', isPrimary: true, pointerId: 11, bubbles: true };
+    element.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: 10, clientY: 10 }));
+    element.dispatchEvent(
+      new PointerEvent('pointerup', { ...init, clientX: 10 + travel, clientY: 10 }),
+    );
+  }
+
+  async function setupTap(): Promise<{ fixture: ComponentFixture<TapHost>; button: HTMLElement }> {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(TapHost);
+    await fixture.whenStable();
+    return {
+      fixture,
+      button: (fixture.nativeElement as HTMLElement).querySelector('.tap') as HTMLElement,
+    };
+  }
+
+  it('a tap shows the tooltip; the next tap elsewhere hides it', async () => {
+    const { fixture, button } = await setupTap();
+    tap(button);
+    await tick(fixture);
+    expect(panel()?.textContent?.trim()).toBe('Tap to read');
+
+    document.body.dispatchEvent(
+      new PointerEvent('pointerdown', { pointerType: 'touch', isPrimary: true, bubbles: true }),
+    );
+    await tick(fixture);
+    expect(panel()).toBeNull();
+  });
+
+  it('a drag is not a tap', async () => {
+    const { fixture, button } = await setupTap();
+    tap(button, 40);
+    await tick(fixture);
+    expect(panel()).toBeNull();
+  });
+
+  it('without the flag a tap shows nothing (long-press only)', async () => {
+    const { fixture, button } = await setupTap();
+    fixture.componentInstance.tap.set(false);
+    await fixture.whenStable();
+    tap(button);
+    await tick(fixture);
+    expect(panel()).toBeNull();
   });
 });

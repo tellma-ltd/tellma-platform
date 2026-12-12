@@ -11,7 +11,7 @@ import { TmGridCellAnnotations } from './tm-grid-cell-annotations';
 import { TmGridClipboard, type TmGridResolutionRequest } from './tm-grid-clipboard';
 import { TmGridDataModel, type TmGridOrderSnapshot } from './tm-grid-data-model';
 import { TmGridEditState } from './tm-grid-edit-state';
-import type { TmGridEngineOptions } from './tm-grid-host';
+import type { TmGridEngineOptions, TmGridModelWriter } from './tm-grid-host';
 import {
   TmGridHistory,
   type TmGridCellWrite,
@@ -73,10 +73,14 @@ export class TmGridEngine<T = unknown> {
     this.history = new TmGridHistory<T>({
       model: this.model,
       annotations: this.annotations,
-      writer: options.host.writer,
+      // Read through at each operation: the host's binding may change after the engine is made.
+      get writer(): TmGridModelWriter<T> | undefined {
+        return options.host.writer;
+      },
       editable: options.editable,
       host: options.host,
       capacity: options.historyCapacity,
+      dependentEdits: options.dependentEdits,
       onReveal: (reveal, direction) => this.revealAfterHistory(reveal, direction),
       snapshotSelection: () =>
         this.selection.toSnapshot(untracked(() => this.nav.activeCell())),
@@ -369,20 +373,38 @@ export class TmGridEngine<T = unknown> {
     return created;
   }
 
-  /** Deletes the selected rows — in a tree, each row's subtree goes with it. */
-  deleteSelectedRows(): void {
-    if (!untracked(() => this.options.editable())) {
-      return;
-    }
+  /**
+   * What deleting the selection would do: the ids it removes (in a tree,
+   * each selected row's subtree with it), how many selected rows go, and
+   * how many stay because `rowDeletable` refuses them — in a tree, them or
+   * one of their descendants, since a row cannot go without its subtree.
+   */
+  selectionDeletion(): { readonly ids: readonly TmRowId[]; readonly rows: number; readonly kept: number } {
+    const deletable = this.options.rowDeletable;
     const ids: TmRowId[] = [];
     const seen = new Set<TmRowId>();
+    let rows = 0;
+    let kept = 0;
     for (const span of this.selection.rowsUnion()) {
       for (let row = span.start; row <= span.end; row++) {
         const view = this.model.rowAt(row);
         if (view === null) {
           continue;
         }
-        for (const member of this.model.subtreeRowIds(view.id)) {
+        const subtree = this.model.subtreeRowIds(view.id);
+        // A refused member keeps the selected row, and so its whole subtree.
+        if (
+          deletable !== undefined &&
+          subtree.some((member) => {
+            const data = this.model.rowById(member);
+            return data !== undefined && !deletable(data);
+          })
+        ) {
+          kept++;
+          continue;
+        }
+        rows++;
+        for (const member of subtree) {
           if (!seen.has(member)) {
             seen.add(member);
             ids.push(member);
@@ -390,13 +412,29 @@ export class TmGridEngine<T = unknown> {
         }
       }
     }
-    if (ids.length === 0) {
+    return { ids, rows, kept };
+  }
+
+  /**
+   * Deletes the selected rows — in a tree, each row's subtree goes with it —
+   * except the rows `rowDeletable` refuses (see {@link selectionDeletion}),
+   * which stay and are announced as kept.
+   */
+  deleteSelectedRows(): void {
+    if (!untracked(() => this.options.editable())) {
       return;
     }
-    this.clipboard.cancelCut();
-    this.history.runRowDelete(ids);
-    this.options.host.onNotice?.({ kind: 'rowsDeleted', count: ids.length });
-    this.reconcile();
+    const { ids, kept } = this.selectionDeletion();
+    if (ids.length > 0) {
+      this.clipboard.cancelCut();
+      this.history.runRowDelete(ids);
+    }
+    if (ids.length > 0 || kept > 0) {
+      this.options.host.onNotice?.({ kind: 'rowsDeleted', count: ids.length, kept });
+    }
+    if (ids.length > 0) {
+      this.reconcile();
+    }
   }
 
   /**

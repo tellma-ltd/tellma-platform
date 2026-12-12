@@ -1,0 +1,24 @@
+{
+  "root": "fixture.Widget",
+  "kind": "Chart",
+  "expected": [
+    {
+      "pointer": "",
+      "code": "Report.KindMismatch"
+    },
+    {
+      "pointer": "/list",
+      "code": "Report.KindMismatch"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "Name"
+        }
+      ]
+    }
+  }
+}

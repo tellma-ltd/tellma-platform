@@ -1,0 +1,49 @@
+{
+  "root": "fixture.Node",
+  "kind": "Pivot",
+  "expected": [
+    {
+      "pointer": "/pivot/rows/0/tree",
+      "code": "Report.NotATree"
+    },
+    {
+      "pointer": "/pivot/rows/0/attributes/0",
+      "code": "Report.AttributeNotOfDimension"
+    },
+    {
+      "pointer": "/pivot/columns/0/attributes",
+      "code": "Report.AttributesNeedOneRow"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "pivot": {
+      "rows": [
+        {
+          "path": "Code",
+          "tree": true,
+          "attributes": [
+            {
+              "path": "Name"
+            }
+          ]
+        }
+      ],
+      "columns": [
+        {
+          "path": "Parent",
+          "attributes": [
+            {
+              "path": "Parent.Name"
+            }
+          ]
+        }
+      ],
+      "measures": [
+        {
+          "expr": "count()"
+        }
+      ]
+    }
+  }
+}

@@ -152,6 +152,8 @@ export interface TmGridHistoryOptions<T = unknown> {
   snapshotSelection?(): unknown;
   /** Stack depth cap. Defaults to 100. */
   readonly capacity?: number;
+  /** The edits that follow from a cell write, written in its entry. */
+  dependentEdits?(edit: TmCellEdit, row: T): readonly TmCellEdit[];
 }
 
 const DEFAULT_CAPACITY = 100;
@@ -387,29 +389,38 @@ export class TmGridHistory<T = unknown> {
     if (!this.mutationsAllowed()) {
       return; // readonly view mode never writes through the field tree
     }
-    const model = this.options.model;
     const writes: TmGridCellWrite[] = [];
     for (const edit of edits) {
-      const row = model.rowById(edit.rowId);
-      if (row === undefined) {
+      const write = this.cellWrite(edit);
+      if (write === undefined) {
         this.options.host?.onWarn?.({ kind: 'transactionRowMissing', rowId: edit.rowId });
-        continue;
+      } else {
+        writes.push(write);
       }
-      const colIndex = model.columnIndexOf(edit.key);
-      const column = colIndex === -1 ? undefined : model.columnAt(colIndex);
-      const before = column ? column.getValue(row) : (row as Record<string, unknown>)[edit.key];
-      const columnId = column?.id ?? edit.key;
-      writes.push({
-        rowId: edit.rowId,
-        columnId,
-        columnKey: edit.key,
-        before,
-        after: edit.value,
-        invalidBefore: this.options.annotations.invalidInput(edit.rowId, columnId) ?? null,
-        invalidAfter: null,
-      });
     }
     this.runCellWrites('transaction', writes);
+  }
+
+  /** A consumer edit as a cell write, its prior value captured; `undefined` when its row is gone. */
+  private cellWrite(edit: TmCellEdit): TmGridCellWrite | undefined {
+    const model = this.options.model;
+    const row = model.rowById(edit.rowId);
+    if (row === undefined) {
+      return undefined;
+    }
+    const colIndex = model.columnIndexOf(edit.key);
+    const column = colIndex === -1 ? undefined : model.columnAt(colIndex);
+    const before = column ? column.getValue(row) : (row as Record<string, unknown>)[edit.key];
+    const columnId = column?.id ?? edit.key;
+    return {
+      rowId: edit.rowId,
+      columnId,
+      columnKey: edit.key,
+      before,
+      after: edit.value,
+      invalidBefore: this.options.annotations.invalidInput(edit.rowId, columnId) ?? null,
+      invalidAfter: null,
+    };
   }
 
   /** Undoes the newest entry. Returns whether anything applied. */
@@ -535,13 +546,18 @@ export class TmGridHistory<T = unknown> {
     }
   }
 
-  /** Executes writes forward and appends them to the entry. */
-  private applyWritesTo(entry: HistoryEntry<T>, writes: readonly TmGridCellWrite[]): void {
+  /**
+   * Executes writes forward and appends them to the entry, each value change
+   * followed by the consumer's dependent edits (unless `follow` is off, as it
+   * is for those edits themselves).
+   */
+  private applyWritesTo(entry: HistoryEntry<T>, writes: readonly TmGridCellWrite[], follow = true): void {
     const writer = this.options.writer;
     if (writer === undefined) {
       return;
     }
     const annotations = this.options.annotations;
+    const dependents = follow ? this.options.dependentEdits : undefined;
     for (const write of writes) {
       const valueChanged = !Object.is(write.before, write.after);
       const invalidChanged = !sameInvalid(write.invalidBefore, write.invalidAfter);
@@ -556,6 +572,8 @@ export class TmGridHistory<T = unknown> {
         }
         continue;
       }
+      // The row as it was, which the dependent edits are computed from.
+      const row = valueChanged && dependents !== undefined ? this.options.model.rowById(write.rowId) : undefined;
       if (valueChanged) {
         writer.setCellValue(write.rowId, write.columnKey, write.after);
       }
@@ -566,6 +584,14 @@ export class TmGridHistory<T = unknown> {
         annotations.setPending(write.rowId, write.columnId, false);
       }
       entry.writes.push(write);
+      if (row !== undefined) {
+        // Right after the write, so a later write in the same batch (a paste's
+        // next column) still wins; undo replays the entry in reverse.
+        const follows = dependents!({ rowId: write.rowId, key: write.columnKey, value: write.after }, row)
+          .map((edit) => this.cellWrite(edit))
+          .filter((edit) => edit !== undefined);
+        this.applyWritesTo(entry, follows, false);
+      }
     }
   }
 

@@ -1,0 +1,39 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "/list/columns/0/display",
+      "code": "Report.DisplayIncompatible"
+    },
+    {
+      "pointer": "/list/columns/1/format/calendar",
+      "code": "Report.DisplayIncompatible"
+    },
+    {
+      "pointer": "/list/columns/2/display",
+      "code": "Report.DisplayIncompatible"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "DueOn",
+          "display": "percent"
+        },
+        {
+          "path": "Price",
+          "format": {
+            "calendar": "gc"
+          }
+        },
+        {
+          "path": "CreatedBy",
+          "display": "text"
+        }
+      ]
+    }
+  }
+}
