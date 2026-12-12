@@ -54,8 +54,11 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   applies to a nested scope only if it is stated for `[data-theme=dark]`
   too.
 - **Text roles** — `text.secondary` and `text.muted` both carry words, so
-  each reads at 4.5:1 or more on every surface text sits on (page, subtle,
-  sunken, card, hover) in both schemes; the unit tests check it.
+  each reads at 4.5:1 or more on the page, subtle, sunken, card and hover
+  surfaces in both schemes; the unit tests check those five. `text.muted`
+  is not for a selected or highlighted fill (a selected row, the selection,
+  a grid's range highlight), where the dark scheme's reads under 4.5:1:
+  text there takes `text.secondary`.
 - **Gate** — `tmValidateTokens(tokens)` runs at build time *and* ships as
   runtime code (for admin-authored token documents): every emitted `var()`
   reference must resolve within its scheme, including the `:lang()` leading

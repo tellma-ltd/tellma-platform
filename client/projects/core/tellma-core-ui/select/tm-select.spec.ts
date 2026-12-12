@@ -179,7 +179,7 @@ describe('tm-select (§3.4)', () => {
       expect(document.activeElement).toBe(trigger);
     });
 
-    it('a pointer re-pick of the held value closes at once and leaves focus on the trigger', async () => {
+    it('a pointer re-pick of the held value closes and leaves focus on the trigger', async () => {
       const { fixture, select } = await setup(Host);
       fixture.componentInstance.value.set(3);
       await fixture.whenStable();
@@ -188,7 +188,9 @@ describe('tm-select (§3.4)', () => {
       await fixture.whenStable();
 
       await userEvent.click(page.getByRole('option', { name: 'Ethiopia' }));
-      // Read in the click's own turn, before any later frame: a re-pick closes as a changing pick does.
+      // Closed by the time the click resolves. The click's round trip spans frames, so this read
+      // pins that the re-pick closes, not how soon; the focus assertion below is what tells the
+      // fixed behaviour from the old.
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
       await fixture.whenStable();
       expect(await select.isOpen()).toBe(false);

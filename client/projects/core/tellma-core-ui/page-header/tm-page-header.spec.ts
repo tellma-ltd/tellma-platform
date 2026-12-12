@@ -154,7 +154,7 @@ describe('tm-page-header', () => {
     }
     const title = root.querySelector('h1')!.getBoundingClientRect();
     const end = root.querySelector('.tm-page-header__title-row > .tm-page-header__end')!;
-    expect(title.width).toBeGreaterThan(0);
+    expect(title.width).toBeGreaterThanOrEqual(96 - 0.5);
     expect(end.getBoundingClientRect().top).toBeGreaterThanOrEqual(title.bottom);
     // The end slot still packs its items against the inline end of its line.
     expect(root.querySelector('.tight-more')!.getBoundingClientRect().right).toBeCloseTo(
@@ -163,9 +163,32 @@ describe('tm-page-header', () => {
     );
   });
 
+  it('keeps every part inside the title row and the title at a readable width, at every width from 300 to 600 px', async () => {
+    const { fixture, host, root } = await setupTight();
+    // The floor the stylesheet gives the title: 96 px, or the title's whole text when shorter.
+    const floor = 96;
+    const title = root.querySelector('h1')!;
+    for (let width = 300; width <= 600; width += 10) {
+      host.width.set(width);
+      await fixture.whenStable();
+      const row = root.querySelector('.tm-page-header__title-row')!.getBoundingClientRect();
+      for (const part of Array.from(root.querySelectorAll('.tm-page-header__title-row > *'))) {
+        const box = part.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) {
+          continue; // a slot left out while empty
+        }
+        expect(box.left, `${part.className} at ${width} px`).toBeGreaterThanOrEqual(row.left - 0.5);
+        expect(box.right, `${part.className} at ${width} px`).toBeLessThanOrEqual(row.right + 0.5);
+      }
+      expect(title.getBoundingClientRect().width, `the title at ${width} px`).toBeGreaterThanOrEqual(
+        Math.min(floor, title.scrollWidth) - 0.5,
+      );
+    }
+  });
+
   it('keeps the title row on one line while its parts fit, the title ellipsized first', async () => {
     const { fixture, host, root } = await setupTight();
-    host.width.set(560);
+    host.width.set(600);
     await fixture.whenStable();
     const title = root.querySelector('h1')!;
     const extra = root.querySelector('.tight-badge')!.getBoundingClientRect();

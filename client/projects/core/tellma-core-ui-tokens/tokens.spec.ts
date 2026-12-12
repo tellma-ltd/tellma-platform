@@ -444,7 +444,7 @@ describe('tmEmitCss', () => {
     expect(dark.has('--radius-sm')).toBe(false);
   });
 
-  it('reads secondary and muted text at 4.5:1 or more on every surface text sits on, in both schemes', () => {
+  it('reads secondary and muted text at 4.5:1 or more on the page, subtle, sunken, card and hover surfaces, in both schemes', () => {
     const surfaces = [
       '--surface-page',
       '--surface-subtle',

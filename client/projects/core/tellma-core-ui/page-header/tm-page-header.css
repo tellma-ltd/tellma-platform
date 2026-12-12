@@ -90,12 +90,15 @@
 }
 
 /* The h1: 16 px semibold on one line, ellipsized before anything else in
-   the row gives way. Its basis is zero, so its length never wraps a line:
-   it takes the room its line leaves, up to its own width, and its growth
+   the row gives way. Its basis is a readable floor, 96 px (--space-24),
+   capped at its own width: a line keeps the end slot only while the title keeps that floor
+   (or its whole text, when shorter), so the end slot wraps before the title
+   shrinks to a sliver, and a longer title never wraps a line by its length.
+   On its line it takes the room left, up to its own width, and its growth
    factor is far above the end slot's, so it reaches that width before the
    end slot grows into the rest (a search field filling a phone's row). */
 .tm-page-header [tmPageTitle] {
-  flex: 10000 1 0;
+  flex: 10000 1 var(--space-24);
   min-inline-size: 0;
   max-inline-size: max-content;
   margin: 0;
