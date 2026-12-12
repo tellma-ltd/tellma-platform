@@ -386,6 +386,12 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-524 — Stored report and dashboard title rows move when their record lands (question for Ahmad)
+
+2026-12-12. PC-FB04 fixed the rest of PC-F181's warm-launch shifts. For a stored report it excused the parameter band arriving with the record, as spec 0034 §3.2 step 2 allows and as D-518 did for dashboards. One shift is left on both pages: the title row moves when the record lands, because the title's width isn't known until then. The stored report's test keeps a pin narrowed to the title row, and so does dashboard-geometry's (PC-F197). **Question for Ahmad:** (a) excuse the title row's arrival like the band; (b) remember the last title per record and draw it in the first frame; or (c) change the page header so its end slot doesn't move with the title's width.
+
+Addendum (PC-FB04 R1): spec 0034 §15 has a no-shift rule that the title row's move breaks; it's the same gap as PC-F197 and D-518. PC-F186's `ngsw-bypass` header also isn't in 0024 §10.2's header table. **Question for Ahmad:** amend that table (docs/ is his).
+
 ## D-523 — PC-B10 (reports batch review): rulings for Ahmad
 
 2026-12-12. PC-B10 found 11 issues (0/6/5) and fixed them all in 1d7b9e01. Its first CI run failed on a fourth context writer and the goldens; ca98b5c1 fixed both and went green. Its push to platform-core was rejected because PC-FB02 had landed first, so it merged, re-recorded the goldens, and left the landing to the orchestrator. PC-B10 and PC-FB03 ran CI at the same time (D-087 drift); the second to finish re-merges. **Questions for Ahmad:**
@@ -429,6 +435,10 @@ Addendum (fix1 8c46058e): to match share-dialog counts to tiles by key (R1-6), `
 2026-12-11. PC-FB01's fix for PC-F186 sends every API call with Angular's `ngsw-bypass` header, so the browser routes it past the service worker. That is needed because Chromium never passes a page's abort on to the worker's own upstream fetch. With the fix, `@tellma/core`'s primary bundle measured 58.02 KB against its 58 KB ceiling (57.95 KB without it). Under D-517 the item was dropped from the batch, back to todo, and the rest of the batch went on. The patch is kept in the orchestrator scratchpad (PC-FB01-F186.patch, plus PC-FB01-F186-docs.patch for its two doc paragraphs).
 
 **Question for Ahmad:** raise the core primary ceiling from 58 to 58.1 KB for this fix, or have a later batch free about 30 bytes elsewhere in that bundle first? Until then `run-supersede` keeps its test.fail at the upstream-cancel step.
+
+Addendum (PC-FB04 integrate): warm-launch's held-relay test showed that the bypass header also sent the pagehide keepalive telemetry past the worker relay that 0024 designs for unload, and the browser then cancels it. The orchestrator chose to keep that send (and any send meant to outlive the page) on the worker, since abort propagation means nothing there. It is a small integration-time correction to PC-F186, covered by the restored relay test and a new unit test, and not re-reviewed (D-517: Review 1 only).
+
+Second addendum (PC-FB04 CI fix 4827c29c): CI 48954033677 showed held preference writes reaching the server (stored with a 499) once ordinary calls bypassed the worker, so leaked `cols`, `size` and `view` keys turned up in later search addresses. The bypass is now narrowed to calls a caller can abort: reads, downloads, blob reads and uploads. Writes and keepalive sends stay with the worker, as every request did before PC-F186. Aborts still reach the server for superseded reads, which is what PC-F186 is about. Reads past the worker land before the lazily loaded return code on a cold worker, so the first rows now wait for it. The fixture app's initialJs warn level went 243 → 243.5 (budgetNotes), the D-519 cost; its error level and Acme's 245 are unchanged. corePrimaryFirstFrame is at 56.49/56.5.
 
 PC-FB01 also split two `outgoing-emails` steps that passed only because the page had no CSP: the email's `data:` font (PC-F172) and a link the email aims at its own frame, blocked by `frame-src` (new PC-F200). Both are pinned under PC-F172's ruling.
 
