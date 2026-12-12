@@ -50,6 +50,19 @@ const SCHEDULED_FROM: Readonly<Record<AcmeLanguage, string>> = {
 };
 
 /**
+ * A region whose dates read otherwise than the default region's on every
+ * day, by language, or `null` to take the first whose sample differs. The
+ * sample's numeric date cannot tell English's default, the United Kingdom,
+ * from the United States on a day whose day and month are equal, such as
+ * 12/12: the first region whose sample then differs may differ in its
+ * number alone, and the membership's date reads as before.
+ */
+const REGION_READING_OTHERWISE: Readonly<Record<AcmeLanguage, string | null>> = {
+  en: 'United States',
+  ar: null,
+};
+
+/**
  * Waits for the next write of the user's own language and region, failing
  * with the step's name when none comes back in time.
  *
@@ -278,7 +291,8 @@ test.describe('my settings', () => {
       await region.click();
       const options = page.getByRole('option');
       await expect(options.nth(1)).toBeVisible();
-      // Each option is a region's name over a date in its format: the first whose date differs from the default's.
+      // Each option is a region's name over a date in its format: the language's region whose dates always read
+      // otherwise, else the first whose date differs from the default's.
       const texts = await options.allInnerTexts();
       const lines = (option: string): string[] =>
         option
@@ -288,9 +302,16 @@ test.describe('my settings', () => {
       const detail = (option: string): string => lines(option).slice(1).join(' ');
       const name = /\((.+)\)/u.exec(texts[0] ?? '')?.[1];
       const mine = texts.find((option, index) => index > 0 && lines(option)[0] === name) ?? '';
-      const target = texts.findIndex(
-        (option, index) => index > 0 && detail(option) !== '' && detail(option) !== detail(mine),
+      const preferred = texts.findIndex(
+        (option, index) => index > 0 && lines(option)[0] === REGION_READING_OTHERWISE[lang],
       );
+      const target =
+        preferred > 0
+          ? preferred
+          : texts.findIndex(
+              (option, index) =>
+                index > 0 && detail(option) !== '' && detail(option) !== detail(mine),
+            );
       expect(target).toBeGreaterThan(0);
       const written = nextLocaleWrite(page, 'the region pick');
       await options.nth(target).click();
