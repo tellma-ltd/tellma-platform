@@ -233,6 +233,7 @@ let tiles = 0;
     .tm-dashboard-tile__view-all {
       color: var(--text-link);
       font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       line-height: var(--card-line-height);
       text-decoration: none;
       white-space: nowrap;

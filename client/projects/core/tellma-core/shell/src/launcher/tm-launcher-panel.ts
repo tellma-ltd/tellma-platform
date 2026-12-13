@@ -53,6 +53,7 @@ import { tmPushEscapeDismissal, ɵtmOpenModals, ɵtmRaiseTopLayer, ɵtmWatchModa
 import Search from 'lucide/dist/esm/icons/search.mjs';
 
 import { tmPinHref, tmPinLabel, tmPinsView } from '../pins/tm-pin-rules';
+import { tmPageNames } from '../tm-page-names';
 import { TM_LAUNCHER_COMMANDS } from './tm-launcher-commands';
 import {
   tmLauncherCandidates,
@@ -491,6 +492,8 @@ let nextPanel = 0;
 export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
   readonly #l10n = inject(TmLocalization);
   readonly #navigation = inject(TmNavigation);
+  // The app's names for the platform's pages, which a pin without its own label shows.
+  readonly #names = tmPageNames();
   readonly #recents = inject(TM_LAUNCHER_RECENTS);
   readonly #pieces = inject(TM_LAUNCHER_PIECES);
   readonly #prefs = inject(TmPreferences);
@@ -586,10 +589,9 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
     if (t === null) {
       return [];
     }
-    const label = (href: string): string | undefined => this.#navigation.byHref(href)?.label;
     return tmPinsView(this.#pinsDoc())
       .items.flatMap((item): readonly TmPin[] => ('folder' in item ? item.items : [item]))
-      .map((pin) => ({ pin, href: tmPinHref(t, pin.url), label: tmPinLabel(pin, label, t) }))
+      .map((pin) => ({ pin, href: tmPinHref(t, pin.url), label: tmPinLabel(pin, this.#names, t) }))
       .filter(({ href }) => this.#navigation.resolve(href) === 'ok');
   });
 

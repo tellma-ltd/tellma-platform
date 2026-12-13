@@ -35,6 +35,7 @@ import {
   tmPinUrl,
   tmPinsView,
 } from './tm-pin-rules';
+import { tmPageNames } from '../tm-page-names';
 
 // The user's pins in the routed tenant (spec 0027 §8.2 to §8.5): the bar's
 // items as views that carry each pin's label, state and current flag as
@@ -153,6 +154,8 @@ export class TmPins {
   readonly #prefs = inject(TmPreferences);
   readonly #urls = inject(TmUrls);
   readonly #navigation = inject(TmNavigation);
+  // The app's names for the platform's pages, which a pin without its own label shows.
+  readonly #names = tmPageNames();
   readonly #contexts = inject(TmPageContexts);
   readonly #telemetry = inject(TmTelemetry);
   readonly #cache = inject(TmLaunchCache);
@@ -445,7 +448,7 @@ export class TmPins {
       id: pin.id,
       href,
       folderId,
-      label: computed(() => tmPinLabel(pin, (entry) => this.#navigation.byHref(entry)?.label, tenantId)),
+      label: computed(() => tmPinLabel(pin, this.#names, tenantId)),
       state: computed(() => this.#navigation.resolve(href)),
       current: computed(() => this.#currentId() === pin.id),
     };

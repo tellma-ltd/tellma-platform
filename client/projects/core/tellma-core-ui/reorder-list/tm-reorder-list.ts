@@ -79,6 +79,12 @@ function moved<T>(list: readonly T[], from: number, to: number): readonly T[] {
  * top and Move to bottom. Focus stays on the item's handle as it moves,
  * and each step is announced.
  *
+ * The handle centres in its row. A row whose content can grow taller
+ * than one line, such as one holding a nested list, keeps its handle
+ * level with its first line when the consumer sets the inherited
+ * `--tm-reorder-handle-offset` custom property to the handle's distance
+ * from the row's block start.
+ *
  * A move writes a new `items` array and emits `moved`. A drop of an
  * accepted external kind emits `received` with the insertion index; the
  * consumer inserts the item.

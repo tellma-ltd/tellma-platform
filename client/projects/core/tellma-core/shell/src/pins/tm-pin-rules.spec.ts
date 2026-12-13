@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { TmNavigation, TmPreferences, tmPinsKey, type TmPin, type TmPinFolder, type TmPinItem, type TmPinsDoc } from '@tellma/core';
 
 import { tmAppRig, tmNavigate, tmSettle, TM_T17_DOCS } from '../../../src/routes/tm-app.testing.util';
+import { tmPageNames } from '../tm-page-names';
 import { tmPinsRenameFolder } from './tm-manage-pins-dialog';
 import {
   TM_PIN_LIMITS,
@@ -308,6 +309,20 @@ describe("the pinned bar's rules", () => {
         ['Gone', 'unavailable'],
       ]);
       expect(tmCurrentPin(view.items, tmPinUrl('/17/centers?page=4'))?.id).toBe('a0000001');
+    });
+
+    it("names a pin after the platform page's own title in the active language, not the title it was pinned with", async () => {
+      await tmAppRig({ strings: { en: { SettingCategory_general: 'General' } } });
+      await tmNavigate('/17');
+      await tmSettle();
+      const entryLabel = TestBed.runInInjectionContext(tmPageNames);
+      const home = pin('a0000001', '', { title: 'الرئيسية' });
+      expect(tmPinLabel(home, entryLabel, 17)).toBe('Home');
+      expect(tmPinLabel({ ...home, label: 'Start' }, entryLabel, 17)).toBe('Start');
+      // A settings category by its tab's label.
+      expect(tmPinLabel(pin('a0000002', 'settings/general', { title: 'عام' }), entryLabel, 17)).toBe('General');
+      // A record names itself after its data, so its pin keeps the title it was pinned with.
+      expect(tmPinLabel(pin('a0000003', 'centers/5', { title: 'Center 5' }), entryLabel, 17)).toBe('Center 5');
     });
   });
 });

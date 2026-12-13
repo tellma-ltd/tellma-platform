@@ -24,6 +24,7 @@ import {
   tmPreferenceKey,
   ɵTM_API_HOST,
 } from '@tellma/core';
+import { ɵtmPageNames } from '@tellma/core/shell';
 
 // Recently visited pages (spec 0025 §13): the pages the user last visited in
 // the routed tenant, at most ten, kept in the write-behind preference
@@ -31,7 +32,8 @@ import {
 // page whose context (`TmPageContexts.current`) is of a listed kind, not the
 // drill-through list nor a record's create page (`/:t/:segment/new`, which a
 // dashboard's context also stands over), and stays current for 2 s while the document is
-// visible. The launcher entry of a page names and draws it, and the
+// visible. The app names a page (its launcher entry, else its route's fixed
+// title), the launcher entry draws it, and the
 // navigation registry's `resolve` filters the list on read, so a page whose
 // access returns comes back. A tab keeps
 // its own visits while they are among the ten and merges them back into a
@@ -44,7 +46,7 @@ export interface TmRecentPage {
   readonly url: string;
   /** The page's family. */
   readonly kind: TmPageKind;
-  /** The launcher entry's label in the active language, else the title as displayed at the visit. */
+  /** The app's name for the page in the active language (its launcher entry's, else its route's fixed title), else the title as displayed at the visit. */
   readonly title: Signal<string>;
   /** The launcher entry's icon, else `null`: the consumer picks one by kind. */
   readonly icon: string | null;
@@ -147,6 +149,8 @@ function relative(url: string): string {
 @Injectable({ providedIn: 'root' })
 export class TmRecents {
   readonly #navigation = inject(TmNavigation);
+  // The names of the launcher's entries and the platform's pages, which a stored title gives way to.
+  readonly #names = ɵtmPageNames();
   readonly #now = inject(TM_NOW);
   readonly #prefs = inject(TmPreferences);
   readonly #refresher = inject(TmCacheRefresher);
@@ -160,8 +164,9 @@ export class TmRecents {
       : this.#stored()
           .map(({ p, k, t: at, n }) => {
             const url = `/${t}/${p}`;
-            const entry = this.#navigation.byHref(url);
-            return { url, kind: k, title: signal(entry?.label ?? n).asReadonly(), icon: entry?.icon ?? null, visitedAt: at * 1_000 };
+            // The app's name in the active language, as a pin's, else the title stored at the visit.
+            const title = signal(this.#names(url) ?? n).asReadonly();
+            return { url, kind: k, title, icon: this.#navigation.byHref(url)?.icon ?? null, visitedAt: at * 1_000 };
           })
           // Filtered on read: the stored list keeps a page for when access returns. A create page
           // that an earlier version counted is dropped here too.
