@@ -293,9 +293,7 @@
    row-end cell draws in its place. Forced colours draw every rule opaque,
    where a second layer changes nothing, and keep the cells' own. */
 @media not (forced-colors: active) {
-  .tm-grid__scroller--readonly .tm-grid__row:not(.tm-grid__row--outlier) > .tm-grid__cell,
-  .tm-grid__scroller--readonly .tm-grid__row:not(.tm-grid__row--outlier) > .tm-grid__checkcell,
-  .tm-grid__scroller--readonly .tm-grid__row:not(.tm-grid__row--outlier) > .tm-grid__rowhdr {
+  .tm-grid__scroller--readonly .tm-grid__row:not(.tm-grid__row--outlier) > :is(.tm-grid__cell, .tm-grid__checkcell, .tm-grid__rowhdr) {
     border-block-end-color: transparent;
   }
 }
@@ -331,8 +329,7 @@
    same weight) wins over it. */
 @media (hover: hover) {
   .tm-grid__scroller--rows .tm-grid__row:hover:where(:not(.tm-grid__row--checked)),
-  .tm-grid__scroller--rows .tm-grid__row:hover:where(:not(.tm-grid__row--checked)) > .tm-grid__cell,
-  .tm-grid__scroller--rows .tm-grid__row:hover:where(:not(.tm-grid__row--checked)) > .tm-grid__checkcell {
+  .tm-grid__scroller--rows .tm-grid__row:hover:where(:not(.tm-grid__row--checked)) > :is(.tm-grid__cell, .tm-grid__checkcell) {
     background-color: var(--grid-active-row-bg);
   }
 
@@ -365,11 +362,9 @@
    outweigh the checked row's system fill, so it applies outside them only. */
 @media not (forced-colors: active) {
   .tm-grid__scroller:focus-within .tm-grid__row--active,
-  .tm-grid__scroller:focus-within .tm-grid__row--active > .tm-grid__cell,
-  .tm-grid__scroller:focus-within .tm-grid__row--active > .tm-grid__checkcell,
+  .tm-grid__scroller:focus-within .tm-grid__row--active > :is(.tm-grid__cell, .tm-grid__checkcell),
   :host-context(.tm-grid--keyed) .tm-grid__row--active,
-  :host-context(.tm-grid--keyed) .tm-grid__row--active > .tm-grid__cell,
-  :host-context(.tm-grid--keyed) .tm-grid__row--active > .tm-grid__checkcell {
+  :host-context(.tm-grid--keyed) .tm-grid__row--active > :is(.tm-grid__cell, .tm-grid__checkcell) {
     background-color: var(--grid-active-row-bg);
   }
 
