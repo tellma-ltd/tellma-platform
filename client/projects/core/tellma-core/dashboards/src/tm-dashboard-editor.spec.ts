@@ -39,7 +39,8 @@ import { TmDashboardPage } from './tm-dashboard-page';
 // gallery's two lists, its Reports list's two groups, and an added tile's
 // place, focus and announcement, a required parameter that nothing feeds
 // opening the widget's dialog, which refuses its report default; the
-// settings dialog's warning before removing a parameter tiles bind; a
+// settings dialog's warning before removing a parameter tiles bind, its
+// format fields by display, and a Save's error on a parameter shown on it; a
 // refused Save's problems on the tiles and in the summary, a stored report
 // the saver cannot read worded as such; and the editor's telemetry.
 
@@ -1182,6 +1183,75 @@ describe('the dashboard editor', () => {
     expect(await settings.getType('Center')).toBe('Number');
     expect(JSON.parse(String(details().model()['parametersJson']))).toEqual([CUSTOMER, { key: 'Center', type: 'Numeric', entity: 'gl.Center' }]);
     await settings.done();
+  });
+
+  it("offers decimals and grouping only on a number's displays, and keeps decimals within the server's bounds", async () => {
+    const declared: readonly TmJsonObject[] = [
+      { key: 'Amount', type: 'Numeric', display: 'number' },
+      { key: 'Count', type: 'Numeric', display: 'integer' },
+      { key: 'Share', type: 'Numeric', display: 'percent' },
+      { key: 'Month', type: 'Numeric', display: 'monthName' },
+      { key: 'Note', type: 'String' },
+      { key: 'Flag', type: 'Bool' },
+      { key: 'AsOf', type: 'Date' },
+    ];
+    rig.api.respond('dashboards/get', () => readBound(declared, [CUSTOMER]));
+    await edit();
+    const settings = await openSettings();
+    await tmSettle();
+    const offered = (key: string): string[] =>
+      [...document.querySelectorAll(`tm-dashboard-settings [data-parameter="${key}"] [data-format]`)].map((field) => field.getAttribute('data-format')!);
+
+    expect(Object.fromEntries(declared.map(({ key }) => [String(key), offered(String(key))]))).toEqual({
+      Amount: ['decimals', 'grouping'],
+      Count: ['grouping'],
+      Share: ['decimals', 'grouping'],
+      Month: [],
+      Note: [],
+      Flag: [],
+      AsOf: [],
+    });
+
+    // Typed past the most the server takes, the decimals are written as that most.
+    const input = document.querySelector<HTMLInputElement>('tm-dashboard-settings [data-parameter="Amount"] [data-format="decimals"] input')!;
+    input.focus();
+    input.value = '9';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await tmSettle();
+    const amount = (JSON.parse(String(details().model()['parametersJson'])) as TmJsonObject[])[0]!;
+    expect(amount['format']).toEqual({ decimals: 6 });
+    await settings.done();
+  });
+
+  it("shows a Save's error on a parameter on that parameter, and focuses its key", async () => {
+    rig.api.respond('dashboards/get', () => readBound([CUSTOMER, { key: 'Region', type: 'String' }, { key: 'Segment', type: 'String' }], [CUSTOMER]));
+    await edit();
+    // An edit, so the Save has something to send.
+    await (await (await canvas()).getTile({ key: 'w42' })).pressKey('ArrowDown', { shift: true });
+    await tmSettle();
+    const summaryHarness = await refuse(
+      {
+        path: 'entities[0].parametersJson',
+        code: 'Dashboard.ParameterKeyDuplicate',
+        message: 'The key of parameter 2 is already used by another parameter.',
+        arguments: { index: 1, position: 2 },
+      },
+      { path: 'entities[0].parametersJson', code: 'Dashboard.TooManyParameters', message: 'Too many parameters.', arguments: { max: 20 } },
+    );
+
+    await (await summaryHarness.getItems())[0]!.activate();
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-settings') !== null, 'the settings open');
+    await tmSettleUntil(() => document.activeElement?.closest('[data-parameter]') != null, "a parameter's key takes focus");
+    const texts = (selector: string): string[] => [...document.querySelectorAll(selector)].map((element) => element.textContent?.trim() ?? '');
+
+    expect(texts('tm-dashboard-settings [data-parameter="Region"] .tm-dashboard-settings__error')).toEqual(['The key of parameter 2 is already used by another parameter.']);
+    expect(texts('tm-dashboard-settings [data-parameter="Customer"] .tm-dashboard-settings__error')).toEqual([]);
+    expect(texts('tm-dashboard-settings [data-parameter="Segment"] .tm-dashboard-settings__error')).toEqual([]);
+    // The one that names no parameter stays above the list.
+    expect(texts('tm-dashboard-settings .tm-dashboard-settings__parameters > .tm-dashboard-settings__error')).toEqual(['Too many parameters.']);
+    expect(document.activeElement?.closest('[data-parameter]')?.getAttribute('data-parameter')).toBe('Region');
+    expect(document.activeElement?.classList.contains('tm-dashboard-settings__key')).toBe(true);
+    await (await documentLoader().getHarness(TmDashboardSettingsHarness)).done();
   });
 
   it('hands a new tile its result after a Save stores it, so the grid does not run it again', async () => {

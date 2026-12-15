@@ -18,6 +18,7 @@ import {
   type TmPartition,
   type TmStoredDoc,
   type TmTenantFacts,
+  TmUrls,
   ɵTM_API_HOST,
 } from '@tellma/core';
 import { provideTellmaStateTesting, provideTellmaTesting, TmFakeApi, TmFakeTabBus } from '@tellma/core-testing';
@@ -69,6 +70,8 @@ async function setUp(bag: Readonly<Record<string, string>> = {}): Promise<TmRig>
       { provide: ɵTM_API_HOST, useValue: host },
       { provide: TM_NOW, useValue: () => Date.now() },
       { provide: TmNavigation, useValue: navigation },
+      // The route table, as far as recents read it: the dashboards' create route, and a page elsewhere.
+      { provide: TmUrls, useValue: { describe: (url: string) => (url === '/17/dashboards/new' ? { kind: 'create', entity: 'core.Dashboard' } : { kind: 'page' }) } },
     ],
   });
   await TestBed.inject(Router).navigateByUrl('/17/centers');
@@ -172,6 +175,18 @@ describe('TmRecents', () => {
     await rig.visit('/17/list/centers', 'search', 'Centers', true);
     await tick(2_000);
     expect(urls(rig)).toEqual(['/17/credit-review', '/17/roles', '/17/settings/general', '/17/dashboards/7', '/17/reports/42', '/17/centers']);
+  });
+
+  it("never counts a record's create route, though a page of a listed kind serves it; the saved record's page counts", async () => {
+    const rig = await setUp();
+    await rig.visit('/17/dashboards/new?clone=7', 'dashboard', 'New dashboard');
+    await tick(2_000);
+    expect(urls(rig)).toEqual([]);
+    expect(rig.stored()).toBeUndefined();
+
+    await rig.visit('/17/dashboards/8', 'dashboard', 'Sales overview');
+    await tick(2_000);
+    expect(urls(rig)).toEqual(['/17/dashboards/8']);
   });
 
   it('never counts a page left, or hidden, before 2 s; showing it again starts the 2 s afresh', async () => {

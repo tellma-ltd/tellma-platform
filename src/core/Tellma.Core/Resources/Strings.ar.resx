@@ -1743,16 +1743,16 @@
     <value>يمكن أن تحتوي لوحة المعلومات على {max, number} معاملًا على الأكثر.</value>
   </data>
   <data name="Dashboard_ParameterKeyInvalid" xml:space="preserve">
-    <value>يجب أن يبدأ مفتاح المعامل {index, number} بحرف وأن يحتوي على 64 حرفًا أو رقمًا أو شرطة سفلية على الأكثر.</value>
+    <value>يجب أن يبدأ مفتاح المعامل {position, number} بحرف وأن يحتوي على 64 حرفًا أو رقمًا أو شرطة سفلية على الأكثر.</value>
   </data>
   <data name="Dashboard_ParameterKeyDuplicate" xml:space="preserve">
-    <value>مفتاح المعامل {index, number} مستخدم بالفعل في معامل آخر.</value>
+    <value>مفتاح المعامل {position, number} مستخدم بالفعل في معامل آخر.</value>
   </data>
   <data name="Dashboard_ParameterEntityInvalid" xml:space="preserve">
-    <value>لا يمكن للمعامل {index, number} الاختيار إلا من قائمة يمكن البحث فيها، وفقط عندما يكون نوعه رقميًا.</value>
+    <value>لا يمكن للمعامل {position, number} الاختيار إلا من قائمة يمكن البحث فيها، وفقط عندما يكون نوعه رقميًا.</value>
   </data>
   <data name="Dashboard_ParameterDisplayInvalid" xml:space="preserve">
-    <value>{rule, select, enum-source {يعرض المعامل {index, number} تسميات: أعطه قائمة مسماة أو خياراته الخاصة.} unknown-enum {يعرض المعامل {index, number} تسميات من قائمة غير موجودة.} choice {أحد خيارات المعامل {index, number} غير صالح.} other {طريقة عرض المعامل {index, number} لا تناسب نوعه.}}</value>
+    <value>{rule, select, enum-source {يعرض المعامل {position, number} تسميات: أعطه قائمة مسماة أو خياراته الخاصة.} unknown-enum {يعرض المعامل {position, number} تسميات من قائمة غير موجودة.} choice {أحد خيارات المعامل {position, number} غير صالح.} other {طريقة عرض المعامل {position, number} لا تناسب نوعه.}}</value>
   </data>
   <data name="Dashboard_WidgetTypeUnknown" xml:space="preserve">
     <value>نوع العنصر «{type}» غير متاح.</value>
@@ -1770,7 +1770,7 @@
     <value>هذا العنصر لا يتسع في شبكة لوحة المعلومات.</value>
   </data>
   <data name="Dashboard_WidgetsOverlap" xml:space="preserve">
-    <value>يتداخل هذا العنصر مع العنصر {other, number}.</value>
+    <value>يتداخل هذا العنصر مع العنصر {otherPosition, number}.</value>
   </data>
   <data name="Dashboard_SettingsInvalid" xml:space="preserve">
     <value>إعدادات هذا العنصر غير صالحة.</value>

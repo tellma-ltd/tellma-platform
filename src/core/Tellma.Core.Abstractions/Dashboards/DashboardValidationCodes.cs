@@ -17,8 +17,8 @@ namespace Tellma.Core.Abstractions.Dashboards
         /// <summary>
         ///     The parameters document is not a list of parameters: it does not parse, exceeds 32 KB, or
         ///     an item has an unknown member, lacks its key or type, or names a type outside the report
-        ///     parameters' vocabulary. Argument: <c>index</c>, the item's index, absent when the whole
-        ///     document is at fault.
+        ///     parameters' vocabulary. Arguments: <c>index</c>, the item's zero-based index, and
+        ///     <c>position</c>, its one-based position, both absent when the whole document is at fault.
         /// </summary>
         public const string ParametersInvalid = "Dashboard.ParametersInvalid";
 
@@ -27,22 +27,24 @@ namespace Tellma.Core.Abstractions.Dashboards
 
         /// <summary>
         ///     A parameter's key is not a letter followed by up to 63 letters, digits and underscores.
-        ///     Argument: <c>index</c>, the parameter's index.
+        ///     Arguments: <c>index</c>, the parameter's zero-based index; <c>position</c>, its one-based position.
         /// </summary>
         public const string ParameterKeyInvalid = "Dashboard.ParameterKeyInvalid";
 
-        /// <summary>Two parameters' keys differ only in case, or not at all. Argument: <c>index</c>, the later parameter's index.</summary>
+        /// <summary>Two parameters' keys differ only in case, or not at all. Arguments: <c>index</c>, the later parameter's zero-based index; <c>position</c>, its one-based position.</summary>
         public const string ParameterKeyDuplicate = "Dashboard.ParameterKeyDuplicate";
 
         /// <summary>
         ///     A parameter names an entity though it is not numeric, or names an entity that is no
-        ///     top-level entity serving queries. Argument: <c>index</c>, the parameter's index.
+        ///     top-level entity serving queries. Arguments: <c>index</c>, the parameter's zero-based index;
+        ///     <c>position</c>, its one-based position.
         /// </summary>
         public const string ParameterEntityInvalid = "Dashboard.ParameterEntityInvalid";
 
         /// <summary>
         ///     A parameter's display or format breaks a rule of report parameters' displays.
-        ///     Arguments: <c>index</c>, the parameter's index; <c>rule</c>, the rule broken:
+        ///     Arguments: <c>index</c>, the parameter's zero-based index; <c>position</c>, its one-based
+        ///     position; <c>rule</c>, the rule broken:
         ///     <c>display</c>, a display or format its type does not take; <c>enum-source</c>, an enum
         ///     display without exactly one source of labels; <c>unknown-enum</c>, a named enum that
         ///     does not exist; <c>choice</c>, an inline choice that is malformed.
@@ -73,7 +75,7 @@ namespace Tellma.Core.Abstractions.Dashboards
         /// <summary>A widget lies outside the grid: its columns past the twelfth, its height outside 1 to 24 rows, or its row outside 0 to 1,000.</summary>
         public const string WidgetOutOfGrid = "Dashboard.WidgetOutOfGrid";
 
-        /// <summary>Two widgets overlap. Argument: <c>other</c>, the index of the earlier widget it overlaps.</summary>
+        /// <summary>Two widgets overlap. Arguments: <c>other</c>, the zero-based index of the earlier widget it overlaps; <c>otherPosition</c>, that widget's one-based position.</summary>
         public const string WidgetsOverlap = "Dashboard.WidgetsOverlap";
 
         /// <summary>

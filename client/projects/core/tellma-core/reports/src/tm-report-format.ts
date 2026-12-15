@@ -43,6 +43,19 @@ interface TmReportLabelled {
   readonly labelKey?: string;
 }
 
+// Spec 0033 §4.6: decimals and grouping suit only the number displays, and
+// decimals run from 0 to 6. The report studio and the dashboard's settings
+// read these, so the editors offer exactly the members the server takes.
+
+/** The displays whose values take decimals. Internal: the editors of a display's format read it. */
+export const ɵTM_REPORT_DECIMAL_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set<TmReportDisplay>(['number', 'percent']);
+
+/** The displays whose values take digit grouping. Internal: the editors of a display's format read it. */
+export const ɵTM_REPORT_GROUPED_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set<TmReportDisplay>([...ɵTM_REPORT_DECIMAL_DISPLAYS, 'integer']);
+
+/** The most digits after the point a format may ask for. Internal: the editors of a display's format read it. */
+export const ɵTM_REPORT_MAX_DECIMALS = 6;
+
 /** The exact formatters made so far, by locale and options. */
 const FORMATTERS = new Map<string, Intl.NumberFormat>();
 
@@ -86,7 +99,7 @@ export function ɵtmReportDefaultDecimals(display: 'number' | 'integer' | 'perce
   if (display === 'integer') {
     return 0;
   }
-  return Math.min(6, Math.max(0, (scale ?? 6) - (display === 'percent' ? 2 : 0)));
+  return Math.min(ɵTM_REPORT_MAX_DECIMALS, Math.max(0, (scale ?? 6) - (display === 'percent' ? 2 : 0)));
 }
 
 /**

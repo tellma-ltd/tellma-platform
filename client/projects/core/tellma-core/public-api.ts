@@ -473,6 +473,9 @@ export { tmRoutedTenant as ɵtmRoutedTenant } from './src/launch/tm-routed-tenan
 // The inline view a lazy body shows when its chunk does not load
 // (client-outdated or offline, after the worker's update check), which the
 // entry points' shells share with the route host; not for app code.
+// Whether a failed load was a module, which only a new document recovers
+// from, as the route host's Try again decides; not for app code.
+export { tmIsChunkError as ɵtmIsChunkError } from './src/app/tm-chunk-error';
 export {
   TM_ROUTE_ERROR_VIEWS as ɵTM_ROUTE_ERROR_VIEWS,
   TmRouteError as ɵTmRouteError,

@@ -100,7 +100,7 @@ namespace Tellma.Core.Tests.Dashboards
             ValidationError error = Assert.Single(Check(Row(parameters: $$"""[ { "key": "Kept", "type": "String" }, {{item}} ]""")));
 
             Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParametersInvalid), (error.Path.ToString(), error.Code));
-            Assert.Equal(1, error.Arguments["index"]);
+            Assert.Equal((1, 2), (error.Arguments["index"], error.Arguments["position"]));
         }
 
         [Theory]
@@ -142,7 +142,7 @@ namespace Tellma.Core.Tests.Dashboards
         {
             ValidationError error = Assert.Single(Check(Row(parameters: $$"""[ { "key": "{{key}}", "type": "Date" } ]""")));
 
-            Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParameterKeyInvalid, 0), (error.Path.ToString(), error.Code, error.Arguments["index"]));
+            Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParameterKeyInvalid, 0, 1), (error.Path.ToString(), error.Code, error.Arguments["index"], error.Arguments["position"]));
         }
 
         [Fact]
@@ -150,7 +150,7 @@ namespace Tellma.Core.Tests.Dashboards
         {
             ValidationError error = Assert.Single(Check(Row(parameters: /*lang=json,strict*/ """[ { "key": "AsOf", "type": "Date" }, { "key": "asof", "type": "Date" } ]""")));
 
-            Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParameterKeyDuplicate, 1), (error.Path.ToString(), error.Code, error.Arguments["index"]));
+            Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParameterKeyDuplicate, 1, 2), (error.Path.ToString(), error.Code, error.Arguments["index"], error.Arguments["position"]));
         }
 
         [Theory]
@@ -161,7 +161,7 @@ namespace Tellma.Core.Tests.Dashboards
         {
             ValidationError error = Assert.Single(Check(Row(parameters: $$"""[ { "key": "AsOf", "type": "Date" }, {{item}} ]""")));
 
-            Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParameterEntityInvalid, 1), (error.Path.ToString(), error.Code, error.Arguments["index"]));
+            Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParameterEntityInvalid, 1, 2), (error.Path.ToString(), error.Code, error.Arguments["index"], error.Arguments["position"]));
         }
 
         [Theory]
@@ -177,7 +177,48 @@ namespace Tellma.Core.Tests.Dashboards
             ValidationError error = Assert.Single(Check(Row(parameters: $$"""[ { "key": "AsOf", "type": "Date" }, {{item}} ]""")));
 
             Assert.Equal(("[0].ParametersJson", DashboardValidationCodes.ParameterDisplayInvalid), (error.Path.ToString(), error.Code));
-            Assert.Equal((1, rule), (error.Arguments["index"], error.Arguments["rule"]));
+            Assert.Equal((1, 2, rule), (error.Arguments["index"], error.Arguments["position"], error.Arguments["rule"]));
+        }
+
+        [Theory]
+        [InlineData(/*lang=json,strict*/ """{ "key": "P", "type": "String", "format": { "grouping": false } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "key": "P", "type": "String", "display": "text", "format": { "decimals": 2 } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "key": "P", "type": "Bool", "display": "bool", "format": { "grouping": false } }""")]
+        [InlineData(/*lang=json,strict*/ """{ "key": "P", "type": "Numeric", "display": "number", "format": { "decimals": 7 } }""")]
+        public void Decimals_and_grouping_suit_only_a_numeric_parameter_and_decimals_stay_within_six(string item)
+        {
+            ValidationError error = Assert.Single(Check(Row(parameters: $"[ {item} ]")));
+
+            Assert.Equal((DashboardValidationCodes.ParameterDisplayInvalid, 0, "display"), (error.Code, error.Arguments["index"], error.Arguments["rule"]));
+        }
+
+        [Fact]
+        public void Each_display_with_every_format_member_it_takes_has_no_errors()
+        {
+            // One parameter per type and display, each with every format member the dashboard's
+            // settings dialog offers for it: decimals for number and percent, grouping for those and
+            // integer, a calendar for a month name and a date, and a date style for a date.
+            string json = /*lang=json,strict*/ """
+                [
+                  { "key": "N1", "type": "Numeric", "display": "number", "format": { "decimals": 6, "grouping": false } },
+                  { "key": "N2", "type": "Numeric", "display": "integer", "format": { "grouping": false } },
+                  { "key": "N3", "type": "Numeric", "display": "percent", "format": { "decimals": 0, "grouping": false } },
+                  { "key": "N4", "type": "Numeric", "display": "monthName", "format": { "calendar": "uq" } },
+                  { "key": "N5", "type": "Numeric", "display": "weekdayName" },
+                  { "key": "N6", "type": "Numeric", "display": "enum", "format": { "choices": [ { "value": 1, "label": "One" } ] } },
+                  { "key": "N7", "type": "Numeric", "entity": "fixture.Widget" },
+                  { "key": "S1", "type": "String", "display": "text" },
+                  { "key": "S2", "type": "String", "display": "enum", "format": { "choices": [ { "value": "open", "label": "Open" } ] } },
+                  { "key": "B1", "type": "Bool", "display": "bool" },
+                  { "key": "B2", "type": "Bool", "display": "enum", "format": { "choices": [ { "value": true, "label": "Yes" } ] } },
+                  { "key": "D1", "type": "Date", "display": "date", "format": { "dateStyle": "long", "calendar": "et" } },
+                  { "key": "T1", "type": "DateTime" },
+                  { "key": "T2", "type": "DateTimeOffset" },
+                  { "key": "G1", "type": "Guid" }
+                ]
+                """;
+
+            Assert.Empty(Check(Row(parameters: json)));
         }
 
         [Fact]
@@ -327,7 +368,7 @@ namespace Tellma.Core.Tests.Dashboards
             if (refused)
             {
                 ValidationError error = Assert.Single(errors);
-                Assert.Equal(("[0].Widgets[1]", DashboardValidationCodes.WidgetsOverlap, 0), (error.Path.ToString(), error.Code, error.Arguments["other"]));
+                Assert.Equal(("[0].Widgets[1]", DashboardValidationCodes.WidgetsOverlap, 0, 1), (error.Path.ToString(), error.Code, error.Arguments["other"], error.Arguments["otherPosition"]));
             }
             else
             {

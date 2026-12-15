@@ -22,6 +22,7 @@ import {
   TmPageContexts,
   TmPreferences,
   tmPreferenceKey,
+  TmUrls,
   ɵTM_API_HOST,
 } from '@tellma/core';
 
@@ -30,9 +31,11 @@ import {
 // `nav.recent` so they follow the user to every tab and browser. A visit is a
 // page whose context (`TmPageContexts.current`) is of a listed kind, not the
 // drill-through list, and stays current for 2 s while the document is
-// visible. The launcher entry of a page names and draws it, and the
-// navigation registry's `resolve` filters the list on read, so a page whose
-// access returns comes back. A tab keeps
+// visible. A record's create route never counts, though a page of a listed
+// kind serves it, as the dashboard page serves a new dashboard: it is a
+// details page, and holds no record to return to. The launcher entry of a
+// page names and draws it, and the navigation registry's `resolve` filters
+// the list on read, so a page whose access returns comes back. A tab keeps
 // its own visits while they are among the ten and merges them back into a
 // list that lacks them, so a tab that started from an older stored list
 // cannot erase them.
@@ -173,6 +176,7 @@ export class TmRecents {
     const host = inject(ɵTM_API_HOST);
     const contexts = inject(TmPageContexts);
     const router = inject(Router);
+    const urls = inject(TmUrls);
     const visible = signal(host.visible());
     const stop = host.listen('document', 'visibilitychange', () => visible.set(host.visible()));
     // Each navigation that lands, so a path that changes under the same context is a visit of its own.
@@ -193,8 +197,9 @@ export class TmRecents {
       const shown = visible();
       navigated();
       untracked(() => {
-        const counts = routed !== null && routed.routeTemplate !== LIST && KINDS.includes(routed.kind);
-        const path = counts ? pathOf(router.url) : null;
+        const at = pathOf(router.url);
+        const counts = routed !== null && routed.routeTemplate !== LIST && KINDS.includes(routed.kind) && urls.describe(at)?.kind !== 'create';
+        const path = counts ? at : null;
         if (path !== this.#path) {
           this.#path = path;
           this.#counted = false;
