@@ -6,13 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { ADDITIONS_STORIES, type AdditionsStory } from '../support/additions-stories';
-import {
-  ALLOWED_MOTION,
-  REDUCED_MOTION_ALLOWED,
-  recordMotion,
-  recordedMotion,
-  type MotionRecord,
-} from '../support/motion';
+import { ALLOWED_MOTION, recordMotion, recordedMotion, type MotionRecord } from '../support/motion';
 import { appStable } from '../support/settle';
 import { storyUrl } from '../support/story-map';
 
@@ -21,9 +15,8 @@ import { storyUrl } from '../support/story-map';
  * Each story is loaded, put through every state the accessibility battery
  * opens and the key its paint probe presses, while a recorder notes every
  * animation and transition the page starts. Under
- * `prefers-reduced-motion: reduce` nothing may move but the progress bar's
- * pulse in place; without the preference only the motion the library
- * allows may run. The pins at the end prove
+ * `prefers-reduced-motion: reduce` nothing may move; without the preference
+ * only the motion the library allows may run. The pins at the end prove
  * that each allowed motion does run without the preference, so the
  * recorder is watching, and stops under `reduce`.
  */
@@ -67,12 +60,8 @@ async function exercise(
 
 for (const story of ADDITIONS_STORIES) {
   test.describe(story.id, () => {
-    test('nothing moves under reduced motion but the progress pulse', async ({ page }) => {
-      const moved = await exercise(page, story, 'reduce');
-      const unexpected = moved.filter(
-        (record) => !REDUCED_MOTION_ALLOWED.some((allowed) => allowed.matches(record)),
-      );
-      expect(unexpected).toEqual([]);
+    test('nothing moves under reduced motion', async ({ page }) => {
+      expect(await exercise(page, story, 'reduce')).toEqual([]);
     });
 
     test('only the allowed motion runs without the preference', async ({ page }) => {

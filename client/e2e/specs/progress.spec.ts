@@ -76,28 +76,18 @@ test.describe('bar', () => {
 });
 
 test.describe('reduced motion', () => {
-  test('the sweep pulses in place and the ring is static', async ({ page }) => {
+  test('the sweep and the ring are static', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(storyUrl('progress'));
-    // The sweep fills the track and pulses in strength: nothing travels.
     const sweep = await page
       .getByTestId('sweep')
       .locator('.tm-progress-bar__fill')
-      .evaluate((el) => {
-        const style = getComputedStyle(el);
-        const track = el.parentElement!.getBoundingClientRect().width;
-        return {
-          // Emulated encapsulation scopes the keyframes' name.
-          name: style.animationName.replace(/^_ngcontent-[^_]+_/, ''),
-          full: Math.abs(el.getBoundingClientRect().width - track) < 0.5,
-          transform: style.transform,
-        };
-      });
+      .evaluate((el) => getComputedStyle(el).animationName);
     const spin = await page
       .getByTestId('ring-spin')
       .locator('.tm-progress-ring__arc')
       .evaluate((el) => getComputedStyle(el).animationName);
-    expect(sweep).toEqual({ name: 'tm-progress-pulse', full: true, transform: 'none' });
+    expect(sweep).toBe('none');
     expect(spin).toBe('none');
   });
 

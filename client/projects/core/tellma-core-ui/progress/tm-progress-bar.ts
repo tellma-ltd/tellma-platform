@@ -50,10 +50,9 @@ function parseCssTime(value: string): number | null {
  * @tmGroup indicator
  * @tmA11yNotes `role="progressbar"`, named by `label` or `labelledBy`. A
  *   number sets `aria-valuenow` (0 to 100); `null` leaves it out, which
- *   reads as indeterminate. A hidden bar has no role. Under reduced motion
- *   nothing travels: the sweep becomes the whole track, pulsing in
- *   strength. The fill takes the system highlight colour under forced
- *   colours.
+ *   reads as indeterminate. A hidden bar has no role. The sweep is static
+ *   under reduced motion, and the fill takes the system highlight colour
+ *   under forced colours.
  */
 @Component({
   selector: 'tm-progress-bar',

@@ -90,27 +90,13 @@
   }
 }
 
-/* Reduced motion: no sweep, nothing that travels. The whole track fills
-   and its strength rises and falls, which says "running" without movement
-   and without pretending to a share. */
+/* Reduced motion: no sweep. The whole track fills at half strength, which
+   says "running" without pretending to a share. */
 @media (prefers-reduced-motion: reduce) {
   .tm-progress-bar__fill--sweep {
     inline-size: 100%;
-    animation: tm-progress-pulse var(--progress-sweep-duration) ease-in-out infinite alternate;
-  }
-
-  :host(:dir(rtl)) .tm-progress-bar__fill--sweep {
-    animation-name: tm-progress-pulse;
-  }
-}
-
-@keyframes tm-progress-pulse {
-  from {
-    opacity: 0.2;
-  }
-
-  to {
-    opacity: 0.8;
+    opacity: 0.5;
+    animation: none;
   }
 }
 
