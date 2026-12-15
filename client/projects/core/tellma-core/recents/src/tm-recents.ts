@@ -24,7 +24,7 @@ import {
   tmPreferenceKey,
   ɵTM_API_HOST,
 } from '@tellma/core';
-import { ɵtmPageNames } from '@tellma/core/shell';
+import { ɵtmPageNames } from '@tellma/core/page-names';
 
 // Recently visited pages (spec 0025 §13): the pages the user last visited in
 // the routed tenant, at most ten, kept in the write-behind preference

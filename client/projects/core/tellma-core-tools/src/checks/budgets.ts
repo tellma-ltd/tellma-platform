@@ -189,7 +189,14 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // button's corner count and the declared badge cells. The fixture's build
   // measured the route at 119.12 (118.25 before); Acme's went from 119.12 to
   // 120.04. The level is that measure rounded up to the next 0.5 KB.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 119.5 },
+  // Raised to 120 KB by the product owner on 2026-12-14 for that round's
+  // last fixes: the frozen row-end column, rows reaching the inline end with
+  // no reserved gutter, one rule per row and under the header, the header
+  // action's opt-in dot, the overlay keeping the focus it drops, the Cancel
+  // label on the selection bar and the active row's tint on hover. The
+  // fixture's build measured the route at 119.55 (119.12 before). The level
+  // is that measure rounded up to the next 0.5 KB.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 120 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details

@@ -71,15 +71,14 @@ test.describe('view toggle', () => {
     await selected.locator('[data-tm-checkcell] [role="checkbox"]').click();
     await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
 
-    // --- To tiles: the same page, the highlight and the selection on their tiles, nothing read ---
+    // --- To tiles: the same page and the highlight on its tile, nothing read; the tiles show no
+    // checks, so the selection is kept, with its bar, rather than shown on a tile ---
     const requests = recordEntityReads(page);
     await toggleTo(page, 'tiles');
     await expect(page).toHaveURL('/1/customers?page=2&view=tiles');
     await expect(page.locator('tm-search-host .tm-tiles__item--active')).toContainText(code);
-    await expect(page.locator('tm-search-host .tm-tiles__item--selected')).toHaveCount(1);
-    await expect(page.locator('tm-search-host .tm-tiles__item--selected')).toContainText(
-      selectedCode,
-    );
+    await expect(page.locator('tm-search-host .tm-tiles__item--selected')).toHaveCount(0);
+    await expect(page.locator('tm-search-host [data-tm-selection-count]')).toBeVisible();
     expect(await readsBeforeBarrier(page, requests), 'the toggle to tiles').toEqual([]);
 
     // --- Back to the grid: the same rows, highlight and selection, nothing read ---
@@ -87,6 +86,7 @@ test.describe('view toggle', () => {
     await expect(page).toHaveURL(/^[^?]*\/1\/customers\?page=2(&view=grid)?$/);
     await expect(gridRows(page).nth(1)).toHaveClass(/tm-grid__row--active/);
     await expect.poll(() => codeOf(page, gridRows(page).nth(1))).toBe(code);
+    await expect.poll(() => codeOf(page, gridRows(page).nth(2))).toBe(selectedCode);
     await expect(
       gridRows(page).nth(2).locator('[data-tm-checkcell] [role="checkbox"]'),
     ).toHaveAttribute('aria-checked', 'true');

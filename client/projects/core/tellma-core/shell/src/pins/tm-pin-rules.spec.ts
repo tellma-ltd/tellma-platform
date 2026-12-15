@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { TmNavigation, TmPreferences, tmPinsKey, type TmPin, type TmPinFolder, type TmPinItem, type TmPinsDoc } from '@tellma/core';
 
 import { tmAppRig, tmNavigate, tmSettle, TM_T17_DOCS } from '../../../src/routes/tm-app.testing.util';
-import { tmPageNames } from '../tm-page-names';
+import { ɵtmPageNames } from '@tellma/core/page-names';
 import { tmPinsRenameFolder } from './tm-manage-pins-dialog';
 import {
   TM_PIN_LIMITS,
@@ -315,7 +315,7 @@ describe("the pinned bar's rules", () => {
       await tmAppRig({ strings: { en: { SettingCategory_general: 'General' } } });
       await tmNavigate('/17');
       await tmSettle();
-      const entryLabel = TestBed.runInInjectionContext(tmPageNames);
+      const entryLabel = TestBed.runInInjectionContext(ɵtmPageNames);
       const home = pin('a0000001', '', { title: 'الرئيسية' });
       expect(tmPinLabel(home, entryLabel, 17)).toBe('Home');
       expect(tmPinLabel({ ...home, label: 'Start' }, entryLabel, 17)).toBe('Start');

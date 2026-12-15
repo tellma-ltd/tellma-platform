@@ -53,7 +53,7 @@ import { tmPushEscapeDismissal, ɵtmOpenModals, ɵtmRaiseTopLayer, ɵtmWatchModa
 import Search from 'lucide/dist/esm/icons/search.mjs';
 
 import { tmPinHref, tmPinLabel, tmPinsView } from '../pins/tm-pin-rules';
-import { tmPageNames } from '../tm-page-names';
+import { ɵtmPageNames } from '@tellma/core/page-names';
 import { TM_LAUNCHER_COMMANDS } from './tm-launcher-commands';
 import {
   tmLauncherCandidates,
@@ -493,7 +493,7 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
   readonly #l10n = inject(TmLocalization);
   readonly #navigation = inject(TmNavigation);
   // The app's names for the platform's pages, which a pin without its own label shows.
-  readonly #names = tmPageNames();
+  readonly #names = ɵtmPageNames();
   readonly #recents = inject(TM_LAUNCHER_RECENTS);
   readonly #pieces = inject(TM_LAUNCHER_PIECES);
   readonly #prefs = inject(TmPreferences);

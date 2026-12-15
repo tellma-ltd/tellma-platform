@@ -56,7 +56,7 @@ import {
   tmPinsUpdate,
   tmPinsView,
 } from './tm-pin-rules';
-import { tmPageNames } from '../tm-page-names';
+import { ɵtmPageNames } from '@tellma/core/page-names';
 import { TmPins, tmPinsVia } from './tm-pins';
 
 // The Manage pins dialog (spec 0027 §8.10), a deferred chunk the shell's
@@ -448,7 +448,7 @@ export class TmManagePinsDialog {
   readonly #l10n = inject(TmLocalization);
   readonly #navigation = inject(TmNavigation);
   // The app's names for the platform's pages, which a pin without its own label shows.
-  readonly #names = tmPageNames();
+  readonly #names = ɵtmPageNames();
   readonly #urls = inject(TmUrls);
   readonly #announcer = inject(LiveAnnouncer);
   readonly #injector = inject(Injector);

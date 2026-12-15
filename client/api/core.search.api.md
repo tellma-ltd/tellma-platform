@@ -49,6 +49,7 @@ export class TmSearchHost implements OnInit {
     constructor();
     protected activate(activation: TmGridRowActivation<TmPlanRow>): void;
     protected readonly activation: Signal<"none" | "row">;
+    protected badgeTone(column: TmSearchGridColumn, row: unknown): TmBadgeTone;
     protected readonly body: WritableSignal<Type<unknown> | null>;
     protected readonly bulkPage: ɵTmSearchBulkPage | null;
     protected readonly capped: Signal<boolean>;
@@ -75,6 +76,7 @@ export class TmSearchHost implements OnInit {
     } | null>;
     protected readonly crumbHref: string | null;
     protected readonly crumbTitle: Signal<string>;
+    protected readonly defaultFlex = 160;
     protected disarm(): void;
     protected displayOf(column: TmSearchGridColumn): Type<unknown> | null;
     protected readonly driver: TmGridDriverTarget;
@@ -87,14 +89,16 @@ export class TmSearchHost implements OnInit {
     protected readonly filterCount: Signal<number>;
     protected readonly filterInvalid: Signal<boolean>;
     protected filterName(column: TmSearchGridColumn): string;
-    protected readonly filtersLabelled: Signal<boolean>;
     protected readonly filtersName: Signal<string>;
     protected readonly filtersOpen: Signal<boolean>;
     protected readonly firstLoad: Signal<boolean>;
+    protected focusMoved(event: FocusEvent): void;
     protected followed(event: MouseEvent): void;
     protected readonly glyphs: {
         refresh: lucide.IconNode;
         create: lucide.IconNode;
+        export: lucide.IconNode;
+        import: lucide.IconNode;
         columns: lucide.IconNode;
         funnel: lucide.IconNode;
         more: lucide.IconNode;
@@ -118,6 +122,7 @@ export class TmSearchHost implements OnInit {
         region: string;
     };
     protected invoke(id: string): Promise<TmActionResult>;
+    protected readonly keyed: WritableSignal<boolean>;
     protected readonly keys: TmSearchKeys;
     protected readonly loading: Signal<boolean>;
     protected readonly maxLength: Signal<number | null>;
@@ -132,6 +137,7 @@ export class TmSearchHost implements OnInit {
         tmPage: number;
     }>;
     protected orderBy(sort: TmGridSort | null): void;
+    protected pageKey(event: KeyboardEvent): void;
     protected readonly paging: Signal<{
         page: number;
         size: number;

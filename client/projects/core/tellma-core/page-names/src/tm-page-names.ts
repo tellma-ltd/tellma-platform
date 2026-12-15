@@ -13,8 +13,10 @@ import { TmLocalization, TmNavigation, TmUrls, ɵTmClientMetadataStore } from '@
 // settings category by its tab's label, as My settings names its sections by
 // theirs. A feature's page is left out: its declared title is a default that
 // its page may replace with one from its data, such as a center's map. This
-// lives in the shell rather than in @tellma/core's primary entry point, whose
-// first-frame weight is at its budget; recents imports it from here.
+// is an entry point of its own: not the primary, whose first-frame weight is
+// at its budget; not the shell, which loads recents and so cannot be imported
+// by it; and not /private, whose other wiring the shell's first frame would
+// then carry. The shell and recents both import it from here.
 
 /**
  * The app's name for a page in the active language, which a pin or a
@@ -32,7 +34,7 @@ import { TmLocalization, TmNavigation, TmUrls, ɵTmClientMetadataStore } from '@
  * readonly title = computed(() => this.#names('/17/settings/integration') ?? stored); // 'Integration'
  * ```
  */
-export function tmPageNames(): (href: string) => string | undefined {
+export function ɵtmPageNames(): (href: string) => string | undefined {
   const navigation = inject(TmNavigation);
   const urls = inject(TmUrls);
   const l10n = inject(TmLocalization);

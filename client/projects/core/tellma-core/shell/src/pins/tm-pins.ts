@@ -35,7 +35,7 @@ import {
   tmPinUrl,
   tmPinsView,
 } from './tm-pin-rules';
-import { tmPageNames } from '../tm-page-names';
+import { ɵtmPageNames } from '@tellma/core/page-names';
 
 // The user's pins in the routed tenant (spec 0027 §8.2 to §8.5): the bar's
 // items as views that carry each pin's label, state and current flag as
@@ -155,7 +155,7 @@ export class TmPins {
   readonly #urls = inject(TmUrls);
   readonly #navigation = inject(TmNavigation);
   // The app's names for the platform's pages, which a pin without its own label shows.
-  readonly #names = tmPageNames();
+  readonly #names = ɵtmPageNames();
   readonly #contexts = inject(TmPageContexts);
   readonly #telemetry = inject(TmTelemetry);
   readonly #cache = inject(TmLaunchCache);

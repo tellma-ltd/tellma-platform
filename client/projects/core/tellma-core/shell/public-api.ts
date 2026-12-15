@@ -28,7 +28,6 @@ export { TmTenantShell } from './src/tm-tenant-shell';
 export { TmLauncher, type TmLauncherCloseReason, type TmLauncherVia } from './src/launcher/tm-launcher';
 export { TmPins, type TmPinFolderView, type TmPinView } from './src/pins/tm-pins';
 // The names pins and recently visited pages show for the platform's pages; not for app code.
-export { tmPageNames as ɵtmPageNames } from './src/tm-page-names';
 // The launcher's surface, as its deferred chunk implements it; not for app code.
 export type { TmLauncherSurface as ɵTmLauncherSurface } from './src/launcher/tm-launcher';
 // The session menu, as a type: the class loads with the overlays' chunk.

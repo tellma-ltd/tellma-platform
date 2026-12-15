@@ -193,7 +193,7 @@ export function treeItem(editor: Locator, key: string): Locator {
 }
 
 /**
- * Opens the search page's Filters popup.
+ * Opens the search page's Filters popup, with Advanced unfolded on its filter expression.
  *
  * @param page - The page, with the search header shown.
  * @returns The popup's body.
@@ -201,11 +201,19 @@ export function treeItem(editor: Locator, key: string): Locator {
 export async function openFilters(page: Page): Promise<Locator> {
   const filters = page.locator('tm-search-filters-form');
   const button = page.locator('tm-search-host [data-tm-filters]');
+  const advanced = filters.locator('[data-tm-filters-advanced]');
   await openPanel(
     button,
     async () => (await button.getAttribute('aria-expanded')) === 'true',
-    filters.locator('tm-expression-editor textarea'),
+    advanced,
   );
+  // Advanced, which holds the filter expression, is folded unless an expression applies.
+  if ((await advanced.getAttribute('aria-expanded')) !== 'true') {
+    await advanced.click();
+  }
+  await expect(filters.locator('tm-expression-editor textarea')).toBeVisible({
+    timeout: PANEL_CONTENT_TIMEOUT,
+  });
   return filters;
 }
 

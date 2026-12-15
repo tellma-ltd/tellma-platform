@@ -284,6 +284,9 @@ export interface TmAssignmentsSummary {
 }
 
 // @public
+export type TmBadgeTones = Readonly<Record<string, TmBadgeTone>>;
+
+// @public
 export type TmBannerLevel = 1 | 2 | 3 | 4 | 5;
 
 // @public
@@ -911,6 +914,9 @@ export interface TmEntityDeclaration {
 // @public
 export interface TmEntityDeclarationInput<N extends string = string> {
     readonly actions?: readonly TmEntityActionDeclaration<N>[];
+    readonly badges?: {
+        readonly [P in TmPath<N>]?: TmBadgeTones;
+    };
     readonly beforeSave?: (entity: TmEntityType<N>) => Promise<TmEntityType<N>> | TmEntityType<N>;
     readonly clone?: (copy: TmEntityType<N>, source: TmEntityType<N>) => TmEntityType<N>;
     readonly columns?: readonly TmColumnInput<N>[];
