@@ -488,7 +488,9 @@ export class TmLocalization {
       this.calendar();
       this.timeZone();
       const text = this.#transloco.translate<string>(key, { ...this.#context(), ...params });
-      if (typeof text === 'string' && text !== key && text !== '') {
+      // A text the same as its key is the translator's echo of a missing
+      // key, unless a table holds it: the English for `Name` is `Name`.
+      if (typeof text === 'string' && text !== '' && (text !== key || this.ɵhas(key))) {
         return tmStripBidiControls(text);
       }
       if (fallback !== undefined) {

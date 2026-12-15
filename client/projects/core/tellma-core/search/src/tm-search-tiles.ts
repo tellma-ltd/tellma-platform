@@ -43,7 +43,14 @@ import { TmTileContent, TmTiles, TmTilesEmpty, type TmTileImage, type TmTileLayo
 import { tmSearchQuiet } from './tm-search-canonical';
 import type { ɵTmSearchTreeView } from './tm-search-grid-page';
 import type { TmSearchKeys } from './tm-search-keys';
-import { tmSearchIsActivatable, tmSearchTileParts, type TmSearchSetting, type TmSearchTarget } from './tm-search-model';
+import {
+  tmSearchBadgeTone,
+  tmSearchBadgeTones,
+  tmSearchIsActivatable,
+  tmSearchTileParts,
+  type TmSearchSetting,
+  type TmSearchTarget,
+} from './tm-search-model';
 import { TmSearchState as TmSearchStateView, type TmSearchRegionState } from './tm-search-state';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
 import { ɵTmSearchTreeTiles } from './tm-search-tree-tiles';
@@ -91,6 +98,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     } @else {
       <tm-tiles
         class="tm-search-tiles__tiles"
+        [class.tm-tiles--keyed]="keyed()"
         [data]="rows()"
         [rowId]="rowId"
         [layout]="layout()"
@@ -126,9 +134,21 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       min-block-size: 0;
     }
 
+    /* The tiles sit on the page's grey, inset from its edges as the header's content is, under a hairline; stacked
+       below sm, the rows run edge to edge. */
     .tm-search-tiles__tiles {
+      --tm-tiles-inset: var(--page-header-padding-x);
+
       flex: 1 1 auto;
       min-block-size: 0;
+      background: var(--surface-subtle);
+      border-block-start: var(--border-width) solid var(--border-subtle);
+    }
+
+    @media (width < 576px) {
+      .tm-search-tiles__tiles {
+        --tm-tiles-inset: 0;
+      }
     }
   `,
 })
@@ -158,8 +178,15 @@ export class ɵTmSearchTiles {
   /** Whether the first load runs, so the tiles show their skeleton. */
   readonly loading: InputSignal<boolean> = input(false);
 
-  /** Whether the tiles show checkboxes: everywhere but a single picker's page. */
+  /**
+   * Whether the tiles show checkboxes: a multi-picker's do, over the
+   * selection it edits; the search page's show none, as a selection is made
+   * in the grid there.
+   */
   readonly selectable: InputSignal<boolean> = input(true);
+
+  /** Whether the keys drive the tiles from where focus rests, so the active tile shows its tint. */
+  readonly keyed: InputSignal<boolean> = input(false);
 
   /** The selected rows' ids. */
   readonly selectedIds: InputSignal<ReadonlySet<TmId>> = input.required<ReadonlySet<TmId>>();
@@ -280,7 +307,8 @@ export class ɵTmSearchTiles {
    * The layout of a setting's tiles: the thumbnail, the
    * title (the display name's parts unless declared) linking to the row's
    * target, the subtitle, the top-end text (numeric for numbers) and the
-   * badge.
+   * badge. A part the declaration shows as a badge is one in every corner,
+   * in its declared tone.
    *
    * @param setting - The page's setting.
    * @param targetOf - A row's target.
@@ -296,6 +324,15 @@ export class ɵTmSearchTiles {
       path === null ? null : (plan.columns.find((candidate) => candidate.key.toLowerCase() === path.toLowerCase()) ?? null);
     const [image, title, subtitle, topEnd, badge] = [parts.image, parts.title, parts.subtitle, parts.topEnd, parts.badge].map(column);
     const text = (of: TmColumnPlan, row: TmPlanRow): string | null => this.#formats.cell(of, row) || null;
+    // A corner's text, as a badge in its declared tone when the declaration shows the part as one.
+    const declared = (of: TmColumnPlan, row: TmPlanRow): TmTileText | null | undefined => {
+      const tones = tmSearchBadgeTones(setting.declaration, of.key);
+      if (tones === null) {
+        return undefined;
+      }
+      const shown = text(of, row);
+      return shown === null ? null : { text: shown, badge: tmSearchBadgeTone(tones, of.value(row)) };
+    };
     const objectOf = (row: TmPlanRow): TmJsonObject => this.#objects().get(row) ?? {};
     const urls = setting.urls ?? this.#defaultUrls;
 
@@ -313,14 +350,18 @@ export class ɵTmSearchTiles {
         const target = targetOf(row);
         return target === null ? null : this.#location.prepareExternalUrl(target.url);
       },
-      ...(subtitle !== null && { bottomStart: (row: TmPlanRow) => text(subtitle, row) }),
+      ...(subtitle !== null && { bottomStart: (row: TmPlanRow) => declared(subtitle, row) ?? text(subtitle, row) }),
       ...(topEnd !== null && {
         topEnd: (row: TmPlanRow): TmTileText | null => {
+          const badged = declared(topEnd, row);
+          if (badged !== undefined) {
+            return badged;
+          }
           const shown = text(topEnd, row);
           return shown === null || !NUMERIC.has(topEnd.type ?? '') ? shown : { text: shown, numeric: true };
         },
       }),
-      ...(badge !== null && { bottomEnd: (row: TmPlanRow) => this.#badge(setting, badge, row) }),
+      ...(badge !== null && { bottomEnd: (row: TmPlanRow) => declared(badge, row) ?? this.#badge(setting, badge, row) }),
     };
   }
 

@@ -7,6 +7,7 @@ import type { Injector } from '@angular/core';
 import type { UrlTree } from '@angular/router';
 import {
   TmEntities,
+  type TmBadgeTones,
   type TmColumnInput,
   type TmColumnPlan,
   type TmColumnPreference,
@@ -18,6 +19,7 @@ import {
   type TmTenantUrls,
 } from '@tellma/core';
 import { tmQxLex } from '@tellma/core/entity';
+import type { TmBadgeTone } from '@tellma/core-ui/badge';
 
 // The search page's model (spec 0030 §1-§4): the setting a host opens with,
 // the state it shows, and the facts both derive from the entity and its
@@ -40,7 +42,7 @@ export type TmSearchWidth = 'narrow' | 'wide';
 export type TmSearchView = 'grid' | 'tiles';
 
 /** The members of an entity declaration the search page reads. */
-export type TmSearchDeclaration = Pick<TmEntityDeclarationInput<string>, 'columns' | 'orderBy' | 'tile' | 'filters' | 'tabs'>;
+export type TmSearchDeclaration = Pick<TmEntityDeclarationInput<string>, 'columns' | 'orderBy' | 'tile' | 'badges' | 'filters' | 'tabs'>;
 
 /** The value of an entity's view preference: each width class's view when it differs from the class default, and whether a tree shows as a list. */
 export interface TmSearchViewPreference {
@@ -397,6 +399,33 @@ export function tmSearchColumnInput(declaration: TmSearchDeclaration, key: strin
   }
   // The declared input, under the key's canonical case.
   return typeof declared === 'string' ? key : { ...declared, path: key };
+}
+
+/**
+ * The tones of a column the declaration shows as a badge, matched in any
+ * case.
+ *
+ * @param declaration - The entity's declaration.
+ * @param key - The column's key.
+ * @returns The tones by value, or `null` when the column is not a badge.
+ */
+export function tmSearchBadgeTones(declaration: TmSearchDeclaration, key: string): TmBadgeTones | null {
+  const badges: Readonly<Record<string, TmBadgeTones | undefined>> = declaration.badges ?? {};
+  const folded = key.toLowerCase();
+  const path = Object.keys(badges).find((declared) => declared.toLowerCase() === folded);
+  return path === undefined ? null : (badges[path] ?? null);
+}
+
+/**
+ * A badge's tone for one value: the tone the declaration names for it, else
+ * `neutral`.
+ *
+ * @param tones - The column's tones.
+ * @param value - The row's raw value.
+ * @returns The tone.
+ */
+export function tmSearchBadgeTone(tones: TmBadgeTones, value: unknown): TmBadgeTone {
+  return (typeof value === 'string' || typeof value === 'number' ? tones[String(value)] : undefined) ?? 'neutral';
 }
 
 // -----------------------------------------------------------------------------

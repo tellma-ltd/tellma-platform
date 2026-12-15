@@ -228,6 +228,14 @@
   min-block-size: 0;
 }
 
+/* The body dropped its end padding for the footer, so the content's last
+   piece keeps that much air above it: short content (a confirm's one
+   line) would otherwise sit flush against the bar. Zero specificity, so
+   a consumer's own margin there wins. */
+:where(.tm-modal__body :has(+ .tm-modal__footer)) {
+  margin-block-end: var(--space-3);
+}
+
 /* The footer lives inside the CONSUMER's content (the TmModalFooter
    directive applies this class); sticky pins it to the scrollport bottom
    while the negative margins cancel the body padding so it runs edge to

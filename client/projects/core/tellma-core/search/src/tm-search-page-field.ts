@@ -74,6 +74,7 @@ let fields = 0;
     class: 'tm-search-page-field',
     '[class.tm-search-page-field--sm]': 'size() === "sm"',
     '[class.tm-search-page-field--lg]': 'size() === "lg"',
+    '(mousedown)': 'boxDown($event)',
   },
 })
 export class TmSearchPageField {
@@ -145,5 +146,22 @@ export class TmSearchPageField {
   /** Clears the text as an undoable edit, searches the empty text and keeps focus in the field. */
   clear(): void {
     this.searcher().clear();
+  }
+
+  /**
+   * A press anywhere on the box but the input and the clear button (the
+   * magnifier, the padding, the hidden clear button's slot) puts the caret
+   * at the text's end, as a press past the text in the input would.
+   */
+  protected boxDown(event: MouseEvent): void {
+    const input = this.field().nativeElement;
+    const target = event.target as Element;
+    if (event.button !== 0 || target === input || target.closest('[data-tm-search-clear]:not(.tm-search-page-field__clear--hidden)') !== null) {
+      return;
+    }
+    // The press would otherwise land on the box, which takes no focus.
+    event.preventDefault();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
   }
 }

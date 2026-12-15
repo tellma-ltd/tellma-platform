@@ -156,20 +156,30 @@ function byStatusGrowth(
 /**
  * The boxes of the tiles and the report tiles' status lines, from the grid's
  * block start and the inline start of its language, so a language whose
- * title row is taller moves none of them.
+ * title row is taller moves none of them. Each offset is taken from the
+ * unrounded boxes and rounded after, so a grid whose columns fall on half
+ * pixels rounds its two mirrored layouts alike.
  *
  * @param page - The page.
  * @param rtl - Whether the language reads right to left.
  * @returns The boxes, in DOM order.
  */
-async function inGrid(page: Page, rtl: boolean): Promise<Box[]> {
-  const grid = (await boxesOf(page.locator(DASHBOARD.grid)))[0]!;
-  const parts = await boxesOf(page.locator(`${DASHBOARD.tile}, ${STATUS}`));
-  return parts.map((box) => ({
-    ...box,
-    x: rtl ? grid.x + grid.width - box.x - box.width : box.x - grid.x,
-    y: box.y - grid.y,
-  }));
+function inGrid(page: Page, rtl: boolean): Promise<Box[]> {
+  return page.locator(DASHBOARD.grid).evaluate(
+    (grid, { selector, rtl }) => {
+      const outer = grid.getBoundingClientRect();
+      return [...document.querySelectorAll(selector)].map((part) => {
+        const box = part.getBoundingClientRect();
+        return {
+          x: Math.round(rtl ? outer.right - box.right : box.left - outer.left),
+          y: Math.round(box.top - outer.top),
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+        };
+      });
+    },
+    { selector: `${DASHBOARD.tile}, ${STATUS}`, rtl },
+  );
 }
 
 /**

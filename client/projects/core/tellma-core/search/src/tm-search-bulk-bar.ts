@@ -154,12 +154,23 @@ interface TmBulkPlan {
       display: contents;
     }
 
-    /* The count: one line, its digits of one width, so the bar keeps its place as it changes. */
+    /* The count: one line at the toolbar buttons' size, its digits of one width, so the bar keeps its place as it
+       changes. */
     .tm-search-bulk__count {
       align-self: center;
+      color: var(--text-strong);
+      font-size: var(--button-font-size-sm);
+      font-weight: var(--weight-medium);
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
+
+    /* The Actions menu's element is no item of the row, so Actions and Clear selection keep the toolbar's one gap;
+       its panel opens in the top layer. */
+    tm-menu {
+      display: none;
+    }
+
   `,
   template: `
     @if (count() > 0) {
@@ -172,17 +183,17 @@ interface TmBulkPlan {
       </button>
       <tm-menu #actionsMenu [items]="menu()" [aria-label]="text('actions')" />
 
-      <!-- Clear selection: the bar leaves with the selection, and focus moves to the results. -->
+      <!-- Cancel selection: the bar leaves with the selection, and focus moves to the results. Its short label drops
+           on a narrow page as Export's and Import's do (the global search styles); its name stays. -->
       <button
         tmButton
         type="button"
-        variant="ghost"
         data-tm-selection-clear
         [attr.aria-label]="text('clear')"
         [title]="text('clear')"
         (click)="clear()"
       >
-        <tm-icon [svg]="glyphs.clear" />
+        <tm-icon [svg]="glyphs.clear" /><span class="tm-search-bulk-label">{{ text('cancel') }}</span>
       </button>
     }
   `,

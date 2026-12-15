@@ -191,9 +191,11 @@ class TmInstalledHistory {
       background: rgb(255 255 255 / 0.1);
     }
 
+    /* The app bar's ring (the page's ring outside the bar), with a transparent real outline beneath it that forced colors repaint. */
     .tm-shell-history__button:focus-visible {
-      outline: var(--focus-ring-width) solid var(--text-on-dark);
-      outline-offset: 1px;
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--tm-app-bar-focus-ring, var(--focus-ring));
     }
   `,
 })

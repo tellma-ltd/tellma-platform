@@ -71,6 +71,28 @@ describe('the Shortcuts dialog', () => {
     expect(element.querySelector('section:nth-of-type(4) tbody tr:nth-child(3)')?.querySelectorAll('tm-kbd')).toHaveLength(2);
   });
 
+  it('focuses its filter as it renders, so typing narrows the rows at once', async () => {
+    const element = await open([shortcut('tm.shortcuts.open', 'Mod+/', 'tm.shellOverlays.dialogs.shortcuts', 'global')]);
+    expect(document.activeElement).toBe(element.querySelector('tm-search-field input'));
+  });
+
+  it('lines up the cells of each row, and splits every table half and half between actions and keys', async () => {
+    const element = await open([shortcut('tm.shortcuts.open', 'Mod+/', 'tm.shellOverlays.dialogs.shortcuts', 'global')]);
+    element.style.inlineSize = '30rem';
+    await tmSettle();
+    for (const table of Array.from(element.querySelectorAll('table'))) {
+      // The headers, and so the columns, are half the table each.
+      const [action, keys] = Array.from(table.querySelectorAll('th')).map((th) => th.getBoundingClientRect().width);
+      expect(Math.abs(action - keys)).toBeLessThan(1);
+      // A row's cells share its top and its bottom, however its label or keys wrap.
+      for (const row of Array.from(table.querySelectorAll('tbody tr'))) {
+        const [label, keyCell] = Array.from(row.querySelectorAll('td')).map((cell) => cell.getBoundingClientRect());
+        expect(keyCell.top).toBeCloseTo(label.top, 0);
+        expect(keyCell.bottom).toBeCloseTo(label.bottom, 0);
+      }
+    }
+  });
+
   it('hides This page while the page has no registration', async () => {
     const element = await open([shortcut('tm.shortcuts.open', 'Mod+/', 'tm.shellOverlays.dialogs.shortcuts', 'global')]);
     expect(sections(element).map(([title]) => title)).toEqual(['General', 'Lists and grids', 'Launcher']);
@@ -86,5 +108,20 @@ describe('the Shortcuts dialog', () => {
     await tmSettle();
     expect(sections(element)).toEqual([]);
     expect(element.querySelector('[role="status"]')?.textContent?.trim()).toBe('No shortcut matches.');
+  });
+
+  it('keeps the rows the filter leaves, rather than refilling them, so Angular warns of no rebuilt list', async () => {
+    const element = await open([shortcut('tm.shortcuts.open', 'Mod+/', 'tm.shellOverlays.dialogs.shortcuts', 'global')]);
+    const warn = vi.spyOn(console, 'warn');
+    const kept = Array.from(element.querySelectorAll('tbody tr')).find((row) => row.textContent?.includes('Close the launcher'));
+    const filter = await TestbedHarnessEnvironment.loader(fixture).getHarness(TmSearchFieldHarness);
+    for (const text of ['e', 'cl', 'close', '']) {
+      await filter.setValue(text);
+      await tmSettle();
+    }
+    expect(warn.mock.calls.filter((call) => String(call[0]).includes('NG0956'))).toEqual([]);
+    // The row the filter kept throughout is the same element.
+    expect(Array.from(element.querySelectorAll('tbody tr')).find((row) => row.textContent?.includes('Close the launcher'))).toBe(kept);
+    warn.mockRestore();
   });
 });

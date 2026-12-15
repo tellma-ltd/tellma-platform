@@ -96,7 +96,7 @@ export class TmTreeNodeHarness extends ComponentHarness {
   /** Whether the node shows the loading spinner. */
   async hasSpinner(): Promise<boolean> {
     const spinner = await this.locatorForOptional(
-      ':scope > .tm-tree__row > .tm-tree__spinner-slot > tm-spinner',
+      ':scope > .tm-tree__row > .tm-tree__twisty > tm-spinner',
     )();
     return spinner !== null;
   }

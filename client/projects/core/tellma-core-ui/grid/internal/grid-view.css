@@ -40,30 +40,52 @@
      goes transparent rather than the border going away, so switching looks
      never shifts a single pixel of layout. */
   --tm-grid-rule: var(--grid-line);
+  /* The rule under each row, which both looks draw: the plain look drops
+     only the rules between columns. */
+  --tm-grid-row-rule: var(--grid-line);
   --tm-grid-cell-font-size: var(--grid-cell-font-size);
   --tm-grid-cell-padding-x: var(--grid-cell-padding-x);
 
   font-family: var(--font-ui);
   font-size: var(--tm-grid-cell-font-size);
   border: var(--border-width) solid var(--border-default);
-  border-radius: var(--radius-sm);
+  /* A page whose grid runs edge to edge squares the corners through
+     --tm-grid-radius. */
+  border-radius: var(--tm-grid-radius, var(--radius-sm));
   /* Touch: pan + pinch stay native, double-tap zoom is dropped — a
      double-tap must synthesize dblclick (opens the editor) without the
      300ms tap delay. */
   touch-action: manipulation;
-  /* Rows arriving never re-flow the columns: the vertical scrollbar's gutter
-     is reserved whether or not the rows overflow (spec 0010 §C.7). The
-     reserved strip carries the grid's two bands — the header's colour and
-     rule beside the header row, the body's own (transparent) background
-     below it — so an empty gutter reads as part of the grid. The background
-     stays put while the content scrolls, as the sticky header does. */
-  scrollbar-gutter: stable;
+  /* No gutter is reserved for the vertical scrollbar: the rows, and the
+     row-end column at their end, run to the scroller's edge while the rows
+     fit, and the bar takes its room only when it shows (spec 0010 §C.7
+     reserved it). The header's band behind the scroller paints its colour
+     and rule over the header row's height wherever the header row does not
+     reach. The background stays put while the content scrolls, as the
+     sticky header does. Below the header, --tm-grid-fill paints what the
+     rows leave empty: the room under the last row. */
+  scrollbar-gutter: auto;
   background: linear-gradient(
-    var(--grid-header-bg) calc(var(--grid-row-height) - var(--border-width)),
-    var(--grid-header-line) calc(var(--grid-row-height) - var(--border-width)),
-    var(--grid-header-line) var(--grid-row-height),
-    transparent var(--grid-row-height)
+    transparent var(--grid-row-height),
+    var(--tm-grid-fill, transparent) var(--grid-row-height)
   );
+}
+
+/* The header's band behind the scroller, inside its border: the header's
+   colour over the header row's height, its rule a border, so the line in
+   the gutter is the same single device pixel as the header's own. Its
+   corners follow the scroller's inner ones. */
+.tm-grid__header-band {
+  position: absolute;
+  inset-block-start: var(--border-width);
+  inset-inline: var(--border-width);
+  box-sizing: border-box;
+  block-size: var(--grid-row-height);
+  border-block-end: var(--border-width) solid var(--grid-header-line);
+  border-start-start-radius: max(0px, calc(var(--tm-grid-radius, var(--radius-sm)) - var(--border-width)));
+  border-start-end-radius: max(0px, calc(var(--tm-grid-radius, var(--radius-sm)) - var(--border-width)));
+  background: var(--grid-header-bg);
+  pointer-events: none;
 }
 
 .tm-grid__scroller:focus-visible {
@@ -216,7 +238,7 @@
      the I-beam the text content would otherwise imply (a click-drag selects
      the range, it never highlights the glyph text). */
   cursor: default;
-  border-block-end: var(--border-width) solid var(--tm-grid-rule);
+  border-block-end: var(--border-width) solid var(--tm-grid-row-rule);
   border-inline-end: var(--border-width) solid var(--tm-grid-rule);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list --
      cells take real (roving) focus; the active-cell inset ring below is the
@@ -230,11 +252,62 @@
   font-weight: var(--tm-grid-row-weight);
 }
 
+/* The plain look's rows are opaque, so a grid filled with --tm-grid-fill
+   shows its fill only where no row reaches. The checkbox column is part of
+   the row there, not a gutter: it takes the row's band and no rule beside
+   it. The row states below (stripe, checked, active) paint over both. */
+.tm-grid__scroller--readonly .tm-grid__cell,
+.tm-grid__scroller--readonly .tm-grid__checkcell {
+  background-color: var(--tm-grid-row-bg, var(--surface-card));
+}
+
+.tm-grid__scroller--readonly .tm-grid__checkcell {
+  border-inline-end-color: transparent;
+}
+
+/* Past the last column, the plain look's row carries on: the row itself
+   paints its band (the stripe and the states below too) and, in a layer
+   of its own, its rule, so a row ends at the scroller's edge rather than
+   at its last column. The cells paint over both where they reach. The
+   rule's selector weighs nothing, so the flash's forced-colours ring, which
+   takes the same pseudo-element, replaces it. */
+.tm-grid__scroller--readonly .tm-grid__row {
+  background-color: var(--tm-grid-row-bg, var(--surface-card));
+}
+
+.tm-grid__scroller--readonly .tm-grid__row:not(.tm-grid__row--outlier) {
+  position: relative;
+}
+
+:where(.tm-grid__scroller--readonly .tm-grid__row)::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  border-block-end: var(--border-width) solid var(--tm-grid-row-rule);
+  pointer-events: none;
+}
+
+/* That rule is the row's only line: the cells' own would lie under it, and
+   two layers of a translucent rule read stronger than the one the opaque
+   row-end cell draws in its place. Forced colours draw every rule opaque,
+   where a second layer changes nothing, and keep the cells' own. */
+@media not (forced-colors: active) {
+  .tm-grid__scroller--readonly .tm-grid__row:not(.tm-grid__row--outlier) > :is(.tm-grid__cell, .tm-grid__checkcell, .tm-grid__rowhdr) {
+    border-block-end-color: transparent;
+  }
+}
+
+.tm-grid__scroller--readonly .tm-grid__row--zebra {
+  background-color: var(--tm-grid-row-bg, var(--grid-zebra-bg));
+}
+
 /* Row/cell base tints paint via background-COLOR, so the selection's
    background-image (below) always composites over them — a shorthand
    `background` here would reset the image and mask the range highlight.
    A consumer row background wins over the stripe. */
-.tm-grid__row--zebra > .tm-grid__cell {
+.tm-grid__row--zebra > .tm-grid__cell,
+.tm-grid__row--zebra > .tm-grid__checkcell {
   background-color: var(--tm-grid-row-bg, var(--grid-zebra-bg));
 }
 
@@ -249,21 +322,56 @@
   --tm-grid-row-weight: var(--weight-semibold);
 }
 
+/* A row that opens on click answers the pointer over it, on a device that
+   hovers, with the active row's tint and no accent bar: the generic hover
+   grey is the stripe's own shade, which half the rows already wear. A
+   checked row keeps its tint, and the active row's (declared after, at the
+   same weight) wins over it. */
+@media (hover: hover) {
+  .tm-grid__scroller--rows .tm-grid__row:hover:where(:not(.tm-grid__row--checked)),
+  .tm-grid__scroller--rows .tm-grid__row:hover:where(:not(.tm-grid__row--checked)) > :is(.tm-grid__cell, .tm-grid__checkcell) {
+    background-color: var(--grid-active-row-bg);
+  }
+
+  .tm-grid__scroller--rows .tm-grid__row:hover:where(:not(.tm-grid__row--checked)) > tm-grid-end-cell {
+    --tm-grid-end-tint: var(--grid-active-row-bg);
+  }
+}
+
 /* Checkbox-checked rows: a PERSISTENT row tint, distinct from the
    translucent range fill (which paints over it), declared after zebra so
    a checked zebra row reads as checked. */
+.tm-grid__scroller--readonly .tm-grid__row--checked,
 .tm-grid__row--checked > .tm-grid__cell,
 .tm-grid__row--checked > .tm-grid__checkcell {
   background-color: var(--surface-selected);
 }
 
-/* The active row of a row-activation grid: a row tint (over stripes, row
-   classes and the checked tint, declared after them) and a 2px accent bar
-   on the inline-start edge of the first painted cell. The focus ring stays
-   on the active cell. */
-.tm-grid__row--active > .tm-grid__cell,
-.tm-grid__row--active > .tm-grid__checkcell {
-  background-color: var(--grid-active-row-bg);
+.tm-grid__row--checked > tm-grid-end-cell {
+  --tm-grid-end-tint: var(--surface-selected);
+}
+
+/* The active row of a row-activation grid: a 2px accent bar on the
+   inline-start edge of the first painted cell, always, which marks the row
+   last moved to or opened; and a row tint (over stripes, row classes and
+   the checked tint, declared after them) only while the keys move it: the
+   grid holds focus, or its page says its keys drive the grid from where
+   focus rests (`tm-grid--keyed` on the grid). So a tinted row is the one
+   Enter opens. The focus ring stays on the active cell. Forced colours
+   would turn the tint to Canvas, and its focus or keyed selector would then
+   outweigh the checked row's system fill, so it applies outside them only. */
+@media not (forced-colors: active) {
+  .tm-grid__scroller:focus-within .tm-grid__row--active,
+  .tm-grid__scroller:focus-within .tm-grid__row--active > :is(.tm-grid__cell, .tm-grid__checkcell),
+  :host-context(.tm-grid--keyed) .tm-grid__row--active,
+  :host-context(.tm-grid--keyed) .tm-grid__row--active > :is(.tm-grid__cell, .tm-grid__checkcell) {
+    background-color: var(--grid-active-row-bg);
+  }
+
+  .tm-grid__scroller:focus-within .tm-grid__row--active > tm-grid-end-cell,
+  :host-context(.tm-grid--keyed) .tm-grid__row--active > tm-grid-end-cell {
+    --tm-grid-end-tint: var(--grid-active-row-bg);
+  }
 }
 
 .tm-grid__row--active > :first-child {
@@ -326,6 +434,21 @@
 
 .tm-grid__cell.tm-grid__cell--active {
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--grid-selection-border);
+}
+
+/* A list whose active row's tint and bar mark the keys' place hides the
+   range (`tm-grid--no-range` on the grid): no active-cell ring, no range
+   fill on the cells or the hit headers. The range is still there: a copy
+   copies it. An active find match keeps its ring, and forced colours keep
+   all of it, since they drop the tints the active row relies on. */
+:host-context(.tm-grid--no-range) .tm-grid__colhdr--hit,
+:host-context(.tm-grid--no-range) .tm-grid__rowhdr--hit,
+:host-context(.tm-grid--no-range) .tm-grid__cell.tm-grid__cell--selected {
+  background-image: none;
+}
+
+:host-context(.tm-grid--no-range) .tm-grid__cell.tm-grid__cell--active:not(.tm-grid__cell--find-active) {
+  box-shadow: none;
 }
 
 /* The armed cut's marquee (§9.5): a dashed accent border on the cut RANGE's
@@ -542,8 +665,10 @@
 /* ---- forced colors: states never rely on tint alone ---- */
 
 @media (forced-colors: active) {
-  /* The gutter's bands are a background image; system colours replace it. */
-  .tm-grid__scroller {
+  /* The gutter's bands are a background image and the band behind the
+     scroller; system colours replace them. */
+  .tm-grid__scroller,
+  .tm-grid__header-band {
     background: Canvas;
   }
 

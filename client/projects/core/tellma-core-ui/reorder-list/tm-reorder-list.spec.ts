@@ -369,6 +369,23 @@ describe('tm-reorder-list', () => {
       expect(host.moves).toEqual([{ item: COLUMNS[0], from: 0, to: 2 }]);
     });
 
+    it('keeps focus on the handle of a row dropped at the top, which its move would drop', async () => {
+      const { fixture, host, element } = await setup();
+      const frame = element.querySelector<HTMLElement>('.tm-reorder-list__frame')!;
+      const source = element.querySelectorAll<HTMLElement>('.tm-reorder-list__row')[3];
+      // The press that starts a drag focuses the handle.
+      source.querySelector<HTMLElement>('.tm-reorder-list__handle')!.focus();
+      const data = new DataTransfer();
+      source.dispatchEvent(drag('dragstart', data));
+      frame.dispatchEvent(drag('dragenter', data, rowY(element, 0, -1)));
+      frame.dispatchEvent(drag('dragover', data, rowY(element, 0, -1)));
+      frame.dispatchEvent(drag('drop', data, rowY(element, 0, -1)));
+      source.dispatchEvent(drag('dragend', data));
+      await fixture.whenStable();
+      expect(labels(host.items())).toEqual(['Amount', 'Name', 'Code', 'Date', 'Status']);
+      expect(document.activeElement?.closest('.tm-reorder-list__row')?.getAttribute('data-key')).toBe('amount');
+    });
+
     it('never leaves a row lifted after its source is destroyed mid-drag', async () => {
       const { fixture, host, element } = await setup();
       const row = (key: string) =>

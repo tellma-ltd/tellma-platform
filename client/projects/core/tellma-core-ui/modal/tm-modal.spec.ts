@@ -576,6 +576,21 @@ describe('TmModal', () => {
     expect(footer.classList.contains('tm-modal__footer')).toBe(true);
   });
 
+  it('keeps the air of the body’s padding between the content and its footer', async () => {
+    // The specs load no theme, so the spacing token is set here.
+    document.documentElement.style.setProperty('--space-3', '12px');
+    onTestFinished(() => void document.documentElement.style.removeProperty('--space-3'));
+    const { fixture, modal } = await setup();
+    const ref = modal.open(ContentProbe, { title: 'Footer' });
+    onTestFinished(() => ref.close());
+    await fixture.whenStable();
+    const text = document.querySelector('.content-text') as HTMLElement;
+    const footer = document.querySelector('.tm-modal__footer') as HTMLElement;
+    // The footer's previous sibling keeps the body's top padding below it, so it never sits flush on the bar.
+    expect(getComputedStyle(text).marginBlockEnd).toBe('12px');
+    expect(footer.getBoundingClientRect().top - text.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(12);
+  });
+
   it('keeps a tall content within the viewport: the body scrolls and the footer stays in view', async () => {
     const { fixture, modal } = await setup();
     // The theme's margin, which the size buckets' caps subtract from the viewport.

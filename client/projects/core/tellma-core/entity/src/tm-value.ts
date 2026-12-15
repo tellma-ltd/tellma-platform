@@ -80,8 +80,8 @@ interface TmBlobRef {
 /** A blob URL is complete as built; the image asks for no size of its own. */
 const AS_IS = (src: string): string => src;
 
-/** The width and height of a thumbnail, by surface. */
-const THUMBNAIL: Readonly<Record<TmValueStyle, number>> = { grid: 32, details: 72 };
+/** The width and height of a thumbnail, by surface: a grid's fits inside its smallest row (30px) with room above and below. */
+const THUMBNAIL: Readonly<Record<TmValueStyle, number>> = { grid: 24, details: 72 };
 
 /** Whether a value is absent: `null`, `undefined` or empty text. */
 function empty(value: unknown): boolean {
@@ -117,6 +117,9 @@ function objectOf(value: unknown): TmJsonObject | null {
       gap: var(--tm-space-2, 0.5rem);
       flex-wrap: wrap;
       min-inline-size: 0;
+      /* Centred on the line, not stood on its baseline: in a grid cell, whose line is the row's height, a thumbnail
+         on the baseline would hang out of the row's bottom. */
+      vertical-align: middle;
     }
     .tm-value__mono {
       font-family: var(--tm-font-mono, monospace);

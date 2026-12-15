@@ -36,6 +36,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, NavigationStart, Router, RouterLink, type UrlTree } from '@angular/router';
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import Columns3 from 'lucide/dist/esm/icons/columns-3.mjs';
+import Download from 'lucide/dist/esm/icons/download.mjs';
 import Ellipsis from 'lucide/dist/esm/icons/ellipsis.mjs';
 import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
 import Funnel from 'lucide/dist/esm/icons/funnel.mjs';
@@ -46,6 +47,7 @@ import Plus from 'lucide/dist/esm/icons/plus.mjs';
 import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
 import SearchX from 'lucide/dist/esm/icons/search-x.mjs';
 import Table2 from 'lucide/dist/esm/icons/table-2.mjs';
+import Upload from 'lucide/dist/esm/icons/upload.mjs';
 import {
   TmApi,
   TmApiError,
@@ -85,6 +87,7 @@ import {
 import { TmFormats, TmValue, tmGridColumnFor } from '@tellma/core/entity';
 import { tmPageStateKey, ɵtmStoredExpansion } from '@tellma/core/memory';
 import { TmBreakpoints, ɵtmControlSize } from '@tellma/core-ui';
+import { TmBadge, type TmBadgeTone } from '@tellma/core-ui/badge';
 import { TmButton } from '@tellma/core-ui/button';
 import type { TmRowId } from '@tellma/core-ui/contracts';
 import { TmCounter } from '@tellma/core-ui/counter';
@@ -103,6 +106,7 @@ import {
   type TmGridSort,
 } from '@tellma/core-ui/grid';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
+import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmMenu, TmMenuTrigger, type TmMenuItem } from '@tellma/core-ui/menu';
 import { TmPageHeader } from '@tellma/core-ui/page-header';
 import { TmPager } from '@tellma/core-ui/pager';
@@ -119,11 +123,13 @@ import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
 import { ɵTmSearchDrillRow } from './tm-search-drill-row';
 import { tmSearchContextErrors, tmSearchDiagnose, tmSearchRefusedState } from './tm-search-diagnostics';
 import type { TmSearchTabView, ɵTmSearchFilterPanelsApi, ɵTmSearchFiltersPage } from './tm-search-filters-host';
-import type { TmSearchGridColumn, TmSearchShown, ɵTmSearchGridPage, ɵTmSearchTreeView } from './tm-search-grid-page';
+import { ɵTM_SEARCH_DEFAULT_FLEX, type TmSearchGridColumn, type TmSearchShown, type ɵTmSearchGridPage, type ɵTmSearchTreeView } from './tm-search-grid-page';
 import { TmSearchKeys } from './tm-search-keys';
 import {
   TM_SEARCH_EXPRESSION_LABEL,
   TM_SEARCH_MAX_COLUMNS,
+  tmSearchBadgeTone,
+  tmSearchBadgeTones,
   tmSearchColumnKey,
   tmSearchEffective,
   tmSearchFilterable,
@@ -336,6 +342,13 @@ let pages = 0;
 /** The keys that only modify another, which leave a pending Enter armed. */
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
 
+/**
+ * An overlay open above the page that holds its own keys: a dialog (a modal
+ * or a popover), a menu or a list of options, in an overlay pane, which a
+ * page key must never reach through.
+ */
+const OVERLAY_ABOVE = '.cdk-overlay-pane :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])';
+
 /** How many rows the first load's skeleton draws. */
 const SKELETON_ROWS = 12;
 
@@ -448,6 +461,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
   imports: [
     NgComponentOutlet,
     RouterLink,
+    TmBadge,
     TmButton,
     TmCounter,
     TmGrid,
@@ -478,6 +492,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
     ɵTmSearchTransfer,
   ],
   providers: [{ provide: ɵTM_SEARCH_CONTEXT, useFactory: (): TmSearchContext => inject(TmSearchHost).ɵcontext }],
+  host: {
+    '(document:keydown)': 'pageKey($event)',
+    '(document:focusin)': 'focusMoved($event)',
+    '(document:focusout)': 'focusMoved($event)',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- The header: the title and the search field, then Create and the page actions at the toolbar's start, Refresh
@@ -541,8 +560,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         (left)="disarm()"
       />
 
-      <!-- The Filters button: an icon below md, labelled from md, with room for a two-digit count; the error tone
-           while the filter expression is not valid. -->
+      <!-- The Filters button: the funnel, with the count as a badge on its corner, as the app bar's buttons carry
+           theirs, and the count in its name; the error tone while the filter expression is not valid. -->
       <button
         #filtersButton
         tmButton
@@ -555,25 +574,21 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         aria-haspopup="dialog"
         [attr.aria-expanded]="filtersOpen() ? 'true' : 'false'"
         [attr.aria-label]="filtersName()"
+        [title]="text.filters()"
         (click)="openFilters(filtersButton, false)"
       >
         <tm-icon [svg]="glyphs.funnel" />
-        @if (filtersLabelled()) {
-          <span class="tm-search-host__filters-label">{{ text.filters() }}</span>
-        }
-        <span class="tm-search-host__filters-count">
-          <tm-counter [value]="filterCount()" [tone]="filterInvalid() ? 'attention' : 'accent'" />
-        </span>
+        <tm-counter placement="overlay" [value]="filterCount()" [tone]="filterInvalid() ? 'attention' : 'accent'" />
       </button>
 
-      <!-- Create: a link while the user may create, else a button that says why not; icon-only in the narrowest form.
+      <!-- Create: a link while the user may create, else a button that says why not; its icon, then its label but in the
+           narrowest form.
            Each block has one root element, which the header projects by its selector. While rows are selected, the
            selection bar takes the leading group's place: Create, the page actions and More leave it. -->
       @if (!selecting() && createLink(); as action) {
         <a tmButton tmPageToolbar variant="primary" data-tm-create [routerLink]="action.href" [attr.aria-label]="compact() ? action.label : null">
-          @if (compact()) {
-            <tm-icon [svg]="glyphs.create" />
-          } @else {
+          <tm-icon [svg]="glyphs.create" />
+          @if (!compact()) {
             {{ action.label }}
           }
         </a>
@@ -588,9 +603,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           [disabledReason]="action.reason"
           [attr.aria-label]="compact() ? action.label : null"
         >
-          @if (compact()) {
-            <tm-icon [svg]="glyphs.create" />
-          } @else {
+          <tm-icon [svg]="glyphs.create" />
+          @if (!compact()) {
             {{ action.label }}
           }
         </button>
@@ -611,8 +625,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             <span hidden></span>
           }
           <span class="tm-search-transfer-standin" inert [attr.data-transfer]="transfer()">
-            <button tmButton>{{ text.export() }}</button>
-            <button tmButton>{{ text.import() }}</button>
+            <button tmButton><tm-icon [svg]="glyphs.export" /><span class="tm-search-transfer-label">{{ text.export() }}</span></button>
+            <button tmButton><tm-icon [svg]="glyphs.import" /><span class="tm-search-transfer-label">{{ text.import() }}</span></button>
           </span>
         </span>
       }
@@ -764,9 +778,10 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             [targetOf]="targetFn()"
             [label]="title()"
             [loading]="firstLoad()"
-            [selectable]="selectable"
+            [selectable]="mode === 'picker' && selectable"
             [selectedIds]="selection()"
             (selectedIdsChange)="selected($event)"
+            [keyed]="keyed()"
             [(activeRowId)]="highlight"
             (rowActivate)="activate($event)"
             [state]="region()"
@@ -791,6 +806,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
       } @else {
         <tm-grid
           class="tm-search-host__grid"
+          [class.tm-grid--keyed]="keyed()"
+          [class.tm-grid--no-range]="activation() === 'row'"
           [gridId]="gridId()"
           [contentKey]="contentKey()"
           [data]="rows()"
@@ -807,6 +824,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
           (rowActivate)="activate($event)"
           [extraMenuItems]="rowMenu()"
         >
+          <!-- Each column is at least its declared width and takes a share of the spare room in that proportion, so the
+               columns fill the page until the user resizes one, which fixes them all where they stand. -->
           @for (column of gridColumns(); track column.plan.key) {
             <tm-grid-column
               [key]="column.config.key"
@@ -818,7 +837,8 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
               [optionLabel]="column.config.optionLabel"
               [optionValue]="column.config.optionValue"
               [readonly]="true"
-              [width]="column.width"
+              [minWidth]="column.width"
+              [flex]="column.width ?? defaultFlex"
               [align]="column.config.align"
               [minDecimals]="column.config.minDecimals"
               [maxDecimals]="column.config.maxDecimals"
@@ -841,6 +861,7 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
                     data-tm-filter
                     [attr.data-key]="column.plan.key"
                     [active]="filterActive(column.plan.key)"
+                    dot
                     [attr.aria-label]="filterName(column)"
                     (click)="openColumnFilter(column.plan.key, $event)"
                   >
@@ -863,6 +884,14 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
                 <!-- A navigation's link, a thumbnail, a file: the typed value. -->
                 @case ('value') {
                   <tm-value *tmGridDisplay="let value; row as row" surface="grid" [property]="column.plan" [value]="row" />
+                }
+                <!-- A declared badge: the value's text in its tone. -->
+                @case ('badge') {
+                  <ng-template tmGridDisplay let-row="row">
+                    @if (cellText(column.plan, row); as text) {
+                      <tm-badge [tone]="badgeTone(column, row)">{{ text }}</tm-badge>
+                    }
+                  </ng-template>
                 }
                 <!-- The declared cell component, once loaded; its text until then. -->
                 @case ('display') {
@@ -896,12 +925,16 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             </ng-template>
           }
 
-          <!-- The first load: skeleton rows in the grid's place, under its header. -->
+          <!-- The first load: skeleton rows in the grid's place, under its header, on the grid's own tracks, so each
+               bar sits under its column at every width; an empty cell holds the checkbox column's track. -->
           <div *tmGridLoading class="tm-search-host__skeleton" data-tm-skeleton>
             @for (row of skeletonRows; track row) {
               <div class="tm-search-host__skeleton-row">
+                @if (selectable) {
+                  <span></span>
+                }
                 @for (column of gridColumns(); track column.plan.key) {
-                  <span class="tm-search-host__skeleton-cell" [style.inline-size.px]="column.width ?? 160">
+                  <span class="tm-search-host__skeleton-cell">
                     <tm-skeleton />
                   </span>
                 }
@@ -1009,8 +1042,8 @@ export class TmSearchHost implements OnInit {
 
   /** The declaration members the query model reads. */
   readonly #declaration = computed<TmSearchDeclaration>(() => {
-    const { columns, orderBy, tile, filters, tabs } = this.#declared();
-    return { columns, orderBy, tile, filters, tabs } as TmSearchDeclaration;
+    const { columns, orderBy, tile, badges, filters, tabs } = this.#declared();
+    return { columns, orderBy, tile, badges, filters, tabs } as TmSearchDeclaration;
   });
 
   /** The width class: narrow below `md`. */
@@ -1388,6 +1421,17 @@ export class TmSearchHost implements OnInit {
     };
   });
 
+  /**
+   * Whether the keys drive the results from where focus rests: the search
+   * field, or, outside a picker, the title, `main` or the page itself. The
+   * grid and the tiles then tint their active row, the one Enter opens;
+   * their own focus counts in their styles.
+   */
+  protected readonly keyed = signal(true);
+
+  /** A column's share of the spare room when it declares no width. */
+  protected readonly defaultFlex = ɵTM_SEARCH_DEFAULT_FLEX;
+
   /** Whether rows open: a picker's pick, a declared link, the details page the user may open, or a list's child row's owner. */
   protected readonly activation = computed(() =>
     this.mode === 'picker' || this.#declared().rowLink !== undefined || this.#details() || this.#owner() !== null
@@ -1474,6 +1518,7 @@ export class TmSearchHost implements OnInit {
     activeDescendantId: computed(() => this.#rowsView()?.activeDescendantId() ?? null),
     pageStep: computed(() => this.#rowsView()?.pageStep() ?? 1),
     moveActiveRow: (by) => this.#rowsView()?.moveActiveRow(by),
+    stepActiveRow: (by) => this.#rowsView()?.stepActiveRow?.(by) ?? false,
     activateRow: (rowId, options) => this.#enter(rowId, options?.newTab === true),
   };
 
@@ -1592,6 +1637,7 @@ export class TmSearchHost implements OnInit {
   protected readonly gridColumns = computed<readonly TmSearchGridColumn[]>(() => {
     const plan = this.#plan();
     const descriptor = this.descriptor();
+    const declaration = this.#declaration();
     const { displayName } = descriptor;
     const names = new Set([displayName.source, ...(displayName.prefix === undefined ? [] : [displayName.prefix])].map((key) => key.toLowerCase()));
     let linked = false;
@@ -1604,6 +1650,8 @@ export class TmSearchHost implements OnInit {
       const link = !linked && names.has(column.key.toLowerCase()) && column.kind !== 'expression';
       linked ||= link;
       const zone = this.#formats.zoneSuffix(column);
+      // A badge column, unless a display component draws it.
+      const tones = display === null ? tmSearchBadgeTones(declaration, column.key) : null;
       return {
         plan: column,
         config,
@@ -1611,8 +1659,18 @@ export class TmSearchHost implements OnInit {
         expression,
         width: (input !== null && 'width' in input ? input.width : undefined) ?? config.width,
         sortable: column.kind !== 'expression' && config.sortable === true,
-        cell: display !== null ? 'display' : link ? 'link' : column.kind === 'navigation' || column.kind === 'image' || column.kind === 'file' ? 'value' : 'static',
+        cell:
+          display !== null
+            ? 'display'
+            : link
+              ? 'link'
+              : tones !== null
+                ? 'badge'
+                : column.kind === 'navigation' || column.kind === 'image' || column.kind === 'file'
+                  ? 'value'
+                  : 'static',
         display,
+        tones,
         filterable: tmSearchFilterable(descriptor, column),
       };
     });
@@ -1683,9 +1741,6 @@ export class TmSearchHost implements OnInit {
   /** Whether the column editor is open. */
   protected readonly columnsOpen = computed(() => this.#editor.instance()?.open() ?? false);
 
-  /** Whether the Filters button shows its label: from `md` up. */
-  protected readonly filtersLabelled = computed(() => this.#breakpoints.atLeast('md')());
-
   /** How many filters the query applies, as the Filters button counts them. */
   protected readonly filterCount = computed(() => tmSearchFilterCount(this.#setting(), this.state().query, this.tabsForm() === 'popup'));
 
@@ -1716,6 +1771,7 @@ export class TmSearchHost implements OnInit {
     drawer: this.#filtersPage.drawer,
     capped: computed(() => this.state().columnsCapped === true),
     setColumns: (columns) => this.#setColumns(columns),
+    resetWidths: () => this.#table()?.resetColumnWidths(),
   };
 
   /** The declaration's results component, once loaded. */
@@ -1875,6 +1931,8 @@ export class TmSearchHost implements OnInit {
   protected readonly glyphs = {
     refresh: RefreshCw,
     create: Plus,
+    export: Download,
+    import: Upload,
     columns: Columns3,
     funnel: Funnel,
     more: Ellipsis,
@@ -2201,6 +2259,17 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
+   * A badge cell's tone.
+   *
+   * @param column - The column.
+   * @param row - The row, as the grid passes it.
+   * @returns The tone the declaration names for the row's value, else `neutral`.
+   */
+  protected badgeTone(column: TmSearchGridColumn, row: unknown): TmBadgeTone {
+    return column.tones === null ? 'neutral' : tmSearchBadgeTone(column.tones, column.plan.value(row as TmPlanRow));
+  }
+
+  /**
    * A row's target, for its link.
    *
    * @param row - The row, as the grid passes it.
@@ -2322,6 +2391,82 @@ export class TmSearchHost implements OnInit {
     if (event.key !== 'Enter' && !MODIFIER_KEYS.has(event.key)) {
       this.disarm();
     }
+  }
+
+  /**
+   * Drives the results while focus rests on no control: on the title, where a
+   * navigation or a return puts it, or on the page itself. The keys do what
+   * they do from the field: the vertical arrows, PageUp and PageDown move the
+   * highlight, the horizontal arrows step a tile (in the reading direction),
+   * and Enter opens the highlighted row, with Mod in a new tab. A picker's
+   * results answer only inside its dialog, and none answer while a dialog,
+   * a menu or a list is open above the page, though its focus fell to the
+   * body.
+   *
+   * @param event - The keydown.
+   */
+  protected pageKey(event: KeyboardEvent): void {
+    const target = event.target;
+    if (
+      this.mode === 'picker' ||
+      event.defaultPrevented ||
+      !(target instanceof HTMLElement) ||
+      (target !== this.#document.body && !target.matches('[tmPageTitle], main')) ||
+      // A dialog, menu or list open above the page owns the keys, though its focus fell to the body.
+      this.#document.querySelector(OVERLAY_ABOVE) !== null
+    ) {
+      return;
+    }
+    // Mod (⌘ on Apple, Ctrl elsewhere) means a new tab on Enter; any other modifier leaves the key alone.
+    const apple = tmIsApplePlatform();
+    const mod = apple ? event.metaKey : event.ctrlKey;
+    if (event.altKey || event.shiftKey || (apple ? event.ctrlKey : event.metaKey) || (mod && event.key !== 'Enter')) {
+      return;
+    }
+    const driver = this.driver;
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        driver.moveActiveRow(event.key === 'ArrowDown' ? 1 : -1);
+        break;
+      case 'PageDown':
+      case 'PageUp':
+        driver.moveActiveRow((event.key === 'PageDown' ? 1 : -1) * driver.pageStep());
+        break;
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        const forward = (event.key === 'ArrowRight') !== (getComputedStyle(target).direction === 'rtl');
+        if (driver.stepActiveRow?.(forward ? 1 : -1) !== true) {
+          return;
+        }
+        break;
+      }
+      case 'Enter':
+        if (event.repeat || !driver.activateRow(undefined, { newTab: mod })) {
+          return;
+        }
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  /**
+   * Follows focus to say whether the keys drive the results from where it
+   * rests: on a focusin, the element focused; on a focusout, the one focus
+   * goes to, or none (the page itself).
+   *
+   * @param event - The focusin or focusout.
+   */
+  protected focusMoved(event: FocusEvent): void {
+    const target = event.type === 'focusin' ? event.target : event.relatedTarget;
+    this.keyed.set(
+      target === null ||
+        (target instanceof HTMLElement &&
+          ((target.matches('[data-tm-search]') && this.#element.contains(target)) ||
+            (this.mode !== 'picker' && (target === this.#document.body || target.matches('[tmPageTitle], main'))))),
+    );
   }
 
   /** Disarms a pending Enter: focus left the field, a pointer pressed, or the page navigates. */

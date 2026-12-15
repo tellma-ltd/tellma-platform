@@ -19,6 +19,34 @@
   display: grid;
   grid-template-columns: var(--grid-template);
   block-size: var(--grid-row-height);
+  /* The row spans the scroller's width, past its last column: its own
+     surface covers the scroller's header band there, whose line is a
+     gradient's and so not snapped to a device pixel as a border is. */
+  background-color: var(--grid-header-bg);
+}
+
+/* The header's lower edge runs the row's whole width as one border, past
+   the last column too, over the cells' own lower borders: one hairline,
+   as thin after the columns as under them. */
+.tm-grid__header::after {
+  content: '';
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  border-block-end: var(--border-width) solid var(--grid-header-line);
+  pointer-events: none;
+}
+
+/* That line is the header's only one: the cells' own would lie under it,
+   and two layers of a translucent line read stronger than the one the
+   opaque row-end header draws in its place. Forced colours draw every line
+   opaque and keep the cells' own. */
+@media not (forced-colors: active) {
+  .tm-grid__header > .tm-grid__corner,
+  .tm-grid__header > .tm-grid__colhdr,
+  .tm-grid__header > .tm-grid__checkhdr {
+    border-block-end-color: transparent;
+  }
 }
 
 .tm-grid__corner,
@@ -87,23 +115,6 @@
   inline-size: var(--icon-size-sm);
   block-size: calc(var(--grid-row-height) - var(--border-width));
   vertical-align: bottom;
-}
-
-/* The next direction's arrow is the hover preview: hidden at rest, and
-   shown faintly in place of the current one while a pointer hovers. */
-.tm-grid__sort-glyph--next {
-  display: none;
-  color: var(--text-muted);
-}
-
-@media (hover: hover) {
-  .tm-grid__colhdr--sortable:hover .tm-grid__sort-glyph {
-    display: none;
-  }
-
-  .tm-grid__colhdr--sortable:hover .tm-grid__sort-glyph--next {
-    display: inline-flex;
-  }
 }
 
 /* ---- header-end slot (a column's header action) ---- */

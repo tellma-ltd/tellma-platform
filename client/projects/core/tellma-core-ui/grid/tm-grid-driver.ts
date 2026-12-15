@@ -39,6 +39,12 @@ export interface TmGridDriverTarget {
    */
   moveActiveRow(by: number | 'first' | 'last'): void;
   /**
+   * Steps the active row by a count in reading order, along a list laid out
+   * in two dimensions (tiles), when the list has such a step: returns
+   * whether it took the step. A list of one dimension leaves it out.
+   */
+  stepActiveRow?(by: number): boolean;
+  /**
    * Opens a row (the active one when no id is given, as `moveActiveRow` left
    * it), as a keyboard activation. Returns `false` when there is no such row.
    */
@@ -49,8 +55,11 @@ export interface TmGridDriverTarget {
  * Lets a text input drive a list while focus stays in the input — a search
  * field above its results: ArrowDown and ArrowUp move the active row (from
  * none, ArrowDown starts at the first row), PageDown and PageUp move it a
- * page, and Enter opens it (with Mod, in a new tab). Every other key stays
- * with the input, and so does Enter while no row is active. A driving key
+ * page, and Enter opens it (with Mod, in a new tab). Over a list laid out in
+ * two dimensions (one with `stepActiveRow`), ArrowRight and ArrowLeft step
+ * it along the reading direction while the input is empty, when they have
+ * no text to move through. Every other key stays with the input, and so
+ * does Enter while no row is active. A driving key
  * renders the page's pending changes before it acts, so a key that arrives
  * right behind a write to the list's `activeRowId` (results landing with
  * their first row seeded) starts from the written row.
@@ -75,6 +84,9 @@ export interface TmGridDriverTarget {
   },
 })
 export class TmGridDriver {
+  /** The input element. */
+  readonly #input = inject<ElementRef<HTMLInputElement>>(ElementRef).nativeElement;
+
   /** The list this input drives. */
   readonly tmGridDriver = input.required<TmGridDriverTarget>();
 
@@ -95,7 +107,7 @@ export class TmGridDriver {
     // with a modifier) only renders sooner what was pending anyway. The
     // listener lives on the directive's own element, so it needs no removal.
     const appRef = inject(ApplicationRef);
-    inject<ElementRef<HTMLInputElement>>(ElementRef).nativeElement.addEventListener(
+    this.#input.addEventListener(
       'keydown',
       (event) => {
         if (ɵTM_GRID_FLUSH_KEY.test(event.key)) {
@@ -135,6 +147,16 @@ export class TmGridDriver {
       case 'PageUp':
         target.moveActiveRow(-target.pageStep());
         break;
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        // A two-dimensional list steps along the line in the live direction,
+        // while the input is empty: with text, the arrows move its caret.
+        const forward = (event.key === 'ArrowRight') !== (getComputedStyle(this.#input).direction === 'rtl');
+        if (this.#input.value !== '' || target.stepActiveRow?.(forward ? 1 : -1) !== true) {
+          return;
+        }
+        break;
+      }
       case 'Enter':
         // With no active row, Enter stays the input's own (a search submit).
         // A held Enter opens the row once: its repeats are consumed. Both

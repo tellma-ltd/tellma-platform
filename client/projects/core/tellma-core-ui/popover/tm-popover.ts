@@ -510,6 +510,9 @@ export class TmPopover {
    * Focus that drops because the element holding it left the DOM, as a
    * select's option does when a pointer picks it and the select's listbox
    * closes, is not the user leaving the panel, so the popover stays open.
+   * Nor is focus dropped to the body by an element still in the panel: a
+   * re-render that moves it (a reordered row) blurs it in place, and an
+   * outside click closes through its own path.
    */
   protected onPanelFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget;
@@ -525,7 +528,11 @@ export class TmPopover {
       if (left instanceof Node && !left.isConnected) {
         return;
       }
-      this.closeIfFocusLeft(document.activeElement);
+      const active = document.activeElement;
+      if ((active === null || active === document.body) && left instanceof Node && this.panel()?.nativeElement.contains(left)) {
+        return;
+      }
+      this.closeIfFocusLeft(active);
     });
   }
 

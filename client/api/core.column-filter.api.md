@@ -12,6 +12,7 @@ import { Type } from '@angular/core';
 
 // @public
 export class TmColumnFilter {
+    protected readonly applicable: Signal<boolean>;
     readonly applied: OutputEmitterRef<string | null>;
     protected readonly checkboxLimit = 8;
     protected readonly choiceLabel: (choice: TmEnumChoice) => string;

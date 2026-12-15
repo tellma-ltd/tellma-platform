@@ -504,7 +504,7 @@ describe('tmCheckAppConfig', () => {
       }));
     }
 
-    it('reports unknown-path in columns, orderBy, tile and picker paths, against the feature that set them', () => {
+    it('reports unknown-path in columns, orderBy, tile, badges and picker paths, against the feature that set them', () => {
       expect(customer({ columns: ['Nope', { path: 'Center.Nope' }, { path: 'Name', select: ['Center.Manager.Nope'] }] })).toEqual([
         'unknown-path entity:acme.Customer acme2',
         'unknown-path entity:acme.Customer acme2',
@@ -513,6 +513,7 @@ describe('tmCheckAppConfig', () => {
       expect(customer({ orderBy: 'Nope:desc' })).toEqual(['unknown-path entity:acme.Customer acme2']);
       expect(customer({ tile: { image: 'Nope', badge: 'Center.Manager' } })).toEqual(['unknown-path entity:acme.Customer acme2']);
       expect(customer({ tile: { component: lazy } })).toEqual([]);
+      expect(customer({ badges: { Nope: { A: 'success' }, name: {} } })).toEqual(['unknown-path entity:acme.Customer acme2']);
       expect(customer({ picker: { description: ['Code', 'Nope'], orderBy: 'Center.Nope' } })).toEqual([
         'unknown-path entity:acme.Customer acme2',
         'unknown-path entity:acme.Customer acme2',

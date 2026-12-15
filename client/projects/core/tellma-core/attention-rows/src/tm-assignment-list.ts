@@ -257,6 +257,21 @@ const MINUTE_MS = 60_000;
       padding-block: 0;
       padding-inline: var(--card-header-padding-x);
       border-radius: 0;
+      font-size: var(--card-font-size);
+    }
+
+    /* A divider below every home row but the last, inside the row's height. */
+    :host(.tm-assignment-list--home) li:not(:last-child) > .tm-attention-row {
+      border-block-end: var(--border-width) solid var(--divider);
+    }
+
+    /* The home row's keyboard ring, drawn inside it, since the tile's body clips anything outside:
+       the ring at the edge, the gap inside it. */
+    :host(.tm-assignment-list--home) a.tm-attention-row:focus-visible {
+      outline-offset: calc(-1 * var(--focus-ring-width));
+      box-shadow:
+        inset 0 0 0 var(--focus-ring-width) var(--focus-ring-color),
+        inset 0 0 0 calc(var(--focus-ring-width) + var(--focus-ring-offset)) var(--card-bg);
     }
 
     :host(.tm-assignment-list--home) .tm-attention-row__icon {

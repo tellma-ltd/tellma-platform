@@ -160,6 +160,7 @@ function config(options: ConfigOptions = {}): TmAppConfig {
             Gl_Center_Parent: 'Parent',
             Due: 'Due {d, date, long}',
             Named: 'Named {name}',
+            Name: 'Name',
             'tm.home.title': 'Collides',
           }),
         ar: () =>
@@ -807,6 +808,14 @@ describe('TmLocalization', () => {
       expect(l10n.ɵtext('Nowhere_Key')()).toBe('Nowhere_Key');
       expect(l10n.ɵtext('Nowhere_Key')()).toBe('Nowhere_Key');
       expect(warnings.mock.calls.filter(([message]: readonly unknown[]) => String(message).includes('Nowhere_Key'))).toHaveLength(1);
+    });
+
+    it('renders a message the same as its key as found, with no warning and not the fallback', async () => {
+      const { l10n, warnings } = await rig();
+
+      expect(l10n.ɵtext('Name')()).toBe('Name');
+      expect(l10n.ɵtext('Name', undefined, 'Fallback')()).toBe('Name');
+      expect(warnings.mock.calls.filter(([message]: readonly unknown[]) => String(message).includes('"Name"'))).toHaveLength(0);
     });
   });
 

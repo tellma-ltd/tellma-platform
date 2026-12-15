@@ -139,9 +139,12 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
       background: color-mix(in srgb, currentColor 10%, transparent);
     }
 
+    /* The app bar's ring (the page's ring outside the bar), with a transparent real outline beneath it that forced colors repaint. */
     button:focus-visible {
-      outline: var(--focus-ring-width) solid currentColor;
-      outline-offset: 1px;
+      border-radius: var(--radius-md);
+      outline: var(--focus-ring-width) solid transparent;
+      outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--tm-app-bar-focus-ring, var(--focus-ring));
     }
   `,
 })
