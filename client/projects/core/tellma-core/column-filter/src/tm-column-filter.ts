@@ -34,6 +34,7 @@ import { TmCheckbox } from '@tellma/core-ui/checkbox';
 import { TmDatePicker } from '@tellma/core-ui/date-picker';
 import { TmDateRange, type TmDateRangeValue } from '@tellma/core-ui/date-range';
 import { TmEntityMultiPicker, type TmEntitySearchFn } from '@tellma/core-ui/entity-picker';
+import { TmFormField } from '@tellma/core-ui/form-field';
 import { TmInput } from '@tellma/core-ui/input';
 import { TmNumber } from '@tellma/core-ui/number';
 import { TmRadio, TmRadioGroup } from '@tellma/core-ui/radio';
@@ -92,6 +93,7 @@ interface TmEnumChoice {
     TmDateRange,
     TmEntityMultiField,
     TmEntityMultiPicker,
+    TmFormField,
     TmInput,
     TmMultiSelect,
     TmNumber,
@@ -119,9 +121,6 @@ interface TmEnumChoice {
       gap: var(--tm-space-2, 0.5rem);
     }
     .tm-column-filter__end {
-      display: flex;
-      flex-direction: column;
-      gap: var(--tm-space-1, 0.25rem);
       min-inline-size: 0;
     }
     .tm-column-filter__list {
@@ -150,13 +149,15 @@ interface TmEnumChoice {
       <!-- The values the operator takes, by the column's kind -->
       @switch (control()) {
         @case ('text') {
-          <input tmInput class="tm-column-filter__text" [(value)]="textValue" [attr.aria-label]="label" />
+          <!-- Each typed value sits in a field's box, as the operator above does. -->
+          <tm-form-field>
+            <input tmInput class="tm-column-filter__text" [(value)]="textValue" [attr.aria-label]="label" />
+          </tm-form-field>
         }
         @case ('number') {
           @if (op() === 'between') {
             <div class="tm-column-filter__pair" role="group" [attr.aria-label]="label">
-              <label class="tm-column-filter__end">
-                {{ text.from() }}
+              <tm-form-field class="tm-column-filter__end" [label]="text.from()">
                 <input
                   #from
                   tmNumber
@@ -165,9 +166,8 @@ interface TmEnumChoice {
                   [invalid]="numberFrom() === undefined"
                   [maxDecimals]="decimals()"
                 />
-              </label>
-              <label class="tm-column-filter__end">
-                {{ text.to() }}
+              </tm-form-field>
+              <tm-form-field class="tm-column-filter__end" [label]="text.to()">
                 <input
                   #to
                   tmNumber
@@ -176,18 +176,20 @@ interface TmEnumChoice {
                   [invalid]="numberTo() === undefined"
                   [maxDecimals]="decimals()"
                 />
-              </label>
+              </tm-form-field>
             </div>
           } @else {
-            <input
-              #single
-              tmNumber
-              [value]="startNumber(false, 0)"
-              (input)="numberValue.set(typed(single.value))"
-              [invalid]="numberValue() === undefined"
-              [maxDecimals]="decimals()"
-              [attr.aria-label]="label"
-            />
+            <tm-form-field>
+              <input
+                #single
+                tmNumber
+                [value]="startNumber(false, 0)"
+                (input)="numberValue.set(typed(single.value))"
+                [invalid]="numberValue() === undefined"
+                [maxDecimals]="decimals()"
+                [attr.aria-label]="label"
+              />
+            </tm-form-field>
           }
         }
         @case ('date') {
@@ -237,7 +239,7 @@ interface TmEnumChoice {
       <!-- Clear and Apply; Apply is the form's submit -->
       <div class="tm-column-filter__actions">
         <button tmButton type="button" variant="ghost" (click)="applied.emit(null)">{{ text.clear() }}</button>
-        <button tmButton type="submit" variant="primary" [disabled]="filterValue() === null">{{ text.apply() }}</button>
+        <button tmButton type="submit" variant="primary" [disabled]="!applicable()">{{ text.apply() }}</button>
       </div>
     </form>
   `,
@@ -388,33 +390,50 @@ export class TmColumnFilter {
   /** An enum choice's label. */
   protected readonly choiceLabel = (choice: TmEnumChoice): string => choice.label;
 
+  /** The values the controls hold for the operator, as typed or chosen; empty ones included. */
+  readonly #values: Signal<readonly (string | null | undefined)[]> = computed(() => {
+    const op = this.op();
+    switch (this.column().filter) {
+      case 'text':
+        return [this.textValue()];
+      case 'number':
+        return op === 'between' ? [this.numberFrom(), this.numberTo()] : [this.numberValue()];
+      case 'date':
+      case 'instant':
+        return op === 'between' ? [this.range().from, this.range().to] : [this.day()];
+      case 'enum':
+        return this.chosen();
+      case 'bool':
+        return [this.flag()];
+      case 'navigation':
+        return this.ids().map(String);
+      default:
+        return [];
+    }
+  });
+
+  /** Whether the controls hold no value at all: nothing typed, chosen or checked. */
+  readonly #empty: Signal<boolean> = computed(() => this.#values().every((value) => value === null || value === undefined || value === ''));
+
   /** The filter the controls hold, culture-free; null while they hold none. */
   readonly #spec: Signal<TmFilterSpec | null> = computed(() => {
     const op = this.op();
+    const values = this.#values();
     if (op === undefined) {
       return null;
     }
-    const values = ((): readonly (string | null | undefined)[] => {
-      switch (this.column().filter) {
-        case 'text':
-          return [this.textValue()];
-        case 'number':
-          return op === 'between' ? [this.numberFrom(), this.numberTo()] : [this.numberValue()];
-        case 'date':
-        case 'instant':
-          return op === 'between' ? [this.range().from, this.range().to] : [this.day()];
-        case 'enum':
-          return this.chosen();
-        case 'bool':
-          return [this.flag()];
-        case 'navigation':
-          return this.ids().map(String);
-        default:
-          return [];
-      }
-    })();
     return values.length > 0 && values.every((value) => typeof value === 'string' && value !== '') ? { op, values: values as string[] } : null;
   });
+
+  /**
+   * Whether Apply applies the controls: a value the column takes, or the
+   * column's filter with every value emptied under its own operator, which
+   * Apply applies as Clear. Another operator's empty inputs are an edit
+   * under way, not a choice.
+   */
+  protected readonly applicable: Signal<boolean> = computed(
+    () => this.filterValue() !== null || (this.#empty() && this.#current() !== null && this.op() === this.#current()?.op),
+  );
 
   /** The `f.` value Apply emits; null while the controls hold no value the column takes. */
   protected readonly filterValue: Signal<string | null> = computed(() => {
@@ -430,9 +449,9 @@ export class TmColumnFilter {
    */
   protected submit(event: Event): void {
     event.preventDefault();
-    const value = this.filterValue();
-    if (value !== null) {
-      this.applied.emit(value);
+    // The applied filter emptied under its own operator applies as Clear.
+    if (this.applicable()) {
+      this.applied.emit(this.filterValue());
     }
   }
 

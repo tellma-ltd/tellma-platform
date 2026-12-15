@@ -237,6 +237,20 @@ describe('TmColumnFilter', () => {
       expect(fixture.componentInstance.applied).toEqual(['in:Retail,wholesale-trade']);
     });
 
+    it('applies as Clear once every option of a filtered column is unchecked, and not on an unfiltered one', async () => {
+      await tmEntityRig(SYSTEM);
+      const { fixture, harness } = await filter('CustomerType', 'in:Retail');
+      const [retail] = await harness.getCheckboxes();
+      expect(await retail!.isChecked()).toBe(true);
+      await retail!.toggle();
+      expect(await harness.isApplyEnabled()).toBe(true);
+      await harness.apply();
+      expect(fixture.componentInstance.applied).toEqual([null]);
+
+      const { harness: unfiltered } = await filter('CustomerType');
+      expect(await unfiltered.isApplyEnabled()).toBe(false);
+    });
+
     it('offers an enum below the threshold in a multi-select', async () => {
       await tmEntityRig(SYSTEM);
       const { fixture, harness } = await filter('Mid');

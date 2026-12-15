@@ -170,7 +170,26 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // shared chunks split further with @tellma/core/reports' lazy chunks now
   // in the build. The level is that measure rounded up to the next 0.5 KB,
   // within 1.25 times the 110 KB the route was specified at.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 117 },
+  // Raised to 118.5 KB by the product owner on 2026-12-14 for the search
+  // page's design pass: icons on New, Export and Import, whose Upload and
+  // Download glyphs are shared with other routes and so load as chunks of
+  // their own that the route counts, the page's own keys (arrows and Enter
+  // with focus on the page, Right and Left over the tiles), the pager's width
+  // taken from its widest text, the tiles' inset, the selected option's
+  // marker on the start side in right-to-left and the loading bar's pulse
+  // under reduced motion. The fixture's build measured the route at 118.25
+  // (116.72 last noted); Acme's went from 117.81 to 119.12 on local Release
+  // builds of the same trees. The level is that measure rounded up to the
+  // next 0.5 KB.
+  // Raised to 119.5 KB by the product owner on 2026-12-14 for the design
+  // pass's second round: columns that fill the grid until resized, with a
+  // double-click that undoes the resizes, rows carried past the last column,
+  // the header's line drawn by a band behind the scroller, the hover, checked
+  // and keyed row tints, the search grid without its cell range, the Filters
+  // button's corner count and the declared badge cells. The fixture's build
+  // measured the route at 119.12 (118.25 before); Acme's went from 119.12 to
+  // 120.04. The level is that measure rounded up to the next 0.5 KB.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 119.5 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details
@@ -285,7 +304,14 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // is the declaration's members, which a feature's entity member carries in
   // the primary because it has no lazy form. The level is that measure
   // rounded up to the next 0.5 KB, within the same 1.25 x 55 KB.
-  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56.5 },
+  // Raised from 56.5 KB to 56.6 KB by the product owner on 2026-12-14 for
+  // the users' declaration's badges, the state shown as a badge with a tone
+  // per value in every grid and tile: a local Release build of Acme measured
+  // 56.53 against 56.49 before. The weight is the declaration's member,
+  // which the primary carries with the stock entities because it has no lazy
+  // form. The level is that measure rounded up to the next 0.1 KB, within
+  // the same 1.25 x 55 KB.
+  { name: TM_CORE_PRIMARY_FIRST_FRAME, label: "The @tellma/core primary's code on the first frame, a lower bound of its own weight", warn: null, error: 56.6 },
   { name: 'codedReports', label: "The Core chunk's codedReports section", warn: null, error: 16 },
   { name: 'bootScript', label: 'tm-boot.js', warn: null, error: 3 },
 ]);

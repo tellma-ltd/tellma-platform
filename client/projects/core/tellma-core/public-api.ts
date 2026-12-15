@@ -202,6 +202,7 @@ export { tmPage, type TmPageDeclaration, type TmPageDefinition } from './src/dec
 export {
   tmEntity,
   type TmActionConfirmation,
+  type TmBadgeTones,
   type TmColumnInput,
   type TmCustomFilterDeclaration,
   type TmDetailsDeclaration,
@@ -290,6 +291,7 @@ export {
   tmRoles,
   tmSchedules,
   tmUsers,
+  TM_USER_STATE_TONES as ɵTM_USER_STATE_TONES,
 } from './src/admin/tm-admin-entities';
 export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
 export { tmReports, tmReportStudioPage } from './src/reports/tm-reports-declaration';

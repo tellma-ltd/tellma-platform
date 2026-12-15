@@ -41,6 +41,7 @@ const CONTEXT_CLASS = 'tm-tiles__item--context';
          templates among their own children. -->
     <tm-tiles
       class="tm-search-tree-tiles__tiles"
+      [class.tm-tiles--keyed]="page.keyed()"
       [data]="page.rows()"
       [rowId]="page.rowId"
       [layout]="layout()"

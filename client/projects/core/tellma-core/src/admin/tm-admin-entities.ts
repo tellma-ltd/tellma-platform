@@ -7,7 +7,7 @@ import type { Type } from '@angular/core';
 
 import type { TmJsonObject } from '../json/tm-json';
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
-import { tmEntity, type TmEntityDeclaration, type TmEntityRules } from '../entity/tm-entity-declaration';
+import { tmEntity, type TmBadgeTones, type TmEntityDeclaration, type TmEntityRules } from '../entity/tm-entity-declaration';
 import type { TmEntityType } from '../entity/tm-entity-types';
 
 // The core feature's stock entity declarations and the access page (spec
@@ -103,6 +103,13 @@ function isOwnSchedule(schedule: unknown): boolean {
 }
 
 /**
+ * Where a person is in joining the tenant, as a badge's tone: the users'
+ * grids and tiles, the user page's title row and the role page's members
+ * list show it so.
+ */
+export const TM_USER_STATE_TONES: TmBadgeTones = { New: 'neutral', Invited: 'info', Joined: 'success' };
+
+/**
  * The users' page: the launcher's first Administration entry, with Invite
  * for a person not yet joined, Issue credentials for a service account,
  * and the user's notification preferences for a person. The preferences
@@ -112,10 +119,13 @@ export const tmUsers: TmEntityDeclaration = tmEntity('core.User', {
   section: 'administration',
   order: 10,
   icon: 'users',
-  columns: ['Image', 'Name', 'Email', 'Kind', 'State', 'IsActive'],
+  // No picture: a grid shows none by default; the tiles show it.
+  columns: ['Name', 'Email', 'Kind', 'State', 'IsActive'],
   orderBy: 'Name',
   // The tile view (spec 0030 §2.3).
   tile: { image: 'Image', title: 'Name', subtitle: 'Email', topEnd: 'Kind', badge: 'State' },
+  // The state shows as a badge in every grid and tile.
+  badges: { State: TM_USER_STATE_TONES },
   actions: [
     {
       name: 'invite',

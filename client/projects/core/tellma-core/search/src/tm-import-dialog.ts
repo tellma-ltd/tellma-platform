@@ -27,6 +27,9 @@ import {
   type TmJsonObject,
   TmLocalization,
   TmPermissions,
+  tmPreferenceKey,
+  TmPreferences,
+  type TmPreferenceKey,
   type TmSearchContext,
   TmTelemetry,
   TmUrls,
@@ -109,6 +112,40 @@ const IMPORT_FILE = { kind: 'import-file', maxSize: 104_857_600 } as const;
 
 /** The most warning keys one request may confirm. */
 const MAX_CONFIRMATIONS = 16;
+
+/** The mode and the row key an entity's last import ran with; empty for adding rows. */
+interface TmImportRemembered {
+  /** The update mode. */
+  readonly mode?: 'Update' | 'Upsert';
+  /** The natural key the mode matched rows by. */
+  readonly rowKey?: string;
+}
+
+/**
+ * Whether a stored value is a remembered import: an update mode with its
+ * optional row key, or nothing.
+ *
+ * @param value - The stored value.
+ * @returns Whether it is one.
+ */
+function isRemembered(value: unknown): value is TmImportRemembered {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const { mode, rowKey } = value as { readonly mode?: unknown; readonly rowKey?: unknown };
+  return (mode === undefined || mode === 'Update' || mode === 'Upsert') && (rowKey === undefined || (typeof rowKey === 'string' && rowKey !== ''));
+}
+
+/**
+ * The preference of the mode and row key an entity's last import ran with,
+ * which the next import of the entity starts from.
+ *
+ * @param entity - The entity's name, such as `gl.Center`.
+ * @returns The key `search.<entity>.import`.
+ */
+function importKey(entity: string): TmPreferenceKey<TmImportRemembered> {
+  return tmPreferenceKey<TmImportRemembered>(`search.${entity}.import`, 'write-behind', {}, isRemembered);
+}
 
 /** The code of an `import` the parse found too large to run in the tab, which the background runs. */
 const TOO_LARGE_FOR_SYNCHRONOUS = 'Excel.Import.TooLargeForSynchronous';
@@ -322,6 +359,9 @@ export class ɵTmImportDialog {
   /** The API, which the page's tenant answers. */
   readonly #api = this.data.injector.get(TmApi);
 
+  /** The user's preferences, where the entity's last import mode and key are kept. */
+  readonly #preferences = this.data.injector.get(TmPreferences);
+
   /** The import file's blob policy: its kind and its largest file. */
   protected readonly policy = policyOf(inject(TmEntities));
 
@@ -352,11 +392,14 @@ export class ɵTmImportDialog {
   /** Whether the import ignores every column that maps to nothing. */
   readonly #ignoreUnmapped = signal(false);
 
+  /** The mode and row key the entity's last import ran with, which a new file starts from. */
+  readonly #remembered = this.#preferences.get(importKey(this.#entity));
+
   /** How the import adds and updates rows. */
-  readonly #mode = signal<ɵTmImportMode>('Insert');
+  readonly #mode = signal<ɵTmImportMode>(untracked(this.#remembered).mode ?? 'Insert');
 
   /** The natural key the update modes match rows by. */
-  readonly #rowKey = signal<string | null>(null);
+  readonly #rowKey = signal<string | null>(untracked(this.#remembered).rowKey ?? null);
 
   /** Whether a background import runs all or nothing. */
   readonly #atomic = signal(false);
@@ -501,6 +544,8 @@ export class ɵTmImportDialog {
     }
     const mode = untracked(this.#mode);
     const rowKey = mode === 'Insert' ? null : (untracked(this.#rowKey) ?? ɵtmImportText(answer['defaultRowKey']));
+    // The entity's next import starts from this one's mode and key.
+    this.#preferences.set(importKey(this.#entity), mode === 'Insert' ? {} : { mode, ...(rowKey !== null && { rowKey }) });
     const body: TmJsonObject = {
       fileId: this.#fileId,
       mode,
@@ -578,8 +623,10 @@ export class ɵTmImportDialog {
     this.failed.set(false);
     this.problem.set(null);
     this.#ignoreUnmapped.set(false);
-    this.#mode.set('Insert');
-    this.#rowKey.set(null);
+    // The mode and key start as the entity's last import ran; the inspection keeps the key only if the file offers it.
+    const remembered = untracked(this.#remembered);
+    this.#mode.set(remembered.mode ?? 'Insert');
+    this.#rowKey.set(remembered.rowKey ?? null);
     this.#atomic.set(false);
     this.step.set('file');
   }

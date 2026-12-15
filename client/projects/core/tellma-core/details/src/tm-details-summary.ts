@@ -209,6 +209,7 @@ export class TmDetailsSummaryState {
       background: none;
       font: inherit;
       color: var(--text-link);
+      font-weight: var(--weight-medium);
       cursor: pointer;
     }
 

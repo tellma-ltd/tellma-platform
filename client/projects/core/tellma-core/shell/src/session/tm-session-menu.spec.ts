@@ -101,20 +101,20 @@ describe('the session menu', () => {
     expect(Array.from(shortcuts?.querySelectorAll('.tm-kbd__key') ?? []).map((cap) => cap.textContent)).toEqual(tmFormatKeys('Mod+/'));
   });
 
-  it('switches the theme in its submenu, updates the parent summary and stays open', async () => {
+  it('switches the theme in its submenu and closes, as the language and the calendar do, with the parent summary updated', async () => {
     const menu = await open();
     const theme = await menu.openSubmenu('Theme');
     expect(await theme.getItemLabels()).toEqual(['System', 'Light', 'Dark']);
     await theme.clickItem('Dark');
-    await tmSettle();
+    await tmSettleUntil(() => document.querySelector('.tm-session-menu') === null, 'the menu closes');
     expect(TestBed.inject(TmTheme).setting()).toBe('dark');
-    expect(await theme.isChecked('Dark')).toBe(true);
-    const [, , parent] = await menu.getItems();
+
+    const shell = await TestbedHarnessEnvironment.documentRootLoader(router.fixture).getHarness(TmTenantShellHarness);
+    const again = await shell.openSessionMenu();
+    const [, , parent] = await again.getItems();
     expect(await parent.getDetail()).toBe('Dark');
-    expect(await parent.isExpanded()).toBe(true);
-    await theme.clickItem('Light');
-    await tmSettle();
-    expect(TestBed.inject(TmTheme).setting()).toBe('light');
+    const reopened = await again.openSubmenu('Theme');
+    expect(await reopened.isChecked('Dark')).toBe(true);
 
     // Both the root and the open submenu use the pointer cursor on enabled rows.
     for (const role of ['menuitem', 'menuitemradio']) {

@@ -169,7 +169,7 @@ describe('tm-value', () => {
     await show(plan.columns[0]!, rowOf(plan, [1, 88, 'thumb']), 'grid');
     const image = (): TmImage => fixture.debugElement.query(By.directive(TmImage)).componentInstance as TmImage;
     expect(image().src()).toBe('/17/blobs/customer-image/88?variant=thumb');
-    expect(image().width()).toBe(32);
+    expect(image().width()).toBe(24);
     await show(plan.columns[0]!, rowOf(plan, [1, 88, '']), 'grid');
     expect(image().src()).toBe('/17/blobs/customer-image/88');
     expect((await show(plan.columns[0]!, rowOf(plan, [1, null, null]), 'grid')).querySelector('tm-image')).toBeNull();

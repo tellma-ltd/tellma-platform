@@ -94,6 +94,7 @@ function makeRows(count: number): readonly Row[] {
               [attr.aria-label]="'Filter ' + label"
               [attr.data-context]="key + ' ' + sort"
               [active]="qtyActive()"
+              [dot]="qtyDot()"
               (click)="qtyClicks.set(qtyClicks() + 1)"
             >
               F
@@ -122,6 +123,13 @@ function makeRows(count: number): readonly Row[] {
             >
               C
             </button>
+            <!-- An overlay pane rendered in place, as a header's popover is. -->
+            @if (endPane()) {
+              <div class="cdk-overlay-pane end-pane">
+                <button type="button" class="pane-first">First</button>
+                <button type="button" class="pane-second">Second</button>
+              </div>
+            }
           </ng-template>
         }
         @if (endCell()) {
@@ -138,11 +146,15 @@ function makeRows(count: number): readonly Row[] {
 class NavHost {
   readonly grid = viewChild.required<TmGrid<Row>>('grid');
   readonly dir = signal<'ltr' | 'rtl'>('ltr');
+  /** Whether the Qty action's on state shows its dot. */
+  readonly qtyDot = signal(true);
   readonly rows = signal<readonly Row[]>(makeRows(20));
   readonly mode = signal<'none' | 'row'>('none');
   readonly selectable = signal(true);
   readonly endHeader = signal(true);
   readonly endCell = signal(true);
+  /** Whether the row-end header shows its in-place overlay pane. */
+  readonly endPane = signal(false);
   readonly qtyActive = signal(false);
   readonly selection = signal<ReadonlySet<string | number>>(new Set());
   readonly order = signal<TmGridSort | null>(null);
@@ -675,6 +687,7 @@ describe('TmGridHeaderAction', () => {
     const action = scroller.querySelector<HTMLElement>('.qty-action')!;
     expect(action.classList).not.toContain('tm-grid-header-action--active');
     expect(action.hasAttribute('aria-describedby')).toBe(false);
+    expect(getComputedStyle(action, '::after').content).toBe('none');
     const before = action.getBoundingClientRect();
 
     host.qtyActive.set(true);
@@ -682,6 +695,14 @@ describe('TmGridHeaderAction', () => {
     expect(action.classList).toContain('tm-grid-header-action--active');
     const description = document.getElementById(action.getAttribute('aria-describedby')!);
     expect(description?.textContent).toBe('Active');
+    // A dotted on state reads apart by shape too: a dot on the glyph's corner;
+    // an undotted one (an open panel's) keeps to the ink.
+    const dot = getComputedStyle(action, '::after');
+    expect([dot.content, dot.position]).toEqual(['""', 'absolute']);
+    host.qtyDot.set(false);
+    await stable(fixture);
+    expect(getComputedStyle(action, '::after').content).toBe('none');
+    expect(action.classList).toContain('tm-grid-header-action--active');
     // The slot is reserved: the active state moves nothing.
     const after = action.getBoundingClientRect();
     expect([after.left, after.width, after.height]).toEqual([
@@ -758,6 +779,50 @@ describe('tm-grid row-end column', () => {
     await stable(fixture);
     expect(scroller.querySelector('[data-tm-endhdr], [data-tm-endcell]')).toBeNull();
     expect(scroller.getAttribute('aria-colcount')).toBe('5');
+  });
+
+  it('holds the inline end of the row when the fixed columns leave room, its content in a row-end-wide box there', async () => {
+    const { fixture, host, scroller } = await setup();
+    for (const dir of ['ltr', 'rtl'] as const) {
+      host.dir.set(dir);
+      await stable(fixture);
+      const header = scroller.querySelector<HTMLElement>('.tm-grid__header')!.getBoundingClientRect();
+      const end = endHeader(scroller).getBoundingClientRect();
+      const action = scroller.querySelector<HTMLElement>('.end-action')!.getBoundingClientRect();
+      const cell = endCellAt(scroller, 0).getBoundingClientRect();
+      // The columns are fixed and narrower than the grid: the column takes the rest.
+      expect(end.width).toBeGreaterThan(36);
+      expect(cell.width).toBeCloseTo(end.width, 0);
+      const edge = dir === 'ltr' ? header.right : header.left;
+      expect(dir === 'ltr' ? end.right : end.left).toBeCloseTo(edge, 0);
+      // The action sits centred in the last 36 px, at the edge.
+      const centre = action.left + action.width / 2;
+      expect(centre).toBeCloseTo(dir === 'ltr' ? edge - 18 : edge + 18, 0);
+    }
+  });
+
+  it("leaves a focus drop inside its header's in-place overlay to the overlay, which restores it", async () => {
+    // The grid reclaims a drop only while the window has focus, which a test
+    // page need not.
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { fixture, host, scroller } = await setup();
+    // The header's action opens the overlay, as a click on it would.
+    scroller.querySelector<HTMLElement>('.end-action')!.focus();
+    host.endPane.set(true);
+    await stable(fixture);
+    const second = scroller.querySelector<HTMLElement>('.pane-second')!;
+    second.focus();
+    await stable(fixture);
+
+    // The overlay's content re-renders the focused element (a reordered
+    // row): focus drops to the body while the element stays in the page,
+    // and a grid render follows. The grid takes nothing back to its header.
+    second.parentElement!.insertBefore(second, second.parentElement!.firstChild);
+    expect(document.activeElement).toBe(document.body);
+    host.rows.set(makeRows(19));
+    await stable(fixture);
+    expect(document.activeElement).toBe(document.body);
+    focused.mockRestore();
   });
 
   it('reaches the row-end cell with End and the inline-end arrow, and leaves it', async () => {
@@ -1045,11 +1110,14 @@ describe('tm-grid row-end column', () => {
     ]);
   });
 
-  it('paints the active row band on its cell', async () => {
+  it('paints the active row band on its cell while the keys can move the row', async () => {
     const { fixture, host, scroller } = await setup((h) => h.mode.set('row'));
     expect(getComputedStyle(endCellAt(scroller, 2)).backgroundImage).not.toContain('rgb(7, 8, 9)');
     host.grid().activeRowId.set(2);
     await stable(fixture);
+    // Away from the grid, the row keeps only its edge.
+    expect(getComputedStyle(endCellAt(scroller, 2)).backgroundImage).not.toContain('rgb(7, 8, 9)');
+    (fixture.nativeElement as HTMLElement).querySelector('tm-grid')!.classList.add('tm-grid--keyed');
     expect(getComputedStyle(endCellAt(scroller, 2)).backgroundImage).toContain('rgb(7, 8, 9)');
     // Over the opaque page surface, so nothing scrolled under it shows through.
     expect(getComputedStyle(endCellAt(scroller, 2)).backgroundColor).toBe('rgb(255, 255, 255)');

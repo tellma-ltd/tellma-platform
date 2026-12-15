@@ -31,6 +31,8 @@
   color: var(--field-text);
   font-family: var(--font-ui);
   font-size: var(--tm-search-field-font-size);
+  /* A press anywhere on the box types into the input. */
+  cursor: text;
   transition:
     border-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-standard);

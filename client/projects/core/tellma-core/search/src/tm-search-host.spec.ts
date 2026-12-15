@@ -2397,6 +2397,21 @@ describe('TmSearchHost', () => {
       expect(reads(api).at(-1)!['filters']).toEqual(['CreditLimit > 0']);
     });
 
+    it('folds the filter expression under Advanced, unfolded once the query holds one', async () => {
+      const { page } = await open('/17/customers');
+      const folded = await page.openFilters();
+      expect(await folded.isAdvancedOpen()).toBe(false);
+      expect(document.querySelector('tm-search-filters-form tm-expression-editor')).toBeNull();
+      // Reading the editor unfolds Advanced.
+      await (await folded.getEditor())!.setValue('CreditLimit > 0');
+      await folded.apply();
+      await resettle();
+
+      const unfolded = await page.openFilters();
+      expect(await unfolded.isAdvancedOpen()).toBe(true);
+      expect(document.querySelector('tm-search-filters-form tm-expression-editor')).not.toBeNull();
+    });
+
     it('opens as an end drawer below sm', async () => {
       const { page } = await open('/17/customers', { width: 'xs', customer: DECLARED });
       await page.openFilters();

@@ -19,6 +19,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--checkbox-gap);
+  /* Never wider than the host: a host its container narrows (a flex item)
+     narrows its label too, which then wraps or ellipsizes its content. */
+  max-inline-size: 100%;
   /* Pads the hit box past 24px while the visible box stays 18px (§6). */
   padding-block: var(--space-1);
   cursor: pointer;
@@ -129,6 +132,7 @@
 }
 
 .tm-checkbox__label {
+  min-inline-size: 0;
   font-family: var(--font-ui);
   font-size: var(--checkbox-label-font-size);
   line-height: var(--leading-snug);

@@ -418,7 +418,10 @@ export class TmReorderList<T> {
     }
   }
 
-  /** A drop: an own row moves; an external payload is handed to the consumer. */
+  /**
+   * A drop: an own row moves, keeping focus where it was in the list; an
+   * external payload is handed to the consumer.
+   */
   protected onDropped(drop: TmDrop): void {
     const index = this.insertIndex();
     const from = this.ownIndex(drop.payload);
@@ -427,9 +430,37 @@ export class TmReorderList<T> {
       return;
     }
     const to = index > from ? index - 1 : index;
-    if (to !== from) {
-      this.commitMove(from, to);
+    if (to === from) {
+      return;
     }
+    // The press that started the drag focused the row's handle (or focus
+    // sat in another row); the render that moves rows drops that focus to
+    // the body, which a surrounding popover reads as focus leaving it. The
+    // element that held it gets it back after the render.
+    const list = this.list().nativeElement;
+    const active = list.ownerDocument.activeElement;
+    this.commitMove(from, to);
+    if (active instanceof HTMLElement && list.contains(active)) {
+      this.restoreFocus(active);
+    }
+  }
+
+  /**
+   * After the render that moved rows, gives focus back to `element` when
+   * the render dropped it to the body; focus anywhere else went there on
+   * purpose and stays.
+   */
+  private restoreFocus(element: HTMLElement): void {
+    afterNextRender(
+      () => {
+        const document = element.ownerDocument;
+        const active = document.activeElement;
+        if (element.isConnected && (active === null || active === document.body)) {
+          element.focus();
+        }
+      },
+      { injector: this.injector },
+    );
   }
 
   /**

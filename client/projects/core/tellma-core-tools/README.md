@@ -200,7 +200,7 @@ Each problem prints to standard error as one line, `<code> <key> <feature> - <me
 key is the declaration or file concerned and the feature its owner (the distribution's slug for its
 own files). `label-missing` and `budget-warning` are warnings, which print and pass.
 
-**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (117,
+**Budgets.** `initialJs` (warn 230 KB, error 260 KB), `initialCss` (40), `searchRoute` (119.5,
 raised from 110 for the search page's return and trees: 108.68 KB before, 112.38 after; then
 for the entity actions service the details page's record actions use, which lands in the entity
 code the route shares with the details route: 112.39 before, 113.00 after; then for the column
@@ -215,7 +215,12 @@ build, 115.86 on the tree merged with the stock users pages; then to 116.5 for t
 dependentEdits and delete plan, which every grid on the route carries: +0.30 KB on the linked
 measures, 116.22 on Acme's build of the merged tree; then to 117 for the coded reports' route
 joining the route table, whose lazy chunks split the shared chunks further: 116.50 before, 116.72
-after on the fixture's build),
+after on the fixture's build; then to 118.5 for the search page's design pass, with icons on New,
+Export and Import, the page's own keys, the pager's width from its widest text, the tiles' inset
+and the start-side option marker: 118.25 on the fixture's build, 117.81 to 119.12 on Acme's; then
+to 119.5 for its second round, with columns that fill the grid until resized, the row tints, the
+search grid without its cell range, the Filters button's corner count and the declared badge cells:
+119.12 on the fixture's build, 120.04 on Acme's),
 `detailsRoute` (89.5, raised from 82.5 for the details page's drafts, state restoration and
 child-row link, an estimate from the entry point's +2.34 KB; then for the stock admin pages, whose
 entry point shares the details code: 85.05 KB measured on Acme's build; then for paging through
@@ -227,11 +232,12 @@ bar's element: 88.83 on a local Release build of Acme; then for the record that 
 entity's shape and the one list URL: 89.17 on a local Release build of Acme), `echartsEngine` (200, raised from the 170 the platform's budgets set, pending the product owner's
 ruling: no build reached the engine until the coded reports' route joined the route table, and the
 first that did measured it at 199.83 KB),
-`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56, raised from 55 for the stock admin
+`workerShell` (warn 1,536), `corePrimaryFirstFrame` (56.6, raised from 55 for the stock admin
 pages' declarations: 55.07 KB measured on Acme's build; then for the Assignments page's
 declaration joining the core feature: 55.58 on a local Release build of Acme; then to 56.5 for the
 coded reports' route and the stored reports' declaration with the sharing dialogs' loaders: 56.06
-on a local Release build of Acme), `codedReports` (16) and `bootScript`
+on a local Release build of Acme; then to 56.6 for the users' declared state badges: 56.53 on a
+local Release build of Acme), `codedReports` (16) and `bootScript`
 (3 KB for the script with English, plus 0.4 KB per further string table).
 
 A route's figure is what its first visit loads before it renders, beyond the initial set: the

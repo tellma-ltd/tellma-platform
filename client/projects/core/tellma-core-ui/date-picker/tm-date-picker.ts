@@ -54,7 +54,7 @@ import { ɵTmDatePopup } from './internal/tm-date-popup';
 
 let nextUniqueId = 0;
 
-/** Air kept between the popup and the window edge when choosing a side. */
+/** Air kept between the popup and the window edge, when choosing a side and when sliding it inside. */
 const POPUP_VIEWPORT_MARGIN = 8;
 
 /**
@@ -275,6 +275,11 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     // opens under the text it edits — a right-aligned grid column gets a
     // right-aligned popup instead of one hanging off the far side.
     positions: () => [tmLogicalPositions(this.popupSide(), this.popupAlign())[0]],
+    // A field near the window's inline end (a filter popover at the page's
+    // edge) would hang the calendar past it: it slides back inside, keeping
+    // the same air from the edge as the side's choice.
+    keepOnScreen: true,
+    viewportMargin: POPUP_VIEWPORT_MARGIN,
     remeasure: 'macrotask',
   });
 

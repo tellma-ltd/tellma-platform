@@ -5,41 +5,42 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { activateCell, cell, colHeader, gotoGrid, gridScroller } from '../support/grid';
+import { activateCell, cell, gotoGrid, gridScroller } from '../support/grid';
 
 /**
  * The scrollbar gutter. Headless Chromium hides scrollbars,
- * so this file relaunches it with classic scrollbars shown: arriving rows
- * must not re-flow a flexible column, and the reserved strip must read as
- * part of the grid — the header's colour beside the header row, the body's
- * own background below it — and the active cell must clear it. (Hidden,
- * the scrollbars leave a gutter that Chromium still reserves while capping
- * the scroll range as if it were not there, so only a run with scrollbars
- * shown can tell whether the last column clears it.)
+ * so this file relaunches it with classic scrollbars shown: no gutter is
+ * reserved, so while the rows fit, the header and the rows run to the
+ * scroller's inner edge; once they overflow, the bar takes its room and
+ * the active cell must clear it. (Hidden, the scrollbars leave a gutter
+ * that Chromium still reserves while capping the scroll range as if it
+ * were not there, so only a run with scrollbars shown can tell whether the
+ * last column clears it.)
  */
 
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the scrollbar switch is Chromium-only');
 
-/** The reserved gutter's width and the inline position of its middle, in viewport pixels. */
-async function gutter(page: Page): Promise<{ width: number; x: number }> {
+/** The vertical scrollbar's width, in viewport pixels: none while the rows fit. */
+async function gutter(page: Page): Promise<number> {
   return gridScroller(page).evaluate((scroller: HTMLElement) => {
-    const rect = scroller.getBoundingClientRect();
     const style = getComputedStyle(scroller);
     const left = parseFloat(style.borderLeftWidth);
     const right = parseFloat(style.borderRightWidth);
-    const width = scroller.offsetWidth - scroller.clientWidth - left - right;
-    // The vertical scrollbar sits at the inline end: the right in LTR, the left in RTL.
-    const x =
-      style.direction === 'rtl' ? rect.left + left + width / 2 : rect.right - right - width / 2;
-    return { width, x };
+    return scroller.offsetWidth - scroller.clientWidth - left - right;
   });
 }
 
-/** One screen pixel, as PNG bytes: equal bytes mean an equal colour. */
-async function pixel(page: Page, x: number, y: number): Promise<Buffer> {
-  return page.screenshot({ clip: { x: Math.floor(x), y: Math.floor(y), width: 1, height: 1 } });
+/** The scroller's inner edge at the inline end, in viewport pixels. */
+async function innerEnd(page: Page): Promise<number> {
+  return gridScroller(page).evaluate((scroller: HTMLElement) => {
+    const rect = scroller.getBoundingClientRect();
+    const style = getComputedStyle(scroller);
+    return style.direction === 'rtl'
+      ? rect.left + parseFloat(style.borderLeftWidth)
+      : rect.right - parseFloat(style.borderRightWidth);
+  });
 }
 
 for (const dir of ['ltr', 'rtl'] as const) {
@@ -48,43 +49,20 @@ for (const dir of ['ltr', 'rtl'] as const) {
       await gotoGrid(page, 'grid-search-page', { dir });
     });
 
-    test('rows arriving never re-flow a flexible column', async ({ page }) => {
-      await page.getByTestId('toggle-rows').click();
-      await expect(gridScroller(page)).toHaveAttribute('aria-rowcount', '1');
-      // The gutter is reserved with nothing to scroll.
-      expect((await gutter(page)).width).toBeGreaterThan(0);
-      const before = (await colHeader(page, 1).boundingBox())!;
-
-      await page.getByTestId('toggle-rows').click();
-      await expect(gridScroller(page)).toHaveAttribute('aria-rowcount', '51');
-      expect(
-        await gridScroller(page).evaluate(
-          (scroller) => scroller.scrollHeight > scroller.clientHeight,
-        ),
-      ).toBe(true);
-      const after = (await colHeader(page, 1).boundingBox())!;
-      expect([after.x, after.width]).toEqual([before.x, before.width]);
-    });
-
-    test("a short result's gutter paints the header and body bands", async ({ page }) => {
+    test("a short result's header and rows run to the scroller's edge, and the bar takes its room once they overflow", async ({ page }) => {
       await page.getByTestId('search').fill('Item 99');
       await expect(gridScroller(page)).toHaveAttribute('aria-rowcount', '2');
-      const { width, x } = await gutter(page);
-      expect(width).toBeGreaterThan(0);
-      const scroller = (await gridScroller(page).boundingBox())!;
-      const header = (await page.locator('[data-tm-checkhdr]').boundingBox())!;
+      // Nothing to scroll: no strip is kept for a bar.
+      expect(await gutter(page)).toBe(0);
+      const edge = await innerEnd(page);
+      for (const locator of [page.locator('.tm-grid__header'), page.locator('.tm-grid__row').first()]) {
+        const box = (await locator.boundingBox())!;
+        expect(dir === 'ltr' ? box.x + box.width : box.x).toBeCloseTo(edge, 0);
+      }
 
-      // The body band: the strip below the rows matches the empty body beside it.
-      const bodyY = scroller.y + scroller.height - 8;
-      const bodyX = scroller.x + scroller.width / 2;
-      expect((await pixel(page, x, bodyY)).equals(await pixel(page, bodyX, bodyY))).toBe(true);
-
-      // The header band: the strip beside the header row matches a header cell.
-      const headerY = header.y + 3;
-      const headerX = dir === 'ltr' ? header.x + 3 : header.x + header.width - 4;
-      expect((await pixel(page, x, headerY)).equals(await pixel(page, headerX, headerY))).toBe(
-        true,
-      );
+      await page.getByTestId('search').fill('');
+      await expect(gridScroller(page)).not.toHaveAttribute('aria-rowcount', '2');
+      await expect.poll(() => gutter(page)).toBeGreaterThan(0);
     });
   });
 }

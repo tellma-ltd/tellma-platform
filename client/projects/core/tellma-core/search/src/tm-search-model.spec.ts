@@ -9,6 +9,8 @@ import { TmEntities } from '@tellma/core';
 import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import {
   TM_SEARCH_EXPRESSION_LABEL,
+  tmSearchBadgeTone,
+  tmSearchBadgeTones,
   tmSearchDefaultColumns,
   tmSearchEffective,
   tmSearchMaxPage,
@@ -71,6 +73,23 @@ describe('search model', () => {
       expect(tmSearchSameColumns([expression], [{ expression: 'CreditLimit * 2', labelKey: 'Y' }])).toBe(true);
       expect(tmSearchSameColumns([expression], [{ expression: 'creditlimit * 2', labelKey: 'X' }])).toBe(false);
       expect(tmSearchSameColumns([expression], ['CreditLimit * 2'])).toBe(false);
+    });
+  });
+
+  describe('badges', () => {
+    const tones = { New: 'neutral', Joined: 'success' } as const;
+
+    it('finds a column the declaration shows as a badge, in any case', () => {
+      expect(tmSearchBadgeTones({ badges: { State: tones } }, 'state')).toBe(tones);
+      expect(tmSearchBadgeTones({ badges: { State: tones } }, 'Kind')).toBeNull();
+      expect(tmSearchBadgeTones({}, 'State')).toBeNull();
+    });
+
+    it('takes the declared tone for a value, else neutral', () => {
+      expect(tmSearchBadgeTone(tones, 'Joined')).toBe('success');
+      expect(tmSearchBadgeTone(tones, 'Invited')).toBe('neutral');
+      expect(tmSearchBadgeTone(tones, null)).toBe('neutral');
+      expect(tmSearchBadgeTone({ 2: 'error' }, 2)).toBe('error');
     });
   });
 

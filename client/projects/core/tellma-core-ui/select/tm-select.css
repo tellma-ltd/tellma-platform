@@ -219,6 +219,12 @@
   font-weight: var(--weight-medium);
 }
 
+/* A shadow's offset is physical: right to left, the marker moves to the
+   right edge, the row's start. */
+.tm-option__row[aria-selected='true']:dir(rtl) {
+  box-shadow: inset calc(-1 * var(--focus-ring-width)) 0 0 var(--accent);
+}
+
 .tm-option__content {
   flex: 1;
   min-inline-size: 0;

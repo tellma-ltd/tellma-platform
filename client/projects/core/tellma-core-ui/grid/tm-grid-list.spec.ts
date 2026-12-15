@@ -942,9 +942,8 @@ describe('tm-grid sortable headers', () => {
     const { fixture, host, scroller } = await setup();
     const slot = headerAt(scroller, 0).querySelector('.tm-grid__sort') as HTMLElement;
     expect(slot.getAttribute('aria-hidden')).toBe('true');
-    // Unsorted: only the hover preview of ascending.
-    expect(slot.querySelectorAll('tm-icon').length).toBe(1);
-    expect(slot.querySelector('.tm-grid__sort-glyph--next')).not.toBeNull();
+    // Unsorted: an empty slot; a hover previews nothing, so the arrow only ever shows the current sort.
+    expect(slot.querySelectorAll('tm-icon').length).toBe(0);
     const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
     host.order.set({ key: 'name', direction: 'desc' });
     await stable(fixture);
@@ -952,9 +951,8 @@ describe('tm-grid sortable headers', () => {
     expect(announce).not.toHaveBeenCalled();
     expect(headerAt(scroller, 0).querySelector('.tm-grid__sort')).toBe(slot);
     expect(headerAt(scroller, 0).getAttribute('aria-sort')).toBe('descending');
-    // Sorted descending: the current arrow; a click clears, so no preview.
+    // Sorted descending: the current arrow alone.
     expect(slot.querySelectorAll('tm-icon').length).toBe(1);
-    expect(slot.querySelector('.tm-grid__sort-glyph--next')).toBeNull();
   });
 
   it('names a template-headed column by its key in the announcement', async () => {

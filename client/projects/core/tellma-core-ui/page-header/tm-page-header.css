@@ -29,13 +29,14 @@
   }
 }
 
-/* Both rows: one line, at least the field height. */
+/* Both rows: one line, at least the field height, or the height a page of
+   small controls sets. */
 .tm-page-header__row {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--page-header-gap);
-  min-block-size: var(--field-height);
+  min-block-size: var(--tm-page-header-row-size, var(--field-height));
   min-inline-size: 0;
 }
 
@@ -57,6 +58,7 @@
   border-radius: var(--radius-xs);
   color: var(--text-link);
   font-size: var(--page-header-back-font-size);
+  font-weight: var(--weight-medium);
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -108,6 +110,16 @@
   font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The title takes focus only as the place a navigation leaves it, for a
+   screen reader to start from (tabindex -1): it is no control, so it draws
+   no ring, even after a key opened the page. */
+.tm-page-header [tmPageTitle]:focus {
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list --
+     a programmatic focus target with nothing to operate; a ring would read
+     as a control. */
+  outline: none;
 }
 
 /* The extras keep their width beside the title; only on a line too narrow

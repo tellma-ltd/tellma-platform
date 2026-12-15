@@ -376,7 +376,6 @@ export class TmSessionMenu {
             label: this.#text(THEMES[setting]),
             role: 'radio',
             checked: setting === active,
-            keepOpen: true,
             action: () => this.#theme.set(setting),
           })),
         },

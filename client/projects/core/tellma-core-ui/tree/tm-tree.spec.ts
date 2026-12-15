@@ -285,7 +285,7 @@ describe('tm-tree', () => {
   });
 
   describe('lazy children', () => {
-    it('shows a spinner in the reserved slot while a promise loads, then the children', async () => {
+    it("shows a spinner in the twisty's place while a promise loads, then the children", async () => {
       const load = deferred<readonly Field[]>();
       const { fixture, tree, element } = await setup((h) =>
         h.children.set((node) => (node.key === 'Agent' ? load.promise : null)),
