@@ -159,3 +159,109 @@ pick — dropped from the batch**
   failed. Every test signs in through the changed helper.
 - report-journeys.spec.ts:421 (PC-F203): 8 of 8 serially; 16 of 24 under 8 workers, with the
   load-only failures above.
+
+## Review 1
+
+Reviewed by reading the diff, the tests and the specs (D-424: no builds or tests run by the
+reviewer). Counts: 0 blocking, 1 major, 3 minor.
+
+### Findings
+
+**R1-1 (major) — PC-F202: the test fix hides the product's stale frame after a resize (D-011).**
+`client/projects/core/tellma-core-ui/pivot/tm-pivot.ts:1002`;
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/pivot-sticky.spec.ts:126-146`, used at :227.
+
+- The pivot's ResizeObserver callback only calls `applySizes`, which sets signals. Change detection
+  runs a frame later, so after every resize one frame paints with the previous widths. Right to
+  left, the sticky block then sits 15 px off the table's start edge in that frame.
+- Failure scenario: during a continuous shrink-drag of the window, every frame is such a stale
+  frame, so the RTL sticky block stays 15 px off for the whole drag. Spec 0034 §6.2 decides the
+  sticky block "at every observed resize", and §14 asks `pivot-sticky.spec` for "no shift across
+  thresholds" (the "Stable layout" row).
+- The test no longer sees it: `settledLeadingCells` waits the stale frame out, and the
+  layout-shift check cannot catch it, because the move is a scroll-offset change, which layout
+  instability does not count.
+- Suggested fix: fix the product. Apply the sizes and run the pivot's change detection inside the
+  observer callback, or write the widths as CSS custom properties there, so the new widths lay out
+  before paint. Add a nightly frame probe on the first frame after a resize. If the orchestrator
+  defers the product fix: record a ruling and a new fix item in LEDGER.md, and add that probe
+  marked `test.fail` so the defect stays visible.
+
+**R1-2 (minor) — PC-F204: the role-members fix has no test.**
+`client/projects/core/tellma-core/admin/src/roles/tm-role-members.ts:412-419`.
+
+- Reverting the change fails no test. The new boundary test covers only the user page's
+  `tm-user-memberships.ts`.
+- Failure scenario: the role's record is read again (save or refresh) with a member whose window
+  starts in the current minute, after the Period function was built. That member reads
+  "Scheduled · …" until the window ends, and nothing would catch a regression.
+- Suggested fix: a `tm-role-details.spec.ts` case. Render with the clock at NOW − 10 s, move it to
+  NOW + 5 s, read the record again with a member whose `startsAt` is NOW and whose end is an hour
+  later, and expect the Period to read "Active until …".
+
+**R1-3 (minor) — PC-F212: the retry rules have no test.**
+`client/projects/core/tellma-core-testing/e2e/tm-sign-in.ts:407-423`.
+
+- The Windows race itself needs two processes, but the rules around it do not: which codes
+  retry (`EPERM`, `EACCES`, `EBUSY`), the 10 s deadline, removing the temporary file on a final
+  failure, and a failure on any other platform being final at once. A regression in any of them
+  (for example a Linux retry, or a retried `ENOENT`) would pass every check.
+- Suggested fix: unit-test `replaceFile` with a mocked `node:fs/promises` `rename` (throwing a
+  given code N times) and a stubbed `process.platform`, in the style of the neighbouring
+  `tm-e2e-wire.spec.ts`. Export it with the `ɵ` prefix, or move it to a small internal module, if
+  the test needs to reach it.
+
+**R1-4 (minor) — PC-F203: the drop rests on a CI trace that was not downloaded; trace availability
+not checked by the reviewer.**
+Implementer notes, PC-F203.
+
+- The ledger row says the item "needs a CI trace", and the implementer did not download the
+  trace from CI run 48861883248. Dropping the item is within D-517, but the next batch that takes
+  PC-F203 depends on that trace.
+- Suggested fix: download the run's Playwright trace for the failing chromium-ar attempt now, if
+  it is still retained, and keep it with the item before GitHub's artifact retention expires.
+
+### Checked and found sound
+
+- **PC-F204:** the root cause is right. The Period function read the clock once when it was
+  built, and it is rebuilt only at a boundary or a language switch. "Now" writes the commit's
+  minute, which can lie after that read, and the boundary effect sets no timer for a start that
+  has already passed. With a fresh clock read per cell the window reads as active. The new
+  user-page test pins this and, per the notes, failed against the reverted component.
+- **PC-F216:** going to `about:blank` before `signInAs` is correct. The redirect is spec 0024
+  §8.7's specified changed-user path, not a product bug, and the next navigation boots cold as
+  the editor without a restart at `/`. I found no other spec that swaps users on a live app and
+  then navigates at once; `session.spec.ts:188` does it on purpose to test the restart.
+- **PC-F212 on Linux:** the platform check comes first, so the only change there is that a failed
+  rename now deletes its temporary file. The retry runs under the principal's lock, and 10 s is
+  well inside the lock's 120 s stale limit.
+- **PC-F203's line number:** 421 is right; the test moved there from 429 after it was
+  quarantined.
+
+### Responses
+
+R1-1: fixed in fix1, in the product. The pivot's ResizeObserver callback (`tm-pivot.ts`) now runs the pivot's change detection itself, once `applySizes` reports a changed size (or a hidden pivot's first measure). The observer reports after layout and before paint, so the frame that observes a resize paints the new widths and the new sticky set; no frame keeps the previous ones. `applySizes` now returns whether a size changed, so a report with the same sizes refreshes nothing.
+- I chose change detection over CSS custom properties: the widths, the sticky set, the sticky offsets and the rendered columns are all bindings of the pivot's own template, so one `detectChanges()` moves them together. `tm-chip-set` already does the same in its resize path.
+- A layout the refresh changes again (a classic horizontal scrollbar coming or going) is reported in the same frame if it is deeper than the host, or in the next one. The browser's "ResizeObserver loop" notice that can then fire is already filtered by the app's error capture.
+- Unit test (`tm-pivot.spec.ts`), ltr and rtl: "paints the new widths and sticky set in the frame that observes a resize". A second ResizeObserver, made after the pivot's, reads the frame after the pivot's callback and before paint: leading cells' starts, sticky count, table width and scroll offset. It shrinks the box from 1280 to 600 px without the host's change detection, and expects that frame to match the settled layout (sticky 1). With the `detectChanges()` call removed, both fail (sticky 3 in the frame).
+- E2E frame probe (`pivot-sticky.spec.ts`, the resize test, both projects): `recordFrames` keeps a ResizeObserver on the pivot made after the pivot's own, recording each frame that observes a resize: the pivot's width, sticky count and leading boxes. The test expects every recorded frame's sticky count to follow the rule at that frame's width, and its boxes to equal the settled boxes. Without the product fix it fails; see "Checks run in fix1".
+- `settledLeadingCells` is gone. The read after each resize now waits only for `nextFrame` (two animation frames): `page.setViewportSize` can return before any frame has rendered, and a read then forces a layout of the previous widths at the new size, before any resize observer has run. That wait is for the read, not for the pivot.
+- `@tellma/core-ui/pivot` grows from 14.00 to 14.05 KB of 14.1; the report pivot chunk is 3.65 of 4. The Acme Release budgets did not grow (below).
+
+R1-2: fixed in fix1. `tm-role-details.spec.ts`: "reads a member who arrives with a window started just past a minute boundary as active, not scheduled". The list renders at NOW − 10 s with one permanent member; the clock moves to NOW + 5 s; a read lands (`details.land`) with a second member whose window runs from NOW for an hour; the new row's Period reads "Active until …". With `tm-role-members.ts` reverted to the base, it fails ("Scheduled · Nov 20, 2026, 9:00 AM–10:…").
+
+R1-3: fixed in fix1. The rename's rules moved to `tm-e2e-wire.ts` as `ɵtmReplaceFile(from, to, io)`, with the file system, platform and clock handed in (`ɵTmReplaceFileIo`); `tm-sign-in.ts` hands in `node:fs/promises`, `process.platform` and real timers. Neither name is exported from the entry point. The unit suite runs in the browser, where `node:fs/promises` and `process.platform` cannot be mocked, so the fake is handed in rather than module-mocked. Five tests in `tm-e2e-wire.spec.ts`:
+- on Windows, each of `EPERM`, `EACCES` and `EBUSY` is tried again, after 10, 20 and 40 ms;
+- on Windows, a refusal that lasts gives up at the 10 s deadline (on a fake clock), removes the temporary file and throws the last refusal; the pauses grow to 250 ms and stay there;
+- `ENOENT`, `EEXIST` and `EXDEV` are final at once on Windows, with the temporary file removed;
+- on Linux and macOS, even `EPERM` is final at once;
+- a rename that succeeds runs once.
+
+R1-4: response only, as the orchestrator directed. No CI artifact was fetched in this batch. PC-F203 stays in the ledger as todo; the next batch that takes it should start by downloading the failing chromium-ar attempt's trace from run 48861883248, if it is still retained, and keeping it with the item.
+
+Checks run in fix1:
+- Client: `lint`, `typecheck`, `typecheck:emitted`, `build`, `size:check` (`@tellma/core-ui/pivot` 14.05 of 14.1, report pivot chunk 3.65 of 4, `@tellma/core/admin` 30.40 of 30.5), `api:check` (124 reports, no change): all passed.
+- `ng test`: core-ui `tm-pivot.spec.ts` 46 passed (the two new tests failed with `detectChanges()` removed); core-testing `tm-e2e-wire.spec.ts` 13 passed; core `tm-role-details.spec.ts` 26 passed (the new test failed against the base `tm-role-members.ts`).
+- Acme unit tests: 41 passed. Acme E2E `lint` and `typecheck`: passed.
+- Acme Release build: 0 errors, 0 warnings; initialJs 244.71 of 245, initialCss 9.63 of 40, searchRoute 117.80 of 118, detailsRoute 92.47 of 92.5, corePrimaryFirstFrame 56.48 of 56.5, echartsEngine 199.83 of 200, bootScript 3.30 of 3.4. None grew.
+- e2e, `--retries 0`, chromium and chromium-ar: `pivot-sticky.spec.ts` whole, `--repeat-each 10`: 80 passed. Against a build with `detectChanges()` removed, the resize test, `--repeat-each 3`: 6 of 6 failed on the frame probe (chromium: sticky count 3 in the frame that observed a 1040 px pivot; chromium-ar: boxes off in the frame that observed a 1240 px pivot). `pivot-rtl.spec.ts` and `pivot-geometry.spec.ts`, `--repeat-each 2`, as a regression check of the product change: 12 passed.

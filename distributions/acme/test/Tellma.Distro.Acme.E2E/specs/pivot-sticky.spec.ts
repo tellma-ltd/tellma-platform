@@ -110,39 +110,81 @@ async function leadingCells(page: Page, cells: number): Promise<object[]> {
 }
 
 /**
- * The leading cells' boxes once the pivot holds still after a resize. The
- * pivot's widths follow its own ResizeObserver, which reports at the next
- * rendering, and the change detection after it: until then the table keeps
- * the previous box's widths and overflows a narrower one, and right to left
- * Chromium then offsets the scroller by its stable gutter's width, which
- * moves the sticky cells off the table's start edge. The host's own width
- * changes at once, so it tells nothing of this. Each read follows two
- * animation frames, and the boxes are taken once two reads in a row agree.
+ * Waits until a frame has rendered since the call: the frame whose resize
+ * observers report the last resize, and so what the pivot has drawn for it.
+ * Until then a read forces a layout of the previous widths at the new size.
  *
  * @param page - The page.
- * @param cells - How many leading cells.
- * @returns The boxes.
  */
-async function settledLeadingCells(page: Page, cells: number): Promise<object[]> {
-  let previous = '';
-  let boxes: object[] = [];
-  await expect
-    .poll(
-      async () => {
-        await page.evaluate(
-          () =>
-            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-        );
-        boxes = await leadingCells(page, cells);
-        const read = JSON.stringify(boxes);
-        const still = read === previous;
-        previous = read;
-        return still;
+async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+/** What one frame of the pivot paints: its width, its sticky count and its leading cells' boxes. */
+interface PaintedFrame {
+  /** The pivot's width, in px. */
+  readonly host: number;
+  /** The first body row's sticky cells. */
+  readonly sticky: number;
+  /** The leading cells' boxes, as {@link leadingCells} reads them. */
+  readonly boxes: object[];
+}
+
+/** The window property the frame recorder keeps its frames in. */
+const FRAMES = '__tmPivotFrames';
+
+/**
+ * Records what the pivot paints in every frame that observes a resize of it.
+ * A ResizeObserver made after the pivot's own reports after it in the same
+ * frame, once layout is done and before the paint, so it reads what that
+ * frame paints: a pivot that drew its new widths only in a later frame would
+ * show the previous widths, and the previous sticky set, here.
+ *
+ * @param page - The page, with the pivot drawn.
+ * @param cells - How many leading cells.
+ */
+async function recordFrames(page: Page, cells: number): Promise<void> {
+  await reportHost(page)
+    .locator('tm-pivot')
+    .evaluate(
+      (pivot, { cells, key }) => {
+        const frames: PaintedFrame[] = [];
+        (window as unknown as Record<string, PaintedFrame[]>)[key] = frames;
+        new ResizeObserver(() => {
+          const table = pivot.querySelector('table.tm-pivot__table')!;
+          const edge = table.getBoundingClientRect();
+          const rtl = getComputedStyle(table).direction === 'rtl';
+          const row = table.querySelector('tbody tr')!;
+          frames.push({
+            host: pivot.getBoundingClientRect().width,
+            sticky: row.querySelectorAll('.tm-pivot__sticky').length,
+            boxes: Array.from(row.children)
+              .slice(0, cells)
+              .map((cell) => {
+                const box = cell.getBoundingClientRect();
+                const start = rtl ? edge.right - box.right : box.left - edge.left;
+                return { start: Math.round(start), width: Math.round(box.width) };
+              }),
+          });
+        }).observe(pivot);
       },
-      { message: 'the leading cells hold still' },
-    )
-    .toBe(true);
-  return boxes;
+      { cells, key: FRAMES },
+    );
+}
+
+/**
+ * The frames {@link recordFrames} has recorded.
+ *
+ * @param page - The page.
+ * @returns The frames, in order.
+ */
+async function recordedFrames(page: Page): Promise<PaintedFrame[]> {
+  return page.evaluate(
+    (key) => (window as unknown as Record<string, PaintedFrame[]>)[key] ?? [],
+    FRAMES,
+  );
 }
 
 test.describe('pivot sticky', () => {
@@ -209,6 +251,9 @@ test.describe('pivot sticky', () => {
     // The first load's own shifts are the warm-launch flows' to judge: only the resizes' count here.
     const resized = await page.evaluate(() => performance.now());
 
+    // Every frame that observes a resize is recorded, so a frame painted with the previous widths shows.
+    await recordFrames(page, attributes.length + 1);
+
     // --- Each host width in turn: the rule's sticky count, and the leading cells' boxes kept ---
     // From 700 px up the row header and the attributes take fixed default widths, so only the
     // sticky set may change as a threshold is crossed.
@@ -223,8 +268,9 @@ test.describe('pivot sticky', () => {
         .poll(() => stickyCount(page), { message: `a ${Math.round(host)} px pivot` })
         .toBe(expected);
       counts.push(expected);
-      // A sticky count equal to the last width's passes before the pivot takes the new width.
-      const now = await settledLeadingCells(page, attributes.length + 1);
+      // A sticky count equal to the last width's passes before the pivot has drawn the new width.
+      await nextFrame(page);
+      const now = await leadingCells(page, attributes.length + 1);
       if (boxes !== null) {
         expect(now, `the leading cells at a ${Math.round(host)} px pivot`).toEqual(boxes);
       }
@@ -232,6 +278,17 @@ test.describe('pivot sticky', () => {
     }
     // The widths crossed both of the attributes' thresholds.
     expect(counts).toEqual([3, 2, 1]);
+
+    // --- Each frame that observed a resize painted the rule's sticky block and kept the boxes ---
+    // Right to left, a frame of the previous widths would overflow the narrower scroller, which
+    // Chromium offsets by its stable gutter, moving the sticky cells off the table's start edge.
+    const frames = await recordedFrames(page);
+    expect(frames.length, 'frames observed resizing').toBeGreaterThanOrEqual(HOST_WIDTHS.length);
+    for (const frame of frames) {
+      const label = `the frame that observed a ${Math.round(frame.host)} px pivot`;
+      expect(frame.sticky, label).toBe(expectedSticky(frame.host, attributes.length));
+      expect(frame.boxes, label).toEqual(boxes);
+    }
 
     // --- No layout shift was recorded across the crossings ---
     const shifts = (await settledShifts(page)).filter((shift) => shift.startTime > resized);

@@ -11,7 +11,13 @@ import { join } from 'node:path';
 import { type Browser, type BrowserContext, type Cookie, type Page } from '@playwright/test';
 
 import { tmE2eHost, type TmE2eHost } from './tm-e2e-host';
-import { type TmDroppedMail, tmMailIsFor, tmSignInCode } from './tm-e2e-wire';
+import {
+  type TmDroppedMail,
+  tmMailIsFor,
+  ɵtmReplaceFile,
+  type ɵTmReplaceFileIo,
+  tmSignInCode,
+} from './tm-e2e-wire';
 
 // Signing in on the e2e host (spec 0024 §13). The identity engine issues at
 // most five sign-in codes per user and ten per address per hour, so a run
@@ -42,11 +48,14 @@ const ROUND_TRIP_ATTEMPTS = 3;
 /** How long a stale lock of another worker's code sign-in is honoured. */
 const LOCK_STALE_MS = 120_000;
 
-/** How long, on Windows, a rename onto a kept sign-in that another process holds open is tried again. */
-const RENAME_RETRY_MS = 10_000;
-
-/** The codes Windows gives a rename onto a file that another process holds open. */
-const RENAME_HELD: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** The file system, the platform and the clock a kept sign-in is renamed into place with. */
+const RENAME_IO: ɵTmReplaceFileIo = {
+  platform: process.platform,
+  rename,
+  remove: (path) => rm(path, { force: true }),
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
 
 /** The profile cookie's members the sign-in checks. */
 interface TmProfileCookie {
@@ -386,40 +395,9 @@ async function writeIdentity(
   await withLock(host, email, async () => {
     const partial = `${file}.${process.pid}.${Date.now()}.partial`;
     await writeFile(partial, JSON.stringify(cookies));
-    await replaceFile(partial, file);
+    // Windows may refuse the rename while another process holds the kept file open: it is tried again.
+    await ɵtmReplaceFile(partial, file, RENAME_IO);
   });
-}
-
-/**
- * Renames a file onto another, which it replaces. Windows refuses to replace
- * a file that another process holds open, with `EPERM`, `EACCES` or `EBUSY`:
- * another worker reads the kept sign-in without the lock, and a virus
- * scanner may open either file. Such a hold lasts moments, so on Windows the
- * rename is tried again until {@link RENAME_RETRY_MS} has passed. Elsewhere a
- * rename never waits on a reader, and its first failure is final. A failed
- * rename removes the temporary file.
- *
- * @param from - The temporary file.
- * @param to - The file it replaces.
- * @returns A promise that settles once the file is in place.
- * @throws Error the rename's own error, once it is final.
- */
-async function replaceFile(from: string, to: string): Promise<void> {
-  const deadline = Date.now() + RENAME_RETRY_MS;
-  for (let pause = 10; ; pause = Math.min(2 * pause, 250)) {
-    try {
-      await rename(from, to);
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? '';
-      if (process.platform !== 'win32' || !RENAME_HELD.has(code) || Date.now() >= deadline) {
-        await rm(from, { force: true });
-        throw error;
-      }
-      // Another process still holds the file: a short, growing pause before the next try.
-      await new Promise((resolve) => setTimeout(resolve, pause));
-    }
-  }
 }
 
 /** The file name a principal's state is kept under. */
