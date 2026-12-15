@@ -67,6 +67,7 @@ const MOD: ModifierKeys = tmIsApplePlatform() ? { meta: true } : { control: true
     <div [dir]="dir()" [style.inline-size.px]="width()" style="block-size: 420px">
       <tm-tiles
         style="block-size: 100%"
+        [style.--tm-tiles-inset]="inset()"
         ariaLabel="Products"
         [data]="rows()"
         [rowId]="idOf"
@@ -98,6 +99,8 @@ class Host {
   readonly tiles = viewChild.required<TmTiles<Product>>(TmTiles);
   readonly dir = signal<'ltr' | 'rtl'>('ltr');
   readonly width = signal(1000);
+  /** The lattice's inset from the list's edges, as a page sets it; unset when null. */
+  readonly inset = signal<string | null>(null);
   readonly rows = signal<readonly Product[]>(products(10));
   readonly loading = signal(false);
   readonly selectable = signal(false);
@@ -316,6 +319,31 @@ describe('tm-tiles', () => {
       );
       expect(lines).toEqual([1, ...Array.from({ length: 13 }, (_, i) => 98 + i)]);
       expect(element.querySelector('#' + host.tiles().activeDescendantId()!)).not.toBeNull();
+    });
+
+    it('keeps the lattice the inset away from the list’s edges, inside the scroll area', async () => {
+      const { tiles, element, scroller } = await setup((h) => h.inset.set('30px'));
+      expect(await tiles.getColumnCount()).toBe(4);
+      const viewport = scroller.getBoundingClientRect();
+      const items = renderedTiles(element);
+      const first = items[0].getBoundingClientRect();
+      const fourth = items[3].getBoundingClientRect();
+      // The lattice's columns share the width left inside the inset on both sides.
+      expect([first.left - viewport.left, first.top - viewport.top]).toEqual([30, 30]);
+      expect(viewport.left + scroller.clientWidth - fourth.right).toBe(30);
+    });
+
+    it('windows the lines from the lattice’s top, past its inset', async () => {
+      const { fixture, element, scroller } = await setup((h) => {
+        h.rows.set(products(10_000));
+        h.inset.set('100px');
+      });
+      // The same lines as a list with no inset scrolled 100px less: the inset is not a line.
+      await scrollTo(fixture, scroller, 100 + 100 * 70);
+      const lines = [...element.querySelectorAll('.tm-tiles__line')].map((line) =>
+        Number(line.getAttribute('aria-rowindex')),
+      );
+      expect(lines).toEqual(Array.from({ length: 13 }, (_, i) => 98 + i));
     });
   });
 
@@ -683,6 +711,66 @@ describe('tm-tiles', () => {
       expect(tiles.activateRow()).toBe(true);
       expect(host.activations.map((a) => [a.rowId, a.via])).toEqual([[10, 'keyboard']]);
       expect(tiles.activateRow(999)).toBe(false);
+    });
+
+    it('steps for a driver in reading order across lines, clamped at the ends', async () => {
+      const { fixture, host } = await setup();
+      const tiles = host.tiles();
+      // From no active tile, a step starts at the first.
+      expect(tiles.stepActiveRow(1)).toBe(true);
+      expect(tiles.activeDescendantId()).toMatch(/-t0$/);
+      // Four columns: the fourth step from the first tile lands on the next line.
+      expect(tiles.stepActiveRow(4)).toBe(true);
+      expect(tiles.activeDescendantId()).toMatch(/-t4$/);
+      tiles.stepActiveRow(-1);
+      expect(tiles.activeDescendantId()).toMatch(/-t3$/);
+      tiles.stepActiveRow(100);
+      expect(tiles.activeDescendantId()).toMatch(/-t9$/);
+      tiles.stepActiveRow(-100);
+      await fixture.whenStable();
+      expect(host.active()).toBe(1);
+      // No tile to step to.
+      host.rows.set([]);
+      await fixture.whenStable();
+      expect(tiles.stepActiveRow(1)).toBe(false);
+    });
+
+    it('tints the active tile only while the keys move it: with focus in the list, or keyed by its page', async () => {
+      // The third product: an active one, as the first, which no tint marks.
+      const { fixture, element } = await setup((h) => h.active.set(3));
+      const active = (): HTMLElement => element.querySelector<HTMLElement>('.tm-tiles__item--active')!;
+      const idle = getComputedStyle(tileAt(element, 0)).backgroundColor;
+      const resting = getComputedStyle(active()).backgroundColor;
+      // Away from the list, the tile keeps only its edge.
+      expect(resting).toBe(idle);
+      element.classList.add('tm-tiles--keyed');
+      const keyed = getComputedStyle(active()).backgroundColor;
+      expect(keyed).not.toBe(idle);
+      element.classList.remove('tm-tiles--keyed');
+      expect(getComputedStyle(active()).backgroundColor).toBe(idle);
+      active().focus();
+      await fixture.whenStable();
+      expect(getComputedStyle(active()).backgroundColor).toBe(keyed);
+    });
+
+    it('reveals a tile with the inset kept beyond it', async () => {
+      const { fixture, host, element, scroller } = await setup((h) => {
+        h.rows.set(products(100));
+        h.inset.set('30px');
+      });
+      const gap = (): readonly [number, number] => {
+        const viewport = scroller.getBoundingClientRect();
+        const box = element.querySelector('.tm-tiles__item--active')!.getBoundingClientRect();
+        return [box.top - viewport.top - scroller.clientTop, viewport.top + scroller.clientTop + scroller.clientHeight - box.bottom];
+      };
+      // The last tile, brought up from below, ends the inset above the bottom edge.
+      host.active.set(100);
+      await fixture.whenStable();
+      expect(gap()[1]).toBe(30);
+      // A tile brought down from above starts the inset below the top edge.
+      host.active.set(41);
+      await fixture.whenStable();
+      expect(gap()[0]).toBe(30);
     });
 
     it('falls back to the tile at the same place when the active row leaves', async () => {

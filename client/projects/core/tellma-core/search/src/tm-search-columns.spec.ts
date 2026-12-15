@@ -6,7 +6,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Location } from '@angular/common';
 import type { SpyLocation } from '@angular/common/testing';
-import { computed, signal, type WritableSignal } from '@angular/core';
+import { computed, getDebugNode, signal, type WritableSignal } from '@angular/core';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -636,6 +636,17 @@ describe('the column editor', () => {
     await tmSettle();
     expect(preference()).toBeNull();
     expect(address()).toBe('/17/customers');
+  });
+
+  it("undoes the user's column resizes on Reset to default", async () => {
+    const { page } = await open();
+    const grid = getDebugNode(document.querySelector('tm-search-host tm-grid'))!.componentInstance as { resetColumnWidths(): void };
+    const reset = vi.spyOn(grid, 'resetColumnWidths');
+    const editor = await page.openColumns();
+    expect(reset).not.toHaveBeenCalled();
+    await editor.reset();
+    await tmSettle();
+    expect(reset).toHaveBeenCalledOnce();
   });
 
   it("keeps a drill-through list's columns in its link over a declared expression column", async () => {

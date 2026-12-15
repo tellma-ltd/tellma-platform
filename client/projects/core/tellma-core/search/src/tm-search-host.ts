@@ -342,6 +342,13 @@ let pages = 0;
 /** The keys that only modify another, which leave a pending Enter armed. */
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
 
+/**
+ * An overlay open above the page that holds its own keys: a dialog (a modal
+ * or a popover), a menu or a list of options, in an overlay pane, which a
+ * page key must never reach through.
+ */
+const OVERLAY_ABOVE = '.cdk-overlay-pane :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])';
+
 /** How many rows the first load's skeleton draws. */
 const SKELETON_ROWS = 12;
 
@@ -771,8 +778,9 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
             [targetOf]="targetFn()"
             [label]="title()"
             [loading]="firstLoad()"
-            [selectable]="false"
+            [selectable]="mode === 'picker' && selectable"
             [selectedIds]="selection()"
+            (selectedIdsChange)="selected($event)"
             [keyed]="keyed()"
             [(activeRowId)]="highlight"
             (rowActivate)="activate($event)"
@@ -2391,7 +2399,9 @@ export class TmSearchHost implements OnInit {
    * they do from the field: the vertical arrows, PageUp and PageDown move the
    * highlight, the horizontal arrows step a tile (in the reading direction),
    * and Enter opens the highlighted row, with Mod in a new tab. A picker's
-   * results answer only inside its dialog.
+   * results answer only inside its dialog, and none answer while a dialog,
+   * a menu or a list is open above the page, though its focus fell to the
+   * body.
    *
    * @param event - The keydown.
    */
@@ -2401,7 +2411,9 @@ export class TmSearchHost implements OnInit {
       this.mode === 'picker' ||
       event.defaultPrevented ||
       !(target instanceof HTMLElement) ||
-      (target !== this.#document.body && !target.matches('[tmPageTitle], main'))
+      (target !== this.#document.body && !target.matches('[tmPageTitle], main')) ||
+      // A dialog, menu or list open above the page owns the keys, though its focus fell to the body.
+      this.#document.querySelector(OVERLAY_ABOVE) !== null
     ) {
       return;
     }

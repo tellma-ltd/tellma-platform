@@ -177,10 +177,11 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // with focus on the page, Right and Left over the tiles), the pager's width
   // taken from its widest text, the tiles' inset, the selected option's
   // marker on the start side in right-to-left and the loading bar's pulse
-  // under reduced motion. The fixture's build measured the route at 118.25
-  // (116.72 last noted); Acme's went from 117.81 to 119.12 on local Release
-  // builds of the same trees. The level is that measure rounded up to the
-  // next 0.5 KB.
+  // under reduced motion, which was reverted on 2026-12-15 and is no longer
+  // in the route. The fixture's build measured the route at 118.25 (116.72
+  // last noted); Acme's went from 117.81 to 119.12 on local Release builds
+  // of the same trees. The level is that measure rounded up to the next
+  // 0.5 KB.
   // Raised to 119.5 KB by the product owner on 2026-12-14 for the design
   // pass's second round: columns that fill the grid until resized, with a
   // double-click that undoes the resizes, rows carried past the last column,

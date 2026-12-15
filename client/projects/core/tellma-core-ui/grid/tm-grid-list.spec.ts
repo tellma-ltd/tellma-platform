@@ -16,7 +16,7 @@ import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 
 import { TmGrid } from './tm-grid';
 import { TmGridColumn } from './tm-grid-column';
-import { TmGridDriver } from './tm-grid-driver';
+import { TmGridDriver, type TmGridDriverTarget } from './tm-grid-driver';
 import { TmGridDisplayDef, TmGridHeaderDef } from './tm-grid-templates';
 import type { TmGridRowActivation, TmGridSort } from './tm-grid-types';
 
@@ -109,6 +109,36 @@ class ListHost {
     this.refreshes++;
     return null;
   }
+}
+
+/**
+ * A search field driving a list laid out in two dimensions, through a stand-in
+ * that records the steps it is asked for and says whether each found a row.
+ */
+@Component({
+  imports: [TmGridDriver],
+  template: `<input class="search" type="search" [dir]="dir()" [tmGridDriver]="target" />`,
+})
+class StepHost {
+  /** The field's direction. */
+  readonly dir = signal<'ltr' | 'rtl'>('ltr');
+  /** The steps asked for, in order. */
+  readonly steps: number[] = [];
+  /** Whether a step finds a row to step to. */
+  found = true;
+  /** The list the field drives: steps only. */
+  readonly target: TmGridDriverTarget = {
+    activeRowId: signal(null),
+    controlsId: signal('step-list'),
+    activeDescendantId: signal(null),
+    pageStep: signal(1),
+    moveActiveRow: () => undefined,
+    stepActiveRow: (by) => {
+      this.steps.push(by);
+      return this.found;
+    },
+    activateRow: () => false,
+  };
 }
 
 /** An editable grid with row activation on — the dev-mode misconfiguration. */
@@ -733,6 +763,36 @@ describe('tm-grid active row model and driver', () => {
     expect(keydown(input, 'ArrowDown', { altKey: true }).defaultPrevented).toBe(false);
     expect(keydown(input, 'ArrowDown', { isComposing: true }).defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(input);
+  });
+
+  it('steps a two-dimensional list with Right and Left while the field is empty, mirrored right to left', async () => {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(StepHost);
+    await stable(fixture);
+    const host = fixture.componentInstance;
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.search')!;
+    input.focus();
+    expect(keydown(input, 'ArrowRight').defaultPrevented).toBe(true);
+    expect(keydown(input, 'ArrowLeft').defaultPrevented).toBe(true);
+    expect(host.steps).toEqual([1, -1]);
+
+    // Right to left, Right steps back along the reading direction.
+    host.dir.set('rtl');
+    await stable(fixture);
+    keydown(input, 'ArrowRight');
+    keydown(input, 'ArrowLeft');
+    expect(host.steps).toEqual([1, -1, -1, 1]);
+
+    // A step that finds no row leaves the key to the field.
+    host.found = false;
+    expect(keydown(input, 'ArrowRight').defaultPrevented).toBe(false);
+
+    // With text, the arrows move the caret, and the list is not asked.
+    host.found = true;
+    input.value = 'abc';
+    expect(keydown(input, 'ArrowRight').defaultPrevented).toBe(false);
+    expect(keydown(input, 'ArrowLeft').defaultPrevented).toBe(false);
+    expect(host.steps).toEqual([1, -1, -1, 1, -1]);
   });
 
   it('opens the row an arrow just reached, before the page renders again', async () => {

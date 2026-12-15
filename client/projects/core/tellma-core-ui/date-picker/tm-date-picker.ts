@@ -390,8 +390,9 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
   /**
    * The parse errors of the typed text (the `parse` kind), whether or not
    * the picker is bound: a composite that hosts the picker (a date range, a
-   * date-time field) reads them to report them as its own.
-   * @internal Read by the library's own composites only.
+   * date-time field) reads them to report them as its own, and a host that
+   * reads only the value reads them to tell unreadable text from none.
+   * @internal Read by the library's own composites and the platform's own hosts only.
    */
   readonly ɵparseErrors: Signal<readonly ValidationError.WithoutFieldTree[]> =
     this.rawText.parseErrors;

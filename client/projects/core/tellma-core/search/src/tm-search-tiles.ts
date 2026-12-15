@@ -178,7 +178,11 @@ export class ɵTmSearchTiles {
   /** Whether the first load runs, so the tiles show their skeleton. */
   readonly loading: InputSignal<boolean> = input(false);
 
-  /** Whether the tiles show checkboxes; the search page's show none: a selection is made in the grid. */
+  /**
+   * Whether the tiles show checkboxes: a multi-picker's do, over the
+   * selection it edits; the search page's show none, as a selection is made
+   * in the grid there.
+   */
   readonly selectable: InputSignal<boolean> = input(true);
 
   /** Whether the keys drive the tiles from where focus rests, so the active tile shows its tint. */

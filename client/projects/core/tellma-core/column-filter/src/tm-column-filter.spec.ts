@@ -185,6 +185,23 @@ describe('TmColumnFilter', () => {
       expect(await harness.isApplyEnabled()).toBe(true);
     });
 
+    it('keeps Apply off for text that reads as no number under the applied operator, rather than applying it as Clear', async () => {
+      await tmEntityRig(SYSTEM);
+      const { fixture, harness } = await filter('Serial', 'ge:100');
+      const [input] = await harness.getNumberInputs();
+      await input!.setText('12345678901234567');
+      await input!.blur();
+      expect(await input!.isInvalid()).toBe(true);
+      expect(await harness.isApplyEnabled()).toBe(false);
+      await harness.pressEnter();
+      expect(fixture.componentInstance.applied).toEqual([]);
+      // Emptied, the applied filter applies as Clear.
+      await input!.setText('');
+      expect(await harness.isApplyEnabled()).toBe(true);
+      await harness.pressEnter();
+      expect(fixture.componentInstance.applied).toEqual([null]);
+    });
+
     it('reads the locale’s own digits and writes Latin ones', async () => {
       await tmEntityRig({ ...SYSTEM, language: 'ar', tmStrings: { ar: TM_STRINGS_AR } });
       const { fixture, harness } = await filter('CreditLimit');
@@ -210,6 +227,33 @@ describe('TmColumnFilter', () => {
       expect(await harness.getDatePicker()).not.toBeNull();
       expect(await harness.isApplyEnabled()).toBe(false);
       expect(fixture.componentInstance.applied).toEqual(['between:2026-01-01,2026-01-31']);
+    });
+
+    it('keeps Apply off for text that reads as no day under the applied operator, a single day or a range', async () => {
+      await tmEntityRig(SYSTEM);
+      const { fixture, harness } = await filter('DueDate', 'before:2026-03-01');
+      const day = (await harness.getDatePicker())!;
+      await day.setText('not a day');
+      await day.blur();
+      expect(await harness.isApplyEnabled()).toBe(false);
+      await harness.apply();
+      expect(fixture.componentInstance.applied).toEqual([]);
+      // Emptied, the applied filter applies as Clear.
+      await day.setText('');
+      await day.blur();
+      expect(await harness.isApplyEnabled()).toBe(true);
+      await harness.apply();
+      expect(fixture.componentInstance.applied).toEqual([null]);
+
+      const { fixture: ranged, harness: range } = await filter('DueDate', 'between:2026-01-01,2026-01-31');
+      const ends = (await range.getDateRange())!;
+      for (const end of [await ends.getFrom(), await ends.getTo()]) {
+        await end.setText('not a day');
+        await end.blur();
+      }
+      expect(await range.isApplyEnabled()).toBe(false);
+      await range.apply();
+      expect(ranged.componentInstance.applied).toEqual([]);
     });
 
     it('filters an instant’s days with the same controls', async () => {

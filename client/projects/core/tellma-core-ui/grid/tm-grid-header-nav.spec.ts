@@ -1024,6 +1024,34 @@ describe('tm-grid row-end column', () => {
     expect(dispatchClipboard(scroller, 'cut').getData('text/plain')).toBe('Item 1\t101\t\r\n');
   });
 
+  it('hides the range on a grid that asks for none, where a copy still copies it', async () => {
+    const { fixture, scroller } = await setup();
+    const root = fixture.nativeElement as HTMLElement;
+    // The tokens the ring paints with, which a unit test's page does not load.
+    root.style.setProperty('--focus-ring-width', '2px');
+    root.style.setProperty('--grid-selection-border', 'rgb(4, 5, 6)');
+    await activate(fixture, scroller, 0, 0);
+    await key(fixture, 'ArrowDown', { shiftKey: true });
+    const active = cellAt(scroller, 0, 0);
+    const ranged = cellAt(scroller, 1, 0);
+    const hit = headerAt(scroller, 0);
+    expect(active.classList).toContain('tm-grid__cell--active');
+    expect(ranged.classList).toContain('tm-grid__cell--selected');
+    expect(hit.classList).toContain('tm-grid__colhdr--hit');
+    // A grid that asks for nothing shows the range: its fill, the hit header's and the active cell's ring.
+    const fill = getComputedStyle(ranged).backgroundImage;
+    expect(fill).toContain('rgba(1, 2, 3, 0.5)');
+    expect(getComputedStyle(hit).backgroundImage).toBe(fill);
+    expect(getComputedStyle(active).boxShadow).toContain('rgb(4, 5, 6)');
+
+    root.querySelector('tm-grid')!.classList.add('tm-grid--no-range');
+    expect(getComputedStyle(ranged).backgroundImage).toBe('none');
+    expect(getComputedStyle(hit).backgroundImage).toBe('none');
+    expect(getComputedStyle(active).boxShadow).toBe('none');
+    // The range is still there.
+    expect(dispatchClipboard(scroller, 'copy').getData('text/plain')).toBe('Item 0\r\nItem 1\r\n');
+  });
+
   it('hands copy to the range a drag from the row-end cell selects', async () => {
     const { fixture, scroller } = await setup();
     const harness = await TestbedHarnessEnvironment.harnessForFixture(fixture, TmGridHarness);

@@ -14,6 +14,7 @@ import {
   type InputSignal,
   type OutputEmitterRef,
   type Signal,
+  viewChild,
 } from '@angular/core';
 import { TmDecimals, TmEntities, TmLocalization, type TmColumnPlan, type TmDecimal, type TmId } from '@tellma/core';
 import {
@@ -412,8 +413,29 @@ export class TmColumnFilter {
     }
   });
 
-  /** Whether the controls hold no value at all: nothing typed, chosen or checked. */
-  readonly #empty: Signal<boolean> = computed(() => this.#values().every((value) => value === null || value === undefined || value === ''));
+  /** The single day's picker, while the operator takes one day. */
+  private readonly dayPicker = viewChild(TmDatePicker);
+
+  /** The day range, while the operator takes a range. */
+  private readonly dayRange = viewChild(TmDateRange);
+
+  /**
+   * Whether a day control holds text that reads as no day. A day's control
+   * reports such text as no value, as it does an empty field, so its own
+   * parse errors tell the two apart.
+   */
+  readonly #unreadableDay: Signal<boolean> = computed(
+    () => (this.dayPicker()?.ɵparseErrors().length ?? 0) + (this.dayRange()?.ɵparseErrors().length ?? 0) > 0,
+  );
+
+  /**
+   * Whether the controls hold no value at all: nothing typed, chosen or
+   * checked. Text that reads as no value the column takes (a number's
+   * `undefined`, a day's unreadable text) is a value, though an invalid one.
+   */
+  readonly #empty: Signal<boolean> = computed(
+    () => !this.#unreadableDay() && this.#values().every((value) => value === null || value === ''),
+  );
 
   /** The filter the controls hold, culture-free; null while they hold none. */
   readonly #spec: Signal<TmFilterSpec | null> = computed(() => {

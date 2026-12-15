@@ -5800,13 +5800,18 @@ export class ɵTmGridCore<T>
    * scrollbar's width, as the scroller's own styles draw it, or 0 where
    * scrollbars overlay the content (touch, macOS). Measured on the scroller
    * itself, its content box with the bar forced off and then on, once per
-   * zoom, since the bar's CSS width changes with it.
+   * zoom, since the bar's CSS width changes with it. A scroller with no
+   * box (the grid, or a parent, hidden) measures nothing, so nothing is
+   * kept: the observer's look once it shows measures again.
    *
    * @param scroller - The grid's scroller.
    * @returns The width in CSS pixels.
    */
   private scrollbarSize(scroller: HTMLElement): number {
     const zoom = scroller.ownerDocument.defaultView?.devicePixelRatio ?? 1;
+    if (scroller.offsetWidth === 0) {
+      return 0;
+    }
     if (this.scrollbarMeasure?.zoom !== zoom) {
       // Restored before the observer's next look, so the scroller's size,
       // and its scroll position, end as they were.
