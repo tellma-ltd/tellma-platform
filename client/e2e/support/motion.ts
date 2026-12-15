@@ -132,7 +132,8 @@ export function recordedMotion(page: Page): Promise<MotionRecord[]> {
  * and the centred modal's fade (which confirm and error-dialog inherit),
  * then the motion of the components the stories compose: the spinner's
  * spin, the tooltip and popover entrances, and the select caret's turn.
- * Every one of them is static under `prefers-reduced-motion: reduce`.
+ * Every one of them is static under `prefers-reduced-motion: reduce`; the
+ * progress bar's sweep gives way to {@link REDUCED_MOTION_ALLOWED}'s pulse.
  */
 export const ALLOWED_MOTION: readonly {
   /** Why this motion is allowed. */
@@ -181,5 +182,28 @@ export const ALLOWED_MOTION: readonly {
       record.kind === 'transition' &&
       record.name === 'transform' &&
       record.target.split('.').some((name) => name.startsWith('tm-select')),
+  },
+];
+
+// The pulse departs from spec 0023 §2.2, under which nothing runs under
+// reduced motion: a product decision of the search page design pass,
+// round 2, so a loading bar never reads as stuck.
+/**
+ * The one motion that runs under `prefers-reduced-motion: reduce`, and
+ * why: the progress bar's sweep becomes the whole track pulsing in
+ * strength, so nothing travels and the bar still says it is working.
+ */
+export const REDUCED_MOTION_ALLOWED: readonly {
+  /** Why this motion runs under reduced motion. */
+  readonly reason: string;
+  /** Whether a record is this motion. */
+  readonly matches: (record: MotionRecord) => boolean;
+}[] = [
+  {
+    reason: 'the progress bar pulses in place while its share is unknown',
+    matches: (record) =>
+      record.kind === 'animation' &&
+      record.name === 'tm-progress-pulse' &&
+      record.target.split('.').includes('tm-progress-bar__fill--sweep'),
   },
 ];
