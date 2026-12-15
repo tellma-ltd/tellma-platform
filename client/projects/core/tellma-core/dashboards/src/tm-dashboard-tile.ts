@@ -353,6 +353,13 @@ export class TmDashboardTile {
   /** Whether the held numbers are stale: a run failed over them, and none has succeeded since. */
   readonly #stale = signal(false);
 
+  /**
+   * When the stale numbers a return or a swap of mode handed the tile were
+   * computed: the body shows them again with that time, which keeps the
+   * marker; `null` once another result or a clearing refresh replaces them.
+   */
+  #staleAt: string | null = null;
+
   /** Whether a tick asked for a run the body has not reported yet. */
   readonly #pending = signal(false);
 
@@ -523,11 +530,17 @@ export class TmDashboardTile {
   /** Loads the body whenever the tile shows one that has not loaded, and takes a return's held run end. */
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.#destroyed = true));
-    // A return's held tile shows at once; its due time counts from its held run's end (spec 0035 §11.4).
+    // A return's held tile shows at once; its due time counts from its held run's end (spec 0035 §11.4),
+    // and numbers a run failed over stay marked stale when the body shows them again (§8.5).
     const dashboard = inject(ɵTM_DASHBOARD, { optional: true });
     effect(() => {
       const held = dashboard?.held()[this.tile().key];
-      untracked(() => this.#endedAt() === null && held !== undefined && this.#endedAt.set(held.endedAt));
+      untracked(() => {
+        if (this.#endedAt() === null && held !== undefined) {
+          this.#endedAt.set(held.endedAt);
+          this.#staleAt = held.stale === true ? held.result.executedAt : null;
+        }
+      });
     });
     effect(() => {
       const component = this.tile().component;
@@ -558,14 +571,15 @@ export class TmDashboardTile {
 
   /**
    * What a report tile shows, to remember for a return: its result and view,
-   * and its last run's end. Internal: the grid collects it.
+   * its last run's end, and whether a run failed over the result. Internal:
+   * the grid collects it.
    *
    * @returns The held tile; `undefined` for any other tile, and before a result.
    */
   ɵheld(): TmHeldTile | undefined {
     const held = untracked(this.#commands)?.held();
     const endedAt = untracked(this.#endedAt);
-    return held === undefined || endedAt === null ? undefined : { ...held, endedAt };
+    return held === undefined || endedAt === null ? undefined : { ...held, endedAt, ...(untracked(this.#stale) && { stale: true }) };
   }
 
   /** Tries the failed body's load again. */
@@ -627,9 +641,15 @@ export class TmDashboardTile {
     this.#run.set(state);
     const tick = untracked(this.#tick);
     if (state.executedAt) {
-      // A result replaces the held numbers, and clears the stale marker.
+      // A result replaces the held numbers, and clears the stale marker; the
+      // stale numbers a return or a swap of mode handed over, shown again
+      // (and while a run over them loads), keep it.
+      const handedStale = state.executedAt === this.#staleAt;
       this.#executedAt.set(state.executedAt);
-      this.#stale.set(false);
+      this.#stale.set(handedStale);
+      if (!handedStale) {
+        this.#staleAt = null;
+      }
     } else if (state.status === 'loading' && tick.clear && tick.generation !== this.#cleared) {
       // A cleared refresh drops the held numbers once, and the line waits
       // again; a later run in the same generation (a parameter change, say)
@@ -637,6 +657,7 @@ export class TmDashboardTile {
       this.#cleared = tick.generation;
       this.#executedAt.set(null);
       this.#stale.set(false);
+      this.#staleAt = null;
     } else if (state.status === 'error' && untracked(this.#executedAt) !== null) {
       // A failure over held numbers marks them stale until a run succeeds;
       // a run that starts meanwhile keeps the marker (0035 §8.5).

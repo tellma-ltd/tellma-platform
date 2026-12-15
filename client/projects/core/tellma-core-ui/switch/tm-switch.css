@@ -60,9 +60,6 @@
   border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-full);
   background: var(--border-strong);
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard);
   pointer-events: none;
 }
 
@@ -81,8 +78,25 @@
   block-size: var(--switch-knob-size);
   border-radius: var(--radius-full);
   background: var(--surface-card);
-  /* The only motion in the form controls: the knob's travel. */
-  transition: inset-inline-start var(--duration-fast) var(--ease-standard);
+}
+
+/* The only motion in the form controls: the knob's travel, with the
+   track's fill fading beside it. It follows the user's own toggle, under
+   the pointer or with focus inside, so a switch that draws in its state,
+   or is set while the user is elsewhere, does not move: a knob sliding
+   into place as a page draws shifts its layout. */
+@media (prefers-reduced-motion: no-preference) {
+  :host(:hover) .tm-switch__track,
+  :host(:focus-within) .tm-switch__track {
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  :host(:hover) .tm-switch__knob,
+  :host(:focus-within) .tm-switch__knob {
+    transition: inset-inline-start var(--duration-fast) var(--ease-standard);
+  }
 }
 
 :host(.tm-switch--checked) .tm-switch__track {
@@ -146,13 +160,6 @@
 
 :host(.tm-switch--disabled) .tm-switch__label {
   color: var(--field-text-disabled);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tm-switch__track,
-  .tm-switch__knob {
-    transition: none;
-  }
 }
 
 /* Forced colors flatten the tints, so the on state keeps a system fill
