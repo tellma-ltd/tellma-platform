@@ -32,8 +32,19 @@ async function gutter(page: Page): Promise<number> {
   });
 }
 
-/** The column headers' boxes, as `[x, width]` in viewport pixels. */
+/**
+ * The column headers' boxes, as `[x, width]` in viewport pixels, as the
+ * next frame paints them. A read between frames can see the layout before
+ * the resize observer that keeps the columns still has run; the frame never
+ * paints that layout.
+ */
 async function columnBoxes(page: Page): Promise<(readonly [number, number])[]> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
   return page.locator('.tm-grid__colhdr').evaluateAll((headers) =>
     headers.map((header) => {
       const box = header.getBoundingClientRect();

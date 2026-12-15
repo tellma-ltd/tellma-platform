@@ -11,7 +11,10 @@ import type { Page } from '@playwright/test';
 // sweep is left out where its box keeps its place: the bar is an absolute
 // overlay that moves by transform alone, and the browser can count its
 // clipped box growing as it comes into view (seen in Arabic on Linux: 1px
-// tall in one frame, 4px the next) as a shift of a few millionths.
+// tall in one frame, 4px the next) as a shift of a few millionths. So is a
+// source whose box was empty in the frame before: it was not on screen, so
+// nothing the user saw moved (seen on Linux for a grid header's rule, clipped
+// to nothing until the scroller grew, then drawn under the header).
 
 /** One layout shift the page reported, as the failure message shows it. */
 export interface AcmeShift {
@@ -85,18 +88,21 @@ export async function recordShifts(page: Page): Promise<void> {
           currentRect: DOMRectReadOnly;
         }[];
       })[]) {
-        // A progress bar's sweep whose box kept its origin: the bar moved nothing.
-        const sweepInPlace = (source: {
+        // A source that moved nothing the user saw: a progress bar's sweep whose box
+        // kept its origin, or a box that was empty in the frame before.
+        const unseenMove = (source: {
           node: Node | null;
           previousRect: DOMRectReadOnly;
           currentRect: DOMRectReadOnly;
         }): boolean =>
-          source.node instanceof Element &&
-          source.node.matches('.tm-progress-bar__fill--sweep') &&
-          source.previousRect.x === source.currentRect.x &&
-          source.previousRect.y === source.currentRect.y;
+          source.previousRect.width === 0 ||
+          source.previousRect.height === 0 ||
+          (source.node instanceof Element &&
+            source.node.matches('.tm-progress-bar__fill--sweep') &&
+            source.previousRect.x === source.currentRect.x &&
+            source.previousRect.y === source.currentRect.y);
         const sources = entry.sources ?? [];
-        if (!entry.hadRecentInput && (sources.length === 0 || !sources.every(sweepInPlace))) {
+        if (!entry.hadRecentInput && (sources.length === 0 || !sources.every(unseenMove))) {
           shifts.push({
             value: entry.value,
             startTime: entry.startTime,
