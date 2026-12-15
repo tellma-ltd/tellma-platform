@@ -42,6 +42,12 @@ const ROUND_TRIP_ATTEMPTS = 3;
 /** How long a stale lock of another worker's code sign-in is honoured. */
 const LOCK_STALE_MS = 120_000;
 
+/** How long, on Windows, a rename onto a kept sign-in that another process holds open is tried again. */
+const RENAME_RETRY_MS = 10_000;
+
+/** The codes Windows gives a rename onto a file that another process holds open. */
+const RENAME_HELD: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
 /** The profile cookie's members the sign-in checks. */
 interface TmProfileCookie {
   /** The user's email. */
@@ -52,7 +58,10 @@ interface TmProfileCookie {
  * Signs the page's browser context in as a principal: it gets a session of
  * its own, the app's two cookies, and the identity engine's sign-in, in place
  * of any it held. The page stays where it is; the next navigation runs as the
- * principal.
+ * principal. An app the page still runs as another user finds the new
+ * session at its next check and restarts at the root, which can cut short a
+ * navigation the flow starts meanwhile: a flow that switches users leaves
+ * the app first (`about:blank`), unless that restart is what it tests.
  *
  * Only the first sign-in of a principal on a host asks for an email code; it
  * reads the code from the host's mail drop. Later ones complete from the
@@ -377,8 +386,40 @@ async function writeIdentity(
   await withLock(host, email, async () => {
     const partial = `${file}.${process.pid}.${Date.now()}.partial`;
     await writeFile(partial, JSON.stringify(cookies));
-    await rename(partial, file);
+    await replaceFile(partial, file);
   });
+}
+
+/**
+ * Renames a file onto another, which it replaces. Windows refuses to replace
+ * a file that another process holds open, with `EPERM`, `EACCES` or `EBUSY`:
+ * another worker reads the kept sign-in without the lock, and a virus
+ * scanner may open either file. Such a hold lasts moments, so on Windows the
+ * rename is tried again until {@link RENAME_RETRY_MS} has passed. Elsewhere a
+ * rename never waits on a reader, and its first failure is final. A failed
+ * rename removes the temporary file.
+ *
+ * @param from - The temporary file.
+ * @param to - The file it replaces.
+ * @returns A promise that settles once the file is in place.
+ * @throws Error the rename's own error, once it is final.
+ */
+async function replaceFile(from: string, to: string): Promise<void> {
+  const deadline = Date.now() + RENAME_RETRY_MS;
+  for (let pause = 10; ; pause = Math.min(2 * pause, 250)) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (process.platform !== 'win32' || !RENAME_HELD.has(code) || Date.now() >= deadline) {
+        await rm(from, { force: true });
+        throw error;
+      }
+      // Another process still holds the file: a short, growing pause before the next try.
+      await new Promise((resolve) => setTimeout(resolve, pause));
+    }
+  }
 }
 
 /** The file name a principal's state is kept under. */

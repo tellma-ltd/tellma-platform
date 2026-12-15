@@ -341,6 +341,31 @@ describe('the user page', () => {
       expect((await grid.getPeriods())[0]).toBe('Expired');
     });
 
+    it('reads a window committed just past a minute boundary as active, not scheduled', async () => {
+      // The page draws its rows before the minute turns, and the window is committed after it.
+      // Now writes the commit's minute as the start, which is after the instant the rows were
+      // drawn at, and no boundary lies ahead of the commit to draw the words again: the new row's
+      // words must read the clock as they are written.
+      let now = NOW - 10_000;
+      await start({}, () => now);
+      const rendered = await render();
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmMembershipsHarness);
+
+      now = NOW + 5_000;
+      await grid.openPeriod(3);
+      const editor = await grid.getWindowEditor();
+      await editor.choose('Time-limited');
+      await tmSettle();
+      expect(await editor.getBounds()).toEqual({ starts: 'Now', ends: '1 hour' });
+      await commitPane(rendered);
+
+      const added = memberships(rendered)[3]!;
+      expect(Date.parse(added['startsAt'] as string)).toBe(NOW);
+      expect(Date.parse(added['endsAt'] as string)).toBe(NOW + HOUR);
+      expect((await grid.getPeriods())[3]).toMatch(/^Active until /u);
+    });
+
     it("writes both bounds from the Period pane as one undo step, and the undo restores both", async () => {
       await start();
       const rendered = await render();

@@ -109,6 +109,42 @@ async function leadingCells(page: Page, cells: number): Promise<object[]> {
   }, cells);
 }
 
+/**
+ * The leading cells' boxes once the pivot holds still after a resize. The
+ * pivot's widths follow its own ResizeObserver, which reports at the next
+ * rendering, and the change detection after it: until then the table keeps
+ * the previous box's widths and overflows a narrower one, and right to left
+ * Chromium then offsets the scroller by its stable gutter's width, which
+ * moves the sticky cells off the table's start edge. The host's own width
+ * changes at once, so it tells nothing of this. Each read follows two
+ * animation frames, and the boxes are taken once two reads in a row agree.
+ *
+ * @param page - The page.
+ * @param cells - How many leading cells.
+ * @returns The boxes.
+ */
+async function settledLeadingCells(page: Page, cells: number): Promise<object[]> {
+  let previous = '';
+  let boxes: object[] = [];
+  await expect
+    .poll(
+      async () => {
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        boxes = await leadingCells(page, cells);
+        const read = JSON.stringify(boxes);
+        const still = read === previous;
+        previous = read;
+        return still;
+      },
+      { message: 'the leading cells hold still' },
+    )
+    .toBe(true);
+  return boxes;
+}
+
 test.describe('pivot sticky', () => {
   let client = '';
   let saved: number[] = [];
@@ -156,7 +192,7 @@ test.describe('pivot sticky', () => {
     });
   }
 
-  test('resized across its thresholds, the sticky block follows the width and nothing shifts @quarantine', async ({
+  test('resized across its thresholds, the sticky block follows the width and nothing shifts', async ({
     page,
   }) => {
     const attributes = ['Center.Code', 'Center.Name'] as const;
@@ -187,7 +223,8 @@ test.describe('pivot sticky', () => {
         .poll(() => stickyCount(page), { message: `a ${Math.round(host)} px pivot` })
         .toBe(expected);
       counts.push(expected);
-      const now = await leadingCells(page, attributes.length + 1);
+      // A sticky count equal to the last width's passes before the pivot takes the new width.
+      const now = await settledLeadingCells(page, attributes.length + 1);
       if (boxes !== null) {
         expect(now, `the leading cells at a ${Math.round(host)} px pivot`).toEqual(boxes);
       }
