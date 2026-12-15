@@ -1742,12 +1742,21 @@ export class ɵTmGridCore<T>
           tracks.push(`minmax(${min}, ${column.flex ?? 1}fr)`);
         }
       }
+      // The gutter slack: the vertical scrollbar's width while none shows,
+      // 0 once it does (set on the scroller as the bar comes and goes). The
+      // inline end holds it, so the columns are always as wide as they are
+      // beside the scrollbar, and a scrollbar arriving as the rows outgrow
+      // the view moves none of them.
       if (this.rowEnd()) {
         // Never resized (spec 0010 §C.14). It takes the width no column
         // does: an auto track grows only after the fr tracks took the free
         // space, so it holds the row's inline end once every column has a
         // fixed width narrower than the view.
-        tracks.push('minmax(var(--grid-row-end-width), auto)');
+        tracks.push(
+          'minmax(calc(var(--grid-row-end-width) + var(--tm-grid-gutter-slack, 0px)), auto)',
+        );
+      } else {
+        tracks.push('var(--tm-grid-gutter-slack, 0px)');
       }
       return tracks.join(' ');
     });
@@ -5766,6 +5775,52 @@ export class ɵTmGridCore<T>
     this.scrollLeft.set(scroller.scrollLeft);
   }
 
+  /** The vertical scrollbar's measured width, and the zoom it was measured at. */
+  private scrollbarMeasure: { readonly zoom: number; readonly size: number } | null = null;
+
+  /**
+   * Sets the gutter slack: the room a vertical scrollbar takes while none
+   * shows, and 0 while one does. The inline end track holds it, so the
+   * columns keep the width they have beside the scrollbar. It goes on the
+   * host, which declares `--grid-template`, since a custom property's
+   * `var()` resolves where it is declared. Written straight to the element
+   * from the resize observer, which runs after layout and before paint, so
+   * the columns never draw at the other width.
+   *
+   * @param scroller - The grid's scroller.
+   */
+  private fitGutterSlack(scroller: HTMLElement): void {
+    const barShown = scroller.scrollHeight > scroller.clientHeight;
+    const slack = barShown ? 0 : this.scrollbarSize(scroller);
+    this.deps.host.style.setProperty('--tm-grid-gutter-slack', `${slack}px`);
+  }
+
+  /**
+   * The inline room the scroller's vertical scrollbar takes: a classic
+   * scrollbar's width, as the scroller's own styles draw it, or 0 where
+   * scrollbars overlay the content (touch, macOS). Measured on the scroller
+   * itself, its content box with the bar forced off and then on, once per
+   * zoom, since the bar's CSS width changes with it.
+   *
+   * @param scroller - The grid's scroller.
+   * @returns The width in CSS pixels.
+   */
+  private scrollbarSize(scroller: HTMLElement): number {
+    const zoom = scroller.ownerDocument.defaultView?.devicePixelRatio ?? 1;
+    if (this.scrollbarMeasure?.zoom !== zoom) {
+      // Restored before the observer's next look, so the scroller's size,
+      // and its scroll position, end as they were.
+      const overflowY = scroller.style.overflowY;
+      scroller.style.overflowY = 'hidden';
+      const without = scroller.clientWidth;
+      scroller.style.overflowY = 'scroll';
+      const size = Math.max(0, without - scroller.clientWidth);
+      scroller.style.overflowY = overflowY;
+      this.scrollbarMeasure = { zoom, size };
+    }
+    return this.scrollbarMeasure.size;
+  }
+
   /**
    * Scrolls an element of the scroller (a cell, a header) into view
    * sideways, from rects, so proportional columns and both directions are
@@ -6419,7 +6474,14 @@ export class ɵTmGridCore<T>
           return;
         }
         untracked(() => this.viewportHeight.set(scroller.clientHeight));
-        const observer = new ResizeObserver(() => this.viewportHeight.set(scroller.clientHeight));
+        this.fitGutterSlack(scroller);
+        // A scrollbar coming or going resizes the scroller's content box, so
+        // the gutter slack follows it here, before the frame paints: the
+        // columns never draw at the other width.
+        const observer = new ResizeObserver(() => {
+          this.fitGutterSlack(scroller);
+          this.viewportHeight.set(scroller.clientHeight);
+        });
         observer.observe(scroller);
         // Render the page's pending changes before a navigation key, and
         // before Enter where it opens the row (row activation is always

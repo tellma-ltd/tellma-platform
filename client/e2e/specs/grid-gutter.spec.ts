@@ -11,8 +11,8 @@ import { activateCell, cell, gotoGrid, gridScroller } from '../support/grid';
  * The scrollbar gutter. Headless Chromium hides scrollbars,
  * so this file relaunches it with classic scrollbars shown: no gutter is
  * reserved, so while the rows fit, the header and the rows run to the
- * scroller's inner edge; once they overflow, the bar takes its room and
- * the active cell must clear it. (Hidden, the scrollbars leave a gutter
+ * scroller's inner edge; once they overflow, the bar takes its room from
+ * the inline end, so no column moves, and the active cell must clear it. (Hidden, the scrollbars leave a gutter
  * that Chromium still reserves while capping the scroll range as if it
  * were not there, so only a run with scrollbars shown can tell whether the
  * last column clears it.)
@@ -32,6 +32,16 @@ async function gutter(page: Page): Promise<number> {
   });
 }
 
+/** The column headers' boxes, as `[x, width]` in viewport pixels. */
+async function columnBoxes(page: Page): Promise<(readonly [number, number])[]> {
+  return page.locator('.tm-grid__colhdr').evaluateAll((headers) =>
+    headers.map((header) => {
+      const box = header.getBoundingClientRect();
+      return [box.x, box.width] as const;
+    }),
+  );
+}
+
 /** The scroller's inner edge at the inline end, in viewport pixels. */
 async function innerEnd(page: Page): Promise<number> {
   return gridScroller(page).evaluate((scroller: HTMLElement) => {
@@ -49,13 +59,18 @@ for (const dir of ['ltr', 'rtl'] as const) {
       await gotoGrid(page, 'grid-search-page', { dir });
     });
 
-    test("a short result's header and rows run to the scroller's edge, and the bar takes its room once they overflow", async ({ page }) => {
+    test("a short result's header and rows run to the scroller's edge, and the bar takes its room once they overflow", async ({
+      page,
+    }) => {
       await page.getByTestId('search').fill('Item 99');
       await expect(gridScroller(page)).toHaveAttribute('aria-rowcount', '2');
       // Nothing to scroll: no strip is kept for a bar.
       expect(await gutter(page)).toBe(0);
       const edge = await innerEnd(page);
-      for (const locator of [page.locator('.tm-grid__header'), page.locator('.tm-grid__row').first()]) {
+      for (const locator of [
+        page.locator('.tm-grid__header'),
+        page.locator('.tm-grid__row').first(),
+      ]) {
         const box = (await locator.boundingBox())!;
         expect(dir === 'ltr' ? box.x + box.width : box.x).toBeCloseTo(edge, 0);
       }
@@ -63,6 +78,31 @@ for (const dir of ['ltr', 'rtl'] as const) {
       await page.getByTestId('search').fill('');
       await expect(gridScroller(page)).not.toHaveAttribute('aria-rowcount', '2');
       await expect.poll(() => gutter(page)).toBeGreaterThan(0);
+    });
+
+    test('the columns keep their places and widths as the scrollbar comes and goes', async ({
+      page,
+    }) => {
+      await page.getByTestId('search').fill('Item 99');
+      await expect(gridScroller(page)).toHaveAttribute('aria-rowcount', '2');
+      expect(await gutter(page)).toBe(0);
+      const fit = await columnBoxes(page);
+
+      // The rows overflow: the bar takes its room from the inline end alone.
+      await page.getByTestId('search').fill('');
+      await expect.poll(() => gutter(page)).toBeGreaterThan(0);
+      const overflowing = await columnBoxes(page);
+      expect(overflowing).toHaveLength(fit.length);
+      overflowing.forEach(([x, width], index) => {
+        // Within a device pixel: the bar's width is a whole number of them.
+        expect(Math.abs(x - fit[index][0])).toBeLessThan(1);
+        expect(Math.abs(width - fit[index][1])).toBeLessThan(1);
+      });
+
+      // And fit again: the bar goes, and the columns are where they were.
+      await page.getByTestId('search').fill('Item 99');
+      await expect.poll(() => gutter(page)).toBe(0);
+      expect(await columnBoxes(page)).toEqual(fit);
     });
   });
 }

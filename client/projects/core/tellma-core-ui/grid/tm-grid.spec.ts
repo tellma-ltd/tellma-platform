@@ -241,7 +241,11 @@ describe('tm-grid (readonly core)', () => {
     await stable(fixture);
 
     const data = new DataTransfer();
-    const copy = new ClipboardEvent('copy', { clipboardData: data, cancelable: true, bubbles: true });
+    const copy = new ClipboardEvent('copy', {
+      clipboardData: data,
+      cancelable: true,
+      bubbles: true,
+    });
     scroller.dispatchEvent(copy);
     expect(copy.defaultPrevented).toBe(true);
 
@@ -344,12 +348,12 @@ describe('tm-grid (readonly core)', () => {
     expect(() => duplicate.detectChanges()).toThrowError(/already live/);
   });
 
-  it('emits px tracks for fixed columns and minmax(fr) tracks for proportional ones', async () => {
+  it('emits px tracks for fixed columns, minmax(fr) tracks for proportional ones, and the gutter slack', async () => {
     const { grid } = await setup();
     const template = grid.style.getPropertyValue('--grid-template');
     expect(template).toBe(
       'var(--grid-row-header-width) 120px minmax(var(--grid-min-col-width), 1fr) 80px ' +
-        'minmax(var(--grid-min-col-width), 2fr)',
+        'minmax(var(--grid-min-col-width), 2fr) var(--tm-grid-gutter-slack, 0px)',
     );
   });
 

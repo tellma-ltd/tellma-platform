@@ -18,8 +18,11 @@
   align-items: center;
   justify-content: center;
   /* The column grows to fill what the columns leave of the row; its content
-     keeps to a row-end-wide box at the inline end. */
-  padding-inline-start: max(0px, calc(100% - var(--grid-row-end-width)));
+     keeps to a row-end-wide box at the inline end, short of the gutter
+     slack (the room a scrollbar would take while none shows), so the content
+     stays put as a scrollbar comes and goes. */
+  padding-inline: max(0px, calc(100% - var(--grid-row-end-width) - var(--tm-grid-gutter-slack, 0px)))
+    var(--tm-grid-gutter-slack, 0px);
   /* The hairline, transparent until content scrolls under the column, so
      showing it moves nothing. */
   border-inline-start: var(--border-width) solid transparent;
