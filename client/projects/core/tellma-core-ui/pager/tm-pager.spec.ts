@@ -12,7 +12,6 @@ import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { TmPagerHarness, TmSelectHarness } from '@tellma/core-ui-testing';
 
 import {
-  ɵtmPagerReservedCh,
   ɵtmPagerStatus,
   ɵtmPagerWidestStatus,
 } from './internal/tm-pager-status';
@@ -67,7 +66,6 @@ describe('the pager width reservation', () => {
       key: 'range',
       params: { from: 120, to: 120, total: 120 },
     });
-    expect(ɵtmPagerReservedCh('120–120 / 120')).toBe(13);
   });
 
   it('reserves "{total} / {total}" in item mode', () => {
@@ -75,7 +73,6 @@ describe('the pager width reservation', () => {
       key: 'item',
       params: { index: 293, total: 293 },
     });
-    expect(ɵtmPagerReservedCh('293 / 293')).toBe(9);
   });
 
   it('reserves past a lower-bound total up to the last row of maxPage', () => {
@@ -102,10 +99,6 @@ describe('the pager width reservation', () => {
       key: 'itemAtLeast',
       params: { index: 2930, total: 293 },
     });
-  });
-
-  it('counts characters, not UTF-16 units', () => {
-    expect(ɵtmPagerReservedCh('𝟏𝟐 / 𝟏𝟐')).toBe(7);
   });
 });
 
@@ -291,7 +284,8 @@ describe('tm-pager', () => {
     const { fixture, host, element } = await setup((h) => h.total.set(120));
     const status = element.querySelector<HTMLElement>('.tm-pager__status')!;
     const next = element.querySelector('.tm-pager__next')!;
-    expect(status.style.minInlineSize).toBe('13ch');
+    // A hidden copy of the widest status holds the box's width.
+    expect(status.querySelector('.tm-pager__status-sizer')!.textContent).toBe('120–120 / 120');
     const before = next.getBoundingClientRect();
     host.page.set(6);
     await fixture.whenStable();

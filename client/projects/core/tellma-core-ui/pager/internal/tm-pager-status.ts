@@ -89,14 +89,3 @@ export function ɵtmPagerWidestStatus(
     params: { from: furthest, to: furthest, total },
   };
 }
-
-/**
- * The status's reserved inline size, in `ch`: one per character of the
- * widest status text. The status draws digits at tabular width, which is
- * the width of "0" (one `ch`), and its separators are narrower, so the
- * reservation holds every status of the same total.
- */
-export function ɵtmPagerReservedCh(widestText: string): number {
-  // Count code points, not UTF-16 units, so a digit outside the BMP is one.
-  return [...widestText].length;
-}

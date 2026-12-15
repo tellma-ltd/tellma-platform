@@ -35,7 +35,7 @@ import { TmReorderEmpty, TmReorderItem, TmReorderList } from '@tellma/core-ui/re
 import { TmSwitch } from '@tellma/core-ui/switch';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
-import Folder from 'lucide/dist/esm/icons/folder.mjs';
+import ChevronRight from 'lucide/dist/esm/icons/chevron-right.mjs';
 import FolderInput from 'lucide/dist/esm/icons/folder-input.mjs';
 import Lock from 'lucide/dist/esm/icons/lock.mjs';
 import Pencil from 'lucide/dist/esm/icons/pencil.mjs';
@@ -56,6 +56,7 @@ import {
   tmPinsUpdate,
   tmPinsView,
 } from './tm-pin-rules';
+import { ɵtmPageNames } from '@tellma/core/page-names';
 import { TmPins, tmPinsVia } from './tm-pins';
 
 // The Manage pins dialog (spec 0027 §8.10), a deferred chunk the shell's
@@ -200,12 +201,12 @@ interface TmManagedPin {
                 tmButton
                 variant="ghost"
                 size="sm"
-                class="tm-manage-pins__icon-button"
+                class="tm-manage-pins__icon-button tm-manage-pins__disclosure"
                 [attr.aria-expanded]="!collapsed().has(folder.id)"
                 [attr.aria-label]="text('pages', { folder: folder.folder })"
                 (click)="toggle(folder.id)"
               >
-                <tm-icon [svg]="collapsed().has(folder.id) ? folderIcon : chevron" />
+                <tm-icon [svg]="collapsed().has(folder.id) ? collapsedGlyph : expandedGlyph" />
               </button>
               <ng-container *ngTemplateOutlet="name; context: { $implicit: folder.id, label: folder.folder }" />
               <ng-container *ngTemplateOutlet="actions; context: { $implicit: folder.id, label: folder.folder, folder: true }" />
@@ -271,7 +272,7 @@ interface TmManagedPin {
       }
     </ng-template>
 
-    <!-- A row's buttons: Rename, Move to (a pin's), Remove. -->
+    <!-- A row's buttons: Rename, Move to (a pin's; a folder keeps its slot empty), Remove. -->
     <ng-template #actions let-id let-label="label" let-folder="folder">
       <button
         tmButton
@@ -301,6 +302,8 @@ interface TmManagedPin {
         >
           <tm-icon [svg]="folderInput" />
         </button>
+      } @else {
+        <span class="tm-manage-pins__slot"></span>
       }
       <button
         tmButton
@@ -337,10 +340,17 @@ interface TmManagedPin {
       block-size: 26rem;
     }
 
+    /* A folder's row holds its pins' list below it, so every handle keeps level with its
+       row's first line rather than centring on the folder's whole block. */
     .tm-manage-pins__body {
       flex: 1 1 0;
       min-block-size: 0;
       overflow: auto;
+      /* Room for the first and last rows' focus rings inside the scroller's clip, which a row
+         scrolled into view keeps too. */
+      padding-block: calc(var(--focus-ring-offset) + var(--focus-ring-width));
+      scroll-padding-block: calc(var(--focus-ring-offset) + var(--focus-ring-width));
+      --tm-reorder-handle-offset: calc((var(--field-option-height) - var(--reorder-list-handle-size)) / 2);
     }
 
     .tm-manage-pins__row {
@@ -359,6 +369,15 @@ interface TmManagedPin {
       text-overflow: ellipsis;
     }
 
+    /* A label reads in its own direction, so a long one ends in an ellipsis at its own end,
+       but lines up with the app's: an English label in Arabic sits at the right, as the rows do. */
+    .tm-manage-pins__row:dir(ltr) > span.tm-manage-pins__label {
+      text-align: left;
+    }
+    .tm-manage-pins__row:dir(rtl) > span.tm-manage-pins__label {
+      text-align: right;
+    }
+
     .tm-manage-pins__icon {
       flex: none;
       color: var(--text-muted);
@@ -368,6 +387,30 @@ interface TmManagedPin {
       flex: none;
       inline-size: var(--tm-button-block-size);
       --tm-button-padding-x: 0;
+    }
+
+    /* A folder's disclosure takes a pin icon's place: its glyph is the icon's size and centred
+       where the icon is, so the folder's name starts where a pin's label does. The button's
+       own box overhangs into the gaps beside it, keeping a handle-sized target. */
+    .tm-manage-pins__disclosure {
+      --tm-button-block-size: var(--reorder-list-handle-size);
+      --icon-size: var(--icon-size-md);
+      margin-inline: calc((var(--icon-size-md) - var(--reorder-list-handle-size)) / 2);
+    }
+
+    /* Its box already reaches the row's clip edge, so its ring goes inside it: ring at the
+       edge, the button's gap inside. The transparent real outline is what forced colors repaint. */
+    .tm-manage-pins__disclosure:focus-visible {
+      outline-offset: calc(-1 * var(--focus-ring-width));
+      box-shadow:
+        inset 0 0 0 var(--focus-ring-width) var(--focus-ring-color),
+        inset 0 0 0 calc(var(--focus-ring-width) + var(--focus-ring-offset)) var(--surface-card);
+    }
+
+    /* A folder's empty Move to slot, so each button keeps its column down the list. */
+    .tm-manage-pins__slot {
+      flex: none;
+      inline-size: var(--field-height-sm);
     }
 
     .tm-manage-pins__revoked {
@@ -380,9 +423,14 @@ interface TmManagedPin {
       --icon-size: 12px;
     }
 
+    /* A folder's pins: their handles start where the folder's name does, and the list runs
+       into the folder row's end padding, so their buttons line up with the top level's.
+       They sit the rows' gap below the folder's row, as rows do below each other. */
     .tm-manage-pins__folder {
       display: block;
-      margin-inline-start: var(--space-6);
+      margin-block-start: var(--reorder-list-gap);
+      margin-inline-start: calc(var(--icon-size-md) + var(--space-2) - var(--reorder-list-padding-x));
+      margin-inline-end: calc(-1 * var(--reorder-list-padding-x));
     }
 
     .tm-manage-pins__empty {
@@ -399,6 +447,8 @@ interface TmManagedPin {
 export class TmManagePinsDialog {
   readonly #l10n = inject(TmLocalization);
   readonly #navigation = inject(TmNavigation);
+  // The app's names for the platform's pages, which a pin without its own label shows.
+  readonly #names = ɵtmPageNames();
   readonly #urls = inject(TmUrls);
   readonly #announcer = inject(LiveAnnouncer);
   readonly #injector = inject(Injector);
@@ -425,8 +475,10 @@ export class TmManagePinsDialog {
   protected readonly pencil = Pencil;
   protected readonly trash = Trash;
   protected readonly folderInput = FolderInput;
-  protected readonly folderIcon = Folder;
-  protected readonly chevron = ChevronDown;
+  /** An open folder's disclosure chevron. */
+  protected readonly expandedGlyph = ChevronDown;
+  /** A collapsed folder's chevron, pointing along the reading direction. */
+  protected readonly collapsedGlyph = { node: ChevronRight, mirrorInRtl: true };
 
   /** The kinds the top level and a folder's list take. */
   protected readonly topKinds = [PIN_KIND, FOLDER_KIND];
@@ -455,14 +507,13 @@ export class TmManagePinsDialog {
   /** What each pin's row shows, by id. */
   protected readonly managed = computed(() => {
     const tenantId = this.#urls.tenantId() ?? 0;
-    const entry = (href: string): string | undefined => this.#navigation.byHref(href)?.label;
     return new Map(
       tmPinsOf(this.doc().items).map((pin): [string, TmManagedPin] => {
         const href = tmPinHref(tenantId, pin.url);
         const path = href.split(/[?#]/, 1)[0];
         const match = this.#urls.describe(href);
         const icon = this.#navigation.byHref(path)?.icon ?? (match?.kind === 'page' ? match.page?.icon : undefined) ?? KIND_ICONS[match?.kind ?? ''] ?? 'file';
-        return [pin.id, { label: tmPinLabel(pin, entry, tenantId), state: this.#navigation.resolve(href), icon }];
+        return [pin.id, { label: tmPinLabel(pin, this.#names, tenantId), state: this.#navigation.resolve(href), icon }];
       }),
     );
   });
@@ -602,7 +653,15 @@ export class TmManagePinsDialog {
     this.draft.set(this.label(item));
     this.renameError.set('');
     this.#releaseEscape ??= tmPushEscapeDismissal(() => this.#endRename(true));
-    afterNextRender(() => row?.querySelector('input')?.select(), { injector: this.#injector });
+    afterNextRender(
+      () => {
+        // The field comes into view first: a new folder's row is added at the list's end, out of sight.
+        const field = row?.querySelector('input');
+        field?.closest('tm-form-field')?.scrollIntoView({ block: 'nearest' });
+        field?.select();
+      },
+      { injector: this.#injector },
+    );
   }
 
   /**

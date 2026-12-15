@@ -582,6 +582,52 @@ describe('the search picker page', () => {
     expect(testFields().value()).toBe(2);
   });
 
+  it('shows a multi-picker’s selection on its tiles: its ids checked, and a tile’s activation or its check toggling it', async () => {
+    await start();
+    rig.names.remember('acme.Customer', [{ id: 1, code: 'C-001', name: 'Customer 1' }]);
+    testFields().ids.set([1]);
+    await tmSettle();
+    await openAdvanced('multi');
+    await (await picker()).setView('Tiles');
+    await tmSettleUntil(() => pickerHost()?.querySelector('tm-tiles .tm-tiles__item[data-index]') != null, 'the tiles show');
+    const tile = (index: number): HTMLElement => pickerHost()!.querySelector<HTMLElement>(`tm-tiles .tm-tiles__item[data-index="${index}"]`)!;
+    const selected = (): (string | null)[] => [0, 1, 2].map((index) => tile(index).getAttribute('aria-selected'));
+    const done = (): string | undefined => document.querySelector('.tm-search-picker-page__done')?.textContent?.trim();
+
+    // The field's id shows checked, each tile with its checkbox.
+    expect(selected()).toEqual(['true', 'false', 'false']);
+    expect(tile(0).classList).toContain('tm-tiles__item--selected');
+    expect(tile(1).querySelector('[data-tm-check]')).not.toBeNull();
+
+    // An activation toggles its tile in, and the page stays open.
+    tile(2).click();
+    await tmSettle();
+    expect(selected()).toEqual(['true', 'false', 'true']);
+    expect(done()).toBe('Done (2)');
+    // A tile's check toggles it too.
+    tile(0).querySelector<HTMLElement>('[data-tm-check]')!.click();
+    await tmSettle();
+    expect(selected()).toEqual(['false', 'false', 'true']);
+    expect([done(), modalOpen()]).toEqual(['Done (1)', true]);
+  });
+
+  it('leaves the keys pressed on the page alone: neither its results nor the routed page’s under its modal move', async () => {
+    await start();
+    await openAdvanced('single');
+    // The highlighted row of each page's results, by its key.
+    const active = (): (string | null | undefined)[] =>
+      [pickerHost()!, routedHost()!].map((host) => host.querySelector('.tm-grid__row--active')?.getAttribute('data-tm-key'));
+    const before = active();
+    // A render removed the picker's focused element: focus falls to the body under the modal.
+    (document.activeElement as HTMLElement | null)?.blur();
+    for (const key of ['ArrowDown', 'PageDown', 'Enter']) {
+      expect(document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })), key).toBe(true);
+    }
+    await tmSettle();
+    expect(active()).toEqual(before);
+    expect([modalOpen(), testFields().value()]).toEqual([true, null]);
+  });
+
   it('shows a tree entity’s rows in its tree, with no Tree/List toggle', async () => {
     await start();
     rig.api.respond('centers/get-by-parent-ids', centersByParent);

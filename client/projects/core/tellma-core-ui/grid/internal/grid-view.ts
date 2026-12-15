@@ -90,6 +90,10 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
     ɵTmGridFindBar,
   ],
   template: `
+    <!-- The header's band across the scroller's width, behind it: the
+         scrollbar's gutter shows it beside the header row. A box's border,
+         unlike a gradient, snaps to a device pixel. -->
+    <div class="tm-grid__header-band" aria-hidden="true"></div>
     <div
       #scroller
       cdkScrollable
@@ -170,20 +174,13 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
               <span class="tm-grid__colhdr-label">{{ col.header() }}</span>
             }
             @if (sort) {
-              <!-- Sort slot: the current arrow, then the hover preview. -->
+              <!-- Sort slot: the current arrow, which changes only once a click sorts. -->
               <span class="tm-grid__sort" aria-hidden="true">
                 @if (sort.direction; as direction) {
                   <tm-icon
                     class="tm-grid__sort-glyph"
                     size="sm"
                     [svg]="direction === 'asc' ? sortAscGlyph : sortDescGlyph"
-                  />
-                }
-                @if (sort.next; as next) {
-                  <tm-icon
-                    class="tm-grid__sort-glyph tm-grid__sort-glyph--next"
-                    size="sm"
-                    [svg]="next === 'asc' ? sortAscGlyph : sortDescGlyph"
                   />
                 }
               </span>
@@ -206,6 +203,7 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
               class="tm-grid__resize"
               data-tm-resize
               (pointerdown)="core().resize.start(col, $event)"
+              (dblclick)="core().resize.reset()"
             ></div>
           </div>
         }
@@ -341,8 +339,11 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
                   } @else if (cell.displayTemplate; as displayTemplate) {
                     <!-- A consumer's display view is its row's own, keyed by
                          the row: a re-bound row element never hands one row's
-                         view, and whatever state it holds, to another row. -->
-                    @for (key of [row.rowKey]; track key) {
+                         view, and whatever state it holds, to another row.
+                         Tracked by a property, not the item: a new row's
+                         view is the point here, not the costly mistake an
+                         identity track's warning takes it for. -->
+                    @for (keyed of [{ key: row.rowKey }]; track keyed.key) {
                       <ng-container
                         [ngTemplateOutlet]="displayTemplate"
                         [ngTemplateOutletContext]="cell.displayCtx ?? null"

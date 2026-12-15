@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { DOCUMENT, inject, Injectable } from '@angular/core';
-import { ɵTM_API_UPDATES, ɵtmIsChunkError, type ɵTmRouteErrorKind, TmTelemetry } from '@tellma/core';
+import { ɵTM_API_UPDATES, type ɵTmRouteErrorKind, TmTelemetry } from '@tellma/core';
 import type * as TmReportsEntry from '@tellma/core/reports';
 
 // The code a dashboard loads beyond its own chunk: the report entry point,
@@ -16,6 +16,21 @@ import type * as TmReportsEntry from '@tellma/core/reports';
 // strings. Try again loads the document again after a module that failed,
 // since a module that failed to load stays failed for the life of its
 // document, and otherwise loads again in place.
+
+// What a module that failed to load throws, in each engine and bundler: the
+// route host's own test, repeated here since the primary entry point, which
+// holds it, has no room left in its budget for one more export.
+const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i;
+
+/**
+ * Whether an error is a module that failed to load, by its message.
+ *
+ * @param error - What was thrown or rejected.
+ * @returns True for a module that did not load.
+ */
+function isChunkError(error: unknown): boolean {
+  return CHUNK_ERROR.test(String((error as { message?: unknown } | null)?.message ?? error));
+}
 
 /** Why a load failed: the view that says so, and what was thrown. Internal. */
 export interface ɵTmDashboardChunkFailure {
@@ -67,7 +82,7 @@ export class ɵTmDashboardChunks {
    * @param again - Loads again in place.
    */
   retry(failure: ɵTmDashboardChunkFailure, again: () => void): void {
-    if (!ɵtmIsChunkError(failure.error)) {
+    if (!isChunkError(failure.error)) {
       again();
     } else if (this.#document.defaultView?.navigator.onLine !== false) {
       this.#document.location.reload();

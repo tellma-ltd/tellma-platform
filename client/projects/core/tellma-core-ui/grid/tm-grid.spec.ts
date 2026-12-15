@@ -82,6 +82,23 @@ class HeaderHost {
   readonly rowId = (row: Row): number => row.id;
 }
 
+/** A grid whose rows fit, inside a wrapper that starts hidden, as a closed tab's body does. */
+@Component({
+  imports: [TmGrid, TmGridColumn],
+  template: `
+    <div [style.display]="hidden() ? 'none' : null">
+      <tm-grid gridId="spec-grid-hidden" [data]="rows" [rowId]="rowId" style="block-size: 300px">
+        <tm-grid-column key="name" header="Name" [flex]="1" />
+      </tm-grid>
+    </div>
+  `,
+})
+class HiddenHost {
+  readonly hidden = signal(true);
+  readonly rows = makeRows(3);
+  readonly rowId = (row: Row): number => row.id;
+}
+
 interface DisplayRow {
   readonly id: number;
   readonly qty: number;
@@ -241,7 +258,11 @@ describe('tm-grid (readonly core)', () => {
     await stable(fixture);
 
     const data = new DataTransfer();
-    const copy = new ClipboardEvent('copy', { clipboardData: data, cancelable: true, bubbles: true });
+    const copy = new ClipboardEvent('copy', {
+      clipboardData: data,
+      cancelable: true,
+      bubbles: true,
+    });
     scroller.dispatchEvent(copy);
     expect(copy.defaultPrevented).toBe(true);
 
@@ -344,13 +365,40 @@ describe('tm-grid (readonly core)', () => {
     expect(() => duplicate.detectChanges()).toThrowError(/already live/);
   });
 
-  it('emits px tracks for fixed columns and minmax(fr) tracks for proportional ones', async () => {
+  it('emits px tracks for fixed columns, minmax(fr) tracks for proportional ones, and the gutter slack', async () => {
     const { grid } = await setup();
     const template = grid.style.getPropertyValue('--grid-template');
     expect(template).toBe(
       'var(--grid-row-header-width) 120px minmax(var(--grid-min-col-width), 1fr) 80px ' +
-        'minmax(var(--grid-min-col-width), 2fr)',
+        'minmax(var(--grid-min-col-width), 2fr) var(--tm-grid-gutter-slack, 0px)',
     );
+  });
+
+  it('measures the scrollbar once the grid shows, keeping nothing it read while hidden', async () => {
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(HiddenHost);
+    await stable(fixture);
+    const grid = (fixture.nativeElement as HTMLElement).querySelector('tm-grid') as HTMLElement;
+    const scroller = grid.querySelector('.tm-grid__scroller') as HTMLElement;
+    // Hidden, the scroller has no box, so it has no bar to measure.
+    expect(grid.style.getPropertyValue('--tm-grid-gutter-slack')).toBe('0px');
+
+    // A classic scrollbar 15px wide, as a desktop browser draws one; the
+    // test browser hides its own.
+    const clientWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!.get!;
+    Object.defineProperty(scroller, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement): number {
+        const width = clientWidth.call(this) as number;
+        return this.style.overflowY === 'scroll' ? Math.max(0, width - 15) : width;
+      },
+    });
+    fixture.componentInstance.hidden.set(false);
+    await stable(fixture);
+    // The resize observer runs after the layout that shows the grid.
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+    // The rows fit, so the end track holds the bar's room.
+    expect(grid.style.getPropertyValue('--tm-grid-gutter-slack')).toBe('15px');
   });
 
   it('is drivable through TmGridHarness: structure, pointer gestures, and keys', async () => {

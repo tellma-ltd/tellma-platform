@@ -22,6 +22,8 @@ export const ɵTM_SEARCH_FILTERS_STRINGS_EN = {
   any: 'Any',
   appliedFilters: 'Applied filters',
   addColumnFilter: 'Add column filter',
+  // The fold that holds the filter expression.
+  advanced: 'Advanced',
   // An order on a column the page does not show, as its chip reads.
   orderedBy: 'Ordered by {label},{direction, select, asc { ascending} other { descending}}',
   // A column filter in place goes Back to the sections; the footer's buttons.

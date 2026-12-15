@@ -1261,6 +1261,7 @@ export class TmSearchFiltersHarness extends ComponentHarness {
     getEditor(): Promise<TmExpressionEditorHarness | null>;
     getTabs(): Promise<TmRadioGroupHarness | null>;
     static hostSelector: string;
+    isAdvancedOpen(): Promise<boolean | null>;
     isApplyDisabled(): Promise<boolean>;
 }
 

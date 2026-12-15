@@ -37,6 +37,8 @@ import { TmButton } from '@tellma/core-ui/button';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { TmMenu, type TmMenuItem, TmMenuTrigger } from '@tellma/core-ui/menu';
 import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
+import Download from 'lucide/dist/esm/icons/download.mjs';
+import Upload from 'lucide/dist/esm/icons/upload.mjs';
 
 import type { ɵTmSearchBulkPage } from './tm-search-bulk-host';
 import type { ɵTmSearchExportKind } from './tm-search-export-run';
@@ -61,11 +63,15 @@ import { ɵTM_SEARCH_TRANSFER_STRINGS_EN } from './tm-search-transfer-strings';
 /** What an export may be over: the query on screen, or the selected rows. */
 type TmExportScope = 'query' | 'selection';
 
-/** The exports in the Export menu's order, with the operation each needs and its label's key. */
-const EXPORTS: readonly { readonly kind: ɵTmSearchExportKind; readonly operation: TmEntityOperation; readonly labelKey: string }[] = [
-  { kind: 'grid', operation: 'export', labelKey: 'grid' },
-  { kind: 'for-import', operation: 'import', labelKey: 'forImport' },
-  { kind: 'template', operation: 'import', labelKey: 'template' },
+/**
+ * The exports `search.export` runs, with the operation each needs and its label's key, in the Export menu's order. The
+ * import template is not in the menu (`menu: false`), where it would read as a command to import: the Import dialog
+ * offers it.
+ */
+const EXPORTS: readonly { readonly kind: ɵTmSearchExportKind; readonly operation: TmEntityOperation; readonly labelKey: string; readonly menu: boolean }[] = [
+  { kind: 'grid', operation: 'export', labelKey: 'grid', menu: true },
+  { kind: 'for-import', operation: 'import', labelKey: 'forImport', menu: true },
+  { kind: 'template', operation: 'import', labelKey: 'template', menu: false },
 ];
 
 /** The arguments of `search.export`, as a JSON Schema: which file, and over which rows. */
@@ -116,22 +122,31 @@ export const ɵtmSearchTransferLoader: {
   `,
   template: `
     @if (shown()) {
-      <!-- Export: a menu of its files, or a plain button when the entity offers one; busy while an export runs. -->
+      <!-- Export: a menu of its files, or a plain button when the entity offers one; busy while an export runs. Each
+           button leads with its icon; its label drops on a narrow page (the global search styles), and its name stays. -->
       @if (exports().length > 1) {
-        <button tmButton type="button" data-tm-export [pending]="exporting()" [tmMenuTriggerFor]="exportMenu">
-          {{ label.export() }}<tm-icon [svg]="glyphs.down" />
+        <button tmButton type="button" data-tm-export [attr.aria-label]="label.export()" [pending]="exporting()" [tmMenuTriggerFor]="exportMenu">
+          <tm-icon [svg]="glyphs.export" /><span class="tm-search-transfer-label">{{ label.export() }}</span><tm-icon [svg]="glyphs.down" />
         </button>
         <tm-menu #exportMenu [items]="exports()" [aria-label]="label.export()" />
       } @else if (exports()[0]; as only) {
-        <button tmButton type="button" data-tm-export [pending]="exporting()" [disabledReason]="only.disabledReason ?? null" (click)="only.action()">
-          {{ label.export() }}
+        <button
+          tmButton
+          type="button"
+          data-tm-export
+          [attr.aria-label]="label.export()"
+          [pending]="exporting()"
+          [disabledReason]="only.disabledReason ?? null"
+          (click)="only.action()"
+        >
+          <tm-icon [svg]="glyphs.export" /><span class="tm-search-transfer-label">{{ label.export() }}</span>
         </button>
       }
 
       <!-- Import, while the entity imports, disabled with its reason while it may not. -->
       @if (importItem(); as item) {
-        <button tmButton type="button" data-tm-import [disabledReason]="item.disabledReason ?? null" (click)="item.action()">
-          {{ item.label }}
+        <button tmButton type="button" data-tm-import [attr.aria-label]="item.label" [disabledReason]="item.disabledReason ?? null" (click)="item.action()">
+          <tm-icon [svg]="glyphs.import" /><span class="tm-search-transfer-label">{{ item.label }}</span>
         </button>
       }
     }
@@ -147,8 +162,8 @@ export class ɵTmSearchTransfer implements OnInit {
   /** What the host hands the controls. */
   readonly page: InputSignal<ɵTmSearchBulkPage> = input.required<ɵTmSearchBulkPage>();
 
-  /** The glyph of the Export menu's button. */
-  protected readonly glyphs = { down: ChevronDown };
+  /** The glyphs of the Export and Import buttons, and the Export menu's chevron. */
+  protected readonly glyphs = { export: Download, import: Upload, down: ChevronDown };
 
   /** The entity's name. */
   readonly #entity = computed(() => this.page().context.descriptor.name);
@@ -169,7 +184,7 @@ export class ɵTmSearchTransfer implements OnInit {
   protected readonly exports = computed<readonly TmMenuItem[]>(() => {
     const operations = this.#operations();
     const busy = this.exporting();
-    return EXPORTS.filter((entry) => operations.has(entry.operation)).map((entry) => ({
+    return EXPORTS.filter((entry) => entry.menu && operations.has(entry.operation)).map((entry) => ({
       id: `search.export.${entry.kind}`,
       label: this.text(entry.labelKey),
       ...this.#gate(entry.operation, busy),

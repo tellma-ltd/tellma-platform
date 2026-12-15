@@ -156,8 +156,9 @@ function isPromise<T>(value: readonly T[] | Promise<readonly T[]>): value is Pro
           [attr.aria-labelledby]="loading ? contentId(key) + ' ' + loadingId : contentId(key)"
           [attr.aria-busy]="loading ? 'true' : null"
         >
-          <!-- The visible row: indent, twisty, the reserved spinner slot,
-               the multiple-selection glyph, then the content. The row is the
+          <!-- The visible row: indent, twisty (the spinner while the
+               children load), the multiple-selection glyph, then the
+               content. The row is the
                drag source, so a nested item never starts a second drag. -->
           <div
             class="tm-tree__row"
@@ -166,18 +167,15 @@ function isPromise<T>(value: readonly T[] | Promise<readonly T[]>): value is Pro
             [tmDragSource]="dragPayload(node)"
             (dblclick)="onDoubleClick($event, node, key)"
           >
+            <!-- The spinner takes the chevron's place in the twisty, which
+                 every row reserves: one that comes and goes moves nothing. -->
             <span class="tm-tree__twisty" aria-hidden="true">
-              @if (entry.kind !== 'leaf') {
+              @if (loading) {
+                <tm-spinner />
+              } @else if (entry.kind !== 'leaf') {
                 <tm-icon [svg]="open ? expandedGlyph : collapsedGlyph" />
               }
             </span>
-            @if (reservesSpinner()) {
-              <span class="tm-tree__spinner-slot" aria-hidden="true">
-                @if (loading) {
-                  <tm-spinner />
-                }
-              </span>
-            }
             @if (selection() === 'multiple') {
               <span class="tm-tree__check" aria-hidden="true">
                 <tm-icon [svg]="checkGlyph" />
@@ -299,9 +297,6 @@ export class TmTree<T> {
 
   /** The selected keys as aria's value. */
   protected readonly selectedKeys = computed(() => [...this.selected()]);
-
-  /** Whether the rows reserve the spinner slot: whenever children can load lazily. */
-  protected readonly reservesSpinner = computed(() => this.children() !== undefined);
 
   /** Each node's children, by key. */
   private readonly cache = new Map<string, ChildrenEntry<T>>();

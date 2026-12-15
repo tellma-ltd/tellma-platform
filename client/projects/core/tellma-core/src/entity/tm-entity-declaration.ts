@@ -5,6 +5,7 @@
 
 import type { Signal } from '@angular/core';
 import type { SchemaPathTree } from '@angular/forms/signals';
+import type { TmBadgeTone } from '@tellma/core-ui/badge';
 
 import type { TmLazyComponent, TmSecurableRef } from '../declarations/tm-declaration-types';
 import { tmMarkDeclaration } from '../declarations/tm-declaration-registry';
@@ -47,6 +48,17 @@ export interface TmPlanRow {
    */
   get(path: string): unknown;
 }
+
+/**
+ * A badge property's tone for each of its values; a value it does not name
+ * shows in the `neutral` tone.
+ *
+ * @example
+ * ```ts
+ * const tones: TmBadgeTones = { Draft: 'neutral', Posted: 'success', Void: 'error' };
+ * ```
+ */
+export type TmBadgeTones = Readonly<Record<string, TmBadgeTone>>;
 
 /**
  * How an entity's tiles show a row: an image and four text corners, each a
@@ -358,6 +370,11 @@ export interface TmEntityDeclarationInput<N extends string = string> {
   readonly orderBy?: TmOrderInput<N>;
   /** How the tile view shows a row. */
   readonly tile?: TmTileDeclaration<N>;
+  /**
+   * The properties whose values every grid and tile shows as badges, such as
+   * a state or a status, each with its tones by value.
+   */
+  readonly badges?: { readonly [P in TmPath<N>]?: TmBadgeTones };
   /** The custom filters the Filters popup offers. */
   readonly filters?: readonly TmCustomFilterDeclaration[];
   /** The search page's tabs. */

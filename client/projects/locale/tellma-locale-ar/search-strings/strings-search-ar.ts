@@ -101,6 +101,7 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     any: 'الكل',
     appliedFilters: 'عوامل التصفية المطبّقة',
     addColumnFilter: 'إضافة تصفية عمود',
+    advanced: 'خيارات متقدمة',
     orderedBy: 'مرتّبة حسب {label}،{direction, select, asc { تصاعديًا} other { تنازليًا}}',
     back: 'رجوع',
     clearAll: 'مسح الكل',
@@ -115,6 +116,7 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     selectedShort: '{n, number} محدد',
     actions: 'الإجراءات',
     clear: 'إلغاء التحديد',
+    cancel: 'إلغاء',
     export: 'تصدير',
     exportForImport: 'تصدير للاستيراد',
     activate: 'تنشيط',
@@ -151,7 +153,6 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
   searchTransfer: {
     grid: 'تصدير الجدول',
     forImport: 'تصدير للاستيراد',
-    template: 'قالب الاستيراد',
     received: 'تم استلام {size}',
   },
   searchDrill: {

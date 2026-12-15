@@ -39,7 +39,6 @@ export class TmTree<T> {
     protected onDoubleClick(event: MouseEvent, node: T, key: string): void;
     protected onKeydown(event: KeyboardEvent): void;
     protected onValueChange(keys: string[]): void;
-    protected readonly reservesSpinner: _angular_core.Signal<boolean>;
     protected readonly resolvedSize: _angular_core.Signal<TmControlSize>;
     readonly selected: _angular_core.ModelSignal<ReadonlySet<string>>;
     protected readonly selectedKeys: _angular_core.Signal<string[]>;

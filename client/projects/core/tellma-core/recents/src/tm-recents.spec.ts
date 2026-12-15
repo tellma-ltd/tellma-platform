@@ -9,6 +9,7 @@ import { provideRouter, Router } from '@angular/router';
 import {
   TM_NOW,
   TmClientStore,
+  TmLocalization,
   type TmMeResult,
   TmNavigation,
   type TmNavItem,
@@ -20,6 +21,7 @@ import {
   type TmTenantFacts,
   TmUrls,
   ɵTM_API_HOST,
+  ɵTmClientMetadataStore,
 } from '@tellma/core';
 import { provideTellmaStateTesting, provideTellmaTesting, TmFakeApi, TmFakeTabBus } from '@tellma/core-testing';
 
@@ -70,8 +72,10 @@ async function setUp(bag: Readonly<Record<string, string>> = {}): Promise<TmRig>
       { provide: ɵTM_API_HOST, useValue: host },
       { provide: TM_NOW, useValue: () => Date.now() },
       { provide: TmNavigation, useValue: navigation },
-      // The route table, as far as recents read it: the dashboards' create route, and a page elsewhere.
-      { provide: TmUrls, useValue: { describe: (url: string) => (url === '/17/dashboards/new' ? { kind: 'create', entity: 'core.Dashboard' } : { kind: 'page' }) } },
+      // No page here has a fixed title: the whole-app tests below route through the real table.
+      { provide: TmUrls, useValue: { describe: () => null } satisfies Pick<TmUrls, 'describe'> },
+      { provide: TmLocalization, useValue: {} },
+      { provide: ɵTmClientMetadataStore, useValue: {} },
     ],
   });
   await TestBed.inject(Router).navigateByUrl('/17/centers');
@@ -177,16 +181,14 @@ describe('TmRecents', () => {
     expect(urls(rig)).toEqual(['/17/credit-review', '/17/roles', '/17/settings/general', '/17/dashboards/7', '/17/reports/42', '/17/centers']);
   });
 
-  it("never counts a record's create route, though a page of a listed kind serves it; the saved record's page counts", async () => {
+  it("never counts a record's create page, even under a listed kind, and counts the record once it is saved", async () => {
     const rig = await setUp();
-    await rig.visit('/17/dashboards/new?clone=7', 'dashboard', 'New dashboard');
+    await rig.visit('/17/dashboards/new', 'dashboard', 'New');
     await tick(2_000);
     expect(urls(rig)).toEqual([]);
-    expect(rig.stored()).toBeUndefined();
-
-    await rig.visit('/17/dashboards/8', 'dashboard', 'Sales overview');
+    await rig.visit('/17/dashboards/7', 'dashboard', 'Sales');
     await tick(2_000);
-    expect(urls(rig)).toEqual(['/17/dashboards/8']);
+    expect(urls(rig)).toEqual(['/17/dashboards/7']);
   });
 
   it('never counts a page left, or hidden, before 2 s; showing it again starts the 2 s afresh', async () => {
@@ -373,22 +375,35 @@ describe('recents in a whole test app, over the page contexts and the navigation
     expect(recents.pages().map((page) => [page.url, page.kind, page.title()])).toEqual([['/17/centers', 'search', 'Centers']]);
   });
 
-  it('names a stored page after its launcher entry and keeps only the pages the user may open', async () => {
+  it("names a stored page after its launcher entry, else a platform page's own name, and keeps only the pages the user may open", async () => {
     const visits = [
       { p: 'centers', k: 'search', t: 1_792_400_000, n: 'Cost centers' },
       { p: 'approvals', k: 'custom', t: 1_792_399_000, n: 'Approvals' },
       { p: 'nothing-here', k: 'custom', t: 1_792_398_000, n: 'Gone' },
       { p: 'credit-review', k: 'custom', t: 1_792_397_000, n: 'Credit review' },
+      { p: 'settings/general', k: 'settings', t: 1_792_396_000, n: 'الإعدادات' },
     ];
-    const access = { ...TM_T17_DOCS.me.access, securables: [{ resource: 'gl.Center', action: 'Read', hasFilter: false }] };
-    await tmAppRig({ docs: { ...TM_T17_DOCS, me: { ...TM_T17_DOCS.me, access, preferences: { 'nav.recent': JSON.stringify(visits) } } } });
+    const access = {
+      ...TM_T17_DOCS.me.access,
+      securables: [
+        { resource: 'gl.Center', action: 'Read', hasFilter: false },
+        { resource: 'core.Settings.General', action: 'Read', hasFilter: false },
+      ],
+    };
+    await tmAppRig({
+      docs: { ...TM_T17_DOCS, me: { ...TM_T17_DOCS.me, access, preferences: { 'nav.recent': JSON.stringify(visits) } } },
+      strings: { en: { SettingCategory_general: 'General' } },
+    });
     await tmNavigate('/17/centers');
     await tmSettle();
     const recents = TestBed.inject(TmRecents);
-    // Centers takes its entry's label and icon; the gated page and the unknown path drop out.
+    // Centers takes its entry's label and icon; a settings category, which no entry names, its tab's
+    // label in the active language rather than the title it was visited with; the gated page and the
+    // unknown path drop out.
     expect(recents.pages().map((page) => [page.url, page.title(), page.icon])).toEqual([
       ['/17/centers', 'Centers', 'file-text'],
       ['/17/credit-review', 'Acme_CreditReview', 'square-dashed'],
+      ['/17/settings/general', 'General', null],
     ]);
   });
 });

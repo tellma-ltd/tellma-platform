@@ -38,6 +38,8 @@ export interface ɵTmSearchColumnsPage {
    * @param columns - The columns, in their order.
    */
   setColumns(columns: readonly TmColumnInput<string>[]): void;
+  /** Undoes the user's column resizes: each column takes its default width again. */
+  resetWidths(): void;
 }
 
 /** The column editor as the host drives it. Internal. */

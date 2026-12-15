@@ -24,6 +24,8 @@ import {
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmFakeApi, TmFakeDiscover, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TM_DEVICE_TIME_ZONE, TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
+import { tmIsApplePlatform } from '@tellma/core-ui/keys';
+import { TmModal } from '@tellma/core-ui/modal';
 import { TmMenuHarness } from '@tellma/core-ui-testing';
 import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 
@@ -117,6 +119,13 @@ const DECLARED = {
 /** A declared tile body: it prints the id and the code of the row it was handed. */
 @Component({ selector: 'tm-test-tile', template: `<span data-tm-test-tile>{{ value() }}:{{ row().get('Code') }}</span>` })
 class TmTestTile extends TmSearchCell<number> {}
+
+/** A dialog's body, which a spec opens over the page. */
+@Component({ selector: 'tm-test-dialog', template: `<button type="button" class="tm-test-dialog__close">Close</button>` })
+class TmTestDialog {}
+
+/** The platform's Mod key, as a keyboard event's modifiers. */
+const MOD: KeyboardEventInit = tmIsApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
 /** Three customers for the tiles: a thumbnail, an image without one, and none; the second is inactive and retail. */
 function pictured(): readonly TmCustomerRow[] {
@@ -1674,6 +1683,110 @@ describe('TmSearchHost', () => {
     });
   });
 
+  describe('the keys on the page', () => {
+    /**
+     * Presses a key where focus rests, as the browser dispatches it there.
+     *
+     * @param target - The element with focus: the title, `main` or the body.
+     * @param key - The key.
+     * @param init - The modifiers.
+     * @returns Whether the page took the key (prevented its default).
+     */
+    function pageKey(target: Element, key: string, init: KeyboardEventInit = {}): boolean {
+      return !target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+    }
+
+    it('drive the results from the title, main and the page itself, as from the field', async () => {
+      const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+      onTestFinished(() => opened.mockRestore());
+      const { page } = await open();
+      const grid = (await page.getGrid())!;
+      const title = host()!.querySelector<HTMLElement>('[tmPageTitle]')!;
+      // The shell's region, which a navigation may leave focus on.
+      const main = document.body.appendChild(document.createElement('main'));
+      onTestFinished(() => main.remove());
+
+      expect(pageKey(title, 'ArrowDown')).toBe(true);
+      expect(pageKey(main, 'ArrowDown')).toBe(true);
+      expect(pageKey(document.body, 'ArrowDown')).toBe(true);
+      expect(pageKey(document.body, 'ArrowUp')).toBe(true);
+      await tmSettle();
+      expect(await grid.getActiveRowIndex()).toBe(1);
+      // A page down reaches the last of the three rows, a page up the first.
+      expect(pageKey(document.body, 'PageDown')).toBe(true);
+      await tmSettle();
+      expect(await grid.getActiveRowIndex()).toBe(2);
+      expect(pageKey(document.body, 'PageUp')).toBe(true);
+      await tmSettle();
+      expect(await grid.getActiveRowIndex()).toBe(0);
+
+      // Another modifier, or focus on a control, leaves the key alone.
+      expect(pageKey(document.body, 'ArrowDown', { shiftKey: true })).toBe(false);
+      expect(pageKey(document.body, 'ArrowDown', { altKey: true })).toBe(false);
+      expect(pageKey(host()!.querySelector('[data-tm-refresh]')!, 'ArrowDown')).toBe(false);
+      await tmSettle();
+      expect(await grid.getActiveRowIndex()).toBe(0);
+
+      // Mod+Enter opens the highlighted row in a new tab; Enter opens it here.
+      expect(pageKey(document.body, 'Enter', MOD)).toBe(true);
+      expect(opened).toHaveBeenCalledWith('/17/customers/1', '_blank', 'noopener');
+      pageKey(document.body, 'ArrowDown');
+      expect(pageKey(title, 'Enter')).toBe(true);
+      await tmSettleUntil(() => address() === '/17/customers/2', 'Enter opens the highlighted row');
+    });
+
+    it('leave the keys alone while a dialog is open over the page, its focus dropped to the body', async () => {
+      const { page } = await open();
+      const grid = (await page.getGrid())!;
+      const ref = TestBed.inject(TmModal).open(TmTestDialog, { title: 'Dialog' });
+      await tmSettleUntil(() => document.querySelector('.tm-test-dialog__close') !== null, 'the dialog opens');
+      // A render removed the dialog's focused element: focus falls to the body under the dialog.
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(pageKey(document.body, 'ArrowDown')).toBe(false);
+      expect(pageKey(document.body, 'Enter')).toBe(false);
+      await tmSettle();
+      expect(await grid.getActiveRowIndex()).toBeNull();
+      expect(address()).toBe('/17/customers');
+
+      ref.close();
+      await tmSettleUntil(() => document.querySelector('.tm-test-dialog__close') === null, 'the dialog closes');
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(pageKey(document.body, 'ArrowDown')).toBe(true);
+      await tmSettle();
+      expect(await grid.getActiveRowIndex()).toBe(0);
+    });
+
+    it('tint the active row only while the keys can move it: from the field or the page itself, not a control', async () => {
+      const { page } = await open('/17/customers', { customer: DECLARED });
+      const keyed = (selector: string, name: string): boolean => host()!.querySelector(selector)!.classList.contains(name);
+      field().focus();
+      await tmSettle();
+      expect(keyed('tm-grid', 'tm-grid--keyed')).toBe(true);
+      // A control's keys are its own.
+      host()!.querySelector<HTMLElement>('[data-tm-refresh]')!.focus();
+      await tmSettle();
+      expect(keyed('tm-grid', 'tm-grid--keyed')).toBe(false);
+      // Focus back on the page itself, then on the title.
+      (document.activeElement as HTMLElement).blur();
+      await tmSettle();
+      expect(keyed('tm-grid', 'tm-grid--keyed')).toBe(true);
+      host()!.querySelector<HTMLElement>('[data-tm-refresh]')!.focus();
+      host()!.querySelector<HTMLElement>('[tmPageTitle]')!.focus();
+      await tmSettle();
+      expect(keyed('tm-grid', 'tm-grid--keyed')).toBe(true);
+
+      // The tiles alike.
+      await page.setView('Tiles');
+      await tmSettleUntil(() => host()?.querySelector('tm-tiles .tm-tiles__item[data-index]') != null, 'the tiles show');
+      host()!.querySelector<HTMLElement>('[data-tm-refresh]')!.focus();
+      await tmSettle();
+      expect(keyed('tm-tiles', 'tm-tiles--keyed')).toBe(false);
+      field().focus();
+      await tmSettle();
+      expect(keyed('tm-tiles', 'tm-tiles--keyed')).toBe(true);
+    });
+  });
+
   describe('the row menu', () => {
     it('opens the highlighted row in a new tab and copies its link', async () => {
       const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
@@ -2395,6 +2508,21 @@ describe('TmSearchHost', () => {
       await tmSettleUntil(() => document.querySelector('tm-search-filters-form') === null, 'the popup applies and closes');
       await resettle();
       expect(reads(api).at(-1)!['filters']).toEqual(['CreditLimit > 0']);
+    });
+
+    it('folds the filter expression under Advanced, unfolded once the query holds one', async () => {
+      const { page } = await open('/17/customers');
+      const folded = await page.openFilters();
+      expect(await folded.isAdvancedOpen()).toBe(false);
+      expect(document.querySelector('tm-search-filters-form tm-expression-editor')).toBeNull();
+      // Reading the editor unfolds Advanced.
+      await (await folded.getEditor())!.setValue('CreditLimit > 0');
+      await folded.apply();
+      await resettle();
+
+      const unfolded = await page.openFilters();
+      expect(await unfolded.isAdvancedOpen()).toBe(true);
+      expect(document.querySelector('tm-search-filters-form tm-expression-editor')).not.toBeNull();
     });
 
     it('opens as an end drawer below sm', async () => {

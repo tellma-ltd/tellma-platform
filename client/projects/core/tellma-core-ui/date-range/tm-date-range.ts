@@ -181,6 +181,14 @@ export class TmDateRange {
     format: (value) => value ?? EMPTY,
   });
 
+  /**
+   * The parse errors of the ends' typed text, whether or not the range is
+   * bound: a host that reads only the value sees an end's unreadable text
+   * as an empty end, and reads these to tell the two apart.
+   * @internal Read by the platform's own hosts only.
+   */
+  readonly ɵparseErrors = this.parts.parseErrors;
+
   /** The "from" picker's upper bound: the current "to", within `maxDate`. */
   protected readonly fromMax = computed(() => earlier(this.maxDate(), this.parts().to));
   /** The "to" picker's lower bound: the current "from", within `minDate`. */

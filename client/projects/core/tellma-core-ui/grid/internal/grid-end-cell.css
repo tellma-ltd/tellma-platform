@@ -17,6 +17,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* The column grows to fill what the columns leave of the row; its content
+     keeps to a row-end-wide box at the inline end, short of the gutter
+     slack (the room a scrollbar would take while none shows), so the content
+     stays put as a scrollbar comes and goes. */
+  padding-inline: max(0px, calc(100% - var(--grid-row-end-width) - var(--tm-grid-gutter-slack, 0px)))
+    var(--tm-grid-gutter-slack, 0px);
   /* The hairline, transparent until content scrolls under the column, so
      showing it moves nothing. */
   border-inline-start: var(--border-width) solid transparent;
@@ -39,26 +45,30 @@
 :host(.tm-grid__endcell) {
   --tm-grid-end-tint: var(--tm-grid-row-bg, transparent);
 
-  background: linear-gradient(var(--tm-grid-end-tint), var(--tm-grid-end-tint)) var(--surface-page);
+  background: linear-gradient(var(--tm-grid-end-tint), var(--tm-grid-end-tint)) var(--tm-grid-end-base, var(--surface-page));
   color: var(--tm-grid-row-ink);
-  border-block-end: var(--border-width) solid var(--tm-grid-rule);
+  border-block-end: var(--border-width) solid var(--tm-grid-row-rule);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list --
      the cell takes real (roving) focus; the active ring below is the
      equally-visible substitute, as on a data cell. */
   outline: none;
 }
 
+/* The plain look's rows sit on the card surface, not the page: the cell's
+   opaque base is the card too, or it would read as a stripe of its own
+   wherever the two surfaces differ (the dark scheme). Its own rule stands
+   in for the row's full-width rule, which it paints over: the data cells
+   draw none of their own there, so the two match. */
+:host-context(.tm-grid__scroller--readonly) {
+  --tm-grid-end-base: var(--surface-card);
+}
+
 :host-context(.tm-grid__row--zebra) {
   --tm-grid-end-tint: var(--tm-grid-row-bg, var(--grid-zebra-bg));
 }
 
-:host-context(.tm-grid__row--checked) {
-  --tm-grid-end-tint: var(--surface-selected);
-}
-
-:host-context(.tm-grid__row--active) {
-  --tm-grid-end-tint: var(--grid-active-row-bg);
-}
+/* The hover, checked and active tints come from the grid's view, which
+   knows whether the keys move the active row. */
 
 :host-context(.tm-grid__row--placeholder) {
   --tm-grid-end-tint: transparent;
@@ -69,7 +79,7 @@
 :host(.tm-grid__endcell--selected) {
   background:
     linear-gradient(var(--grid-selection-bg), var(--grid-selection-bg)),
-    linear-gradient(var(--tm-grid-end-tint), var(--tm-grid-end-tint)) var(--surface-page);
+    linear-gradient(var(--tm-grid-end-tint), var(--tm-grid-end-tint)) var(--tm-grid-end-base, var(--surface-page));
 }
 
 :host(.tm-grid__endcell--active) {
@@ -82,6 +92,8 @@
    place, inside this cell: the page's typesetting, not the header row's
    row-tall line height, weight, no-wrap and no-select. */
 :host(.tm-grid__endhdr) {
+  /* Its own lower line stands in for the header row's full-width line,
+     which it paints over, as the row-end cells' rules do. */
   background: var(--grid-header-bg);
   border-block-end: var(--border-width) solid var(--grid-header-line);
   font-weight: var(--weight-regular);

@@ -296,6 +296,14 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       font: var(--weight-regular) var(--text-xs) / var(--leading-ui) var(--font-ui);
       --icon-size: 16px;
       --counter-halo: var(--ink-900);
+      /*
+       * The keyboard ring on ink: teal-400, which clears 3:1 on the bar, past
+       * a gap of the bar's own ink. Its own names, not the focus tokens, so
+       * the light panels that render inside the bar keep the page's ring.
+       */
+      --tm-app-bar-focus-color: var(--teal-400);
+      --tm-app-bar-focus-ring: 0 0 0 var(--focus-ring-offset) var(--ink-900),
+        0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-width)) var(--tm-app-bar-focus-color);
       /* Ink-surface treatments derive from the palette in either page theme. */
       --tm-app-bar-fill: color-mix(in srgb, var(--white) 7%, transparent);
       --tm-app-bar-hover: color-mix(in srgb, var(--white) 10%, transparent);
@@ -332,10 +340,12 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       background: var(--tm-app-bar-hover);
     }
 
+    /* The bar's ring, with a transparent real outline beneath it that forced colors repaint. */
     a:focus-visible,
     button:focus-visible {
-      outline: var(--focus-ring-width) solid var(--focus-ring-color);
+      outline: var(--focus-ring-width) solid transparent;
       outline-offset: var(--focus-ring-offset);
+      box-shadow: var(--tm-app-bar-focus-ring);
     }
 
     /* The wordmark never mirrors. */
@@ -353,10 +363,14 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       margin-inline-end: calc(-1 * var(--tm-app-bar-gap));
     }
 
-    /* Keep the edge controls' keyboard rings inside the viewport. */
+    /* The full-height edge controls draw the same ring inside their edge, where the bar does not clip it:
+       the ring at the edge, the gap inside it. */
     .tm-app-bar__wordmark:focus-visible,
     .tm-app-bar__session:focus-visible {
       outline-offset: calc(-1 * var(--focus-ring-width));
+      box-shadow:
+        inset 0 0 0 var(--focus-ring-width) var(--tm-app-bar-focus-color),
+        inset 0 0 0 calc(var(--focus-ring-width) + var(--focus-ring-offset)) var(--ink-900);
     }
 
     /*
@@ -610,9 +624,10 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
       /*
        * Here the group is a bordered box, so its focus is a hairline teal
-       * edge with a translucent halo, which replaces its buttons' own rings.
-       * The real outline survives forced colors, where shadows are removed.
-       * Below sm the group has no box, so Menu keeps its own ring.
+       * edge with a translucent halo, as every field's, which replaces its
+       * buttons' own rings. The real outline survives forced colors, where
+       * shadows are removed. Below sm the group has no box, so Menu keeps its
+       * own ring.
        */
       .tm-app-bar__group:focus-within {
         border-color: var(--accent);
@@ -624,6 +639,7 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
       .tm-app-bar__group :focus-visible {
         outline: none;
+        box-shadow: none;
       }
     }
 

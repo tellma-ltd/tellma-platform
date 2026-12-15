@@ -202,6 +202,7 @@ export { tmPage, type TmPageDeclaration, type TmPageDefinition } from './src/dec
 export {
   tmEntity,
   type TmActionConfirmation,
+  type TmBadgeTones,
   type TmColumnInput,
   type TmCustomFilterDeclaration,
   type TmDetailsDeclaration,
@@ -290,6 +291,7 @@ export {
   tmRoles,
   tmSchedules,
   tmUsers,
+  TM_USER_STATE_TONES as ɵTM_USER_STATE_TONES,
 } from './src/admin/tm-admin-entities';
 export { tmSupportRequests } from './src/support/tm-support-requests-declaration';
 export { tmReports, tmReportStudioPage } from './src/reports/tm-reports-declaration';
@@ -473,9 +475,6 @@ export { tmRoutedTenant as ɵtmRoutedTenant } from './src/launch/tm-routed-tenan
 // The inline view a lazy body shows when its chunk does not load
 // (client-outdated or offline, after the worker's update check), which the
 // entry points' shells share with the route host; not for app code.
-// Whether a failed load was a module, which only a new document recovers
-// from, as the route host's Try again decides; not for app code.
-export { tmIsChunkError as ɵtmIsChunkError } from './src/app/tm-chunk-error';
 export {
   TM_ROUTE_ERROR_VIEWS as ɵTM_ROUTE_ERROR_VIEWS,
   TmRouteError as ɵTmRouteError,

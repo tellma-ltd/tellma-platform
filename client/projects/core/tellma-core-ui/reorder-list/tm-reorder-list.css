@@ -70,21 +70,32 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* Clipped only along the row, for a long label's ellipsis, so a control in
+   the row keeps its focus ring above and below. The clip edge reaches over
+   the gap before the content and the row's end padding (the padding moves
+   it out, the negative margin keeps the content in place), where a
+   control's ring at either end fits. */
 .tm-reorder-list__content {
   flex: 1;
   min-inline-size: 0;
-  overflow: hidden;
+  margin-inline: calc(-1 * var(--reorder-list-gap)) calc(-1 * var(--reorder-list-padding-x));
+  padding-inline: var(--reorder-list-gap) var(--reorder-list-padding-x);
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /* ---- Handle ---- */
 
+/* Centred in its row by its auto block margins. A consumer whose rows can
+   grow taller than one line sets --tm-reorder-handle-offset, the handle's
+   distance from the row's block start, to keep it level with the first. */
 .tm-reorder-list__handle {
   --icon-size: var(--reorder-list-handle-icon-size);
 
   display: inline-flex;
   flex: none;
+  margin-block: var(--tm-reorder-handle-offset, auto) auto;
   align-items: center;
   justify-content: center;
   inline-size: var(--reorder-list-handle-size);

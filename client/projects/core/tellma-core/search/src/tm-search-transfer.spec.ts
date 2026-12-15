@@ -225,10 +225,10 @@ function exportingToasts(): TmExportingToast[] {
 
 describe('the search page’s Export controls', () => {
   describe('in the toolbar', () => {
-    it('offer Export grid, Export for import and the import template in the Export menu, and Import beside it', async () => {
+    it('offer Export grid and Export for import in the Export menu, and Import beside it, but not the template the Import dialog offers', async () => {
       const { page } = await open();
       const menu = await page.openExportMenu();
-      expect(await menu.getItemLabels()).toEqual(['Export grid', 'Export for import', 'Import template']);
+      expect(await menu.getItemLabels()).toEqual(['Export grid', 'Export for import']);
       expect(await (await page.getImport())!.getText()).toBe('Import');
     });
 
@@ -236,7 +236,7 @@ describe('the search page’s Export controls', () => {
       const { page, width } = await open({ width: 'xs' });
       expect(await page.getExport()).toBeNull();
       expect(await page.getImport()).toBeNull();
-      expect((await (await page.openMore()).getItemLabels()).slice(0, 4)).toEqual(['Export grid', 'Export for import', 'Import template', 'Import']);
+      expect((await (await page.openMore()).getItemLabels()).slice(0, 3)).toEqual(['Export grid', 'Export for import', 'Import']);
 
       width.set('xl');
       await tmSettle();
@@ -274,7 +274,7 @@ describe('the search page’s Export controls', () => {
       const exports = await page.getExport();
       expect(exports).not.toBeNull();
       const items = await (await page.openExportMenu()).getItems();
-      expect(await Promise.all(items.map((item) => item.isDisabled()))).toEqual([true, true, true]);
+      expect(await Promise.all(items.map((item) => item.isDisabled()))).toEqual([true, true]);
       expect(await (await page.getImport())!.getDisabledReason()).not.toBeNull();
       expect(await contexts().invoke('search.export', { kind: 'grid' })).toEqual(expect.objectContaining({ outcome: 'refused' }));
     });

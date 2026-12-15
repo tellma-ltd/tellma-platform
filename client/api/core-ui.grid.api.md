@@ -68,6 +68,7 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
     readonly pageStep: Signal<number>;
     readonly pendingCount: Signal<number>;
     readonly readonly: _angular_core.InputSignalWithTransform<boolean, unknown>;
+    resetColumnWidths(): void;
     readonly rowActivate: _angular_core.OutputEmitterRef<TmGridRowActivation<T>>;
     readonly rowActivation: _angular_core.InputSignal<"none" | "row">;
     readonly rowClass: _angular_core.InputSignal<((row: T) => string | readonly string[] | null) | undefined>;
@@ -177,6 +178,7 @@ export interface TmGridDriverTarget {
     readonly controlsId: Signal<string>;
     moveActiveRow(by: 'first' | 'last' | number): void;
     readonly pageStep: Signal<number>;
+    stepActiveRow?(by: number): boolean;
 }
 
 // @public
@@ -212,7 +214,8 @@ export class TmGridEmptyDef {
 export class TmGridHeaderAction {
     constructor();
     readonly active: _angular_core.InputSignalWithTransform<boolean, unknown>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmGridHeaderAction, "button[tmGridHeaderAction]", never, { "active": { "alias": "active"; "required": false; "isSignal": true; }; }, {}, never, ["*"], true, never>;
+    readonly dot: _angular_core.InputSignalWithTransform<boolean, unknown>;
+    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmGridHeaderAction, "button[tmGridHeaderAction]", never, { "active": { "alias": "active"; "required": false; "isSignal": true; }; "dot": { "alias": "dot"; "required": false; "isSignal": true; }; }, {}, never, ["*"], true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmGridHeaderAction, never>;
 }
 

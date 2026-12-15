@@ -88,7 +88,7 @@
   border-radius: var(--menu-item-radius);
   font-size: var(--menu-item-font-size);
   color: var(--text-body);
-  cursor: default;
+  cursor: pointer;
   user-select: none;
   white-space: nowrap;
   /* A link row reads as a row, not as a hyperlink. */
@@ -100,8 +100,18 @@
   color: var(--text-strong);
 }
 
+/* The keyboard ring: the token ring's teal, drawn inside the row, since
+   the rows stack edge to edge in a panel that clips; the row's own fill is
+   its gap. The transparent real outline is what forced colors repaint. */
+.tm-menu__item:focus-visible {
+  outline: var(--focus-ring-width) solid transparent;
+  outline-offset: calc(-1 * var(--focus-ring-width));
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--focus-ring-color);
+}
+
 .tm-menu__item[aria-disabled='true'] {
   color: var(--field-text-disabled);
+  cursor: default;
 }
 
 /* The icon box is always present, so labels line up whether or not a row

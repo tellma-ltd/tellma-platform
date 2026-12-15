@@ -159,6 +159,14 @@ function declaredPaths(declaration: TmEntityDeclaration): (readonly [member: str
     }
   }
 
+  // --- badges: the paths the grids and tiles show as badges ---
+  const badges = declaration['badges'];
+  if (isObject(badges)) {
+    for (const path of Object.keys(badges)) {
+      paths.push(['badges', path]);
+    }
+  }
+
   // --- picker: its description lines and its order ---
   const picker = declaration['picker'];
   if (isObject(picker)) {

@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { TmLocalization, type TmShortcut } from '@tellma/core';
 import { tmSearchNormalize } from '@tellma/core/search-normalize';
 import { TM_GRID_KEYS } from '@tellma/core-ui/contracts';
@@ -23,7 +23,8 @@ import { tmRegisterPinCommandsStrings } from '../pins/tm-pin-commands-strings';
 // - Lists and grids: the grid's published keys, one row per label;
 // - Launcher: the launcher's keys.
 //
-// The dialog registers no shortcut of its own.
+// The filter takes focus as the dialog renders, so typing narrows the rows
+// at once. The dialog registers no shortcut of its own.
 
 /** The scope of the Shortcuts dialog's strings under `tm`. */
 const SCOPE = 'shortcutsDialog';
@@ -50,6 +51,8 @@ export const TM_SHORTCUTS_DIALOG_STRINGS_EN = {
 
 /** One row of a section: what the keys do, and the combinations that do it. */
 interface TmShortcutRow {
+  /** The row's id, unique in its section, which keeps its row as the filter narrows the list. */
+  readonly id: string;
   /** What the keys do. */
   readonly label: string;
   /** The combinations, in order. */
@@ -83,7 +86,7 @@ let nextDialogId = 0;
   imports: [TmKbd, TmSearchField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- The filter. -->
+    <!-- The filter, which takes focus as the dialog renders. -->
     <tm-search-field [ariaLabel]="text('filter')" [placeholder]="text('filter')" [(value)]="query" />
     <!-- The sections, each a table; a section the filter empties is hidden. -->
     @for (section of sections(); track section.id) {
@@ -94,17 +97,21 @@ let nextDialogId = 0;
             <thead>
               <tr>
                 <th scope="col">{{ text('action') }}</th>
-                <th scope="col">{{ text('keys') }}</th>
+                <th class="tm-shortcuts-dialog__keys-header" scope="col">{{ text('keys') }}</th>
               </tr>
             </thead>
             <tbody>
-              @for (row of section.rows; track $index) {
+              <!-- A row is tracked by its id, so the filter removes rows rather than refilling the ones left. -->
+              @for (row of section.rows; track row.id) {
                 <tr>
                   <td>{{ row.label }}</td>
-                  <td class="tm-shortcuts-dialog__keys">
-                    @for (keys of row.keys; track keys) {
-                      <tm-kbd [keys]="keys" />
-                    }
+                  <!-- The cell stays a table cell, so it shares its row's line; its keys wrap inside. -->
+                  <td>
+                    <div class="tm-shortcuts-dialog__keys">
+                      @for (keys of row.keys; track keys) {
+                        <tm-kbd [keys]="keys" />
+                      }
+                    </div>
                   </td>
                 </tr>
               }
@@ -129,23 +136,33 @@ let nextDialogId = 0;
       font-weight: var(--weight-semibold);
     }
 
+    /* Fixed layout: the columns take the headers' widths, half the table
+       each, in every section alike, whatever their rows hold. */
     .tm-shortcuts-dialog__table {
       inline-size: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       font-size: var(--text-sm);
     }
 
     .tm-shortcuts-dialog__table th {
+      inline-size: 50%;
       color: var(--text-secondary);
       font-size: var(--text-xs);
       font-weight: var(--weight-regular);
       text-align: start;
     }
 
+    /* The keys' header sits over the keys, at the column's end. */
+    .tm-shortcuts-dialog__table .tm-shortcuts-dialog__keys-header {
+      text-align: end;
+    }
+
     .tm-shortcuts-dialog__table th,
     .tm-shortcuts-dialog__table td {
       padding-block: var(--space-1);
       border-block-end: var(--border-width) solid var(--divider);
+      vertical-align: middle;
     }
 
     .tm-shortcuts-dialog__keys {
@@ -171,11 +188,14 @@ export class TmShortcutsDialog {
   /** The filter's text. */
   protected readonly query = signal('');
 
+  /** The filter field. */
+  private readonly filter = viewChild.required(TmSearchField);
+
   /** Every section with every row, before the filter. */
   readonly #all = computed<readonly TmShortcutSection[]>(() => {
     const registered = this.registered();
     const rowsOf = (scope: TmShortcut['scope']): TmShortcutRow[] =>
-      registered.filter((shortcut) => shortcut.scope === scope).map((shortcut) => ({ label: this.#l10n.ɵtext(shortcut.labelKey)(), keys: [shortcut.keys] }));
+      registered.filter((shortcut) => shortcut.scope === scope).map((shortcut) => ({ id: shortcut.id, label: this.#l10n.ɵtext(shortcut.labelKey)(), keys: [shortcut.keys] }));
     // The grid's entries that share a label form one row.
     const grid = new Map<string, TmKeys[]>();
     for (const { keys, labelKey } of TM_GRID_KEYS) {
@@ -187,12 +207,12 @@ export class TmShortcutsDialog {
       {
         id: `${this.#id}-grids`,
         title: this.text('grids'),
-        rows: [...grid].map(([labelKey, keys]) => ({ label: this.#l10n.ɵtext(labelKey)(), keys })),
+        rows: [...grid].map(([labelKey, keys]) => ({ id: labelKey, label: this.#l10n.ɵtext(labelKey)(), keys })),
       },
       {
         id: `${this.#id}-launcher`,
         title: this.text('launcher'),
-        rows: LAUNCHER_KEYS.map(([key, keys]) => ({ label: this.text(key), keys })),
+        rows: LAUNCHER_KEYS.map(([key, keys]) => ({ id: key, label: this.text(key), keys })),
       },
     ];
   });
@@ -207,10 +227,15 @@ export class TmShortcutsDialog {
   /** Whether the filter emptied every section. */
   protected readonly empty = computed(() => this.sections().every((section) => section.rows.length === 0));
 
-  /** Creates the dialog, which registers its strings and the pin commands', which name Alt+Shift+P's row. */
+  /**
+   * Creates the dialog, which registers its strings and the pin commands',
+   * which name Alt+Shift+P's row, and focuses its filter once rendered: the
+   * dialog loads after the modal opened, which focused its close button.
+   */
   constructor() {
     this.#l10n.ɵregisterStrings(SCOPE, TM_SHORTCUTS_DIALOG_STRINGS_EN);
     tmRegisterPinCommandsStrings(this.#l10n);
+    afterNextRender(() => this.filter().focus());
   }
 
   /**

@@ -177,12 +177,13 @@ export function tmCurrentPin(items: readonly TmPinItem[], routed: string | null)
 
 /**
  * A pin chip's label: the user's own label; without one, a
- * URL without a query shows the label of the launcher entry at that URL, in
- * the active language; otherwise the title stored when it was pinned.
+ * URL without a query shows the app's name for that URL (a launcher
+ * entry's label, or a platform page's own title), in the active language;
+ * otherwise the title stored when it was pinned.
  * The pinned bar labels its chips through it.
  *
  * @param pin - The pin.
- * @param entryLabel - The label of the visible launcher entry at a URL, such as `TmNavigation.byHref`'s.
+ * @param entryLabel - The app's name for a URL, such as the shell's page names give.
  * @param tenantId - The routed tenant.
  * @returns The label.
  */

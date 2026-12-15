@@ -6,8 +6,8 @@
  */
 
 /* tm-tree — nested lists of rows at the option-row height. Each row is an
-   indent, a twisty, the reserved spinner slot, the multiple-selection
-   glyph, then the content. The list items carry the semantics and focus;
+   indent, a twisty (the spinner while its children load), the
+   multiple-selection glyph, then the content. The list items carry the semantics and focus;
    the rows carry every visual state, so a nested item never paints its
    parent. */
 
@@ -94,12 +94,26 @@
     inset 0 0 0 var(--focus-ring-width) var(--focus-ring-color);
 }
 
-/* ---- Twisty, spinner slot and check ---- */
+/* A shadow's offset is physical: right to left, the bar moves to the right
+   edge, the row's start. */
+.tm-tree__item[aria-selected='true']:dir(rtl) > .tm-tree__row {
+  box-shadow: inset calc(-1 * var(--focus-ring-width)) 0 0 var(--tree-selected-bar);
+}
 
-/* The twisty is a 24px target around a 13px chevron; on a leaf the slot
-   stays, empty, so labels align across levels. */
+.tm-tree__item[aria-selected='true']:focus-visible:dir(rtl) > .tm-tree__row {
+  box-shadow:
+    inset calc(-1 * var(--focus-ring-width)) 0 0 var(--tree-selected-bar),
+    inset 0 0 0 var(--focus-ring-width) var(--focus-ring-color);
+}
+
+/* ---- Twisty and check ---- */
+
+/* The twisty is a 24px target around a 13px chevron, or the spinner while
+   the children load; on a leaf the slot stays, empty, so labels align
+   across levels. */
 .tm-tree__twisty {
   --icon-size: var(--tree-twisty-size);
+  --spinner-size: var(--tree-spinner-size);
 
   display: inline-flex;
   flex: none;
@@ -109,18 +123,6 @@
   block-size: var(--tree-twisty-target);
   color: var(--tree-twisty);
   cursor: pointer;
-}
-
-/* Reserved whenever children load lazily, so a spinner that comes and goes
-   moves nothing. */
-.tm-tree__spinner-slot {
-  --spinner-size: var(--tree-spinner-size);
-
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  inline-size: var(--tree-spinner-slot);
 }
 
 /* The decorative checkbox of multiple selection: a box, checked when the
