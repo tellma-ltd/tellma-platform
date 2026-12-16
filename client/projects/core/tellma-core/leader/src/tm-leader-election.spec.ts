@@ -321,6 +321,45 @@ describe('TmLeaderElection', () => {
       await tmAdvance(5_000);
       await tmUntil(() => b.leader.isLeader(), { step: 50 });
     });
+
+    it('steals from a leader whose report from before the probe arrives after it, and then nothing', async () => {
+      const a = await leader();
+      const b = await follower({ hidden: true });
+      // The leader goes out of view and reports it; before that report reaches
+      // b, b comes into view and probes, and the leader hangs.
+      a.hide();
+      b.show();
+      a.bus.close();
+      await tmPause();
+      expect(b.leader.hubStatus().leaderVisible).toBe(false);
+      await tmAdvance(5_000);
+      await tmUntil(() => b.leader.isLeader(), { step: 1 });
+      expect(b.events('tm.realtime.leader-acquired')).toEqual([{ how: 'stolen-hung' }]);
+    });
+
+    it('takes an older build report as the answer to a probe, and never a report no probe asked for', async () => {
+      const a = await leader();
+      const b = await follower();
+      // The leader answered b's first probe; muted from here, it answers no other.
+      a.bus.close();
+      const status = { type: 'hub.status', tenantId: 17, status: 'connected', since: Date.now(), leaderVisible: false } as const;
+
+      // An older build's report, which carries no id, answers the next probe: no steal.
+      b.hide();
+      b.show();
+      b.bus.ɵreceive(status);
+      await tmAdvance(10_000);
+      await tmPause();
+      expect(b.leader.isLeader()).toBe(false);
+
+      // A report no probe asked for is no answer: b steals once 5 s have passed.
+      b.hide();
+      b.show();
+      b.bus.ɵreceive({ ...status, answers: null });
+      await tmAdvance(5_000);
+      await tmUntil(() => b.leader.isLeader(), { step: 1 });
+      expect(b.events('tm.realtime.leader-acquired')).toEqual([{ how: 'stolen-hung' }]);
+    });
   });
 
   // --- The follower's probes, and what reaches it ---

@@ -80,9 +80,11 @@ const PROBE_MS = 60_000;
 
 /** One probe of the leader: who held the lock then, and whether the leader has answered since. */
 interface TmProbe {
+  /** The probe's id, which the leader's answer carries back: random, so no other probe shares it. */
+  readonly id: number;
   /** The holder's client id, once queried; `null` when the lock was free. */
   holder: string | null | undefined;
-  /** Whether a `hub.status` arrived since the probe was posted. */
+  /** Whether the leader's answer arrived: a `hub.status` that carries the probe's id, or an older build's report. */
   answered: boolean;
 }
 
@@ -351,9 +353,9 @@ export class TmLeaderElection {
     if (term.ended || term.leadership !== null) {
       return;
     }
-    const probe: TmProbe = { holder: undefined, answered: false };
+    const probe: TmProbe = { id: Math.random(), holder: undefined, answered: false };
     term.probe = probe;
-    this.#bus.post({ type: 'leader.probe', tenantId: term.partition.tenantId });
+    this.#bus.post({ type: 'leader.probe', tenantId: term.partition.tenantId, id: probe.id });
     void this.#holder(term).then((holder) => (probe.holder = holder));
     this.#after(term, HUNG_MS, () => {
       // Hung: no report within 5 s while the lock is still held.
@@ -481,12 +483,16 @@ export class TmLeaderElection {
     }
     if (message.type === 'leader.probe') {
       // The leader answers at once, even while hidden (§7.4).
-      term.leadership?.probe();
+      term.leadership?.probe(message.id);
     } else if (term.leadership === null) {
       if (message.type === 'hub.status') {
         // A follower mirrors the leader's report, and judges it.
         term.status = message;
-        if (term.probe !== null) {
+        // Only the answer to this probe counts. A report the leader posted
+        // before the probe, as it went out of view, can arrive after it, and
+        // would otherwise count as the answer of a leader that has since hung.
+        // An older build's report carries no id, and counts as before.
+        if (term.probe !== null && (message.answers === undefined || message.answers === term.probe.id)) {
           term.probe.answered = true;
         }
         this.#leader.ɵhubStatus.set({ state: message.status, since: message.since, leaderVisible: message.leaderVisible });

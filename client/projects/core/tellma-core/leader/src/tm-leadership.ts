@@ -250,12 +250,16 @@ export class TmLeadership {
     this.#arm();
   }
 
-  /** Answers a follower's probe: reports at once, cuts the hub's wait short, and polls when a poll is due (§7.4, §8.3, §8.7). */
-  probe(): void {
+  /**
+   * Answers a follower's probe: reports at once, cuts the hub's wait short, and polls when a poll is due (§7.4, §8.3, §8.7).
+   *
+   * @param id - The probe's id, which the report carries back; an older build's probe has none.
+   */
+  probe(id?: number): void {
     if (this.#stopped) {
       return;
     }
-    this.#post();
+    this.#post(id ?? null);
     this.#hub?.nudge();
     const next = this.#poll();
     // A probe a few milliseconds early still gets its poll, when it falls due.
@@ -449,11 +453,15 @@ export class TmLeadership {
     this.#arm();
   }
 
-  /** Reports the connection to this tab and the others (§7.4). */
-  #post(): void {
+  /**
+   * Reports the connection to this tab and the others (§7.4).
+   *
+   * @param answers - The id of the probe the report answers; `null` for a report no probe asked for.
+   */
+  #post(answers: number | null = null): void {
     const leaderVisible = this.#host.visible();
     this.#leader.ɵhubStatus.set({ state: this.#state, since: this.#since, leaderVisible });
-    this.#bus.post({ type: 'hub.status', tenantId: this.#t, status: this.#state, since: this.#since, leaderVisible });
+    this.#bus.post({ type: 'hub.status', tenantId: this.#t, status: this.#state, since: this.#since, leaderVisible, answers });
   }
 
   /** After every (re)connect: catch up on what the gap missed (§8.4). */

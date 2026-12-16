@@ -398,6 +398,28 @@ export function highlighted(page: Page): Locator {
   return page.locator('tm-search-host .tm-grid [role="row"].tm-grid__row--active');
 }
 
+/**
+ * Waits until the page has rendered what the keys before it changed. A key
+ * moves the highlight at once, but the page renders the move a moment later,
+ * so a read of {@link highlighted} right after the last key can find the
+ * row before it, where a busy runner answers the read first. Call it after
+ * a run of keys and before reading the row the run left highlighted.
+ *
+ * @param page - The page.
+ * @returns A promise that settles once the page has rendered.
+ */
+export async function rendered(page: Page): Promise<void> {
+  // The app schedules its render on the first of a timeout and an animation
+  // frame. Both were queued before this script ran, so they run ahead of its
+  // own frame and the timeout that frame queues.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+      }),
+  );
+}
+
 // --- Boxes ---
 
 /** A control's box, rounded to the pixel, or `null` while the control is not in the page. */

@@ -105,10 +105,12 @@ test.describe('realtime off', () => {
       await expect.poll(async () => (await hubLock(follower.page, TENANT)).waiting).toBe(1);
 
       // --- The leader in front: it polls once a minute ---
+      // Each phase's clock starts before its tab comes to the front: the tab acts on the change at
+      // once, so a sync it sends then may land before the flow has read the visibility it waits for.
+      const shown = Date.now();
       await leader.bringToFront();
       await expect.poll(() => visibility(leader)).toBe('visible');
       await expect.poll(() => visibility(follower.page)).toBe('hidden');
-      const shown = Date.now();
       await expect
         .poll(() => since(shown).length, { timeout: 2 * POLL_MS + 30_000, intervals: [1_000] })
         .toBeGreaterThanOrEqual(2);
@@ -125,9 +127,9 @@ test.describe('realtime off', () => {
       expect(since(hidden), 'no sync while every tab of the tenant is hidden').toEqual([]);
 
       // --- The follower in front: its probe gets the overdue poll at once, then one a minute ---
+      const returned = Date.now();
       await follower.page.bringToFront();
       await expect.poll(() => visibility(follower.page)).toBe('visible');
-      const returned = Date.now();
       await expect
         .poll(() => since(returned).length, { timeout: POLL_MS + 30_000, intervals: [1_000] })
         .toBeGreaterThanOrEqual(2);
