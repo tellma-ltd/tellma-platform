@@ -37,7 +37,8 @@ import { TmReportHost } from './tm-report-host';
 // run per commit, superseded runs aborted; a report named anew starting
 // clean, and an inline report's new document running again over what it
 // had; argument keys ignoring case; an export of the shown arguments; a coded
-// report's own run and component, told a background run; the output's states, the refresh
+// report's own run and component, told a background run; the output's states, the
+// still-running strip centred in either direction, the refresh
 // modes, the reloading bar's hold, the calculation error's reasons, the
 // footer by mode and its fixed height, and each run's timing. The waits for
 // Cancel and for the bar's hold run on a fake clock.
@@ -682,6 +683,37 @@ describe('TmReportHost', () => {
       await harness.clickStateAction();
       await tmSettleUntil(() => calls().length === 2);
       expect(await harness.getRows()).toEqual([['Acme'], ['Zeta']]);
+    });
+
+    it('centres the still-running strip on the output, left to right and right to left', async () => {
+      const answer = pending();
+      const { fixture, peek } = await mount((_, rig) => rig.api.respond('reports/run', () => answer.promise), [], { clock: true });
+      await step(2000);
+      expect(peek().cancel).not.toBeNull();
+      const root = fixture.nativeElement as HTMLElement;
+      const centreOf = (selector: string): number => {
+        const box = root.querySelector(selector)!.getBoundingClientRect();
+        return box.left + box.width / 2;
+      };
+      const html = document.documentElement;
+      const dir = html.getAttribute('dir');
+      try {
+        for (const direction of ['ltr', 'rtl']) {
+          html.setAttribute('dir', direction);
+          // Each direction's strip sits on the output's centre, at its own width, not a half of it.
+          expect(Math.abs(centreOf('.tm-report-host__slow') - centreOf('.tm-report-host__output')), direction).toBeLessThanOrEqual(1);
+          expect(root.querySelector('.tm-report-host__slow')!.getBoundingClientRect().width, direction).toBeLessThan(
+            root.querySelector('.tm-report-host__output')!.getBoundingClientRect().width,
+          );
+        }
+      } finally {
+        if (dir === null) {
+          html.removeAttribute('dir');
+        } else {
+          html.setAttribute('dir', dir);
+        }
+        answer.resolve(LIST);
+      }
     });
 
     it('writes no URL in a card or a widget', async () => {

@@ -43,6 +43,7 @@ export class TmNotificationSettings {
     protected readonly failure: Signal<TmRouteErrorKind | null>;
     readonly headingLevel: _angular_core.InputSignal<TmCardHeadingLevel>;
     protected load(): void;
+    protected retry(): void;
     protected readonly slot: Signal<ViewContainerRef>;
     readonly user: _angular_core.InputSignal<TmNotificationSettingsUser>;
     protected readonly views: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;

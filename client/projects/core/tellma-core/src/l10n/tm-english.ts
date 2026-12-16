@@ -32,7 +32,9 @@ export const TM_STRINGS_EN = {
     },
     offline: {
       title: "You're offline",
-      message: "Check your connection. We'll keep trying.",
+      // A route's view after a load failed: nothing retries on its own there.
+      // A request's offline message is the error presenter's own.
+      retry: 'Check your connection, then try again.',
     },
     forbidden: {
       title: "You don't have permission for this",

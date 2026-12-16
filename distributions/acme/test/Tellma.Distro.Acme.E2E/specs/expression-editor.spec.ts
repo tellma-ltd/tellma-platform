@@ -27,11 +27,12 @@ import { shownFrame, watchFrame } from '../support/shell';
 // key; its status line names the first problem and counts the rest, whose
 // list selects each one's span, as F8 does; and a field dragged from the
 // column editor's path tree drops into the expression at the caret, is
-// re-spaced where it would run into a name, and takes two native undo steps
-// to take back: the spaces, then the drop. The drop runs in Chromium,
-// Firefox and WebKit, since each implements a text drop and its undo
-// itself. The column editor is the page that hosts the tree beside an
-// editor, the expression form's; its column changes are held from the
+// spaced where it would run into a name, and takes one native undo step to
+// take back, spaces and all. The drop runs in Chromium, Firefox and WebKit,
+// since each implements a text drop and its undo itself, but not yet in
+// WebKit on Linux, whose drag runs through its own platform layer and has
+// not been checked. The column editor is the page that hosts the tree beside
+// an editor, the expression form's; its column changes are held from the
 // user's stored preferences.
 
 /** The token the mirror draws for a number. */
@@ -115,16 +116,15 @@ test.describe('expression editor', () => {
     await expect(parts.more).toHaveCount(0);
   });
 
-  test('a field dragged from the path tree drops at the caret, and undo takes it back @cross-engine', async ({
+  test('a field dragged from the path tree drops at the caret, and one undo takes it back @cross-engine', async ({
     page,
     browserName,
   }) => {
-    // A known gap: in WebKit (seen in its Windows build), the first undo after a re-spaced drop
-    // leaves neither the text as it fell nor the text before it, but a mangled line ("Codet").
-    // Skipped there rather than expected to fail, as WebKit on Linux may behave otherwise.
+    // Checked in WebKit's Windows build only: Linux WebKit drags through its own platform
+    // layer, which may cancel or undo the editor's drop otherwise, so it stays skipped there.
     test.fixme(
-      browserName === 'webkit',
-      'after a drop that re-spaces a name, undo in WebKit leaves mangled text',
+      browserName === 'webkit' && process.platform === 'linux',
+      'not yet checked in WebKit on Linux',
     );
     await settleSearch(page, 'customers', () => page.goto('/1/customers'));
     const editor = await openColumnEditor(page);
@@ -138,14 +138,12 @@ test.describe('expression editor', () => {
     await treeItem(editor, 'CreditLimit')
       .locator('> .tm-tree__row')
       .dragTo(parts.textarea, { targetPosition: { x: box.width - 8, y: 8 } });
-    // The editor re-spaces the drop as an insert from the tree would place it: a space between the names.
+    // The editor places the drop as an insert from the tree would: a space between the names.
     await expect(parts.textarea).toHaveValue('Code CreditLimit\n= 1');
     await expect(parts.mirror.locator('.tm-expression-editor__inserted')).toHaveText('CreditLimit');
 
-    // --- Undo takes two steps: first the spaces, back to the text as it fell, then the drop ---
+    // --- One undo takes the whole drop back, spaces and all ---
     await parts.textarea.focus();
-    await page.keyboard.press('ControlOrMeta+Z');
-    await expect(parts.textarea).toHaveValue('CodeCreditLimit\n= 1');
     await page.keyboard.press('ControlOrMeta+Z');
     await expect(parts.textarea).toHaveValue(before);
   });

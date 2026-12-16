@@ -311,6 +311,7 @@ export class TmSettingsPage {
         permission: string;
     }>;
     protected readonly readable: i0.Signal<boolean>;
+    protected retry(): void;
     protected readonly source: i1.TmDetailsSource<_tellma_core_admin.TmSettingsModel>;
     protected readonly views: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
     static ɵcmp: i0.ɵɵComponentDeclaration<TmSettingsPage, "tm-settings-page", never, { "category": { "alias": "category"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;

@@ -15,6 +15,7 @@ import {
   TmApiError,
   TmCacheRefresher,
   TmClientStore,
+  TmEntities,
   type TmJson,
   type TmJsonObject,
   TmLaunchCache,
@@ -28,6 +29,7 @@ import { TmSelectHarness } from '@tellma/core-ui-testing';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../../src/session/tm-session.testing.util';
 import { injectTmSettings, type TmSettingsContext } from './tm-settings-context';
 import { TmSettingsLayout } from './tm-settings-layout';
 import { ɵtmSettingsSaveLoader } from './tm-settings-source';
@@ -47,7 +49,9 @@ import { ɵtmSettingsSaveLoader } from './tm-settings-source';
 // over a colleague's save, the step-up notice for General alone, a 422 on
 // an entry's field, a secret's replacement kept out of the draft even off
 // screen and named as not kept when the draft resumes, a language the save
-// adds whose name becomes editable, a save chunk that loads late or not at all, a feature's own tab
+// adds whose name becomes editable, the entities' metadata that fails to
+// load (loaded again in place, or the document again after its module
+// failed), a save chunk that loads late or not at all, a feature's own tab
 // body and a later feature hiding it, Refresh caches, the page drawn while
 // its read is held, and a new region re-formatting the page in place.
 
@@ -877,6 +881,36 @@ describe('the settings page', () => {
     const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe("Your unsaved changes were restored. Secret values weren't kept. Enter them again before saving.");
     expect(context()!.details.model().entries[secret]).toBeUndefined();
+  });
+
+  // --- The entities' metadata ---
+
+  it("shows the offline view when the entities' metadata fails to load, and loads it again in place on Try again", async () => {
+    const browserPage = new TmFakeSessionHost();
+    await start(grants(['General']), { load: false, providers: [tmFakeSessionHostProvider(browserPage)] });
+    const entities = TestBed.inject(TmEntities);
+    const load = vi.spyOn(entities, 'load').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await rig.router.navigateByUrl('/17/settings');
+    await tmSettleUntil(() => document.querySelector('tm-settings-page tm-route-error button') !== null, 'the offline view shows');
+    expect(document.querySelector('tm-settings-page tm-route-error')!.textContent).toContain("You're offline");
+
+    document.querySelector<HTMLButtonElement>('tm-settings-page tm-route-error button')!.click();
+    await tmSettleUntil(() => context()?.details.status() === 'ready', 'the settings land');
+    expect([load.mock.calls.length, browserPage.reloads]).toEqual([2, 0]);
+  });
+
+  it("loads the document again on Try again after the entities' model module failed to load, loading nothing more in place", async () => {
+    const browserPage = new TmFakeSessionHost();
+    await start(grants(['General']), { load: false, providers: [tmFakeSessionHostProvider(browserPage)] });
+    const load = vi.spyOn(TestBed.inject(TmEntities), 'load').mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+    await rig.router.navigateByUrl('/17/settings');
+    await tmSettleUntil(() => document.querySelector('tm-settings-page tm-route-error button') !== null, 'the offline view shows');
+    const calls = load.mock.calls.length;
+
+    document.querySelector<HTMLButtonElement>('tm-settings-page tm-route-error button')!.click();
+    await tmSettle();
+    expect([load.mock.calls.length, browserPage.reloads]).toEqual([calls, 1]);
+    expect(document.querySelector('tm-settings-page tm-route-error')).not.toBeNull();
   });
 
   // --- The save's chunk ---

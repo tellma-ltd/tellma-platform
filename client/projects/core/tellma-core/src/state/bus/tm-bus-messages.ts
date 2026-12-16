@@ -42,6 +42,12 @@ export interface TmHubStatusMessage {
   readonly since: number;
   /** Whether the leader tab is visible. */
   readonly leaderVisible: boolean;
+  /**
+   * The id of the probe the report answers, or `null` for a report no probe
+   * asked for. An older build leaves it out, and a follower then takes any
+   * report as the answer to its probe.
+   */
+  readonly answers?: string | null;
 }
 
 /** A follower tab asks the leader to report. */
@@ -50,6 +56,8 @@ export interface TmLeaderProbeMessage {
   readonly type: 'leader.probe';
   /** The tenant whose leader is asked. */
   readonly tenantId: number;
+  /** The probe's id, which the leader's answer carries back; an older build leaves it out. */
+  readonly id?: string;
 }
 
 /** A tab set preferences. */

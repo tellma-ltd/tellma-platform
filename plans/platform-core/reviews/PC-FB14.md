@@ -392,3 +392,10 @@ Local checks on fix1:
     skeleton in chromium, the reload flow in chromium-ar). In both the report page never drew its
     host, the service-worker stall family again; one shows an unanswered worker fetch.
   - Serial (`--workers 1`): 60 of 60.
+
+Integration: PC-F146 is dropped from the batch for budget and goes back to todo. With PC-FB13 merged,
+`/details` measured 29,964 B against its 29,952 B ceiling, and the bar's binding cost 13 B. The
+binding, its unit test and the `details-feedback` change are reverted to platform-core's versions.
+Edit's and Refresh's page actions now return their outcome from `async` functions rather than
+`Promise.resolve`, which saves 3 B and behaves the same, because the registry awaits each invoke
+inside its try.

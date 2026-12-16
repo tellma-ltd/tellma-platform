@@ -178,6 +178,12 @@ for (const theme of ['light', 'dark'] as const) {
         // --- Still running past two seconds: Cancel shows; with nothing held, the report stops ---
         const cancel = reportHost(page).locator('.tm-report-host__slow button');
         await expect(cancel).toBeVisible({ timeout: 10_000 });
+        // The strip sits on the output's centre in the project's direction, right to left too.
+        const strip = (await reportHost(page).locator('.tm-report-host__slow').boundingBox())!;
+        const output = (await reportHost(page).locator('.tm-report-host__output').boundingBox())!;
+        expect(
+          Math.abs(strip.x + strip.width / 2 - (output.x + output.width / 2)),
+        ).toBeLessThanOrEqual(1);
         await scan(page, 'a run still going');
         await cancel.click();
         const cancelled = reportHost(page).locator('tm-empty-state[data-state="cancelled"]');

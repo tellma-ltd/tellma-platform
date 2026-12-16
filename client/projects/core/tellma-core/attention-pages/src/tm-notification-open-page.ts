@@ -58,7 +58,7 @@ export const TM_NOTIFICATION_OPEN_LOAD = new InjectionToken<() => Promise<TmNoti
 
     @if (failure(); as kind) {
       <!-- The chunk did not load: client-outdated or offline, with its action. -->
-      <tm-route-error [view]="views[kind]" (retry)="load()" />
+      <tm-route-error [view]="views[kind]" (retry)="retry()" />
     } @else if (body() === null) {
       <tm-page-skeleton kind="blank" />
     }
@@ -94,7 +94,7 @@ export class TmNotificationOpenPage {
     effect(() => this.body()?.setInput('id', this.id()));
   }
 
-  /** Loads the body's chunk and creates the body in the slot: first after render, then on Try again. */
+  /** Loads the body's chunk and creates the body in the slot, once the page has rendered. */
   protected load(): void {
     if (this.body() === null) {
       this.#chunk.run(this.#load, (chunk) => {
@@ -104,5 +104,10 @@ export class TmNotificationOpenPage {
         this.body.set(body);
       });
     }
+  }
+
+  /** The offline view's Try again: the document again after a module that failed, else the chunk again in place. */
+  protected retry(): void {
+    this.#chunk.retry();
   }
 }

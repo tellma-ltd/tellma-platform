@@ -481,6 +481,10 @@ export {
   type TmRouteErrorKind as ɵTmRouteErrorKind,
   type TmRouteErrorView as ɵTmRouteErrorView,
 } from './src/routes/tm-route-error';
+// Try again after a lazy load that failed, which the entry points' views
+// share with the route host: a module reloads the document, anything else
+// loads again in place; not for app code.
+export { tmRetryInPlace as ɵtmRetryInPlace } from './src/app/tm-chunk-error';
 export type { TmRouteDataInternal as ɵTmRouteDataInternal } from './src/routes/tm-routes';
 export {
   TM_DRAFT_KEY_PREFIX as ɵTM_DRAFT_KEY_PREFIX,

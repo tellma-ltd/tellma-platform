@@ -340,9 +340,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
 
     <!-- Row 3: the band, under the progress bar and the status strip, which overlay its top edge. -->
     <div class="tm-details__body">
-      <!-- The bar runs over a held record, and from New's click until the create page replaces this one, so New
-           changes the screen in its click's frame however long the router takes to get there. -->
-      <tm-progress-bar class="tm-details__bar" [active]="controller.holding() || running().has(ids().create)" [label]="text('loading')" />
+      <tm-progress-bar class="tm-details__bar" [active]="controller.holding()" [label]="text('loading')" />
       <div class="tm-details__strip">
         @if (controller.summary(); as summary) {
           <!-- A failed Save's error summary, first in the strip's order. -->
@@ -915,11 +913,11 @@ export class TmDetailsFrame implements OnInit {
           shortcut: 'F2',
           enabled: this.editEnabled,
           disabledReason: computed(() => (viewing() ? controller.editReason() : null)),
-          invoke: (_args, origin) => {
+          invoke: async (_args, origin) => {
             controller.edit();
             // Spec 0031 §18: how users enter edit mode, sampled.
             this.#injector.get(TmTelemetry).event('tm.details.edit', { via: origin }, { sampled: true });
-            return Promise.resolve({ outcome: 'done' });
+            return { outcome: 'done' };
           },
         });
       }
@@ -966,9 +964,9 @@ export class TmDetailsFrame implements OnInit {
         group: 'primary',
         order: 25,
         enabled: viewing,
-        invoke: () => {
+        invoke: async () => {
           controller.refresh();
-          return Promise.resolve({ outcome: 'done' });
+          return { outcome: 'done' };
         },
       });
     }

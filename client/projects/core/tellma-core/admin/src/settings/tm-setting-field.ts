@@ -234,7 +234,7 @@ type TmSettingView =
     .tm-setting-field__reset {
       display: flex;
       align-items: center;
-      min-block-size: var(--control-height-sm, 28px);
+      min-block-size: var(--field-height-sm);
     }
 
     .tm-setting-field__reset-button {
