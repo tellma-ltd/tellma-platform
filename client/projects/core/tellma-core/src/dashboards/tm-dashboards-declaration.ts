@@ -11,11 +11,12 @@ import { tmShareDialog, tmTransferDialog } from '../sharing/tm-sharing-dialogs';
 // The stored dashboards' declaration in the implicit core feature (spec 0035
 // §12.1, §14). It carries the launcher placement, the dashboards page's
 // columns, tabs and their empty states, the dashboard page (the details
-// page's hatch, under the compact header, with its own Refresh), Clone as
-// "Save as", and the stock actions with the sharing dialogs. A feature's
-// tmEntity member has no lazy form, so every member here weighs on the first
-// frame: the page loads through a specifier the compiler does not follow,
-// since @tellma/core/dashboards imports this entry point.
+// page's hatch, under the compact header, with its own Refresh), the reports
+// its `view` extra embeds, Clone as "Save as", and the stock actions with the
+// sharing dialogs. A feature's tmEntity member has no lazy form, so every
+// member here weighs on the first frame: the page loads through a specifier
+// the compiler does not follow, since @tellma/core/dashboards imports this
+// entry point.
 
 /** What `@tellma/core/dashboards` holds for the declaration. */
 interface TmDashboardsModule {
@@ -26,7 +27,8 @@ interface TmDashboardsModule {
 /**
  * The stored dashboards: the dashboards page under Analysis, with its All,
  * Mine and Shared with me tabs, the dashboard page in view, edit and create
- * modes, Clone as "Save as" (a copy with no code, based on its source), and
+ * modes, read again on a return after a write to a report it shows, Clone
+ * as "Save as" (a copy with no code, based on its source), and
  * the stock actions, of which only Change owner shows on its own; sharing
  * and publishing go through the dashboard page's Share, which opens the
  * share dialog.
@@ -51,6 +53,8 @@ export const tmDashboards: TmEntityDeclaration = tmEntity('core.Dashboard', {
     refresh: 'page',
     header: 'compact',
   },
+  // The `view` extra embeds each stored report's title and parameters: a report's write makes a remembered dashboard read again.
+  embeds: ['core.Report'],
   // Clone is "Save as": the copy keeps no code and remembers its source.
   clone: (copy, source) => ({ ...copy, code: null, basedOnId: source['id'] }),
   actions: [

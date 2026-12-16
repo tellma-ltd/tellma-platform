@@ -274,15 +274,8 @@ test.describe('report keyboard', () => {
       .getByRole('option', { name: text.creditExposure })
       .first();
     await expect(report).toBeVisible({ timeout: 15_000 });
-    // The first result is active as the list opens. Arabic's credit review page lists the report's
-    // title among its synonyms and comes first, so the arrows move to the report.
-    for (
-      let step = 0;
-      step < 10 && (await report.getAttribute('aria-selected')) !== 'true';
-      step++
-    ) {
-      await page.keyboard.press('ArrowDown');
-    }
+    // The first result is active as the list opens, and it is the report: its own title ranks it
+    // above the credit review page, which Arabic finds by the same words among its synonyms.
     await expect(report).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`${CREDIT_EXPOSURE_PATH}(?:$|[?#])`));

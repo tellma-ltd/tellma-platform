@@ -3,7 +3,6 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
@@ -18,7 +17,8 @@ import {
   settleSearch,
 } from '../support/entity';
 import { salesCardSettled } from '../support/details';
-import { SHELL_TEXT, openSessionMenu, sessionButton } from '../support/shell';
+import { switchLanguage } from '../support/reports';
+import { restoreLanguage, storedLanguage } from '../support/shell';
 
 // A language switch needs no request (spec 0029 §6.2, §18; spec 0030 §5.4):
 // the entity model and its labels are on the device, and the grid's plan
@@ -26,42 +26,33 @@ import { SHELL_TEXT, openSessionMenu, sessionButton } from '../support/shell';
 // re-renders the column labels, the names and the details title from the
 // held rows, with no read of entity data or metadata. The switch's own
 // locale write is held unanswered and aborted at the flow's end, so the
-// shared principal's stored language never changes; the shell's own
-// traffic around a switch is the shell's specs' to pin.
-
-/** Each language's name as the language submenu lists it. */
-const NATIVE_NAMES: Readonly<Record<AcmeLanguage, string>> = { en: 'English', ar: 'العربية' };
+// shared principal's stored language never changes; and the flow then puts
+// the stored language back as it found it and reads it back, so a write
+// that got past the hold cannot turn the specs after it to the other
+// language. The shell's own traffic around a switch is the shell's specs'
+// to pin.
 
 /** The Name column's label in each language. */
 const NAME_COLUMN: Readonly<Record<AcmeLanguage, string>> = { en: 'Name', ar: 'الاسم' };
 
-/**
- * Switches the app's language through the session menu, and waits until
- * the page reads it.
- *
- * @param page - The page.
- * @param from - The language the page reads now.
- * @param to - The other language.
- */
-async function switchLanguage(page: Page, from: AcmeLanguage, to: AcmeLanguage): Promise<void> {
-  const menu = await openSessionMenu(page, from);
-  await menu.getByRole('menuitem', { name: new RegExp(`^${SHELL_TEXT[from].language}`) }).click();
-  await page.getByRole('menuitemradio', { name: NATIVE_NAMES[to] }).click();
-  // The switch re-renders the whole app in the other language: on a busy machine, a while.
-  await expect(page.locator('html')).toHaveAttribute('lang', to, { timeout: 15_000 });
-  await expect(sessionButton(page, to)).toBeVisible({ timeout: 15_000 });
-}
-
 test.describe('entity language switch', () => {
+  /** The shared principal's stored language as the flow found it. */
+  let language: string | null = null;
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
+    language = await storedLanguage(page.context());
     await holdUserWrites(page.context());
   });
 
   // The page closes while the locale write is held, so the write it would
-  // flush as it goes never reaches the user's stored language.
+  // flush as it goes never reaches the user's stored language; then the
+  // stored language goes back as the flow found it, in case a write got past
+  // the hold.
   test.afterEach(async ({ page }) => {
+    const context = page.context();
     await releaseUserWrites(page);
+    await restoreLanguage(context, language);
   });
 
   test('the customers grid re-renders its labels and names in the other language with no request', async ({
