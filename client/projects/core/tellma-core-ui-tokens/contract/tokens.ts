@@ -151,6 +151,11 @@ export interface TmSchemeColors {
     readonly focusHalo: TmTokenValue;
     readonly text: TmTokenValue;
     readonly textDisabled: TmTokenValue;
+    /**
+     * A field's placeholder text. It carries words, unlike the field's icon
+     * and its disabled text, so it reads at 4.5:1 or more on the field and
+     * on the filled field.
+     */
     readonly placeholder: TmTokenValue;
     readonly icon: TmTokenValue;
   };

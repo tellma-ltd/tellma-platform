@@ -39,24 +39,12 @@ interface AxeWindow {
 const WCAG_TAGS: readonly string[] = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /**
- * Elements no scan includes. Justified contrast carve-out: placeholder text
- * is supplementary — the visible label carries the accessible name and every
- * required datum — and the brand grey-400 placeholder is a deliberate
- * de-emphasis. Native ::placeholder is outside axe's reach; tm-select renders
- * its placeholder as real text, so the same decision is applied here
- * explicitly.
- */
-const EXCLUDED: readonly string[] = ['.tm-select__value--placeholder'];
-
-/**
  * What one scan runs, as plain data the page receives. `include` is `null`
  * for the whole document.
  */
 interface ScanRequest {
   /** The selectors the scan is limited to, or `null` for the whole document. */
   readonly include: readonly string[] | null;
-  /** The selectors the scan leaves out. */
-  readonly exclude: readonly string[];
   /** The axe-core rule tags the scan runs. */
   readonly tags: readonly string[];
 }
@@ -96,18 +84,15 @@ export async function tmAxeViolations(
   await loadAxe(page, selector);
   const request: ScanRequest = {
     include: selector === undefined ? null : [selector],
-    exclude: EXCLUDED,
     tags: WCAG_TAGS,
   };
-  return page.evaluate(async ({ include, exclude, tags }: ScanRequest) => {
+  return page.evaluate(async ({ include, tags }: ScanRequest) => {
     const axe = (window as AxeWindow).axe;
     if (axe === undefined) {
       throw new Error('axe-core is not loaded in this document.');
     }
-    const context =
-      include === null
-        ? { exclude: [...exclude] }
-        : { include: [...include], exclude: [...exclude] };
+    // Every element is scanned, a select's placeholder text among them: it reads at AA as any text does.
+    const context = include === null ? document : { include: [...include] };
     const results = await axe.run(context, {
       runOnly: { type: 'tag', values: [...tags] },
       // Full node detail for violations only: axe still evaluates every

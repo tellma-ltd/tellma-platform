@@ -515,11 +515,11 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
            label at sm and md; below sm they sit in the Filters popup. -->
       <!-- Each form's code (the segmented control with the form-field contract it implements, the menu button
            with its menu) loads apart from the route's, right after the first render, over a stand-in of its
-           height; the segmented control's stand-in is its track with each tab's label unpainted, so it also
-           takes the control's width and nothing after it on the row moves as the control lands. The segmented
-           control's wrapper hands its size step down, and its stand-in sits beside the block: the block inserts
-           the control before its first update, which the control sits out of layout until, and the global
-           styles hide the stand-in only then. -->
+           geometry, so nothing after it on the row moves as the control lands: the segmented control's is its
+           track with each tab's label unpainted, the menu button's the same button, inert, with every label in
+           one cell and the chevron's empty box. The segmented control's wrapper hands its size step down. Each
+           stand-in sits beside the block: the block inserts the control before its first update, which the
+           control sits out of layout until, and the global styles hide the stand-in only then. -->
       @if (tabsForm() === 'segmented') {
         <span tmPageTitleExtra class="tm-search-host__deferred" [attr.data-size]="viewSize()">
           @defer (on immediate) {
@@ -542,9 +542,16 @@ async function componentOf(load: TmLazyComponent): Promise<Type<unknown>> {
         <span tmPageTitleExtra class="tm-search-host__deferred">
           @defer (on immediate) {
             <tm-search-tabs-menu [tabs]="tabs()" [tabKey]="tabKey()" [label]="text.tabs()" (tabSelect)="selectTab($event)" />
-          } @placeholder {
-            <span class="tm-search-host__segmented-placeholder"></span>
           }
+          <span class="tm-search-tabs-menu-standin" inert>
+            <button tmButton type="button" variant="ghost">
+              <span>
+                @for (tab of tabs(); track tab.key) {
+                  <span [class.tm-search-tabs-menu-standin__current]="tab.key === tabKey()">{{ tab.label }}</span>
+                }
+              </span>
+            </button>
+          </span>
         </span>
       }
 

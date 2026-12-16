@@ -240,7 +240,9 @@ let nextId = 0;
     <tm-menu #addTo [items]="addItems()" [aria-label]="addLabel()" />
   `,
   styles: `
-    /* The studio fills the details host's body region: the top row, then the split. */
+    /* The studio fills the details host's body region: the top row, then the split. Its size is the region's, never its
+       content's, so its columns and its preview scroll on their own and the splitter's grip stays put as a taller preview
+       lands; the band, which grows a page hatch to its content, would otherwise grow the studio with it. */
     :host {
       --studio-panel-bg: var(--ink-900);
       --studio-fields-bg: var(--ink-800);
@@ -251,6 +253,7 @@ let nextId = 0;
       gap: var(--space-2);
       block-size: 100%;
       min-block-size: 0;
+      contain: size;
     }
 
     .tm-report-studio__top {

@@ -20,7 +20,7 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { TmIconRegistry } from '@tellma/core-ui/icon';
-import { TmLocalization, TmUrls, type TmReportArgs, type TmReportResult } from '@tellma/core';
+import { TmLocalization, TmUrls, ɵTM_ROUTE_ERROR_VIEWS, ɵTmRouteError, type TmReportArgs, type TmReportResult } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
@@ -29,6 +29,7 @@ import type { TmReportExpansion } from '@tellma/core/reports';
 import SlidersHorizontal from 'lucide/dist/esm/icons/sliders-horizontal.mjs';
 
 import { tmBindWidgetArguments } from './tm-bind-widget-arguments';
+import { ɵTmDashboardChunks, type ɵTmDashboardChunkFailure } from './tm-dashboard-chunks';
 import { ɵTM_DASHBOARD, ɵTM_DASHBOARD_BAR, ɵTM_REPORT_TILE, type TmHeldTile } from './tm-dashboard-context';
 import { injectTmWidget } from './tm-widget-context';
 
@@ -45,8 +46,12 @@ import { injectTmWidget } from './tm-widget-context';
 // totals; a silent run that failed over the held result is reported as a
 // failure, which the tile marks stale (§8.5). A return's held result shows at once (§11.4), with its expansion
 // and table view; the body remembers the arguments each result ran with,
-// so a return that sends other arguments runs afresh. The tile's menu reads
-// the body's Open report and Export to Excel.
+// so a return that sends other arguments runs afresh. The held result is
+// handed to the first host alone: a wait destroys the host, and the one
+// created after it runs with the arguments the tile then sends. A host
+// whose code does not load shows client-outdated or offline, and the tile
+// hears a failure. The tile's menu reads the body's Open report and Export
+// to Excel.
 
 /**
  * The body of a report tile: the report host in widget mode, or the
@@ -54,7 +59,7 @@ import { injectTmWidget } from './tm-widget-context';
  */
 @Component({
   selector: 'tm-report-widget',
-  imports: [TmButton, TmEmptyState, TmReportHost, TmSkeleton],
+  imports: [TmButton, TmEmptyState, TmReportHost, TmSkeleton, ɵTmRouteError],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (waiting(); as label) {
@@ -64,9 +69,12 @@ import { injectTmWidget } from './tm-widget-context';
           <button tmButton tmEmptyStateActions type="button" (click)="fillIn()">{{ text('fillIn') }}</button>
         }
       </tm-empty-state>
+    } @else if (failed(); as failure) {
+      <!-- The host's code did not load: client-outdated with Reload, or offline with Try again -->
+      <tm-route-error [view]="errorViews[failure.kind]" (retry)="retry()" />
     } @else if (report(); as shown) {
-      <!-- The host, whose code loads with /reports; drill-through is off while presenting -->
-      @defer (on immediate) {
+      <!-- The host, whose code loads with /reports, once the body's own load of it landed; drill-through is off while presenting -->
+      @defer (when loaded()) {
         <tm-report-host
           #host
           mode="widget"
@@ -75,7 +83,7 @@ import { injectTmWidget } from './tm-widget-context';
           [parameters]="bound().args"
           [declarations]="shown.parameters"
           [dashboardId]="dashboard?.dashboardId()"
-          [held]="held?.result"
+          [held]="held()?.result"
           [stateScope]="scope"
           [drillable]="!presenting()"
           [(expansion)]="expansion"
@@ -115,6 +123,18 @@ export class ɵTmReportWidget {
   /** The report the grid resolved for the tile. */
   protected readonly report = this.#tile.report;
 
+  /** The code the body loads beyond its own chunk. */
+  readonly #chunks = inject(ɵTmDashboardChunks);
+
+  /** Why the host's code did not load; `null` while it loads or has loaded. */
+  protected readonly failed = signal<ɵTmDashboardChunkFailure | null>(null);
+
+  /** Whether the host's code has loaded, which lets the deferred block render the host. */
+  protected readonly loaded = signal(false);
+
+  /** The inline views of a chunk that did not load. */
+  protected readonly errorViews = ɵTM_ROUTE_ERROR_VIEWS;
+
   /** Where the host keeps its grid state: per dashboard and tile, so two tiles of one report keep their own. */
   protected readonly scope = untracked(() => {
     const id = this.dashboard?.dashboardId();
@@ -148,24 +168,30 @@ export class ɵTmReportWidget {
     return own || (parameter?.labelKey ? this.#l10n.ɵtext(parameter.labelKey)() : key);
   });
 
-  /**
-   * What a return to the page restores of this tile; `undefined` on a first
-   * visit, and when the tile now sends other arguments than its held result
-   * ran with, so it runs afresh.
-   */
-  protected readonly held: TmHeldTile | undefined = untracked(() => {
+  /** What a return to the page, or the swap between the grid and the editor, hands this tile, as the body was created. */
+  readonly #handed: TmHeldTile | undefined = untracked(() => {
     const held = this.dashboard?.held()[this.#widget.key];
     return held !== undefined && JSON.stringify(held.args) === JSON.stringify(this.bound().args) ? held : undefined;
   });
 
+  /**
+   * The result the host shows first, with no run: the one handed over, for
+   * the first host alone; `undefined` on a first visit, when the tile sends
+   * other arguments than the handed result ran with, and once the tile has
+   * waited, so a host created after a wait runs with the arguments it then
+   * sends. It is only ever dropped while no host is rendered, which would
+   * read a change of its input as dropping what it shows.
+   */
+  protected readonly held = signal<TmHeldTile | undefined>(this.#handed);
+
   /** The arguments the shown result ran with: a return's, then each new result's. */
-  #shownWith: TmReportArgs = this.held?.args ?? {};
+  #shownWith: TmReportArgs = this.#handed?.args ?? {};
 
   /** A pivot's expanded members: a return's, until the user changes them. */
-  protected readonly expansion = signal<TmReportExpansion | undefined>(this.held?.expansion as TmReportExpansion | undefined);
+  protected readonly expansion = signal<TmReportExpansion | undefined>(this.#handed?.expansion as TmReportExpansion | undefined);
 
   /** Whether a chart shows as its table: a return's, until the user changes it. */
-  protected readonly asTable = signal(this.held?.asTable ?? false);
+  protected readonly asTable = signal(this.#handed?.asTable ?? false);
 
   /** Registers its glyph, offers the tile its commands, runs on each tick and reports each state. */
   constructor() {
@@ -177,6 +203,17 @@ export class ɵTmReportWidget {
     // --- The host is read only after a render: a deferred block's view resolves the query before
     // its update pass binds the host's required inputs, so an earlier read would throw ---
     afterRenderEffect({ read: () => this.host.set(this.hostQuery()) });
+
+    // --- The host's code, which the deferred block loads too: a failure is said in the body ---
+    this.#load();
+
+    // --- The handed result is spent once the tile waits or loses its report: no host shows meanwhile,
+    // and the next one runs with the arguments the tile then sends ---
+    effect(() => {
+      if (this.bound().waitingFor !== null || this.report() === null || this.failed() !== null) {
+        untracked(() => this.held.set(undefined));
+      }
+    });
 
     // --- The tile's menu after Refresh (Open report for a report the user
     // may open, Export to Excel when the host can), and what a return restores ---
@@ -196,7 +233,7 @@ export class ɵTmReportWidget {
 
     // --- Each tick after the first runs the host with the tick's flags; a return's held result may run once shown ---
     let generation = untracked(this.#widget.tick).generation;
-    let rerun = this.held?.rerun === true;
+    let rerun = this.#handed?.rerun === true;
     effect(() => {
       const tick = this.#widget.tick();
       const host = this.host();
@@ -214,11 +251,16 @@ export class ɵTmReportWidget {
       }
     });
 
-    // --- Each state the tile shows: waiting, loading until the host renders, or the host's run ---
+    // --- Each state the tile shows: waiting, failed, loading until the host renders, or the host's run ---
     let seen: TmReportResult | undefined;
     effect(() => {
       if (this.bound().waitingFor !== null) {
         this.#widget.report({ status: 'waiting' });
+        return;
+      }
+      if (this.failed() !== null) {
+        // The host's code did not load: the tile hears a failure, so it stops reading as loading.
+        this.#widget.report({ status: 'error' });
         return;
       }
       const host = this.host();
@@ -258,6 +300,38 @@ export class ɵTmReportWidget {
     return this.#l10n.ɵtext(`tm.dashboard.${key}`, params)();
   }
 
+  /** Offline's Try again: loads the host's code again, or the document after a module that failed. */
+  protected retry(): void {
+    const failure = this.failed();
+    if (failure !== null) {
+      this.#chunks.retry(failure, () => {
+        this.failed.set(null);
+        this.#load();
+      });
+    }
+  }
+
+  /**
+   * Loads the report entry point, which holds the host, ahead of the
+   * deferred block, which then renders the host from the loaded module; a
+   * failure shows in the body once the update check says why.
+   */
+  #load(): void {
+    this.#chunks.reports().then(
+      () => this.loaded.set(true),
+      (error: unknown) => this.#fail(error),
+    );
+  }
+
+  /**
+   * Shows a failed load of the host's code.
+   *
+   * @param error - What the load rejected with.
+   */
+  #fail(error: unknown): void {
+    void this.#chunks.failure(error, 'tm-report-widget').then((failure) => this.failed.set(failure));
+  }
+
   /** Brings the user to the bar's field the tile waits for. */
   protected fillIn(): void {
     const key = this.bound().waitingFor;
@@ -272,7 +346,15 @@ export class ɵTmReportWidget {
     if (report === null) {
       return;
     }
-    const { tmReportArgsToUrl } = await import('@tellma/core/reports');
+    // The entry point holds the URL codec; a failure shows in the body.
+    const entry = await this.#chunks.reports().catch((error: unknown) => {
+      this.#fail(error);
+      return null;
+    });
+    if (entry === null) {
+      return;
+    }
+    const { tmReportArgsToUrl } = entry;
     const args: TmReportArgs = untracked(this.bound).args;
     const query = new URLSearchParams(tmReportArgsToUrl(args, report.parameters ?? []).map(([name, value]) => [name, value]));
     const path = `reports/${'id' in report.ref ? String(report.ref.id) : 'key' in report.ref ? report.ref.key : ''}`;
