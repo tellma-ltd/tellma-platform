@@ -488,6 +488,35 @@ describe('tm-image', () => {
     expect(noticeText(fixture)).toBe('');
   });
 
+  it('a load failure in edit mode leaves the Replace button on top of its notice', async () => {
+    const control = setupFetcher();
+    control.fail = true;
+    // The box's sizes come from the theme's tokens, which a unit run does not load.
+    const tokens = { '--space-1': '4px', '--space-2': '8px', '--text-xs': '12px', '--image-chrome-button-size': '20px', '--image-chrome-icon-size': '14px' };
+    for (const [name, value] of Object.entries(tokens)) {
+      document.body.style.setProperty(name, value);
+    }
+    try {
+      const fixture = TestBed.createComponent(Host);
+      fixture.componentInstance.mode.set('edit');
+      fixture.componentInstance.editSrc.set('/img/agent-7/original');
+      await fixture.whenStable();
+      await until(fixture, () => noticeText(fixture) !== '');
+
+      // The notice wraps down the small box into the chrome's corner; a
+      // pointer at the button's centre still lands on the button.
+      const replace = query<HTMLElement>(fixture, '[data-tm-image-action="replace"]')!;
+      const notice = query<HTMLElement>(fixture, '.tm-image__notice')!.getBoundingClientRect();
+      const box = replace.getBoundingClientRect();
+      expect(notice.bottom).toBeGreaterThan(box.top + box.height / 2);
+      expect(replace.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))).toBe(true);
+    } finally {
+      for (const name of Object.keys(tokens)) {
+        document.body.style.removeProperty(name);
+      }
+    }
+  });
+
   it('re-opening a stored image restores its committed crop; a new version does not', async () => {
     const control = setupFetcher();
     const fixture = TestBed.createComponent(Host);

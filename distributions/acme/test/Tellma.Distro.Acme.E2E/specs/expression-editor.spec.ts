@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   ENTITY_TEXT,
   type ExpressionEditorParts,
@@ -64,6 +64,10 @@ function selected(textarea: Locator): Promise<string> {
 }
 
 test.describe('expression editor', () => {
+  // A frame probe's timing, which the worker's install on the first page would skew: the editor is
+  // not about the worker.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
     await holdUserWrites(page.context());

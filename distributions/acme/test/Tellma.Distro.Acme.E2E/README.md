@@ -269,6 +269,18 @@ the development host on `ACME_WEB` or with another worktree.
   (`landWhileRunning`); every later read is the server's.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
+- The service worker on the host's `localhost` scope prefetches the whole app before it answers
+  any request (seconds on Windows), where a production scope prefetches at idle, so a worker that
+  registers on a test's first page holds the test's next lazy chunk behind that prefetch. The
+  suite keeps the `localhost` scope and decides per flow: a flow about the worker, or one that
+  warms the app up first (`warmUp`), keeps the worker; a flow that waits on a lazy chunk or times
+  a frame, and is not about the worker, calls `blockServiceWorker()` from `support/acme.ts` in its
+  `describe`. A flow that blocks the worker for another reason (its routes must see the page's
+  own chunk requests, as `chunk-retry.spec.ts` does) keeps its own `test.use` and says why. A
+  non-`localhost` scope such as `e2e.localhost`, which the worker treats as production, was
+  weighed and not taken: the development certificate, the host's public origin and the identity
+  engine's addresses all name `localhost`, and each engine would have to resolve the new name and
+  register a worker on it.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's
   `Emulation.setTimezoneOverride`, and brings the tab into view, as the device-zone flows do. A
   flow that changes a user's stored preferences runs its tests serially, and starts and ends with

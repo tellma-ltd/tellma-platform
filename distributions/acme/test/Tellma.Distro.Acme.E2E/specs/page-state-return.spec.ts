@@ -6,28 +6,36 @@
 import type { Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { salesCardSettled } from '../support/details';
 import { gridRows, readsBeforeBarrier, recordEntityReads, settleSearch } from '../support/entity';
 
 // A page the user returns to within the app restores without a request
 // (spec 0025 §10, §15): Back from a customer's details to the customers'
 // search page shows the rows it held, with no read of the server, and shows
-// them in the first frame painted after the return. That frame is a timing
-// gate parallel workers cannot hold, so its check runs in the nightly tier's
-// performance gates.
+// them in the page's first frame: the first frame that paints the search page
+// paints its rows, with no frame of skeleton rows or of an empty grid. The
+// route host's own skeleton may paint first, in the return's frame (spec 0024
+// §4.4), while the host loads the page; the page then renders from what it
+// remembered. That frame is a timing gate parallel workers cannot hold, so its
+// check runs in the nightly tier's performance gates.
+
+/** What the return probe found, frames counted from 1 after the return. */
+interface ReturnFrames {
+  /** The first frame that painted the search page. */
+  readonly page: number;
+  /** The first frame that painted its rows. */
+  readonly rows: number;
+}
 
 /** The window members the return probe records in. */
 interface ReturnWindow {
-  /** The first frame after the return that showed the rows, counted from 1; unset before. */
-  __acmeRowsFrame?: number;
+  /** The frames the probe found; unset before it has, and infinite for a frame it never saw. */
+  __acmeReturnFrames?: ReturnFrames;
 }
 
 /** The frames after the return the probe watches before it gives up. */
 const WATCHED_FRAMES = 10;
-
-/** The latest frame the rows may first show in: the first painted after the return. */
-const RETURN_FRAME = 1;
 
 /**
  * Opens the customers' search page with its rows, then the first row's
@@ -51,6 +59,10 @@ async function searchThenDetails(page: Page): Promise<string> {
 }
 
 test.describe('page state return', () => {
+  // A frame probe's timing, which the worker's install on the first page would skew: the return
+  // is not about the worker.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
   });
@@ -70,32 +82,33 @@ test.describe('page state return', () => {
     expect(await readsBeforeBarrier(page, reads), 'the reads the return made').toEqual([]);
   });
 
-  test('Back to a search page shows its rows in the first frame after the return @perf', async ({
-    page,
-  }) => {
+  test("Back to a search page shows its rows in the page's first frame @perf", async ({ page }) => {
     await searchThenDetails(page);
 
     // --- The probe counts frames from the return's history step ---
+    // It notes the first frame that painted the search page and the first that painted its rows.
     await page.evaluate((watched) => {
       const probe = window as ReturnWindow;
-      delete probe.__acmeRowsFrame;
+      delete probe.__acmeReturnFrames;
       let frame = 0;
-      const rows = (): boolean =>
-        [...document.querySelectorAll('tm-search-host [role="row"]:has([role="gridcell"])')].some(
-          (row) => row.checkVisibility(),
-        );
+      let pageFrame = Number.POSITIVE_INFINITY;
+      const shows = (selector: string): boolean =>
+        [...document.querySelectorAll(selector)].some((element) => element.checkVisibility());
       // Each frame's callback runs before it paints; a message it posts runs after the paint.
       const next = (): void => {
         requestAnimationFrame(() => {
           frame++;
           const channel = new MessageChannel();
           channel.port1.onmessage = () => {
-            if (rows()) {
-              probe.__acmeRowsFrame = frame;
+            if (pageFrame === Number.POSITIVE_INFINITY && shows('tm-search-host')) {
+              pageFrame = frame;
+            }
+            if (shows('tm-search-host [role="row"]:has([role="gridcell"])')) {
+              probe.__acmeReturnFrames = { page: pageFrame, rows: frame };
             } else if (frame < watched) {
               next();
             } else {
-              probe.__acmeRowsFrame = Number.POSITIVE_INFINITY;
+              probe.__acmeReturnFrames = { page: pageFrame, rows: Number.POSITIVE_INFINITY };
             }
           };
           channel.port2.postMessage(null);
@@ -105,11 +118,14 @@ test.describe('page state return', () => {
     }, WATCHED_FRAMES);
 
     await page.goBack();
-    const frame = await page
-      .waitForFunction(() => (window as ReturnWindow).__acmeRowsFrame)
-      .then((handle) => handle.jsonValue() as Promise<number>);
-    expect(frame, 'the frame after the return that first showed the rows').toBeLessThanOrEqual(
-      RETURN_FRAME,
-    );
+    const frames = await page
+      .waitForFunction(() => (window as ReturnWindow).__acmeReturnFrames)
+      .then((handle) => handle.jsonValue() as Promise<ReturnFrames>);
+    // A frame the probe never saw serializes as null.
+    expect(
+      frames.rows ?? Number.POSITIVE_INFINITY,
+      'the frame after the return that first showed the rows',
+    ).toBeLessThanOrEqual(WATCHED_FRAMES);
+    expect(frames.rows, "the rows show in the page's first frame").toBe(frames.page);
   });
 });

@@ -414,6 +414,21 @@ export const test = base.extend<AcmeFixtures>({
 export { expect };
 
 /**
+ * Blocks the service worker for the tests of the file, or of the `describe`
+ * block, that calls it: the suite's way to keep the worker's install out of
+ * a test's timing. On a localhost scope the Angular worker prefetches the
+ * whole app before it answers any request (seconds, on Windows), so a
+ * worker that registers on a test's first page holds the next lazy chunk
+ * the test waits for behind that prefetch, where a production scope runs the
+ * prefetch at idle. A test that is about the worker, or that warms it up
+ * first (`warmUp` waits until it is ready), keeps it instead. Call it where
+ * `test.use` may be called: at a file's top level or in a `describe` body.
+ */
+export function blockServiceWorker(): void {
+  test.use({ serviceWorkers: 'block' });
+}
+
+/**
  * The session-ended dialog: the one alert dialog these flows meet. Its title
  * is checked in the project's language by the flow that reads it.
  *

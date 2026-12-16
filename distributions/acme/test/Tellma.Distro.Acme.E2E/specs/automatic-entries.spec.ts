@@ -11,7 +11,14 @@ import {
   warmUp,
 } from '@tellma/core-testing/e2e';
 
-import { expect, expireInApp, recordSeen, test, wasSeen } from '../support/acme';
+import {
+  blockServiceWorker,
+  expect,
+  expireInApp,
+  recordSeen,
+  test,
+  wasSeen,
+} from '../support/acme';
 import { SHELL_TEXT } from '../support/shell';
 
 // The automatic entries (spec 0024 §13): the tenant the platform picks for a
@@ -106,11 +113,9 @@ test.describe('automatic entries', () => {
   });
 
   test.describe('cold', () => {
-    // On a localhost scope the Angular worker prefetches its whole shell group before it answers
-    // any fetch, so a worker registered on the first page would hold the picker's lazy chunks the
-    // redirect waits for behind that prefetch, which a production scope runs at idle instead.
-    // This test is not about the worker (the ones above warm it up on purpose).
-    test.use({ serviceWorkers: 'block' });
+    // The worker's install would hold the picker's lazy chunks the redirect waits for. This test
+    // is not about the worker (the ones above warm it up on purpose).
+    blockServiceWorker();
 
     test("a typed tenant that is not the user's lands on the picker with the notice in its address", async ({
       page,

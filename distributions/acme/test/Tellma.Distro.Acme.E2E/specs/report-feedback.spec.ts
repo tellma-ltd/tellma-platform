@@ -6,7 +6,7 @@
 import type { Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   EMPTY_YEAR,
   REPORT_TEXT,
@@ -38,6 +38,10 @@ const RELOADING = [
 ] as const;
 
 test.describe('report feedback', () => {
+  // Frame probes' timing, which the worker's install on the first page would skew: the report's
+  // feedback is not about the worker.
+  blockServiceWorker();
+
   test('a commit dims the output and starts the bar, a toggle expands its rows, and a drop shows its item, each in the next frame @perf', async ({
     page,
     cast,

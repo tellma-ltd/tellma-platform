@@ -95,7 +95,7 @@ async function save(page: Page, segment: string): Promise<void> {
 }
 
 test.describe('details files', () => {
-  test("a customer's picture is picked, fitted and saved, then replaced", async ({
+  test("a customer's picture is picked, fitted and saved, then replaced @cross-engine", async ({
     page,
     cast,
     lang,

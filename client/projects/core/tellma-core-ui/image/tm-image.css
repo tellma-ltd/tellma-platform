@@ -87,6 +87,10 @@
      claims as little of it as possible. */
   inset-inline-end: var(--space-1);
   inset-block-end: var(--space-1);
+  /* Above the notice, which comes later in the box: in a small box a
+     wrapped notice reaches this corner, and the actions must stay usable,
+     such as replacing an image that failed to load. */
+  z-index: 1;
   display: flex;
   gap: var(--space-1);
 }
