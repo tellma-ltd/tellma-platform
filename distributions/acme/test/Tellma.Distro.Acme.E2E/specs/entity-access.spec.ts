@@ -15,6 +15,7 @@ import {
   settleSearch,
   treeItem,
 } from '../support/entity';
+import { SEARCH_TEXT } from '../support/search';
 
 // What a restricted role reaches (spec 0029 §7, §6.4): the center reader
 // holds a filtered Read on centers, so a center's parent, a center it may
@@ -55,6 +56,12 @@ async function parentBranch(page: Page): Promise<Locator> {
 }
 
 test.describe('entity access', () => {
+  // On a localhost scope the Angular worker prefetches its whole shell group before it answers
+  // any fetch, so a worker that claims the page as it boots would hold the centers page's lazy
+  // chunks (the tree's model and grid, the page's return) behind that prefetch, for seconds,
+  // which a production scope runs at idle instead. These tests are not about the worker.
+  test.use({ serviceWorkers: 'block' });
+
   // The page closes while the column writes are held, so none reaches the user's stored preferences.
   test.afterEach(async ({ page }) => {
     await releaseUserWrites(page);
@@ -82,14 +89,9 @@ test.describe('entity access', () => {
     });
 
     test('settles the centers tree promptly when it reads no root', async ({ page }) => {
-      // A known gap: for a reader who reads no root of the centers' tree, the tree's read answers
-      // at once, but on a Windows host the region stays busy, with no tree, for some five seconds
-      // (until the shell's next sync), so a screen reader hears a page that has not finished
-      // loading; on a Linux host it often settles in time. Skipped until it settles promptly.
-      test.fixme(
-        true,
-        'the centers tree stays busy for seconds after its read answers, for a reader who reads no root',
-      );
+      // The tree's read answers with no row, and the region stops being busy as soon as the
+      // tree's code has landed, so a screen reader never hears a page still loading; the tree
+      // then says it has nothing to show, in the reader's Arabic.
       const answered = page.waitForResponse((response) =>
         new URL(response.url()).pathname.endsWith('/centers/get-by-parent-ids'),
       );
@@ -101,6 +103,9 @@ test.describe('entity access', () => {
         { timeout: 3_000 },
       );
       await expect(page.locator('tm-search-host tm-search-tree-grid')).toBeVisible();
+      await expect(page.locator('tm-search-host tm-search-state')).toContainText(
+        SEARCH_TEXT.ar.noData,
+      );
     });
 
     test('loads a URL naming an unreachable column with the readable ones, without a 403', async ({

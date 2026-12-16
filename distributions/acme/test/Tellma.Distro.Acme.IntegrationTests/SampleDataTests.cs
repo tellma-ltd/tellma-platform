@@ -75,7 +75,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 + (SELECT COUNT(*) FROM [acme].[Customers]) + (SELECT COUNT(*) FROM [acme].[CustomerContacts])
                 + (SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] IN (N'Sales', N'CenterReaders', N'CustomerEditors', N'InvoiceApprovers'))
                 + (SELECT COUNT(*) FROM [core].[Users] WHERE [Id] > 1 AND ([Email] IS NULL OR [Email] <> N'admin@localhost'))
-                + (SELECT COUNT(*) FROM [acme].[SalesInvoices]) + (SELECT COUNT(*) FROM [acme].[SalesInvoiceLines]);
+                + (SELECT COUNT(*) FROM [acme].[SalesInvoices]) + (SELECT COUNT(*) FROM [acme].[SalesInvoiceLines])
+                + (SELECT COUNT(*) FROM [core].[OutgoingEmails]);
             """;
 
         /// <summary>The test's cancellation.</summary>
@@ -85,8 +86,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         ///     <c>migrate</c> writes the sample data into both seed tenants: the forty centers with
         ///     four inactive, two currencies, sixty customers with pictures and contacts, the roles,
         ///     the principals bound to their seeded subjects with their catalog hints, a new user with
-        ///     a scheduled and an ended membership, an invited user, and twenty
-        ///     invoices, six of them closed and the three newest assigned to the administrator;
+        ///     a scheduled and an ended membership, an invited user, twenty invoices, six of them
+        ///     closed and the three newest assigned to the administrator, and one sample outgoing email,
+        ///     pending for a year, whose inline image is an attachment committed with it;
         ///     running the step again inserts nothing and records a hint the catalog lost; a tenant
         ///     provisioned at the step's first version, which has no customer editors, gains their
         ///     role, its editor and the editor's hint on the next run,
@@ -205,6 +207,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.AssigneeArabic,
                     AcmeDevelopmentPrincipals.ExpiringEnglish,
                     AcmeDevelopmentPrincipals.ExpiringArabic,
+                    AcmeDevelopmentPrincipals.AccessTester,
                 ];
                 if (tenant == Sandbox)
                 {
@@ -240,6 +243,20 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
                 // --- The service account: no subject until it is issued credentials ---
                 Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Kind] = 'Service' AND [Name] = N'{AcmeDevelopmentPrincipals.ServiceAccountName}' AND [Subject] IS NULL;"));
+
+                // --- The sample outgoing email: one, pending until its send-after instant, to its recipient, its inline image an attachment whose file committed with it ---
+                string sample = $"[core].[OutgoingEmails] WHERE [Subject] = N'{AcmeSampleData.SampleEmailSubject}'";
+                Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM {sample};"));
+                Assert.Equal(1, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM {sample} AND [State] = 'Pending' AND [SendAfter] > DATEADD(DAY, {AcmeSampleData.SampleEmailDelayDays - 1}, SYSDATETIMEOFFSET());"));
+                Assert.Contains(AcmeSampleData.SampleEmailRecipient, await ScalarAsync<string>(db, $"SELECT [To] FROM {sample};"), StringComparison.Ordinal);
+                Assert.Contains($"cid:{AcmeSampleData.SampleEmailContentId}", await ScalarAsync<string>(db, $"SELECT [HtmlBody] FROM {sample};"), StringComparison.Ordinal);
+                Assert.Equal(
+                    [$"{AcmeSampleData.SampleEmailContentId}|{AcmeSampleData.SampleEmailImageName}|Committed"],
+                    await ColumnAsync(db, $"""
+                        SELECT CONCAT(A.[ContentId], '|', A.[FileName], '|', B.[State]) FROM [core].[OutgoingEmailAttachments] AS A
+                        JOIN [core].[OutgoingEmails] AS E ON E.[Id] = A.[OutgoingEmailId] JOIN [core].[Blobs] AS B ON B.[Id] = A.[FileId]
+                        WHERE E.[Subject] = N'{AcmeSampleData.SampleEmailSubject}';
+                        """));
 
                 // --- The invoices: twenty, the six oldest closed, every line on an invoiced sales center ---
                 if (!live)

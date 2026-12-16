@@ -14,7 +14,7 @@ import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmJson, type TmJsonObject, TmPermissions } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { TmPageState, type TmPageStateKey, tmPageStateKey } from '@tellma/core/memory';
-import { TmChildGridHarness, TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
+import { TmChildGridHarness, TmDetailsPageHarness, type TmFakeApiCall, tmTestEntities } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness, TmTabGroupHarness } from '@tellma/core-ui-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 
@@ -222,9 +222,10 @@ describe('the details restore', () => {
    * Starts the app with Read and Save on customers.
    *
    * @param declaration - The customer declaration's overrides, such as a page hatch.
+   * @param options - The rig's other options, such as the user's language.
    */
-  async function start(declaration?: TmEntityRigOptions['customer']): Promise<void> {
-    rig = await tmEntityRig({ access: { securables: [grant('Read'), grant('Save')] }, ...(declaration && { customer: declaration }) });
+  async function start(declaration?: TmEntityRigOptions['customer'], options: TmEntityRigOptions = {}): Promise<void> {
+    rig = await tmEntityRig({ ...options, access: { securables: [grant('Read'), grant('Save')] }, ...(declaration && { customer: declaration }) });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {
       const id = (call.body as { readonly id: number }).id;
       return customer(id, id === 5 ? serverName : undefined);
@@ -813,6 +814,26 @@ describe('the details restore', () => {
     expect(live()).toBe('Showing line 105');
     expect(telemetry('tm.details.child-link')).toEqual([{ outcome: 'found' }]);
     expect(await (await page()).getNotice()).toBeNull();
+  });
+
+  it("names a link's nameless child row by its line in the user's digits, in a language whose digits are not Latin", async () => {
+    // The contact's display name is its id, which Arabic writes in Arabic-Indic digits.
+    await start(undefined, { language: 'ar', tmStrings: { ar: { detailsRestore: { showingLine: 'عرض السطر {id}', showing: 'عرض {name}' } } } });
+    await open('/17/customers/5?child=Contacts:105');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/customers/5', 'the link leaves the URL');
+
+    expect(live()).toBe('عرض السطر ١٠٥');
+  });
+
+  it("names a link's child row by its display name when it has a name of its own", async () => {
+    // The contacts' display name reads their Name here, so the row is named by it, not by its line.
+    const { summaries } = tmTestEntities();
+    const named = summaries.map((summary) => (summary.name === 'acme.CustomerContact' ? { ...summary, displayName: { source: 'Name', multilingual: false } } : summary));
+    await start(undefined, { metadata: { entities: named } });
+    await open('/17/customers/5?child=Contacts:105');
+    await tmSettleUntil(() => TestBed.inject(Location).path() === '/17/customers/5', 'the link leaves the URL');
+
+    expect(live()).toBe('Showing Huda');
   });
 
   it("says when a link's row no longer exists", async () => {

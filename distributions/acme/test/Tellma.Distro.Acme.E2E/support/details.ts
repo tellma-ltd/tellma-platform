@@ -36,8 +36,8 @@ export interface DetailsText {
   readonly savingNotice: string;
   /** The end of the restored draft's notice when a changed save contract reconciled it. */
   readonly updatedNotice: string;
-  /** What the live region says on a child-row deep link to line `id`. */
-  readonly showingLine: (id: number) => string;
+  /** What the live region says on a child-row deep link to line `id`, in the page's digits. */
+  readonly showingLine: (id: number | string) => string;
   /** The leave guard's title. */
   readonly leaveTitle: string;
   /** The leave guard's button that stays on the page. */

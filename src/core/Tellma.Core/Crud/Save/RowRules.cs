@@ -46,6 +46,14 @@ namespace Tellma.Core.Crud.Save
             ServerOwned = [.. entity.Properties.Where(property => property.Ownership == PropertyOwnership.ServerOwned && !ReferenceEquals(property, entity.Key))];
             WriteOnce = [.. entity.Properties.Where(static property => property.Ownership == PropertyOwnership.WriteOnce)];
             Defaulted = [.. entity.Properties.Where(property => property.IsDefaulted && Written(property))];
+
+            // --- The client-written columns that admit no null, of a type that can hold one, which no
+            // hook is expected to fill: a null left in one is Required, never the table's refusal ---
+            Required = [.. entity.Properties.Where(property =>
+                Written(property)
+                && !property.IsNullable
+                && !property.IsDefaulted
+                && (!property.ClrType.IsValueType || Nullable.GetUnderlyingType(property.ClrType) is not null))];
             ValueSets = [.. entity.Properties.Where(property => property.ValueSet is not null && property.ClrType == typeof(string) && Written(property))];
             Stamp = entity.IsTopLevel ? entity.Properties.FirstOrDefault(static property => property.Name == nameof(TopLevelEntity.ModifiedAt)) : null;
 
@@ -98,6 +106,12 @@ namespace Tellma.Core.Crud.Save
 
         /// <summary>The client-written properties that may arrive empty for a hook to fill.</summary>
         public PropertyMetadata[] Defaulted { get; }
+
+        /// <summary>
+        ///     The client-written properties whose column admits no null, of a reference or nullable
+        ///     type, and not defaulted: a null in one after the hook is Required.
+        /// </summary>
+        public PropertyMetadata[] Required { get; }
 
         /// <summary>The client-written string properties that draw from a value set.</summary>
         public PropertyMetadata[] ValueSets { get; }

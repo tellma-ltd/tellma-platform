@@ -21,10 +21,10 @@ namespace Tellma.Core.IntegrationTests.Gl
     /// <summary>
     ///     The GL module's centers over a fixture tenant: a save resolves parents the payload holds, and
     ///     loads a stored parent, in two round trips, a parent the caller cannot read answers as
-    ///     missing, a center's parent must group, both when it is placed and when the parent's
-    ///     type changes, a center with children is deleted only with them, the built-in actions recount
-    ///     the active subtrees in one round trip, and the sample-centers step writes its tree in three
-    ///     round trips and rewrites it in place.
+    ///     missing, a nameless center is required at its path, a center's parent must group, both
+    ///     when it is placed and when the parent's type changes, a center with children is deleted
+    ///     only with them, the built-in actions recount the active subtrees in one round trip, and the
+    ///     sample-centers step writes its tree in three round trips and rewrites it in place.
     /// </summary>
     /// <param name="fixture">The tenant databases.</param>
     [Trait("Category", "Integration")]
@@ -85,6 +85,24 @@ namespace Tellma.Core.IntegrationTests.Gl
             // first round trip beside the code's, so the save still takes two ---
             Assert.Equal(2, await SaveAsync(caller, [New(0, unit, CenterType.Sale, p + "S4")]));
             Assert.Equal(p + "BU", await ParentCodeAsync(p + "S4"));
+        }
+
+        [Fact]
+        public async Task A_nameless_center_is_refused_as_required_at_its_path_and_nothing_is_written()
+        {
+            string p = Prefix();
+            StackConformanceCaller caller = await CallerAsync();
+
+            // --- A center whose name, a column that admits no null, is left null beside a named one ---
+            Center nameless = New(-2, null, CenterType.Sale, p + "S2");
+            nameless.Name = null!;
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(
+                () => SaveAsync(caller, [New(-1, null, CenterType.Sale, p + "S1"), nameless]));
+
+            // --- A validation error at the path, naming the property, never the table's refusal ---
+            Assert.Equal(["[1].Name Required"], Lines(refused));
+            Assert.Equal("Name", Assert.Single(refused.Errors).Arguments["property"]);
+            Assert.Equal(0, await ScalarAsync<int>(Invariant($"SELECT COUNT(*) FROM [gl].[Centers] WHERE [Code] IN (N'{p}S1', N'{p}S2')")));
         }
 
         [Fact]

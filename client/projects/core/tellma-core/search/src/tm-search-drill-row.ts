@@ -158,8 +158,8 @@ export function ɵtmSearchDrillVerbatim(text: string): string {
     }
 
     .tm-search-drill-row__lead {
-      color: var(--color-text-muted);
-      font-size: var(--font-size-sm);
+      color: var(--text-muted);
+      font-size: var(--text-sm);
     }
   `,
 })

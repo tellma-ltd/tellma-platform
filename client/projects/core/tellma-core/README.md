@@ -1571,7 +1571,9 @@ entity operation (the details page and the tenant's `ReadOnly` or `Frozen` state
 `@tellma/core/entity` holds what the page families build on the registry. `tmSelectPlan(root,
 keys)` reads each column key against the root entity and returns one column per key the user may
 read: its kind (a value, a multilingual group, a navigation, an image or a file), its label and
-type, its filter kind and the query's ordering for it (`orderBy('asc')`). The plan's `select`
+type, its filter kind and the query's ordering for it (`orderBy('asc')`). A column declared
+`{ path, display, queryable: false }`, whose cell shows something other than its value, takes
+neither: no filter kind and no ordering, so no grid sorts or filters by it. The plan's `select`
 holds every term the columns read, the root key first, each once: a group reads each of its slots, a navigation its
 key and its target's display-name members, an image its `Variants` and a file its `FileName`.
 Every term is checked against `TmPermissions.reachable`, and a key that names nothing, or that

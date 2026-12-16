@@ -61,13 +61,14 @@ function inboxVerb(route: string): TmSearchPageActionDeclaration['run'] {
  */
 export const tmNotifications = tmEntity('core.Notification', {
   columns: [
-    // The client-rendered text. Spec 0028 §10.2 asks that it be neither
-    // sortable nor filterable, which a column's inputs cannot say yet, so its
-    // header still sorts, and its filter still matches, by the raw type key.
+    // The client-rendered text, neither sortable nor filterable (spec 0028
+    // §10.2): its raw type key would sort and match in an order and on words
+    // the user never sees.
     {
       path: 'Type',
       select: ['Severity', 'ArgumentsJson', 'ReadAt', 'TargetResource', 'TargetId'],
       display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmNotificationTextCell),
+      queryable: false,
     },
     'ActorUser',
     'CreatedAt',

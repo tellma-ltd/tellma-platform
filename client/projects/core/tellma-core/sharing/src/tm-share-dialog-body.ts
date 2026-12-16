@@ -228,7 +228,7 @@ function numberOf(value: unknown): number | null {
       flex-wrap: wrap;
       align-items: center;
       gap: var(--space-2);
-      min-block-size: var(--control-height-md);
+      min-block-size: var(--field-height);
     }
 
     .tm-share-dialog__name {

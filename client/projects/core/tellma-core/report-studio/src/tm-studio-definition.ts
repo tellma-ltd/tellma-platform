@@ -372,6 +372,13 @@ let nextId = 0;
       gap: var(--space-2);
     }
 
+    /* A deferred block inserts the definition before its first update pass, and a frame may paint before that pass
+       binds the sections' fields and headings: until it labels a section, the section takes no room, and the type's
+       control has none either (tm-segmented's own rule), so the definition lands whole, in one frame. */
+    .tm-studio-definition__section:not([aria-labelledby]) {
+      display: none;
+    }
+
     .tm-studio-definition__heading {
       margin: 0;
       color: var(--text-secondary);

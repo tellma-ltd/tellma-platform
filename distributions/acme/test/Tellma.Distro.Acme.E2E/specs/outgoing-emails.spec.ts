@@ -6,8 +6,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { TM_EMAIL_FRAME_POLICY, tmCspWatch } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
-import { landed, openTenant } from '../support/details';
+import { type AcmeLanguage, expect, test } from '../support/acme';
+import { firstRow, landed, openTenant } from '../support/details';
 import {
   countRemote,
   EMAIL_FONT,
@@ -21,6 +21,7 @@ import {
   routeEmail,
   SCRIPT_RAN,
 } from '../support/emails';
+import { settleRead } from '../support/search';
 
 // The outgoing email page's body viewer against the real app (spec 0032 §10.2, §13), over a routed
 // email whose HTML sets every trap. While its read is held, the body's place is held; once it
@@ -35,6 +36,25 @@ import {
 // app's frame-src, so nothing remote loads there either: the frame shows the browser's error page,
 // then the viewer shows the document again without a history entry of its own, so Back returns to
 // the document once, for the click's own entry, then leaves the page, requesting nothing remote.
+// Unrouted, the real server's emails: the list, its filter for the emails that need attention,
+// and the development data's sample email, which waits pending, opened from its id: its state
+// badge, its message and delivery cards, its body in the frame with its `cid:` image read from
+// its attachment's file, and that file in the Attachments card, through the real file endpoint.
+
+/** The subject of the development data's sample email, which no flow sends or changes. */
+const SAMPLE_SUBJECT = 'Your Acme statement';
+
+/** A line of the sample email's HTML body. */
+const SAMPLE_TEXT = 'Your statement for this month is ready.';
+
+/** The file name of the sample email's inline image, its one attachment. */
+const SAMPLE_IMAGE = 'acme-logo.png';
+
+/** The pending state's badge, in each project's language. */
+const PENDING: Readonly<Record<AcmeLanguage, string>> = {
+  en: 'Pending',
+  ar: 'قيد الانتظار',
+};
 
 /** How long the flow watches for a refresh or a late remote load, in milliseconds. */
 const WATCH_MS = 2_000;
@@ -248,5 +268,72 @@ test.describe('the outgoing email page', () => {
           .evaluate(() => [...document.fonts].map((face) => `${face.family}:${face.status}`)),
       )
       .toEqual([`${EMAIL_FONT}:loaded`]);
+  });
+});
+
+test.describe("the real server's outgoing emails", () => {
+  test('lists the emails, filters those that need attention, and opens a real email with its inline image and attachment', async ({
+    page,
+    cast,
+    lang,
+  }) => {
+    const client = await openTenant(page, cast.admin);
+
+    // --- The list, read from the server ---
+    await settleRead(page, 'outgoing-emails', () => page.goto('/1/outgoing-emails'));
+    await expect(page.locator('tm-banner-host [role="alert"]')).toHaveCount(0);
+
+    // --- The emails that need attention: the filter's read is accepted ---
+    await page.locator('tm-search-host [data-tm-filters]').click();
+    await page.locator('[data-tm-filters-custom="attention"]').getByRole('switch').check();
+    const filtered = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/outgoing-emails/query'),
+    );
+    await settleRead(page, 'outgoing-emails', () =>
+      page.locator('[data-tm-filters-apply]').click(),
+    );
+    expect((await filtered).status()).toBe(200);
+    await expect(page).toHaveURL(/[?&]x\.attention=1(?:&|$)/u);
+
+    // --- The sample email, opened by its id: its state, its message and its delivery ---
+    const [id] = await firstRow(
+      page,
+      client,
+      'outgoing-emails',
+      'Id',
+      `Subject = '${SAMPLE_SUBJECT}'`,
+    );
+    expect(typeof id, 'the sample email').toBe('number');
+    await page.goto(`/1/outgoing-emails/${String(id)}`);
+    await landed(page);
+    await expect(page.locator('[data-tm-email-badge="state"]')).toHaveText(PENDING[lang]);
+    await expect(page.locator('tm-details-card#message')).toContainText(SAMPLE_SUBJECT);
+    await expect(page.locator('tm-details-card#delivery')).toBeVisible();
+
+    // --- Its body in the sandboxed frame, the inline image read from the attachment's file ---
+    await expect(emailFrame(page)).toHaveAttribute('src', /^blob:/u);
+    const body = emailDocument(page);
+    await expect(body.locator('body')).toContainText(SAMPLE_TEXT);
+    await expect
+      .poll(() =>
+        body
+          .locator('img')
+          .first()
+          .evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+
+    // --- The attachment, whose link the file endpoint answers ---
+    // The list's body loads once the card comes into view.
+    const files = page.locator('tm-details-card#attachments tm-child-files');
+    await files.scrollIntoViewIfNeeded();
+    const attachment = files.getByRole('link', { name: SAMPLE_IMAGE });
+    await expect(attachment).toBeVisible();
+    const href = await attachment.getAttribute('href');
+    const file = await page.request.get(new URL(href!, page.url()).href);
+    expect(file.status()).toBe(200);
+    expect(file.headers()['content-type']).toContain('image/png');
   });
 });

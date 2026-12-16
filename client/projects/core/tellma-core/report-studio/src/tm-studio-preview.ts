@@ -5,7 +5,7 @@
 
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, viewChild } from '@angular/core';
 import { TmPageActions } from '@tellma/core';
 import { TmReportHost } from '@tellma/core/reports';
 import { TmButton } from '@tellma/core-ui/button';
@@ -84,6 +84,12 @@ import { ɵTmStudioState } from './tm-studio-state';
       gap: var(--space-2);
     }
 
+    /* A deferred block inserts the preview before its first update pass, and a frame may paint before that pass binds
+       the toolbar's labels and sizes: until it labels the toolbar, the toolbar takes no room, so it lands whole. */
+    .tm-studio-preview__toolbar:not([aria-label]) {
+      display: none;
+    }
+
     .tm-studio-preview__auto {
       margin-inline-start: auto;
     }
@@ -94,7 +100,7 @@ import { ɵTmStudioState } from './tm-studio-state';
       border: var(--border-width) solid var(--warning-border);
       border-radius: var(--radius-sm);
       background: var(--warning-bg);
-      color: var(--text-primary);
+      color: var(--text-body);
       font-size: var(--text-sm);
     }
 
@@ -129,10 +135,7 @@ export class TmStudioPreview {
 
   /** Publishes the report host to the studio while it shows. */
   constructor() {
-    effect(() => {
-      const host = this.host();
-      untracked(() => this.state.host.set(host));
-    });
+    effect(() => this.state.host.set(this.host()));
     inject(DestroyRef).onDestroy(() => this.state.host.set(undefined));
   }
 

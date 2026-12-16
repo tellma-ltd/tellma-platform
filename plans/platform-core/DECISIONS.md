@@ -386,9 +386,38 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-531 — PC-B12 batch review: deviations (2026-12-15)
+
+PC-B12 reviewed the rest of Tier 3 (PC-206…PC-217). It found 0 blocking, 1 major and 2 minor issues, all fixed. It landed at a5f2f931 with CI 49744299517 green, after re-merging past the PC-F222 line stop. The verdicts are in reviews/PC-B12.md. Its deviations:
+- **New dev principal:** a new development sign-in, `access@localhost`, is added. Acme's sample-data step v9 adds it, plus a sample outgoing email that stays Pending for a year.
+- **Pushback:** the fixer pushed back on finding L1-B12-E2E-1, which expected a Sent badge. The flow asserts Pending, matching the sample email above.
+- **Ledger corrections:** the carry cells for PC-165, PC-171 and PC-179 are corrected. The pin flow now uses the Preferences dialog, and the three multi-tab fixmes are now written.
+
+With PC-B12, every batch review (PC-B01…PC-B12) is done, and so is Tier 3. Remaining work: fix items in batches of five (D-517), and Ahmad's open rulings.
+
+## D-530 — PC-FB10: launcher ranking and the narrow search toolbar (questions for Ahmad)
+
+- **Launcher order (0027 §9.4):** PC-FB10 ranks a match on a page's label or title above a match on its synonyms alone, within each match class. So the Arabic credit-exposure title now lists the report above the credit review page (PC-F184). The reviewer adds one effect: a pin or recent page matched by its title now ranks above an entry found only through a synonym. **Accept, and amend 0027 §9.4?**
+- **Narrow search toolbar (PC-F133, 0030 §3.2):** below sm, Refresh, the pager and the view toggle take 361 of the 370 px row at 390 px wide, and overflow it at 360 px. So the selection bar's Clear sits under Next, and Create and More are cut off even with nothing selected. Every fix changes a 0030 §3.2 rule. Options:
+  - move the pager to its own row below sm;
+  - fold Refresh and the view toggle into More below sm;
+  - show only the page number, without first and last, below sm.
+
+  **Which layout should the search toolbar use below sm?** PC-F133 waits on this.
+
+## D-529 — PC-FB09 deviations (questions for Ahmad)
+
+PC-FB09's implementation, 27d1e48a, records six deviations; Review 1 judges them. The ones that change a spec:
+- **PC-F211 (0032 §4.2):** a region option's sample shows a fixed date, 21 August 2025, instead of today. Day-first and month-first regions then always look different, including on days like 12/12. **Accept, and amend 0032 §4.2?**
+- **PC-F119 (0029 §2, 0030 §2.1):** a new `queryable?: false` column option turns off sorting and filtering, and drops any URL sort or filter on that column. **Accept, and add it to 0029 §2 and 0030 §2.1?** Using it on the Notifications Type column (0028 §10.2) needs about 0.01 KB of core primary. D-527 already raised that ceiling to 58.2, so fix 1 applies it under the same ruling.
+- **PC-F123:** the restricted centers tree hung because of the Angular service worker on localhost, not a product fault, so the fix is in the e2e spec. A restricted reader who can read no root sees an empty tree with "Nothing here yet". **Is an empty tree the intended experience for such a reader, or should the spec say something else?**
+- **Suite-wide follow-up:** Acme specs with tight timing should block the service worker or serve the app on a non-localhost scope. This is noted for a later fix item.
+
 ## D-528 — Orchestrator slip: a read-only git stash command (2026-12-15)
 
 While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
+
+Addendum: PC-F222's implementer reported the same slip in slot pc-f4: a read-only `git stash list` tacked onto a prettier command. It too changed nothing and was self-reported.
 
 ## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
 

@@ -17,6 +17,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Localization;
+using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud.Validation;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Access;
@@ -201,6 +202,29 @@ namespace Tellma.Core.IntegrationTests.Excel
 
             ImportError error = Assert.Single(refused.Errors);
             Assert.Equal((ExcelErrorCodes.ImportWriteOnceChanged, plan.Sheets[0].Sheet, 2, Letter(plan, 0, "Subject")), (error.Code, error.Sheet, error.Row, error.Column));
+            Assert.Empty(refused.CommittedRowRanges);
+            Assert.Equal($"Widget {sixth}", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {sixth};"));
+        }
+
+        [Fact]
+        public async Task An_update_leaving_a_name_cell_blank_is_refused_as_required_at_its_cell_and_writes_nothing()
+        {
+            // The sixth widget, which the write-once case leaves as seeded too.
+            int sixth = ExcelImportDatabase.FirstWidget + 5;
+            (int userId, string subject) = await WidgetCallerAsync();
+            (byte[] exported, ImportPlan plan) = await ExportPlannedAsync(userId, subject, Widgets, [sixth]);
+            byte[] workbook = WorkbookEdits.WithRows(
+                exported,
+                plan,
+                (plan.Sheets[0].Sheet, [Row(("Id", sixth), ("Code", ExcelImportDatabase.CodeOf(sixth)), ("Kind", nameof(WidgetKind.Plain)), ("Name", null), ("Subject", $"s{sixth}"))]));
+
+            int fileId = await StageAsync(userId, workbook);
+
+            // --- The name's column admits no null: the pipeline's Required, at the blank cell ---
+            ImportException refused = await Assert.ThrowsAsync<ImportException>(() => ImportAsync(subject, Widgets, new ImportRequest { FileId = fileId, Mode = ImportMode.Update }));
+
+            ImportError error = Assert.Single(refused.Errors);
+            Assert.Equal((ValidationCodes.Required, plan.Sheets[0].Sheet, 2, Letter(plan, 0, "Name")), (error.Code, error.Sheet, error.Row, error.Column));
             Assert.Empty(refused.CommittedRowRanges);
             Assert.Equal($"Widget {sixth}", await fixture.Connect.ScalarAsync<string>(TenantA, $"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {sixth};"));
         }

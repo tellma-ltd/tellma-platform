@@ -55,6 +55,13 @@ describe("the core feature's attention pages", () => {
     expect(member(tmNotifications, 'rowLink')).toBeTypeOf('function');
   });
 
+  it("show the Notifications page's rendered text in a column that neither sorts nor filters", () => {
+    const columns = member(tmNotifications, 'columns') as readonly (string | Readonly<Record<string, unknown>>)[];
+    const type = columns.find((column) => typeof column === 'object' && column['path'] === 'Type') as Readonly<Record<string, unknown>>;
+    expect(type['display']).toBeTypeOf('function');
+    expect(type['queryable']).toBe(false);
+  });
+
   it("send each inbox verb's write, with the selected rows' ids and the confirmed warnings when it acts on them, then refresh the page", async () => {
     TestBed.configureTestingModule({ providers: [TmFakeApi, { provide: TmApi, useExisting: TmFakeApi }] });
     const api = TestBed.inject(TmFakeApi);

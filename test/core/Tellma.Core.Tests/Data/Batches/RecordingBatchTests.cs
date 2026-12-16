@@ -172,7 +172,7 @@ namespace Tellma.Core.Tests.Data.Batches
             DataBatch again = harness.Batch(BatchPurpose.Persist);
             view.Replay(again);
             _ = await BatchHarness.SealAsync(again);
-            again.RunProvenCommitCallbacks(static failure => Assert.Fail(failure.ToString()));
+            again.RunProvenCommitCallbacks(static (_, failure) => Assert.Fail(failure.ToString()));
 
             (Delegate callback, Exception failure) = Assert.Single(failed);
             Assert.Same(failing, callback);

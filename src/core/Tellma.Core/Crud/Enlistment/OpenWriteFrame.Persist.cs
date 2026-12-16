@@ -155,7 +155,9 @@ namespace Tellma.Core.Crud.Enlistment
             }
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
-                // The probe found an inserted row: the batch committed, its response lost with the connection.
+                // The probe found an inserted row: the batch committed, its response lost with the
+                // connection. What the groups' composers announce without the results is announced first.
+                _run.AnnounceProvenCommitOf();
                 outcome = null;
             }
             catch (DataAccessAmbiguousException ambiguous)
@@ -220,6 +222,7 @@ namespace Tellma.Core.Crud.Enlistment
         /// <returns>A task that completes when the batch is composed.</returns>
         private ValueTask ComposeAsync(ConnectedUser user, IDataBatch batch)
         {
+            _run.PersistingOf(batch);
             return ComposeOntoAsync(user, batch);
         }
 
@@ -263,6 +266,19 @@ namespace Tellma.Core.Crud.Enlistment
             public static void AuthorizeFor(IDataBatch batch, IReadOnlySet<TableName> tables)
             {
                 Authorize(batch, tables);
+            }
+
+            /// <summary>Remembers the persist batch being composed, whose proven-commit announcements run if only the probe proves its commit.</summary>
+            /// <param name="batch">The persist batch.</param>
+            public void PersistingOf(IDataBatch batch)
+            {
+                Persisting(batch);
+            }
+
+            /// <summary>Runs the announcements of the persist batch whose commit only the probe proved, once.</summary>
+            public void AnnounceProvenCommitOf()
+            {
+                AnnounceProvenCommit();
             }
 
             /// <summary>Logs and counts a commit callback that a statement of the work's own registered and that failed.</summary>

@@ -480,7 +480,7 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
       margin: 0;
       padding-inline: var(--page-header-padding-x);
       overflow: hidden;
-      color: var(--text-default);
+      color: var(--text-body);
       text-overflow: ellipsis;
       white-space: nowrap;
     }

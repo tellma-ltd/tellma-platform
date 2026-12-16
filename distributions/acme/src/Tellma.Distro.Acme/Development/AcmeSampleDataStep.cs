@@ -14,6 +14,7 @@ using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Email;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Localization;
@@ -35,9 +36,11 @@ namespace Tellma.Distro.Acme.Development
     ///     currencies, the customers with some pictures and contacts, the <c>Sales</c>, center
     ///     readers', customer editors', invoice approvers', user readers' and auditors' roles, the
     ///     end-to-end principals, a new and an invited user, and the sales invoices), then closes
-    ///     the oldest invoices, deactivates some customers and centers, and assigns the newest
-    ///     invoices to the first administrator, so the assignments tray and the home lists have rows
-    ///     on the first sign-in. Outside Development it records its completion and writes nothing.
+    ///     the oldest invoices, deactivates some customers and centers, assigns the newest invoices
+    ///     to the first administrator, so the assignments tray and the home lists have rows on the
+    ///     first sign-in, and enqueues a sample outgoing email with an inline image, due a year
+    ///     later. Outside
+    ///     Development it records its completion and writes nothing.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -72,10 +75,11 @@ namespace Tellma.Distro.Acme.Development
         ///     administrator's assigned invoices, 6 the tabs tester, 7 the two session testers, the
         ///     invoice approvers' role and the assignment flows' four approvers, and 8 the
         ///     administration pages' stewards, auditors and expiring auditors, the user readers' and
-        ///     auditors' roles, and the new and the invited user; a re-run at this version inserts what
-        ///     a tenant provisioned at an earlier version lacks.
+        ///     auditors' roles, and the new and the invited user, and 9 the access tester and the
+        ///     sample outgoing email; a re-run at this version inserts what a tenant provisioned at an
+        ///     earlier version lacks.
         /// </summary>
-        public const int StepVersion = 8;
+        public const int StepVersion = 9;
 
         /// <summary>The most keys one <c>in</c> list names, the query language's ceiling on list items.</summary>
         private const int KeysPerList = 128;
@@ -146,6 +150,7 @@ namespace Tellma.Distro.Acme.Development
             int newInvoices = await InvoicesAsync(services, customers).ConfigureAwait(false);
             await DeactivateCentersAsync(services).ConfigureAwait(false);
             await AssignInvoicesAsync(services, context.AdminEmail).ConfigureAwait(false);
+            await SampleEmailAsync(services, time).ConfigureAwait(false);
             AcmeLog.SampleDataProvisioned(logger, context.Tenant.Id, newCurrencies, newCustomers, newRoles, newUsers, newInvoices);
         }
 
@@ -541,6 +546,7 @@ namespace Tellma.Distro.Acme.Development
                 (AcmeDevelopmentPrincipals.AuditorArabic, roles[AcmeSampleData.UserReadersRoleCode]),
                 (AcmeDevelopmentPrincipals.ExpiringEnglish, roles[AcmeSampleData.UserReadersRoleCode]),
                 (AcmeDevelopmentPrincipals.ExpiringArabic, roles[AcmeSampleData.UserReadersRoleCode]),
+                (AcmeDevelopmentPrincipals.AccessTester, sales),
             ];
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {
@@ -805,6 +811,47 @@ namespace Tellma.Distro.Acme.Development
                     .Select(invoice => new AssignmentRequest(InvoiceResource, invoice.Value, assignee, Caption: new AssignmentCaption(Code: invoice.Key))),
             ];
             await services.GetRequiredService<IAssignments>().AssignAsync(requests).ConfigureAwait(false);
+        }
+
+        // Spec 0022's outbox as a feature's own code uses it: the request enlisted with the step's open
+        // frame and persisted by the step, so the row, its staged attachment and its sending job commit
+        // together. The job is due a year after the run, so no host sends the email unasked: a host
+        // whose blob store is not the migrator's (a test host's, in memory) would otherwise reject it
+        // for its missing attachment and tell every administrator.
+        /// <summary>
+        ///     Enqueues the sample outgoing email the tenant lacks: an HTML email with an inline image,
+        ///     due a year after the run, so the outgoing emails' pages show a real email's body, its
+        ///     <c>cid:</c> image and its attachment from the first run while it waits. Found by its
+        ///     subject, so a re-run never enqueues it twice.
+        /// </summary>
+        /// <param name="services">The scope's services.</param>
+        /// <param name="time">The clock the email's send-after instant counts from.</param>
+        /// <returns>A task that completes when the email is enqueued, or found.</returns>
+        private static async Task SampleEmailAsync(IServiceProvider services, TimeProvider time)
+        {
+            // --- Found by its subject: a stored email is kept as it is ---
+            EntityService<OutgoingEmail, int> emails = services.GetRequiredService<EntityService<OutgoingEmail, int>>();
+            Dictionary<string, int> stored = await FindAsync(emails, nameof(OutgoingEmail.Subject), [AcmeSampleData.SampleEmailSubject]).ConfigureAwait(false);
+            if (stored.Count > 0)
+            {
+                return;
+            }
+
+            // --- The email: its HTML shows the logo inline by its content id, and its text stands alone ---
+            EmailEnqueueRequest request = new(new EmailMessage
+            {
+                To = [new EmailAddress(AcmeSampleData.SampleEmailRecipient, "Acme Accounts")],
+                Subject = AcmeSampleData.SampleEmailSubject,
+                TextBody = "Your statement for this month is ready. Thank you for your business.",
+                HtmlBody = $"""<!DOCTYPE html><html><body><p><img src="cid:{AcmeSampleData.SampleEmailContentId}" alt="Acme" width="64" height="64"></p><p>Your statement for this month is ready.</p><p>Thank you for your business.</p></body></html>""",
+                Attachments = [new EmailAttachment(AcmeSampleData.SampleEmailImageName, PortraitContentType, SamplePortraits.Png(0), AcmeSampleData.SampleEmailContentId)],
+                Audience = EmailAudience.External,
+            }, SendAfter: time.GetUtcNow().AddDays(AcmeSampleData.SampleEmailDelayDays));
+
+            // --- Enlisted with the step's frame, then persisted with its sending job ---
+            IOpenWriteHost host = services.GetRequiredService<IOpenWriteHost>();
+            _ = await services.GetRequiredService<IEmailOutbox>().EnqueueAsync(host, [request]).ConfigureAwait(false);
+            _ = await host.PersistAsync().ConfigureAwait(false);
         }
     }
 }

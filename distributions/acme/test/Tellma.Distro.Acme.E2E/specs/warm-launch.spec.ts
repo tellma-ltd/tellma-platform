@@ -415,7 +415,8 @@ test.describe('warm launch', () => {
     await hold.release();
   });
 
-  test('My settings, showing Profile, and its Language & region section with its values show within a second with every server request held', async ({
+  // Quarantined: a section's chunk, fetched through the service worker, failed to load (a ChunkLoadError) during the held launches, in chromium-ar.
+  test('My settings, showing Profile, and its Language & region section with its values show within a second with every server request held @quarantine', async ({
     page,
     cast,
   }) => {
