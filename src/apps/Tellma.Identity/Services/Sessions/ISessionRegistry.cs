@@ -86,6 +86,16 @@ namespace Tellma.Identity.Services.Sessions
         Task MarkNotifiedAsync(string sid, string clientId, CancellationToken cancellationToken);
 
         /// <summary>
+        ///     Whether a session is in the store and has not ended: the check every use of a session
+        ///     cookie makes, so a cookie kept past a sign-out, a "sign out everywhere" or the prune of
+        ///     its session no longer signs anyone in.
+        /// </summary>
+        /// <param name="sid">The session identifier.</param>
+        /// <param name="cancellationToken">Aborts the operation.</param>
+        /// <returns>True when the session is active; false when it has ended or its row is gone.</returns>
+        Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken);
+
+        /// <summary>
         ///     Records that an active session was just observed at the authority, so its idle
         ///     clock tracks the SSO cookie's rather than lagging it. A terminated session is not
         ///     revived: a request still carrying a signed-out cookie must not undo the sign-out.

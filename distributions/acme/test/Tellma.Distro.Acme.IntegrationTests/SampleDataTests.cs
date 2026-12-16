@@ -218,6 +218,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.SandboxOnly.Email}';"));
                 }
 
+                // The state tests' administrator is a user of its own tenant alone.
+                Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.StateTester.Email}';"));
+
                 foreach (AcmeDevelopmentPrincipal principal in individuals)
                 {
                     // The sandbox's sales representative may have signed in by now, which joins it.
@@ -423,6 +426,39 @@ namespace Tellma.Distro.Acme.IntegrationTests
             }
 
             Assert.Equal(added.Length, await ScalarAsync<int>(acme.CatalogConnectionString, $"SELECT COUNT(*) {addedHints} AND [IsActive] = 1;"));
+        }
+
+        /// <summary>
+        ///     The state tests' tenant, provisioned with the state tester as its first administrator,
+        ///     holds the sample data but no other individual, so no other principal's sign-in lists it.
+        /// </summary>
+        /// <returns>A task that completes when the tenant is checked.</returns>
+        [Fact]
+        public async Task The_state_tests_tenant_holds_its_administrator_and_no_other_individual()
+        {
+            AcmeMigrator acme = new(sql, "acme_sample_state");
+            AcmeDevelopmentPrincipal tester = AcmeDevelopmentPrincipals.StateTester;
+            string tenant = AcmeDevelopmentPrincipals.StateTenantId.ToString(CultureInfo.InvariantCulture);
+            MigratorResult migrated = await acme.RunAsync("migrate", "--catalog-only");
+            Assert.True(migrated.ExitCode == MigratorExitCodes.Converged, migrated.ToString());
+            MigratorResult provisioned = await acme.RunAsync(
+                "provision", "--tenant", tenant, "--name", "Acme State", "--category", "Live", "--admin-email", tester.Email, "--admin-subject", tester.Subject);
+            Assert.True(provisioned.ExitCode == MigratorExitCodes.Converged, provisioned.ToString());
+
+            // --- The sample data, and of the individuals the sample data binds, the state tester alone, an administrator ---
+            string db = acme.TenantConnectionString(AcmeDevelopmentPrincipals.StateTenantId);
+            Assert.Equal(AcmeSampleData.CustomerCount, await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [acme].[Customers];"));
+            string emails = string.Join(", ", AcmeDevelopmentPrincipals.Individuals.Select(static principal => $"N'{principal.Email}'"));
+            Assert.Equal([tester.Email], await ColumnAsync(db, $"SELECT [Email] FROM [core].[Users] WHERE [Email] IN ({emails});"));
+            Assert.Equal(1, await ScalarAsync<int>(
+                db,
+                "SELECT COUNT(*) FROM [core].[RoleMemberships] AS M JOIN [core].[Users] AS U ON U.[Id] = M.[UserId] JOIN [core].[Roles] AS R ON R.[Id] = M.[RoleId] "
+                + $"WHERE U.[Email] = N'{tester.Email}' AND R.[Code] = N'{AdministratorRoleCode}';"));
+
+            // --- The catalog lists the tenant for the state tester's sign-in and for no other individual's ---
+            Assert.Equal(
+                [tester.Subject],
+                await ColumnAsync(acme.CatalogConnectionString, $"SELECT [Subject] FROM [catalog].[TenantMemberships] WHERE [TenantId] = {tenant} AND [IsActive] = 1;"));
         }
 
         /// <summary>

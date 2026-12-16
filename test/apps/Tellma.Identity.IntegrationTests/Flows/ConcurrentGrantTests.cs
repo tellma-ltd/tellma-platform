@@ -197,12 +197,12 @@ namespace Tellma.Identity.IntegrationTests.Flows
         }
 
         [Fact]
-        public async Task A_grant_under_a_session_whose_row_was_pruned_asks_the_client_to_sign_in_again()
+        public async Task A_grant_under_a_session_whose_row_was_pruned_asks_the_user_to_sign_in_again()
         {
             // The session ended, and the sweep deleted its row once it was past retention, while the
-            // browser kept its cookie, which the authority's cookie validation still accepts. The
-            // grant must not register the client under the missing row: it is refused as an ended
-            // session's grant is, telling the client to sign the user in again, and nothing is recorded.
+            // browser kept its cookie. The authority's cookie validation refuses a cookie whose session
+            // is gone, so the grant runs signed out: the user is sent to the sign-in page, the client
+            // is not registered under the missing row, and nothing is recorded.
             using StandaloneFactory factory = CreateFactory("idgrantpruned");
             using OidcFlowClient flow = factory.CreateFlowClient();
             await ConsentTests.SignInAsync(factory, flow, "pruned@example.com");
@@ -210,7 +210,10 @@ namespace Tellma.Identity.IntegrationTests.Flows
 
             using HttpResponseMessage response = await AuthorizeAsync(flow, Tenant17);
 
-            AssertLoginRequired(response);
+            // The sign-in page's address is relative: its path is what precedes the query.
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Uri location = response.Headers.Location!;
+            Assert.Equal("/Identity/Account/Login", location.IsAbsoluteUri ? location.AbsolutePath : location.OriginalString.Split('?')[0]);
             Assert.Empty(await RegisteredAuthorizationIdsAsync(factory));
         }
 

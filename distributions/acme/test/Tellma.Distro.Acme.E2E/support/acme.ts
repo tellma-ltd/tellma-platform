@@ -81,6 +81,8 @@ export const ACME_PRINCIPALS = {
   saraAr: 'sara-ar@localhost',
   /** The Arabic assignment flows' counterpart of {@link ACME_PRINCIPALS.farah}, whose account reads Arabic. */
   farahAr: 'farah-ar@localhost',
+  /** The administrator of the state tests' tenant (9) alone, whom only the flows that change its state sign in as. */
+  state: 'state@localhost',
 } as const;
 
 /** The seeded tenants. */

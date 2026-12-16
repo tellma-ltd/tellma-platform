@@ -139,6 +139,14 @@ namespace Tellma.Identity.Services.Sessions
         }
 
         /// <inheritdoc />
+        public Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(sid);
+
+            return context.Set<IdentitySession>().AnyAsync(s => s.Sid == sid && s.TerminatedUtc == null, cancellationToken);
+        }
+
+        /// <inheritdoc />
         public Task TouchAsync(string sid, CancellationToken cancellationToken)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sid);
@@ -270,12 +278,6 @@ namespace Tellma.Identity.Services.Sessions
                 .Include(static c => c.Authorizations)
                 .Where(c => sids.Contains(c.Sid))
                 .ToListAsync(cancellationToken);
-        }
-
-        /// <summary>Whether a session is in the store and has not ended.</summary>
-        private Task<bool> IsActiveAsync(string sid, CancellationToken cancellationToken)
-        {
-            return context.Set<IdentitySession>().AnyAsync(s => s.Sid == sid && s.TerminatedUtc == null, cancellationToken);
         }
 
         /// <summary>

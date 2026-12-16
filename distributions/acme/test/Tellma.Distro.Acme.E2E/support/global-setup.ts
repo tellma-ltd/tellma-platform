@@ -7,7 +7,6 @@ import { type BrowserContext, chromium } from '@playwright/test';
 import { tmE2eHost, tmSignInToIdentityAs } from '@tellma/core-testing/e2e';
 
 import { ACME_ARABIC_READERS } from './acme';
-import { signInFreshOnFailure } from './session';
 
 // The run's one-time setup, after the e2e host is up: the Arabic project's
 // principals read Arabic. The development seed creates every account in
@@ -49,8 +48,9 @@ export default async function globalSetup(): Promise<void> {
  * @returns A promise that settles once the account reads Arabic.
  */
 async function readArabic(context: BrowserContext, principal: string): Promise<void> {
-  // A session tester's kept sign-in may be one an earlier run's sign-out ended.
-  await signInFreshOnFailure(principal, () => tmSignInToIdentityAs(context, principal));
+  // A session tester's kept sign-in may be one an earlier run's sign-out ended: the identity
+  // engine then asks for a sign-in, and the harness signs in with an email code.
+  await tmSignInToIdentityAs(context, principal);
   const page = await context.newPage();
   await page.goto(PROFILE_PAGE);
 
