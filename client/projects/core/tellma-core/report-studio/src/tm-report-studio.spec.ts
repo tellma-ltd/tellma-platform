@@ -469,15 +469,27 @@ describe('the report studio', () => {
         inserts.mockRestore();
         appends.mockRestore();
       }
-      await tmSettle();
 
       expect(inserted.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
         { name: 'tm-studio-definition', laidOut: 0 },
         { name: 'tm-studio-preview', laidOut: 0 },
       ]);
-      // Bound, the definition shows its sections and the preview its toolbar.
+      // Each block's render runs one update pass: that pass alone binds what shows the definition's sections and the
+      // preview's toolbar, every section named, none left hidden.
+      const unnamed = (): number => document.querySelectorAll('tm-studio-definition .tm-studio-definition__section:not([aria-labelledby])').length;
       expect(document.querySelector('tm-studio-definition [data-section="general"]')!.getClientRects().length).toBe(1);
       expect(document.querySelector('tm-studio-preview [role="toolbar"]')!.getClientRects().length).toBe(1);
+      expect(unnamed()).toBe(0);
+
+      // Every report type's own sections are named too.
+      await tmSettle();
+      const harness = await studio();
+      for (const kind of ['Summary', 'Pivot', 'Chart']) {
+        await harness.switchKind(kind);
+        await tmSettle();
+        expect(await harness.getKind()).toBe(kind);
+        expect(unnamed()).toBe(0);
+      }
     });
 
     it("prefixes a copy's titles with Copy of", async () => {
