@@ -386,6 +386,15 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-531 — PC-B12 batch review: deviations (2026-12-15)
+
+PC-B12 reviewed the rest of Tier 3 (PC-206…PC-217). It found 0 blocking, 1 major and 2 minor issues, all fixed. It landed at a5f2f931 with CI 49744299517 green, after re-merging past the PC-F222 line stop. The verdicts are in reviews/PC-B12.md. Its deviations:
+- **New dev principal:** a new development sign-in, `access@localhost`, is added. Acme's sample-data step v9 adds it, plus a sample outgoing email that stays Pending for a year.
+- **Pushback:** the fixer pushed back on finding L1-B12-E2E-1, which expected a Sent badge. The flow asserts Pending, matching the sample email above.
+- **Ledger corrections:** the carry cells for PC-165, PC-171 and PC-179 are corrected. The pin flow now uses the Preferences dialog, and the three multi-tab fixmes are now written.
+
+With PC-B12, every batch review (PC-B01…PC-B12) is done, and so is Tier 3. Remaining work: fix items in batches of five (D-517), and Ahmad's open rulings.
+
 ## D-530 — PC-FB10: launcher ranking and the narrow search toolbar (questions for Ahmad)
 
 - **Launcher order (0027 §9.4):** PC-FB10 ranks a match on a page's label or title above a match on its synonyms alone, within each match class. So the Arabic credit-exposure title now lists the report above the credit review page (PC-F184). The reviewer adds one effect: a pin or recent page matched by its title now ranks above an entry found only through a synonym. **Accept, and amend 0027 §9.4?**
