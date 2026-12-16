@@ -90,10 +90,8 @@ they cite. All of the work is in one commit on `pc/PC-FB12`.
   - Users can hit this: a leader suspended just after it hides, and a follower shown in that
     moment.
 - Fix:
-  - Each probe now carries an id (`leader.probe.id`, a `Math.random()` number: it only has to
-    differ from the other probes of the tenant's tabs, and a string id built from
-    `crypto.getRandomValues` took `./leader` to 4.16 KB, over its 4.1 ceiling; the number keeps it
-    at 4.08).
+  - Each probe now carries an id (`leader.probe.id`; a `Math.random()` number in the first
+    commit, a `crypto.randomUUID()` string since fix1, R1-2).
   - The leader echoes the id in its answer (`hub.status.answers`). Every other report it posts
     carries `answers: null`.
   - A follower counts as the answer only a report that echoes its probe's id. It still mirrors
@@ -228,3 +226,218 @@ build; e2e with `--retries 0`.
 3. The PC-F155 clock move: that starting the phase-1 and phase-3 clocks before `bringToFront`
    cannot let a sync from the previous phase count.
 4. The PC-F158 drop and the PC-F143 Alt+ArrowDown re-attribution, against D-517 and D-481.
+
+## Review 1
+
+Reviewed commit fb859756 by reading the diff, the touched unit and e2e specs, spec 0025 §6.2, §7.2-§7.4
+and §8.7, the LEDGER rows of the five items, the Flaky table, D-011, D-481 and D-517. Nothing was
+built or run (D-424); where a claim needs a run, the finding says so.
+
+Judged and accepted without a finding:
+
+- PC-F116 (no change): the failure's 30 -> 38 -> 30 px is exactly the sm-to-md step, 75877b48 is an
+  ancestor of 2f46dcd1 (so the failing run predates the fix), and 2f46dcd1's `tm-pager.css` rule
+  plus its sm/md/lg unit test cover the one-frame unsized select. The product fix is the right
+  place (D-011). See R1-5 for the second Flaky row tied to this item.
+- PC-F156 wire and mixed builds: both fields are optional, the bus validates only `v` and `type`
+  (`tm-tab-bus.ts` `#channel`), so an older tab ignores them; an older follower counts the new
+  leader's `answers: null` report as before, and a new follower counts an older leader's report
+  (no field) as before. `Math.random()` is unique enough among one user's tabs. The two fields
+  extend 0025 §6.2 and change §7.3 step 2's wording; `docs/` cannot be edited (PLAN.md §7.1 item 5),
+  so Deviation 1 is the right record. ARCHITECTURE.md has no bus catalogue.
+- PC-F143 `rendered(page)`: the stale read is a test race, not a product bug. Enter and the bulk
+  write act on the highlight signal (the write carried the true row), and the rendered DOM catches
+  up on the scheduler's next timeout or frame; a frame's lag after a key is normal rendering.
+  `toHaveCount(1)` after the helper also waits out a virtualized window that has not yet rendered
+  the new row (count 0), so the helper only has to rule out the pre-render row, which it does.
+- PC-F143 Alt+ArrowDown: keeping the quarantine under PC-F141 (parked, D-481) fits D-517's drop rule.
+- PC-F155 clock move: starting `shown` and `returned` before `bringToFront` only widens each
+  window by the bring-to-front time. Every check on those windows (`every(... === leader)`, the
+  5 s first-sync bound at :136) gets stricter, not looser, and the previous phase is the all-hidden
+  one whose emptiness :127 has just asserted. It hides no product timing bug.
+- PC-F158 drop: not reproduced across the named candidates, and the next step is a CI-side probe;
+  D-517 allows the drop, and the quarantines stay.
+
+### Findings
+
+**R1-1 (major) The new answer rule lets a follower steal from a healthy leader that has just been
+granted the lock.** `client/projects/core/tellma-core/leader/src/tm-leader-election.ts:495`, with
+`tm-leadership.ts:203` (the constructor's `#post()`, now `answers: null`).
+- Before this change, a new leader's first report counted as the answer to any pending probe. Now
+  it does not, and a probe that the new leader never answered stays unanswered.
+- Failure scenario: tab C is granted the lock (A closed, or C is the first of several tabs restored
+  at once), but its main thread is busy, so C's lock callback task has not run yet when B's
+  `leader.probe` task reaches it. C, still a follower, ignores the probe (`term.leadership?.probe`
+  is a no-op). B's `locks.query()` already reports C as the holder, so `probe.holder === C`. C's
+  `#granted` then posts `hub.status { answers: null }`, which B mirrors but does not count. After
+  5 s, B (visible) finds `!probe.answered`, the jitter passes, the holder is still C, and B steals
+  with `stolen-hung` from a leader that is not hung. C's connection is torn down and it requeues.
+  This breaks §7.3's "steals only from a leader that is hung", and old code did not do it.
+- The window needs the probe to reach C before C's own grant callback. That is narrow for a
+  close-and-switch, but wider for tabs booting together, where both tasks queue behind boot work.
+- Suggested fix: when the hung timer fires and a report arrived after the probe was posted (any
+  `hub.status`, prompted or not), probe once more instead of stealing, as `#candidate` already does
+  for a changed holder. A hung leader still loses the lock 5 s later, so PC-F156 stays fixed (its
+  e2e has a 20 s budget; this needs to be confirmed by running it). Alternatively, let a tab that
+  wins the lock echo the probes it heard as a follower in the last 5 s. Add a unit test: the new
+  leader's unprompted first report arrives after b's probe, with the holder unchanged, and b must
+  not steal.
+
+**R1-2 (minor) The suite cannot tell one probe's id from another's, so "only this probe's answer
+counts" is untested.** `tm-leader-election.spec.ts:68` mocks `Math.random` to return 0 for every
+test (0.99 in one), and `tm-leader-election.ts:356` draws the probe id from `Math.random()`.
+- Every probe in the suite therefore has the same id. The two new tests send only `answers: null`
+  and `undefined`. A mutation that counts any numeric `answers` (`message.answers !== null`)
+  passes the whole suite.
+- Untested failure scenario: the PC-F156 race with a numbered report, for example the leader's
+  answer to b's previous probe, or to another follower's probe, posted before b's new probe and
+  delivered after it, would count as b's answer if the id match broke.
+- Suggested fix: take the id from a source the jitter mock does not drive (for example one
+  `Math.random()` per tab plus a per-tab counter, or an injectable id source), and add a test in
+  which a report answering another id arrives after b's probe and b still steals after 5 s.
+
+**R1-3 (minor) The un-quarantined Space flow cleans up the customer it read, not the one the
+write changed, so a remaining stale read leaves a shared seed customer inactive.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/keyboard-only.spec.ts:229-233`, `:266`,
+`:271`, with the afterEach at `:196-208`.
+- `bulkId` is the id read from the highlighted row. In the CI failures that read was one row behind
+  (ar: read 1031, the write carried 1032). The `ids: [id]` check then fails after the deactivate
+  has already run, and the afterEach reactivates 1031, not 1032. Customer 1032 stays inactive for
+  every later test on tenant 2.
+- This predates the change, but lifting the quarantine moves the flow into the PR tier. If
+  `rendered(page)` is ever not enough (the review notes' own open risk: a render later than one
+  frame), the failure now pollutes shared data as well as failing.
+- Suggested fix: set `bulkId` from the write itself (`response.request().postDataJSON().ids`)
+  before any assertion. Optionally, replace the timing wait with a web-first check of the
+  intended row, since each flow knows its press count. For example, `BULK_ROW` is the row the flow
+  means: assert that row is the highlighted one (by `aria-rowindex` or `gridRows(page).nth(...)`)
+  before reading its key. Playwright then polls for it, with no reliance on the scheduler.
+
+**R1-4 (minor) PC-F155's open Windows shape, and the matching hidden-leader-soak failure, are left
+failing in the nightly, unquarantined and partly untracked.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/multi-tab-polling.spec.ts:112-113` and
+`:123-124` (the `:110` shape); `hidden-leader-soak.spec.ts:71`.
+- The review notes record that the `:110` shape fails on the Windows nightly, often on both
+  attempts, and that hidden-leader-soak:71 fails the same way in 4 of 11 nightlies. Neither is
+  quarantined. The notes say "the test stays @nightly, unquarantined".
+- D-011 and D-517 say that a flaky test is root-caused or quarantined and tracked in Flaky. The
+  LEDGER row offered "scope the test with a reason". The Windows nightly therefore stays red each
+  night for known causes, which hides new failures in the same job. hidden-leader-soak:71 has no
+  LEDGER fix row or Flaky row, and the deviations list does not name it as a new item.
+- Suggested fix: tag both flows `@quarantine` with a comment naming the Windows real-tabs window
+  question, or skip them on Windows with that reason. List hidden-leader-soak:71 under Deviations
+  as an untracked failure, so the orchestrator adds a Flaky row and folds it into PC-F155's
+  remaining item. The `Browser.getWindowForTarget` assertion the notes propose would make the next
+  failure name its cause, and it is cheap to add now.
+
+**R1-5 (minor) The second Flaky row tied to PC-F116 is not addressed.** LEDGER Flaky table, the
+row "layout-shift ... (chromium, local): cold load missed the 5 s heading wait under
+holdSelectChunks' route.fetch proxy and local load ... PC-F116 (same test; investigate together)".
+- The review notes close PC-F116 on the CI shift alone. This second shape is a different symptom
+  (a 5 s heading wait missed under the chunk-holding proxy, not a shift), and nothing in the notes
+  says whether it recurred in the 10 local runs or what caused it.
+- Suggested fix: say in the review file whether that shape was seen and what explains it (for
+  example local load on the PC-131 run). If it is unexplained, keep it as an open Flaky row under a
+  new item, rather than letting it close with PC-F116.
+
+### Responses
+
+All five findings are addressed in the commit `PC-FB12: fix1`.
+
+- **R1-1 (fixed).** `TmProbe.answered` now has three states: `undefined` while no `hub.status`
+  has arrived since the probe, `false` once one arrived that was not the answer, and `true` once
+  the answer arrived. When the hung timer fires and the probe heard a report but no answer, the
+  follower probes once more instead of stealing (`tm-leader-election.ts`,
+  the hung timer in `#probe`). A tab granted the lock after the probe reached it answers the
+  second probe, so it keeps the lead. A hung leader posts nothing more, so it loses the lock 5 s
+  later: the PC-F156 race now steals after about 10 s plus the jitter, inside the e2e's 20 s.
+  - New unit test: "never steals from a leader granted the lock after the probe reached it, whose
+    first report arrives after the probe". The leader misses b's probe, an unprompted
+    `answers: null` report reaches b after it, b probes again at 5 s, and nobody steals in the
+    next minute.
+  - The two tests from the first commit now expect the second probe before the steal (10 s, not
+    5 s).
+  - Mutation check: with the re-probe disabled, the new test and the stale-report test fail
+    (2 failed, 58 passed).
+  - hung-leader on webkit and chromium passed 10 of 10 with the second probe (below).
+- **R1-2 (fixed).** The probe id is now `crypto.randomUUID()`, which the suite's `Math.random`
+  mock does not drive, so every probe in the suite has its own id. The fields are now strings
+  (`leader.probe.id`, `hub.status.answers`; `core.api.md` approved again).
+  - The tab bus already draws its own id with `crypto.randomUUID()`, so the app already needs the
+    secure context the call takes.
+  - A `Uint32Array` from `crypto.getRandomValues` took `./leader` to 4.13 KB, over its 4.1 ceiling.
+    The UUID and an optional `TmProbe.holder` (no `holder: undefined` written at each probe) bring
+    it to 4.10.
+  - New unit test: "never takes the answer to another probe as the answer to its own". The
+    leader's answer to b's first probe, carrying that probe's id, reaches b after b's next probe,
+    and the leader has hung. b probes again, then steals.
+  - Mutation check: counting any non-null `answers` fails it (1 failed, 59 passed).
+  - `@tellma/core/leader` is 4.10 of 4.1 KB, with no headroom left for the next change.
+- **R1-3 (fixed).** `keyboard-only.spec.ts`:
+  - The Space flow's cleanup now reactivates the ids the write carried. `bulkIds` starts as the
+    row read, so the cleanup runs even if the write never answers. It is replaced by the write
+    request's `ids` as soon as the response arrives, before any assertion.
+  - The flow now asserts the intended row with a polling check,
+    `toHaveAttribute('aria-rowindex', String(BULK_ROW[lang] + 2))` (view index plus the header
+    row and the 1-base), instead of the timing wait, before it reads the row's key and id.
+  - The first keyboard-only flow and the type-to-search flow keep `rendered(page)`. Neither knows
+    its resting row's index as directly: type-to-search's sits on the second page of results.
+- **R1-4 (fixed: scoped off Windows).** multi-tab-polling and hidden-leader-soak now skip on
+  Windows (`process.platform === 'win32'`), with a comment and a skip reason that name the open
+  cause: on the Windows runner, real tabs do not always hide one another.
+  - I chose this over `@quarantine` because the quarantine job runs on ubuntu alone. A
+    quarantine would only take both flows off the Linux nightly, where they pass (multi-tab-
+    polling's one Linux failure was the `:133` race fixed in the first commit), and it would
+    gather no Windows evidence.
+  - The `Browser.getWindowForTarget` check is not added. With the flows skipped on Windows, it
+    would run only where the tabs already share a window. The follow-up item should add it when
+    it lifts the skip, in a dispatched Windows run.
+  - hidden-leader-soak:71 is listed under Deviations below as an untracked failure for a new
+    Flaky row.
+- **R1-5 (addressed; fixed for the cheap part).** The second Flaky row (chromium, local, PC-131
+  impl run: the 5 s heading wait missed under `holdSelectChunks`) was not seen in this batch's
+  runs: the pager flow passed 10 of 10 in the first commit, and the describe's three flows 30 of 30 in this one. Its cause
+  is the load itself:
+  - The describe blocks the service worker, so the page loads cold.
+  - Every `*.js` file then passes through the hold's `route.fetch` proxy in the test process.
+  - On a machine running other suites (the PC-131 run), the first frame can take more than the
+    5 s Chromium default.
+  - The held chunk carries only the select, which the heading does not need. A miss caused by the
+    hold itself would fail every run, not one in a rerun.
+  - The heading waits of the pager flow and the two view-toggle flows in the same describe now
+    allow `COLD_LOAD_MS` (15 s), with a comment saying why. Nothing the flows judge (the
+    stand-in's box and the shifts after the release) is loosened.
+  - search-page.spec.ts:88 has the same cold-load shape under `holdSelectChunks` but no recorded
+    failure, so it is left as it is.
+
+#### Tests run locally in fix1
+
+All on Windows, against the local e2e host serving this commit's Release build; e2e with
+`--repeat-each 5 --retries 0`.
+
+- Client `lint`, `typecheck`, `typecheck:emitted`: pass.
+- `ng test core`, the leader and state suites (D-490 wrapper): 297 of 297. Mutation checks: the
+  re-probe disabled fails 2; any non-null `answers` counted fails 1.
+- `ng build core`, then `size:check`: OK, `@tellma/core/leader` 4.10 of 4.1.
+- `api:check`: drift in `core.api.md`, the two fields now `string`; approved after reading the
+  normalized diff.
+- Acme Release build: initialJs 245.28, searchRoute 120.81, detailsRoute 92.52,
+  corePrimaryFirstFrame 56.54; all within budget.
+- E2E lint (prettier) and typecheck: pass for the changed files.
+- hung-leader on webkit and chromium: 10 of 10.
+- keyboard-only, every non-quarantined test, chromium and chromium-ar: 30 of 30.
+- layout-shift "with the worker blocked" (pager and both view toggles), chromium and
+  chromium-ar: 30 of 30.
+- multi-tab-polling and hidden-leader-soak now skip on Windows, which the local run confirmed. To
+  check multi-tab-polling itself, a scratch copy without the skip line ran on chromium: 5 of 5, in parallel (about 5.5 min each), deleted afterwards.
+
+#### Deviations added in fix1
+
+5. multi-tab-polling and hidden-leader-soak are skipped on Windows (R1-4).
+   hidden-leader-soak.spec.ts:71 has no LEDGER row yet. The leader stays `visible` after the
+   follower opens, on the Windows nightly in 4 of the 11 nightlies checked (47511857229 …
+   49656533706). It is the same real-tabs window question as PC-F155's `:110` shape, and it needs
+   a Flaky row.
+6. A follower whose probe heard a report but no answer probes once more before it steals (R1-1),
+   so a hung leader is replaced after up to two hung waits (about 10 s plus the jitter) instead of
+   one. It extends the proposed spec 0025 §7.3 update in Deviation 1.

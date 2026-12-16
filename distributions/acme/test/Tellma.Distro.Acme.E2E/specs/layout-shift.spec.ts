@@ -24,6 +24,13 @@ import {
 // the support dialog keeps its geometry through its own work (spec 0026
 // §14).
 
+/**
+ * How long a cold load with the worker blocked may take to show the page's
+ * heading: every script of the page then comes from the network through the
+ * hold's route, which a busy machine slows past an assertion's usual wait.
+ */
+const COLD_LOAD_MS = 15_000;
+
 test.describe('layout shift', () => {
   test('a cold entry keeps its page stable while the session fits its synced identity', async ({
     page,
@@ -130,7 +137,9 @@ test.describe('layout shift', () => {
       const select = await holdSelectChunks(page);
 
       await page.goto('/1/customers');
-      await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible({
+        timeout: COLD_LOAD_MS,
+      });
       const standIn = page.locator('tm-pager .tm-pager__proxy');
       const next = page.locator('tm-pager .tm-pager__next');
       // The page settles first: its rows, the pager's status and the fonts.
@@ -176,7 +185,9 @@ test.describe('layout shift', () => {
         const segmented = await holdSegmentedChunks(page);
 
         await page.goto('/1/customers');
-        await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible({
+          timeout: COLD_LOAD_MS,
+        });
         const standIn = page.locator('.tm-search-view-standin');
         const refresh = page.locator('tm-page-header [data-tm-refresh]');
         // The page settles first: its rows, the pager's status and the fonts.

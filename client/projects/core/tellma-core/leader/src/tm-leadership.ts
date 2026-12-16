@@ -255,11 +255,11 @@ export class TmLeadership {
    *
    * @param id - The probe's id, which the report carries back; an older build's probe has none.
    */
-  probe(id?: number): void {
+  probe(id?: string): void {
     if (this.#stopped) {
       return;
     }
-    this.#post(id ?? null);
+    this.#post(id);
     this.#hub?.nudge();
     const next = this.#poll();
     // A probe a few milliseconds early still gets its poll, when it falls due.
@@ -456,9 +456,10 @@ export class TmLeadership {
   /**
    * Reports the connection to this tab and the others (§7.4).
    *
-   * @param answers - The id of the probe the report answers; `null` for a report no probe asked for.
+   * @param answers - The id of the probe the report answers; `null` for a report no probe asked for,
+   *   or for a probe of an older build, which carries no id.
    */
-  #post(answers: number | null = null): void {
+  #post(answers: string | null = null): void {
     const leaderVisible = this.#host.visible();
     this.#leader.ɵhubStatus.set({ state: this.#state, since: this.#since, leaderVisible });
     this.#bus.post({ type: 'hub.status', tenantId: this.#t, status: this.#state, since: this.#since, leaderVisible, answers });

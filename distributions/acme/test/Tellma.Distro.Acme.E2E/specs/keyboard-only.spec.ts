@@ -176,13 +176,13 @@ test.describe('keyboard only', () => {
   });
 
   test.describe('the selection', () => {
-    /** The customer the flow deactivates, by its id, once known. */
-    let bulkId: number | null = null;
+    /** The customers the flow deactivates, by their ids, once known: the ones its write carried. */
+    let bulkIds: readonly number[] | null = null;
     /** The `Tellma-Client` header the app sends, which a direct call to the API needs. */
     let client: string | null = null;
 
     test.beforeEach(async ({ page, cast }) => {
-      bulkId = null;
+      bulkIds = null;
       client = null;
       page.on('request', (request) => {
         client ??= request.headers()['tellma-client'] ?? null;
@@ -194,14 +194,14 @@ test.describe('keyboard only', () => {
 
     // However the flow ends, its customer is active again.
     test.afterEach(async ({ page }) => {
-      if (bulkId !== null && client !== null) {
+      if (bulkIds !== null && client !== null) {
         const response = await page.context().request.post('/2/api/web/customers/activate', {
           headers: {
             'Content-Type': 'application/json',
             'Tellma-Client': client,
           },
           data: JSON.stringify({
-            ids: [bulkId],
+            ids: bulkIds,
             returnEntities: false,
           }),
         });
@@ -223,8 +223,9 @@ test.describe('keyboard only', () => {
       for (let press = 0; press <= BULK_ROW[lang]; press++) {
         await page.keyboard.press('ArrowDown');
       }
-      // The row is read once the last key's move has rendered, never the row before it.
-      await rendered(page);
+      // The row is read once the highlight shows on the flow's row, never the row before it. Its
+      // aria-rowindex counts from 1 and the header row first.
+      await expect(highlighted(page)).toHaveAttribute('aria-rowindex', String(BULK_ROW[lang] + 2));
       await expect(highlighted(page)).toHaveCount(1);
       // The row's key in the grid, and its id from its link to its details page.
       const bulkKey = await highlighted(page).getAttribute('data-tm-key');
@@ -262,10 +263,12 @@ test.describe('keyboard only', () => {
             response.request().method() === 'POST' &&
             new URL(response.url()).pathname === `/2/api/web/customers/${verb}`,
         );
-        // From here on the clean-up reactivates the customer, however the flow ends.
-        bulkId = id;
+        // From here on the clean-up reactivates the customer, however the flow ends: the one the
+        // write carried, once it is known, so a wrong row never stays inactive.
+        bulkIds = [id];
         await chooseMenuItem(page, action);
         const response = await written;
+        bulkIds = (response.request().postDataJSON() as { ids?: number[] }).ids ?? bulkIds;
         expect(response.ok(), `the ${verb} write`).toBe(true);
         // The write carries the highlighted row alone.
         expect(response.request().postDataJSON()).toEqual(expect.objectContaining({ ids: [id] }));
@@ -275,7 +278,7 @@ test.describe('keyboard only', () => {
         await settled(page);
         await expect(highlighted(page)).toHaveAttribute('data-tm-key', bulkKey!);
       }
-      bulkId = null;
+      bulkIds = null;
     });
   });
 
