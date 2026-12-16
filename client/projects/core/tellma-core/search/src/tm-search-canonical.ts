@@ -111,10 +111,11 @@ export function tmSearchShownDefaults(setting: TmSearchSetting): readonly TmColu
 }
 
 /**
- * One column key planned against the page's entity, read as its declared
- * column, so it orders and filters as the shown column does: the column it
- * shows, or `null` when it does not resolve or the user may not read it.
- * The plan reports such a key as dropped, under the given source.
+ * One column key planned against the page's entity, as an order or a
+ * filter reads it: the column it shows, which neither orders nor filters
+ * when its declaration says so, or `null` when it does not resolve or the
+ * user may not read it. The plan reports such a key as dropped, under the
+ * given source.
  *
  * @param setting - The page's setting.
  * @param key - The column key.
@@ -122,7 +123,11 @@ export function tmSearchShownDefaults(setting: TmSearchSetting): readonly TmColu
  * @returns The column, or `null`.
  */
 export function tmSearchColumnPlan(setting: TmSearchSetting, key: string, source: TmColumnSource): TmColumnPlan | null {
-  return tmSelectPlan(setting.descriptor, [tmSearchColumnInput(setting.declaration, key)], [], { injector: setting.injector, source }).columns[0] ?? null;
+  // Only the declaration's `queryable: false` carries over: its `select` paths serve the cell, not the order or the
+  // filter, and planning them here would report their drops again under this key's source.
+  const declared = tmSearchColumnInput(setting.declaration, key);
+  const input: TmColumnInput<string> = typeof declared === 'object' && 'path' in declared && declared.queryable === false ? { path: key, queryable: false } : key;
+  return tmSelectPlan(setting.descriptor, [input], [], { injector: setting.injector, source }).columns[0] ?? null;
 }
 
 /**
