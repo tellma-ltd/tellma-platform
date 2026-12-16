@@ -386,6 +386,17 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-534 — PC-FB13: library budgets and the offline wording (2026-12-16)
+
+- **Library budgets.**
+  - **`/expression-editor`: raised from 8 to 8.25 KB under D-031** (measured at 8.09), after savings were taken first.
+  - **`/details`: the raise to 29.5 KB is withdrawn in fix1** (R1-1). It is above D-414's limit of 1.25 × 23 KB, and D-506's 29.25 KB interim is still waiting on Ahmad. The bytes are to be recovered, or the overrun reported here.
+- **One undo step in every engine.** PC-F126 takes a dropped name back with one undo in every engine, as my brief asked, not the two steps the row allowed for WebKit.
+- **New rows.**
+  - PC-F225: the search host has no error view when a chunk fails to load.
+  - PC-F226: /admin's and /support's chunk-error views reload the page even when offline.
+- **Question for Ahmad.** The new shared rule reloads the page after a failed module load when online, and keeps the error view when offline. **Should spec 0024 §11 say that, in place of its current offline wording?**
+
 ## D-533 — PC-FB12: leader probe wire fields (question for Ahmad)
 
 To fix a hung leader that was never replaced on WebKit (PC-F156), PC-FB12 adds two optional wire fields:
