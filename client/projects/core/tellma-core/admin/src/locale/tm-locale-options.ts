@@ -167,16 +167,25 @@ export function tmRegionsInScope(scope: TmRegionScope, active: TmLanguageMetadat
 }
 
 /**
- * A region's sample: `1234.5` and a date in the locale the region gives,
- * such as `١٬٢٣٤٫٥ · ١٩/٠٦/٢٠٢٦` for `ar-SA`.
+ * The date a region's sample writes: 21 August 2025, at noon UTC. Its day is
+ * above 12 and differs from its month and from its year's last two digits,
+ * in the Gregorian calendar and in the Persian, Hijri, Buddhist and Ethiopic
+ * ones a region's locale may write it in, so every sample shows its region's
+ * order of day, month and year. Today's date cannot: on a day such as 12
+ * December, day-first and month-first regions write the same digits.
+ */
+const SAMPLE_DATE = new Date(Date.UTC(2025, 7, 21, 12));
+
+/**
+ * A region's sample: `1234.5` and a fixed date in the locale the region
+ * gives, such as `١٬٢٣٤٫٥ · ٢١/٠٨/٢٠٢٥` for `ar-SA`.
  *
  * @param locale - The locale.
- * @param today - The date to write.
- * @param timeZone - The zone to read the date in.
  * @returns The sample.
  */
-export function tmRegionSample(locale: string, today: Date, timeZone: string): string {
+export function tmRegionSample(locale: string): string {
   const number = new Intl.NumberFormat(locale).format(1234.5);
-  const date = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(today);
+  // Read in UTC, so the date is the same one in every zone.
+  const date = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).format(SAMPLE_DATE);
   return `${number} · ${date}`;
 }

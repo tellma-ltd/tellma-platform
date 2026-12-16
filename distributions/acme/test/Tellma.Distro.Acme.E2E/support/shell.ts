@@ -89,7 +89,7 @@ export interface ShellText {
   readonly financials: string;
   /** The credit-review page's title. */
   readonly creditReview: string;
-  /** A word of the credit-review page's synonyms in the project's language. */
+  /** A word of the credit-review page's synonyms in the project's language, which no other page's label or title starts. */
   readonly creditSynonym: string;
   /** The sales invoices' plural label, the invoice bucket's heading. */
   readonly salesInvoices: string;
@@ -147,7 +147,7 @@ export const SHELL_TEXT: Readonly<Record<AcmeLanguage, ShellText>> = {
     sales: 'Sales',
     financials: 'Financials',
     creditReview: 'Credit review',
-    creditSynonym: 'exposure',
+    creditSynonym: 'limits',
     salesInvoices: 'Sales invoices',
     sandbox: 'Sandbox',
     back: 'Back',
@@ -190,7 +190,7 @@ export const SHELL_TEXT: Readonly<Record<AcmeLanguage, ShellText>> = {
     sales: 'المبيعات',
     financials: 'المالية',
     creditReview: 'مراجعة الائتمان',
-    creditSynonym: 'التعرض',
+    creditSynonym: 'حدود',
     salesInvoices: 'فواتير المبيعات',
     sandbox: 'بيئة تجريبية',
     back: 'رجوع',

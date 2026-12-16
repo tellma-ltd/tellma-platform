@@ -9,13 +9,12 @@ import { type ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } f
 import { Router } from '@angular/router';
 import { type TmJsonObject, TmUrls, ɵTM_API_UPDATES, type ɵTmApiUpdateCheck } from '@tellma/core';
 import { tmFakeDetails } from '@tellma/core-testing';
-import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { TmFilePreview } from '@tellma/core-ui/file-preview';
 import { TM_SUPPORT_STRINGS_AR } from '@tellma/locale-ar/support-strings';
-import axe from 'axe-core';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { TM_SUPPORT_RELOAD } from './tm-support-chunk-error';
 import { TmSupportRequestDetails } from './tm-support-request-details';
 
@@ -26,9 +25,6 @@ import { TmSupportRequestDetails } from './tm-support-request-details';
 // with the screenshot's thumbnail and its full image, a dump that does not
 // parse, the shell's placeholder and its chunk error view, and the
 // accessibility rules in both languages and both themes.
-
-/** The accessibility rules' tags the page must pass. */
-const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /** Core's labels of the request's members, as the server's English strings give them. */
 const LABELS = {
@@ -217,18 +213,16 @@ describe('the support request details page', () => {
     return saved;
   }
 
-  let tokens: HTMLStyleElement;
+  let removeTokens: () => void;
 
   // The design tokens, which size the page and colour both themes.
   beforeEach(() => {
-    tokens = document.createElement('style');
-    tokens.textContent = tmEmitCss(tmTokensDefault);
-    document.head.appendChild(tokens);
+    removeTokens = tmUseTokens();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    tokens.remove();
+    removeTokens();
     document.documentElement.removeAttribute('data-theme');
   });
 
@@ -490,13 +484,13 @@ describe('the support request details page', () => {
       for (const theme of ['light', 'dark'] as const) {
         it(`passes the accessibility rules (${language}, ${theme})`, async () => {
           await start(language);
-          document.documentElement.setAttribute('data-theme', theme);
           rig.api.respond(TestBed.inject(TmUrls).blob('support-screenshot', SHOT, { variant: 'thumb' }), () => new Promise(() => undefined));
           const fixture = await render();
+          // The theme once the app has started, which writes the user's own.
+          tmUseTheme(theme);
 
           expect(getComputedStyle(host(fixture).querySelector('tm-support-dump-summary')!).direction).toBe(language === 'ar' ? 'rtl' : 'ltr');
-          const results = await axe.run(host(fixture), { runOnly: { type: 'tag', values: WCAG } });
-          expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+          expect(await tmAxeViolations(host(fixture), theme)).toEqual([]);
         });
       }
     }

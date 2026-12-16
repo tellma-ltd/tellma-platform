@@ -222,7 +222,7 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
     }
     .tm-widget-dialog__error {
       margin: 0;
-      color: var(--text-danger);
+      color: var(--error);
     }
     .tm-widget-dialog__note {
       margin: 0;

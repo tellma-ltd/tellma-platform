@@ -561,6 +561,7 @@ export type TmColumnInput<N extends string> = TmPath<N> | {
     readonly width?: number;
     readonly select?: readonly TmPath<N>[];
     readonly filter?: string;
+    readonly queryable?: false;
 };
 
 // @public

@@ -15,7 +15,6 @@ import {
   TmTrayPanelHarness,
 } from '@tellma/core-testing';
 import { TmConfirmHarness, TmModalHarness } from '@tellma/core-ui-testing';
-import axe from 'axe-core';
 import { page } from 'vitest/browser';
 
 import { TmAttention } from './tm-attention';
@@ -29,6 +28,7 @@ import {
   tmTestNotification,
   tmVersion,
 } from '../../src/attention/tm-attention.testing.util';
+import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 
 // The bell's and the tray's panels in a whole test app entered into tenant
 // 17, through the app bar's buttons and their shortcuts: the badges from
@@ -135,9 +135,6 @@ async function confirmOf(rig: TmAttentionRig): Promise<TmConfirmHarness> {
   await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the confirmation shows');
   return TestbedHarnessEnvironment.documentRootLoader(rig.fixture).getHarness(TmConfirmHarness);
 }
-
-/** The WCAG levels the panels are held to. */
-const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /** The widths the focus rules hold at: the popover from lg, the end drawer below it. */
 const WIDTHS = [1280, 800] as const;
@@ -828,6 +825,8 @@ describe("the bell's and the tray's panels", () => {
     });
 
     it('meets the accessibility rules with its rows and their New marks', async () => {
+      // The design tokens, which colour the panel, for this test alone.
+      onTestFinished(tmUseTokens());
       const rig = await setUp();
       await rig.put(
         'assignments',
@@ -841,10 +840,11 @@ describe("the bell's and the tray's panels", () => {
           ],
         }),
       );
+      // The light theme, once the app has started; the popover is scanned at rest, once it has faded in.
+      tmUseTheme('light');
       const tray = await openTray(rig);
       expect((await tray.getRows()).map((row) => row.new)).toEqual([true, false]);
-      const results = await axe.run(panelOf('tray'), { runOnly: { type: 'tag', values: WCAG } });
-      expect(results.violations.map((violation) => violation.id)).toEqual([]);
+      expect(await tmAxeViolations(panelOf('tray'), 'light')).toEqual([]);
     });
 
     for (const width of WIDTHS) {

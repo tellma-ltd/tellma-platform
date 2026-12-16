@@ -3,13 +3,14 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmSearchQuery, TmSearchSnapshot } from '@tellma/core';
+import { TestBed } from '@angular/core/testing';
+import { TM_APP_DECLARATIONS, type TmSearchQuery, type TmSearchSnapshot } from '@tellma/core';
 import type { TmFakeTelemetry } from '@tellma/core-testing';
 
 import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSearchCanonical, tmSearchUrl } from './tm-search-canonical';
 import { tmSearchUpdate } from './tm-search-change';
-import { TM_SEARCH_EXPRESSION_LABEL, type TmSearchSetting } from './tm-search-model';
+import { TM_SEARCH_EXPRESSION_LABEL, type TmSearchDeclaration, type TmSearchSetting } from './tm-search-model';
 import { tmSearchPlan, tmSearchRequest } from './tm-search-request';
 import { tmSearchResolve } from './tm-search-resolve';
 import {
@@ -255,6 +256,38 @@ describe('search state resolution', () => {
         { reason: 'invalid-value', source: 'url' },
         { reason: 'invalid-value', source: 'url' },
       ]);
+    });
+
+    it('drops an order and a column filter on a column its declaration makes not queryable, as invalid values', async () => {
+      const { telemetry } = await tmEntityRig(SYSTEM);
+      const setting = tmSearchTestSetting('acme.Customer', { ...TM_TEST_CUSTOMERS, columns: ['Code', { path: 'CustomerType', queryable: false }] });
+      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/customers?f.customertype=in:Retail&f.Code=eq:A1&order=CustomerType:desc'));
+      expect(resolved.state.query).toEqual({ columnFilters: { Code: 'eq:A1' } });
+      expect(drops(telemetry)).toEqual([
+        { reason: 'invalid-value', source: 'url' },
+        { reason: 'invalid-value', source: 'url' },
+      ]);
+    });
+
+    it("drops an order and a filter on the Notifications page's rendered text, which neither sorts nor filters", async () => {
+      const { telemetry } = await tmEntityRig(SYSTEM);
+      // The core feature's own declaration, as the app merged it.
+      const declared = TestBed.inject(TM_APP_DECLARATIONS).entities.get('core.Notification');
+      const setting = tmSearchTestSetting('core.Notification', declared as unknown as TmSearchDeclaration);
+      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/notifications?f.Type=eq:Job&order=Type:desc'));
+      expect(resolved.state.query).toEqual({});
+      expect(drops(telemetry)).toEqual([
+        { reason: 'invalid-value', source: 'url' },
+        { reason: 'invalid-value', source: 'url' },
+      ]);
+    });
+
+    it("orders and filters by a declared column without planning its cell's own select paths", async () => {
+      const { telemetry } = await tmEntityRig(READER);
+      const setting = tmSearchTestSetting('acme.Customer', { columns: ['Code', { path: 'Name', select: ['Currency.Name'] }] });
+      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/customers?f.Name=contains:noor&order=Name:desc'));
+      expect(resolved.state.query).toEqual({ columnFilters: { Name: 'contains:noor' }, order: 'Name:desc' });
+      expect(drops(telemetry).filter((drop) => (drop as { source: string }).source === 'url')).toEqual([]);
     });
 
     it('writes column keys in their canonical case, and one filter per column', async () => {
