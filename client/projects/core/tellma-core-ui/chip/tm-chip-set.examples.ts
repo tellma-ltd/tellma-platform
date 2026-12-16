@@ -34,7 +34,8 @@ export const Collapse = {
 
 /**
  * A multi-value field's chip row: one scrolling line beside an input that
- * takes focus back when the arrows leave the chips.
+ * takes focus back when the arrows leave the chips, and hands it to the last
+ * chip on Backspace while it is empty.
  */
 export const BesideAnInput = {
   template: `
@@ -47,6 +48,6 @@ export const BesideAnInput = {
       <tm-chip label="Adam Brown" [removable]="true" (remove)="onRemove('Adam Brown')" />
       <tm-chip label="Alice Green" [removable]="true" (remove)="onRemove('Alice Green')" />
     </tm-chip-set>
-    <input #agentInput aria-label="Add an agent" (keydown.backspace)="chips.focusLast()" />
+    <input #agentInput aria-label="Add an agent" (keydown.backspace)="agentInput.value === '' ? chips.focusLast() : null" />
   `,
 };

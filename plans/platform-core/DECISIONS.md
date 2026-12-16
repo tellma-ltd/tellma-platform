@@ -386,6 +386,20 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-528 — Orchestrator slip: a read-only git stash command (2026-12-15)
+
+While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
+
+## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
+
+PC-B11 reviewed Tier 3's dashboards phase (PC-202…PC-205). It found 0 blocking, 5 major and 3 minor issues; all eight are fixed, two of them (FCS-1, FCS-2) only in part, with pushbacks. It landed at 8bc93f08 with CI 49683111688 green. The verdicts are in reviews/PC-B11.md.
+- **Library ceilings raised by the fixer, each with a budgetNotes entry (D-031):** ./reports 20.3, report-studio 11.55, tm-report-widget 3.1, tm-dashboard-settings 6.2, tm-studio-definition 11.15, tm-studio-item-editor 5.05. None of the Acme Release budgets moved.
+- **Wire deviation:** the arguments that move a dashboard tile now carry position and otherPosition.
+- **E2E-4:** the fixer kept platform-core's human-testing skip on the create-page test and dropped the batch's own.
+- **Question for Ahmad (E2E-3):** embedding `core.Report` on `tmDashboards` was left out because the core primary budget is full, at 58.10 of 58.1 KB, and the member needs about 0.01 KB more. Should the core primary ceiling rise, for example to 58.2, so the embed can land?
+
+Ruling (Ahmad, 2026-12-15): "Raise to 58.2". The core primary ceiling rises from 58.1 to 58.2 KB, and the embed of `core.Report` on `tmDashboards` lands as PC-F218, citing this ruling in budgetNotes.
+
 ## D-526 — Human-testing fixes 02 and their spec deviations (Ahmad, 2026-12-15; PC-HT02)
 
 Ahmad ran a second round of human testing and pushed his fixes to branch pc/human-testing-02, head ce1e3032, on top of 1393bf88. The branch holds 14 commits: 85d73e4d, 405b8315, 850f33a3, 7f22c24c, 0e620721, 05902362, cf3e01db, c5d0e3b7, c0618c77, 6181f979, c4ad2b7e, 2dd8dc00, 90b9e24f and ce1e3032. 405b8315 and 850f33a3 merge platform-core in; the rest are his fixes and their CI repairs. His instruction: record the decisions, get the changes reviewed, and merge them into platform-core as PC-HT02, first thing after the item currently integrating. The item is recorded as PC-HT02, in slot pc-b. His change log is the item's intent; this entry records its rulings. The specs are not edited. Each deviation below is a proposed spec update for Ahmad to fold in.
@@ -520,7 +534,7 @@ Addendum (PC-FB05 R1, 0/0/7, Fable): all seven deviations are judged justified, 
 
 Addendum (PC-FB04 R1): spec 0034 §15 has a no-shift rule that the title row's move breaks; it's the same gap as PC-F197 and D-518. PC-F186's `ngsw-bypass` header also isn't in 0024 §10.2's header table. **Question for Ahmad:** amend that table (docs/ is his).
 
-Addendum (PC-FB06 Review 1, 2026-12-15): the report studio has the same title-row shift (PC-F217), so the same ruling should cover both. The studio's Preview and Share actions also arrived late with the checks chunk; PC-FB06 fix 1 registers them early instead. The reviewer also asks whether spec 0035 §11.4's held-tile shape should gain a `stale?` member, as PC-F209 now keeps the mark. Spec 0034 §12.2 doesn't forbid reserving the problems row at md and up, so that is open to Ahmad too.
+Addendum (PC-FB06 Review 1, 2026-12-15): the report studio has the same title-row shift (PC-F217), so the same ruling should cover both. The studio's Preview and Share actions also arrived late with the checks chunk; PC-FB06 fix 1 tried registering them early, but Preview alone took @tellma/core/report-studio to 11.66 KB against its 11.5 KB ceiling, so it reverted that. **Question for Ahmad:** raise that ceiling so both actions register with the studio, or order Preview and Share before Save and Cancel so they arrive without moving them? The reviewer also asks whether spec 0035 §11.4's held-tile shape should gain a `stale?` member, as PC-F209 now keeps the mark. Spec 0034 §12.2 doesn't forbid reserving the problems row at md and up, so that is open to Ahmad too.
 
 ## D-523 — PC-B10 (reports batch review): rulings for Ahmad
 

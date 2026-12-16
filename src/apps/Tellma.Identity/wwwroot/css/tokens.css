@@ -698,7 +698,7 @@
     --field-focus-halo: var(--teal-50);
     --field-text: var(--ink-900);
     --field-text-disabled: var(--grey-400);
-    --field-placeholder: var(--grey-400);
+    --field-placeholder: var(--text-muted);
     --field-icon: var(--grey-400);
     --categorical-1-mark: #118AA6;
     --categorical-1-tint: #D3E9EE;
@@ -950,7 +950,7 @@
     --field-focus-halo: rgba(76, 160, 182, 0.22);
     --field-text: #F2F7F8;
     --field-text-disabled: #74888E;
-    --field-placeholder: #74888E;
+    --field-placeholder: var(--text-muted);
     --field-icon: #74888E;
     --categorical-1-mark: #2AA5C2;
     --categorical-1-tint: #144554;

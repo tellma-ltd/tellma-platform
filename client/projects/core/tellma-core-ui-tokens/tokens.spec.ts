@@ -467,6 +467,20 @@ describe('tmEmitCss', () => {
       }
     }
   });
+
+  it('reads placeholder text at 4.5:1 or more on the field and the filled field, in both schemes', () => {
+    // A select's placeholder is real text, which a contrast check reads, and placeholder text carries words.
+    for (const scheme of ['light', 'dark'] as const) {
+      const vars = tmEmittedSchemeVars(tmTokensDefault, scheme);
+      const placeholder = tmResolveVar(vars, '--field-placeholder');
+      expect(placeholder, `${scheme} --field-placeholder`).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      for (const field of ['--field-bg', '--field-bg-filled']) {
+        const background = tmResolveVar(vars, field);
+        expect(background, `${scheme} ${field}`).toMatch(/^#[0-9A-Fa-f]{6}$/);
+        expect(contrast(background!, placeholder!), `${scheme} placeholder on ${field}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });
 
 describe('tmValidateTokens (missing-ref gate)', () => {

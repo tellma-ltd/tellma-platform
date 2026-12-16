@@ -24,7 +24,8 @@ const light: TmSchemeColors = {
     // Muted text still carries words, so it reads at 4.5:1 or more on the
     // page, subtle, sunken, card and hover surfaces (4.6:1 on sunken, 5.1:1
     // on white); a selected or highlighted fill takes secondary. Grey-400, which was 3.4:1 on white, stays for the field roles
-    // below: their icons, and their placeholder and disabled text.
+    // below that carry no words to read: their icons (3:1 is enough for a
+    // graphic) and their disabled text (WCAG exempts it).
     muted: '#5E7076',
     onDark: '{white}',
     link: '{teal.600}',
@@ -76,7 +77,9 @@ const light: TmSchemeColors = {
     focusHalo: '{teal.50}',
     text: '{ink.900}',
     textDisabled: '{grey.400}',
-    placeholder: '{grey.400}',
+    // Placeholder text carries words, as muted text does, so it is muted
+    // text: 5.1:1 on the field, 4.9:1 on the filled field.
+    placeholder: '{text.muted}',
     icon: '{grey.400}',
   },
   // Eight hues that tell things apart (chart series, keyed avatars), in a
@@ -185,7 +188,9 @@ const dark: TmSchemeColors = {
     focusHalo: 'rgba(76, 160, 182, 0.22)',
     text: darkNeutral[900],
     textDisabled: darkNeutral[400],
-    placeholder: darkNeutral[400],
+    // Muted text, as in light, where the neutral 400 read 4.2:1 on the
+    // field: 5.3:1 on the field, 4.9:1 on the filled field.
+    placeholder: '{text.muted}',
     icon: darkNeutral[400],
   },
   // The same eight hues, re-toned for the dark surfaces: tints are deep, and

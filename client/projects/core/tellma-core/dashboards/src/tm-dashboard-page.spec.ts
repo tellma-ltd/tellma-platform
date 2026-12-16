@@ -55,10 +55,13 @@ import { TmDashboardPage } from './tm-dashboard-page';
 // result without a run unless the arguments that feed it changed, and a
 // stale return, which runs every held tile over what it shows and marks
 // the held numbers stale when that run fails, once per mark, and a write to
-// a report or to a tile's rows, which marks it; a held tile that waits and
-// then runs with the value set meanwhile, after an Edit's Cancel and after a
-// return, and one whose rows a refusal revoked; the report entry point that
-// does not load, for the page and for a tile; and the page's telemetry.
+// a report or to a tile's rows, which marks it; the held numbers marked
+// stale when a silent run fails over them, a mark that edit mode, the way
+// back from it and a return keep until a run succeeds; a held tile that
+// waits and then runs with the value set meanwhile, after an Edit's Cancel
+// and after a return, and one whose rows a refusal revoked; the report entry
+// point that does not load, for the page and for a tile; and the page's
+// telemetry.
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
@@ -1090,9 +1093,28 @@ describe('the dashboard page', () => {
     await tmSettle();
   });
 
-  it("marks the held numbers stale when a scheduled silent run fails over them, keeps the mark through the next one, and clears it with that one's result", async () => {
-    // The page's clock, moved by the test; each run answers with the time set when it was sent, at once
-    // while the gate is open and held while it is closed.
+  /** The runs of a dashboard whose two tiles refresh every minute, on a clock the test moves. */
+  interface TmScheduledRuns {
+    /** Each held run's answer, oldest first: it fails the run, or answers it with its result. */
+    readonly held: ((failed: boolean) => void)[];
+    /**
+     * Sets the time the next results carry.
+     *
+     * @param executedAt - The time, as ISO 8601.
+     */
+    at(executedAt: string): void;
+    /** Hides the tab, moves the clock past the tiles' minute, and shows it again, so the scheduler runs both silently, held. */
+    minuteLater(): Promise<void>;
+  }
+
+  /**
+   * Starts the app with two tiles that refresh every minute, on the page's
+   * clock (`TM_NOW`), which the test moves. Each run answers with the time
+   * last set: at once until the first scheduled minute, held from then on.
+   *
+   * @returns The runs.
+   */
+  async function scheduled(): Promise<TmScheduledRuns> {
     let now = Date.now();
     const held: ((failed: boolean) => void)[] = [];
     let closed = false;
@@ -1109,34 +1131,42 @@ describe('the dashboard page', () => {
         ? new Promise((resolve, reject) => held.push((failed) => (failed ? reject(new TmApiError({ kind: 'server', status: 500, code: 'server' })) : resolve(result))))
         : result;
     });
+    return {
+      held,
+      at: (executedAt) => void (at = executedAt),
+      minuteLater: async () => {
+        let state: DocumentVisibilityState = 'hidden';
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+        try {
+          document.dispatchEvent(new Event('visibilitychange'));
+          TestBed.tick();
+          now += 61_000;
+          closed = true;
+          state = 'visible';
+          document.dispatchEvent(new Event('visibilitychange'));
+          // The page never settles while its runs are held, so nothing here waits for it to.
+          await tmSettleUntil(() => held.length === 2, 'the scheduler runs both tiles');
+        } finally {
+          Reflect.deleteProperty(document, 'visibilityState');
+        }
+      },
+    };
+  }
+
+  /** The tiles that mark their numbers stale, read from the page, since a harness waits for held runs. */
+  function staleTiles(): number {
+    return document.querySelectorAll('[data-tile] .tm-dashboard-tile__stale').length;
+  }
+
+  it("marks the held numbers stale when a scheduled silent run fails over them, keeps the mark through the next one, and clears it with that one's result", async () => {
+    const runs = await scheduled();
     await open('/17/dashboards/3', 2);
     const first = await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()));
 
-    /** Hides the tab, moves the clock past the tiles' minute, and shows it again, so the scheduler runs both silently, held. */
-    async function minuteLater(): Promise<void> {
-      let state: DocumentVisibilityState = 'hidden';
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
-      try {
-        document.dispatchEvent(new Event('visibilitychange'));
-        TestBed.tick();
-        now += 61_000;
-        closed = true;
-        state = 'visible';
-        document.dispatchEvent(new Event('visibilitychange'));
-        // The page never settles while its runs are held, so nothing here waits for it to.
-        await tmSettleUntil(() => held.length === 2, 'the scheduler runs both tiles');
-      } finally {
-        Reflect.deleteProperty(document, 'visibilityState');
-      }
-    }
-
-    /** The tiles that mark their numbers stale, read from the page, since a harness waits for the held runs. */
-    const staleTiles = (): number => document.querySelectorAll('[data-tile] .tm-dashboard-tile__stale').length;
-
     // --- Both scheduled runs fail: each tile keeps its numbers and its time, marked stale ---
-    await minuteLater();
+    await runs.minuteLater();
     expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'auto', tiles: '2-5' }]);
-    for (const settle of held.splice(0)) {
+    for (const settle of runs.held.splice(0)) {
       settle(true);
     }
     await tmSettleUntil(() => staleTiles() === 2, 'the tiles mark their numbers stale');
@@ -1144,12 +1174,12 @@ describe('the dashboard page', () => {
     expect(await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()))).toEqual(first);
 
     // --- The next scheduled run keeps the mark while it loads, as the time it follows is still the held one ---
-    at = '2026-12-10T09:30:00Z';
-    await minuteLater();
+    runs.at('2026-12-10T09:30:00Z');
+    await runs.minuteLater();
     expect(staleTiles()).toBe(2);
 
     // --- Its result clears the mark and writes its own time ---
-    for (const settle of held.splice(0)) {
+    for (const settle of runs.held.splice(0)) {
       settle(false);
     }
     await tmSettleUntil(() => staleTiles() === 0, 'the tiles clear their marks');
@@ -1157,6 +1187,53 @@ describe('the dashboard page', () => {
     const last = await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()));
     expect(last).toEqual([expect.stringContaining('Updated'), expect.stringContaining('Updated')]);
     expect(last).not.toEqual(first);
+  });
+
+  it('keeps the stale mark on held numbers through edit mode and back, and through a return, until a run over them succeeds', async () => {
+    const runs = await scheduled();
+    await open('/17/dashboards/3', 2);
+    await runs.minuteLater();
+    for (const settle of runs.held.splice(0)) {
+      settle(true);
+    }
+    await tmSettleUntil(() => staleTiles() === 2, 'the tiles mark their numbers stale');
+    await tmSettle();
+    const marked = await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()));
+    const sent = calls('reports/run').length;
+
+    // --- Edit mode's tiles show the held numbers still marked, and so do the grid's once it is back ---
+    await invoke('details.edit');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-editor tm-dashboard-tile').length === 2, 'the editor shows');
+    await tmSettle();
+    expect(staleTiles()).toBe(2);
+    expect(calls('reports/run')).toHaveLength(sent);
+    await invoke('details.cancel');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-grid tm-dashboard-tile').length === 2, 'the grid shows again');
+    await tmSettle();
+    expect(staleTiles()).toBe(2);
+    expect(await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()))).toEqual(marked);
+
+    // --- A return remembers the mark, and shows it with the held numbers, with no run ---
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    expect(TestBed.inject(TmPageState).recall<{ held: Record<string, TmJsonObject> }>(stateKey())!.held['w41']).toMatchObject({ stale: true });
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => staleTiles() === 2, 'the returned tiles mark their numbers stale');
+    await tmSettle();
+    expect(calls('reports/run')).toHaveLength(sent);
+
+    // --- The next scheduled run keeps the mark while it loads, and its result clears it ---
+    runs.at('2026-12-10T09:30:00Z');
+    await runs.minuteLater();
+    expect(staleTiles()).toBe(2);
+    for (const settle of runs.held.splice(0)) {
+      settle(false);
+    }
+    await tmSettleUntil(() => staleTiles() === 0, 'the tiles clear their marks');
+    await tmSettle();
+    const last = await Promise.all((await (await grid()).getTiles()).map((tile) => tile.getStatusLine()));
+    expect(last).toEqual([expect.stringContaining('Updated'), expect.stringContaining('Updated')]);
+    expect(last).not.toEqual(marked);
   });
 
   it("restores a held chart tile's table view and expansion on a return, and keeps them for the next", async () => {

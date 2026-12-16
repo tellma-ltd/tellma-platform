@@ -24,6 +24,7 @@ import type { TmSearchTabView } from './tm-search-filters-host';
   selector: 'tm-search-tabs-menu',
   imports: [TmButton, TmIcon, TmMenu, TmMenuTrigger],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[attr.data-tabs]': 'tabs().length' },
   template: `
     <!-- The button opens the menu as a menu button does: a click, Enter, Space, or ArrowDown on its first row and
          ArrowUp on its last; it names the menu while it is open. -->
@@ -41,6 +42,15 @@ import type { TmSearchTabView } from './tm-search-filters-host';
   styles: `
     :host {
       display: inline-flex;
+    }
+
+    /* Before its first update pass the button has no labels: a deferred
+       block inserts it so, and a frame may paint before that pass runs.
+       Until the pass binds data-tabs, together with the labels, the menu
+       takes no room, and the search page's stand-in beside it keeps the
+       place. */
+    :host(:not([data-tabs])) {
+      display: none;
     }
 
     /* Every label shares one grid cell and only the current one shows, so the
