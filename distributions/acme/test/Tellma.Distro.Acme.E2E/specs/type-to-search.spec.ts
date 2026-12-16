@@ -13,6 +13,7 @@ import {
   gridRows,
   highlighted,
   pressUntilFocused,
+  rendered,
   searchField,
   settleRead,
 } from '../support/search';
@@ -133,8 +134,7 @@ test.describe('type-to-search', () => {
     await expect(searchField(page)).toHaveValue('C-00 2');
   });
 
-  // Quarantined: after the undo, the highlighted row is sometimes the next one on Linux CI.
-  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine @quarantine', async ({
+  test('an accidental key, undone, brings back the page and its highlighted row with no request @cross-engine', async ({
     page,
   }) => {
     await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid&page=2'));
@@ -145,6 +145,8 @@ test.describe('type-to-search', () => {
     for (let press = 0; press < 3; press++) {
       await page.keyboard.press('ArrowDown');
     }
+    // The row is read once the last key's move has rendered, never the row before it.
+    await rendered(page);
     await expect(highlighted(page)).toHaveCount(1);
     const code = await codeOf(page, highlighted(page));
 

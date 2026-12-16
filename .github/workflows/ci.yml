@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 
 # This file is the PR tier. Every job below excludes the nightly tier: dotnet tests carrying
-# [Trait("Category", "Nightly")] and Playwright tests tagged @nightly, @perf, @quarantine or @visual (the
+# [Trait("Category", "Nightly")] or [Trait("Category", "Quarantine")], and Playwright tests tagged @nightly, @perf, @quarantine or @visual (the
 # showcase's pixel baselines), plus the Firefox and WebKit runs of @cross-engine tests. Those run in nightly-tier.yml. CONTRIBUTING.md lists the
 # commands of both tiers; keep it in step with this file.
 jobs:
@@ -92,7 +92,7 @@ jobs:
       # test that ran passing. Two lanes keep the step inside the job's timeout. That day,
       # Tellma.Core.AspNetCore.Tests alone took 16.8 min, the critical path, and every other
       # assembly together 14.3 min. Linux has not starved, so it keeps MSBuild's default.
-      - run: dotnet test Tellma.slnx -c Release --no-build ${{ runner.os == 'Windows' && '-m:2' || '' }} --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test Tellma.slnx -c Release --no-build ${{ runner.os == 'Windows' && '-m:2' || '' }} --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
         env:
           TELLMA_REQUIRE_PINNED_ICU: ${{ runner.os == 'Linux' && '1' || '0' }}
           TELLMA_REQUIRE_LANDLOCK: ${{ runner.os == 'Linux' && '1' || '0' }}
@@ -131,7 +131,7 @@ jobs:
         with:
           global-json-file: global.json
       # Normal verbosity and xUnit's diagnostic messages: see build-test.
-      - run: dotnet test Tellma.slnx -c Release --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test Tellma.slnx -c Release --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
 
   # Real `dotnet ef` end to end, in both DesignTimeServicesReference discovery flows:
   #   1. ProjectReference flow (Phase-1 in-repo): regenerate the MigrationsHost migration and
@@ -229,7 +229,7 @@ jobs:
         timeout-minutes: 10
         run: bash eng/playwright-browsers/install-browsers.sh chromium -- pwsh test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright.ps1
       # Normal verbosity and xUnit's diagnostic messages: see build-test.
-      - run: dotnet test test/apps/Tellma.Identity.E2E -c Release --no-build --filter "Category=E2E&Category!=Nightly" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/apps/Tellma.Identity.E2E -c Release --no-build --filter "Category=E2E&Category!=Nightly&Category!=Quarantine" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4

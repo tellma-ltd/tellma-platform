@@ -84,7 +84,7 @@ describe('TmLeadership', () => {
       expect(tab.refresher.refreshes).toEqual([{ tenantId: 17, docs: ['tenant'], trigger: 'leader' }]);
       expect(reads('acme/jobs/summary').map((call) => call.options)).toEqual([expect.objectContaining({ background: true, tenantId: 17 })]);
       expect(rig.store.doc(TM_LEADER_T17, 'acme.jobs')()).toEqual({ tag: null, savedAt: sentAt, data: { running: false } });
-      expect(posted(tab, 'hub.status')).toEqual([{ type: 'hub.status', tenantId: 17, status: 'connecting', since: sentAt, leaderVisible: true }]);
+      expect(posted(tab, 'hub.status')).toEqual([{ type: 'hub.status', tenantId: 17, status: 'connecting', since: sentAt, leaderVisible: true, answers: null }]);
     });
 
     it('adds no sync of its own when the page already saw one, as after a cold entry', async () => {

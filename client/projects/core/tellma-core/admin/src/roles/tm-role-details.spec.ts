@@ -210,6 +210,12 @@ describe('the role page', () => {
   let rig: TmEntityRig;
   let discover: TmFakeDiscover;
 
+  // The tabs' deferred blocks and the edit side load once, so a test that waits for the permissions grid does not
+  // time their cold load.
+  beforeAll(async () => {
+    await Promise.all([import('./tm-role-permissions'), import('./tm-role-members'), import('@tellma/core/entity-editing')]);
+  }, 60_000);
+
   /**
    * Starts the app as the system user, the fake server finding no field in {@link BAD_FILTER}.
    *

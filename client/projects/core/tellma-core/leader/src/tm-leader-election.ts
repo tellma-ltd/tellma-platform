@@ -80,10 +80,19 @@ const PROBE_MS = 60_000;
 
 /** One probe of the leader: who held the lock then, and whether the leader has answered since. */
 interface TmProbe {
+  /**
+   * The probe's id, which the leader's answer carries back: a random UUID, so no other probe
+   * shares it. The tab bus draws its own id the same way, so the page already needs the secure
+   * context it takes.
+   */
+  readonly id: string;
   /** The holder's client id, once queried; `null` when the lock was free. */
-  holder: string | null | undefined;
-  /** Whether a `hub.status` arrived since the probe was posted. */
-  answered: boolean;
+  holder?: string | null;
+  /**
+   * Whether the leader's answer arrived: a `hub.status` that carries the probe's id, or an older
+   * build's report. `false` once another report arrived but not the answer; `undefined` while none has.
+   */
+  answered?: boolean;
 }
 
 /** One tab's part in the election of one tenant, from entering the tenant to leaving it. */
@@ -351,13 +360,20 @@ export class TmLeaderElection {
     if (term.ended || term.leadership !== null) {
       return;
     }
-    const probe: TmProbe = { holder: undefined, answered: false };
+    const probe: TmProbe = { id: crypto.randomUUID() };
     term.probe = probe;
-    this.#bus.post({ type: 'leader.probe', tenantId: term.partition.tenantId });
+    this.#bus.post({ type: 'leader.probe', tenantId: term.partition.tenantId, id: probe.id });
     void this.#holder(term).then((holder) => (probe.holder = holder));
     this.#after(term, HUNG_MS, () => {
-      // Hung: no report within 5 s while the lock is still held.
+      // Hung: no answer within 5 s while the lock is still held. A report
+      // that is not the answer, such as the first of a leader granted the
+      // lock just after the probe reached it, shows a live tab, so the
+      // follower probes once more; a hung leader loses the lock 5 s later.
       if (this.#holds(term, 'stolen-hung', probe)) {
+        if (probe.answered === false) {
+          this.#probe(term);
+          return;
+        }
         void this.#holder(term).then((holder) => holder !== null && this.#candidate(term, 'stolen-hung', probe));
       }
     });
@@ -481,13 +497,18 @@ export class TmLeaderElection {
     }
     if (message.type === 'leader.probe') {
       // The leader answers at once, even while hidden (§7.4).
-      term.leadership?.probe();
+      term.leadership?.probe(message.id);
     } else if (term.leadership === null) {
       if (message.type === 'hub.status') {
         // A follower mirrors the leader's report, and judges it.
         term.status = message;
+        // Only the answer to this probe counts. A report the leader posted
+        // before the probe, as it went out of view, can arrive after it, and
+        // would otherwise count as the answer of a leader that has since hung.
+        // An older build's report carries no id, and counts as before. Any
+        // other report is heard, and earns the leader a second probe.
         if (term.probe !== null) {
-          term.probe.answered = true;
+          term.probe.answered ||= message.answers === undefined || message.answers === term.probe.id;
         }
         this.#leader.ɵhubStatus.set({ state: message.status, since: message.since, leaderVisible: message.leaderVisible });
         this.#judge(term);
