@@ -21,8 +21,9 @@ import type { TmQueryexDiscoverResult, TmQueryexWireDiagnostic } from './tm-quer
 
 // The expression editor over the fake discover route, through its harness:
 // the status line and the problems list, no stale answer, F8, an insertion
-// as one undo step, a drop from outside placed as one undo step, a move
-// within the text re-spaced by its selection, Mod+Enter, the
+// as one undo step, a drop from outside placed as one undo step (also
+// after a drag from the editor ended elsewhere), a drop it may not cancel
+// and a move within the text re-spaced by its selection, Mod+Enter, the
 // parameter chips, an offline check and its retry, the editor as a grid's
 // popup cell editor and its cancel, a shared draft, a geometry that never
 // moves with the problems or the parameters, and the editor's own strings
@@ -348,16 +349,54 @@ describe('TmExpressionEditor', () => {
       expect(await harness.getValue()).toBe('Amount>');
     });
 
+    it('places a drop from outside after a drag from the editor ended in another field', async () => {
+      await rig();
+      const { fixture, harness } = await editor();
+      await harness.setValue('Amount>');
+
+      // A move of the editor's text into another field: the editor sees the drag start, the cut and the drag end, and no drop.
+      const textarea = textareaOf(fixture);
+      textarea.dispatchEvent(new DragEvent('dragstart', { bubbles: true }));
+      textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteByDrag', bubbles: true, cancelable: true }));
+      textarea.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+
+      // Then a field from the path tree drops inside "Amount".
+      textarea.setSelectionRange(3, 3);
+      const drop = new InputEvent('beforeinput', { inputType: 'insertFromDrop', data: 'x', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(drop);
+      await fixture.whenStable();
+      expect(drop.defaultPrevented).toBe(true);
+      expect(await harness.getValue()).toBe('Amount x>');
+    });
+
+    it('leaves a drop it may not cancel to the browser, then re-spaces it', async () => {
+      await rig();
+      const { fixture, harness } = await editor();
+      await harness.setValue('Amount>');
+
+      const textarea = textareaOf(fixture);
+      textarea.setSelectionRange(3, 3);
+      textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertFromDrop', data: 'x', bubbles: true, cancelable: false }));
+      // Nothing placed yet: the browser's own drop lands next.
+      expect(textarea.value).toBe('Amount>');
+      textarea.value = 'Amoxunt>';
+      textarea.dispatchEvent(new InputEvent('input', { inputType: 'insertFromDrop', data: 'x', bubbles: true }));
+      await fixture.whenStable();
+      expect(await harness.getValue()).toBe('Amount x>');
+    });
+
     it('leaves a move within the text to the browser, then re-spaces it as an insertion would have placed it', async () => {
       await rig();
       const { fixture, harness } = await editor();
       await harness.setValue('Amount>');
 
-      // The browser cuts the dragged text first, then drops "x" inside "Amount".
+      // The drag starts in the textarea; the browser cuts the dragged text, then drops "x" inside "Amount".
       const textarea = textareaOf(fixture);
+      textarea.dispatchEvent(new DragEvent('dragstart', { bubbles: true }));
       textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteByDrag', bubbles: true, cancelable: true }));
       const drop = new InputEvent('beforeinput', { inputType: 'insertFromDrop', data: 'x', bubbles: true, cancelable: true });
       textarea.dispatchEvent(drop);
+      textarea.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
       expect(drop.defaultPrevented).toBe(false);
       textarea.value = 'Amoxunt>';
       textarea.dispatchEvent(new InputEvent('input', { inputType: 'insertFromDrop', data: 'x', bubbles: true }));

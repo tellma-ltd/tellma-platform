@@ -171,6 +171,11 @@ describe('TmErrorPresenter', () => {
         "Check your connection. We'll keep trying.",
         ['retry'],
       ]);
+      expect(text(new TmApiError({ kind: 'offline', code: 'layout-not-loaded' }))).toEqual([
+        "You're offline",
+        'Check your connection, then try again.',
+        ['retry'],
+      ]);
       expect(text(new TmApiError({ kind: 'offline', code: 'not-sent' }))).toEqual([
         "You're offline",
         "Your changes are kept. Save again when you're back online.",

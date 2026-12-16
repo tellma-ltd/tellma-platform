@@ -34,6 +34,7 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
     readonly dirty: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly disabled: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly draft: _angular_core.InputSignal<TmQueryexDraft | undefined>;
+    protected dragging: boolean;
     readonly errors: _angular_core.InputSignal<readonly ValidationError.WithOptionalFieldTree[]>;
     focus(): void;
     protected focused: boolean;

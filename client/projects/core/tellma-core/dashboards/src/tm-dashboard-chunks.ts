@@ -34,6 +34,7 @@ export interface ɵTmDashboardChunkFailure {
 export class ɵTmDashboardChunks {
   readonly #telemetry = inject(TmTelemetry);
   readonly #updates = inject(ɵTM_API_UPDATES);
+  /** The page's injector, whose document Try again reloads after a module that failed. */
   readonly #injector = inject(Injector);
 
   /**

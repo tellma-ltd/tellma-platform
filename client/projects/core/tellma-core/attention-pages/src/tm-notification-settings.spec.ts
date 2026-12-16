@@ -819,7 +819,7 @@ describe('tm-notification-settings-page', () => {
     expect(context.actions()).toEqual([]);
     chunk.reject(new Error('The chunk is gone.'));
     await tmSettleUntil(() => context.status() === 'error');
-    expect(context.errors()).toEqual([{ source: 'request', code: 'offline', message: "Check your connection. We'll keep trying." }]);
+    expect(context.errors()).toEqual([{ source: 'request', code: 'offline', message: 'Check your connection, then try again.' }]);
   });
 
   it('publishes a settings context whose state says whether a change is unsaved', async () => {

@@ -3,8 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DOCUMENT, type Injector } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import type { Injector } from '@angular/core';
 
+import { TmLocalization } from '../l10n/tm-localization';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 
 // Whether an error is a module that failed to load (spec 0024 §4.4), and
@@ -15,8 +17,9 @@ import { TM_SESSION_HOST } from '../session/tm-session-host';
 // importing it again in place fails again without a request. So Try again
 // after a module loads the document again, which keeps the drafts (spec
 // 0025 §11); while the browser is offline it keeps the view instead, as a
-// reload would land on the browser's own offline page. After any other
-// failure, such as a fetch of metadata, the caller loads again in place.
+// reload would land on the browser's own offline page, and says the app is
+// offline, so the press is not silent. After any other failure, such as a
+// fetch of metadata, the caller loads again in place.
 
 /** What a module that failed to load throws, in each engine and bundler. */
 const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i;
@@ -34,7 +37,8 @@ export function tmIsChunkError(error: unknown): boolean {
 /**
  * Try again after a failed load: whether the caller may load again in
  * place. After a module that failed to load it may not: the document loads
- * again instead, unless the browser is offline, when the view stays.
+ * again instead, unless the browser is offline, when the view stays and a
+ * polite announcement says the app is offline.
  *
  * @param injector - An injector of the app, whose document and address bar it reads.
  * @param error - What the failed load rejected with.
@@ -44,11 +48,14 @@ export function tmIsChunkError(error: unknown): boolean {
  *   document is reloading or the view stays.
  */
 export function tmRetryInPlace(injector: Injector, error: unknown, reload = true): boolean {
-  if (!tmIsChunkError(error)) {
-    return true;
+  const chunk = tmIsChunkError(error);
+  if (chunk && reload) {
+    if (navigator.onLine) {
+      injector.get(TM_SESSION_HOST).location.reload();
+    } else {
+      // Polite, the announcer's default.
+      void injector.get(LiveAnnouncer).announce(injector.get(TmLocalization).ɵtext('tm.errors.offline.title')());
+    }
   }
-  if (reload && injector.get(DOCUMENT).defaultView?.navigator.onLine !== false) {
-    injector.get(TM_SESSION_HOST).location.reload();
-  }
-  return false;
+  return !chunk;
 }

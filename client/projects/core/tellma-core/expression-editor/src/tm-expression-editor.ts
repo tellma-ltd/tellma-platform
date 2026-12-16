@@ -192,6 +192,8 @@ function mirrorSegments(text: string, problems: readonly TmQxDiagnostic[], tint:
         [attr.aria-describedby]="describedByAttr()"
         [attr.aria-invalid]="ariaInvalid() ? 'true' : null"
         (beforeinput)="onBeforeInput($event)"
+        (dragstart)="dragging = true"
+        (dragend)="dragging = false"
         (input)="onInput($event)"
         (keydown)="onKeydown($event)"
         (scroll)="syncScroll()"
@@ -325,8 +327,13 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
   /** Whether the editor itself is editing the textarea, so the input it causes is not a user's. */
   #editing = false;
 
-  /** Whether the drag under way moves text out of the textarea, so its drop is left to the browser. */
-  #moving = false;
+  /**
+   * Whether a drag from the textarea itself is under way, from its
+   * dragstart to its dragend, which fire on the textarea wherever the drop
+   * lands: its drop back into the textarea, a move or a copy, stays the
+   * browser's.
+   */
+  protected dragging = false;
 
   // ---- TmFormFieldControl ----
   /** The editor draws its own box. */
@@ -553,23 +560,23 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
   /**
    * Places a drop from outside the textarea as `tmQxInsert` would, spaces
    * and all, as one native edit in place of the browser's, so one undo takes
-   * the whole drop back. A move within the textarea is left to the browser,
-   * which has already cut the text, and is re-spaced once it lands.
+   * the whole drop back. A drop the engine does not let the editor cancel,
+   * and a drag from the textarea itself (a move, which the browser has
+   * already cut, or a copy), are left to the browser and re-spaced once they
+   * land.
    *
    * @param event - The beforeinput event.
    */
   protected onBeforeInput(event: InputEvent): void {
-    if (event.inputType !== 'insertFromDrop') {
-      this.#moving = event.inputType === 'deleteByDrag';
+    if (event.inputType !== 'insertFromDrop' || !event.cancelable || this.dragging) {
       return;
     }
     // A textarea's drop carries its plain text; the caret is already where it lands.
     const text = event.data ?? event.dataTransfer?.getData('text/plain') ?? '';
-    if (!this.#moving && text !== '') {
+    if (text !== '') {
       event.preventDefault();
       this.#insert(this.textareaRef().nativeElement.selectionStart, text, 'drop');
     }
-    this.#moving = false;
   }
 
   /**

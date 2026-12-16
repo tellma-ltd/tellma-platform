@@ -243,3 +243,209 @@ and the showcase)
     `--repeat-each 5`: 5 passed.
   - `report-axe` "the pivot's page in each state of its output", chromium and chromium-ar (the
     new centre assertion): 12 passed.
+
+## Review 1
+
+Reviewed commit 3945c3d6 by reading the diff, the touched sources and specs, spec 0024 §4.4/§11,
+0025 §11, 0029 §10.4, 0031, the ledger rows and D-011, D-031, D-414, D-506, D-517 and D-534. No
+build, test, e2e or size run (D-424); the branch's only CI run (49789334721) was skipped, so every
+measured figure below is the implementer's. Checked and found sound: `tmRetryInPlace` reloads
+online, keeps the view offline and never reloads with `reload = false` at every site (route host,
+`TmChunkLoad` and its four shells, the settings body's error views, the settings page, the details
+controller, the lazy picker page, the dashboards' chunks); every quiet or background refresh in the
+tree reaches the details controller with an options object, and every unrequested refresh that
+passes none runs inside a layout, which a failed layout never has; the ngsw localhost root cause of
+PC-F207 matches `scheduleInitialization` in the installed `ngsw-worker.js` (`isLocalhost` awaits
+`initializeFully` inline), so blocking the worker in that one test is a harness fix, not a hidden
+product defect, and the suite-wide question is PC-F221's; the RTL strip fix and both of its tests
+would fail on the old `translateX(-50%)`; each token remap names an emitted token
+(`--error` #C0392B/#E06A5C, `--text-sm` 14px, `--field-height-sm` 30px, `--space-N` same values,
+`--font-mono` Noto Sans Mono, which spec 0029's "mono" for guid and time intends,
+`--text-secondary` grey-500), and the gate's tests pin a dangling read behind a fallback and a
+bound `--tm-` local with a unit.
+
+### Findings
+
+**R1-1 (major) `/details` raised past D-414's cap without the D-414 report, and one saving
+untried.** `client/projects/core/tellma-core/package.json` (`"./details": 29.5`) and deviation 4.
+Spec 0031's 23 KB puts D-414's ceiling at 28.75; D-414 says that above 1.25 × "the item stops and
+reports", and D-506 already holds the interim 29.25 open for Ahmad. The batch raises it again
+"under D-031" (and D-534 records it that way) without naming D-414, the spec figure or D-506's open
+question. The overrun is 0.01 KB (29.26 against 29.25), and a saving was not tried in the code the
+change touches: `tm-details-controller.ts:1167` passes `!options?.quiet && !options?.background`,
+while every user-asked refresh in the tree passes no options (the error state's and the strip's
+Try again, the Refresh action, the actions' `refresh()`) and every quiet or background one passes
+an object; `ɵtmRetryInPlace(this.#injector, this.#layoutError, !options)` is the same rule in
+fewer bytes (a coded page's `refresh({})` would then not reload, which is the safe side). Whether
+that brings `/details` back under 29.25 can only be settled by `size:check`. Suggested fix: take the
+saving; if `/details` still exceeds 29.25, list the raise as a D-414 deviation (spec 0031, 23 KB,
+29.5, the kept error and the guard) and attach it to D-506's question for Ahmad rather than to
+D-031.
+
+**R1-2 (minor) A drag out of the editor leaves `#moving` set, so the next drop from the path tree
+falls back to the old two-step re-space (and WebKit's mangled undo).**
+`client/projects/core/tellma-core/expression-editor/src/tm-expression-editor.ts:561-572`. A move
+of selected text from the editor into another text field fires `deleteByDrag` on the editor's
+textarea (the drag source) and `insertFromDrop` on the other field, which this handler never
+sees, so `#moving` stays true. If the user's next action is dragging a field from the path tree
+into the editor (no keystroke between, so no other `beforeinput` clears it), line 568 treats that
+drop as a move, leaves it native and re-spaces it: two undo steps in Chromium and Firefox and the
+"Codet" undo in WebKit, which is the bug PC-F126 fixes. The review notes' claim that "a drag out of
+the editor cannot leave it set" holds only for a drag that ends in the editor. No test covers the
+mark's lifetime. Suggested fix: derive "a drag from this textarea is under way" from the
+textarea's own `dragstart` (set) and `dragend` (clear), which fire on the source wherever the drop
+lands, instead of from `deleteByDrag`; that also leaves a copy-drag within the textarea
+(Ctrl/Alt-drag, no `deleteByDrag`) to the browser, whose drop caret the probe did not measure. Add
+a unit test: `deleteByDrag`, no drop on the editor, then a later `insertFromDrop` is cancelled and
+placed.
+
+**R1-3 (minor) The drop takeover does not check that the event can be cancelled, so a
+non-cancelable `insertFromDrop` would insert the text twice.** Same file, lines 568-570. The
+handler calls `preventDefault()` and inserts unconditionally; if an engine dispatches the drop's
+`beforeinput` as non-cancelable, the browser still performs its native drop after the editor's
+`execCommand('insertText')`. The open-risks note says "the fallback (`#respaceDrop`) still runs if
+an engine does not cancel", but nothing in the code makes that so. Suggested fix: take over only
+when `event.cancelable`, so such an engine keeps the native drop and the existing re-space; a unit
+test with `cancelable: false` pins it.
+
+**R1-4 (minor) The picker page's Try again reloads the document under unsaved dialogs, an open
+question in the row that the batch settles without declaring it.**
+`client/projects/core/tellma-core/entity-editing/src/tm-lazy-picker-page.ts:222-226`. PC-F130 lists
+"whether the picker modal may reload the page under an edit form" as a question for the ruling.
+The batch answers yes, relying on spec 0025 §11's drafts, but the picker page also opens from
+entity fields that keep no draft: the action dialog's labelled editors, the report parameter bar
+(`tm-report-parameter-control.ts`) and the sharing picker. After a module failure online, Try
+again there reloads and drops the dialog's input or the unapplied parameters with no prompt
+(`beforeunload` is only armed during a details save). It is not among the deviations or open
+risks, and D-534's question to Ahmad does not mention it. Suggested fix: list it as a deviation and
+add it to D-534's question (for example: reload only when nothing above the modal is unsaved,
+else close the modal and leave the field's own error), or have the orchestrator confirm the
+reload.
+
+**R1-5 (minor) The row's "a chunk failure's message without 'We'll keep trying'" is neither done
+nor declared as a deviation.** `client/projects/core/tellma-core/src/l10n/tm-english.ts:35`
+(`tm.errors.offline.message`) and every site that now shows `views.offline` after a module
+failure. Offline, that view now says "We'll keep trying" while nothing retries, and its Try again
+does nothing at all, with no announcement, so a screen-reader user hears nothing after the press.
+The point is in the review file's open risks only, and D-534 escalates it. Suggested fix: move it
+to the deviations (PLAN §7.1 item 1); if the copy is left until Ahmad rules, consider a polite
+re-announcement of the view's message when Try again is pressed offline, so the press is not
+silent.
+
+**R1-6 (minor) The row's Linux WebKit check was not done, and the WebKit `fixme` is gone.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/expression-editor.spec.ts:117-139`. PC-F126
+asks to "check Linux WebKit (nightly) too". The evidence is Playwright's Windows builds only, and
+the implementer notes Linux WebKit is not run locally; with the `fixme` removed, a Linux WebKit
+difference in the cancelled drop or the `execCommand` inside `beforeinput` first shows as a red
+nightly after integration. Suggested fix: dispatch the nightly tier's cross-engine run of this
+spec on `pc/PC-FB13` before integrating, or record the unchecked platform under Deviations.
+
+**R1-7 (minor) Two gates of PLAN §7.1 item 4 are missing from the tests-run list.** Commit
+message and "Tests run locally": `docs:build` is not listed, and `build:showcase` is not listed
+although five showcase grid stories changed their styles
+(`client/projects/showcase/src/app/grid/*-story.ts`). Suggested fix: run both, or record them
+under the tests not run, so the integrate CI is not their first run.
+
+**R1-8 (minor) Two new members lack TSDoc (AGENTS.md).**
+`client/projects/core/tellma-core/entity-editing/src/tm-lazy-picker-page.ts:142` and
+`client/projects/core/tellma-core/dashboards/src/tm-dashboard-chunks.ts:37` add
+`readonly #injector = inject(Injector);` with no comment. Suggested fix: one line each, as
+`TmChunkLoad.#injector` has.
+
+### Responses
+
+**R1-1 fixed.** The `/details` ceiling is back at 29.25 KB and its budget note's raise sentence is
+gone; no D-414 deviation remains. The refresh guard is now
+`ɵtmRetryInPlace(this.#injector, this.#layoutFailure(), !options)`: a refresh with no options (the
+user's own) reloads after a module failure, and any refresh with options never does. That alone
+measured 29.26 (29,959 B against 29,952 B). Two more savings in the controller brought it within:
+the layout's failure keeps what the load rejected with as its own `message` instead of a separate
+`#layoutError` field (the retry rule reads the message), and the error is built where the load
+fails instead of by the `LAYOUT_FAILED` helper. `size:check` on the final tree: `/details` 29.24
+(29,944 B) within 29.25. The budget note records the measurement and the savings.
+
+**R1-2 fixed.** The drag mark is now `dragging`, set by the textarea's own `(dragstart)` and
+cleared by its `(dragend)`, which fire on the textarea wherever the drop lands. `deleteByDrag` no
+longer drives it, so a copy-drag within the textarea (no `deleteByDrag`) also stays the browser's.
+New unit test: "places a drop from outside after a drag from the editor ended in another field"
+(dragstart, `deleteByDrag`, dragend with no drop on the editor, then a path-tree `insertFromDrop`
+that is cancelled and placed with its space). The move test now dispatches dragstart and dragend
+around its events.
+
+**R1-3 fixed.** `onBeforeInput` takes over only when `event.cancelable`; a drop it may not cancel
+stays native and is re-spaced on `input` by `#respaceDrop`, as the note says. New unit test:
+"leaves a drop it may not cancel to the browser, then re-spaces it".
+
+**R1-4 fixed, by the reviewer's narrower option.** The picker modal never reloads the document. It
+cannot tell whether what lies under it has a draft (a details edit form does; an action dialog,
+the report parameter bar and the sharing picker do not), so after a module failure its Try again
+keeps the failure view, announces the failure again (polite), and leaves Close as the way out.
+After any other failure it still loads in place. `tmRetryInPlace(..., false)` gives the decision
+without reloading. The two reload and offline tests are replaced by one: Try again after a module
+failure neither reloads nor imports again, and it announces. New deviation 5: PC-F130's reload
+does not reach the picker page; whether it should reload under a details edit form is a question
+for Ahmad (see D-534).
+
+**R1-5 fixed.** New string `tm.errors.offline.retry`, "Check your connection, then try again."
+(Arabic: تحقق/تحققي من اتصالك، ثم حاول/حاولي مرة أخرى), is the route's `offline` view message, so
+every lazy load that shows that view no longer promises "We'll keep trying". The details layout's
+failure (`layout-not-loaded`), which the error presenter words, uses it too. A request that failed
+offline (`network`) keeps spec 0024 §11's wording, which moves from the primary's `tm.errors` table
+into the error presenter's own (`TM_ERROR_STRINGS_EN`, merged under the same key when the presenter
+loads), since no route view shows it any more: with both strings and the announcement in the
+primary, Acme's `corePrimaryFirstFrame` measured 56.62 against its 56.6 ceiling. With the move
+and a shorter `tmRetryInPlace` (it reads `navigator.onLine` directly and uses the announcer's
+default politeness, which is polite), it measured 56.60, at the ceiling and not over it. New deviation 6: the copy departs from spec
+0024 §11's table for a load that failed (the table has one `offline` row). `tmRetryInPlace` now
+announces "You're offline" (polite, through `LiveAnnouncer`) when Try again is pressed after a
+module failure while offline, so the press is never silent. The route-host offline test asserts
+the announcement and the new message; the error presenter, notification settings and lazy picker
+specs follow the new string. The core README's route host and attention-pages passages describe
+the rule.
+
+**R1-6 fixed (skip kept on Linux).** WebKit on Linux is not run locally: Playwright's Windows
+WebKit is the only build checked. A Linux difference is plausible, because Playwright's Linux
+WebKit drags through its own platform layer (the GTK/WPE port), not the one checked, and that
+layer decides whether the drop's `beforeinput` arrives cancelable and how the native undo
+groups. So the test carries `test.fixme(browserName === 'webkit' && process.platform === 'linux',
+...)`: it runs on Windows and macOS WebKit and stays skipped on Linux until a nightly run there
+checks it. The spec header says so. New deviation 7: PC-F126's "check Linux WebKit too" is not
+done.
+
+**R1-7 fixed.** `docs:build` and `build:showcase` were run; results are under Tests run (fix1)
+below.
+
+**R1-8 fixed.** TSDoc added to both `#injector` fields (`TmLazyPickerPage`,
+`TmDashboardChunks`).
+
+New deviations in fix1:
+5. The entity picker modal's Try again does not reload after a module failure; it keeps and
+   re-announces the failure (R1-4).
+6. The `offline` route view's message, and the details layout failure's, is "Check your
+   connection, then try again." rather than spec 0024 §11's "We'll keep trying" (R1-5).
+7. Linux WebKit is still skipped for the path-tree drop e2e (R1-6).
+
+Tests run (fix1), on the tree committed:
+- client `lint`, `typecheck`, `typecheck:emitted`, `tokens:check`: pass.
+- `ng test core`, the touched suites (expression editor, lazy picker page, errors, details host,
+  routes, app, l10n, attention pages, admin settings, access, me, users and chunk error,
+  dashboards, report host): 54 files, 981 tests, pass. `ng test locale-ar`: 13 pass. Acme unit
+  tests: 41 pass.
+- `build`: pass. `size:check`: pass (`@tellma/core` 58.16/58.2, cap 58.06/58.5, `/details`
+  29.24/29.25, `/errors` 6.28/6.5, `/expression-editor` 8.11/8.25, `/entity-editing` 12.70/13).
+- `api:check`: one drift, `core.expression-editor` (the protected `dragging` member), approved
+  after reading it; then clean.
+- `docs:build`: pass, generated files unchanged. `build:showcase`: pass.
+- Acme Release build: pass (initialJs 245.35/245.5 warn, corePrimaryFirstFrame 56.60/56.6,
+  detailsRoute 92.50/93, searchRoute 120.81/121, bootScript 3.30/3.4).
+- Acme E2E `lint` and `typecheck`: pass.
+- e2e `details-axe`, chromium and chromium-ar, `--repeat-each 3 --retries 0`: 36/36 pass.
+- e2e `expression-editor` path-tree drop, `--repeat-each 3 --retries 0`: chromium 3/3,
+  chromium-ar 3/3, webkit 3/3 (Windows). Firefox, over three runs of 3: 4 pass and 5 fail, and
+  every failure is in the test's setup before the column editor opens: three times the search
+  page's results stayed `aria-busy` 15 s after the read answered (`settleSearch`), once the column
+  editor's path tree never showed (`openPanel`), and once the 60 s test timeout was reached on the
+  customers page. None reached the drop or the undo, and the code fix1 changes does not run before
+  that point. This looks like the localhost service-worker prefetch delaying the page's chunks
+  (the cause found for the details-axe flake in this batch; the suite-wide question is PC-F221's),
+  but it was not proven here.

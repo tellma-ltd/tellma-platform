@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { ChangeDetectionStrategy, Component, inject, type Provider, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
@@ -23,8 +24,9 @@ import { TmEntityField } from './tm-entity-field';
 // family provides one, a loaded page rendered in the modal with the picker's data,
 // the family each kind loads, each family providing its own half, the
 // page's depth in nested picker modals, a retry after a failed load (in
-// place, or the document again after a module that failed to load, unless
-// the browser is offline), and one report per page shown.
+// place, or after a module that failed to load the failure kept and
+// announced again, the document never reloaded under the modal), and one
+// report per page shown.
 
 /** A page family's search page, as the test provides it: it shows its context and picks a customer. */
 @Component({
@@ -279,7 +281,7 @@ describe('TmLazyPickerPage', () => {
     expect(pageEvents(rig)).toEqual([{ page: 'search', outcome: 'dismissed' }]);
   });
 
-  it("loads the document again on Try again after the page's module failed to load, importing nothing more in place", async () => {
+  it("keeps the failure on Try again after the page's module failed to load, announcing it again and neither reloading the document nor importing again", async () => {
     const page = new TmFakeSessionHost();
     let attempts = 0;
     const { root, fixture } = await openSearch(
@@ -294,37 +296,12 @@ describe('TmLazyPickerPage', () => {
       [tmFakeSessionHostProvider(page)],
     );
     await root.getHarness(TmEmptyStateHarness);
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
 
     await (await button(root, 'Try again')).click();
     await settle(fixture);
-    expect(page.reloads).toBe(1);
-    expect(attempts).toBe(1);
-  });
-
-  it("keeps the failure on Try again after the page's module failed to load while the browser is offline", async () => {
-    const page = new TmFakeSessionHost();
-    let attempts = 0;
-    const { root, fixture } = await openSearch(
-      [
-        {
-          search: () => {
-            attempts++;
-            return Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
-          },
-        },
-      ],
-      [tmFakeSessionHostProvider(page)],
-    );
-    await root.getHarness(TmEmptyStateHarness);
-
-    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    try {
-      await (await button(root, 'Try again')).click();
-      await settle(fixture);
-    } finally {
-      offline.mockRestore();
-    }
     expect([page.reloads, attempts]).toEqual([0, 1]);
+    expect(announce).toHaveBeenCalledWith("This page couldn't be loaded.", 'polite');
     expect(await (await root.getHarness(TmEmptyStateHarness)).getHeading()).toBe("This page couldn't be loaded.");
   });
 });

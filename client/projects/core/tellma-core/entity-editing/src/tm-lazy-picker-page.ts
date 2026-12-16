@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, Injector, signal, type Type } from '@angular/core';
 import { TmLocalization, TmTelemetry, ɵtmRetryInPlace } from '@tellma/core';
@@ -24,12 +25,14 @@ import { ɵTM_PICKER_STRINGS_EN } from './tm-entity-editing-strings';
 // provides its own half of (the search pages Advanced search, the details
 // pages Create and Edit); both halves are built in, and a provided half
 // replaces the built-in one. Each page learns how deep in nested picker
-// modals it sits. A page that fails to load offers Try again, which follows
-// the route host's rule: after a module that failed to load it loads the
-// document again, since the module stays failed for the life of its
-// document, and the edit form under the modal keeps its draft (spec 0025
-// §11); while the browser is offline it does nothing; after any other
-// failure it loads the page again in place.
+// modals it sits. A page that fails to load offers Try again, which loads
+// the page again in place after any failure but a module's. A module that
+// failed to load stays failed for the life of its document, so only a new
+// document recovers it, but the modal cannot tell whether what lies under it
+// would survive one: a details page's edit form keeps its draft (spec 0025
+// §11), while an action's dialog, a report's parameters or a sharing dialog
+// keep nothing. So the modal never reloads the document: it keeps the
+// failure, says so again, and leaves Close as the way out.
 
 /** The search entry point, as far as the picker page reads it. */
 interface TmSearchPickerModule {
@@ -139,6 +142,7 @@ export class TmLazyPickerPage {
   readonly #ref: TmModalRef<unknown> = inject(TmModalRef);
   readonly #pages: readonly ɵTmPickerPages[] = inject(ɵTM_PICKER_PAGES, { optional: true }) ?? [];
   readonly #telemetry = inject(TmTelemetry);
+  /** The modal's injector, the parent of the loaded page's, and what the retry rule reads. */
   readonly #injector = inject(Injector);
   readonly #context = (inject(TM_MODAL_DATA) as TmEntityPickerPageData).context as TmEntityPickerContext;
 
@@ -218,10 +222,16 @@ export class TmLazyPickerPage {
     this.state.set('ready');
   }
 
-  /** Try again: the document again after a module that failed to load, else the page again in place. */
+  /**
+   * Try again: the page again in place, unless a module failed to load,
+   * when the failure stays, announced again, as the document is not the
+   * modal's to reload.
+   */
   protected retry(): void {
-    if (ɵtmRetryInPlace(this.#injector, this.#error)) {
+    if (ɵtmRetryInPlace(this.#injector, this.#error, false)) {
       void this.#load();
+    } else {
+      void this.#injector.get(LiveAnnouncer).announce(this.failedText(), 'polite');
     }
   }
 
