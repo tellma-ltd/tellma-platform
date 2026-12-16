@@ -385,6 +385,10 @@ test.describe('warm launch', () => {
     cast,
   }) => {
     // --- An administrator, who reads both; then each page once, so the device remembers it ---
+    // The user's app leaves first (signInAs): left running, it would find the administrator's
+    // session at its next check and restart at the root, its changed-user path, cutting short
+    // the navigation below.
+    await page.goto('about:blank');
     await signInAs(page, cast.admin);
     const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
     await page.goto('/1');
@@ -421,6 +425,8 @@ test.describe('warm launch', () => {
     cast,
   }) => {
     // --- An administrator; then each page once, so the device remembers it ---
+    // The user's app leaves first, as above.
+    await page.goto('about:blank');
     await signInAs(page, cast.admin);
     await page.goto('/1');
     await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();

@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injector, input, type Provider, type Type } from '@angular/core';
 import { type ComponentFixture, DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
@@ -15,7 +16,7 @@ import { TM_SUPPORT_STRINGS_AR } from '@tellma/locale-ar/support-strings';
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
-import { TM_SUPPORT_RELOAD } from './tm-support-chunk-error';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmSupportRequestDetails } from './tm-support-request-details';
 
 // The support request details layout over the recorded entity model, in a
@@ -404,8 +405,8 @@ describe('the support request details page', () => {
   });
 
   describe('the shell', () => {
-    /** How many times the page reloaded. */
-    let reloads: number;
+    /** The faked browser, which counts the page's reloads. */
+    let browser: TmFakeSessionHost;
 
     /**
      * Starts the app with the shell's block in the test's hand, and the worker's update check answering as given.
@@ -413,10 +414,10 @@ describe('the support request details page', () => {
      * @param update - What the update check answers.
      */
     async function startShell(update: ɵTmApiUpdateCheck): Promise<void> {
-      reloads = 0;
+      browser = new TmFakeSessionHost();
       await start('en', DeferBlockBehavior.Manual, [
         { provide: ɵTM_API_UPDATES, useValue: { check: () => Promise.resolve(update) } },
-        { provide: TM_SUPPORT_RELOAD, useValue: () => void reloads++ },
+        tmFakeSessionHostProvider(browser),
       ]);
     }
 
@@ -449,7 +450,24 @@ describe('the support request details page', () => {
       expect(rig.telemetry.recent().some((item) => item.name === 'tm.error.captured' && JSON.stringify(item).includes('tm-support-request-details'))).toBe(true);
       button(fixture, 'Try again')!.click();
       await tmSettle();
-      expect(reloads).toBe(1);
+      expect(browser.reloads).toBe(1);
+    });
+
+    it('keeps the offline view on Try again while the browser is offline, and says the app is offline', async () => {
+      await startShell('none');
+      const fixture = await failed();
+      const said = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+
+      const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        button(fixture, 'Try again')!.click();
+        await tmSettle();
+      } finally {
+        offline.mockRestore();
+      }
+      expect(browser.reloads).toBe(0);
+      expect(host(fixture).querySelector('tm-route-error')!.textContent).toContain("You're offline");
+      expect(said).toHaveBeenCalledWith("You're offline");
     });
 
     it('shows client-outdated with Reload when the worker has an update', async () => {
