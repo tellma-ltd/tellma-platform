@@ -152,6 +152,8 @@ type TmSettingView =
       color: var(--text-strong);
       font-size: var(--field-label-font-size);
       font-weight: var(--weight-medium);
+      /* A form field's label line, so the read view is as tall as the editor in every language. */
+      line-height: var(--field-label-line-height);
     }
 
     /* The value box: the control's height and inline padding, its border transparent. */
@@ -232,7 +234,7 @@ type TmSettingView =
     .tm-setting-field__reset {
       display: flex;
       align-items: center;
-      min-block-size: var(--control-height-sm, 28px);
+      min-block-size: var(--field-height-sm);
     }
 
     .tm-setting-field__reset-button {

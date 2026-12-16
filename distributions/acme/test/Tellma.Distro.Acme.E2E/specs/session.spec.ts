@@ -16,6 +16,7 @@ import {
 } from '@tellma/core-testing/e2e';
 
 import {
+  blockServiceWorker,
   comeIntoViewUntil,
   expect,
   expireInApp,
@@ -166,12 +167,10 @@ test.describe('session', () => {
   });
 
   test.describe('cold', () => {
-    // On a localhost scope the Angular worker prefetches its whole shell group before it answers
-    // any fetch, so a worker registered on the first page would hold the next lazy chunk these
-    // tests wait for (the session flows', a restarted tab's) behind that prefetch, which a
-    // production scope runs at idle instead. Neither test is about the worker (the ones above
-    // warm it up on purpose).
-    test.use({ serviceWorkers: 'block' });
+    // The worker's install would hold the next lazy chunk these tests wait for (the session
+    // flows', a restarted tab's). Neither test is about the worker (the ones above warm it up on
+    // purpose).
+    blockServiceWorker();
 
     test('a changed user reaches a tab that never came into view', async ({
       page,

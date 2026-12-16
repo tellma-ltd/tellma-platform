@@ -6,7 +6,13 @@
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
 import { openTabs, signInAs, tmE2eHost } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, type AcmeText, expect, test } from '../support/acme';
+import {
+  type AcmeLanguage,
+  type AcmeText,
+  blockServiceWorker,
+  expect,
+  test,
+} from '../support/acme';
 import {
   customerId,
   DETAILS,
@@ -201,6 +207,10 @@ async function recordOverlay(context: BrowserContext, label: string): Promise<Re
 test.describe('session sign-out and step-up', () => {
   // One session tester per project: its flows run one at a time.
   test.describe.configure({ mode: 'serial' });
+  // The worker's install would hold the details pages' lazy chunks behind the click-frame probe and
+  // the confirm's wait, and the telemetry flow's routes read the page's own requests. These flows
+  // are not about the worker.
+  blockServiceWorker();
 
   test('a step-up save asks for the stronger sign-in and saves on return', async ({
     page,

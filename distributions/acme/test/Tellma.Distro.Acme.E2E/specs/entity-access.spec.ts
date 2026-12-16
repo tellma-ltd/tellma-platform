@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { ACME_PRINCIPALS, expect, test } from '../support/acme';
+import { ACME_PRINCIPALS, blockServiceWorker, expect, test } from '../support/acme';
 import {
   columnKeys,
   holdUserWrites,
@@ -56,11 +56,9 @@ async function parentBranch(page: Page): Promise<Locator> {
 }
 
 test.describe('entity access', () => {
-  // On a localhost scope the Angular worker prefetches its whole shell group before it answers
-  // any fetch, so a worker that claims the page as it boots would hold the centers page's lazy
-  // chunks (the tree's model and grid, the page's return) behind that prefetch, for seconds,
-  // which a production scope runs at idle instead. These tests are not about the worker.
-  test.use({ serviceWorkers: 'block' });
+  // The worker's install would hold the centers page's lazy chunks (the tree's model and grid,
+  // the page's return) for seconds. These tests are not about the worker.
+  blockServiceWorker();
 
   // The page closes while the column writes are held, so none reaches the user's stored preferences.
   test.afterEach(async ({ page }) => {

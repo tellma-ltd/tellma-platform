@@ -158,6 +158,17 @@ export class TmRecordingSessionFlows implements Pick<
 }
 
 /**
+ * The faked browser in place of the app's, for a spec beyond the session's
+ * that watches only what the page asks of it, such as a reload.
+ *
+ * @param host - The faked browser.
+ * @returns The provider.
+ */
+export function tmFakeSessionHostProvider(host: TmFakeSessionHost): Provider {
+  return { provide: TM_SESSION_HOST, useValue: host };
+}
+
+/**
  * The providers of a session spec: the faked browser, a fixed clock, the
  * recording telemetry, the boot script's result, a client store that runs
  * in memory, and the session's flows recorded.

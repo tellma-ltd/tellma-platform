@@ -25,6 +25,7 @@ import {
   ɵTM_ROUTE_ERROR_VIEWS,
   ɵTmRouteError,
   type ɵTmRouteErrorKind,
+  ɵtmRetryInPlace,
   type TmActionResult,
   TmApiError,
   type TmContextError,
@@ -146,7 +147,8 @@ const members = (args: TmJson): Readonly<Record<string, TmJson>> =>
           <!-- A failed read: the error views' state; if they did not load, why, inline; else a plain line with Try again. -->
           <ng-container #errorSlot />
           @if (errorsFailure(); as kind) {
-            <tm-route-error [view]="views[kind]" (retry)="model.reload()" />
+            <!-- Try again reloads the document after a module that failed, else reads again. -->
+            <tm-route-error [view]="views[kind]" (retry)="retryErrors(model)" />
           } @else if (fallbackError()) {
             <div class="tm-notification-settings__failed">
               <p>{{ text('settings.loadFailed') }}</p>
@@ -507,6 +509,9 @@ export class TmNotificationSettingsBody {
   /** Why the error views did not load after a failed read, or `null`. */
   readonly #errorsFailure = signal<ɵTmRouteErrorKind | null>(null);
 
+  /** What the error views' failed load rejected with, which decides what its Try again does. */
+  #errorsCause: unknown = null;
+
   /** Whose settings to edit: `'me'`, the signed-in user, or another user's id. */
   readonly user = input<TmNotificationSettingsUser>('me');
 
@@ -686,6 +691,18 @@ export class TmNotificationSettingsBody {
   }
 
   /**
+   * The Try again of the view the error views' failed load shows: the
+   * document again after a module that failed, else the read again.
+   *
+   * @param model - The model whose read failed.
+   */
+  protected retryErrors(model: TmNotificationSettingsModel): void {
+    if (ɵtmRetryInPlace(this.#injector, this.#errorsCause)) {
+      void model.reload();
+    }
+  }
+
+  /**
    * Renders a failed read's error state, with Try again reading again. When
    * the error views do not load, the worker's update check picks the inline
    * view that says why, whose Try again reads again.
@@ -705,6 +722,7 @@ export class TmNotificationSettingsBody {
     try {
       errors = await this.#injector.get(TM_NOTIFICATION_SETTINGS_ERRORS_LOAD)();
     } catch (failure) {
+      this.#errorsCause = failure;
       // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
       this.#injector.get(TmTelemetry).error(failure, { where: 'tm-notification-settings' });
       const update = await this.#injector.get(ɵTM_API_UPDATES).check();

@@ -17,6 +17,7 @@ import {
   ɵTM_ROUTE_ERROR_VIEWS,
   ɵTmPageSkeleton,
   ɵTmRouteError,
+  ɵtmRetryInPlace,
   TM_TOAST_FEEDBACK_MS,
   TmUrls,
 } from '@tellma/core';
@@ -38,7 +39,10 @@ import { tmSettingsSource } from './tm-settings-source';
 // category on a tenant that admits writes. The page loads the entities'
 // metadata it renders over itself, showing the route's skeleton meanwhile,
 // so the route table and its host carry nothing for it; its layout and the
-// General tab load beside the record's first read.
+// General tab load beside the record's first read. A failed load shows the
+// offline view, whose Try again follows the route host's rule: the document
+// again after the metadata's module failed, else the metadata again in
+// place.
 
 /**
  * The settings page: the tenant's settings, one tab per category the user
@@ -63,8 +67,9 @@ import { tmSettingsSource } from './tm-settings-source';
     } @else if (entitiesLoaded()) {
       <tm-details-page [source]="source" [layout]="layout" />
     } @else if (entitiesFailed()) {
-      <!-- The entities' metadata failed to load: the offline view, whose Retry loads it again. -->
-      <tm-route-error [view]="views.offline" (retry)="loadEntities()" />
+      <!-- The entities' metadata failed to load: the offline view, whose Try again reloads the document after a
+           module, else loads the metadata again. -->
+      <tm-route-error [view]="views.offline" (retry)="retry()" />
     } @else {
       <!-- The route's skeleton, until the entities' metadata the page renders over has loaded. -->
       <tm-page-skeleton kind="details" />
@@ -93,6 +98,9 @@ export class TmSettingsPage {
 
   /** Whether the entities' metadata failed to load. */
   protected readonly entitiesFailed = signal(false);
+
+  /** What the entities' metadata failed to load with, which decides what Try again does. */
+  #entitiesError: unknown = null;
 
   /** The route's error views. */
   protected readonly views = ɵTM_ROUTE_ERROR_VIEWS;
@@ -147,7 +155,17 @@ export class TmSettingsPage {
   /** Loads the entities' metadata, which a warm app holds already, or again after a failed load. */
   protected loadEntities(): void {
     this.entitiesFailed.set(false);
-    this.#entities.load().catch(() => this.entitiesFailed.set(true));
+    this.#entities.load().catch((error: unknown) => {
+      this.#entitiesError = error;
+      this.entitiesFailed.set(true);
+    });
+  }
+
+  /** The offline view's Try again: the document again after the metadata's module failed, else the metadata again. */
+  protected retry(): void {
+    if (ɵtmRetryInPlace(this.#injector, this.#entitiesError)) {
+      this.loadEntities();
+    }
   }
 
   /**

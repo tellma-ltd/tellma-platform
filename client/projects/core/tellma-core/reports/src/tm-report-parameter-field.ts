@@ -115,6 +115,8 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
       overflow: hidden;
       font-size: var(--field-label-font-size);
       font-weight: var(--weight-medium);
+      /* The form field's label line, so the stand-in is as tall as the field in every language. */
+      line-height: var(--field-label-line-height);
       white-space: nowrap;
     }
 

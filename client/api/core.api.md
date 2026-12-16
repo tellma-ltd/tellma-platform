@@ -1182,6 +1182,7 @@ export interface TmHubStatus {
 
 // @public
 export interface TmHubStatusMessage {
+    readonly answers?: string | null;
     readonly leaderVisible: boolean;
     readonly since: number;
     readonly status: TmHubState;
@@ -1396,6 +1397,7 @@ export interface TmLeaderDocument {
 
 // @public
 export interface TmLeaderProbeMessage {
+    readonly id?: string;
     readonly tenantId: number;
     readonly type: 'leader.probe';
 }

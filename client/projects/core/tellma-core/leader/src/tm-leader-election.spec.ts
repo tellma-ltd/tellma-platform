@@ -321,6 +321,103 @@ describe('TmLeaderElection', () => {
       await tmAdvance(5_000);
       await tmUntil(() => b.leader.isLeader(), { step: 50 });
     });
+
+    it('steals from a leader whose report from before the probe arrives after it, once a second probe goes unanswered', async () => {
+      const a = await leader();
+      const b = await follower({ hidden: true });
+      // The leader goes out of view and reports it; before that report reaches
+      // b, b comes into view and probes, and the leader hangs.
+      a.hide();
+      b.show();
+      a.bus.close();
+      await tmPause();
+      expect(b.leader.hubStatus().leaderVisible).toBe(false);
+      const probed = probes(b);
+      // The report is no answer, but it shows a live tab: b probes once more.
+      await tmAdvance(5_000);
+      await tmPause();
+      expect(b.leader.isLeader()).toBe(false);
+      expect(probes(b)).toBe(probed + 1);
+      await tmAdvance(5_000);
+      await tmUntil(() => b.leader.isLeader(), { step: 1 });
+      expect(b.events('tm.realtime.leader-acquired')).toEqual([{ how: 'stolen-hung' }]);
+    });
+
+    it('never steals from a leader granted the lock after the probe reached it, whose first report arrives after the probe', async () => {
+      const a = await leader();
+      const b = await follower();
+      // The leader misses b's next probe, as a tab granted the lock misses one
+      // that reaches it before its grant runs, and then reports unprompted.
+      const receive = a.bus.ɵreceive.bind(a.bus);
+      const missed = vi.spyOn(a.bus, 'ɵreceive').mockImplementationOnce(() => undefined);
+      b.hide();
+      b.show();
+      await tmPause();
+      missed.mockImplementation(receive);
+      const probed = probes(b);
+      b.bus.ɵreceive({ type: 'hub.status', tenantId: 17, status: 'connecting', since: Date.now(), leaderVisible: true, answers: null });
+      // 5 s on, b probes again instead of stealing, and the leader answers.
+      await tmAdvance(5_000);
+      await tmPause();
+      expect(probes(b)).toBe(probed + 1);
+      await tmAdvance(60_000);
+      await tmPause();
+      expect(b.leader.isLeader()).toBe(false);
+      expect(a.leader.isLeader()).toBe(true);
+      expect(b.events('tm.realtime.leader-acquired')).toEqual([]);
+    });
+
+    it('never takes the answer to another probe as the answer to its own', async () => {
+      const a = await leader();
+      const b = await follower();
+      const first = b.bus.posted.find((message) => message.type === 'leader.probe');
+      // The leader's answer to b's first probe arrives after b's next probe,
+      // and the leader has since hung.
+      a.bus.close();
+      b.hide();
+      b.show();
+      b.bus.ɵreceive({
+        type: 'hub.status',
+        tenantId: 17,
+        status: 'connecting',
+        since: Date.now(),
+        leaderVisible: true,
+        answers: first?.type === 'leader.probe' ? first.id : undefined,
+      });
+      await tmPause();
+      // No answer: b probes once more, then steals.
+      await tmAdvance(5_000);
+      await tmPause();
+      expect(b.leader.isLeader()).toBe(false);
+      await tmAdvance(5_000);
+      await tmUntil(() => b.leader.isLeader(), { step: 1 });
+      expect(b.events('tm.realtime.leader-acquired')).toEqual([{ how: 'stolen-hung' }]);
+    });
+
+    it('takes an older build report as the answer to a probe, and never a report no probe asked for', async () => {
+      const a = await leader();
+      const b = await follower();
+      // The leader answered b's first probe; muted from here, it answers no other.
+      a.bus.close();
+      const status = { type: 'hub.status', tenantId: 17, status: 'connected', since: Date.now(), leaderVisible: false } as const;
+
+      // An older build's report, which carries no id, answers the next probe: no steal.
+      b.hide();
+      b.show();
+      b.bus.ɵreceive(status);
+      await tmAdvance(10_000);
+      await tmPause();
+      expect(b.leader.isLeader()).toBe(false);
+
+      // A report no probe asked for is no answer: b probes once more, and
+      // steals once that probe goes unanswered.
+      b.hide();
+      b.show();
+      b.bus.ɵreceive({ ...status, answers: null });
+      await tmAdvance(10_000);
+      await tmUntil(() => b.leader.isLeader(), { step: 1 });
+      expect(b.events('tm.realtime.leader-acquired')).toEqual([{ how: 'stolen-hung' }]);
+    });
   });
 
   // --- The follower's probes, and what reaches it ---

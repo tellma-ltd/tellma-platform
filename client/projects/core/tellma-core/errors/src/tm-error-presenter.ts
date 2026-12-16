@@ -245,7 +245,8 @@ export class TmErrorPresenter {
         if (error.code === 'outcome-unknown') {
           return this.#entry('warning', 'wifi-off', 'outcomeUnknown.title', 'outcomeUnknown.message', ['close']);
         }
-        return this.#entry('warning', 'wifi-off', 'offline.title', 'offline.message', ['retry']);
+        // A page's code that did not load retries nothing on its own, so its message asks for Try again.
+        return this.#entry('warning', 'wifi-off', 'offline.title', error.code === 'layout-not-loaded' ? 'offline.retry' : 'offline.message', ['retry']);
       case 'forbidden':
         return this.#forbidden(args, context);
       case 'not-found': {

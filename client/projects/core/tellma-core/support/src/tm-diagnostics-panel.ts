@@ -159,7 +159,7 @@ let nextId = 0;
     }
     .tm-diagnostics__title {
       margin: 0;
-      font-size: var(--text-md-font-size, 14px);
+      font-size: var(--text-sm);
       font-weight: 600;
     }
     /* A fixed height, so the dialog does not grow as requests arrive. */
@@ -173,7 +173,7 @@ let nextId = 0;
       font-size: var(--field-hint-font-size);
     }
     .tm-diagnostics__flagged {
-      color: var(--text-danger, var(--text-body));
+      color: var(--error);
       font-weight: 600;
     }
     .tm-diagnostics__actions {

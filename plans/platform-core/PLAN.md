@@ -244,7 +244,7 @@ The full analyst notes are in WATCHLIST.md §Cross-spec ordering notes.
 | **Nightly tier** | `nightly-tier.yml` on `platform-core`, dispatched each night by the trampoline on `main` (SETUP.md §1); the orchestrator triages the result on each wake | full viewport × language matrices, Firefox/WebKit `@cross-engine`, frame and rAF probes, `@perf` budgets, full axe batteries, Lighthouse and installability, multi-tab soaks (0025's 15-minute hidden leader), drain timeouts, the read-only database, the drift scanner on an intermediate schema, 0010 §F.15's differential if it exceeds 2 minutes |
 | **Deferred** | Not run in this effort; tracked in LEDGER.md | Azure staging smokes (0024 §12, 0025 §14, 0030 §19); live suites needing secrets (SendGrid, ACS, Azure SignalR, MCP `Live=true`); the human-only Excel desktop check (0019 §15), with synthetic fixtures committed as stand-ins; 0018's smoke deployment; 0033 §15's 1M-row pivot performance (nightly once 0033 lands) |
 
-Tags: dotnet `[Trait("Category", "Nightly")]`; Playwright `@nightly`, `@cross-engine`, `@perf`, and
+Tags: dotnet `[Trait("Category", "Nightly")]` and `[Trait("Category", "Quarantine")]` (D-532); Playwright `@nightly`, `@cross-engine`, `@perf`, and
 `@quarantine` (a flaky test awaiting its fix: out of the PR tier, run nightly in its own non-blocking
 job, tracked in LEDGER.md "Flaky").
 PC-000 makes CI exclude `@nightly` and `@perf` from PR runs; `@cross-engine` tests still run on
@@ -266,7 +266,7 @@ hook. Only when that is impossible do they go to nightly.
 3. `dotnet format Tellma.slnx --verify-no-changes` is clean: no BOMs, LF where the repo uses LF.
 4. Only the tests the change touches run locally: the checkpoint's own unit and integration tests
    and the existing tests of the code it changes, each run on its own test project with a
-   `--filter` (integration tests with `Category=Integration&Category!=Nightly&Live!=true`). For
+   `--filter` (integration tests with `Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true`). For
    client changes, the touched packages' lint, typecheck, lint:test, tokens:check, build, test,
    api:check (with intended `api:approve` diffs committed), docs:build and size:check, and only
    the Chromium e2e specs that cover the touched code. No full unit filter, no full integration
