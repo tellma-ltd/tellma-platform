@@ -474,11 +474,16 @@ All eleven are addressed in the `PC-FB15: fix1` commit; none is disputed.
   test databases only. The check moved into the engine (`IdentityMigrationHistory`), and the
   engine's own `Seed:ApplyMigrations` path calls it before `MigrateAsync`:
   `StoreCheckTests.A_host_that_migrates_refuses_a_store_whose_history_has_diverged_and_leaves_it_as_it_was`.
-- **R1-10 (fixed).** `settle` is now `(() => void) | undefined`, called with `?.()`, and the load is a
-  `Promise<void>` whose `resolve` is the settle itself. `@tellma/core/details` measures 29,951 B of the
-  29,952 B ceiling (29.25 KB) with the gate's own measure: 1 B to spare, and no other saving
-  was found inside this item's code. The ceiling's note records it. The orchestrator orders this
-  batch and PC-FB13 knowing they share the line.
+- **R1-10 (fixed).** `settle` is now `(() => void) | undefined`; the watch is
+  `effect(() => params() ?? settle?.())`, the load a `Promise<void>` whose `resolve` is the settle,
+  and an abort rejects through `abortSignal.onabort = reject` (the resource discards an aborted
+  load, so the event it rejects with is never read). Measured with the gate's own measure:
+  `@tellma/core/details` went from 29,951 B to 29,928 B on this branch (24 B under the 29,952 B
+  ceiling). After the push of the first fix1 form, merge-tree reported a conflict with PC-FB13 on
+  the `./details` note, so I merged origin/platform-core c9285ad1 into the working tree without
+  committing, measured and aborted. That merged tree measured 29,963 B with the first form (11 B
+  over), 29,953 B with `??` and `onabort` (1 B over), and 29,944 B with the final form (8 B under).
+  The ceiling's note records the measurement and the savings.
 - **R1-11 (deferred).** The General settings step-up save is tracked as PC-F227, filed by the
   orchestrator.
 
@@ -497,11 +502,11 @@ Logs are in the session scratch folder as `PC-FB15-fix1-*.log`.
 | `Tellma.Core.IntegrationTests`, filter `Category!=Quarantine&FullyQualifiedName~MigratorTests` | 33 / 33 |
 | `Tellma.Distro.Acme.Web.Tests`, filter `Category!=Quarantine&FullyQualifiedName~AcmeSampleDataTests` | 10 / 10 |
 | client eslint (touched file), `pnpm run typecheck`, `typecheck:emitted` | pass |
-| `ng test core` on `tm-details-schema.spec.ts` | 13 / 13 |
+| `ng test core` on `tm-details-schema.spec.ts` | 13 / 13, on the first and the final form of the R1-10 savings |
 | `pnpm run build`, `api:check` | pass, no golden drift |
-| `size:check` | pass; `@tellma/core/details` 29.25 (29,951 B of 29,952) |
+| `size:check` | pass; `@tellma/core/details` 29,928 B of 29,952 (29.23 KB); merged with origin/platform-core c9285ad1 (not committed), 29,944 B |
 | Acme unit tests | 41 / 41 |
-| Acme Release build | 0 errors, 0 warnings: initialJs 245.31 (warn 245.5), corePrimaryFirstFrame 56.55 (56.6), detailsRoute 92.54 (93), searchRoute 120.85 (121), leader 4.00 |
+| Acme Release build | 0 errors, 0 warnings: initialJs 245.30 (warn 245.5), corePrimaryFirstFrame 56.55 (56.6), detailsRoute 92.53 (93), searchRoute 120.85 (121), leader 4.00, with the final R1-10 form |
 | E2E lint, typecheck | pass |
 | E2E `session-sign-out.spec.ts`, chromium + chromium-ar, `--repeat-each 2 --retries 0 --workers 1`, container SQL | 20 / 20 |
 | E2E `multi-tab.spec.ts`, chromium + chromium-ar (which ignores the file), `--repeat-each 2 --retries 0 --workers 1`, container SQL | 18 / 18, the tenant-state flow with its restore wait included |

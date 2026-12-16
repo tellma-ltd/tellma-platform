@@ -199,19 +199,16 @@ function propertyRules(path: SchemaPath<unknown>, property: TmPropertyDescriptor
         // The params turn undefined once the upload leaves the running set, which idles the
         // resource but does not abort the load in flight: this watch, the form's for the field,
         // settles it then, or its pending task would keep the application unstable until the
-        // form's end. An abort (another upload on the path, or the form's end) rejects it.
+        // form's end. An abort (another upload on the path, or the form's end) rejects it; the
+        // resource discards an aborted load, so what it rejects with is never read.
         let settle: (() => void) | undefined;
-        effect(() => {
-          if (params() === undefined) {
-            settle?.();
-          }
-        });
+        effect(() => params() ?? settle?.());
         return resource({
           params,
           loader: ({ abortSignal }) =>
             new Promise<void>((resolve, reject) => {
               settle = resolve;
-              abortSignal.addEventListener('abort', () => reject(abortSignal.reason as Error));
+              abortSignal.onabort = reject;
             }),
         });
       },
