@@ -661,9 +661,9 @@ goes to LEDGER.md and DECISIONS.md.
      `dotnet test` running stale DLLs.
   2. `cd <slot> && dotnet format Tellma.slnx --verify-no-changes`, and grep its output rather than
      trusting the exit code.
-  3. `cd <slot> && dotnet test Tellma.slnx --no-build --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Live!=true"`.
+  3. `cd <slot> && dotnet test Tellma.slnx --no-build --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Category!=Quarantine&Live!=true"`.
   4. An integration suite:
-     `cd <slot> && dotnet test <test project> --no-build --filter "Category=Integration&Category!=Nightly&Live!=true"`,
+     `cd <slot> && dotnet test <test project> --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true"`,
      narrowed further with `&FullyQualifiedName~<class>` to the tests the change touches.
 
   Never run an unfiltered `dotnet test Tellma.slnx`.
