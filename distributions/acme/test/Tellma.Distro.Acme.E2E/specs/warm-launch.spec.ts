@@ -705,18 +705,20 @@ test.describe('warm launch, the report studio', () => {
   });
 
   // The body: the studio's panel, its splitter and its preview. The header's title row is
-  // asserted apart, below. The problems row is left out: it shows above the split when the
-  // studio's checks, which load once the browser is idle, find a problem, as a new report's empty
-  // definition has, and so moves the split down whenever they land after its first frame. A known
-  // gap, which a pin cannot hold as the checks land before that frame on some runs.
+  // asserted apart, below. A new report's problems row is left out: it shows above the split when
+  // the studio's checks, which load once the browser is idle, find a problem, as the new report's
+  // empty definition has, and so moves the split down by its own height whenever they land after
+  // the first frame. A known gap, which a pin cannot hold as the checks land before that frame on
+  // some runs. The stored pivot's definition has no problem, so its studio has no such row.
   for (const studio of ['edit', 'create'] as const) {
     const title =
       studio === 'edit'
         ? "the studio of a stored pivot draws its panel and its preview in place of the page's skeleton with no shift"
         : 'the studio of a new report draws its panel and its preview with no shift';
     test(title, async ({ page }) => {
+      const warm = await warmStudio(page, studio);
       const shifts = sourcesWhere(
-        withoutProblemsRow(await warmStudio(page, studio)),
+        studio === 'create' ? withoutProblemsRow(warm.shifts, warm.problemsRow) : warm.shifts,
         (source) => !inHeader(source),
       );
       expect(
@@ -732,7 +734,7 @@ test.describe('warm launch, the report studio', () => {
   test('the studio of a stored pivot draws its title row in place of its placeholder with no shift', async ({
     page,
   }) => {
-    const moves = sourcesWhere(await warmStudio(page, 'edit'), inHeader);
+    const moves = sourcesWhere((await warmStudio(page, 'edit')).shifts, inHeader);
     // The pin covers the shift's assertion alone: a failure in the steps before it fails the
     // test as usual.
     test.fail(true, "The studio's title row moves as its record and its checks land.");
@@ -756,24 +758,37 @@ function inHeader(source: AcmeShift['sources'][number]): boolean {
 
 /**
  * A studio's shifts without its problems row's arrival: in the first shift
- * that moves the split's top down while its bottom stays, the split's move.
+ * that moves the split's top down by the row's move while its bottom stays,
+ * the split's move. With no row, the shifts as they are.
  *
  * @param shifts - The shifts the page reported.
+ * @param rowMove - How far the problems row moves the split, its height and the studio's gap, or `null` with no row.
  * @returns The shifts, each with the sources left, without those left with none.
  */
-function withoutProblemsRow(shifts: readonly AcmeShift[]): AcmeShift[] {
+function withoutProblemsRow(shifts: readonly AcmeShift[], rowMove: number | null): AcmeShift[] {
+  if (rowMove === null) {
+    return [...shifts];
+  }
   /** Whether a source is the split giving up its top to the problems row. */
   const splitDown = (source: AcmeShift['sources'][number]): boolean => {
     const before = rectOf(source.previousRect);
     const after = rectOf(source.currentRect);
     return (
       source.node.startsWith('tm-splitter.tm-splitter.tm-report-studio__split') &&
-      after.y > before.y &&
+      Math.abs(after.y - before.y - rowMove) < 1 &&
       Math.abs(after.y + after.height - (before.y + before.height)) < 1
     );
   };
   const arrival = shifts.findIndex((shift) => shift.sources.some(splitDown));
   return sourcesWhere(shifts, (source, index) => index !== arrival || !splitDown(source));
+}
+
+/** What a warm open of the report studio reported. */
+interface WarmStudio {
+  /** The shifts the page reported. */
+  readonly shifts: AcmeShift[];
+  /** How far the problems row moves the split, its height and the studio's gap, or `null` when the settled studio has no such row. */
+  readonly problemsRow: number | null;
 }
 
 /**
@@ -784,9 +799,9 @@ function withoutProblemsRow(shifts: readonly AcmeShift[]): AcmeShift[] {
  *
  * @param page - The page, signed in.
  * @param studio - Which studio: a stored pivot's, or a new report's.
- * @returns The shifts the page reported.
+ * @returns The shifts the page reported, and how far the problems row moves the split once settled.
  */
-async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<AcmeShift[]> {
+async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<WarmStudio> {
   const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
   await page.goto('/1');
   const client = (await call).headers()['tellma-client']!;
@@ -825,7 +840,15 @@ async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<AcmeSh
     await hold.release();
     hold = null;
     await studioSettled(page);
-    return await settledShifts(page);
+    const shifts = await settledShifts(page);
+    // The problems row's move, as the settled studio lays it out: its height and the gap after it.
+    const problemsRow = await page.locator('tm-report-studio').evaluate((studio) => {
+      const row = studio.querySelector('.tm-report-studio__top');
+      return row === null
+        ? null
+        : row.getBoundingClientRect().height + parseFloat(getComputedStyle(studio).rowGap);
+    });
+    return { shifts, problemsRow };
   } finally {
     await hold?.release();
     if (id !== null) {

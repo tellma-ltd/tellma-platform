@@ -226,3 +226,217 @@ leaves two as known gaps the test names (deviation 5).
   runs without the preference", which clicks the switch.
 - Not run: the other Acme axe specs, which reach select placeholders only through the shared
   helper; the full suites.
+
+## Review 1
+
+Reviewed commit 8282f4b9 by reading the diff, the five LEDGER rows, D-517, D-519, D-520 and D-524,
+spec 0035 §8.5 and §11.4, spec 0034 §12.1, §12.2, §12.7 and §15, spec 0030 §3.2, spec 0023 §2.2 and
+§4.3, spec 0010's chip-set keyboard table, PLAN.md §6-§7, the involved WATCHLIST sections, and the
+product code the changes touch (`TmDashboardTile`, `TmReportWidget`, the page's swap and
+`#remember`, the editor's `ɵheld`, `tm-search-host`, `tm-search-tabs-menu`, `tm-button.css`,
+`tm-details-frame`'s band and hatch, `TmReportStudio`, `TmStudioChecks`, `TmStudioPreview`,
+`tm-switch.css`, `tm-select.css`, the preset). Nothing was built or run (D-424). The only CI run of
+pc/PC-FB06 (49662790593) was skipped, so there is no CI evidence for this commit yet.
+
+Confirmed and not raised:
+- **PC-F209, every path.** `executedAt` is the request's own `Now` (spec 0033), so a rerun never
+  lands the held time again, and only the handed-over numbers match `#staleAt`. The seed effect
+  runs before the body can report: the body is created in the tile's template, and its first
+  report is `loading` with no time. A run over the handed numbers reports their time while it
+  loads (kept stale), a failure reports no time (third branch, kept), and a success or a clearing
+  refresh clears both. A body whose `held` was dropped for changed arguments never shows the
+  handed time, so the leftover `#staleAt` is inert. `ɵheld` writes `stale` only while the mark
+  shows, so the editor swap, the way back and `#remember` all carry it. The new test fails at the
+  edit step against the old tile and covers the return through page memory.
+- **PC-F213, geometry.** The stand-in is the trigger's own markup: the same `tmButton` ghost at the
+  same resolved size, the labels in one `inline-grid` cell, and an `::after` flex item of
+  `--icon-size`, which `.tm-button` sets and which `tm-icon` reads, with the same `flex: none` and
+  gap. The host binds `data-tabs` in the same pass that renders the labels, so the swap happens
+  in one frame. The `.tm-search-host__segmented-placeholder` rules that lost their `:has()` now
+  have only the segmented use. The stand-in is `inert` and hidden by `display: none` once the menu
+  lands, so it is out of the accessibility tree and out of axe's reach.
+- **PC-F215, `contain: size`.** The band is a size container, `.tm-details__hatch` flexes to it
+  and the studio is `flex: 1 0 auto` with `block-size: 100%`. With size containment the studio adds
+  no content height, so the hatch is the band's height and the studio resolves to it. Its inline
+  size is the stretched cross size as before. Size containment does not clip, and `#addTo` and the
+  other popups are in the top layer. This is the layout the columns' own `overflow: auto` was
+  written for. `studioSettled` accepts `.tm-studio-preview__empty` only where it lasts: the edit
+  studio calls `state.refresh()` on setup, so its preview is a host from the record's first
+  frame.
+- **PC-F201.** `focusLast()` returns `void`, so the new handler never yields `false` and never
+  cancels the key. The e2e types two characters and deletes them before the empty-input step, so
+  it fails against the `&&` form.
+- **PC-F208, contrast and the axe carve-out.** `#5E7076` on white is 5.18:1. Even on the disabled
+  fill (grey-50) it is 4.6:1, so a disabled select's placeholder passes too. The dark value
+  resolves at the dark scope, which redeclares `--field-placeholder`. `tm-select` is the only
+  component that draws placeholder text as an element (`tm-input` and the expression editor use
+  native `::placeholder`), and its trigger always paints `--field-bg` or `--field-bg-filled`,
+  which the new token test checks in both schemes. `axe.run(document, …)` is equivalent to the
+  old whole-document context. No other carve-out names the placeholder.
+- **Budgets.** No ceiling, `budgetNotes` entry or size configuration changed. The reported
+  measures are within the ceilings Ahmad holds: initialJs 244.71 of 245, corePrimaryFirstFrame
+  56.49 of 56.5, detailsRoute 92.48 of 92.5, and the core primary 58.05 of 58.1 (D-519).
+- **AGENTS.md and PLAN §7.1 item 5.** New declarations carry TSDoc. Inline comments cite specs
+  only, with no PC ids, decision ids or `plans/` paths. Test names cite nothing.
+
+The six deviations, judged:
+1. **`TmHeldTile.stale`:** justified. It is optional, the memory lives in page state, and spec
+   §11.4's `held` shape already differs (`args`, `rerun`). **For Ahmad:** add `stale?` to §11.4's
+   held shape (docs/ is his).
+2. **The placeholder on `text.muted`:** justified, and verified above. The spec fixes no value.
+3. **The axe carve-out removed:** justified and safe, as above.
+4. **The library example fixed:** justified. One correction to the notes: the example's old
+   handler was not the `&&` form but an unconditional `chips.focusLast()`. It moved focus to the
+   last chip on every Backspace, text or not. The new handler fixes that too.
+5. **PC-F215's two gaps:** acceptable as known gaps, with R1-1 and R1-2. The notes say the problems
+   row "conflicts with spec 0034 §12.2's top row, which shows only for content". §12.2 lists the
+   row's content but does not say an empty row is hidden. The template's `@if` decides that
+   (`tm-report-studio.ts:109`). So reserving the row at `md` and up is open to Ahmad. The spec does
+   not forbid it.
+6. **`tm-switch` animates only under hover or focus:** spec 0023 §2.2 lists the knob's motion
+   without asking for it on every change, so it conforms. A narrower fix exists (R1-3).
+
+### Findings
+
+**Minor**
+
+- **R1-1. The problems-row filter applies to the edit studio too, and drops any first move of the
+  split's top while its bottom stays**
+  (`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/warm-launch.spec.ts:717-722`, `:764-777`).
+  - **Cause.** `withoutProblemsRow` runs for both studios. Its test is geometric only: the first
+    shift where `tm-report-studio__split`'s top moves down and its bottom stays. With
+    `contain: size` and the studio at 100% of the band, anything that grows above the body (a
+    taller header row, a band, a strip that takes space) moves the split in exactly that way.
+  - **Scenario.** A later change makes the studio's header row taller as the record lands. Its
+    sources are dropped by `inHeader`, and the split's move is dropped by `withoutProblemsRow`, so
+    the body tests stay green. The title-row pin is already `test.fail`, so it cannot report the
+    change either. The stored pivot's valid definition has no problems, so the edit studio never
+    needs the filter.
+  - **Suggested fix.** Apply the filter to the create studio only. There, drop the move only when
+    `.tm-report-studio__top` is present once settled, and only when the split moved by that row's
+    block size plus the studio's gap (±1 px).
+- **R1-2. The studio title-row pin hides a shift that can be fixed here, behind one that D-524
+  holds** (`warm-launch.spec.ts:731-743`;
+  `client/projects/core/tellma-core/report-studio/src/tm-studio-checks.ts:904-944`).
+  - **Cause.** The pin covers three moves. The title replacing its placeholder is D-524's question
+    (a, b or c). Loading-state actions giving way to Save and Cancel happens as the record lands,
+    in the same frame. But Preview and Share arrive later: they are registered by `TmStudioChecks`,
+    which loads on idle, and they push Save and Cancel along in a second move. None of D-524's
+    options covers that second move. Even option (c), an end slot that does not follow the title's
+    width, still moves when two actions join it after the record.
+  - **Suggested fix.** Register `studio.preview` and `studio.share` from `TmReportStudio`, in the
+    studio's own lazy chunk, so they arrive with the record. Preview's `enabled` reads only
+    `state.root()`. Share's reads only permissions and `details`. The checks then only wire
+    Preview's `invoke` to their `#run`, through the state. The remaining move is then D-524's
+    alone. Otherwise, add the actions' arrival to D-524's question so a ruling on (a)-(c) does not
+    leave it pinned unnoticed.
+- **R1-3. The switch's hover/focus gate is broader than the defect, and misses one case of it**
+  (`client/projects/core/tellma-core-ui/switch/tm-switch.css:83-100`).
+  - **Cause.** The defect is one transition: a deferred block paints the switch before its first
+    update binds `tm-switch--checked`. The gate instead turns the motion off for every change the
+    user does not make under the pointer or with focus. That covers a form reset, a bound value
+    arriving and a server revert, library-wide (deviation 6).
+  - **Missed case.** A pointer resting over the spot where a switch draws, which is not input for
+    the Layout Instability API, turns the transition back on for the first draw, and the 12 px
+    slide is a shift again. The warm-launch test moves no pointer, so it cannot see this.
+  - **Suggested fix (either).** Add a host class, such as `tm-switch--settled`, in an
+    `afterNextRender` from the constructor, and put the transitions under it. The first bound
+    state then never animates, and every later change does, as before. Or move the knob by
+    `transform` (a logical sign variable for RTL): transform changes are not layout shifts.
+- **R1-4. Several existing tests of the changed code were not run** (PLAN §7.1 item 4).
+  - **Dashboards.** `TmDashboardTile.#report` changed the stale logic for every tile. Its existing
+    specs `tm-dashboard-grid.spec.ts` (seven stale cases), `tm-dashboard-editor.spec.ts`,
+    `tm-dashboard-scheduler.spec.ts` and `tm-home.spec.ts` are not in the commit's list. Only
+    `tm-dashboard-page.spec.ts` ran.
+  - **Studio and switch.** `contain: size` and the switch change reach the studio's e2e specs:
+    `studio-overlay` (it clicks the Auto-preview switch), `studio-keyboard`, `report-journeys`,
+    `report-rtl-widths` (the studio at four widths) and `expression-editor-geometry`. They also
+    reach the Acme switch users: `my-settings`, `search-page` and `users`. None of these ran.
+  - **Scenario.** A regression in any of them shows first at the integrate CI run, because the
+    branch run was skipped.
+  - **Suggested fix.** Run the four dashboards unit specs and the listed Acme specs on Chromium
+    (en and ar) before integration, and add them to the commit's test list.
+
+Housekeeping (not a finding): the slot holds two untracked files outside the commit,
+`distributions/acme/test/Tellma.Distro.Acme.E2E/zz-reuse.config.ts` and `zz-run.sh`. Remove them
+before integrating so a broad `git add` cannot take them.
+
+### Responses
+
+R1-1: fixed in fix1. The body test applies `withoutProblemsRow` to the create studio only. The filter
+now also takes the problems row's move, measured once the studio settles: the row's block size plus
+the studio's row gap, or `null` when the settled studio has no `.tm-report-studio__top`. It drops a
+split move only when that row is present and the split's top moved by that amount (±1 px) while its
+bottom stayed. `warmStudio` returns `{ shifts, problemsRow }` (`WarmStudio`). The edit studio's body
+test now sees every split move.
+
+R1-2: not changed; the budget does not allow it.
+- I moved only Preview's registration and its `refresh-cw` glyph from `TmStudioChecks` into
+  `TmReportStudio`, as a measurement. `@tellma/core/report-studio` then measured 11.66 KB against
+  its 11.5 KB ceiling (11.45 before). The checks chunk went from 8.64 to 8.49.
+- Share would add `#granted`, the scoped registration and `TmEntityActions`'s dialog on top of
+  that. I reverted the move.
+- **For the orchestrator and Ahmad:** the actions' late arrival belongs with D-524's question. The
+  studio's Preview and Share join the end slot when the checks load on idle, which moves Save and
+  Cancel. That happens after the record lands, so none of D-524's options (a)-(c) removes it on its
+  own. Fixing it means raising the report studio entry's ceiling (by about 0.2 KB for Preview alone,
+  more with Share), or giving the actions an order that puts them before Save and Cancel, so that
+  they appear without moving them. The pin's comment already names both moves.
+
+R1-3: fixed in fix1, with the transform-based knob.
+- I tried the settled class first: `afterNextRender` from `ngOnInit`, with an `earlyRead` that
+  resolves the first state's style before the `write` adds `tm-switch--settled`. It worked, but
+  `@tellma/core-ui/switch` measured 2.92 KB against its 2.88 KB ceiling.
+- The knob now stays at the track's start edge in layout. `:host(.tm-switch--checked)` moves it
+  with `transform: translateX(calc(var(--switch-track-width) - var(--switch-track-height)))`, with
+  the negated distance under `:dir(rtl)`, and the transition is on `transform`.
+  - A transform moves no layout, so a deferred switch whose state binds late slides into place
+    without a layout shift.
+  - Every change slides again, programmatic ones included, so the hover/focus gate and deviation 6
+    are gone.
+  - The original reduced-motion block is back.
+  - `@tellma/core-ui/switch` measures 2.80 of 2.88.
+- The knob still visibly slides on such a switch's first draw, a 150 ms cosmetic motion that is
+  not a shift. The settled class would have removed it, at the budget cost above.
+- New unit test: "carries its knob to the end edge by a transform, which moves no layout". The
+  knob's `offsetLeft` stays put and its drawn box moves 12 px (28 − 16). Against the inset-based
+  CSS, `offsetLeft` moves and the test fails.
+- Showcase E2E chromium, `switch.spec.ts`, `additions-motion.spec.ts` and
+  `additions-forced-colors.spec.ts`: 90/90. These include "the knob sits at the inline end when on,
+  in both directions" and "the switch knob's travel runs without the preference".
+
+R1-4: run; nothing to fix in the product.
+- Unit tests, `ng test core`: the dashboards specs `tm-dashboard-grid`, `tm-dashboard-editor`,
+  `tm-dashboard-scheduler`, `tm-home` and `tm-dashboard-page`, 115/115 in 5 files.
+- Acme E2E, `--repeat-each 2 --retries 0`, over studio-overlay, studio-keyboard, report-journeys,
+  report-rtl-widths, expression-editor-geometry, my-settings, search-page and users:
+  - chromium-ar: 69 passed, 2 skipped by the specs, 1 failed.
+  - chromium, first run: 57 passed, 10 skipped, 5 failed.
+  - chromium, second run: 60 passed, 10 skipped, 4 failed.
+- None of the failures is the change's:
+  - **studio-overlay and search-page (chromium).** In the full parallel run, the studio-overlay
+    test's first expectation (`tm-studio-checks` attached within 5 s) and search-page's first read
+    (busy past 5 s) time out on a cold page. Each passed 2/2 alone. The same run against the
+    pre-batch Acme dist (built at 4827c29c, the same server) failed the same way: studio-overlay
+    2/2, search-page 1/2. studio-overlay is skipped on chromium-ar, and search-page passed there.
+  - **users "the expiring auditor … @nightly"** failed 1 of 2 on each project. Its two repeats run
+    at once against the same seeded auditor's membership, so one overwrites the other's. The
+    serial describe then skips the service-account tests after it.
+  - **report-journeys "a pivot is built by dragging …"** missed the drop target once in four runs
+    under the full parallel load, and passed 4/4 alone. The drag viewport is 1200 px tall, and
+    `contain: size` does not move the term lists, which lay out from the column's top as before.
+- The warm-launch menu-width and studio tests: 12/12 on chromium and on chromium-ar, each
+  `--repeat-each 3`.
+
+Housekeeping: `zz-reuse.config.ts` and `zz-run.sh` are deleted with `rm`.
+
+Checks rerun for fix1:
+- client lint, typecheck and typecheck:emitted: clean.
+- build and size:check: ok. `@tellma/core-ui/switch` 2.80 of 2.88; report-studio unchanged at
+  11.45 of 11.5.
+- api:check: no drift.
+- `ng test core-ui` `tm-switch.spec.ts`: 9/9.
+- Acme unit tests: 41/41.
+- Acme E2E lint and typecheck: clean.
+- Acme Release build, budgets within: initialJs 244.71 of 245, searchRoute 117.88 of 118,
+  detailsRoute 92.48 of 92.5, corePrimaryFirstFrame 56.49 of 56.5.

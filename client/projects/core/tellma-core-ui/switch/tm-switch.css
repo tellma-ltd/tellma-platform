@@ -60,12 +60,17 @@
   border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-full);
   background: var(--border-strong);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
   pointer-events: none;
 }
 
-/* The knob rides the inline axis, so it mirrors in RTL with no transform:
-   off at the start edge, on at the end edge. Centred in the track's
-   content box (the border is inside the track's size). */
+/* The knob sits at the track's start edge, centred in the track's content
+   box (the border is inside the track's size), and a transform carries it
+   to the end edge when on, mirrored in RTL. A transform moves no layout, so
+   a switch whose state binds after it first paints, as one in a deferred
+   block does, slides into place without shifting the page. */
 .tm-switch__knob {
   position: absolute;
   inset-block-start: calc(
@@ -78,25 +83,8 @@
   block-size: var(--switch-knob-size);
   border-radius: var(--radius-full);
   background: var(--surface-card);
-}
-
-/* The only motion in the form controls: the knob's travel, with the
-   track's fill fading beside it. It follows the user's own toggle, under
-   the pointer or with focus inside, so a switch that draws in its state,
-   or is set while the user is elsewhere, does not move: a knob sliding
-   into place as a page draws shifts its layout. */
-@media (prefers-reduced-motion: no-preference) {
-  :host(:hover) .tm-switch__track,
-  :host(:focus-within) .tm-switch__track {
-    transition:
-      background-color var(--duration-fast) var(--ease-standard),
-      border-color var(--duration-fast) var(--ease-standard);
-  }
-
-  :host(:hover) .tm-switch__knob,
-  :host(:focus-within) .tm-switch__knob {
-    transition: inset-inline-start var(--duration-fast) var(--ease-standard);
-  }
+  /* The only motion in the form controls: the knob's travel. */
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 :host(.tm-switch--checked) .tm-switch__track {
@@ -105,10 +93,11 @@
 }
 
 :host(.tm-switch--checked) .tm-switch__knob {
-  inset-inline-start: calc(
-    var(--switch-track-width) - var(--switch-knob-size) -
-      (var(--switch-track-height) - var(--switch-knob-size)) / 2 - var(--border-width)
-  );
+  transform: translateX(calc(var(--switch-track-width) - var(--switch-track-height)));
+}
+
+:host(.tm-switch--checked:dir(rtl)) .tm-switch__knob {
+  transform: translateX(calc(var(--switch-track-height) - var(--switch-track-width)));
 }
 
 /* The fields' soft glow, as the checkbox carries it, with a transparent
@@ -160,6 +149,13 @@
 
 :host(.tm-switch--disabled) .tm-switch__label {
   color: var(--field-text-disabled);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tm-switch__track,
+  .tm-switch__knob {
+    transition: none;
+  }
 }
 
 /* Forced colors flatten the tints, so the on state keeps a system fill
