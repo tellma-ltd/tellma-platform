@@ -25,7 +25,7 @@ namespace Tellma.Identity.Services.Sessions
         private const int MaxRegistrationAttempts = 3;
 
         /// <inheritdoc />
-        public async Task UpsertSessionAsync(
+        public async Task<bool> UpsertSessionAsync(
             string sid, string userId, string? userAgent, string? ipAddress, CancellationToken cancellationToken)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sid);
@@ -45,13 +45,19 @@ namespace Tellma.Identity.Services.Sessions
                     IpAddress = Truncate(ipAddress, 64),
                 });
             }
+            else if (session.TerminatedUtc is not null)
+            {
+                // An ended session never resumes: its grants were revoked and its logout tokens
+                // sent, so a step-up that raced its end starts a new session instead.
+                return false;
+            }
             else
             {
                 session.LastSeenUtc = now;
-                session.TerminatedUtc = null;
             }
 
             await context.SaveChangesAsync(cancellationToken);
+            return true;
         }
 
         /// <inheritdoc />

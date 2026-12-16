@@ -200,17 +200,17 @@ function propertyRules(path: SchemaPath<unknown>, property: TmPropertyDescriptor
         // resource but does not abort the load in flight: this watch, the form's for the field,
         // settles it then, or its pending task would keep the application unstable until the
         // form's end. An abort (another upload on the path, or the form's end) rejects it.
-        let settle = (): void => undefined;
+        let settle: (() => void) | undefined;
         effect(() => {
           if (params() === undefined) {
-            settle();
+            settle?.();
           }
         });
         return resource({
           params,
           loader: ({ abortSignal }) =>
-            new Promise<undefined>((resolve, reject) => {
-              settle = () => resolve(undefined);
+            new Promise<void>((resolve, reject) => {
+              settle = resolve;
               abortSignal.addEventListener('abort', () => reject(abortSignal.reason as Error));
             }),
         });

@@ -54,14 +54,14 @@ interface ControlPlane {
  * @param reason - Why, as the catalog records it.
  * @param options - `already: true` accepts a tenant that is in the state
  *   already, as after a run stopped before it restored the state.
- * @returns A promise that settles once the catalog holds the state.
+ * @returns Whether the run moved the tenant: false when it was in the state already.
  * @throws Error when the run's configuration names no control plane, or the Migrator refuses.
  */
 export async function setTenantState(
   state: TmServingState,
   reason: string,
   options: { readonly already?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   const file = process.env['TELLMA_E2E_CONTROL_PLANE'];
   if (!file) {
     throw new Error(
@@ -102,8 +102,12 @@ export async function setTenantState(
       child.on('close', (exit) => resolve({ code: exit, output: text }));
     },
   );
-  const unmoved = new RegExp(`cannot move from ${state} to ${state}`);
-  if (code !== 0 && !(options.already === true && unmoved.test(output))) {
-    throw new Error(`The Migrator's set-state ${state} failed (${code}):\n${output}`);
+  if (code === 0) {
+    return true;
   }
+  const unmoved = new RegExp(`cannot move from ${state} to ${state}`);
+  if (options.already === true && unmoved.test(output)) {
+    return false;
+  }
+  throw new Error(`The Migrator's set-state ${state} failed (${code}):\n${output}`);
 }

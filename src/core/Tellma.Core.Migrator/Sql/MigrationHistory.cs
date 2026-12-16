@@ -67,8 +67,9 @@ namespace Tellma.Core.Migrator.Sql
                 ? pending
                 : throw new MigratorFailureException(
                     $"The database '{name}' was not migrated: its {DivergedPhrase} from this migrator's. It records {Describe(unknown)} that this migrator does not carry, "
-                    + $"while this migrator would apply {Describe(pending)}; its migrations were rewritten after the database was migrated. "
-                    + "Drop the database and run the migrator again (a development or test database), or migrate it with the migrator that last migrated it.");
+                    + $"while this migrator would apply {Describe(pending)}. Another build migrated it (one from another branch, or a release whose migrations this one lacks), "
+                    + "or its migrations were rewritten after it was migrated. Migrate it with a build that carries every migration it records; "
+                    + "a development or test database may instead be dropped and migrated again.");
         }
 
         /// <summary>Names the first few migration ids of a list and counts the rest.</summary>

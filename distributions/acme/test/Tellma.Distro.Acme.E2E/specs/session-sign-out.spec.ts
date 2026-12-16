@@ -67,6 +67,9 @@ const SAVE_ROUTE = '**/1/api/web/customers/save';
 /** The BFF's cookies, which the identity engine's sign-in is kept apart from. */
 const APP_SESSION_COOKIES: readonly string[] = ['__Host-tellma.session', 'tellma.profile'];
 
+/** The identity engine's sign-in cookie, the one the kept-cookie flow is about. */
+const IDENTITY_SSO_COOKIE = 'tellma.identity.sso';
+
 /** The identity engine's sign-in page. */
 const IDENTITY_SIGN_IN = /\/id\/Identity\/Account\/Login(?:$|[?#])/;
 
@@ -395,7 +398,10 @@ test.describe('session sign-out and step-up', () => {
     const kept = (await page.context().cookies()).filter(
       (cookie) => !APP_SESSION_COOKIES.includes(cookie.name),
     );
-    expect(kept.length, "the context holds the identity engine's sign-in").toBeGreaterThan(0);
+    expect(
+      kept.map((cookie) => cookie.name),
+      "the context holds the identity engine's sign-in",
+    ).toContain(IDENTITY_SSO_COOKIE);
     await signOut(page, lang);
     await allSignedOut([page], text);
 
@@ -419,6 +425,10 @@ test.describe('session sign-out and step-up', () => {
       expect(
         (await other.cookies()).some((cookie) => cookie.name === APP_SESSION_COOKIES[0]),
         'the other browser holds no app session',
+      ).toBe(false);
+      expect(
+        (await other.cookies()).some((cookie) => cookie.name === IDENTITY_SSO_COOKIE),
+        "the identity engine deleted the ended session's cookie",
       ).toBe(false);
     } finally {
       await other.close();

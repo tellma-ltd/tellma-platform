@@ -50,7 +50,8 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
         /// <summary>
         ///     Signs the user in, merging the new evidence with any existing session of the same
         ///     user (step-up preserves the <c>sid</c> and accumulates methods; a different or
-        ///     absent user mints a fresh <c>sid</c> — the session-fixation control).
+        ///     absent user mints a fresh <c>sid</c> — the session-fixation control). A step-up
+        ///     whose session ended before it completed mints a fresh <c>sid</c> too.
         /// </summary>
         /// <param name="user">The user signing in.</param>
         /// <param name="evidence">The authentication step just completed.</param>
@@ -74,20 +75,25 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
                     ? current
                     : null;
 
-            SessionState session = ComposeSession(
-                sameUserSession, evidence, timeProvider.GetUtcNow().ToUnixTimeSeconds(), user.Gender);
+            long authTime = timeProvider.GetUtcNow().ToUnixTimeSeconds();
+            SessionState session = ComposeSession(sameUserSession, evidence, authTime, user.Gender);
+
+            // --- The session is recorded before its cookie is issued ---
+            // A step-up whose session ended meanwhile (a sign-out on another device, between this
+            // request's cookie check and here) is told so, and becomes a new session carrying
+            // only this step's evidence: the ended one is never revived.
+            string userAgent = httpContext.Request.Headers.UserAgent.ToString();
+            string? remoteIp = httpContext.Connection.RemoteIpAddress?.ToString();
+            if (!await sessionRegistry.UpsertSessionAsync(session.Sid, user.Id, userAgent, remoteIp, cancellationToken))
+            {
+                session = ComposeSession(existing: null, evidence, authTime, user.Gender);
+                await sessionRegistry.UpsertSessionAsync(session.Sid, user.Id, userAgent, remoteIp, cancellationToken);
+            }
 
             bool isNewSession = session.IsNewSession;
             string sid = session.Sid;
 
             await signInManager.SignInWithClaimsAsync(user, isPersistent, session.Claims);
-
-            await sessionRegistry.UpsertSessionAsync(
-                sid,
-                user.Id,
-                httpContext.Request.Headers.UserAgent.ToString(),
-                httpContext.Connection.RemoteIpAddress?.ToString(),
-                cancellationToken);
 
             user.LastSignInUtc = timeProvider.GetUtcNow();
             await userManager.UpdateAsync(user);

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.StaticAssets;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -39,6 +40,9 @@ namespace Tellma.Identity.Hosting
             SignInClaims.PasskeyAuthTime,
         ];
 
+        /// <summary>The request item that marks a sign-in cookie refused for its ended session.</summary>
+        private static readonly object EndedSessionRefusedKey = new();
+
         /// <summary>
         ///     Refuses a cookie whose session has ended: a sign-out, a "sign out everywhere" or the
         ///     prune sweep ended it in the registry, but a browser that kept the cookie (another
@@ -49,33 +53,45 @@ namespace Tellma.Identity.Hosting
         ///     Refusing the cookie here signs the browser out instead, and the next request asks for
         ///     a sign-in.
         ///     <para>
-        ///         A cookie without a session identifier is left to the stamp validator: the engine
-        ///         never issues one, and it cannot obtain tokens.
+        ///         A cookie without a session identifier is refused the same way: the engine never
+        ///         issues one, and no sign-out could reach it. A static asset is served without the
+        ///         check, as it reads nothing of the user. A store that cannot answer fails the
+        ///         request: the check never admits a session it could not read.
         ///     </para>
         /// </summary>
         /// <param name="validation">The cookie validation in progress, whose principal the stamp validator kept.</param>
         /// <returns>True when the cookie may stand; false when it was refused and its sign-out begun.</returns>
         private static async Task<bool> EnsureSessionActiveAsync(CookieValidatePrincipalContext validation)
         {
-            if (validation.Principal?.FindFirst(TellmaClaims.Sid)?.Value is not { Length: > 0 } sid)
-            {
-                return true;
-            }
-
-            // A store that cannot answer fails the request rather than admitting a session it could not check.
             HttpContext httpContext = validation.HttpContext;
-            ISessionRegistry registry = httpContext.RequestServices.GetRequiredService<ISessionRegistry>();
-            if (await registry.IsActiveAsync(sid, httpContext.RequestAborted))
+            if (httpContext.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null)
             {
                 return true;
             }
 
-            // --- The session has ended: no principal for this request, and the cookie goes ---
+            // --- A session the registry holds as active keeps its cookie; no catch here, so a failed read fails the request ---
+            string? sid = validation.Principal?.FindFirst(TellmaClaims.Sid)?.Value;
+            if (!string.IsNullOrEmpty(sid)
+                && await httpContext.RequestServices.GetRequiredService<ISessionRegistry>().IsActiveAsync(sid, httpContext.RequestAborted))
+            {
+                return true;
+            }
+
+            // --- The session has ended, or the cookie names none: no principal for this request, and the cookie goes ---
             validation.RejectPrincipal();
             await httpContext.SignOutAsync(validation.Scheme.Name);
+            httpContext.Items[EndedSessionRefusedKey] = true;
             ILogger logger = httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityConfigurator));
-            SessionActivityLog.EndedSessionRefused(logger, sid);
+            SessionActivityLog.EndedSessionRefused(logger, sid ?? "(none)");
             return false;
+        }
+
+        /// <summary>Whether a request refused its sign-in cookie because the session had ended.</summary>
+        /// <param name="httpContext">The request.</param>
+        /// <returns>True when this request's cookie was refused.</returns>
+        internal static bool RefusedEndedSession(HttpContext httpContext)
+        {
+            return httpContext.Items.ContainsKey(EndedSessionRefusedKey);
         }
 
         /// <summary>
@@ -298,10 +314,10 @@ namespace Tellma.Identity.Hosting
         [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record activity for session {Sid}.")]
         public static partial void TouchFailed(ILogger logger, Exception exception, string sid);
 
-        /// <summary>A sign-in cookie named a session that has ended or is gone, and was refused.</summary>
+        /// <summary>A sign-in cookie named a session that has ended or is gone, or named none, and was refused.</summary>
         /// <param name="logger">The logger.</param>
-        /// <param name="sid">The session the cookie named.</param>
-        [LoggerMessage(Level = LogLevel.Information, Message = "Refused a sign-in cookie of session {Sid}, which has ended.")]
+        /// <param name="sid">The session the cookie named, or "(none)".</param>
+        [LoggerMessage(Level = LogLevel.Information, Message = "Refused a sign-in cookie of session {Sid}: the session has ended, or the cookie names none.")]
         public static partial void EndedSessionRefused(ILogger logger, string sid);
     }
 }

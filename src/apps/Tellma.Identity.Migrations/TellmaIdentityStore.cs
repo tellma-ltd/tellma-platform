@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tellma.Identity.Data;
+using Tellma.Identity.Services.Seeding;
 
 namespace Tellma.Identity.Migrations
 {
@@ -46,40 +47,17 @@ namespace Tellma.Identity.Migrations
             // A missing database has no history to check: the migration creates it.
             if (await context.Database.CanConnectAsync(cancellationToken))
             {
-                EnsureHistoryContinues(
+                string? divergence = IdentityMigrationHistory.Divergence(
                     [.. await context.Database.GetAppliedMigrationsAsync(cancellationToken)],
                     [.. context.Database.GetMigrations()],
                     context.Database.GetDbConnection().Database);
+                if (divergence is not null)
+                {
+                    throw new InvalidOperationException(divergence);
+                }
             }
 
             await context.Database.MigrateAsync(cancellationToken);
-        }
-
-        /// <summary>
-        ///     Refuses a store whose migration history has diverged from the engine's: it records a
-        ///     migration this assembly does not carry while this assembly still has migrations to
-        ///     apply, as a store migrated before its migrations were rewritten does. Applying the
-        ///     rewritten migrations would run again over the objects the old ones created and fail
-        ///     part-way; a history that is behind is migrated, and one that is ahead is left as it is.
-        /// </summary>
-        /// <param name="applied">The store's applied migration ids.</param>
-        /// <param name="known">This assembly's migration ids.</param>
-        /// <param name="name">The store's database name, which the refusal names.</param>
-        /// <exception cref="InvalidOperationException">The history has diverged.</exception>
-        internal static void EnsureHistoryContinues(IReadOnlyList<string> applied, IReadOnlyList<string> known, string name)
-        {
-            HashSet<string> appliedSet = new(applied, StringComparer.Ordinal);
-            HashSet<string> knownSet = new(known, StringComparer.Ordinal);
-            List<string> pending = [.. known.Where(id => !appliedSet.Contains(id))];
-            List<string> unknown = [.. applied.Where(id => !knownSet.Contains(id))];
-            if (pending.Count > 0 && unknown.Count > 0)
-            {
-                throw new InvalidOperationException(
-                    $"The identity store in database '{name}' was not migrated: its migration history has diverged from this engine's. "
-                    + $"It records {unknown.Count} migration(s) the engine does not carry (first {unknown[0]}) while the engine would apply {pending.Count} (first {pending[0]}); "
-                    + "its migrations were rewritten after the store was migrated. Drop the store's database and migrate again (a development or test database), "
-                    + "or migrate it with the release that last migrated it.");
-            }
         }
 
         /// <summary>
