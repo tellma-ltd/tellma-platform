@@ -215,3 +215,245 @@ proven mechanism rather than a longer wait. Their quarantines and the Windows sk
   - Its bar test alone, `--repeat-each 5`: 20 passed.
   - report-journeys :421 and expression-editor :89 on chromium-ar, `--repeat-each 10`: 20 passed
     (evidence for the drops, not a fix).
+
+## Review 1
+
+Scope: commit 1, a8ed8658. The review was read-only. Under D-424 I ran no builds, tests, e2e or
+size builds, so the test-run claims below rest on the commit message's list. I did not read the
+pc/PC-FB18 CI run, because `gh` is not available to this review.
+
+**The upstream comparison was not done.** The brief asked for a line-by-line comparison of the patch
+with vitest-dev/vitest#12304. My `gh api` call for the PR's files and source was denied by the
+permission check, and the coordinator ruled that `gh api` is forbidden in this run and that upstream
+must not be reached another way. One `gh pr view` call succeeded before the denial. It showed only
+that the PR is merged (2026-12-15, merge commit 672f9e21) and changes one file,
+`packages/browser/src/client/client.ts` (+18/−13). So the patch is judged on its own merits instead,
+against the unpatched 4.1.9 `dist/client.js` that is still in this slot's store. That file is
+`node_modules/.pnpm/@vitest+browser@4.1.9_vite@_dc0c…/node_modules/@vitest/browser/dist/client.js`,
+and its git blob hash is 878fd43d, the patch's `index` pre-image. The patched copy hashes to 7b253ee2,
+the patch's post-image.
+
+### Findings
+
+**Blocking: none. Major: none.**
+
+**R1-1 (minor). Below sm, in Arabic, the compact bar is 0.4 px shorter than its room while its
+summary is empty, so the output still moves when the bar lands.**
+`client/projects/core/tellma-core/reports/src/tm-report-parameter-bar.ts:133-147`, against
+`tm-report-host.ts:657-659`.
+- The room below sm is now `max(var(--field-height-sm), 1lh) + var(--space-3)`. In Arabic,
+  `1lh` is 30.4 px, so the room is 42.4 px.
+- The compact row is `display: flex; align-items: center`. Its summary span is a flex item. When
+  `summary()` is `''`, the span has no line box and is 0 px tall, so the row is just the 30 px
+  button and the bar is 42 px.
+- `summary()` is empty whenever no parameter has a supplied or effective value:
+  - before the first run answers, when the bar's chunk usually lands, since `ɵeffective` is still
+    empty;
+  - for the rest of the waiting state, while a required value is missing.
+- Failure scenario: an Arabic report page or studio preview at 390 px with no `p.*` arguments. When
+  the bar lands, the output moves up 0.4 px. When the run answers and the summary fills, it moves back
+  down 0.4 px.
+- This also breaks spec 0034 §4.2, which says the bar's height depends only on the field count and
+  the width. Here it also depends on whether the summary has text.
+- The e2e misses it because its report's summary is never empty when the chunk is released: the
+  flow waits for the run to settle first.
+- Suggested fix: give the compact row `min-block-size: 1lh` (or give the summary span
+  `min-block-size: 1lh`). The compact bar is then `max(30 px, 1lh)` tall whatever the summary says,
+  matching the room's formula exactly. Those bytes land in the bar's own lazy chunk (2.5 KB
+  ceiling, measured 2.11), not in `./reports`.
+- Suggested test: an empty-summary case in the 390 px e2e. Release the chunk before the run answers,
+  or use a parameter without a default. Alternatively, a unit check at 16 px / 2 that the compact
+  row is 32 px tall with an empty summary.
+
+**R1-2 (minor). Deviation 4's assistant room from sm is never compared with the bar it stands in
+for.** `tm-report-host.spec.ts:1056-1104` and `report-geometry.spec.ts:239-281`.
+- The unit test checks the placeholder against token arithmetic only: 'control' at 1280 px in
+  assistant mode. It then checks that the bar replaces it, but not that the two heights are equal.
+- The e2e compares the real bar with its room only in the studio preview, which is page mode.
+- By reading, the rule is right today:
+  - the assistant's fields pass `size: 'sm'` and drop the label, so their stand-in is the 30 px box;
+  - the ghost Reset button resolves to `sm` from sm through `ɵtmControlSize`, so it is 30 px;
+  - the row is therefore 30 px, plus the 12 px end padding.
+- But nothing fails if either part changes. For example, a label-inside field that grows a floating
+  label, or Reset taking an explicit size, would silently bring back the jump this item fixes, in
+  assistant answers only.
+- Suggested fix, either of:
+  - a unit case that renders the bar in assistant mode at 1280 px with the token stylesheet
+    (`tokens()` already emits it), and compares the bar's height with the room's;
+  - a short e2e on the assistant surface, if one exists in Acme.
+
+**R1-3 (minor). The three drops follow D-517, but two of them are now repeat drops, and both name
+a cheap diagnostic step that neither batch took.** LEDGER rows PC-F203 and PC-F158, and "Dropped"
+above.
+- PC-F203 was dropped from PC-FB07 and now from PC-FB18. PC-F158 was dropped from PC-FB12 and now
+  from PC-FB18. Every time the reason was the same: not reproduced locally, needs a CI-side probe.
+- This batch's notes again name the probe:
+  - for PC-F203, report a picker click that commits nothing, recording which silent return it took;
+  - for PC-F158, record the popover's close reason in the page watch.
+- PLAN.md §6 runs `@quarantine` tests nightly in their own non-blocking job. A probe landed in a
+  batch would therefore name the failing branch on the next nightly failure, without un-quarantining
+  anything.
+- The evidence does support each drop as such:
+  - 10/10 local passes on chromium-ar for each;
+  - the CI page watches cannot order the telemetry against the popup;
+  - PC-F224 cannot reproduce on an interactive desktop: 20 probe runs, always one window.
+  Lifting PC-F224's skip needs a Windows nightly run, which a PR-tier gate does not give (the specs
+  are `@nightly`).
+- The quarantines are untouched: report-journeys :421, expression-editor :89, path-picker-rtl :129
+  and :209 keep `@quarantine`, and multi-tab-polling :93 and hidden-leader-soak :44 keep their
+  `win32` skips.
+- Suggested fix, for the orchestrator: when PC-F203 and PC-F158 next go into a batch, scope them as
+  "add the probe" (the debug telemetry the notes describe) rather than "root-cause". Otherwise a third
+  drop is likely.
+- Nit: the LEDGER Flaky row still says report-journeys `:429`; the test is at `:421`.
+
+### Checked without findings
+
+- **PC-F229 CSS cascade** (`tm-report-host.ts:654-671`):
+  - `@defer`'s `@placeholder` renders as a direct child of `tm-report-host`, so the `>` selector
+    matches.
+  - The `:not(--assistant)` rule (0,3,0) outranks the in-media base rule (0,1,0), which in turn
+    follows and overrides the global base rule.
+  - `(width >= 576px)` matches `breakpoints.json`'s sm and `TmBreakpoints.atLeast('sm')`, which is
+    viewport `matchMedia`, the same signal that decides whether the bar shows fields or the compact
+    row. The form the bar renders therefore always agrees with the room's rule.
+  - Card mode with `showParameters` takes the label rule from sm, which is correct because its
+    fields have outside labels. Widget mode never shows the bar.
+  - `lh`, `max()` and media range syntax are supported by all target browsers. The range syntax is
+    already used in `tm-app-bar.ts:620` and `tm-search-page-field.css:55`.
+- **The room matches the bar below sm, from sm and in both languages** (apart from R1-1):
+  - Below sm, the Parameters button is explicitly `size="sm"` (30 px). A non-empty summary is one
+    nowrap line of `1lh`. `1lh` resolves on the placeholder from the same inherited line height the
+    summary has.
+  - From sm in page mode, nothing changed: label line + `--field-label-gap-sm` + 30 px + 12 px.
+    This matches the field stand-in at the default `sm` step.
+  - The assistant case is covered under R1-2.
+- **The new tests fail without the fix.** Against the old single rule:
+  - the 390 px e2e case would measure about 65 px of room against a 42 px bar in English, and more in
+    Arabic, so `toBeCloseTo` fails;
+  - the unit cases 'line' at 390 px and 'control' at 1280 px (assistant) would both fail;
+  - the 1280 px page case pins the unchanged rule.
+- **D-540 budget raise** (`client/projects/core/tellma-core/package.json`, `./reports` 20.3 → 20.5):
+  - The ceiling is the measured 20.33 rounded up to the next 0.5 KB, under spec 0034's 22 KB, as
+    D-501 allows with a budgetNotes entry and a reviewer check.
+  - The new budgetNotes sentence describes the change accurately: compact form below sm, the taller
+    of the sm control and a text line, the labelled and label-inside lines from sm, and the old
+    single size. Its "Savings sought" matches the implementer's measured alternatives (+27 B partial,
+    +75 B with custom properties, against about 10 B of room).
+  - I found no cheaper correct form:
+    - dropping the from-sm assistant rule leaves the assistant room 0.4 px off in Arabic, and the
+      implementer measured it at +56 B anyway;
+    - any form that is correct below sm needs both the media query and the `1lh` term, and the
+      placeholder's CSS must ship in `./reports` because it shows before the bar's chunk loads;
+    - R1-1's fix goes to the bar's chunk and does not touch this ceiling.
+  - No Acme Release budget moved (initialJs 245.36 of 245.5 warn).
+- **PC-F122, the patch on its merits** (`patches/@vitest__browser@4.1.9.patch` against unpatched
+  4.1.9 `dist/client.js:419-461`):
+  - Unpatched, `registerWS()` makes a fresh `openPromise` per socket, with a 60 s timer that starts
+    when the socket is created. `waitForConnection()` returns whichever promise exists when the
+    wait begins.
+    - A wait taken on a socket that closes unopened is never resolved by the reconnect's socket. It
+      rejects at 60 s, which is the reported mechanism.
+    - Also, every socket that closes unopened leaves an un-awaited promise that rejects at 60 s. If
+      no wait took it, that is an unhandled rejection with the same "Cannot connect to the server in
+      60 seconds" text, so a page error can appear even after a reconnect succeeded.
+    - The patch removes both: no promise or timer exists unless a wait is pending.
+  - Patched:
+    - Each wait is a promise whose `resolve` is a key in `pendingConnections`, with its own 60 s
+      timer started at the wait.
+    - Every socket's `open` listener clears each timer, resolves each wait and empties the map. A
+      timer that fires deletes its key first and then rejects. So each wait settles exactly once,
+      by open or by its own timeout, never both.
+    - A wait on an already-open socket returns a resolved promise. The listener is attached
+      synchronously after `new WebSocket(...)`, so no `open` is missed.
+    - `tries = reconnectTries` on open is kept, so the reconnect budget still resets.
+    - The `message` and `close` listeners are byte-identical to the original.
+    - A normal connect (one socket opens) resolves every pending wait, as before.
+    - A reconnect after an open socket drops resolves waits taken in the gap on the next open.
+    - With every retry exhausted, waits still fail at 60 s.
+    - Behaviour change: the 60 s now counts from the wait, not from the socket's creation, which
+      only lengthens a late wait. This is benign.
+  - `WebSocket.OPEN` (static) replaces `ctx.ws.OPEN`; both are 1 in the DOM, and the stand-in
+    defines both.
+  - The patch is scoped to `dist/client.js` of a dev-only test dependency. The lockfile change is the
+    `patchedDependencies` hash and the `@vitest/browser` snapshot key of its one dependent,
+    `@vitest/browser-playwright`. The file is LF by `.gitattributes` (`* text=auto eol=lf`), so its
+    hash is the same on Windows and Linux.
+- **The pin fails loudly on an upgrade.** `pnpm-workspace.yaml` names the exact `@vitest/browser@4.1.9`.
+  - pnpm 11 (`packageManager: pnpm@11.9.0`) fails an install whose patch matches no installed
+    version (`allowUnusedPatches` is off by default, and the workspace doesn't set it or
+    `ignorePatchFailures`). An upgrade of the catalog's `vitest`/`@vitest/browser-playwright` to
+    another version therefore stops at install rather than dropping the patch. I did not run an
+    install to confirm this (D-424).
+  - The lint:test spec is a second guard. It reads whichever `client.js` each workspace's provider
+    resolves, so it fails if any still-buggy 4.1.x is installed unpatched, for example if someone
+    drops the patch on an upgrade to 4.1.12. It passes once a fixed release (5.2+) is in.
+- **The lint:test spec fails on the unpatched file** (`client/tools/tests/vitest-browser-client.spec.mts`).
+  - Traced against the unpatched source: the wait taken on socket 1 holds socket 1's promise.
+    `fail()` schedules the reconnect, and socket 2's `open()` resolves only socket 2's promise, so
+    `settled` is never called and line 146 fails.
+  - The second case (the 60 s limit) passes on both versions, which is right for a guard against
+    regression.
+  - Isolation holds: `?load=n` evaluates a fresh `client.js` per test; the globals are restubbed and
+    `FakeSocket.made` reset in `beforeEach`; real timers are restored in `afterEach`. The unpatched
+    stray timer dies with the fake clock, and its promise has a handler.
+  - It resolves the client through each workspace's installed provider, so it reads the snapshot the
+    lockfile links (the patched one), not the stale unpatched directory left beside it in this slot.
+  - TSDoc is on every declaration.
+- **AGENTS.md and PLAN.md §7.1:**
+  - TSDoc and inline section comments are present in all three source files.
+  - No spec, PC id or decision id appears in code comments, test names or budgetNotes text added
+    here.
+  - Paths use `join` and `pathToFileURL`, so they work on both OSes.
+  - No new project, so no README is needed.
+  - The tests the change touches are listed in the commit message: lint:test, the host's unit file,
+    Acme unit tests on the patched client, and report-geometry on chromium and chromium-ar. This
+    satisfies §7.1 item 4.
+- **WATCHLIST and other specs:**
+  - The WATCHLIST's c10 and 0034 sections and its 0025 notes raise nothing about the placeholder or
+    the test tooling.
+  - Specs 0033 (sharing), 0006 (entity picker), 0030 (search filters) and 0025 (multi-tab
+    leadership) are touched only by the dropped items. No code under them changed, so there is
+    nothing to check for conformance there.
+
+### Responses
+
+**R1-1: fixed in fix1.**
+- `.tm-report-parameter-bar__compact` now has `min-block-size: 1lh`. The compact row is
+  `max(30 px, 1lh)` tall whether or not the summary has text, which is exactly the room's formula.
+  The bar's height therefore no longer depends on its summary (0034 §4.2).
+- The bytes land in the bar's lazy chunk; `./reports` is unchanged. size:check passes on every
+  entry (figures below).
+- Test: the host unit test 'holds the room of the bar that replaces it while its code loads…' now
+  lets the bar land in every case and compares its rendered height with the room it replaced.
+  - In the below-sm cases (page and assistant, 390 px, 16 px / 2 line), it first checks that the
+    summary is empty, since no value is supplied before a run answers.
+  - With `min-block-size: 0` in place of the fix, the test fails at its first below-sm case: "page at
+    390: expected 34.546875 to be close to 44". The row drops to the unstyled button's height. With
+    the fix, all 55 tests in the file pass.
+
+**R1-2: fixed in fix1.**
+- The same test now compares the assistant answer's room from sm (1280 px) with the bar's
+  rendered height, not with token arithmetic alone.
+  - The fields' sm stand-ins, their inside labels and the bar's own rules come from the components'
+    styles, which the unit run loads, so a field that grows a floating label or an outside label
+    fails it.
+  - Reset's height comes from the app's button stylesheet, which a unit run does not load. The test
+    therefore also checks that the bar's button resolves to sm (`tm-button--sm`), so Reset taking
+    another size fails it too.
+- The same height comparison now also covers page mode at 390 and 1280 px.
+- Acme has no assistant surface, so there is no e2e for this case.
+
+**R1-3: no code change.** Agreed. The coordinator is re-scoping PC-F203 and PC-F158 in the ledger
+to "add the CI probe" for their next batch: for PC-F203, a picker click that commits nothing
+reports which silent return it took; for PC-F158, the page watch records the popover's close
+reason. The Flaky row's `:429` → `:421` nit belongs to the same ledger update.
+
+**fix1 checks:**
+- lint, typecheck, tokens:check: pass.
+- `ng test core` on `tm-report-host.spec.ts`: 55 passed.
+- build and size:check: every entry passes. `./reports` is 20.33 of 20.5; the tm-report-parameter-bar
+  chunk is 2.35 of 2.5 (was 2.34).
+- Acme Release build: budgets hold (initialJs 245.36, corePrimaryFirstFrame 56.60, detailsRoute
+  92.51, searchRoute 120.81).
+- report-geometry, whole file, chromium + chromium-ar, `--repeat-each 3 --retries 0`: 30 passed.

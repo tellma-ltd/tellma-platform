@@ -1049,10 +1049,11 @@ describe('TmReportHost', () => {
     });
 
     // The room the host holds while the bar's code loads is the bar's height at each width, so the output does not
-    // move when the bar lands: below sm the compact bar, its sm button or a line of text when that is taller, from
-    // sm a line of sm fields with a label line over each, and in an assistant's answer a line of sm fields with
-    // their labels inside. The bar's own heights need the app's stylesheets, which a unit run does not load, so
-    // the app's browser suite compares the two.
+    // move when the bar lands: below sm the compact bar, its sm button or a line of text when that is taller, even
+    // with its summary still empty, from sm a line of sm fields with a label line over each, and in an assistant's
+    // answer a line of sm fields with their labels inside. The bar's fields and its own rules are in the
+    // components' styles, so the bar lands at the room's height here too; the button's stylesheet is the app's,
+    // which a unit run does not load, so the sm size Reset and Parameters take is checked by their class.
     it('holds the room of the bar that replaces it while its code loads, below sm, from sm, and in an assistant', async () => {
       const initial = [window.innerWidth, window.innerHeight] as const;
       onTestFinished(() => browser.viewport(...initial));
@@ -1094,12 +1095,19 @@ describe('TmReportHost', () => {
         expect(room, shown).not.toBeNull();
         expect(room!.getBoundingClientRect().height, shown).toBeCloseTo(heights[expected], 1);
 
-        // --- The bar lands in its place ---
+        const held = room!.getBoundingClientRect().height;
+
+        // --- The bar lands in its place, as tall as its room; below sm its summary is still empty ---
         const [bar] = await fixture.getDeferBlocks();
         await bar!.render(DeferBlockState.Complete);
         await tmSettle();
         expect(root.querySelector('.tm-report-host__parameters'), shown).toBeNull();
-        expect(root.querySelector('tm-report-parameter-bar'), shown).not.toBeNull();
+        const landed = root.querySelector('tm-report-parameter-bar')!;
+        if (expected === 'line') {
+          expect(landed.querySelector('.tm-report-parameter-bar__summary')!.textContent!.trim(), shown).toBe('');
+        }
+        expect(landed.querySelector('button.tm-button')!.classList.contains('tm-button--sm'), shown).toBe(true);
+        expect(landed.getBoundingClientRect().height, shown).toBeCloseTo(held, 1);
       }
     });
 
