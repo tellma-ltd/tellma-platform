@@ -11,7 +11,13 @@ import { join } from 'node:path';
 import { type Browser, type BrowserContext, type Cookie, type Page } from '@playwright/test';
 
 import { tmE2eHost, type TmE2eHost } from './tm-e2e-host';
-import { type TmDroppedMail, tmMailIsFor, tmSignInCode } from './tm-e2e-wire';
+import {
+  type TmDroppedMail,
+  tmMailIsFor,
+  ɵtmReplaceFile,
+  type ɵTmReplaceFileIo,
+  tmSignInCode,
+} from './tm-e2e-wire';
 
 // Signing in on the e2e host (spec 0024 §13). The identity engine issues at
 // most five sign-in codes per user and ten per address per hour, so a run
@@ -42,6 +48,15 @@ const ROUND_TRIP_ATTEMPTS = 3;
 /** How long a stale lock of another worker's code sign-in is honoured. */
 const LOCK_STALE_MS = 120_000;
 
+/** The file system, the platform and the clock a kept sign-in is renamed into place with. */
+const RENAME_IO: ɵTmReplaceFileIo = {
+  platform: process.platform,
+  rename,
+  remove: (path) => rm(path, { force: true }),
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
 /** The profile cookie's members the sign-in checks. */
 interface TmProfileCookie {
   /** The user's email. */
@@ -52,7 +67,10 @@ interface TmProfileCookie {
  * Signs the page's browser context in as a principal: it gets a session of
  * its own, the app's two cookies, and the identity engine's sign-in, in place
  * of any it held. The page stays where it is; the next navigation runs as the
- * principal.
+ * principal. An app the page still runs as another user finds the new
+ * session at its next check and restarts at the root, which can cut short a
+ * navigation the flow starts meanwhile: a flow that switches users leaves
+ * the app first (`about:blank`), unless that restart is what it tests.
  *
  * Only the first sign-in of a principal on a host asks for an email code; it
  * reads the code from the host's mail drop. Later ones complete from the
@@ -377,7 +395,8 @@ async function writeIdentity(
   await withLock(host, email, async () => {
     const partial = `${file}.${process.pid}.${Date.now()}.partial`;
     await writeFile(partial, JSON.stringify(cookies));
-    await rename(partial, file);
+    // Windows may refuse the rename while another process holds the kept file open: it is tried again.
+    await ɵtmReplaceFile(partial, file, RENAME_IO);
   });
 }
 

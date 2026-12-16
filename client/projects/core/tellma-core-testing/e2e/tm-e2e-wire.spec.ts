@@ -4,6 +4,9 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  ɵTM_RENAME_RETRY_MS,
+  ɵtmReplaceFile,
+  type ɵTmReplaceFileIo,
   tmCallsRoute,
   type TmDroppedMail,
   tmIsServerPath,
@@ -117,5 +120,99 @@ describe('the e2e helpers wire rules', () => {
 
     expect(tmMailIsFor(mail, 'admin@localhost')).toBe(true);
     expect(tmMailIsFor(mail, 'sales@localhost')).toBe(false);
+  });
+
+  // --- A kept sign-in renamed into place ---
+  describe('the rename of a kept sign-in', () => {
+    /** A fake file system on a clock of its own, whose renames fail with the given codes first. */
+    function fakeIo(platform: string, failures: readonly string[]) {
+      const pending = [...failures];
+      let time = 0;
+      const calls: string[] = [];
+      const io: ɵTmReplaceFileIo = {
+        platform,
+        rename: async (from, to) => {
+          calls.push(`rename ${from} ${to}`);
+          const code = pending.shift();
+          if (code !== undefined) {
+            throw Object.assign(new Error(code), { code });
+          }
+        },
+        remove: async (path) => {
+          calls.push(`remove ${path}`);
+        },
+        now: () => time,
+        sleep: async (ms) => {
+          calls.push(`sleep ${ms}`);
+          time += ms;
+        },
+      };
+      return { io, calls, elapsed: () => time };
+    }
+
+    it('on Windows tries a rename refused for a held file again, after growing pauses', async () => {
+      for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+        const { io, calls } = fakeIo('win32', [code, code, code]);
+        await ɵtmReplaceFile('a.partial', 'a.json', io);
+        expect(calls, code).toEqual([
+          'rename a.partial a.json',
+          'sleep 10',
+          'rename a.partial a.json',
+          'sleep 20',
+          'rename a.partial a.json',
+          'sleep 40',
+          'rename a.partial a.json',
+        ]);
+      }
+    });
+
+    it('on Windows gives up at the deadline, removes the temporary file, and throws the last refusal', async () => {
+      const { io, calls, elapsed } = fakeIo(
+        'win32',
+        Array.from({ length: 200 }, () => 'EPERM'),
+      );
+      await expect(ɵtmReplaceFile('a.partial', 'a.json', io)).rejects.toMatchObject({
+        code: 'EPERM',
+      });
+      expect(elapsed()).toBeGreaterThanOrEqual(ɵTM_RENAME_RETRY_MS);
+      expect(elapsed()).toBeLessThan(ɵTM_RENAME_RETRY_MS + 250);
+      expect(calls.at(-1)).toBe('remove a.partial');
+      // The pauses grow to a quarter of a second, and stay there.
+      expect(calls.filter((call) => call.startsWith('sleep')).slice(0, 7)).toEqual([
+        'sleep 10',
+        'sleep 20',
+        'sleep 40',
+        'sleep 80',
+        'sleep 160',
+        'sleep 250',
+        'sleep 250',
+      ]);
+    });
+
+    it('makes any other refusal final at once, on Windows too', async () => {
+      for (const code of ['ENOENT', 'EEXIST', 'EXDEV']) {
+        const { io, calls } = fakeIo('win32', [code]);
+        await expect(ɵtmReplaceFile('a.partial', 'a.json', io), code).rejects.toMatchObject({
+          code,
+        });
+        expect(calls, code).toEqual(['rename a.partial a.json', 'remove a.partial']);
+      }
+    });
+
+    it('elsewhere makes the first refusal final, held file or not', async () => {
+      for (const platform of ['linux', 'darwin']) {
+        const { io, calls } = fakeIo(platform, ['EPERM']);
+        await expect(ɵtmReplaceFile('a.partial', 'a.json', io), platform).rejects.toMatchObject({
+          code: 'EPERM',
+        });
+        expect(calls, platform).toEqual(['rename a.partial a.json', 'remove a.partial']);
+      }
+    });
+
+    it('renames once when nothing holds the file', async () => {
+      const { io, calls } = fakeIo('linux', []);
+      await ɵtmReplaceFile('a.partial', 'a.json', io);
+      expect(calls).toEqual(['rename a.partial a.json']);
+    });
   });
 });
