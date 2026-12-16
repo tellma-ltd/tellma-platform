@@ -702,7 +702,7 @@ namespace Tellma.Core.Tests.Notifications
 
             // --- The batch is sent and its response lost: no outcome is read, the announcement runs ---
             _ = await BatchHarness.SealAsync(batch);
-            batch.RunProvenCommitCallbacks(static failure => Assert.Fail(failure.ToString()));
+            batch.RunProvenCommitCallbacks(static (_, failure) => Assert.Fail(failure.ToString()));
 
             // Every recipient the requests named, whether or not its row was written; the enqueue's nudge.
             ClientEvent published = Assert.Single(_publisher.Published);
@@ -724,7 +724,7 @@ namespace Tellma.Core.Tests.Notifications
             notifier.Withdraw(batch, [new WithdrawRequest("acme.Order:41")]);
 
             _ = await BatchHarness.SealAsync(batch);
-            batch.RunProvenCommitCallbacks(static failure => Assert.Fail(failure.ToString()));
+            batch.RunProvenCommitCallbacks(static (_, failure) => Assert.Fail(failure.ToString()));
 
             // The withdrawn users are unknown, so every user of the tenant hears of it.
             ClientEvent published = Assert.Single(_publisher.Published);

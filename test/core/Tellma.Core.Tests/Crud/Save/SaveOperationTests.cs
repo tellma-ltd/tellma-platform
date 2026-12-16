@@ -363,6 +363,37 @@ namespace Tellma.Core.Tests.Crud.Save
         }
 
         [Fact]
+        public async Task A_null_left_in_a_property_whose_column_admits_none_is_required_at_its_path_and_never_persisted_unless_the_hook_fills_it()
+        {
+            Warm();
+            int before = _rig.Script.Batches.Count;
+            PsDocument nameless = New(-2, "B");
+            nameless.Name = null!;
+
+            // --- Refused at its path, naming the property, and never persisted ---
+            ValidationException refused = await RefusedAsync(New(-1, "A"), nameless);
+
+            Assert.Equal(["[1].Name Required"], Lines(refused));
+            Assert.Equal("Name", Assert.Single(refused.Errors).Arguments["property"]);
+            Assert.DoesNotContain(_rig.Script.Batches.Skip(before), static batch => batch.Purpose == BatchPurpose.Persist);
+
+            // --- A hook that fills it saves it ---
+            _preprocess = static context =>
+            {
+                foreach (PsDocument document in context.Entities)
+                {
+                    document.Name ??= "Filled";
+                }
+
+                return Task.CompletedTask;
+            };
+            PsDocument filled = New(-1, "C");
+            filled.Name = null!;
+            await ValidatedAsync(filled);
+            Assert.Equal("Filled", filled.Name);
+        }
+
+        [Fact]
         public async Task Nesting_sets_the_parent_keys_and_temporary_ids_become_the_final_ones_wherever_referenced()
         {
             Warm();

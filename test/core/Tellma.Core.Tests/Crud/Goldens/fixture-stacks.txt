@@ -427,7 +427,7 @@ stack fixture.Shipment
   key: long
   description: -
   operations: Enlist, All
-  capabilities: job-entity, excel
+  capabilities: job-entity, excel, assignable
   properties: Id:ServerOwned, CreatedAt:ServerOwned, CreatedById:ServerOwned, ModifiedAt:ServerOwned, ModifiedById:ServerOwned, State:Editable, Payload:Editable, JobId:ServerOwned
   children: -
   searchable: -
@@ -437,7 +437,7 @@ stack fixture.Shipment
   details-expand: CreatedBy, ModifiedBy, Job
   default-order-by: -
   display-name: Id group - prefix -
-  extras: permissions
+  extras: assignments, permissions
   named-filters: -
   limits: default
   mcp: Full, revision 0

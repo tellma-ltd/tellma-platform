@@ -31,7 +31,7 @@ namespace Tellma.Core.Tests.Crud.Scripted
     ///         needs a failure throws it from its execution hook.
     ///     </para>
     /// </remarks>
-    internal sealed class ScriptedBatch : IDataBatch, IBatchKeyTables, IBatchNamedTables, IBatchAuthority, IBatchDependencies, IBatchOrdinals
+    internal sealed class ScriptedBatch : IDataBatch, IBatchKeyTables, IBatchNamedTables, IBatchAuthority, IBatchDependencies, IBatchOrdinals, IBatchProvenCommit
     {
         /// <summary>The script that answers the statements.</summary>
         private readonly BatchScript _script;
@@ -50,6 +50,12 @@ namespace Tellma.Core.Tests.Crud.Scripted
 
         /// <summary>The commit callbacks, in registration order.</summary>
         private readonly List<Action<BatchOutcome>> _committed = [];
+
+        /// <summary>The announcements of a commit only the probe proved, in registration order.</summary>
+        private readonly List<Action> _proven = [];
+
+        /// <summary>Whether the announcements of a proven commit ran.</summary>
+        private bool _provenRan;
 
         /// <summary>The key-capture table of each rows handle whose statement captured its keys.</summary>
         private readonly Dictionary<object, SqlIdentifier> _captured = new(ReferenceEqualityComparer.Instance);
@@ -393,6 +399,43 @@ namespace Tellma.Core.Tests.Crud.Scripted
             ArgumentNullException.ThrowIfNull(callback);
             EnsureComposing();
             _committed.Add(callback);
+        }
+
+        /// <inheritdoc />
+        public void OnCommitProven(Action callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            EnsureComposing();
+            _proven.Add(callback);
+        }
+
+        /// <inheritdoc />
+        /// <remarks>As the platform's batch: after the batch executed, once, each failure handed over and the rest run.</remarks>
+        public void RunProvenCommitCallbacks(Action<Delegate, Exception> failed)
+        {
+            ArgumentNullException.ThrowIfNull(failed);
+            if (!IsExecuted)
+            {
+                throw new InvalidOperationException($"Batch {Number} has not executed, so no commit of it can have been proven.");
+            }
+
+            if (_provenRan)
+            {
+                throw new InvalidOperationException($"The announcements of batch {Number}'s proven commit already ran. They run once.");
+            }
+
+            _provenRan = true;
+            foreach (Action callback in _proven)
+            {
+                try
+                {
+                    callback();
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    failed(callback, exception);
+                }
+            }
         }
 
         /// <inheritdoc />

@@ -19,7 +19,7 @@ import {
  * project's default, non-strict mode): plural, selectordinal and select
  * with nesting, `offset:` and `=N` cases, `#`, typed `number`, `date` and
  * `time` arguments (formatted by a pluggable argument formatter), and ICU
- * apostrophe quoting.
+ * apostrophe quoting. One extension: a case key may hold a hyphen.
  *
  * The parser is a set of closures over one cursor rather than a class, so
  * the minifier can shorten every internal name: this file ships in the
@@ -58,8 +58,12 @@ class IcuSyntaxError extends Error {}
 
 /** An argument or case name: anything but ICU pattern syntax and pattern whitespace. */
 const NAME = /[^\p{Pat_Syn}\p{Pat_WS}]+/uy;
-/** A plural case key: an exact `=N` match or a keyword. */
-const CASE_KEY = /=\d+|[^\p{Pat_Syn}\p{Pat_WS}]+/uy;
+/**
+ * A case key: an exact `=N` match or a keyword. A keyword may hold a hyphen,
+ * which ICU's own syntax reserves: the server's reason codes select on it
+ * (`divide-by-zero`, `no-grant`), and a hyphen means nothing between cases.
+ */
+const CASE_KEY = /=\d+|(?:[^\p{Pat_Syn}\p{Pat_WS}]|-)+/uy;
 /** A plural offset clause, allowed only before the first case. */
 const OFFSET = /offset\s*:\s*(\d+)/y;
 /** Whitespace between syntax elements. */

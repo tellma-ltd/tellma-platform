@@ -240,7 +240,7 @@ namespace Tellma.Core.Jobs
                 // §6.5): what they announce without the results is announced here, the nudge of §7.6
                 // and the notices' inbox.changed and delivery wake.
                 fired = null;
-                sent?.RunProvenCommitCallbacks(failure => JobsLog.SchedulerTickAnnouncementFailed(_logger, failure, rows.Count));
+                sent?.RunProvenCommitCallbacks((_, failure) => JobsLog.SchedulerTickAnnouncementFailed(_logger, failure, rows.Count));
             }
 
             // --- §7.6 and §13: what fired, what the overlap rule skipped, what the policies dropped ---

@@ -902,7 +902,7 @@ namespace Tellma.Core.Jobs
                 _wake.Wake(tenantId);
 
                 // --- The announcements: each failure logged, and the rest still made ---
-                batch?.RunProvenCommitCallbacks(failure => JobsLog.JobCompletionFailed(_logger, failure, handler.Key, ProvenCommitNext));
+                batch?.RunProvenCommitCallbacks((_, failure) => JobsLog.JobCompletionFailed(_logger, failure, handler.Key, ProvenCommitNext));
             }
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {

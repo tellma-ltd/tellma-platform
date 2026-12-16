@@ -359,6 +359,13 @@ namespace Tellma.Core.Data.Batches
             throw new InvalidOperationException("A persist participant appends to the operation's batch; the pipeline executes it once every participant returned.");
         }
 
+        /// <inheritdoc />
+        /// <exception cref="InvalidOperationException">Always: the view is never sent, and the pipeline runs the announcements of the batch it executed.</exception>
+        public void RunProvenCommitCallbacks(Action<Delegate, Exception> failed)
+        {
+            throw new InvalidOperationException("A persist participant's view is never sent; the pipeline runs the announcements of the batch it executed once the probe proved its commit.");
+        }
+
         /// <summary>
         ///     Records an append the platform composes itself on the view's batch, such as a job row or
         ///     a notification: it runs at once, and again on every replay.

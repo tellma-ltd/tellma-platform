@@ -442,6 +442,27 @@ namespace Tellma.Core.Tests.Assignments
         }
 
         [Fact]
+        public async Task A_batch_that_committed_on_a_re_run_after_an_attempt_of_unknown_outcome_announces_to_the_whole_tenant()
+        {
+            using MetricCollector<long> written = new(_services.GetRequiredService<IMeterFactory>(), AssignmentsTelemetryNames.MeterName, AssignmentsTelemetryNames.Written);
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+            AssignmentsWriter writer = Writer();
+            writer.Complete(batch, AssignmentTestModel.TaskResource, [42]);
+            writer.DeleteTargets(batch, AssignmentTestModel.TaskResource, new SqlIdentifier("@deleted"));
+
+            // --- The lost attempt closed and deleted the rows, so the re-run finds none and names no party ---
+            await ReadAsync(batch, Users(), Counts((AssignmentTestModel.TaskResource, 0, 0)), Users(), Counts((AssignmentTestModel.TaskResource, 0, 0)));
+            batch.ReportRanAfterUnknownOutcome();
+            Assert.Single(batch.CommittedCallbacks)(null!);
+
+            // --- The event reaches every user, and the counter records what the committed attempt reports ---
+            ClientEvent published = Assert.Single(_publisher.Published);
+            Assert.Equal("assignments.changed", published.Name);
+            Assert.Empty(published.UserIds);
+            Assert.All(written.GetMeasurementSnapshot(), static measurement => Assert.Equal(0L, measurement.Value));
+        }
+
+        [Fact]
         public void A_statement_that_never_completed_counts_nothing()
         {
             DataBatch batch = _harness.Batch(BatchPurpose.Persist);
@@ -462,7 +483,7 @@ namespace Tellma.Core.Tests.Assignments
 
             // --- The batch is sent and its response lost: no outcome is read, the announcement runs once ---
             _ = await BatchHarness.SealAsync(batch);
-            batch.RunProvenCommitCallbacks(static failure => Assert.Fail(failure.ToString()));
+            batch.RunProvenCommitCallbacks(static (_, failure) => Assert.Fail(failure.ToString()));
 
             ClientEvent published = Assert.Single(_publisher.Published);
             Assert.Equal("assignments.changed", published.Name);
