@@ -177,3 +177,179 @@ commit 1 on `pc/PC-FB08`; none is dropped.
 - **For the orchestrator:**
   - The F127 ruling: a locale write keeps depending on the permissions tag.
   - The other hyphenated messages that were also broken (above).
+
+## Review 1
+
+Reviewed commit 37f848f3 by reading the diff, the touched tests and specs 0012 §6.5, 0014 §7.1/§7.4/§7.6,
+0015 §6.2/§6.3/§8, 0019 §9.3/§9.4, 0020 §7.3/§7.6 and 0028 §3.3. Nothing was built or run (D-424);
+the two flake findings can only be settled by CI or a repeated run, as noted in each.
+
+Judged and accepted without a finding:
+
+- PC-F128: the Required set (`Written`, column NOT NULL, not `[Defaulted]`, CLR type can hold null)
+  runs after the hook, so a hook that fills late passes. `[Required]` attributes are refused earlier,
+  at step 1 (SaveShape), so no duplicate errors. The write-once exemption matches §6.2 and
+  CheckOwnership's restore. Value types are left to the import's own check
+  (ImportSession.Resolve.cs:619), which this complements for §9.4. I found no Core hook or validator
+  that fills such a property after RT1: Report.DefinitionJson is only normalized when non-null. Not
+  translating 515 and keeping "" are sound.
+- PC-F132(a): every sent batch is Sealed and never `_broken`, so `RunProvenCommitCallbacks` cannot
+  throw in a Committed catch. The last composition is the one sent. Participants' announcements reach
+  the real batch through RecordingBatch's replay, wrapped so a failure is counted by its component.
+  Only batches that carry a CRUD save declare a probe (DataBatch.Saves.cs:147), so no other persist
+  site can surface Committed.
+- PC-F132(b): `unresolved` is set only on `Rerun` of an ambiguous writing attempt. Probed batches set
+  `notCommitted` instead, so they are never marked. The tenant-wide `assignments.changed` carries no
+  data and follows the existing proven-commit precedent, so the over-announcement is harmless.
+- PC-F132(c) and PC-F136: correct. A hyphen is Pattern_Syntax in ICU, the key regex still excludes
+  `{`, `}` and whitespace, and `=N` and `offset:` parse as before.
+
+### Findings
+
+**R1-1 (major) — PC-F127: the un-quarantined race test can still fail on a stale-context refusal that
+names no tag.**
+`test/core/Tellma.Core.IntegrationTests/Users/UserSelfServiceTests.cs:376` asserts that a refused
+locale change names exactly `[permissions]`. GuardedBatchRunner has two second-failure paths:
+
+- The prologue-guard path (`Stale(premises, result)`) names `permissions`. This is the one CI saw.
+- The persist re-check path (spec 0014 §7.4, `50412`) throws
+  `Thrash(user, purpose, new StaleContextException([]))` (`src/core/Tellma.Core/Access/GuardedBatchRunner.cs:107`),
+  with empty dependencies.
+
+This race reaches the second path readily. The re-check reads the `permissions` tag row and Dee's
+`UserStamps` row under REPEATABLEREAD or UPDLOCK (PersistChecks.cs GuardLoop). It waits on the role
+save's XLOCK or the membership edit's lock, then sees the moved tag once that writer commits.
+
+- **Scenario:** attempt 1 fails the prologue guard; attempt 2 passes its prologue, then blocks in the
+  re-check behind the membership edit and throws 50412. The test then fails on `Expected
+  ["permissions"], Actual []`. That is a red PR-tier run in the serial queue. The 5/5 local passes
+  cannot rule this out; only repeated CI runs can.
+- **Fix:** accept any StaleContextException whose dependencies are empty or name only `permissions`,
+  for example `Assert.All(stale.Dependencies, d => Assert.Equal(VersionTagNames.Permissions, d.Name))`.
+  Alternatively, have the 50412 thrash name `permissions`, which spec 0014 §7.6 allows.
+
+The ruling itself is right: §7.1 and §7.6 make the refusal the specified behaviour, and §7.4 always
+guards `permissions`. No product defect is hidden there.
+
+**R1-2 (major) — PC-F144: the test-side fix hides a scheduler defect (D-011).**
+`src/core/Tellma.Core/Jobs/ScheduleTick.cs:134` reads the tenant zone from the poll scope's context
+before the guarded persist. Lines 140-145 compute every firing (`jobs`, `next`) from it, and the
+compose lambda at 197-230 only replays those precomputed lists. Here is what happens when the host
+holds stale settings, which is exactly what the test reproduced:
+
+- The persist's `ForSystem` premise expects the context's (stale) settings tag, so the guard fails.
+- The runner refreshes the context (`RefreshAsync`) and recomposes once (spec 0014 §7.6).
+- The recomposed batch still carries NextDueAt and occurrences computed in the old zone, and it
+  commits.
+
+In production this is a multi-instance settings change: instance A saves a new tenant zone, and
+instance B's next tick commits each tenant-zone schedule's next due time in the old zone.
+
+- **Impact:** a schedule fires once at the wrong instant, or skips. Spec 0020 §7.3 says the tenant
+  zone is "read at fire time so a settings change takes effect at the next tick".
+- **The test-side fix:** `JobRunDatabase.RefreshSettingsAsync` makes the host current before each
+  test. That removes the order dependence and with it the only test that exposed the defect.
+- **Fix:**
+  - Compute the firings inside the compose callback from the accessor's current context, which the
+    runner refreshes before it recomposes. That is CPU only, so it fits "compose performs no I/O".
+    Keep the administrators lookup outside.
+  - Pin the defect with the new test minus the fixture refresh: move the zone in SQL, tick, and
+    expect the restored-zone time.
+  - If the orchestrator would rather not widen this batch, open a new fix row for the product defect
+    and keep this test change.
+
+**R1-3 (minor) — PC-F132(a): two of the five new proven-commit sites have no test.**
+The open write frame (`src/core/Tellma.Core/Crud/Enlistment/OpenWriteFrame.Persist.cs:160`, through
+`PersistingOf` at 225) and the settings save (`src/core/Tellma.Core/Settings/SettingsService.Save.cs:261,316`)
+now run announcements. No test fails if either call is removed, or if `PersistingOf` is dropped from
+`ComposeAsync`. No test in the repo raises a Committed verdict on either path.
+
+- **Scenario:** a later refactor drops `_run.PersistingOf(batch)`. The open frame then silently
+  announces nothing on a proven commit, which is the original PC-F132 gap, and every suite stays
+  green.
+- **Fix:**
+  - Add a unit test per site, as was done for save, delete and action: fail the persist with
+    `DataAccessAmbiguousException(…, CommitVerdict.Committed)`, then assert one run of a registered
+    announcement.
+  - For settings, also assert that a failing announcement logs `SettingsAnnouncementFailed` and that
+    the save still answers.
+
+**R1-4 (minor) — PC-F128: two of the rule's branches are untested.**
+`src/core/Tellma.Core/Crud/Save/SaveRun.cs:440` exempts a write-once property that an update leaves
+null. No test covers it, and the implementer's notes say so. Spec 0019 §9.4 also says a blank cell
+in a non-nullable column fails the pipeline's Required at that cell, and no import test covers that
+for a reference-type column. That is now the pipeline's path (the import raises Required itself only
+for value types).
+
+- **Scenario:** dropping `row.IsNew ||` makes every update that omits a write-once string refuse as
+  Required, and the unit suite stays green. Production's Schedule.HandlerKey is exactly such a
+  property: non-nullable and write-once.
+- **Fix:**
+  - Add a non-nullable write-once string to the scripted save model, or use Schedule.HandlerKey in
+    ScheduleRulesTests. Assert that an update sending it null passes and keeps the stored value,
+    while an insert sending it null is Required.
+  - Add one Excel import case: a blank Name cell on an update row is `Required` at that cell.
+
+### Responses
+
+All four findings are fixed in the commit `PC-FB08: fix1`.
+
+- **R1-1 (fixed).** The race test now accepts a stale-context refusal whose dependencies are empty
+  or name only `permissions`:
+  `Assert.All(stale.Dependencies, d => Assert.Equal(VersionTagNames.Permissions, d.Name))`.
+  - An empty list is the persist re-check's thrash (spec 0014 §7.4, 50412); `permissions` is the
+    prologue guard's.
+  - The comment above the test now names both paths.
+  - The product is unchanged.
+  - The test passed 10 of 10 in a row locally.
+- **R1-2 (fixed in the product).** `ScheduleTick.FireAsync` now computes each schedule's firing
+  inside the persist's compose callback, from the request context the runner refreshes before it
+  recomposes. A batch recomposed under moved settings therefore fires in the zone it commits under
+  (spec 0020 §7.3).
+  - Before the runner, each row's expression and own zone are parsed once, so an unusable row is
+    logged once. A schedule without its own zone takes the tenant's zone at compose time.
+  - The administrators lookup stays before the runner. It runs when the pre-compose firings pause a
+    schedule. Pausing does not depend on the zone: an inactive owner, a retired handler, or an
+    expression with no occurrence left, which, having no year field, has none in any zone. So the
+    composed firings pause the same schedules. A comment states this.
+  - Compose is CPU only. `Plan` (static) builds the jobs, next states, pauses and notices from
+    the composed firings.
+  - `Observe` reads the last composed firings. It now also logs `SchedulerHandlerUnknown`, so a
+    recomposition does not log it twice. The warning now follows the persist rather than coming
+    before it, so a tick whose persist fails no longer logs it.
+  - The fix stayed small: one method split into `Compute` and `Plan`, with no change to the
+    statements or the batch's shape.
+  - Pin: a dedicated test,
+    `A_tick_on_a_host_that_still_holds_the_tenants_old_zone_fires_in_the_zone_its_batch_commits_under`.
+    It does the following:
+    - It moves the zone to Riyadh and ticks, so the host holds Riyadh.
+    - It then, in SQL alone, moves the zone back to UTC, bumps the tag and uninitialises the
+      built-in.
+    - It asserts that the next tick initialises the built-in at UTC's 01:00.
+    - Against the previous `ScheduleTick.cs` (swapped in temporarily) it failed: it expected
+      22:00 UTC, which is 01:00 in Riyadh.
+  - The fixture's `RefreshSettingsAsync` stays, for test isolation. ScheduleTests passes 24 of 24.
+- **R1-3 (fixed).**
+  - Open write frame: `EnlistmentTests` adds
+    `An_open_frames_persist_whose_commit_only_the_probe_proved_runs_the_announcements_its_groups_registered_once`.
+    An API action's frame enlists a note whose contribute hook registers an announcement (through
+    the participant's replayed view). The persist fails with a Committed verdict. The test asserts
+    one run and one persist.
+  - Settings save: there is no unit rig for the settings service, so this is an integration test,
+    `SettingsServiceTests.A_save_whose_commit_only_the_probe_proved_runs_its_announcements_once_logs_a_failing_one_and_still_answers`.
+    - A decorating runner lets the persist commit, adds a counting and a failing announcement, and
+      then throws `DataAccessAmbiguousException(Committed)`.
+    - The test asserts that the save answers from its closing reads, the counting announcement ran
+      once, and one `SettingsAnnouncementFailed` error was logged.
+    - `SettingsDatabase.CreateInstance` gains an optional `configure`.
+- **R1-4 (fixed; the import path already refused it).**
+  - Write-once exemption: the pipeline save model's document gains `Source`, a non-nullable
+    write-once string that defaults to "manual".
+    `SaveOperationTests.A_null_write_once_value_whose_column_admits_none_is_required_on_insert_and_on_update_keeps_the_stored_one`
+    asserts two things:
+    - an insert sending null is `[0].Source Required`;
+    - an update sending null passes, and the stored "import" stands after the round trip.
+  - Import: `ExcelSynchronousImportTests.An_update_leaving_a_name_cell_blank_is_refused_as_required_at_its_cell_and_writes_nothing`.
+    A blank Name cell on an update row is `Required` at that cell (row 2, the Name column), and the
+    stored name is unchanged. The import maps the pipeline's error to the cell, so no product
+    change was needed.

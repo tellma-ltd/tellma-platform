@@ -123,6 +123,29 @@ namespace Tellma.Core.IntegrationTests.Jobs
         }
 
         [Fact]
+        public async Task A_tick_on_a_host_that_still_holds_the_tenants_old_zone_fires_in_the_zone_its_batch_commits_under()
+        {
+            // --- The host holds Riyadh: a tick read the moved tag and the zone ---
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                Sql($"UPDATE [core].[Settings] SET [TimeZone] = N'{RiyadhZone}'; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';"));
+            _ = await TickAsync();
+
+            // --- Another instance moves the zone back, and the built-in is uninitialised again; this
+            // host learns of neither until its next batch ---
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                Sql($"UPDATE [core].[ScheduleStates] SET [NextDueAt] = NULL, [LastFiredAt] = NULL, [LastScheduledFor] = NULL, [LastSkippedAt] = NULL, [LeaseToken] = NULL, [LeaseExpiresAt] = NULL WHERE [ScheduleId] = {FixtureFeature.ProbeScheduleId};"),
+                Sql($"UPDATE [core].[JobWorkerState] SET [LastTickAt] = NULL, [LastTickOwner] = NULL;"),
+                Sql($"UPDATE [core].[Settings] SET [TimeZone] = N'{TenantZone}'; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';"));
+
+            // --- The tick's persist finds the settings moved, composes again under the fresh
+            // context, and initialises the built-in in the zone it commits under, whose 01:00 is not
+            // Riyadh's ---
+            await FirstTickInitialisesTheBuiltInAsync();
+        }
+
+        [Fact]
         public async Task A_deactivated_schedule_is_never_leased_whether_a_built_in_or_a_user_schedule()
         {
             // --- A user schedule deactivated through its stack, and a built-in stopped behind the stack's back ---

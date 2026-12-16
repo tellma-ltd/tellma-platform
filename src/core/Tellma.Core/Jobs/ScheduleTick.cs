@@ -19,10 +19,11 @@ using Cron = Cronos.CronExpression;
 namespace Tellma.Core.Jobs
 {
     // Spec 0020 §7.4 to §7.7: step 1 rides the poll's round trip under a fresh token; step 2 runs
-    // after it, in the poll's system scope, over what step 1 leased. Step 2 computes each schedule's
-    // firing in C# from the database's clock, then sends one persist batch: the fenced fire-and-advance
-    // statement, the pauses, their notices, and the nudge of this instance's poller once it commits,
-    // which a commit only the probe proved still makes.
+    // after it, in the poll's system scope, over what step 1 leased. Step 2 sends one persist batch:
+    // the fenced fire-and-advance statement, the pauses, their notices, and the nudge of this
+    // instance's poller once it commits, which a commit only the probe proved still makes. Each
+    // schedule's firing is computed in C# from the database's clock as the batch is composed, so a
+    // batch recomposed under refreshed settings fires in the tenant's current zone (§7.3).
     // A failure is logged and leaves the leased states unchanged, so the lease lapses and the next
     // tick on any instance computes them again: at least once, the overlap predicate keeping a Skip
     // schedule from firing twice.
@@ -129,77 +130,27 @@ namespace Tellma.Core.Jobs
         /// <returns>A task that completes when the batch committed.</returns>
         private async Task FireAsync(int tenantId, Guid token, IReadOnlyList<ScheduleTickRow> rows, IServiceProvider services, CancellationToken cancellationToken)
         {
-            // --- §7.5: each schedule's firing, from the database's clock and its zone ---
-            JobsOptions options = _options.Value;
-            TimeZoneInfo tenantZone = ScheduleCron.TenantZone(services.GetRequiredService<IRequestContextAccessor>().Current);
-            List<(ScheduleTickRow Row, ScheduleFiring Firing)> computed = new(rows.Count);
-            foreach (ScheduleTickRow row in rows)
-            {
-                // A schedule this host cannot evaluate fires nothing and is looked at again an hour
-                // later, so it neither holds the tick's lease rows nor logs at every poll.
-                ScheduleFiring firing = Evaluate(row, tenantZone) is (Cron cron, TimeZoneInfo zone)
-                    ? ScheduleOccurrences.Compute(row, cron, zone, _registry.IsRetired(row.HandlerKey), options.GapThreshold, options.MaxPollInterval)
-                    : new ScheduleFiring(Pause: null, Occurrences: [], Missed: 0, Next: row.Now + UnusableRetry);
-                computed.Add((row, firing));
-            }
+            // --- Each schedule's expression and zone, parsed once: what this host cannot evaluate is logged once ---
+            IRequestContextAccessor accessor = services.GetRequiredService<IRequestContextAccessor>();
+            List<(ScheduleTickRow Row, (Cron Cron, TimeZoneInfo Zone)? Evaluated)> evaluated = [.. rows.Select(row => (row, Evaluate(row, ScheduleCron.TenantZone(accessor.Current))))];
 
-            // --- §7.5 step 6: one job row per occurrence fired, each Id its 1-based ordinal; one state row per schedule ---
-            List<Job> jobs = [];
-            List<ScheduleNextList> next = new(computed.Count);
-            foreach ((ScheduleTickRow row, ScheduleFiring firing) in computed)
-            {
-                foreach (DateTimeOffset occurrence in firing.Occurrences)
-                {
-                    jobs.Add(new Job
-                    {
-                        Id = jobs.Count + 1,
-                        HandlerKey = row.HandlerKey,
-                        DueAt = row.Now,
-                        ArgumentsJson = row.ArgumentsJson,
-                        RunAsUserId = row.RunAsUserId,
-                        RequestedById = row.IsBuiltIn ? null : row.RunAsUserId,
-                        ScheduleId = row.Id,
-                        ScheduledFor = occurrence,
-                        CreatedAt = row.Now,
-                    });
-                }
-
-                next.Add(new ScheduleNextList { ScheduleId = row.Id, NextDueAt = firing.Next, LastScheduledFor = firing.LastScheduledFor });
-                if (firing.Occurrences.Count > 0 && !_registry.TryFind(row.HandlerKey, out _) && !_registry.IsRetired(row.HandlerKey))
-                {
-                    JobsLog.SchedulerHandlerUnknown(_logger, row.Id, row.HandlerKey);
-                }
-            }
-
-            // --- §7.7: the pauses by reason, and their notices, whose recipients may be the administrators ---
-            Dictionary<SchedulePausedReason, List<int>> pauses = [];
-            List<NotificationRequest> notices = [];
-            IReadOnlyList<int>? administrators = null;
-            int maxRecipients = _notifications.Value.MaxRecipientsPerRequest;
-            foreach ((ScheduleTickRow row, ScheduleFiring firing) in computed)
-            {
-                if (firing.Pause is not SchedulePausedReason reason)
-                {
-                    continue;
-                }
-
-                if (!pauses.TryGetValue(reason, out List<int>? ids))
-                {
-                    pauses[reason] = ids = [];
-                }
-
-                ids.Add(row.Id);
-                administrators ??= await services.GetRequiredService<IAdministratorDirectory>().GetAdministratorIdsAsync(cancellationToken).ConfigureAwait(false);
-                notices.AddRange(JobNotices.SchedulePaused(row.Id, row.Name, row.RunAsUserId, reason, administrators, maxRecipients));
-            }
+            // --- §7.7: the administrators, read before the persist when a schedule pauses ---
+            // Whether a schedule pauses does not depend on the zone: an inactive owner, a retired
+            // handler, or an expression with no occurrence left, which, having no year field, has
+            // none in any zone. So the firings the compose computes again pause the same schedules.
+            IReadOnlyList<int> administrators = Compute(evaluated, ScheduleCron.TenantZone(accessor.Current)).Any(static computed => computed.Firing.Pause is not null)
+                ? await services.GetRequiredService<IAdministratorDirectory>().GetAdministratorIdsAsync(cancellationToken).ConfigureAwait(false)
+                : [];
 
             // --- §7.6: one persist batch in the system scope; the fence first, then the pauses and their notices ---
             IGuardedBatchRunner runner = services.GetRequiredService<IGuardedBatchRunner>();
             INotifier notifier = services.GetRequiredService<INotifier>();
+            int maxRecipients = _notifications.Value.MaxRecipientsPerRequest;
             BatchResult<IReadOnlyList<ScheduleFired>>? fired = null;
 
-            // The batch last composed, which a failed guard recomposes once: the one whose commit the
-            // probe may prove.
+            // The firings and the batch last composed, which a failed guard recomposes once: the ones
+            // whose commit the probe may prove.
+            List<(ScheduleTickRow Row, ScheduleFiring Firing)> computed = [];
             DataBatch? sent = null;
             try
             {
@@ -207,8 +158,15 @@ namespace Tellma.Core.Jobs
                     BatchPurpose.Persist,
                     (user, batch) =>
                     {
+                        // §7.3: the tenant's zone is read when the batch is composed. A guard that
+                        // found the settings moved refreshes the context and composes again, so the
+                        // firings follow the zone the batch commits under, not the one this host held.
                         var data = (DataBatch)batch;
                         sent = data;
+                        computed = Compute(evaluated, ScheduleCron.TenantZone(accessor.Current));
+                        (List<Job> jobs, List<ScheduleNextList> next, Dictionary<SchedulePausedReason, List<int>> pauses, List<NotificationRequest> notices) =
+                            Plan(computed, administrators, maxRecipients);
+
                         fired = JobStatements.TickStep2(data, token, jobs, next);
                         foreach ((SchedulePausedReason reason, List<int> ids) in pauses)
                         {
@@ -247,6 +205,86 @@ namespace Tellma.Core.Jobs
             Observe(computed, fired is { IsCompleted: true } result ? result.Value : null);
         }
 
+        /// <summary>Computes each leased schedule's firing, §7.5, from the database's clock and its zone.</summary>
+        /// <param name="evaluated">Each schedule with its parsed expression and zone; null for one this host cannot evaluate.</param>
+        /// <param name="tenantZone">The tenant's zone, which a schedule without its own follows.</param>
+        /// <returns>Each schedule with its firing.</returns>
+        private List<(ScheduleTickRow Row, ScheduleFiring Firing)> Compute(List<(ScheduleTickRow Row, (Cron Cron, TimeZoneInfo Zone)? Evaluated)> evaluated, TimeZoneInfo tenantZone)
+        {
+            JobsOptions options = _options.Value;
+            List<(ScheduleTickRow Row, ScheduleFiring Firing)> computed = new(evaluated.Count);
+            foreach ((ScheduleTickRow row, (Cron Cron, TimeZoneInfo Zone)? pair) in evaluated)
+            {
+                // A schedule this host cannot evaluate fires nothing and is looked at again an hour
+                // later, so it neither holds the tick's lease rows nor logs at every poll. A schedule
+                // without its own zone follows the tenant's as given here.
+                ScheduleFiring firing = pair is (Cron cron, TimeZoneInfo zone)
+                    ? ScheduleOccurrences.Compute(row, cron, row.TimeZoneId is null ? tenantZone : zone, _registry.IsRetired(row.HandlerKey), options.GapThreshold, options.MaxPollInterval)
+                    : new ScheduleFiring(Pause: null, Occurrences: [], Missed: 0, Next: row.Now + UnusableRetry);
+                computed.Add((row, firing));
+            }
+
+            return computed;
+        }
+
+        /// <summary>
+        ///     What the persist batch writes for a set of firings: one job row per occurrence fired,
+        ///     each Id its 1-based ordinal, one state row per schedule, the pauses by reason, and their
+        ///     notices.
+        /// </summary>
+        /// <param name="computed">Each schedule with its firing.</param>
+        /// <param name="administrators">The tenant's administrators, whom a pause may notify.</param>
+        /// <param name="maxRecipients">How many recipients one notification request may name.</param>
+        /// <returns>The jobs, the next states, the pauses and the notices.</returns>
+        private static (List<Job> Jobs, List<ScheduleNextList> Next, Dictionary<SchedulePausedReason, List<int>> Pauses, List<NotificationRequest> Notices) Plan(
+            List<(ScheduleTickRow Row, ScheduleFiring Firing)> computed, IReadOnlyList<int> administrators, int maxRecipients)
+        {
+            // --- §7.5 step 6: the jobs and the next states ---
+            List<Job> jobs = [];
+            List<ScheduleNextList> next = new(computed.Count);
+            foreach ((ScheduleTickRow row, ScheduleFiring firing) in computed)
+            {
+                foreach (DateTimeOffset occurrence in firing.Occurrences)
+                {
+                    jobs.Add(new Job
+                    {
+                        Id = jobs.Count + 1,
+                        HandlerKey = row.HandlerKey,
+                        DueAt = row.Now,
+                        ArgumentsJson = row.ArgumentsJson,
+                        RunAsUserId = row.RunAsUserId,
+                        RequestedById = row.IsBuiltIn ? null : row.RunAsUserId,
+                        ScheduleId = row.Id,
+                        ScheduledFor = occurrence,
+                        CreatedAt = row.Now,
+                    });
+                }
+
+                next.Add(new ScheduleNextList { ScheduleId = row.Id, NextDueAt = firing.Next, LastScheduledFor = firing.LastScheduledFor });
+            }
+
+            // --- §7.7: the pauses by reason, and their notices, whose recipients may be the administrators ---
+            Dictionary<SchedulePausedReason, List<int>> pauses = [];
+            List<NotificationRequest> notices = [];
+            foreach ((ScheduleTickRow row, ScheduleFiring firing) in computed)
+            {
+                if (firing.Pause is not SchedulePausedReason reason)
+                {
+                    continue;
+                }
+
+                if (!pauses.TryGetValue(reason, out List<int>? ids))
+                {
+                    pauses[reason] = ids = [];
+                }
+
+                ids.Add(row.Id);
+                notices.AddRange(JobNotices.SchedulePaused(row.Id, row.Name, row.RunAsUserId, reason, administrators, maxRecipients));
+            }
+
+            return (jobs, next, pauses, notices);
+        }
+
         /// <summary>The parsed expression and resolved zone of a leased schedule; null, logged, when either cannot be evaluated here.</summary>
         /// <param name="row">The schedule.</param>
         /// <param name="tenantZone">The tenant's zone, which a schedule without its own follows.</param>
@@ -268,7 +306,7 @@ namespace Tellma.Core.Jobs
             return null;
         }
 
-        /// <summary>Records the tick on the instruments and in the log.</summary>
+        /// <summary>Records the tick on the instruments and in the log, the unknown handlers among it.</summary>
         /// <param name="computed">Each schedule the step carried, with its firing.</param>
         /// <param name="fired">The jobs the statement fired; null when the batch committed but its result was lost.</param>
         private void Observe(List<(ScheduleTickRow Row, ScheduleFiring Firing)> computed, IReadOnlyList<ScheduleFired>? fired)
@@ -276,6 +314,13 @@ namespace Tellma.Core.Jobs
             ILookup<int, ScheduleFired>? byScheduleId = fired?.ToLookup(static job => job.ScheduleId);
             foreach ((ScheduleTickRow row, ScheduleFiring firing) in computed)
             {
+                // A schedule that fired a key this instance neither handles nor retired: its job waits
+                // for an instance that does.
+                if (firing.Occurrences.Count > 0 && !_registry.TryFind(row.HandlerKey, out _) && !_registry.IsRetired(row.HandlerKey))
+                {
+                    JobsLog.SchedulerHandlerUnknown(_logger, row.Id, row.HandlerKey);
+                }
+
                 _metrics.RecordSchedulesMissed(row.MissedPolicy, firing.Missed);
                 if (byScheduleId is not null && firing.Occurrences.Count > 0)
                 {

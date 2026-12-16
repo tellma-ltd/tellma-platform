@@ -333,9 +333,9 @@ namespace Tellma.Core.IntegrationTests.Users
         // own, re-runs once after a moved tag, and refuses a second move with a stale context (503,
         // Retry-After), which the client never retries for a write. The locale change sees up to two
         // moves here: the role save's and the membership edit's. When the second lands between its
-        // fresh connection and its re-run, the change is refused, unwritten, and the user's
-        // resubmission once the writers settled commits it. The race must end with no deadlock and
-        // no lock timeout, whatever its order.
+        // fresh connection and its re-run, or before its re-run's re-check under the lock (§7.4),
+        // the change is refused, unwritten, and the user's resubmission once the writers settled
+        // commits it. The race must end with no deadlock and no lock timeout, whatever its order.
         [Fact]
         [Trait("Category", "Concurrency")]
         public async Task A_role_save_racing_a_membership_edit_and_a_locale_change_completes_each_with_no_deadlock()
@@ -364,7 +364,8 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.Equal(Invariant($"Racing {role}"), await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Invariant($"SELECT [Name] FROM [core].[Roles] WHERE [Id] = {role};")));
 
             // --- The locale change committed, or saw the permissions move twice and was refused
-            // unwritten; never a deadlock or a lock timeout ---
+            // unwritten; never a deadlock or a lock timeout. A refusal by the guard names the
+            // permissions; one by the persist's re-check under the lock (spec 0014 §7.4) names no tag ---
             bool refused = false;
             try
             {
@@ -373,7 +374,7 @@ namespace Tellma.Core.IntegrationTests.Users
             catch (StaleContextException stale)
             {
                 refused = true;
-                Assert.Equal([VersionTagNames.Permissions], stale.Dependencies.Select(static dependency => dependency.Name));
+                Assert.All(stale.Dependencies, static dependency => Assert.Equal(VersionTagNames.Permissions, dependency.Name));
             }
 
             // --- The membership edit ran whole before or after the locale change: it committed, or,

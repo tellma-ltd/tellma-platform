@@ -565,6 +565,31 @@ namespace Tellma.Core.Tests.Crud.Save
         }
 
         [Fact]
+        public async Task A_null_write_once_value_whose_column_admits_none_is_required_on_insert_and_on_update_keeps_the_stored_one()
+        {
+            Warm();
+            Store(5, configure: static stored => stored.Source = "import");
+
+            // --- A new row sends no source: required at its path ---
+            PsDocument created = New(-1, "A");
+            created.Source = null!;
+            ValidationException refused = await RefusedAsync(created);
+            Assert.Equal(["[0].Source Required"], Lines(refused));
+
+            // --- An update sends none: it was not sent, and the stored source stands ---
+            PsDocument updated = Update(5, "B");
+            updated.Source = null!;
+            string? seen = null;
+            _validation.Validate = async context =>
+            {
+                await AfterRoundTripAsync(context);
+                seen = context.Entities[0].Source;
+            };
+            await ValidatedAsync(updated);
+            Assert.Equal("import", seen);
+        }
+
+        [Fact]
         public async Task A_new_row_is_created_active_whatever_it_sends_and_an_update_keeps_its_stored_flag()
         {
             Warm();
