@@ -120,6 +120,9 @@ test.describe('details files', () => {
 
     // --- Replaced: another picture, through the field's Replace, stored as another file ---
     await enterEdit(page);
+    // The stored picture loads in the editor first: a load that fails shows a notice instead.
+    await expect(field(page, 'ImageId').locator('img.tm-image__img')).toBeVisible();
+    await expect(field(page, 'ImageId').locator('.tm-image__notice--visible')).toHaveCount(0);
     await pickPicture(page, await squarePng(page, '#d9861e'), 'second.png');
     await save(page, 'customers');
     const second = await imageOf();

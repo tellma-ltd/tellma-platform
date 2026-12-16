@@ -102,6 +102,19 @@ describe('cover-square crop', () => {
     }
   });
 
+  it('crops in a browser without OffscreenCanvas, as some WebKit builds are', async () => {
+    const picked = await picture(200, 100);
+    vi.stubGlobal('OffscreenCanvas', undefined);
+    try {
+      const cropped = await tmCropCoverSquare(picked, { rect: { x: 0.5, y: 0, width: 0.5, height: 1 }, focal: { x: 0.75, y: 0.5 } }, IMAGE.image!);
+      expect(cropped.type).toBe('image/webp');
+      const bitmap = await createImageBitmap(cropped);
+      expect([bitmap.width, bitmap.height]).toEqual([64, 64]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps a small crop at its own size', async () => {
     const cropped = await tmCropCoverSquare(
       await picture(40, 40),

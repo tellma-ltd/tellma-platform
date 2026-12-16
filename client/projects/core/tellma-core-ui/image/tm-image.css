@@ -148,6 +148,18 @@
   padding-inline: var(--space-2);
 }
 
+/* In edit mode the notice stops above the chrome's row, so the buttons
+   never cut its text: two lines at most, the second ending in an ellipsis
+   when the box is too narrow. The status region still announces it whole. */
+.tm-image__chrome ~ .tm-image__notice--visible {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  box-sizing: border-box;
+  max-block-size: calc(100% - var(--image-chrome-button-size) - 2 * var(--space-1));
+  overflow: hidden;
+}
+
 @media (forced-colors: active) {
   /* The box outline survives where the subtle fill flattens to Canvas. */
   :host {

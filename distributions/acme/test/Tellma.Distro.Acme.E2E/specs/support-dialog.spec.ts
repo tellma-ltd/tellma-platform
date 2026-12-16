@@ -5,7 +5,7 @@
 
 import { fakeProblem, signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { openSessionMenu, SHELL_TEXT, shownFrame, watchFrame } from '../support/shell';
 import { composeReady, openCreditReview, reportFromError } from '../support/support';
 
@@ -19,6 +19,10 @@ import { composeReady, openCreditReview, reportFromError } from '../support/supp
 const SUPPORT_HOST = '[role="dialog"] tm-support-host';
 
 test.describe('the support dialog', () => {
+  // The worker's install would hold the support host's lazy chunks that the click-frame probes
+  // need loaded first. These flows are not about the worker.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
   });
