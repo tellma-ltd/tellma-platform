@@ -31,7 +31,9 @@ import { TmIcon } from '@tellma/core-ui/icon';
  *
  * The end slots pack toward the inline end, so hiding a slot's first item
  * moves nothing after it. The padding is 12×14 px, or 10 px while the
- * header is narrower than the `sm` breakpoint (576 px).
+ * header is narrower than the `sm` breakpoint (576 px). A page whose header
+ * holds small controls alone sets `--tm-page-header-row-size` to their
+ * height (`--field-height-sm`), so each row is no taller than they are.
  *
  * ```html
  * <tm-page-header>

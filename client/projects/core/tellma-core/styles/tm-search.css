@@ -71,6 +71,17 @@
     block-size: var(--icon-size);
   }
 
+  /* Export's, Import's and Cancel selection's labels, on the buttons and on
+     Export's and Import's stand-ins, drop below xl as the view toggle's do,
+     in the header's container: the icons stay, and each button keeps its
+     name. */
+  @container (width < 1200px) {
+    .tm-search-transfer-label,
+    .tm-search-bulk-label {
+      display: none;
+    }
+  }
+
   /* Export alone is a plain button, with no Import beside it. */
   .tm-search-transfer-standin[data-transfer='export'] > button + button {
     display: none;

@@ -457,13 +457,10 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(contexts().current()?.state).toEqual(expect.objectContaining({ selectedIds: [1, 3] }));
     });
 
-    it('selects in the tiles view, by each tile\'s check', async () => {
-      const { page } = await open({ width: 'xs' });
+    it('shows no checks on the tiles: a selection is made in the grid', async () => {
+      await open({ width: 'xs' });
       await tmSettleUntil(() => host().querySelector('tm-tiles .tm-tiles__item[data-index]') !== null, 'the tiles show');
-      host().querySelector<HTMLElement>('.tm-tiles__item[data-index="1"] [data-tm-check]')!.click();
-      await tmSettle();
-      expect(await page.getSelectionText()).toBe('1 selected');
-      expect(contexts().current()?.state).toEqual(expect.objectContaining({ selectedIds: [2] }));
+      expect(host().querySelector('.tm-tiles__item [data-tm-check]')).toBeNull();
     });
 
     it("lists its groups in order: Export's stubs, the state, the entity's actions, the declared ones, then Delete", async () => {

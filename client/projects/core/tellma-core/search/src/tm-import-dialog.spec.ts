@@ -299,6 +299,24 @@ describe('the search page’s import dialog', () => {
     expect((calls(opened.api, 'customers/import')[0]!.body as TmJsonObject)['rowKey']).toBe('Code');
   });
 
+  it('starts the entity’s next import from the mode and row key its last one ran with', async () => {
+    const opened = await open();
+    opened.api.respond('customers/import', { inserted: 0, updated: 2, warnings: [] });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    await dialog.setMode('Add and update');
+    await tmSettle();
+    await dialog.import();
+    await result();
+    await dialog.done();
+    await tmSettleUntil(() => document.querySelector('tm-import-dialog') === null, 'the dialog closes');
+
+    const again = await openDialog(opened);
+    await check(again);
+    expect(await again.getMode()).toBe('Add and update');
+    expect(await again.getRowKey()).toBe('Code');
+  });
+
   it('blocks Import while a column maps to nothing, and inspects again with the choice made', async () => {
     const opened = await open((call: TmFakeApiCall) => {
       const mappings = (call.body as TmJsonObject)['columnMappings'] as readonly TmJsonObject[];

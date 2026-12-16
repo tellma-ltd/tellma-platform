@@ -168,6 +168,15 @@ function pxToken(style: CSSStyleDeclaration, name: string, fallback: number): nu
  * />
  * ```
  *
+ * The active tile always carries its accent bar; its tint shows only while
+ * the keys move it: while the list holds focus, or while its host carries
+ * the class `tm-tiles--keyed`, which a page sets when its own keys drive the
+ * list from where focus rests (a search field, say).
+ *
+ * A page that runs the tiles edge to edge sets `--tm-tiles-inset` (a length;
+ * default 0) to keep the lattice that far from the list's edges, inside the
+ * scroll area, so the tiles scroll right up to those edges.
+ *
  * @tmGroup collection
  * @tmA11yNotes Flat, the list is an APG layout grid: `role="grid"` with
  *   `aria-rowcount` and `aria-colcount` over every line, each lattice line
@@ -517,6 +526,7 @@ export class TmTiles<T> implements TmGridDriverTarget {
     height: DEFAULT_HEIGHT,
     gap: DEFAULT_GAP,
     minWidth: DEFAULT_MIN_WIDTH,
+    inset: 0,
   });
 
   // ---- interaction state ----
@@ -621,8 +631,9 @@ export class TmTiles<T> implements TmGridDriverTarget {
   private readonly lineWindow = computed(
     () =>
       ɵtmTilesSpan(
-        this.scrollTop(),
-        this.sliceFrom(),
+        // The window counts from the lattice's top, past its inset.
+        Math.max(0, this.scrollTop() - this.geometry().inset),
+        this.sliceFrom() === null ? null : Math.max(0, this.sliceFrom()! - this.geometry().inset),
         this.pitch(),
         this.lineCount(),
         this.viewportHeight(),
@@ -822,6 +833,20 @@ export class TmTiles<T> implements TmGridDriverTarget {
    */
   moveActiveRow(by: number | 'first' | 'last'): void {
     this.move(typeof by === 'number' ? { kind: 'lines', by } : { kind: by }, false);
+  }
+
+  /**
+   * Steps the active tile by a count in reading order, across lines (clamped,
+   * never wrapping), as ArrowRight and ArrowLeft do; from no active tile it
+   * starts at the first. Scrolls the tile into view; focus stays where it is.
+   * Returns whether there was a tile to step to.
+   */
+  stepActiveRow(by: number): boolean {
+    if (this.visible().length === 0) {
+      return false;
+    }
+    this.move({ kind: 'step', by }, false);
+    return true;
   }
 
   /**
@@ -1175,8 +1200,10 @@ export class TmTiles<T> implements TmGridDriverTarget {
       height: pxToken(style, '--tiles-height', DEFAULT_HEIGHT),
       gap: pxToken(style, '--tiles-gap', DEFAULT_GAP),
       minWidth: pxToken(style, '--tiles-min-width', DEFAULT_MIN_WIDTH),
+      inset: pxToken(style, '--tm-tiles-inset', 0),
     });
-    this.width.set(scroller.clientWidth);
+    // The lattice's width: the scroll area's, less its inset on both sides.
+    this.width.set(scroller.clientWidth - 2 * this.geometry().inset);
     this.viewportHeight.set(scroller.clientHeight);
     this.scrollTop.set(scroller.scrollTop);
   }
@@ -1319,17 +1346,18 @@ export class TmTiles<T> implements TmGridDriverTarget {
       this.pendingReveal = null;
       const index = this.indexById().get(reveal.id);
       if (index !== undefined) {
-        // The tile's line box, from the lattice arithmetic: no layout read.
-        const top = Math.floor(index / this.columns()) * this.pitch();
-        const height = this.geometry().height;
+        // The tile's line box, from the lattice arithmetic: no layout read. A
+        // tile brought to an edge keeps the lattice's inset beyond it.
+        const { height, inset } = this.geometry();
+        const top = inset + Math.floor(index / this.columns()) * this.pitch();
         const viewport = scroller.clientHeight;
         let offset = scroller.scrollTop;
         if (reveal.center) {
           offset = top + height / 2 - viewport / 2;
-        } else if (top < offset) {
-          offset = top;
-        } else if (top + height > offset + viewport) {
-          offset = top + height - viewport;
+        } else if (top - inset < offset) {
+          offset = top - inset;
+        } else if (top + height + inset > offset + viewport) {
+          offset = top + height + inset - viewport;
         }
         if (offset !== scroller.scrollTop) {
           scroller.scrollTop = offset;

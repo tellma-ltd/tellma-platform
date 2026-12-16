@@ -10,6 +10,7 @@ import {
   afterNextRender,
   afterRenderEffect,
   booleanAttribute,
+  ChangeDetectorRef,
   Component,
   computed,
   DestroyRef,
@@ -512,6 +513,8 @@ export class TmPivot {
   private readonly host: HTMLElement = inject(ElementRef<HTMLElement>).nativeElement;
   /** Runs the after-render focus hooks in this component's context. */
   private readonly injector = inject(Injector);
+  /** Refreshes the pivot's view inside its resize observer, before the frame paints. */
+  private readonly changeDetector = inject(ChangeDetectorRef);
   /** The library's strings in the active language. */
   private readonly translate = inject(TM_UI_TRANSLATE);
   /** Speaks toggles and refusals politely. */
@@ -999,10 +1002,18 @@ export class TmPivot {
         this.applySizes(sizes);
         const scroller = this.scroller().nativeElement;
         // A pivot first rendered hidden measures its fits once it shows.
+        // The observer reports after layout and before paint; the view is
+        // refreshed here, at once, so the frame paints the new widths and
+        // sticky block rather than the previous ones (change detection would
+        // otherwise run a frame later, spec 0034 §6.2).
         const observer = new ResizeObserver(() => {
-          this.applySizes(this.readSizes());
+          let changed = this.applySizes(this.readSizes());
           if (this.unmeasured) {
             this.widen(this.measureWidest(untracked(this.model)));
+            changed = true;
+          }
+          if (changed) {
+            this.changeDetector.detectChanges();
           }
         });
         observer.observe(this.host);
@@ -1602,13 +1613,21 @@ export class TmPivot {
     };
   }
 
-  /** Applies measured sizes, keeping identical values so nothing recomputes. */
-  private applySizes(sizes: { readonly host: number; readonly width: number; readonly height: number }): void {
+  /**
+   * Applies measured sizes, keeping identical values so nothing recomputes.
+   *
+   * @param sizes - The host width and the scroller's client box.
+   * @returns Whether any size changed.
+   */
+  private applySizes(sizes: { readonly host: number; readonly width: number; readonly height: number }): boolean {
+    const changed = untracked(this.hostWidth) !== sizes.host;
     this.hostWidth.set(sizes.host);
     const viewport = untracked(this.viewport);
     if (viewport.width !== sizes.width || viewport.height !== sizes.height) {
       this.viewport.set({ width: sizes.width, height: sizes.height });
+      return true;
     }
+    return changed;
   }
 
   /** Takes measured fits: each measure only widens, unless the measure count changed. Ignores an unmeasured result. */

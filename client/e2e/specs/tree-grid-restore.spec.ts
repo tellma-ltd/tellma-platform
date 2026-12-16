@@ -134,9 +134,12 @@ async function watchFlash(page: Page, rowId: number, triggerTestId: string): Pro
           const scroller = row.closest('.tm-grid__scroller')!;
           const host = scroller.closest('tm-tree-grid, tm-grid')!;
           const cell = row.querySelector('[data-tm-cell]')!;
-          // The token's colour, resolved by a probe in the grid's scope.
+          // The token's colour, resolved by a probe in the grid's scope. Forced
+          // colours would repaint the probe with Canvas, the colour an opaque
+          // cell takes too, so the probe opts out of them.
           const probe = document.createElement('div');
           probe.style.backgroundColor = 'var(--grid-flash-bg)';
+          probe.style.forcedColorAdjust = 'none';
           scroller.append(probe);
           const tint = getComputedStyle(probe).backgroundColor;
           probe.remove();

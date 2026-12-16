@@ -386,6 +386,136 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-528 — Orchestrator slip: a read-only git stash command (2026-12-15)
+
+While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
+
+## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
+
+PC-B11 reviewed Tier 3's dashboards phase (PC-202…PC-205). It found 0 blocking, 5 major and 3 minor issues; all eight are fixed, two of them (FCS-1, FCS-2) only in part, with pushbacks. It landed at 8bc93f08 with CI 49683111688 green. The verdicts are in reviews/PC-B11.md.
+- **Library ceilings raised by the fixer, each with a budgetNotes entry (D-031):** ./reports 20.3, report-studio 11.55, tm-report-widget 3.1, tm-dashboard-settings 6.2, tm-studio-definition 11.15, tm-studio-item-editor 5.05. None of the Acme Release budgets moved.
+- **Wire deviation:** the arguments that move a dashboard tile now carry position and otherPosition.
+- **E2E-4:** the fixer kept platform-core's human-testing skip on the create-page test and dropped the batch's own.
+- **Question for Ahmad (E2E-3):** embedding `core.Report` on `tmDashboards` was left out because the core primary budget is full, at 58.10 of 58.1 KB, and the member needs about 0.01 KB more. Should the core primary ceiling rise, for example to 58.2, so the embed can land?
+
+Ruling (Ahmad, 2026-12-15): "Raise to 58.2". The core primary ceiling rises from 58.1 to 58.2 KB, and the embed of `core.Report` on `tmDashboards` lands as PC-F218, citing this ruling in budgetNotes.
+
+## D-526 — Human-testing fixes 02 and their spec deviations (Ahmad, 2026-12-15; PC-HT02)
+
+Ahmad ran a second round of human testing and pushed his fixes to branch pc/human-testing-02, head ce1e3032, on top of 1393bf88. The branch holds 14 commits: 85d73e4d, 405b8315, 850f33a3, 7f22c24c, 0e620721, 05902362, cf3e01db, c5d0e3b7, c0618c77, 6181f979, c4ad2b7e, 2dd8dc00, 90b9e24f and ce1e3032. 405b8315 and 850f33a3 merge platform-core in; the rest are his fixes and their CI repairs. His instruction: record the decisions, get the changes reviewed, and merge them into platform-core as PC-HT02, first thing after the item currently integrating. The item is recorded as PC-HT02, in slot pc-b. His change log is the item's intent; this entry records its rulings. The specs are not edited. Each deviation below is a proposed spec update for Ahmad to fold in.
+
+Session menu (spec 0027 §10):
+- System, Light and Dark move from the menu's main list into a Theme submenu, with a sun-and-moon icon and the current setting beside its chevron, like Language and Calendar. This changes row 5 of 0027 §10.1.
+- Choosing a theme closes the menu, as Language and Calendar do. 0027 §10.1 marks the theme items `keepOpen`. The log first kept the submenu open, then reversed this in a later pass; the closing behaviour is the ruling.
+- Enabled menu rows in every `tm-menu` show the pointer cursor, and disabled rows keep the default. This adds to 0010 §C.10.
+
+Shell frame, home page and recents (specs 0027, 0035, 0025):
+- `main` keeps `overflow: auto` but no longer reserves a scrollbar gutter. Each page scrolls its own band or grid in its own surface. This changes the `main` row of 0027 §5.1's layout table.
+- The home page's greeting stays put and the band below it scrolls on its own, with a stable gutter in the band's surface, like the details band in 0031 §5.3. This adds to 0035 §15.
+- Home tile list rows use the card's 13 px text, with a `--divider` line inside each row's 31 px height. Dashboard tiles and the home skeleton draw their edge in `--border-subtle`, and "View all" moves to medium weight. 0035 §8.4 and §9.2 leave these open; the log records them as additions.
+- A create page (`/:t/:segment/new`) never counts as a visit, and stored entries for one drop on read. This narrows 0025 §13's "What counts as a visit".
+- Pins and recents take their names in the active language from one shell function, `ɵtmPageNames`, in a new entry point, `@tellma/core/page-names`. The order is the launcher entry, then the home page's title, then a settings category's tab label. A feature page keeps its stored title. This extends the label rules of 0027 §8.3 and 0025 §13's "Title and icon", which fall back to the stored title.
+
+Focus rings (spec 0023 §2.1; spec 0027 §7):
+- Every keyboard ring follows the `--focus-ring` shape: a 2 px teal ring with a 2 px gap in the surface colour. On the ink bars the gap is ink and the ring is teal-400, set through the bar-scoped variables `--tm-app-bar-focus-ring` and `--tm-pinned-bar-focus-color`.
+- Full-height or clipped items draw the ring inside their edge. These are the wordmark, the session button, pinned chips, home list rows, menu rows and the Manage pins folder disclosure. This replaces the plain teal outline on the wordmark and session button that D-488 recorded.
+- The Menu and search group keeps its field-style focus, the accent hairline and halo from D-488. Every ring keeps a transparent real outline for forced colors.
+
+Pinned bar and Manage pins (spec 0027 §8.10; spec 0023 §8.4):
+- Folder rows line up with pin rows: the disclosure takes the pin icon's place, and the folder's handle sits level with its own row. A collapsed folder shows a reading-direction chevron instead of a folder icon. A folder keeps an empty Move to slot, so Rename and Remove stay in their columns.
+- `tm-reorder-list` gains the inherited `--tm-reorder-handle-offset` custom property. It clips rows only along the inline axis, so a button's focus ring survives. 0023 §8.4 gains both.
+- Labels keep their own direction but align with the app's direction. A new folder or a rename scrolls into view with its field selected. Both add to 0027 §8.10.
+
+Search page header and toolbar (spec 0030 §3, §10, §12, §13; spec 0023 §7.2):
+- On the search page the header shrinks to 84 px. Its rows take `--field-height-sm` through a new `tm-page-header` property, `--tm-page-header-row-size`, and its controls drop to `--text-xs`. 0023 §7.2 says each row is at least the field height, and 0030 §3.1 places the controls at the default size.
+- The routed focus on the page title no longer shows a ring. 0024 §4.4 still moves focus there.
+- New, Export and Import carry icons. Export and Import drop their labels below 1200 px of header width, and New drops its label when the header is compact. This changes the labelling rows of 0030 §3.2.
+- The Filters button becomes a funnel-only square, with its count as a corner badge, and "Filters" is its tooltip and accessible name. 0030 §3.2 labels the button from `md` up and reserves room for an inline two-digit counter; §10.2's count moves to the badge.
+- Refresh went to a bordered square in one pass, then back to a ghost button. It ends unchanged from 0030 §13.4.
+- Export's menu drops "Import template". The template stays in the Import dialog. This removes a row from 0030 §13.2's table.
+- The selection bar's Clear selection becomes "Cancel" with an icon, accessible name "Cancel selection", and the label drops below `xl`. This changes 0030 §12.2's "Clear selection (an X)".
+- The Filters popup's new order is: tabs, custom filters, Active only, column-filter chips, then a folded "Advanced" section holding the expression. Advanced opens by itself when the query holds an expression or Edit filter asks for it. 0030 §10.1 puts the expression second and always open.
+- Import remembers the update mode and its key per entity, in a new preference, `search.<entity>.import`. Neither 0030 §13.3 nor 0025 Appendix A lists it, and nor does ARCHITECTURE.md.
+
+Search grid (spec 0010 Part C; spec 0030 §2.1, §3.3, §7):
+- Every search column is proportional by default, with `minWidth` set to its width and `flex` to its width or 160. Columns stay proportional until the user drags a divider. 0030 §2.1 says `width` fixes the width in px.
+- Double-clicking any divider, or the column editor's "Reset to default", clears every saved width for that grid, through a new public member, `resetColumnWidths()`. This adds to 0004's resize rules, as amended by 0010 Part C.
+- The grid scroller moves to `scrollbar-gutter: auto`, and its end track absorbs a classic scrollbar through `--tm-grid-gutter-slack`, so columns keep still as the bar comes and goes. Ahmad chose this as option 2 of 4. It reverses 0010 §C.7 and 0030 §3.3's stable gutter.
+- The row-end column's track becomes `minmax(row-end width, auto)` and fills what fixed columns leave, with its content kept at the end. 0010 §C.14 describes a fixed row-end width.
+- Hovering a sortable header no longer previews the next direction, and `next` leaves `ɵTmGridHeaderSortVm`. This drops the hover preview from 0010 §C.3; the log cites spec 0013 here, but the rule is in 0010 §C.3.
+- The search grid hides the cell range, with no range fill, no active-cell ring and no header hit fill, through the class `tm-grid--no-range`. Copy still works, and forced colors keep the range. 0010 §C.1 keeps ranges on row-activation grids.
+- The active row's tint shows only while the keys can move it, through the classes `tm-grid--keyed` and `tm-tiles--keyed`. Otherwise the row shows only its start edge. Hover uses the active row's tint without the bar. 0010 §C.1's Visual rule tints the active row always.
+- Read-only grids draw a hairline between rows, and zebra stripes and row rules run to the grid's edge. Each row has one 1 px line, and the header's bottom line is a 1 px band. The grid gains the properties `--tm-grid-radius` and `--tm-grid-fill`, and the header action gains an opt-in `dot` input, set only on the search page's filter buttons. These add to 0010 §C.4 and 0004's visuals.
+- Grids show no picture column by default. A cell picture is 24 px, centred on its row. The log says a spec sets 32 px and names 0016, but no such rule was found in 0016 or 0029 §12.2. Review 1 confirms the source.
+
+Tiles and keys (spec 0030 §6.4, §8; spec 0023 §8.5):
+- The search page's tiles show no checkboxes. A selection made in the grid survives the switch to tiles. 0030 §8 binds the tiles `selectable` and §3.4 carries the selection over visibly; the Acme view-toggle e2e is rewritten to match.
+- The tiles sit inset on the page's grey through `--tm-tiles-inset`. This adds to 0023 §8.5.
+- From an empty search field, Right and Left step through the tiles in reading order, through a new optional driver member, `stepActiveRow(by)`. With focus on the page itself, the arrows, PageUp, PageDown and Enter drive the results. Both add rows to 0030 §6.4's table.
+
+Entity model (spec 0029 §3):
+- Entity declarations gain a `badges` member: paths whose values every grid and tile shows as badges, with a tone per value. The config check validates the paths. Users declare their State through it, and the tones move into the users' declaration as `ɵTM_USER_STATE_TONES`. Neither 0029 §3 nor ARCHITECTURE.md lists the member yet.
+
+Shared controls (spec 0023; spec 0010 Part D; spec 0027 §11.2):
+- The tree's loading spinner takes the twisty's place, and the separate slot is gone. 0023 §8.2 places the spinner "in the reserved slot beside the twisty", and §2.2's reserved-space rule still holds. `--tree-spinner-slot` stays in the token set, unread.
+- Modals with a footer give the body's last child `margin-block-end: var(--space-3)`. This adds to 0010 §D.2.
+- Link ink that had no weight now uses medium weight in grid link cells and elsewhere. The page-header back link is one of these places.
+- The Shortcuts dialog focuses its filter when it opens and uses fixed 50-50 tables, with Keys as a true table cell. This refines 0027 §11.2.
+- Bug fixes with no spec change:
+  - the selected option's marker is now on the start side in right-to-left;
+  - the column filter applies an emptied value as Clear and puts its values in standard field boxes;
+  - the search field's whole box takes a press;
+  - date pickers stay on screen;
+  - the `tm-switch` knob centres at fractional zoom;
+  - Manage columns no longer closes when a row is dragged up, through guards in `tm-popover`, the reorder list and the grid;
+  - the `NG0956` and `Name` console warnings are gone.
+- The loading bar's reduced-motion pulse was built and then reverted on 2026-12-15. The bar is static, as 0023 §2.2 requires, so no deviation remains.
+
+Budgets: Ahmad's changes on his branch; Review 1 checks them. Values are ceilings in KB gzip, with the measures from the log or the budget notes:
+- `@tellma/core` primary cap: 58 to 58.5 (measured 58.00).
+- `@tellma/core` `./search`: 30.5 to 31.5 (31.28).
+- `@tellma/core` `./column-filter`: 4 to 4.5 (4.01).
+- `@tellma/core` `./page-names`: new, at 0.5 (0.38).
+- `@tellma/core` lazy chunks:
+  - `tm-search-tiles`: 3 to 3.5 (3.14);
+  - `tm-manage-pins-dialog`: 6 to 6.5 (6.28);
+  - `tm-session-panels`: 6 to 6.25 (6.00 to 6.11, for the Theme icon).
+- `@tellma/core-ui` `./grid`: 40.77 to 41.6 (41.56), then 41.8 for the gutter slack (41.78).
+- `@tellma/core-ui` `./menu`: 7.35 to 7.41 (7.33 to 7.39).
+- `@tellma/core-ui` `./pager`: 4.1 to 4.2 (4.15).
+- `@tellma/core-ui` `./reorder-list`: 4.8 to 4.9 (4.85).
+- `@tellma/core-ui` `./tiles`: 9.24 to 9.3 (9.25).
+- `./shell` (20.00 of 20.5) and `./recents` (1.40 of 1.6) are unchanged.
+- Platform `searchRoute` default: 117 to 120, by way of 118.5 and 119.5. The fixture measured 118.25, then 119.12, then 119.55.
+- Platform `corePrimaryFirstFrame` error level: 56.5 to 56.6. The users' badges took Acme from 56.49 to 56.53; a lazy badge cell was tried and saved nothing.
+- Core-tools fixture `initialJs` warn line: 243.5 to 244 (243.61, the page-names chunk on the shell's first frame). Its error line stays at 260.
+- Acme Release budgets:
+  - `searchRoute` raised from 118 to 121, by way of 119.5 and 120.5. Measured 117.81, then 119.12, then 120.04, then 120.68.
+  - `detailsRoute` raised from 92.5 to 93 (92.48 to 92.52).
+  - `corePrimaryFirstFrame` raised from 56.5 to 56.6. Acme has no line of its own, so the platform level applies (56.53).
+  - `initialJs` not raised: its warn line stays at 245, with the error line at 260. The last measure in the log is 245.08, over the warn line, which prints a warning and passes.
+- The showcase's 13.5 kB `anyComponentStyle` line was kept. grid-view.css came back from 13.72 to 13.41 by grouping selectors with `:is()`.
+
+Open items and follow-ups from the log:
+- Acme `initialJs` is at 245.08 against its 245 warn line. Under D-451 and D-491 the line does not rise without Ahmad. Review 1 either recovers the bytes inside the diff or puts the warning to Ahmad, as D-488's addendum did for 244.
+- Two budget notes still name the reverted loading-bar pulse among the reasons for the 118.5 and 119.5 `searchRoute` raises. One is in the comment in tellma-core-tools' budgets.ts and one is in the Acme client's `searchRoute` note. Both need correcting.
+- ARCHITECTURE.md lacks the `badges` declaration member and the `search.<entity>.import` preference.
+- `--tree-spinner-slot` is left in the token set, and in Identity's tokens.css mirror, though nothing reads it.
+- Discussed and not changed: the look of the active column-filter icon, and pinning the column-chooser column to the end edge. The later dot and row-end track work partly covers both.
+- The log's "Not yet pushed" heading, over the View all, Manage pins and switch-knob changes, is stale. That work is in 05902362.
+- Local-run notes for reviewers: run LocalDB from PowerShell, with the e2e databases on `MSSQLLocalDB17`. Set `TELLMA_E2E_CONFIGURATION=Release` while a dev server holds the Debug DLLs.
+
+Addendum (PC-HT02 Review 1, 0 blocking, 3 major, 7 minor; CI 49623181394 green on ce1e3032): the reviewer found four more spec departures the change log doesn't flag. Each is a proposed spec update like the ones above:
+- 0030 §13.2 lists "Import template" in the Export menu;
+- 0030 §12.2 calls the selection bar's button "Clear selection";
+- 0032 lists an Image column for Users;
+- 0029 §2 has no `badges` member.
+It also confirms the two citation errors: the hover preview is in 0010 §C.3, and no spec fixes the 32 px thumbnail. Acme initialJs measured 245.27 KB in CI (base 244.70), over its 245 KB warn line. Under D-451 the fix round recovers the bytes, and the line stays put unless Ahmad rules otherwise. The majors are the multi-picker tiles losing their checkboxes, and invalid number text applying a column filter as Clear. Both, and all the minors, go to fix 1.
+
+Ruling (Ahmad, 2026-12-15) on Acme initialJs: "Try to recover the bytes first, if it cannot be done raise the limit". So fix 1 recovers the bytes if it can without changing behaviour. If it can't, it raises the Acme initialJs warn line to the smallest value that clears CI, at most 245.5 KB, and notes the ruling in budgetNotes.
+
+Addendum (PC-HT02 fix 1, 71c01e00): no bytes could be recovered without a behaviour change. The only real saving was folding `/page-names` into the shell, which stops recents showing names in the active language; it measured 245.06 KB, still over the line. So the Acme initialJs warn line rose from 245 to 245.5 KB under the ruling above, with 245.27 KB measured; its budgetNotes entry cites this. Ahmad's branch already raised searchRoute (121, measured 120.72), detailsRoute (93, measured 92.52) and corePrimaryFirstFrame (56.6, measured 56.54). The page keys now stand down while a dialog, menu or listbox overlay is open. The column filter also respects the date controls' parse errors, through a new internal `ɵparseErrors` member on the date range.
+
 ## D-525 — PC-FB05 spec deviations (questions for Ahmad)
 
 2026-12-12. PC-FB05 (PC-F150, F162, F131, F145, F205) departs from the specs in ways only Ahmad can amend (docs/ is his). Review 1 judges them first.
@@ -403,6 +533,8 @@ Addendum (PC-FB05 R1, 0/0/7, Fable): all seven deviations are judged justified, 
 2026-12-12. PC-FB04 fixed the rest of PC-F181's warm-launch shifts. For a stored report it excused the parameter band arriving with the record, as spec 0034 §3.2 step 2 allows and as D-518 did for dashboards. One shift is left on both pages: the title row moves when the record lands, because the title's width isn't known until then. The stored report's test keeps a pin narrowed to the title row, and so does dashboard-geometry's (PC-F197). **Question for Ahmad:** (a) excuse the title row's arrival like the band; (b) remember the last title per record and draw it in the first frame; or (c) change the page header so its end slot doesn't move with the title's width.
 
 Addendum (PC-FB04 R1): spec 0034 §15 has a no-shift rule that the title row's move breaks; it's the same gap as PC-F197 and D-518. PC-F186's `ngsw-bypass` header also isn't in 0024 §10.2's header table. **Question for Ahmad:** amend that table (docs/ is his).
+
+Addendum (PC-FB06 Review 1, 2026-12-15): the report studio has the same title-row shift (PC-F217), so the same ruling should cover both. The studio's Preview and Share actions also arrived late with the checks chunk; PC-FB06 fix 1 tried registering them early, but Preview alone took @tellma/core/report-studio to 11.66 KB against its 11.5 KB ceiling, so it reverted that. **Question for Ahmad:** raise that ceiling so both actions register with the studio, or order Preview and Share before Save and Cancel so they arrive without moving them? The reviewer also asks whether spec 0035 §11.4's held-tile shape should gain a `stale?` member, as PC-F209 now keeps the mark. Spec 0034 §12.2 doesn't forbid reserving the problems row at md and up, so that is open to Ahmad too.
 
 ## D-523 — PC-B10 (reports batch review): rulings for Ahmad
 

@@ -895,6 +895,62 @@ describe('tm-pivot', () => {
       expect(await pivot.getStickyColumnCount()).toBe(0);
       expect(await (await pivot.getCell({ role: 'rowheader', text: 'A' })).getWidth()).toBe(120);
     });
+
+    for (const dir of ['ltr', 'rtl'] as const) {
+      it(`paints the new widths and sticky set in the frame that observes a resize (${dir})`, async () => {
+        const { fixture, element, scroller } = await setup((h) => {
+          h.dir.set(dir);
+          h.width.set(1280);
+          h.model.set(twoAttributes());
+        });
+        const table = element.querySelector<HTMLElement>('table')!;
+        // What the frame paints: the leading cells' starts from the table's start edge, the
+        // sticky count, the table's width and the scroll offset, read after layout.
+        const read = () => {
+          const edge = table.getBoundingClientRect();
+          const row = table.querySelector('tbody tr')!;
+          return {
+            starts: Array.from(row.children)
+              .slice(0, 3)
+              .map((cell) => {
+                const box = cell.getBoundingClientRect();
+                return Math.round(dir === 'rtl' ? edge.right - box.right : box.left - edge.left);
+              }),
+            sticky: row.querySelectorAll('.tm-pivot__sticky').length,
+            table: table.style.inlineSize,
+            scrollLeft: scroller.scrollLeft,
+          };
+        };
+
+        // --- An observer made after the pivot's reports in the same frame, after it: the frame's paint ---
+        // Its first report is the observation every new observer makes; the second is the resize.
+        let observed!: () => void;
+        const first = new Promise<void>((resolve) => (observed = resolve));
+        const frame = new Promise<ReturnType<typeof read>>((resolve) => {
+          let reports = 0;
+          const observer = new ResizeObserver(() => {
+            if (++reports === 1) {
+              observed();
+              return;
+            }
+            observer.disconnect();
+            resolve(read());
+          });
+          observer.observe(element);
+        });
+        await first;
+        // The box shrinks at the start of a later frame, with no change detection of the host's:
+        // only the pivot's own observer sees it.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        element.parentElement!.style.inlineSize = '600px';
+        const painted = await frame;
+
+        // --- That frame already shows the settled layout ---
+        await settle(fixture);
+        expect(painted.sticky).toBe(1);
+        expect(painted).toEqual(read());
+      });
+    }
   });
 
   describe('the model’s callbacks', () => {

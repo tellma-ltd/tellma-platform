@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Injector, signal, untracked, type Signal } from '@angular/core';
+import { Injectable, Injector, signal, untracked, type Signal } from '@angular/core';
 import {
   TmLocalization,
   TmTelemetry,
@@ -52,6 +52,7 @@ type TmMutableQuery = { -readonly [K in keyof TmSearchQuery]: TmSearchQuery[K] }
 type TmSearchDropReason = 'invalid-value' | 'expression';
 
 /** Telemetry that accepts every item and keeps none, for planning a state again without reporting its drops again. */
+@Injectable()
 class TmSearchQuietTelemetry extends TmTelemetry {
   /** Always empty: nothing is recorded. */
   override readonly recent: Signal<readonly TmTelemetryItem[]> = signal<readonly TmTelemetryItem[]>([]).asReadonly();

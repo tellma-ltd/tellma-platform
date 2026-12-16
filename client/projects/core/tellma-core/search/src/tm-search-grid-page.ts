@@ -5,8 +5,9 @@
 
 import type { Signal, Type, WritableSignal } from '@angular/core';
 import type { UrlTree } from '@angular/router';
-import type { TmColumnPlan, TmId, TmLazyComponent, TmPlanRow, TmQueryRowSet } from '@tellma/core';
+import type { TmBadgeTones, TmColumnPlan, TmId, TmLazyComponent, TmPlanRow, TmQueryRowSet } from '@tellma/core';
 import type { TmGridColumnConfig } from '@tellma/core/entity';
+import type { TmBadgeTone } from '@tellma/core-ui/badge';
 import type { TmRowId } from '@tellma/core-ui/contracts';
 import type { TmGridRowActivation, TmGridSort } from '@tellma/core-ui/grid';
 import type { TmMenuItem } from '@tellma/core-ui/menu';
@@ -37,12 +38,14 @@ export interface TmSearchGridColumn {
   readonly sortable: boolean;
   /**
    * How a cell renders: static text, the row's link (the display name's
-   * column), a typed value (a navigation's link, a thumbnail, a file), or
-   * the declared display component.
+   * column), a typed value (a navigation's link, a thumbnail, a file), the
+   * declared display component, or a badge the declaration asks for.
    */
-  readonly cell: 'static' | 'link' | 'value' | 'display';
+  readonly cell: 'static' | 'link' | 'value' | 'display' | 'badge';
   /** The declared display component's loader, for a `display` cell. */
   readonly display: TmLazyComponent | null;
+  /** The declared tones by value, for a `badge` cell. */
+  readonly tones: TmBadgeTones | null;
   /** Whether the column takes a column filter, so its header carries a filter button. */
   readonly filterable: boolean;
 }
@@ -62,6 +65,14 @@ export interface TmSearchShown {
 }
 
 /**
+ * A column's share of the grid's spare room when it declares no width, in
+ * the units the declared widths are (a declared width is both the column's
+ * minimum and its share, so the columns fill the page in their declared
+ * proportions until the user resizes one).
+ */
+export const ɵTM_SEARCH_DEFAULT_FLEX = 160;
+
+/**
  * The search page's members the tree grid reads, by the names the page
  * gives them: the rows, the columns, the selection and the highlight, the
  * region's state, the tree, and the page's handlers. Internal to the search
@@ -78,6 +89,8 @@ export interface ɵTmSearchGridPage {
   readonly firstLoad: Signal<boolean>;
   /** Whether rows open. */
   readonly activation: Signal<'row' | 'none'>;
+  /** Whether the keys drive the results from where focus rests, so the grid tints its active row. */
+  readonly keyed: Signal<boolean>;
   /** Whether the rows show checkboxes: everywhere but a single picker's page. */
   readonly selectable: boolean;
   /** Whether the columns can be chosen, so the row-end column holds Columns: everywhere but a picker. */
@@ -128,6 +141,14 @@ export interface ɵTmSearchGridPage {
    * @returns The component, or `null`.
    */
   displayOf(column: TmSearchGridColumn): Type<unknown> | null;
+  /**
+   * A badge cell's tone.
+   *
+   * @param column - The column.
+   * @param row - The row.
+   * @returns The tone the declaration names for the row's value, else `neutral`.
+   */
+  badgeTone(column: TmSearchGridColumn, row: unknown): TmBadgeTone;
   /**
    * Whether a column's filter button shows as active.
    *

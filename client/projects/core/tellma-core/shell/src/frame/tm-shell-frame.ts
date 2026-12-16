@@ -236,13 +236,17 @@ const TABBABLE = [
       overflow: hidden;
     }
 
-    /* Only main scrolls; its gutter is kept, so nothing shifts when it starts. */
+    /*
+     * Only main scrolls the page. It keeps no gutter of its own: the pages
+     * fill it and scroll their own bands, each of which keeps its gutter in
+     * its own surface, so a gutter here would only show as an empty strip
+     * beside them.
+     */
     .tm-shell-frame__main {
       grid-row: 4;
       grid-column: 1;
       min-block-size: 0;
       overflow: auto;
-      scrollbar-gutter: stable;
     }
 
     .tm-shell-frame__main:focus {

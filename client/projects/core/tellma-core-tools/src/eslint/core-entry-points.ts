@@ -36,6 +36,8 @@ export const TM_CORE_PACKAGE = '@tellma/core';
  *   match with, and `/error-paths` the walk of the server's error paths
  *   onto a form; neither imports any. `/attention-rows` is what the
  *   attention surfaces render inside their rows, and imports the primary.
+ *   `/page-names` is the names pins and recent pages show, which the shell
+ *   and recents share, and imports the primary.
  * - A lazy entry point may import every eager and shared one, plus the lazy
  *   ones it lists. No eager entry point imports a lazy one.
  */
@@ -44,6 +46,10 @@ export const TM_CORE_ENTRY_POINTS: Readonly<Record<string, TmEntryPointRule>> = 
   './attention': { load: 'eager', imports: ['.'] },
   './shell': { load: 'eager', imports: ['.', './attention'] },
   './private': { load: 'shared', imports: ['.'] },
+  // The names pins and recently visited pages show: the shell's pins and
+  // launcher and the lazy recents read them, and recents cannot import the
+  // shell that loads it.
+  './page-names': { load: 'shared', imports: ['.'] },
   // Spec 0027's search normalization, which spec 0027 §1 places in the
   // primary; nothing on the first frame matches text, so it loads with the
   // code that does. The eager entry points may import it, but the size gate's

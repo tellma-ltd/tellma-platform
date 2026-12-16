@@ -53,6 +53,7 @@
 /* Presentational styled text — never a nested interactive element. */
 .tm-dropzone__browse {
   color: var(--text-link);
+  font-weight: var(--weight-medium);
   text-decoration: underline;
 }
 

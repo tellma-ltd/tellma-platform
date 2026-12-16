@@ -540,6 +540,10 @@ test.describe('report journeys', () => {
     // The seed's one customer editor, who reads and saves customers but no invoice, reads Arabic.
     test.skip(lang !== 'ar', 'The seeded customer editor reads Arabic.');
     const id = await customerId(page, client, 'C-001');
+    // The administrator's app leaves before the editor's session replaces theirs: an app still
+    // running would find another user's session at its next check and restart at the root, its
+    // changed-user path, which would cut the navigation below short.
+    await page.goto('about:blank');
     await signInAs(page, ACME_PRINCIPALS.editor);
     const runs = await recordRuns(page.context());
     await page.goto(`/1/customers/${id}`);

@@ -21,7 +21,6 @@ export const ɵTM_SEARCH_TRANSFER_STRINGS_EN = {
   // stand-ins show before this table loads.
   grid: 'Export grid',
   forImport: 'Export for import',
-  template: 'Import template',
   // The Exporting… toast's progress line.
   received: '{size} received',
 } as const satisfies TmStringTree;

@@ -33,6 +33,9 @@ export {
 } from './src/tm-report-context';
 export { TmReportCell } from './src/tm-report-cell';
 export { ɵinjectTmReportVisible } from './src/tm-report-visible';
+// The format members each display takes, which the report studio and the
+// dashboard's settings offer; not for app code.
+export { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS, ɵTM_REPORT_MAX_DECIMALS } from './src/tm-report-format';
 
 // The report pages: the core.Report declaration's details and search hatches, and the coded report route's page.
 export { TmCodedReportPage, TmReportPage } from './src/tm-report-page';

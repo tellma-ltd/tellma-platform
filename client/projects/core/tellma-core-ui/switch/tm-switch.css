@@ -56,29 +56,36 @@
   display: inline-block;
   inline-size: var(--switch-track-width);
   block-size: var(--switch-track-height);
-  box-sizing: border-box;
-  border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-full);
   background: var(--border-strong);
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard);
+  transition: background-color var(--duration-fast) var(--ease-standard);
   pointer-events: none;
 }
 
-/* The knob sits at the track's start edge, centred in the track's content
-   box (the border is inside the track's size), and a transform carries it
-   to the end edge when on, mirrored in RTL. A transform moves no layout, so
-   a switch whose state binds after it first paints, as one in a deferred
-   block does, slides into place without shifting the page. */
+/* The track's edge, drawn over it rather than as its border: a border
+   rounds to whole device pixels at fractional zoom levels, which would
+   move the knob's box off the track's centre. */
+.tm-switch__track::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: inherit;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+/* The knob sits at the track's start edge, centred on the block axis by
+   its auto margins, and as far from the inline edge as from the block
+   edges; a transform carries it to the end edge when on, mirrored in RTL.
+   A transform moves no layout, so a switch whose state binds after it
+   first paints, as one in a deferred block does, slides into place
+   without shifting the page. It comes after the edge, so it paints above
+   it. */
 .tm-switch__knob {
   position: absolute;
-  inset-block-start: calc(
-    (var(--switch-track-height) - var(--switch-knob-size)) / 2 - var(--border-width)
-  );
-  inset-inline-start: calc(
-    (var(--switch-track-height) - var(--switch-knob-size)) / 2 - var(--border-width)
-  );
+  inset-block: 0;
+  margin-block: auto;
+  inset-inline-start: calc((var(--switch-track-height) - var(--switch-knob-size)) / 2);
   inline-size: var(--switch-knob-size);
   block-size: var(--switch-knob-size);
   border-radius: var(--radius-full);
@@ -89,6 +96,9 @@
 
 :host(.tm-switch--checked) .tm-switch__track {
   background: var(--color-primary);
+}
+
+:host(.tm-switch--checked) .tm-switch__track::before {
   border-color: var(--color-primary);
 }
 
@@ -108,7 +118,7 @@
   box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--field-focus-halo);
 }
 
-:host(.tm-switch--invalid) .tm-switch__track {
+:host(.tm-switch--invalid) .tm-switch__track::before {
   border-color: var(--field-border-invalid);
 }
 
@@ -118,6 +128,9 @@
 
 :host(.tm-switch--disabled) .tm-switch__track {
   background: var(--field-bg-disabled);
+}
+
+:host(.tm-switch--disabled) .tm-switch__track::before {
   border-color: var(--border-default);
 }
 
@@ -153,6 +166,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tm-switch__track,
+  .tm-switch__track::before,
   .tm-switch__knob {
     transition: none;
   }
@@ -163,8 +177,11 @@
    the mode removes. */
 @media (forced-colors: active) {
   .tm-switch__track {
-    border-color: CanvasText;
     background: Canvas;
+  }
+
+  .tm-switch__track::before {
+    border-color: CanvasText;
   }
 
   .tm-switch__knob {
@@ -172,15 +189,18 @@
   }
 
   :host(.tm-switch--checked) .tm-switch__track {
-    border-color: Highlight;
     background: Highlight;
+  }
+
+  :host(.tm-switch--checked) .tm-switch__track::before {
+    border-color: Highlight;
   }
 
   :host(.tm-switch--checked) .tm-switch__knob {
     background: HighlightText;
   }
 
-  :host(.tm-switch--disabled) .tm-switch__track {
+  :host(.tm-switch--disabled) .tm-switch__track::before {
     border-color: GrayText;
   }
 

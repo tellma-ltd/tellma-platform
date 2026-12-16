@@ -18,6 +18,7 @@ describe('the @tellma/core entry-point table', () => {
       '.',
       './attention-rows',
       './error-paths',
+      './page-names',
       './private',
       './search-normalize',
     ]);
@@ -26,6 +27,7 @@ describe('the @tellma/core entry-point table', () => {
       './attention',
       './attention-rows',
       './error-paths',
+      './page-names',
       './private',
       './search-normalize',
     ]);
@@ -33,6 +35,7 @@ describe('the @tellma/core entry-point table', () => {
 
   it('keeps the shared entry points off the primary and out of each other', () => {
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './private')]).toEqual(['.']);
+    expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './page-names')]).toEqual(['.']);
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './search-normalize')]).toEqual([]);
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './error-paths')]).toEqual([]);
     expect([...tmAllowedImports(TM_CORE_ENTRY_POINTS, './attention-rows')]).toEqual(['.']);
@@ -49,6 +52,7 @@ describe('the @tellma/core entry-point table', () => {
       './expression-editor',
       './import-result',
       './memory',
+      './page-names',
       './path-picker',
       './private',
       './search-normalize',

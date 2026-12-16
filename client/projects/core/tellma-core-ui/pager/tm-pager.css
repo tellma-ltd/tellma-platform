@@ -40,22 +40,35 @@
 
 /* ---- Status ---- */
 
-/* The reserved box: as wide as the widest status of the total (set inline
-   in ch), its text against the buttons, so a shorter status grows away
-   from them. It is the hidden sentence's containing block, so that text
-   sits inside the pager rather than at the page's corner. */
+/* The reserved box: the fraction and a hidden copy of the widest status of
+   the total share one grid cell, so the box is as wide as that text, and
+   the fraction sits against the buttons, so a shorter status grows away
+   from them. It keeps a little more room than the gap before Previous,
+   so the fraction does not read as part of the button. It is the hidden
+   sentence's containing block, so that text sits inside the pager rather
+   than at the page's corner. */
 .tm-pager__status {
   position: relative;
-  display: inline-block;
-  text-align: end;
+  display: inline-grid;
+  justify-items: end;
+  margin-inline-end: var(--space-1);
   white-space: nowrap;
 }
 
 /* The fraction reads left to right in both directions, with digits of one
    width so "1–20" and "21–40" take the same room. */
-.tm-pager__fraction {
+.tm-pager__fraction,
+.tm-pager__status-sizer {
+  grid-area: 1 / 1;
   font-variant-numeric: tabular-nums;
   unicode-bidi: isolate;
+}
+
+/* The copy takes width, not height, and draws nothing. */
+.tm-pager__status-sizer {
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 /* The sentence a screen reader reads in place of the fraction. */
@@ -106,8 +119,11 @@
 }
 
 /* The sizer copies the trigger's chrome around its text: a border and the
-   padding on both sides, and the caret and its gap at the end. It takes no
-   height and draws nothing. */
+   padding on both sides, and the caret and its gap at the end; or, when it
+   is wider, an option's chrome in the panel, which takes the trigger's
+   width: the panel's border and padding, the row's padding, and the check
+   and its gap. So no option's text is cut short. It takes no height and
+   draws nothing. */
 .tm-pager__size-sizer {
   display: grid;
   block-size: 0;
@@ -115,8 +131,15 @@
   visibility: hidden;
   box-sizing: border-box;
   padding-inline: calc(var(--tm-pager-padding-x) + var(--border-width))
-    calc(
-      var(--tm-pager-padding-x) + var(--border-width) + var(--space-2) + var(--select-check-size)
+    max(
+      calc(
+        var(--tm-pager-padding-x) + var(--border-width) + var(--space-2) + var(--select-check-size)
+      ),
+      calc(
+        2 * (var(--border-width) + var(--select-panel-padding) + var(--select-option-padding-x)) +
+          var(--select-option-gap) + var(--select-check-size) - var(--tm-pager-padding-x) -
+          var(--border-width)
+      )
     );
   font-size: var(--tm-pager-font-size);
   white-space: nowrap;

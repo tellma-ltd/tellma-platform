@@ -36,6 +36,7 @@ import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { ɵTmDashboardChunks } from './tm-dashboard-chunks';
 import { TmDashboardPage } from './tm-dashboard-page';
 
 // The stored dashboard's page on a routed app with a scripted server: the
@@ -52,10 +53,15 @@ import { TmDashboardPage } from './tm-dashboard-page';
 // present mode, its two actions, its browser APIs, the host's actions held
 // meanwhile, and its exits; the return to the page, which shows each held
 // result without a run unless the arguments that feed it changed, and a
-// stale return, which runs every held tile over what it shows; the held
-// numbers marked stale when a silent run fails over them, a mark that edit
-// mode, the way back from it and a return keep until a run succeeds; and
-// the page's telemetry.
+// stale return, which runs every held tile over what it shows and marks
+// the held numbers stale when that run fails, once per mark, and a write to
+// a report or to a tile's rows, which marks it; the held numbers marked
+// stale when a silent run fails over them, a mark that edit mode, the way
+// back from it and a return keep until a run succeeds; a held tile that
+// waits and then runs with the value set meanwhile, after an Edit's Cancel
+// and after a return, and one whose rows a refusal revoked; the report entry
+// point that does not load, for the page and for a tile; and the page's
+// telemetry.
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
@@ -564,6 +570,189 @@ describe('the dashboard page', () => {
     TestBed.inject(TmPageState).markStale({ tenantId: 17 });
     await open('/17/dashboards/3', 4);
     expect(calls('reports/run')).toHaveLength(4);
+
+    // The mark is spent by the return that read it: the next one runs nothing.
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-tile').length === 2, 'the tiles return');
+    await tmSettle();
+    expect(calls('reports/run')).toHaveLength(4);
+  });
+
+  it("runs every held tile on a return after a write to a report or to the rows the tiles show, and not after another entity's", async () => {
+    await start(TWO);
+    await open('/17/dashboards/3', 2);
+    const pageState = TestBed.inject(TmPageState);
+    const away = async (): Promise<void> => {
+      await rig.router.navigateByUrl('/17');
+      await tmSettle();
+    };
+    const back = async (): Promise<void> => {
+      await rig.router.navigateByUrl('/17/dashboards/3');
+      await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-tile').length === 2 && document.querySelector('tm-report-host tm-skeleton') === null, 'the tiles return');
+      await tmSettle();
+    };
+
+    // A report's write: the definitions the tiles ran may have changed.
+    await away();
+    pageState.markStale({ tenantId: 17, entity: 'core.Report' });
+    await back();
+    await tmSettleUntil(() => calls('reports/run').length === 4, 'the held tiles run again');
+    expect(telemetry('tm.dashboard.refreshed')).toEqual([{ trigger: 'resume', tiles: '2-5' }]);
+
+    // A write to the root the held results show.
+    await away();
+    pageState.markStale({ tenantId: 17, entity: 'acme.Customer' });
+    await back();
+    await tmSettleUntil(() => calls('reports/run').length === 6, 'the held tiles run again');
+
+    // Another entity's write leaves the held results as they are.
+    await away();
+    pageState.markStale({ tenantId: 17, entity: 'acme.Invoice' });
+    await back();
+    expect(calls('reports/run')).toHaveLength(6);
+  });
+
+  it("runs a held tile that waited with the value set meanwhile, showing none of its held rows, after an Edit's Cancel and after a return", async () => {
+    const customer = { key: 'Customer', type: 'Numeric', required: true };
+    const script: TmDashboardScript = {
+      parameters: [customer],
+      widgets: [widget(41, 9, 0, 0)],
+      views: [{ widgetId: 41, missingAccess: null, report: summary(9, 'Sales by center', [customer]) }],
+    };
+    const gate = new TmRunGate();
+    await start(script, gate.answer);
+    await open('/17/dashboards/3?p.Customer=1', 1);
+    expect(tileText('w41')).toContain('Customer 1');
+
+    /** Unsets the parameter, so the tile waits, then sets it to a value, and holds the run that follows. */
+    async function waitThenSet(value: number): Promise<void> {
+      source().setArgs({ Customer: null });
+      await tmSettleUntil(() => tileText('w41').includes('Fill in'), 'the tile waits');
+      gate.closed = true;
+      source().setArgs({ Customer: value });
+      await tmSettleUntil(() => gate.pending.length === 1, 'the tile runs with the new value');
+      // While the run is held, the tile shows no rows of the result it was handed.
+      expect(tileText('w41')).not.toContain('Customer');
+      gate.closed = false;
+      gate.release();
+      await tmSettleUntil(() => tileText('w41').includes(`Customer ${String(value)}`), 'the new rows show');
+      await tmSettle();
+    }
+
+    // --- Edit, then Cancel: the grid's tile is created over the result the editor handed back ---
+    await invoke('details.edit');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-editor') !== null, 'the editor shows');
+    await tmSettle();
+    await invoke('details.cancel');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-grid [data-tile="w41"]') !== null, 'the grid shows');
+    await tmSettle();
+    expect(calls('reports/run')).toHaveLength(1);
+    await waitThenSet(2);
+    expect(calls('reports/run')).toHaveLength(2);
+    expect(calls('reports/run')[1]!.body).toMatchObject({ id: 9, arguments: { Customer: 2 } });
+
+    // --- A return: the tile is created over its held result ---
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    await open('/17/dashboards/3', 2);
+    expect(calls('reports/run')).toHaveLength(2);
+    expect(tileText('w41')).toContain('Customer 2');
+    await waitThenSet(3);
+    expect(calls('reports/run')).toHaveLength(3);
+    expect(calls('reports/run')[2]!.body).toMatchObject({ id: 9, arguments: { Customer: 3 } });
+  });
+
+  it("never draws, or remembers, the held rows of a tile whose run was refused once it waits", async () => {
+    const customer = { key: 'Customer', type: 'Numeric', required: true };
+    const script: TmDashboardScript = {
+      parameters: [customer],
+      widgets: [widget(41, 9, 0, 0)],
+      views: [{ widgetId: 41, missingAccess: null, report: summary(9, 'Sales by center', [customer]) }],
+    };
+    let forbidden = false;
+    await start(script, (call) => {
+      if (forbidden) {
+        throw new TmApiError({ kind: 'forbidden', status: 403, code: 'forbidden' });
+      }
+      return byCustomer(call);
+    });
+    await open('/17/dashboards/3?p.Customer=1', 1);
+    // Edit, then Cancel: the grid's tile is created over the result the editor handed back.
+    await invoke('details.edit');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-editor') !== null, 'the editor shows');
+    await tmSettle();
+    await invoke('details.cancel');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-grid [data-tile="w41"]') !== null, 'the grid shows');
+    await tmSettle();
+    expect(tileText('w41')).toContain('Customer 1');
+
+    // The access went: the next run is refused, and the tile drops its rows.
+    forbidden = true;
+    await invoke('dashboard.refresh');
+    await tmSettleUntil(() => calls('reports/run').length === 2 && !tileText('w41').includes('Customer 1'), 'the refused run drops the rows');
+    await tmSettle();
+
+    // Waiting, then the same value again: the refused rows never come back.
+    source().setArgs({ Customer: null });
+    await tmSettleUntil(() => tileText('w41').includes('Fill in'), 'the tile waits');
+    source().setArgs({ Customer: 1 });
+    await tmSettleUntil(() => calls('reports/run').length === 3, 'the tile runs again');
+    await tmSettle();
+    expect(tileText('w41')).not.toContain('Customer 1');
+
+    await rig.router.navigateByUrl('/17');
+    await tmSettle();
+    const memory = TestBed.inject(TmPageState).recall<{ readonly held: Readonly<Record<string, unknown>> }>(stateKey());
+    expect(memory?.held).toEqual({});
+  });
+
+  it("shows offline in the body's place when the report code does not load, and opens on Try again", async () => {
+    await start(TWO);
+    const chunks = TestBed.inject(ɵTmDashboardChunks);
+    const reports = chunks.reports;
+    chunks.reports = vi.fn(() => Promise.reject(new Error('The network is down.')));
+
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-page tm-route-error') !== null, 'the failure shows');
+    await tmSettle();
+    expect(document.querySelector('tm-dashboard-page tm-route-error')?.textContent).toContain("You're offline");
+    expect(document.querySelector('tm-dashboard-grid')).toBeNull();
+    expect(telemetry('tm.dashboard.opened')).toEqual([]);
+
+    // Try again loads the code in place, since no module failed, and the page opens.
+    chunks.reports = reports;
+    [...document.querySelectorAll<HTMLButtonElement>('tm-dashboard-page tm-route-error button')].find((button) => button.textContent.includes('Try again'))!.click();
+    await tmSettleUntil(() => calls('reports/run').length === 2 && document.querySelector('tm-report-host tm-skeleton') === null, 'the tiles run');
+    await tmSettle();
+    expect(document.querySelector('tm-dashboard-page tm-route-error')).toBeNull();
+  });
+
+  it("shows offline in a report tile whose host's code does not load, reports the tile failed, and runs it on Try again", async () => {
+    await start(TWO);
+    const chunks = TestBed.inject(ɵTmDashboardChunks);
+    const reports = chunks.reports;
+    // The page's load lands; the tiles' fail.
+    let first = true;
+    chunks.reports = vi.fn(() => {
+      const load = first ? reports() : Promise.reject(new Error('The network is down.'));
+      first = false;
+      return load;
+    });
+
+    await rig.router.navigateByUrl('/17/dashboards/3');
+    await tmSettleUntil(() => document.querySelectorAll('[data-tile] tm-route-error').length === 2, 'the tiles show the failure');
+    await tmSettle();
+    expect(calls('reports/run')).toHaveLength(0);
+    expect(state().widgets).toMatchObject([{ key: 'w41', status: 'error' }, { key: 'w42', status: 'error' }]);
+    expect(telemetry('tm.dashboard.opened')).toEqual([expect.objectContaining({ outcome: 'error' })]);
+
+    chunks.reports = reports;
+    document.querySelector<HTMLButtonElement>('[data-tile="w41"] tm-route-error button')!.click();
+    await tmSettleUntil(() => calls('reports/run').length === 1 && tileText('w41').includes('Acme'), 'the tile runs');
+    await tmSettle();
+    expect(document.querySelector('[data-tile="w41"] tm-route-error')).toBeNull();
   });
 
   it("runs afresh on a return the tile whose arguments the link changed, and keeps every other tile's held result", async () => {

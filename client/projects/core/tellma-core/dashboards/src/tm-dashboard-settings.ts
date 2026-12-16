@@ -33,6 +33,7 @@ import {
   type TmReportParameterType,
 } from '@tellma/core';
 import type { TmDetailsContext } from '@tellma/core/details';
+import { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS, ɵTM_REPORT_MAX_DECIMALS } from '@tellma/core/reports';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmCheckbox } from '@tellma/core-ui/checkbox';
 import { TmFormField } from '@tellma/core-ui/form-field';
@@ -50,7 +51,10 @@ import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
 // the refresh interval, empty for never; and the parameters, in a reorder
 // list, each with its key, label per slot, type, entity (a searchable list,
 // for a number only), required flag, and display with the format fields its
-// type and display take (spec 0033 §4.6). A new parameter takes its type,
+// type and display take (spec 0033 §4.6): decimals for a number or a percent,
+// grouping for those and an integer, both within the server's bounds. A
+// Save's error on one parameter shows on that parameter, by the index it
+// names; one that names none shows above the list. A new parameter takes its type,
 // entity, display and format from the first report parameter its key comes
 // to feed (spec 0035 §10.1). Removing a parameter that widgets bind names
 // those tiles first, and drops the bindings that name it; one whose removal
@@ -150,12 +154,17 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
     <!-- The parameters, in the bar's order -->
     <section class="tm-dashboard-settings__parameters" [attr.data-field]="'parametersJson'" aria-labelledby="tm-dashboard-settings-parameters">
       <h3 id="tm-dashboard-settings-parameters" class="tm-dashboard-settings__heading">{{ text('parameters.list') }}</h3>
+      <!-- A Save's errors on the parameters that name no parameter in the list -->
       @for (error of parametersErrors(); track $index) {
         <p class="tm-dashboard-settings__error" role="alert">{{ error }}</p>
       }
       <tm-reorder-list [items]="items()" (itemsChange)="reorder($event)" [itemKey]="itemKey" [itemLabel]="itemLabel" [ariaLabel]="text('parameters.list')">
         <ng-template tmReorderItem let-item [tmReorderItemOf]="items()">
-          <div class="tm-dashboard-settings__item" [attr.data-parameter]="item.parameter.key">
+          <div class="tm-dashboard-settings__item" [attr.data-parameter]="item.parameter.key" [attr.data-index]="positions().get(item.id)">
+            <!-- A Save's errors on this parameter, by the index they name -->
+            @for (error of errorsOf(item); track $index) {
+              <p class="tm-dashboard-settings__error" role="alert">{{ error }}</p>
+            }
             <!-- Key, label per slot, type and required -->
             <div class="tm-dashboard-settings__row">
               <tm-form-field [label]="text('parameters.key')">
@@ -203,7 +212,8 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
                       }
                     </tm-select>
                   </tm-form-field>
-                  @switch (item.parameter.display ?? displays[0]) {
+                  @let display = item.parameter.display ?? displays[0]!;
+                  @switch (display) {
                     @case ('monthName') {
                       <ng-container *ngTemplateOutlet="calendar; context: { $implicit: item, viewer: false }" />
                     }
@@ -220,10 +230,17 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
                     @case ('enum') {}
                     @case ('weekdayName') {}
                     @default {
-                      <tm-form-field [label]="text('parameters.decimals')">
-                        <input tmNumber [value]="item.parameter.format?.decimals ?? null" (valueChange)="format(item, { decimals: $event ?? undefined })" [min]="0" [max]="10" />
-                      </tm-form-field>
-                      <tm-checkbox [checked]="item.parameter.format?.grouping !== false" (checkedChange)="format(item, { grouping: $event ? undefined : false })">{{ text('parameters.grouping') }}</tm-checkbox>
+                      <!-- Decimals and grouping, on a number's displays only: a text, a yes or no and an integer's decimals take none -->
+                      @if (item.parameter.type === 'Numeric' && decimalDisplays.has(display)) {
+                        <tm-form-field [label]="text('parameters.decimals')" data-format="decimals">
+                          <input tmNumber [value]="item.parameter.format?.decimals ?? null" (valueChange)="format(item, { decimals: decimalsOf($event) })" [min]="0" [max]="maxDecimals" [maxDecimals]="0" />
+                        </tm-form-field>
+                      }
+                      @if (item.parameter.type === 'Numeric' && groupedDisplays.has(display)) {
+                        <tm-checkbox data-format="grouping" [checked]="item.parameter.format?.grouping !== false" (checkedChange)="format(item, { grouping: $event ? undefined : false })">{{
+                          text('parameters.grouping')
+                        }}</tm-checkbox>
+                      }
                     }
                   }
                 </div>
@@ -374,6 +391,15 @@ export class ɵTmDashboardSettings {
   /** The date styles. */
   protected readonly dateStyles = DATE_STYLES;
 
+  /** The displays that take decimals. */
+  protected readonly decimalDisplays = ɵTM_REPORT_DECIMAL_DISPLAYS;
+
+  /** The displays that take digit grouping. */
+  protected readonly groupedDisplays = ɵTM_REPORT_GROUPED_DISPLAYS;
+
+  /** The most decimals a format takes. */
+  protected readonly maxDecimals = ɵTM_REPORT_MAX_DECIMALS;
+
   /** The tiles a parameter feeds. */
   protected readonly feeds = this.#data.feeds;
 
@@ -434,8 +460,26 @@ export class ɵTmDashboardSettings {
       .sort((a, b) => a.label.localeCompare(b.label)),
   );
 
-  /** The Save's errors on the parameters, as their messages. */
-  protected readonly parametersErrors: Signal<readonly string[]> = computed(() => (this.node('parametersJson')?.().errors() ?? []).map((error) => error.message ?? ''));
+  /** Each item's position in the list, by its identity. */
+  protected readonly positions: Signal<ReadonlyMap<string, number>> = computed(() => new Map(this.items().map((item, index) => [item.id, index])));
+
+  /**
+   * The Save's errors on the parameters, each with the index of the
+   * parameter it names: the document's, which is the list's, since an edit
+   * clears them; `null` for one that names none.
+   */
+  readonly #errors = computed(() =>
+    (this.node('parametersJson')?.().errors() ?? []).map((error) => {
+      const index = (error as { readonly arguments?: { readonly index?: unknown } }).arguments?.index;
+      return { message: error.message ?? '', index: typeof index === 'number' && Number.isInteger(index) ? index : null };
+    }),
+  );
+
+  /** The Save's errors on the parameters that name no parameter in the list, as their messages. */
+  protected readonly parametersErrors: Signal<readonly string[]> = computed(() => {
+    const count = this.items().length;
+    return this.#errors().flatMap((error) => (error.index !== null && error.index >= 0 && error.index < count ? [] : [error.message]));
+  });
 
   /** An item's identity. */
   protected readonly itemKey = (item: TmParameterItem): string => item.id;
@@ -443,14 +487,24 @@ export class ɵTmDashboardSettings {
   /** An item's label, as the list's handle names it. */
   protected readonly itemLabel = (item: TmParameterItem): string => this.labelOf(item.parameter);
 
-  /** Focuses the control an error points at. */
+  /** Focuses the control an error points at: on the parameters, the key of the first parameter an error names. */
   constructor() {
     const focus = this.#data.focus;
     if (focus !== undefined) {
       // After the modal's own first focus, which lands once this render is done.
-      afterNextRender(() => setTimeout(() => this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] button`)?.focus()), {
-        injector: this.#injector,
-      });
+      afterNextRender(
+        () =>
+          setTimeout(() => {
+            const count = untracked(this.items).length;
+            const index = focus === 'parametersJson' ? untracked(this.#errors).find((error) => error.index !== null && error.index < count)?.index : undefined;
+            const target =
+              (index === undefined || index === null ? null : this.#element.querySelector<HTMLElement>(`[data-index="${String(index)}"] .tm-dashboard-settings__key`)) ??
+              this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] button`);
+            // Focus brings the parameter into view in the dialog's scroller.
+            target?.focus();
+          }),
+        { injector: this.#injector },
+      );
     }
   }
 
@@ -504,6 +558,28 @@ export class ɵTmDashboardSettings {
    */
   protected displaysOf(parameter: TmDashboardParameter): readonly TmReportDisplay[] {
     return parameter.entity === undefined && parameter.type !== undefined ? (DISPLAYS[parameter.type] ?? []) : [];
+  }
+
+  /**
+   * The Save's errors on a parameter, as their messages.
+   *
+   * @param item - The item.
+   * @returns The messages; none when no error names it.
+   */
+  protected errorsOf(item: TmParameterItem): readonly string[] {
+    const index = this.positions().get(item.id);
+    return this.#errors().flatMap((error) => (error.index !== null && error.index === index ? [error.message] : []));
+  }
+
+  /**
+   * The decimals as a format holds them: a whole number from 0 to the most
+   * the server takes; none unsets them.
+   *
+   * @param value - The value as typed.
+   * @returns The decimals; `undefined` for none.
+   */
+  protected decimalsOf(value: number | null): number | undefined {
+    return value === null || !Number.isFinite(value) ? undefined : Math.min(ɵTM_REPORT_MAX_DECIMALS, Math.max(0, Math.round(value)));
   }
 
   /**

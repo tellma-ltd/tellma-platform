@@ -10,9 +10,9 @@ import { TmColumnFilterHarness } from './tm-column-filter-harness';
 import { TmExpressionEditorHarness } from './tm-expression-editor-harness';
 
 // The search page's Filters popup, in its popover or its drawer: the tabs
-// below sm, the filter expression's editor, Active only, the declared
-// custom filters, the applied column filters and a hidden order as chips,
-// Add column filter, and the footer's Clear all and Apply. What it stages
+// below sm, the declared custom filters, Active only, the applied column
+// filters and a hidden order as chips, Add column filter, Advanced with the
+// filter expression's editor, and the footer's Clear all and Apply. What it stages
 // applies only on Apply; a dismissal discards it.
 
 /**
@@ -45,12 +45,29 @@ export class TmSearchFiltersHarness extends ComponentHarness {
   }
 
   /**
-   * The filter expression's editor.
+   * The filter expression's editor, unfolding Advanced first when it is folded.
    *
    * @returns Its harness, or `null` when the page takes no filter expression.
    */
-  getEditor(): Promise<TmExpressionEditorHarness | null> {
+  async getEditor(): Promise<TmExpressionEditorHarness | null> {
+    const advanced = await this.locatorForOptional('[data-tm-filters-advanced]')();
+    if (advanced === null) {
+      return null;
+    }
+    if ((await advanced.getAttribute('aria-expanded')) !== 'true') {
+      await advanced.click();
+    }
     return this.locatorForOptional(TmExpressionEditorHarness)();
+  }
+
+  /**
+   * Whether Advanced, which holds the filter expression, is unfolded.
+   *
+   * @returns `null` when the page takes no filter expression.
+   */
+  async isAdvancedOpen(): Promise<boolean | null> {
+    const advanced = await this.locatorForOptional('[data-tm-filters-advanced]')();
+    return advanced === null ? null : (await advanced.getAttribute('aria-expanded')) === 'true';
   }
 
   /**

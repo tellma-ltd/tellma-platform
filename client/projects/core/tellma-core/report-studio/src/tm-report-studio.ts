@@ -272,6 +272,7 @@ let nextId = 0;
 
     .tm-report-studio__copy {
       color: var(--text-link);
+      font-weight: var(--weight-medium);
       margin-inline-start: var(--space-1);
     }
 
