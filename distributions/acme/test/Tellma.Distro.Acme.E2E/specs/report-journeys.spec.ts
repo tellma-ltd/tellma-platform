@@ -114,6 +114,123 @@ async function saveInStudio(page: Page): Promise<number> {
   return id;
 }
 
+/** The page's record of what each press in the share dialog's people picker met. */
+interface PickerProbeWindow {
+  /** What the last click met, on one line: whether the listbox's handler could commit, and the grant rows after. */
+  tmPickerVerdict?: string;
+  /** Every press's lines, oldest first. */
+  tmPickerProbe?: string[];
+}
+
+/**
+ * Starts recording what each press in the share dialog's people picker
+ * meets, for a failure to report: a pick that adds no grant row is rare and
+ * only seen on a CI runner. The listbox's click handler commits the option
+ * that is active when the click arrives, and only when the click lands on an
+ * enabled option inside the listbox. So each press records, at the
+ * pointerdown and as the click starts (both before the page's own handlers),
+ * the option under the pointer, whether it is active and enabled, which
+ * option is active, and whether the press is inside the listbox; then, once
+ * the click has passed every handler, whether it got there at all, and the
+ * grant rows and the picker's popup state the handlers left, and the grant
+ * rows again a frame later.
+ *
+ * @param page - The page, with the share dialog open.
+ */
+async function recordPickerPresses(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const probe: string[] = [];
+    const record = window as PickerProbeWindow;
+    record.tmPickerProbe = probe;
+    // --- The parts a line names: an option by its id and text, the active one, the grant rows ---
+    const optionOf = (target: EventTarget | null): Element | null =>
+      target instanceof Element ? target.closest('[ngOption], [role="option"]') : null;
+    const describe = (option: Element | null): string =>
+      option === null
+        ? 'none'
+        : `${option.id || '?'} "${(option.textContent ?? '').trim().slice(0, 24)}" ` +
+          `active=${option.getAttribute('data-active')} disabled=${option.getAttribute('aria-disabled')}`;
+    const active = (): string => {
+      const options = [...document.querySelectorAll('tm-share-dialog [role="option"]')];
+      const on = options.filter((option) => option.getAttribute('data-active') === 'true');
+      return `${on.map((option) => option.id || '?').join(',') || 'none'} of ${options.length}`;
+    };
+    const grants = (): string => {
+      const rows = [
+        ...document.querySelectorAll('tm-share-dialog [data-tm-people] [data-tm-grant]'),
+      ];
+      return `${rows.length} [${rows.map((row) => row.getAttribute('data-id')).join(',')}]`;
+    };
+    const expanded = (): string | null =>
+      document
+        .querySelector('tm-share-dialog tm-sharing-picker input')
+        ?.getAttribute('aria-expanded') ?? null;
+    const inListbox = (event: Event): boolean =>
+      event
+        .composedPath()
+        .some((node) => node instanceof Element && node.matches('[ngListbox], [role="listbox"]'));
+    // --- Before the page's handlers: what the press landed on ---
+    window.addEventListener(
+      'pointerdown',
+      (event) => {
+        const listbox = inListbox(event);
+        probe.push(
+          `down on ${describe(optionOf(event.target))}; active ${active()}; in listbox ${listbox}`,
+        );
+      },
+      { capture: true },
+    );
+    window.addEventListener(
+      'click',
+      (event) => {
+        const option = optionOf(event.target);
+        // The listbox's handler commits only a click inside it on an enabled option, and then
+        // the option active at that moment.
+        const commits =
+          inListbox(event) && option !== null && option.getAttribute('aria-disabled') !== 'true';
+        record.tmPickerVerdict =
+          `handler ${commits ? 'commits' : 'skips'} the active option ${active()}, ` +
+          `on ${option?.id || 'no option'} (active=${option?.getAttribute('data-active') ?? '-'})`;
+        probe.push(`click on ${describe(option)}; active ${active()}; grants ${grants()}`);
+      },
+      { capture: true },
+    );
+    // --- After them: the click got through, and what it left ---
+    window.addEventListener('click', () => {
+      record.tmPickerVerdict += `; through, grants ${grants()}`;
+      probe.push(`click done; grants ${grants()}; expanded ${expanded()}; active ${active()}`);
+      // The grant row renders after the handlers, so read the list again a frame later.
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          record.tmPickerVerdict += `; a frame on ${grants()}`;
+          probe.push(`a frame on: grants ${grants()}`);
+        }, 0),
+      );
+    });
+  });
+}
+
+/**
+ * The record {@link recordPickerPresses} kept: the last click's verdict on
+ * the first line, then one line a press event, then the grant rows now.
+ *
+ * @param page - The page.
+ * @returns The record, or what stopped the read.
+ */
+async function pickerPresses(page: Page): Promise<string> {
+  return page
+    .evaluate(() => {
+      const record = window as PickerProbeWindow;
+      const rows = document.querySelectorAll('tm-share-dialog [data-tm-people] [data-tm-grant]');
+      return [
+        record.tmPickerVerdict ?? 'no click reached the page',
+        ...(record.tmPickerProbe ?? []),
+        `now: grants ${rows.length}`,
+      ].join('\n');
+    })
+    .catch((error: unknown) => `unreadable: ${String(error)}`);
+}
+
 test.describe('report journeys', () => {
   test.beforeEach(async ({ page, cast }) => {
     saved = [];
@@ -436,8 +553,23 @@ test.describe('report journeys', () => {
     await expect(dialog.locator('[data-tm-people]')).toBeVisible();
     const picker = dialog.locator('tm-sharing-picker input').first();
     await picker.fill('sales');
+    // A pick that adds no row is seen only on a CI runner: a failure says what the press met.
+    await recordPickerPresses(page);
     await page.getByRole('option').filter({ hasText: /sales/i }).first().click();
-    await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
+    try {
+      await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
+    } catch (error) {
+      const presses = await pickerPresses(page);
+      await test.info().attach('picker-presses', { body: presses, contentType: 'text/plain' });
+      // The record leads, so the nightly quarantine summary's one-line excerpt holds it.
+      const failure = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `The pick added no grant row. The picker's presses:\n${presses}\n${failure}`,
+        {
+          cause: error,
+        },
+      );
+    }
     // The picker's list stays open for more people; a click on the section's heading closes it.
     await dialog.locator('[data-tm-people] .tm-share-dialog__heading').click();
     await expect(page.getByRole('option')).toHaveCount(0);

@@ -6,7 +6,7 @@
 import { type Locator, type Page, type Route } from '@playwright/test';
 import { signInAs, tmAxeViolations } from '@tellma/core-testing/e2e';
 
-import { ACME_PRINCIPALS, expect, test } from '../support/acme';
+import { ACME_PRINCIPALS, blockServiceWorker, expect, test } from '../support/acme';
 import {
   customerId,
   DETAILS,
@@ -352,11 +352,9 @@ test.describe('the details page under axe', () => {
 
       test.describe('with no service worker', () => {
         // The sign-in lands on the search page's first load, which installs the worker, and the
-        // row's click follows at once. On a localhost scope the Angular worker prefetches its
-        // whole shell group before it answers any fetch, so the details page's chunks waited
-        // behind that prefetch past landed's wait, which a production scope runs at idle instead.
-        // The scan is not about the worker.
-        test.use({ serviceWorkers: 'block' });
+        // row's click follows at once: the worker's install would hold the details page's lazy
+        // chunks past landed's wait. The scan is not about the worker.
+        blockServiceWorker();
 
         test('a customer whose user may not edit it, its actions disabled with their reasons', async ({
           page,
