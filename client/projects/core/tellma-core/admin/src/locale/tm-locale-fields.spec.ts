@@ -228,6 +228,11 @@ function panelRows(): { text: string; detail: string | null }[] {
 }
 
 describe('the locale fields', () => {
+  // The fields' edit side loads once, so a test that waits for the edit controls does not time its cold load.
+  beforeAll(async () => {
+    await import('@tellma/core/entity-editing');
+  }, 60_000);
+
   describe('in a details layout', () => {
     it("view each value as its value set's label, and the digits as their system's name and sample", async () => {
       const { rig, loader } = await render(TmTestLocaleLayout);

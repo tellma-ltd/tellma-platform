@@ -35,6 +35,7 @@ created.
 | Where | Tag | Meaning |
 |---|---|---|
 | .NET (xUnit) | `[Trait("Category", "Nightly")]` | Runs in the nightly tier only. Add it beside the test's own category (`Integration`, `E2E`), never instead of it. |
+| .NET (xUnit) | `[Trait("Category", "Quarantine")]` | A flaky test taken out of the PR tier. Runs in the nightly tier in a step of its own, so the flake stays visible. Add it beside the test's own categories, never instead of them. See [Flaky tests](#flaky-tests). |
 | Playwright | `@nightly` | Runs in the nightly tier only, on Chromium. |
 | Playwright | `@perf` | A timing or performance budget. Runs in the nightly tier only, on Chromium. |
 | Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier in every project that selects it (on Chromium, and on Firefox and WebKit too when it is also `@cross-engine`), so the flake stays visible. See [Flaky tests](#flaky-tests). |
@@ -52,12 +53,23 @@ tier: they need credentials and run in `.github/workflows/nightly.yml`.
 ### Flaky tests
 
 CI fails a run in which any Playwright test fails first and passes on retry: a flaky test never
-turns a red run green. When a test proves flaky, quarantine it with the `@quarantine` tag (in the
-`tag` option, so its title stays stable) and a comment saying how it failed. That takes it out of
-the PR tier. The nightly tier runs every quarantined test ten times in a job of its own, which
-never decides the nightly verdict, and lists each one in that job's summary with how many runs
-passed, flaked or failed. That list is the quarantine's record: every test on it is tracked there
-each night, and one that fails every run is no longer a flake but broken.
+turns a red run green. When a test proves flaky, quarantine it by putting the `@quarantine` tag at
+the start of its title (`test('@quarantine pastes …')`), with a comment saying how it failed; a
+tagged `describe` title quarantines every test inside it. That takes it out of the PR tier. The
+nightly tier runs every quarantined test ten times in a job of its own, which never decides the
+nightly verdict, and lists each one in that job's summary, by its title path, with how many runs
+passed, flaked or failed. Since the tag is part of the title, each row reads as quarantined, and
+the fix that removes the tag also gives the test back its own title. That list is the
+quarantine's record: every test on it is tracked there each night, and one that fails every run
+is no longer a flake but broken.
+
+A flaky .NET test is quarantined with `[Trait("Category", "Quarantine")]`, beside its own category
+(`Integration`, `E2E`, `Nightly`), never instead of it, and a comment saying how it failed. Every
+PR-tier filter excludes `Category=Quarantine`, and so does every other nightly-tier filter. The
+nightly tier runs the quarantined tests once each night in a step of their own, on Linux all of
+them and on Windows those that are neither integration nor E2E tests, as it does the nightly
+tests. That step never decides the nightly verdict: its failures show on the run as warnings and
+in the step's log.
 
 A quarantined test is fixed, never left: the fix removes the tag in the same change, and the tag
 is not a way to retire a test that is no longer wanted.
@@ -139,7 +151,7 @@ dotnet format Tellma.slnx --verify-no-changes
 ```
 
 ```bash
-dotnet test Tellma.slnx --no-build --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Live!=true"
+dotnet test Tellma.slnx --no-build --filter "Category!=Integration&Category!=E2E&Category!=Nightly&Category!=Quarantine&Live!=true"
 ```
 
 CI also builds the analyzer probe on Linux and Windows and expects it to fail with exactly the six
@@ -164,7 +176,7 @@ The integration suites need Docker (they bring up SQL Server with Testcontainers
 against an existing server drops the databases it created. Run them one test project at a time:
 
 ```bash
-dotnet test <test project> --no-build --filter "Category=Integration&Category!=Nightly&Live!=true"
+dotnet test <test project> --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true"
 ```
 
 CI adds `--logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true` to every `dotnet test`
@@ -176,7 +188,7 @@ The identity browser scenarios need Playwright's Chromium for .NET, installed on
 `pwsh test/apps/Tellma.Identity.E2E/bin/Debug/net10.0/playwright.ps1 install chromium`:
 
 ```bash
-dotnet test test/apps/Tellma.Identity.E2E --no-build --filter "Category=E2E&Category!=Nightly"
+dotnet test test/apps/Tellma.Identity.E2E --no-build --filter "Category=E2E&Category!=Nightly&Category!=Quarantine"
 ```
 
 The client gates run from the repository root, which is the root of the one pnpm workspace:
@@ -276,14 +288,14 @@ failure only the nightly tier sees can be proven on its branch before it merges;
 runs queue in a group of their own. Its commands also run locally; an empty tier passes.
 
 ```bash
-dotnet test Tellma.slnx --filter "Category=Nightly&Live!=true"
+dotnet test Tellma.slnx --filter "Category=Nightly&Category!=Quarantine&Live!=true"
 ```
 
 CI runs that command on Linux, and on Windows runs the nightly tests that are neither integration
 nor E2E tests, as the PR tier does for the unit suites:
 
 ```bash
-dotnet test Tellma.slnx --filter "Category=Nightly&Category!=Integration&Category!=E2E&Live!=true"
+dotnet test Tellma.slnx --filter "Category=Nightly&Category!=Quarantine&Category!=Integration&Category!=E2E&Live!=true"
 ```
 
 The PR tier runs no integration tests on Windows. The nightly tier runs the platform's, the web
@@ -292,9 +304,9 @@ tier's integration filter. On Windows, with `TELLMA_TEST_SQL` set to
 `Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True`:
 
 ```bash
-dotnet test test/core/Tellma.Core.IntegrationTests --filter "Category=Integration&Category!=Nightly&Live!=true"
-dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests --filter "Category=Integration&Category!=Nightly&Live!=true"
-dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests --filter "Category=Integration&Category!=Nightly&Live!=true"
+dotnet test test/core/Tellma.Core.IntegrationTests --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true"
+dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true"
+dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true"
 ```
 
 The other integration suites, and every Nightly integration test, run on Linux only.

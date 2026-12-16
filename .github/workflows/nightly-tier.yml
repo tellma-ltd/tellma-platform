@@ -20,13 +20,15 @@
 #   - dotnet: every test carrying [Trait("Category", "Nightly")], whatever its other Category
 #     (Integration and E2E tests included), except Live=true suites, which need credentials and
 #     run in nightly.yml. On Linux all of them; on Windows those that are neither Integration nor
-#     E2E, matching the OS coverage the PR tier gives each kind.
+#     E2E, matching the OS coverage the PR tier gives each kind. Quarantined tests excluded.
+#   - dotnet quarantine: every test carrying [Trait("Category", "Quarantine")], once, in a step of
+#     its own with the same OS split, which never decides the run's verdict.
 #   - dotnet integration on Windows: the PR tier runs no integration tests on Windows, so this
 #     tier runs the platform's (Tellma.Core.IntegrationTests), the web surface's
 #     (Tellma.Core.AspNetCore.IntegrationTests) and the reference distribution's
 #     (Tellma.Distro.Acme.IntegrationTests) integration suites there, against LocalDB, with the PR
-#     tier's own filter: their tests that are not Nightly and not Live=true. The other integration
-#     suites, and every Nightly integration test, run on Linux only.
+#     tier's own filter: their tests that are not Nightly, not quarantined and not Live=true. The
+#     other integration suites, and every Nightly integration test, run on Linux only.
 #   - Playwright: every test tagged @nightly, @cross-engine, @perf or @visual, on all four projects,
 #     minus the quarantined ones. The Firefox and WebKit projects keep their own @cross-engine filter
 #     on top, so a @nightly or @perf test reaches them only when it is also tagged @cross-engine. The
@@ -100,9 +102,18 @@ jobs:
       # A filter that matches no test is not an error for `dotnet test`: each assembly reports
       # "No test matches the given testcase filter" and the step still exits 0.
       - name: Nightly-tier dotnet tests
-        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Live!=true"
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Quarantine&Live!=true"
+      # The quarantined dotnet tests, every kind, once each, whatever the step above concluded.
+      # `continue-on-error` keeps a known flake from deciding the job's verdict, which then reports
+      # only the failures of the tests above; a quarantined failure shows on the run as a warning,
+      # and the step's log names the test.
+      - name: Quarantined dotnet tests
+        id: quarantine
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - name: Upload Playwright traces on failure
-        if: failure()
+        if: failure() || steps.quarantine.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: nightly-playwright-traces
@@ -136,7 +147,13 @@ jobs:
           path: ${{ runner.temp }}/build-evidence
           if-no-files-found: ignore
       - name: Nightly-tier dotnet unit tests
-        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Integration&Category!=E2E&Live!=true"
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Quarantine&Category!=Integration&Category!=E2E&Live!=true"
+      # The quarantined dotnet tests that are neither integration nor E2E tests, as the Linux job
+      # runs them all, and outside the job's verdict in the same way.
+      - name: Quarantined dotnet unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Quarantine&Category!=Integration&Category!=E2E&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
 
   # The distribution host's four integration suites on Windows, against LocalDB rather than a
   # container (the Windows runners have no Linux containers): the platform's catalog and migrator
@@ -198,10 +215,10 @@ jobs:
       # Normal verbosity and xUnit's diagnostic messages, as in ci.yml's build-test job. Here they
       # show what the end-of-suite drops on LocalDB retried, and every database a failed cleanup
       # left behind.
-      - run: dotnet test test/core/Tellma.Core.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
-      - run: dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
-      - run: dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
-      - run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/core/Tellma.Core.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      - run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
 
   # The Acme browser suite's nightly gates on Linux (spec 0024 §12): installability, the cold
   # launch on Slow 4G and the warm chrome under CPU throttling, all through Chromium's DevTools

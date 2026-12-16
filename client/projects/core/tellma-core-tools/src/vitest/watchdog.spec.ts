@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import type { ReportedHookContext, TestCase, TestModule, TestProject, Vitest } from 'vitest/node';
 
-import { tmVitestConfig } from './index.js';
+import { TM_VITEST_BROWSER_PORT, tmVitestConfig } from './index.js';
 import { TmVitestWatchdog } from './watchdog.js';
 
 // The coding-agent detection the preset reads, switchable per test.
@@ -396,5 +396,12 @@ describe('the Vitest preset', () => {
 
   it('restore every spy, global stub and environment stub before each test, since the files of a page share its globals', () => {
     expect(tmVitestConfig().test).toMatchObject({ restoreMocks: true, unstubGlobals: true, unstubEnvs: true });
+  });
+
+  it('start the browser server below every ephemeral port range, moving on from a port in use', () => {
+    expect(tmVitestConfig().test?.browser?.api).toEqual({ port: TM_VITEST_BROWSER_PORT, strictPort: false });
+    // Linux hands out ephemeral ports from 32768, Windows and macOS from 49152; Windows reserves its blocks from its range.
+    expect(TM_VITEST_BROWSER_PORT).toBeGreaterThan(1023);
+    expect(TM_VITEST_BROWSER_PORT).toBeLessThan(32_768);
   });
 });

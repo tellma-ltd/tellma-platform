@@ -18,6 +18,9 @@ const preset: ViteUserConfig;
 export default preset;
 
 // @public
+export const TM_VITEST_BROWSER_PORT = 31315;
+
+// @public
 export const TM_VITEST_EXIT_MS = 120000;
 
 // @public

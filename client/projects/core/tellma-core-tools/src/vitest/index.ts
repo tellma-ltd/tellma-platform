@@ -1,7 +1,8 @@
 /**
  * The Vitest preset of a Tellma client workspace: the unit runner's reporters, with a watchdog
- * that ends a run which stops making progress and writes what was pending, and the restore of
- * every spy and stub before each test.
+ * that ends a run which stops making progress and writes what was pending; the restore of every
+ * spy and stub before each test; and the browser server's port, outside every operating system's
+ * range of ephemeral ports.
  *
  * The Angular unit-test builder reads it as its runner configuration. A workspace's
  * `vitest-base.config.mjs` re-exports the preset, and each test target names that file:
@@ -30,6 +31,20 @@ import { TmVitestWatchdog, type TmVitestWatchdogOptions } from './watchdog.js';
 
 export { TM_VITEST_EXIT_MS, TM_VITEST_STALL_MS, TmVitestWatchdog, type TmVitestWatchdogOptions } from './watchdog.js';
 
+/**
+ * The port the browser server of a browser-mode run listens on first; when another run holds it,
+ * the server takes the next free one.
+ *
+ * Vitest's own default, 63315, lies in the range Windows hands out as ephemeral ports (49152 to
+ * 65535), from which Windows also reserves blocks for Hyper-V, WSL and Docker. A reserved block
+ * that covers it fails the run before any test with `listen EACCES`, since the server moves on only
+ * from a port in use; and a listening port in that range shares its numbers with the outgoing
+ * connections the browser opens to the server. This port lies below the ephemeral ranges of
+ * Windows, macOS (49152 and up) and Linux (32768 and up), so the blocks Windows reserves from its
+ * ephemeral range never cover it.
+ */
+export const TM_VITEST_BROWSER_PORT = 31315;
+
 /** What the Vitest preset is configured with. */
 export interface TmVitestConfigOptions {
   /** The watchdog's limits and where its report goes. */
@@ -51,6 +66,9 @@ export interface TmVitestConfigOptions {
  * would otherwise stay in force for whichever files follow it in the same page, which depends on
  * how the run splits the files between its workers. A test therefore starts from the real
  * implementations, whatever ran before it in its page or its file.
+ *
+ * The browser server listens on {@link TM_VITEST_BROWSER_PORT}, or the next free port when another
+ * run holds it, so runs in parallel worktrees each find their own.
  *
  * @param options - The watchdog's limits.
  * @returns The configuration, for the unit-test builder's `runnerConfig`.
@@ -77,6 +95,8 @@ export function tmVitestConfig(options: TmVitestConfigOptions = {}): ViteUserCon
       restoreMocks: true,
       unstubGlobals: true,
       unstubEnvs: true,
+      // The browser server's first port, clear of every ephemeral range; a port in use moves it on.
+      browser: { api: { port: TM_VITEST_BROWSER_PORT, strictPort: false } },
     },
   };
 }
