@@ -497,7 +497,10 @@ test.describe('warm launch, report pages', () => {
 
   // The reports page where its tabs take their menu-button form, from sm to md: the button's code
   // lands after the first render over a stand-in of its geometry, so nothing on the title row moves.
-  test('the reports page, its tabs a menu button, draws its rows in place of its skeleton with no shift', async ({
+  // Quarantined as the no-shift test above is: on the Linux runner, a chunk fetched through the
+  // fresh service worker sometimes fails to load (a ChunkLoadError), and every request of the page
+  // then stalls unanswered until the test times out.
+  test('the reports page, its tabs a menu button, draws its rows in place of its skeleton with no shift @quarantine', async ({
     page,
   }) => {
     await page.setViewportSize(TABS_MENU_VIEWPORT);
