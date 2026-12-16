@@ -5,7 +5,7 @@
 
 import { HarnessPredicate, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TmApiError, type TmJson, type TmJsonObject, TmPageContexts, type TmReportDocument } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
@@ -41,7 +41,9 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // normalizes, its Share and its gate with a tenant's reason, its draft under
 // the studio's own key, and a standard report's read-only notice, with no
 // copy offered to a user who may not create. The panel's glyphs mirror in
-// right-to-left text; the term lists are headings and their items are named
+// right-to-left text; nothing in the definition and the preview takes room
+// from their deferred blocks' insertion until their first update pass binds
+// them; the term lists are headings and their items are named
 // by label, expression and tags; an item's preview is the column naming its
 // own field, so a removal or an edit since the run leaves it none; an enum
 // property shows its named labels until a table is chosen; and a field of
@@ -428,6 +430,65 @@ describe('the report studio', () => {
         expect(glyphs.map((glyph) => getComputedStyle(glyph).transform)).toEqual(['matrix(-1, 0, 0, 1, 0, 0)', 'matrix(-1, 0, 0, 1, 0, 0)']);
       } finally {
         document.documentElement.removeAttribute('dir');
+      }
+    });
+
+    it('inserts its definition and its preview with nothing in them laid out, so each lands whole at its first update pass', async () => {
+      // The blocks render by hand, as a cold load renders them once their chunks land: a block whose chunk is
+      // already loaded renders inside the pass that creates it.
+      await start({}, { deferBlocks: DeferBlockBehavior.Manual });
+      await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
+      await tmSettleUntil(() => document.querySelector('.tm-report-studio__definition') !== null, 'the studio shows');
+      const blocks = await rig.router.fixture.getDeferBlocks();
+      // Each deferred block inserts its view's element before the update pass that binds it, and in a browser a frame
+      // may paint between the two: nothing in the element may be laid out at its insertion.
+      const laidOut = (view: Element): number => [...view.querySelectorAll('*')].filter((node) => node.getClientRects().length > 0).length;
+      const inserted: { name: string; laidOut: number }[] = [];
+      const record = (node: Node): void => {
+        if (node instanceof HTMLElement && /^tm-studio-(?:definition|preview)$/.test(node.localName) && node.isConnected) {
+          inserted.push({ name: node.localName, laidOut: laidOut(node) });
+        }
+      };
+      const insertBefore = Node.prototype.insertBefore;
+      const appendChild = Node.prototype.appendChild;
+      const inserts = vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <T extends Node>(this: Node, node: T, child: Node | null): T {
+        const result = insertBefore.call(this, node, child) as T;
+        record(node);
+        return result;
+      });
+      const appends = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(this: Node, node: T): T {
+        const result = appendChild.call(this, node) as T;
+        record(node);
+        return result;
+      });
+      try {
+        for (const block of blocks) {
+          await block.render(DeferBlockState.Complete);
+        }
+      } finally {
+        inserts.mockRestore();
+        appends.mockRestore();
+      }
+
+      expect(inserted.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+        { name: 'tm-studio-definition', laidOut: 0 },
+        { name: 'tm-studio-preview', laidOut: 0 },
+      ]);
+      // Each block's render runs one update pass: that pass alone binds what shows the definition's sections and the
+      // preview's toolbar, every section named, none left hidden.
+      const unnamed = (): number => document.querySelectorAll('tm-studio-definition .tm-studio-definition__section:not([aria-labelledby])').length;
+      expect(document.querySelector('tm-studio-definition [data-section="general"]')!.getClientRects().length).toBe(1);
+      expect(document.querySelector('tm-studio-preview [role="toolbar"]')!.getClientRects().length).toBe(1);
+      expect(unnamed()).toBe(0);
+
+      // Every report type's own sections are named too.
+      await tmSettle();
+      const harness = await studio();
+      for (const kind of ['Summary', 'Pivot', 'Chart']) {
+        await harness.switchKind(kind);
+        await tmSettle();
+        expect(await harness.getKind()).toBe(kind);
+        expect(unnamed()).toBe(0);
       }
     });
 

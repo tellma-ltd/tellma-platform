@@ -639,23 +639,26 @@ namespace Tellma.Core.Tests.Data.Batches
             DataBatch batch = _harness.Batch(BatchPurpose.Persist);
             List<string> ran = [];
             InvalidOperationException thrown = new("The announcement failed.");
+            Action failing = () => throw thrown;
             batch.OnCommitProven(() => ran.Add("first"));
-            batch.OnCommitProven(() => throw thrown);
+            batch.OnCommitProven(failing);
             batch.OnCommitProven(() => ran.Add("third"));
 
             // --- Not before the batch executed: no commit of it can have been proven ---
-            _ = Assert.Throws<InvalidOperationException>(() => batch.RunProvenCommitCallbacks(static _ => { }));
+            _ = Assert.Throws<InvalidOperationException>(() => batch.RunProvenCommitCallbacks(static (_, _) => { }));
             Assert.Empty(ran);
 
-            // --- Once executed: every announcement in order, the failure handed over ---
+            // --- Once executed: every announcement in order, the failure handed over with the announcement ---
             _ = await BatchHarness.SealAsync(batch);
-            List<Exception> failed = [];
-            batch.RunProvenCommitCallbacks(failed.Add);
+            List<(Delegate Callback, Exception Failure)> failed = [];
+            batch.RunProvenCommitCallbacks((callback, failure) => failed.Add((callback, failure)));
             Assert.Equal(["first", "third"], ran);
-            Assert.Same(thrown, Assert.Single(failed));
+            (Delegate callback, Exception failure) = Assert.Single(failed);
+            Assert.Same(failing, callback);
+            Assert.Same(thrown, failure);
 
             // --- And once only ---
-            _ = Assert.Throws<InvalidOperationException>(() => batch.RunProvenCommitCallbacks(failed.Add));
+            _ = Assert.Throws<InvalidOperationException>(() => batch.RunProvenCommitCallbacks(static (_, _) => { }));
             Assert.Equal(2, ran.Count);
         }
 

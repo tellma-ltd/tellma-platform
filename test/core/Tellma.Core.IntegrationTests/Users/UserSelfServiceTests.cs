@@ -329,11 +329,15 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.Equal("Asia/Riyadh", (await ProfileAsync(dee)).TimeZone);
         }
 
-        // Quarantined: the locale change can see the version tag move again after its one re-run and
-        // refuse with a stale context; runs nightly until that race is fixed.
+        // Spec 0014 §7.1 and §7.6: every batch guards the tenant's permissions tag and the caller's
+        // own, re-runs once after a moved tag, and refuses a second move with a stale context (503,
+        // Retry-After), which the client never retries for a write. The locale change sees up to two
+        // moves here: the role save's and the membership edit's. When the second lands between its
+        // fresh connection and its re-run, or before its re-run's re-check under the lock (§7.4),
+        // the change is refused, unwritten, and the user's resubmission once the writers settled
+        // commits it. The race must end with no deadlock and no lock timeout, whatever its order.
         [Fact]
         [Trait("Category", "Concurrency")]
-        [Trait("Category", "Nightly")]
         public async Task A_role_save_racing_a_membership_edit_and_a_locale_change_completes_each_with_no_deadlock()
         {
             (_, string admin) = await fixture.SeedAdministratorAsync("Ann");
@@ -355,12 +359,23 @@ namespace Tellma.Core.IntegrationTests.Users
                 "APPLICATION",
                 () => [RenameRoleAsync(instance, admin, role), JoinRoleAsync(instance, admin, dee, role), SetLocaleAsync(member, Locale(timeZone: "Asia/Riyadh"), services: instance)]);
 
-            // --- The role save and the locale change committed: a deadlock victim or a lock timeout
-            // would fault its writer here ---
+            // --- The role save committed: a deadlock victim or a lock timeout would fault it here ---
             await writers[0];
-            await writers[2];
             Assert.Equal(Invariant($"Racing {role}"), await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Invariant($"SELECT [Name] FROM [core].[Roles] WHERE [Id] = {role};")));
-            Assert.Equal("Asia/Riyadh", (await ProfileAsync(dee)).TimeZone);
+
+            // --- The locale change committed, or saw the permissions move twice and was refused
+            // unwritten; never a deadlock or a lock timeout. A refusal by the guard names the
+            // permissions; one by the persist's re-check under the lock (spec 0014 §7.4) names no tag ---
+            bool refused = false;
+            try
+            {
+                await writers[2];
+            }
+            catch (StaleContextException stale)
+            {
+                refused = true;
+                Assert.All(stale.Dependencies, static dependency => Assert.Equal(VersionTagNames.Permissions, dependency.Name));
+            }
 
             // --- The membership edit ran whole before or after the locale change: it committed, or,
             // run after it, found the user's stamp moved since its load and conflicted; never a deadlock ---
@@ -374,7 +389,17 @@ namespace Tellma.Core.IntegrationTests.Users
             {
                 Assert.Equal([dee], conflict.Conflicts.Select(static row => row.Id));
                 Assert.Equal(0, joined);
+                Assert.False(refused, "A refused locale change wrote nothing, so the membership edit cannot have conflicted with it.");
             }
+
+            // --- A refused change wrote nothing; the user's resubmission, once the writers settled, commits it ---
+            if (refused)
+            {
+                Assert.NotEqual("Asia/Riyadh", (await ProfileAsync(dee)).TimeZone);
+                _ = await SetLocaleAsync(member, Locale(timeZone: "Asia/Riyadh"), services: instance);
+            }
+
+            Assert.Equal("Asia/Riyadh", (await ProfileAsync(dee)).TimeZone);
         }
 
         // --- The caller's preference bag ---

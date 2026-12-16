@@ -23,8 +23,9 @@ namespace Tellma.Core.Data.Batches
     ///     </para>
     ///     <para>
     ///         Nothing runs these callbacks on its own: the executor never does. The owner of a batch
-    ///         that acts on a proven commit, such as the job engine settling a completion, runs them
-    ///         once, after it caught the proof and outside any transaction.
+    ///         that acts on a proven commit, such as the job engine settling a completion or a write
+    ///         pipeline answering a save, runs them once, after it caught the proof and outside any
+    ///         transaction.
     ///     </para>
     /// </remarks>
     internal interface IBatchProvenCommit
@@ -33,5 +34,15 @@ namespace Tellma.Core.Data.Batches
         /// <param name="callback">The announcement; it must not read the batch's results.</param>
         /// <exception cref="InvalidOperationException">The batch already executed.</exception>
         void OnCommitProven(Action callback);
+
+        /// <summary>
+        ///     Runs the announcements of a commit only the commit probe proved, once, in registration
+        ///     order: the owner of a batch that surfaced as committed without its response calls this
+        ///     after it caught the proof. A failing announcement is handed to
+        ///     <paramref name="failed" /> with the announcement itself, and the rest still run.
+        /// </summary>
+        /// <param name="failed">Told of each announcement that threw, and of its failure.</param>
+        /// <exception cref="InvalidOperationException">The batch has not executed, the announcements already ran, or the batch is a view that is never sent.</exception>
+        void RunProvenCommitCallbacks(Action<Delegate, Exception> failed);
     }
 }

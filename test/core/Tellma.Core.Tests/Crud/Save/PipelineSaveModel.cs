@@ -121,6 +121,11 @@ namespace Tellma.Core.Tests.Crud.Save
         [WriteOnce]
         public string? Handler { get; set; }
 
+        /// <summary>Where the document came from, set once on insert; its column admits no null, and a new document starts as a manual one.</summary>
+        [MaxLength(10)]
+        [WriteOnce]
+        public string Source { get; set; } = "manual";
+
         /// <summary>A serial, set once on insert and unique on its own.</summary>
         [MaxLength(10)]
         [WriteOnce]

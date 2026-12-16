@@ -239,7 +239,7 @@ namespace Tellma.Core.Tests.Notifications
             // --- The batch is sent and its response lost: no commit callback runs, the announcement does ---
             _ = await BatchHarness.SealAsync(batch);
             Assert.Empty(publisher.Delivered);
-            batch.RunProvenCommitCallbacks(static failure => Assert.Fail(failure.ToString()));
+            batch.RunProvenCommitCallbacks(static (_, failure) => Assert.Fail(failure.ToString()));
 
             Assert.Equal([toBoth, tenant], publisher.Delivered);
 

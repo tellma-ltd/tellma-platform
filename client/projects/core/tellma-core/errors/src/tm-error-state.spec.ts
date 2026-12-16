@@ -23,10 +23,19 @@ interface TmStateRig extends TmAppRig {
   readonly presenter: TmErrorPresenter;
 }
 
-/** Starts the test app on `/17/centers`. */
-async function setUp(): Promise<TmStateRig> {
+/**
+ * Starts the test app on `/17/centers`.
+ *
+ * @param strings - The distribution's strings by language, merged over the test strings in English.
+ */
+async function setUp(
+  strings?: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): Promise<TmStateRig> {
   const updates = new TmFakeApiUpdates();
-  const rig = await tmAppRig({ providers: [...tmFakeUpdatesProviders(updates), { provide: TM_RELOAD_HOST, useValue: updates }] });
+  const rig = await tmAppRig({
+    strings,
+    providers: [...tmFakeUpdatesProviders(updates), { provide: TM_RELOAD_HOST, useValue: updates }],
+  });
   await tmNavigate('/17/centers');
   // The centers' search page lands with its lazily loaded chunk.
   await tmSettleUntil(() => document.querySelector('tm-search-host') !== null, 'the search page lands');
@@ -87,6 +96,42 @@ describe('TmErrorState', () => {
     expect(pair?.getAttribute('dir')).toBe('ltr');
     expect(element.querySelector('tm-reference')?.textContent).toContain('0af7651916cd43dd8448eb211c80319c');
     expect(buttons(fixture).filter((label) => label !== 'Copy reference')).toEqual([]);
+  });
+
+  it("formats each server item's message with its arguments, a reason that holds hyphens among them", async () => {
+    // The server's message for a failed calculation, as its string pack carries it.
+    const rig = await setUp({
+      en: {
+        Query_ArithmeticFailed:
+          '{reason, select, divide-by-zero {The query divided by zero.} other {A number in the query is too large.}}',
+      },
+    });
+    const fixture = await render(
+      rig,
+      new TmApiError({
+        kind: 'validation',
+        status: 422,
+        code: 'validation',
+        problem: {
+          type: 'about:blank',
+          title: 'Validation failed',
+          status: 422,
+          code: 'validation',
+          instance: '/api/17/centers/query',
+          errors: [
+            {
+              code: 'Query.ArithmeticFailed',
+              message: 'Server text',
+              arguments: { reason: 'divide-by-zero' },
+            },
+          ],
+        },
+      }),
+    );
+    const items = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll('.tm-error-state__items li'),
+    ].map((item) => item.textContent?.trim());
+    expect(items).toEqual(['The query divided by zero.']);
   });
 
   it('hands Try again to its host', async () => {

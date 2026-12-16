@@ -450,6 +450,14 @@ namespace Tellma.Core.Data.Batches
                 Attempt result = await AttemptAsync(run, attempt, beforeSend, afterSend).ConfigureAwait(false);
                 if (result.Failure is not Exception failure)
                 {
+                    // A re-run after an attempt of unknown outcome committed: that attempt may have
+                    // committed first, so the batch's commit callbacks are told their results may
+                    // report less than the batch changed.
+                    if (unresolved is not null)
+                    {
+                        batch.ReportRanAfterUnknownOutcome();
+                    }
+
                     Metrics.RecordRoundTrip(run.Operation, run.Purpose, DataMetrics.Ok, result.Elapsed);
                     return result;
                 }

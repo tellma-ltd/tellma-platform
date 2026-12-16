@@ -20,6 +20,7 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Realtime;
+using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Crud;
 using Tellma.Core.Data;
@@ -209,7 +210,11 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 .Subscribe(FixtureTenant.TenantId, () => Interlocked.Increment(ref _wakes));
         }
 
-        /// <summary>Deletes every row a test may have written, reactivates the user a test deactivates, resumes the audit, and clears the script, the notices, the events, the wakes and the log.</summary>
+        /// <summary>
+        ///     Deletes every row a test may have written, reactivates the user a test deactivates, has
+        ///     the host hold the restored settings, resumes the audit, and clears the script, the
+        ///     notices, the events, the wakes and the log.
+        /// </summary>
         /// <returns>A task that completes when the database is reset.</returns>
         public async Task ResetAsync()
         {
@@ -219,11 +224,31 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 ConnectionString,
                 ResetText,
                 string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Users] SET [IsActive] = 1 WHERE [Id] = {DeactivatedUserId};"));
+            await RefreshSettingsAsync();
             Script.Reset();
             Notices.Clear();
             Events.Clear();
             _ = Interlocked.Exchange(ref _wakes, 0);
             Log.Clear();
+        }
+
+        // A scope's context takes the tenant's settings from the host's store, which is current for
+        // the settings tag the host last read. The poll's system scope reads no tag before its
+        // context is set, so a tick right after the reset moved the tag in the database alone would
+        // still evaluate its schedules in the zone a previous test left the host holding.
+        /// <summary>Has the host read the tenant's version tags, then hold the tenant's settings as stored.</summary>
+        /// <returns>A task that completes when the host holds the stored settings.</returns>
+        private async Task RefreshSettingsAsync()
+        {
+            await using AsyncServiceScope scope = Tenant.CreateScope(WellKnownIds.SystemUserId);
+
+            // --- A read of the tenant, whose prelude brings the host the tags as stored ---
+            IDataBatch batch = scope.ServiceProvider.GetRequiredService<ITenantDatabase>().CreateBatch(BatchPurpose.Read);
+            _ = batch.Sql($"SELECT 1 AS [One];", new SqlOptions(resultSets: 1));
+            _ = await batch.ExecuteAsync(TestContext.Current.CancellationToken);
+
+            // --- The settings, loaded again when the host's are stale for the tag it now holds ---
+            _ = await scope.ServiceProvider.GetRequiredService<ITenantSettingsCache>().GetAsync();
         }
 
         /// <inheritdoc />

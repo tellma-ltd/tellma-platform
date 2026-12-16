@@ -467,7 +467,7 @@ namespace Tellma.Core.Assignments
                 // batch refuses leaves nothing waiting on it. A commit only the probe proved runs no
                 // commit callback (spec 0012 §6.5), so its announcement is registered alongside.
                 List<WrittenStatement> created = [];
-                data.OnCommitted(_ => Committed(created));
+                data.OnCommitted(_ => Committed(data, created));
                 data.OnCommitProven(Proven);
                 _batches.Add(data, created);
                 statements = created;
@@ -476,13 +476,21 @@ namespace Tellma.Core.Assignments
             return statements;
         }
 
+        // Spec 0028 §3.3: a complete, a withdrawal and a delete are idempotent, so a batch of them
+        // alone is re-run after a lost connection rather than probed (spec 0012 §6.5). A re-run over
+        // what the lost attempt already committed finds nothing left to close or delete, and reports
+        // no parties: the event then reaches the whole tenant, as after a proven commit. The counter
+        // records what the committed attempt reports; what the lost attempt changed cannot be
+        // counted, since nothing shows that it committed.
         /// <summary>
         ///     The batch's commit callback: counts and logs what each completed statement did, and
-        ///     announces the changed assignments to the union of their parties. Never throws: the rows
-        ///     are committed whatever happens here.
+        ///     announces the changed assignments to the union of their parties, or to the whole tenant
+        ///     when the batch committed on a re-run after an attempt of unknown outcome. Never throws:
+        ///     the rows are committed whatever happens here.
         /// </summary>
+        /// <param name="batch">The batch.</param>
         /// <param name="statements">The batch's statements, in append order.</param>
-        private void Committed(List<WrittenStatement> statements)
+        private void Committed(DataBatch batch, List<WrittenStatement> statements)
         {
             try
             {
@@ -511,8 +519,13 @@ namespace Tellma.Core.Assignments
                 }
 
                 // --- One event per batch, to every party; none when no assignment changed ---
-                // An event with no users would reach the whole tenant.
-                if (users.Count > 0)
+                // An event with no users reaches the whole tenant, which a re-run after an attempt of
+                // unknown outcome needs: that attempt's parties are known to no result.
+                if (batch.RanAfterUnknownOutcome)
+                {
+                    _ = AnnounceAsync([]);
+                }
+                else if (users.Count > 0)
                 {
                     _ = AnnounceAsync([.. users]);
                 }

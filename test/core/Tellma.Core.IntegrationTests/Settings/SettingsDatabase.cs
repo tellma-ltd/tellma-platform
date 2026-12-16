@@ -84,8 +84,9 @@ namespace Tellma.Core.IntegrationTests.Settings
 
         /// <summary>Another instance over the same databases, with its own caches; the caller disposes it.</summary>
         /// <param name="roundTrips">Counts its batches' round trips; none when null.</param>
+        /// <param name="configure">Changes its services after the fixture's own; nothing when null.</param>
         /// <returns>The instance.</returns>
-        public ServiceProvider CreateInstance(RoundTripCounter? roundTrips = null)
+        public ServiceProvider CreateInstance(RoundTripCounter? roundTrips = null, Action<IServiceCollection>? configure = null)
         {
             return Connect.CreateInstance(
                 configure: services =>
@@ -101,6 +102,8 @@ namespace Tellma.Core.IntegrationTests.Settings
                             ?? throw new InvalidOperationException("The fixture's connection provider is registered through a factory.");
                         _ = services.Replace(ServiceDescriptor.Scoped<ITenantConnectionProvider>(provider => new CountingConnections((ITenantConnectionProvider)factory(provider), roundTrips)));
                     }
+
+                    configure?.Invoke(services);
                 },
                 compose: static tellma => tellma.Languages(["en", "ar"]).AddFeature(new SettingsKeysFeature()));
         }

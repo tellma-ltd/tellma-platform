@@ -79,7 +79,9 @@ namespace Tellma.Core.Crud.Save
             }
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
-                // The probe found the inserted rows: the save committed, its response lost with the connection.
+                // The probe found the inserted rows: the save committed, its response lost with the
+                // connection. What its composers announce without the results is announced first.
+                AnnounceProvenCommit();
                 return await AfterProvenCommitAsync().ConfigureAwait(false);
             }
             catch (DataAccessAmbiguousException ambiguous)
@@ -131,6 +133,7 @@ namespace Tellma.Core.Crud.Save
         private async ValueTask ComposePersistAsync(ConnectedUser user, IDataBatch batch)
         {
             // --- A re-entry, which the operation's frame counts: the validators re-run in memory under the fresh user ---
+            Persisting(batch);
             bool first = ++_entries == 1;
             if (!first)
             {
@@ -311,8 +314,8 @@ namespace Tellma.Core.Crud.Save
         // caller's Read filter admits, and reads the roots' stamp with it. A failure of that read
         // never answers the committed save with an error a caller might retry, writing its rows
         // again: it is logged, and the save answers its ids alone. The post-commit phase runs either
-        // way, and whatever the caller's token says. The batch's commit callbacks do not run: the
-        // executor never read the lost batch's results.
+        // way, and whatever the caller's token says. The batch's commit callbacks do not run, since
+        // the executor never read the lost batch's results; its proven-commit announcements ran instead.
         /// <summary>Reads back a save whose commit the probe proved, then runs its post-commit phase.</summary>
         /// <returns>The saved rows' ids, and the rows when asked for and the read answered.</returns>
         private async Task<EntitiesResult<TEntity>> AfterProvenCommitAsync()
