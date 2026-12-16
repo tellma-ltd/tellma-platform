@@ -745,7 +745,13 @@ tenant's launch documents are current. A page that names a `securable` the user 
 forbidden view in place. A chunk that fails to load asks the service worker for an update and
 shows `client-outdated` or `offline`. The `client-outdated` view loads `@tellma/core/errors` at
 once and renders its `tm-error-state` in its place, whose Reload gets the update first; when that
-entry point cannot load, Reload reloads plainly, which no worker is in the way of. Each page gets its own page scope and leave checks, which a
+entry point cannot load, Reload reloads plainly, which no worker is in the way of. The `offline`
+view's Try again loads the document again after a module that failed to load, since the module
+stays failed for the life of its document, and loads again in place after any other failure; while
+the browser is offline it keeps the view and announces that the app is offline. Each lazy load
+that shows the `offline` view follows the same rule, except the entity picker's modal, which keeps
+its failure and announces it again, since a document reload would drop what lies under it.
+Each page gets its own page scope and leave checks, which a
 navigation away runs, a move between My settings sections or into another tenant included; a
 settings tab change keeps the page and runs none. On every page route, the host registers a
 default page context of the route's kind, titled as the document is, whose route template names
@@ -1067,7 +1073,7 @@ budgeted on its own line, which the shell loads when it renders, drawing the bod
 skeleton meanwhile. The entry point's other pages and list cells therefore never download it. A
 chunk that fails to load follows the route host's rule: it is reported to telemetry, the worker
 checks for an update, and the section shows `client-outdated` (Reload) or `offline` (Try again,
-which loads the chunk again) inline, in the primary's `tm.errors` strings, with `aria-busy` cleared
+which follows the route host's rule) inline, in the primary's `tm.errors` strings, with `aria-busy` cleared
 and the page context in error. The same inline view shows when the error views' entry point does
 not load after a failed read, its Try again reading again.
 The body reads the user's stored deviations (`notification-preferences/get`) and lays the client metadata's

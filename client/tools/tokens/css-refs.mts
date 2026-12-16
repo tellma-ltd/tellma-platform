@@ -15,6 +15,13 @@
  * `padding: 0` or no height and looks merely a bit off. Neither stylelint
  * nor the compiler has any idea the name was supposed to mean something.
  *
+ * A read that carries a fallback is checked too: a name nothing declares
+ * makes the fallback the only value that ever applies, which hides the miss
+ * rather than surviving it (error text read from a borrowed
+ * `--text-danger` with the body colour as its fallback renders in the body
+ * colour). A component-private `--tm-` local that some sheet declares or
+ * some component binds passes either way, as below.
+ *
  * The trap that keeps producing them: the emitter kebab-cases a token key,
  * and two ADJACENT capitals do not split — `cellPaddingXPlain` becomes
  * `--grid-cell-padding-xplain`, not `-x-plain`. The other is a name borrowed
@@ -30,7 +37,7 @@ export interface TmCssVarRef {
   readonly name: string;
   /** The file it was read in. */
   readonly file: string;
-  /** Whether the read supplied a fallback, which makes a miss survivable. */
+  /** Whether the read supplied a fallback, which a miss makes the only value that ever applies. */
   readonly hasFallback: boolean;
   /**
    * Whether the source builds the rest of the name at runtime, as in
@@ -102,14 +109,15 @@ export function tmVarRefs(css: string, file: string): TmCssVarRef[] {
 
 /**
  * The custom properties a component's source writes on an element at
- * runtime: an Angular style binding (`[style.--name]`, in a template or a
- * `host` map) and a `style.setProperty('--name', …)` call, whose name a
- * template literal may finish at runtime.
+ * runtime: an Angular style binding (`[style.--name]`, or with a unit as
+ * `[style.--name.px]`, in a template or a `host` map) and a
+ * `style.setProperty('--name', …)` call, whose name a template literal may
+ * finish at runtime.
  */
 export function tmBoundVars(source: string): TmBoundVars {
   const names = new Set<string>();
   const prefixes = new Set<string>();
-  for (const match of source.matchAll(/\[style\.(--[\w-]+)\]/g)) {
+  for (const match of source.matchAll(/\[style\.(--[\w-]+)(?:\.[a-z%]+)?\]/g)) {
     names.add(match[1]);
   }
   for (const match of source.matchAll(/setProperty\(\s*['"`](--[\w-]+)(\$\{)?/g)) {
@@ -173,7 +181,7 @@ export function tmCheckCssRefs(emittedCss: string, files: readonly string[]): st
     // A file's own locals count as declared for the rest of that file.
     const local = tmDeclaredVars(css);
     for (const ref of tmVarRefs(css, file)) {
-      if (ref.hasFallback || (ref.prefix ? knownPrefix(ref.name, local) : known(ref.name, local))) {
+      if (ref.prefix ? knownPrefix(ref.name, local) : known(ref.name, local)) {
         continue;
       }
       const key = `${ref.name}@${file}`;
@@ -181,12 +189,14 @@ export function tmCheckCssRefs(emittedCss: string, files: readonly string[]): st
         continue;
       }
       seen.add(key);
+      // A fallback hides the miss rather than surviving it: say so, as the fallback is all that renders.
+      const fallback = ref.hasFallback ? ', so only its fallback ever applies' : '';
       problems.push(
         ref.prefix
-          ? `${basename(file)} reads names starting ${ref.name}, which no token emits and no component binds`
+          ? `${basename(file)} reads names starting ${ref.name}, which no token emits and no component binds${fallback}`
           : ref.name.startsWith('--tm-')
-            ? `${basename(file)} reads ${ref.name}, which no scanned stylesheet declares and no component binds`
-            : `${basename(file)} reads ${ref.name}, which no token emits`,
+            ? `${basename(file)} reads ${ref.name}, which no scanned stylesheet declares and no component binds${fallback}`
+            : `${basename(file)} reads ${ref.name}, which no token emits${fallback}`,
       );
     }
   }

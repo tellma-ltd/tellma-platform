@@ -913,11 +913,11 @@ export class TmDetailsFrame implements OnInit {
           shortcut: 'F2',
           enabled: this.editEnabled,
           disabledReason: computed(() => (viewing() ? controller.editReason() : null)),
-          invoke: (_args, origin) => {
+          invoke: async (_args, origin) => {
             controller.edit();
             // Spec 0031 §18: how users enter edit mode, sampled.
             this.#injector.get(TmTelemetry).event('tm.details.edit', { via: origin }, { sampled: true });
-            return Promise.resolve({ outcome: 'done' });
+            return { outcome: 'done' };
           },
         });
       }
@@ -964,9 +964,9 @@ export class TmDetailsFrame implements OnInit {
         group: 'primary',
         order: 25,
         enabled: viewing,
-        invoke: () => {
+        invoke: async () => {
           controller.refresh();
-          return Promise.resolve({ outcome: 'done' });
+          return { outcome: 'done' };
         },
       });
     }

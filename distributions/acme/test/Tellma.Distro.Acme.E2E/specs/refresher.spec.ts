@@ -35,12 +35,15 @@ test.describe('cache refresher', () => {
       // --- A warm launch: the chrome shows, and the launch's sync waits on the server ---
       await page.goto('/1');
       await expect(sessionButton(page, lang)).toBeVisible();
-      await expect.poll(() => held.length).toBeGreaterThan(0);
       const syncs = async (): Promise<readonly boolean[]> =>
         (await recordedFetches(page))
           .filter((fetch) => fetch.path === SYNC)
           .map((fetch) => fetch.aborted);
-      expect(await syncs()).toContain(false);
+      // The record is this document's own, and its sync goes out a moment after
+      // the chrome shows; a count of held routes is no sign of it, since the
+      // warm-up's document may have sent a sync the route held before this
+      // launch replaced it. So the read polls until this document's sync is out.
+      await expect.poll(syncs).toContain(false);
 
       // --- The tab leaves the tenant for the tenant picker, through the router ---
       await page.evaluate(() => {

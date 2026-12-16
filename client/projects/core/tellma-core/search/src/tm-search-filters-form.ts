@@ -215,7 +215,7 @@ interface TmSearchFilterChip {
 
     .tm-search-filters__title {
       margin: 0;
-      font: var(--font-heading-sm, inherit);
+      font: inherit;
       font-weight: 600;
     }
 

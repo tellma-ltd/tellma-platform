@@ -121,9 +121,9 @@ export class TmLazyPickerPage {
     protected close(): void;
     protected readonly closeText: _angular_core.Signal<string>;
     protected readonly failedText: ReturnType<TmLocalization['ɵtext']>;
-    protected load(): Promise<void>;
     protected readonly page: _angular_core.WritableSignal<Type<unknown> | null>;
     protected readonly pageInjector: Injector;
+    protected retry(): void;
     protected readonly retryText: ReturnType<TmLocalization['ɵtext']>;
     protected readonly state: _angular_core.WritableSignal<"failed" | "loading" | "ready">;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmLazyPickerPage, "tm-lazy-picker-page", never, {}, {}, never, never, true, never>;

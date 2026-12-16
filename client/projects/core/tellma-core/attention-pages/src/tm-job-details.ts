@@ -56,7 +56,7 @@ export const TM_JOB_DETAILS_LOAD = new InjectionToken<() => Promise<TmJobDetails
 
     @if (failure(); as kind) {
       <!-- The chunk did not load: client-outdated or offline, with its action. -->
-      <tm-route-error [view]="views[kind]" (retry)="load()" />
+      <tm-route-error [view]="views[kind]" (retry)="retry()" />
     } @else if (body() === null) {
       <!-- While the chunk loads: the progress block's box. -->
       <div class="tm-job-details__placeholder" aria-hidden="true">
@@ -102,10 +102,15 @@ export class TmJobDetails {
     afterNextRender(() => this.load());
   }
 
-  /** Loads the body's chunk and creates the body in the slot: first after render, then on Try again. */
+  /** Loads the body's chunk and creates the body in the slot, once the layout has rendered. */
   protected load(): void {
     if (this.body() === null) {
       this.#chunk.run(this.#load, (chunk) => this.body.set(this.slot().createComponent(chunk.TmJobDetailsBody)));
     }
+  }
+
+  /** The offline view's Try again: the document again after a module that failed, else the chunk again in place. */
+  protected retry(): void {
+    this.#chunk.retry();
   }
 }

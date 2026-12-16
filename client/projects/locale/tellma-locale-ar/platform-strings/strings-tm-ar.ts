@@ -31,6 +31,7 @@ export const TM_STRINGS_AR: TmStringTree = {
     offline: {
       title: imperative('أنت غير متصل', 'أنتِ غير متصلة'),
       message: `${imperative('تحقق', 'تحققي')} من اتصالك. سنواصل المحاولة.`,
+      retry: `${imperative('تحقق', 'تحققي')} من اتصالك، ثم ${imperative('حاول', 'حاولي')} مرة أخرى.`,
     },
     forbidden: {
       title: 'ليست لديك صلاحية لذلك',

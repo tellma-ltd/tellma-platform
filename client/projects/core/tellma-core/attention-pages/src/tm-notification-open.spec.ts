@@ -9,6 +9,7 @@ import { TmApiError, type TmClientMetadata } from '@tellma/core';
 import type { TmFakeApiCall } from '@tellma/core-testing';
 
 import { TM_T17_DOCS } from '../../src/routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import {
   type TmAttentionRig,
   tmAttentionRig,
@@ -17,12 +18,16 @@ import {
   TM_TEST_NOTIFICATION_TYPES,
   tmVersion,
 } from '../../src/attention/tm-attention.testing.util';
+import { TM_NOTIFICATION_OPEN_ERRORS_LOAD } from './tm-notification-open-body';
+import { TM_NOTIFICATION_OPEN_LOAD } from './tm-notification-open-page';
 
 // The notification open route in a whole test app entered into tenant 17:
 // the row from the stored inbox, else from the server; the read sent
 // without waiting; the URL replaced with the target, a held-jobs notice's
 // own jobs, a job notice's owning record, else its job; no read where the
-// inbox cannot be written; and the not-found view for a row gone or hidden.
+// inbox cannot be written; the not-found view for a row gone or hidden; and
+// Try again after the body's module, or the error views', failed to load,
+// which loads the document again.
 
 /** The job notification types beside the rig's own. */
 const TYPES: TmClientMetadata['notificationTypes'] = [
@@ -214,5 +219,38 @@ describe('the notification open route', () => {
 
     expect(rig.router.url).toBe('/17/notifications/11/open');
     expect(callsTo(rig, 'inbox/read')).toEqual([]);
+  });
+
+  it("loads the document again on Try again after the body's module failed to load, importing nothing more in place", async () => {
+    const page = new TmFakeSessionHost();
+    const load = vi.fn(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await tmAttentionRig({}, { notificationTypes: TYPES }, [
+      { provide: TM_NOTIFICATION_OPEN_LOAD, useValue: load },
+      tmFakeSessionHostProvider(page),
+    ]);
+
+    void TestBed.inject(Router).navigateByUrl('/17/notifications/12/open');
+    await tmSettleUntil(() => document.querySelector('tm-notification-open-page tm-route-error button') !== null, 'the offline view shows');
+    document.querySelector<HTMLButtonElement>('tm-notification-open-page tm-route-error button')!.click();
+    await tmSettleUntil(() => page.reloads > 0, 'the document loads again');
+    expect([page.reloads, load.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("loads the document again on Try again after the error views' module failed to load, reading nothing more", async () => {
+    const page = new TmFakeSessionHost();
+    const rig = await tmAttentionRig({}, { notificationTypes: TYPES }, [
+      { provide: TM_NOTIFICATION_OPEN_ERRORS_LOAD, useValue: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')) },
+      tmFakeSessionHostProvider(page),
+    ]);
+    rig.api.respond('notifications/get', () => {
+      throw new TmApiError({ kind: 'server', status: 500 });
+    });
+
+    void rig.router.navigateByUrl('/17/notifications/13/open');
+    await tmSettleUntil(() => document.querySelector('tm-notification-open-body tm-route-error button') !== null, 'the offline view shows');
+    const reads = callsTo(rig, 'notifications/get').length;
+    document.querySelector<HTMLButtonElement>('tm-notification-open-body tm-route-error button')!.click();
+    await tmSettleUntil(() => page.reloads > 0, 'the document loads again');
+    expect([page.reloads, callsTo(rig, 'notifications/get').length]).toEqual([1, reads]);
   });
 });

@@ -3,9 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, Injector, signal, type Type } from '@angular/core';
-import { TmLocalization, TmTelemetry } from '@tellma/core';
+import { TmLocalization, TmTelemetry, ɵtmRetryInPlace } from '@tellma/core';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
@@ -24,7 +25,14 @@ import { ɵTM_PICKER_STRINGS_EN } from './tm-entity-editing-strings';
 // provides its own half of (the search pages Advanced search, the details
 // pages Create and Edit); both halves are built in, and a provided half
 // replaces the built-in one. Each page learns how deep in nested picker
-// modals it sits.
+// modals it sits. A page that fails to load offers Try again, which loads
+// the page again in place after any failure but a module's. A module that
+// failed to load stays failed for the life of its document, so only a new
+// document recovers it, but the modal cannot tell whether what lies under it
+// would survive one: a details page's edit form keeps its draft (spec 0025
+// §11), while an action's dialog, a report's parameters or a sharing dialog
+// keep nothing. So the modal never reloads the document: it keeps the
+// failure, says so again, and leaves Close as the way out.
 
 /** The search entry point, as far as the picker page reads it. */
 interface TmSearchPickerModule {
@@ -124,7 +132,7 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
         <tm-empty-state size="panel" tone="error" live="polite" [heading]="failedText()" />
         <div tmModalFooter>
           <button tmButton type="button" variant="ghost" (click)="close()">{{ closeText() }}</button>
-          <button tmButton type="button" variant="primary" (click)="load()">{{ retryText() }}</button>
+          <button tmButton type="button" variant="primary" (click)="retry()">{{ retryText() }}</button>
         </div>
       }
     }
@@ -134,7 +142,12 @@ export class TmLazyPickerPage {
   readonly #ref: TmModalRef<unknown> = inject(TmModalRef);
   readonly #pages: readonly ɵTmPickerPages[] = inject(ɵTM_PICKER_PAGES, { optional: true }) ?? [];
   readonly #telemetry = inject(TmTelemetry);
+  /** The modal's injector, the parent of the loaded page's, and what the retry rule reads. */
+  readonly #injector = inject(Injector);
   readonly #context = (inject(TM_MODAL_DATA) as TmEntityPickerPageData).context as TmEntityPickerContext;
+
+  /** What the page's failed load rejected with, which decides what Try again does. */
+  #error: unknown = null;
 
   /** Whether the shim is torn down, so a late load renders nothing. */
   #destroyed = false;
@@ -167,7 +180,7 @@ export class TmLazyPickerPage {
     this.retryText = localization.ɵtext('tm.errors.retry');
     // --- The page's depth: one more than the picker pages open beneath it ---
     openPages.add(this);
-    this.pageInjector = Injector.create({ providers: [{ provide: ɵTM_PICKER_DEPTH, useValue: openPages.size }], parent: inject(Injector) });
+    this.pageInjector = Injector.create({ providers: [{ provide: ɵTM_PICKER_DEPTH, useValue: openPages.size }], parent: this.#injector });
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       openPages.delete(this);
@@ -182,11 +195,11 @@ export class TmLazyPickerPage {
       const picked = result.via === 'api' && result.value !== null && result.value !== undefined;
       this.#telemetry.event('tm.entity.picker-page', { page: this.#context.kind, outcome: picked ? 'picked' : 'dismissed' });
     });
-    void this.load();
+    void this.#load();
   }
 
   /** Loads the page the context names and shows it, or offers a retry when it fails to load. */
-  protected async load(): Promise<void> {
+  async #load(): Promise<void> {
     this.state.set('loading');
     // Advanced search is the search family's; Create and Edit the details family's: the last provider's, else the built-in one.
     const family = this.#context.kind === 'search' ? 'search' : 'details';
@@ -194,8 +207,9 @@ export class TmLazyPickerPage {
     let page: Type<unknown>;
     try {
       page = await loader();
-    } catch {
+    } catch (error: unknown) {
       if (!this.#destroyed) {
+        this.#error = error;
         this.state.set('failed');
       }
       return;
@@ -206,6 +220,19 @@ export class TmLazyPickerPage {
     this.#shown = true;
     this.page.set(page);
     this.state.set('ready');
+  }
+
+  /**
+   * Try again: the page again in place, unless a module failed to load,
+   * when the failure stays, announced again, as the document is not the
+   * modal's to reload.
+   */
+  protected retry(): void {
+    if (ɵtmRetryInPlace(this.#injector, this.#error, false)) {
+      void this.#load();
+    } else {
+      void this.#injector.get(LiveAnnouncer).announce(this.failedText(), 'polite');
+    }
   }
 
   /** Closes the modal with no pick. */

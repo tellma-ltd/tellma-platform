@@ -98,6 +98,7 @@
     --field-label-gap-sm: 4px;
     --field-label-gap-lg: 7px;
     --field-label-font-size: 13px;
+    --field-label-line-height: var(--leading-body);
     --field-hint-font-size: var(--text-xs);
     --field-error-icon-size: 13px;
     --field-option-height: 30px;
@@ -230,6 +231,7 @@
     --page-header-row-gap: 8px;
     --page-header-gap: 8px;
     --page-header-title-font-size: 16px;
+    --page-header-title-line-height: 28px;
     --page-header-back-font-size: 13px;
     --page-header-separator-size: 14px;
     --description-list-label-font-size: 12px;

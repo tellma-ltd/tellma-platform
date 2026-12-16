@@ -35,13 +35,16 @@
 
 /* ---- The scroller and the table ---- */
 
-/* A stable gutter, so a scrollbar that comes and goes never moves the
-   columns. */
+/* Stable gutters without scrollbar-gutter: Chromium opens a right-to-left
+   scroller whose reserved gutter holds no scrollbar scrolled by the
+   gutter's width, its first columns out of reach. The component leaves a
+   vertical scrollbar's width free at the columns' end instead, whether or
+   not one shows, so a scrollbar that comes and goes never moves them; the
+   room it leaves paints as the body. */
 .tm-pivot__scroller {
   box-sizing: border-box;
   block-size: 100%;
   overflow: auto;
-  scrollbar-gutter: stable;
   background: var(--pivot-leaf-bg);
 }
 
@@ -312,6 +315,20 @@
   font-size: var(--pivot-font-size);
   font-weight: var(--pivot-total-font-weight);
   font-variant-numeric: tabular-nums;
+}
+
+/* The gutter probe: hidden, out of the flow, its vertical scrollbar always
+   shown, so the component reads a scrollbar's width (0 where scrollbars
+   overlay the content) before the scroller shows one. */
+.tm-pivot__gutter {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+  overflow-y: scroll;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* ---- Forced colors: rules and states keep system colours ---- */

@@ -191,6 +191,9 @@ function mirrorSegments(text: string, problems: readonly TmQxDiagnostic[], tint:
         [attr.aria-label]="ariaLabel() ?? null"
         [attr.aria-describedby]="describedByAttr()"
         [attr.aria-invalid]="ariaInvalid() ? 'true' : null"
+        (beforeinput)="onBeforeInput($event)"
+        (dragstart)="dragging = true"
+        (dragend)="dragging = false"
         (input)="onInput($event)"
         (keydown)="onKeydown($event)"
         (scroll)="syncScroll()"
@@ -323,6 +326,14 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
 
   /** Whether the editor itself is editing the textarea, so the input it causes is not a user's. */
   #editing = false;
+
+  /**
+   * Whether a drag from the textarea itself is under way, from its
+   * dragstart to its dragend, which fire on the textarea wherever the drop
+   * lands: its drop back into the textarea, a move or a copy, stays the
+   * browser's.
+   */
+  protected dragging = false;
 
   // ---- TmFormFieldControl ----
   /** The editor draws its own box. */
@@ -510,12 +521,7 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
       return;
     }
     const textarea = this.textareaRef().nativeElement;
-    const caret = this.focused ? textarea.selectionEnd : textarea.value.length;
-    const plan = ɵtmQxPlanInsert(textarea.value, caret, text);
-    this.#replace(plan.at, plan.at, plan.added);
-    textarea.setSelectionRange(plan.start, plan.end);
-    this.#tintSpan({ start: plan.start, end: plan.end });
-    this.#telemetry.event('tm.queryex.insert', { via: 'keyboard' });
+    this.#insert(this.focused ? textarea.selectionEnd : textarea.value.length, text, 'keyboard');
   }
 
   /** Checks the draft again at once. */
@@ -550,6 +556,28 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
   }
 
   // ---- Events ----
+
+  /**
+   * Places a drop from outside the textarea as `tmQxInsert` would, spaces
+   * and all, as one native edit in place of the browser's, so one undo takes
+   * the whole drop back. A drop the engine does not let the editor cancel,
+   * and a drag from the textarea itself (a move, which the browser has
+   * already cut, or a copy), are left to the browser and re-spaced once they
+   * land.
+   *
+   * @param event - The beforeinput event.
+   */
+  protected onBeforeInput(event: InputEvent): void {
+    if (event.inputType !== 'insertFromDrop' || !event.cancelable || this.dragging) {
+      return;
+    }
+    // A textarea's drop carries its plain text; the caret is already where it lands.
+    const text = event.data ?? event.dataTransfer?.getData('text/plain') ?? '';
+    if (text !== '') {
+      event.preventDefault();
+      this.#insert(this.textareaRef().nativeElement.selectionStart, text, 'drop');
+    }
+  }
 
   /**
    * Mirrors the textarea into the value, and re-spaces a drop.
@@ -618,6 +646,20 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
   // ---- Internals ----
 
   /**
+   * Inserts text at a caret without splitting a token, as one native undo
+   * step, and leaves it selected and tinted.
+   *
+   * @param caret - Where it goes.
+   * @param text - The text.
+   * @param via - How it came: from the keyboard's insertion, or a drop.
+   */
+  #insert(caret: number, text: string, via: 'keyboard' | 'drop'): void {
+    const plan = ɵtmQxPlanInsert(this.textareaRef().nativeElement.value, caret, text);
+    this.#replace(plan.at, plan.at, plan.added);
+    this.#landed(plan, via);
+  }
+
+  /**
    * Writes the textarea's text into the value and the draft at once.
    *
    * @param value - The text.
@@ -644,9 +686,12 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
     this.#editing = true;
     try {
       // insertText is the one edit a script makes that joins the native undo stack.
-      const native = text !== '' && document.execCommand('insertText', false, text);
-      if (!native) {
+      if (text === '' || !document.execCommand('insertText', false, text)) {
         textarea.setRangeText(text, start, end, 'end');
+      }
+      // Without an edit, or with one made inside a drop's beforeinput, where Firefox fires no
+      // input event, the value has not followed the textarea yet.
+      if (textarea.value !== this.value()) {
         this.#write(textarea.value);
       }
     } finally {
@@ -656,8 +701,9 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
   }
 
   /**
-   * Re-spaces a native drop as `tmQxInsert` would have placed it, with one
-   * more native edit: undo first takes back the spaces, then the drop.
+   * Re-spaces a native drop, a move within the textarea, as `tmQxInsert`
+   * would have placed it, with one more native edit: undo first takes back
+   * the spaces, then the move.
    *
    * @param before - The text before the drop.
    * @param after - The text after it.
@@ -698,20 +744,21 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
       }
       this.#replace(start, after.length - end, plan.text.slice(start, plan.text.length - end));
     }
-    this.textareaRef().nativeElement.setSelectionRange(plan.start, plan.end);
-    this.#tintSpan({ start: plan.start, end: plan.end });
-    this.#telemetry.event('tm.queryex.insert', { via: 'drop' });
+    this.#landed(plan, 'drop');
   }
 
   /**
-   * Tints a span for a moment.
+   * Selects an insertion that has landed, tints it for a moment, and counts it.
    *
-   * @param span - The span.
+   * @param span - Where it landed.
+   * @param via - How it came: from the keyboard's insertion, or a drop.
    */
-  #tintSpan(span: TmSpan): void {
+  #landed({ start, end }: TmSpan, via: 'keyboard' | 'drop'): void {
+    this.textareaRef().nativeElement.setSelectionRange(start, end);
     clearTimeout(this.#tintTimer);
-    this.#tint.set(span);
+    this.#tint.set({ start, end });
     this.#tintTimer = setTimeout(() => this.#tint.set(null), TINT_MS);
+    this.#telemetry.event('tm.queryex.insert', { via });
   }
 
   /**

@@ -47,6 +47,7 @@ import {
   TmServerText,
   TmTelemetry,
   TmUrls,
+  ɵtmRetryInPlace,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
@@ -174,9 +175,6 @@ export interface TmDetailsTitle {
   /** The plain text, which the document title takes; empty while unknown. */
   readonly text: string;
 }
-
-/** A failed layout load, as an error the page's error state describes. */
-const LAYOUT_FAILED = (): TmApiError => new TmApiError({ kind: 'offline', code: 'layout-not-loaded' });
 
 // Spec 0031 §13: the page state is held in memory per tab, and a snapshot is
 // only ever remembered through the restore chunk, which the host loads
@@ -1150,12 +1148,19 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Reads the record again: in view mode the whole record, in edit mode its
    * related rows and extras only; a new record has nothing to read again.
-   * After a failed layout load, loads the layout again too.
+   * After a failed layout load, loads the layout again too; after a module
+   * of the layout's that failed to load, a refresh with no options, which is
+   * the user's own, loads the document again instead, since the module
+   * stays failed for the life of its document, and a refresh with options,
+   * or one while the browser is offline, does nothing.
    *
    * @param options - `quiet` shows no progress bar and no busy state; `background` marks the read as background work, which renews no session.
    */
   refresh(options?: TmDetailsRefreshOptions): void {
     if (this.#layoutFailure() !== null) {
+      if (!ɵtmRetryInPlace(this.#injector, this.#layoutFailure(), !options)) {
+        return;
+      }
       this.#layoutFailure.set(null);
       void this.#loadLayout(untracked(this.#setupOf().layout));
     }
@@ -1618,9 +1623,12 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         }
         this.#layout.set(typeof loaded === 'function' ? loaded : loaded.default);
       }
-    } catch {
+    } catch (error: unknown) {
       if (run === this.#layoutRun) {
-        this.#layoutFailure.set(LAYOUT_FAILED());
+        // A failed layout load, as an error the page's error state describes; it
+        // keeps what the load rejected with as its message, by which a refresh
+        // tells a module that failed to load from any other failure.
+        this.#layoutFailure.set(new TmApiError({ kind: 'offline', code: 'layout-not-loaded', message: String(error) }));
       }
     }
   }

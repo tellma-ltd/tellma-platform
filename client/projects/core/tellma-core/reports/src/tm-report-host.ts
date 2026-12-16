@@ -651,9 +651,10 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
       block-size: 100%;
     }
 
-    /* The bar's room while its code loads: one line of fields. */
+    /* The bar's room while its code loads: one line of sm fields, each a label line over its control,
+       and the bar's end padding. */
     .tm-report-host__parameters {
-      block-size: calc(var(--field-height) + var(--field-label-font-size) * 1.5 + var(--field-label-gap) + var(--space-3));
+      block-size: calc(var(--field-label-font-size) * var(--field-label-line-height) + var(--field-label-gap-sm) + var(--field-height-sm) + var(--space-3));
     }
 
     .tm-report-host__output {
@@ -688,19 +689,21 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
       margin: 0;
     }
 
+    /* Centred at its own width in either direction: both inline insets at zero, the margins sharing the rest. */
     .tm-report-host__slow {
       position: absolute;
       inset-block-end: var(--space-3);
-      inset-inline-start: 50%;
+      inset-inline: 0;
       z-index: 1;
       display: flex;
       align-items: center;
       gap: var(--space-2);
+      inline-size: fit-content;
+      margin-inline: auto;
       padding: var(--space-1) var(--space-2);
       border-radius: var(--radius-md);
       background: var(--surface-card);
       box-shadow: var(--shadow-md);
-      transform: translateX(-50%);
     }
 
     /* The notice strip: one 32 px row over the output's top edge. */

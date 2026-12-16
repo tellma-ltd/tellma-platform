@@ -14,6 +14,7 @@ import { page } from 'vitest/browser';
 
 import { TM_T17_DOCS, TM_TEST_SUB } from '../../src/routes/tm-app.testing.util';
 import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import {
   type TmAttentionRig,
   tmAttentionRig,
@@ -28,7 +29,8 @@ import { TmNotificationSettingsPage } from './tm-notification-settings-page';
 
 // The Notifications section of My settings in a whole test app entered into
 // tenant 17: the body's chunk behind the shell, with its failure views and
-// a skeleton that never shifts, the cards, the cells and
+// a skeleton that never shifts, Try again after a module that failed to
+// load (the document again, unless offline), the cards, the cells and
 // their defaults, the whole-set save after the wait with one save in flight,
 // a change sent when the section leaves or the page hides, the stored rows
 // of types the bundle does not know, the save status and Try again, a
@@ -198,6 +200,44 @@ describe('tm-notification-settings', () => {
     expect(bodies(rig, 'notification-preferences/get')).toHaveLength(1);
   });
 
+  it("loads the document again on Try again after the body's module failed to load, importing nothing more in place", async () => {
+    const page = new TmFakeSessionHost();
+    const load = vi.fn(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await tmAttentionRig({}, { notificationTypes: TYPES }, [
+      { provide: TM_NOTIFICATION_SETTINGS_LOAD, useValue: load },
+      tmFakeSessionHostProvider(page),
+    ]);
+    const fixture = TestBed.createComponent(Host);
+    const host = fixture.nativeElement as HTMLElement;
+    await tmSettleUntil(() => routeError(host) !== null);
+
+    routeError(host)!.querySelector('button')!.click();
+    await tmSettle();
+    expect([page.reloads, load.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("keeps the offline view on Try again after the body's module failed to load while the browser is offline", async () => {
+    const page = new TmFakeSessionHost();
+    const load = vi.fn(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await tmAttentionRig({}, { notificationTypes: TYPES }, [
+      { provide: TM_NOTIFICATION_SETTINGS_LOAD, useValue: load },
+      tmFakeSessionHostProvider(page),
+    ]);
+    const fixture = TestBed.createComponent(Host);
+    const host = fixture.nativeElement as HTMLElement;
+    await tmSettleUntil(() => routeError(host) !== null);
+
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      routeError(host)!.querySelector('button')!.click();
+      await tmSettle();
+    } finally {
+      offline.mockRestore();
+    }
+    expect([page.reloads, load.mock.calls.length]).toEqual([0, 1]);
+    expect(routeError(host)!.textContent).toContain("You're offline");
+  });
+
   it("says the client was updated when the body's chunk does not load and the worker has an update", async () => {
     await tmAttentionRig({}, { notificationTypes: TYPES }, [
       { provide: TM_NOTIFICATION_SETTINGS_LOAD, useValue: () => Promise.reject(new Error('The chunk is gone.')) },
@@ -228,6 +268,25 @@ describe('tm-notification-settings', () => {
     routeError(host)!.querySelector('button')!.click();
     await tmSettleUntil(() => host.querySelector('.tm-notification-settings__card') !== null);
     expect(routeError(host)).toBeNull();
+  });
+
+  it("loads the document again on Try again after the error views' module failed to load after a failed read, reading nothing more", async () => {
+    const page = new TmFakeSessionHost();
+    const rig = await tmAttentionRig({}, { notificationTypes: TYPES }, [
+      { provide: TM_NOTIFICATION_SETTINGS_ERRORS_LOAD, useValue: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')) },
+      tmFakeSessionHostProvider(page),
+    ]);
+    rig.api.respond('notification-preferences/get', () => {
+      throw new TmApiError({ kind: 'server', status: 500 });
+    });
+    const fixture = TestBed.createComponent(Host);
+    const host = fixture.nativeElement as HTMLElement;
+    await tmSettleUntil(() => routeError(host) !== null);
+    const reads = bodies(rig, 'notification-preferences/get').length;
+
+    routeError(host)!.querySelector('button')!.click();
+    await tmSettle();
+    expect([page.reloads, bodies(rig, 'notification-preferences/get').length]).toEqual([1, reads]);
   });
 
   it('keeps the skeleton cards in place from the shell to the body, and the loaded cards at their width', async () => {
@@ -760,7 +819,7 @@ describe('tm-notification-settings-page', () => {
     expect(context.actions()).toEqual([]);
     chunk.reject(new Error('The chunk is gone.'));
     await tmSettleUntil(() => context.status() === 'error');
-    expect(context.errors()).toEqual([{ source: 'request', code: 'offline', message: "Check your connection. We'll keep trying." }]);
+    expect(context.errors()).toEqual([{ source: 'request', code: 'offline', message: 'Check your connection, then try again.' }]);
   });
 
   it('publishes a settings context whose state says whether a change is unsaved', async () => {
