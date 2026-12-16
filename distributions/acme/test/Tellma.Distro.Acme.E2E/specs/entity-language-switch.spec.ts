@@ -36,10 +36,12 @@ import { restoreLanguage, storedLanguage } from '../support/shell';
 const NAME_COLUMN: Readonly<Record<AcmeLanguage, string>> = { en: 'Name', ar: 'الاسم' };
 
 test.describe('entity language switch', () => {
-  /** The shared principal's stored language as the flow found it. */
-  let language: string | null = null;
+  /** The shared principal's stored language as the flow found it; `undefined` until it is read. */
+  let language: string | null | undefined;
 
   test.beforeEach(async ({ page, cast }) => {
+    // Unread until this flow reads it, so a failed read restores nothing.
+    language = undefined;
     await signInAs(page, cast.user);
     language = await storedLanguage(page.context());
     await holdUserWrites(page.context());
@@ -48,11 +50,13 @@ test.describe('entity language switch', () => {
   // The page closes while the locale write is held, so the write it would
   // flush as it goes never reaches the user's stored language; then the
   // stored language goes back as the flow found it, in case a write got past
-  // the hold.
+  // the hold. A flow that never read the stored language writes none back.
   test.afterEach(async ({ page }) => {
     const context = page.context();
     await releaseUserWrites(page);
-    await restoreLanguage(context, language);
+    if (language !== undefined) {
+      await restoreLanguage(context, language);
+    }
   });
 
   test('the customers grid re-renders its labels and names in the other language with no request', async ({

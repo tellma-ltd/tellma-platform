@@ -165,3 +165,128 @@ are 46 px (spec 0030 §3.2) and the trailing group is `flex: none`:
   failed (the first-load flake under Open risks); `entity-language-switch.spec` alone,
   `--repeat-each 5`: 20 passed.
 - `search-geometry.spec` is unchanged (PC-F133 dropped), so it was not run.
+
+## Review 1
+
+Reviewed commit a70988b0 by reading the diff, the five LEDGER rows (PC-F218, PC-F133, PC-F184,
+PC-F189, PC-F161), D-517 and D-527, spec 0035 §6.2 and §11.4, spec 0027 §3.3, §9.4 and its
+decisions record, spec 0030 §3.1-§3.2, PLAN.md §6-§7, PC-B11's E2E-3 finding and verdict, and the
+code the changes touch (`ɵtmRememberDetailsSnapshot` in `tm-details-restore.ts`, the `embeds`
+member of `TmEntityDeclaration`, `tm-launcher-panel.ts`'s use of the matches, `tmEmitCss`'s
+`[data-theme=dark]` block, the Acme e2e `restoreLanguage`, `storedLanguage`, `holdUserWrites`,
+`releaseUserWrites` and `switchLanguage` helpers, and the Acme credit-review synonyms in
+`Strings.resx` and `Strings.ar.resx`). Nothing was built or run (D-424). The only CI run of
+pc/PC-FB10 (49717432755) was skipped, so there is no CI evidence for this commit yet.
+
+Confirmed and not raised:
+- **PC-F218 does what E2E-3 asked.** The dashboard declaration has no related lists, so before
+  this commit the details snapshot's `shows` held nothing and a `core.Report` write never marked
+  it. With `embeds: ['core.Report']` the snapshot's `shows` is `['core.Report']` at both the leave
+  and the re-remember at open, so a return after a report write reads `dashboards/get` again, as
+  spec 0035 §11.4 says ("The details host's own snapshot is stale too, so the dashboard
+  re-reads"), and §6.2's re-read applies the new `view`. The new page test would fail without the
+  member: the second `dashboards/get` never comes. The `acme.Invoice` half checks that only a
+  report write triggers it.
+- **D-527 is recorded correctly.** `budgetsInKb['.']` goes from 58.1 to 58.2, and the budgetNotes
+  entry cites the ruling, the measurement (58.11 against 58.10, +0.01 KB), the gzip-9 figure
+  against the 58.5 `capsInKb` error cap, and the savings search. That matches the D-519 entry
+  before it. Acme budgets are unchanged and within their lines.
+- **PC-F184's tier loop is correct.** Labels and titles come before synonyms in `raw`, so the
+  `synonym` flag (`i >= candidate.terms.length`) and the dedupe line up. `best` only improves. A
+  term is tried for contains only when it can still improve on `best`. A synonym prefix match
+  (tier 1) beats a label contains match (tier 2), so the class still comes first. Each candidate
+  is pushed once. `match` stays `'prefix'` for tiers 0-1, so create rows and `<mark>` segments are
+  unchanged. The work test still counts one fold per build. The perf spec builds through
+  `tmLauncherCandidates`, so it needs no change.
+- **The deviation from 0027 §9.4 is sound in both languages.** §9.4's worked example still holds:
+  `inv` gives Sales invoices, its create row, then the pin (all tier 0); `زبائن` still finds
+  Customers. §3.3's examples hold too. In Arabic, the English label is a label (tier 0) and the
+  English synonyms are synonyms (tier 1). The real departure is the one the implementer names: a
+  pin or recent page matched by its title now comes before an entry found only through a
+  synonym. Spec 0027's decisions record rejects "a ranked engine", but this is a two-tier split
+  inside each class, not a scoring engine. The orchestrator needs to record it as a proposed
+  0027 §9.4 update.
+- **The e2e expectation changes are legitimate.** In `report-keyboard.spec` the Down-arrow loop
+  could only hide the defect. The new assertion, that the report is active when the list opens,
+  is stricter, and in Arabic it fails if the fix regresses. In English the credit review page
+  never matched "Credit exposure" (no single term holds both tokens), so English loses nothing.
+  `launcher.spec`'s synonym flow had to change: "exposure" now correctly ranks the report (label
+  "Credit exposure") first. "limits" and "حدود" are only in the credit-review synonyms
+  (`Acme_CreditReview_Synonyms`), and no Acme or core launcher string starts with either word.
+  The flow still proves a synonym finds the page and Enter opens it. The unit test covers a
+  synonym that is ranked second.
+- **PC-F189.** The stored language is read before `holdUserWrites`, so no held write can skew
+  it. The restore goes through `context.request` after `releaseUserWrites` has closed the page
+  and unrouted, then reads the value back. Each language has its own cast user (`CASTS[lang]`),
+  so the two projects never restore each other's user. The shared `switchLanguage` in
+  `support/reports.ts` is identical to the removed copy.
+- **PC-F161: the helper waits for the right things, and the dark runs hit dark tokens.**
+  `tmEmitCss` puts the dark scheme in `[data-theme=dark]` after `:root`, at equal specificity, in
+  `@layer tm.base`. A scan that asserts both `data-theme="dark"` on `<html>` and a resolved
+  `--surface-page` therefore runs on the dark values. Each of the five specs sets the theme after
+  its app starts: zone prompt after `setUp`, support request details after `render`,
+  notification settings after `setUp` (and Arabic's `setLanguage` comes later, where the scan's
+  attribute check would catch any rewrite). The helper settles, then waits for every finite
+  animation document-wide, which covers the backdrop and the modal fade, and skips cancelled
+  ones (`.catch`). Infinite shimmers are excluded. The sweep is complete: after this commit
+  `axe.run` occurs only in the helper and in the e2e `tm-axe.ts`, and the only other unit spec
+  that sets `data-theme` (`tm-chart`, `tm-theme`, `tokens`) runs no axe.
+- **AGENTS.md / PLAN.md §7.1 item 5.** The new util and the new members have TSDoc, and the
+  sections have inline comments. No spec, PC or decision ids appear in code comments, TSDoc or
+  test names. budgetNotes cites D-527, as the ledger row and the D-519 precedent require.
+- **Tests run (item 4).** The list covers every touched suite: the launcher index and nav terms,
+  the dashboard page, the five a11y suites (run again after the helper), the launcher, shell,
+  dashboards and reports suites, size:check, api:check, the Acme Release budgets, and the three
+  touched Acme e2e specs at `--repeat-each 3` in both projects. Two flakes were reported, both
+  unrelated to the change:
+  - `tm-reports-page.spec` hit a first-read timeout in the 21-file run and passed 7/7 alone.
+  - `entity-language-switch` hit a first-load `settleSearch` timeout once before the switch, and
+    passed 20/20 at `--repeat-each 5`.
+  If either shows in CI, D-517's root-cause-or-quarantine rule applies.
+- **The PC-F133 drop is justified by its measurements.** They agree with spec 0030 §3.2: below
+  `sm` the controls are 46 px and row 2 is a fixed `nowrap` line. A trailing group of 361 px
+  (Refresh, pager, separator, view toggle) on a 370 px row leaves the leading slot only its
+  padding at 390 px, and at 360 px the trailing group alone overflows. Each remedy the
+  implementer lists changes a §3.2 rule (control size, a second line, moving controls into More,
+  or a selection bar that covers the trailing group), so this is a layout ruling for Ahmad, as
+  D-517 allows. The finding that Create and More are clipped below `sm` even with nothing
+  selected is the same root cause, and it is the larger defect. PC-F133's row should be widened
+  to say so when it returns to `todo`, rather than filing a separate row. I could not confirm the
+  pixel figures without running the probe.
+
+### Findings
+
+R1-1 (minor). `distributions/acme/test/Tellma.Distro.Acme.E2E/specs/entity-language-switch.spec.ts:40,44,55`.
+`language` is a describe-scoped `let`, initialised once to `null` and only overwritten by a
+successful `storedLanguage` read. Playwright runs `afterEach` even when `beforeEach` fails. If the
+first test in a worker signs in but its `storedLanguage` read fails (for example a timeout under
+load, the same load the open risk describes), `afterEach` calls `restoreLanguage(context, null)`.
+That POSTs `{ reset: ['Language'] }` and resets a user's language that the flow never read, which
+is the kind of cross-spec language leak PC-F189 exists to stop. In a later test, the stale value
+from the previous test is harmless, because it is the same user. Fix: in `beforeEach`, set
+`language = undefined` before signing in (type `string | null | undefined`), and in `afterEach`
+call `restoreLanguage` only when `language !== undefined`. `report-geometry.spec.ts` and
+`dashboard-geometry.spec.ts` follow the same pattern and could take the same guard, but they are
+outside this batch.
+
+### Responses
+
+R1-1: fixed in `PC-FB10: fix1`, as suggested. `language` is now `string | null | undefined`, with no
+initial value. Each `beforeEach` sets it to `undefined` before signing in, so a value from an
+earlier test cannot stand in for this one. `afterEach` still releases the held writes and closes
+the page, but calls `restoreLanguage` only when `language !== undefined`. A flow whose
+`storedLanguage` read never completed therefore writes nothing back. The comment above `afterEach`
+says so. `report-geometry.spec.ts` and `dashboard-geometry.spec.ts` are left as they are, as the
+finding says they are outside this batch. Checks: Acme E2E `lint` (prettier check) and
+`typecheck` pass. `entity-language-switch.spec` on chromium and chromium-ar with
+`--repeat-each 3 --retries 0`, run twice:
+- First run: 5 of 12 passed. Six of the seven failures were `switchLanguage` waiting 15 s for
+  `<html lang>` to change after the language item was clicked (all six grid tests). The seventh was
+  the first-load `settleSearch` timeout under Open risks. Every test took 26 to 37 s, against 15 to
+  23 s in every other run of this spec, so the machine was under heavy load. The guard cannot reach
+  a test's body: it only decides whether `afterEach` writes the language back.
+- The same command again, with nothing changed: 12 of 12 passed, each test in 15 to 20 s.
+
+The switch's 15 s wait failing under load is a second load-sensitive point in this spec, next to
+the first-load one. CI should show whether either recurs.
+
