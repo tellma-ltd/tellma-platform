@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { TmApiError } from '../api/tm-api-error';
+import { tmIsChunkError } from '../app/tm-chunk-error';
 import type { TmErrorRecord, TmErrorSource } from './tm-error-handler';
 
 // What the telemetry pipeline does with one error (spec 0026 §4.1-§4.3): the
@@ -11,9 +12,6 @@ import type { TmErrorRecord, TmErrorSource } from './tm-error-handler';
 // the message and the reduction of the stack, the record the tab keeps for
 // the dump, and the throttles on what is sent. It is part of the pipeline's
 // lazy chunk: only the pipeline imports it.
-
-/** What a module that failed to load throws, in each engine. */
-const CHUNK_LOAD = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
 
 /** The browser's notice that a resize observer's callbacks did not settle in one frame. */
 const RESIZE_OBSERVER = /ResizeObserver loop/;
@@ -199,7 +197,8 @@ export function tmErrorClass(error: unknown): string {
     return 'TmApiError';
   }
   const message = messageOf(error);
-  if (message !== undefined && CHUNK_LOAD.test(message)) {
+  // The same test as Try again's, so every failure the app treats as a module's is classed as one.
+  if (message !== undefined && tmIsChunkError(message)) {
     return 'ChunkLoadError';
   }
   if (typeof error === 'object' && error !== null) {
