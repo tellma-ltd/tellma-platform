@@ -5,7 +5,7 @@
 
 import { EventEmitter } from 'node:events';
 
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, onTestFinished, vi } from 'vitest';
 import type { ReportedHookContext, TestCase, TestModule, TestProject, Vitest } from 'vitest/node';
 
 import { TM_VITEST_BROWSER_PORT, tmVitestConfig } from './index.js';
@@ -398,10 +398,28 @@ describe('the Vitest preset', () => {
     expect(tmVitestConfig().test).toMatchObject({ restoreMocks: true, unstubGlobals: true, unstubEnvs: true });
   });
 
-  it('start the browser server below every ephemeral port range, moving on from a port in use', () => {
+  it('start the browser server below every default ephemeral port range, moving on from a port in use', () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv('TELLMA_VITEST_BROWSER_PORT', undefined);
     expect(tmVitestConfig().test?.browser?.api).toEqual({ port: TM_VITEST_BROWSER_PORT, strictPort: false });
     // Linux hands out ephemeral ports from 32768, Windows and macOS from 49152; Windows reserves its blocks from its range.
     expect(TM_VITEST_BROWSER_PORT).toBeGreaterThan(1023);
     expect(TM_VITEST_BROWSER_PORT).toBeLessThan(32_768);
+  });
+
+  it('start the browser server on the port TELLMA_VITEST_BROWSER_PORT names, and refuse one that is not a port', () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv('TELLMA_VITEST_BROWSER_PORT', ' 24315 ');
+    expect(tmVitestConfig().test?.browser?.api).toEqual({ port: 24_315, strictPort: false });
+    vi.stubEnv('TELLMA_VITEST_BROWSER_PORT', '');
+    expect(tmVitestConfig().test?.browser?.api).toEqual({ port: TM_VITEST_BROWSER_PORT, strictPort: false });
+    for (const value of ['31315x', '0', '65536', '-1']) {
+      vi.stubEnv('TELLMA_VITEST_BROWSER_PORT', value);
+      expect(() => tmVitestConfig()).toThrow(`TELLMA_VITEST_BROWSER_PORT must be a port number from 1 to 65535, not '${value}'.`);
+    }
   });
 });
