@@ -386,6 +386,38 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-537 — PC-FB16: Enter on a search row (question for Ahmad) (2026-12-16)
+
+PC-F135 asks that pressing Enter on a highlighted search row show the details page in the first frame. PC-FB16 dropped it, for two reasons:
+
+- **The route host always waits one task.** It waits on a dynamic `import()`, so frame 1 can only show the skeleton. Fixing that needs a synchronous path in `tm-route-host.ts`. That file is in the core primary bundle, whose first-frame budget is at 56.60 of its 56.6 ceiling after PC-FB13.
+- **Preloading the record's get conflicts with 0024 §9.4.** §9.4 says a preload runs no resolver, and the highlight's preload would need to fetch the record.
+
+**Questions for Ahmad:**
+- **Ceiling:** should corePrimaryFirstFrame have room for a synchronous route-host path?
+- **Spec:** may a highlight preload fetch the record, as an amendment to 0024 §9.4?
+- **Otherwise:** if neither, is frame 3 accepted for Enter, so the search-feedback probe can expect it and lose its `@quarantine`?
+
+Process note: PC-FB16's implementer also ran a read-only `git stash list`, which D-444 forbids. It's recorded in reviews/PC-FB16.md and under D-528.
+
+## D-536 — PC-FB15: session checks on cookie use, and the state-tests tenant (2026-12-16)
+
+- **The identity cookie is checked on every use.** An identity sign-in cookie is now checked against the session registry every time it's used. A cookie whose session has ended or been pruned is refused and deleted. This replaces the ticket store that 0003 §7.3 and §17 deferred. It costs one indexed read per cookie authentication, which also goes against 0003 §12's rule that the database is touched only at login, issuance and refresh. **Should 0003 §7.3, §12 and §17, and ARCHITECTURE.md, record this?**
+- **The migrator refuses a diverged history (PC-F140).** The migrator now refuses a database whose migration history has diverged from its own, before applying anything. That's a product rule beyond 0011 §8. **Accept it into 0011 §8?**
+- **A state-tests tenant and principal for the e2e host.** The Acme e2e host gains a dev principal, `state@localhost`, and a tenant 9 for flows that change tenant state. Tests change that state through the migrator's `set-state`, not the control-plane API. 0025 §14's 15 s ReadOnly bound can't hold by design: 0011's registry refreshes every 15 s, and 0025's leader jitter adds up to 10 s, for about 25 s in the worst case. Review 1 also found that the nightly `@perf` twin asserted 30 s, not 15 s as first recorded here. In fix1 the twin asserts the designed worst case, and the PR-tier flow waits up to 30 s. **Which should change: 0025 §14's 15 s, the refresh interval, or the jitter?**
+- **PC-F147 adds no flow.** The step-up round trip through the virtual authenticator already runs in six specs. The General settings save is still uncovered, and HUMAN-TESTING.md now says so.
+- **Two limits on local repeat runs.**
+  - session-sign-out can't pass `--repeat-each 3` in one host run, because the engine allows 5 sign-in codes per user per hour.
+  - Flows that share a principal need `--workers 1`.
+
+## D-535 — PC-FB14: pivot widths when the column set changes (2026-12-16)
+
+- **The question (PC-FB14 R1-2).** Does a later result that changes the pivot's column-slot count, such as a new period or a parameter change, count as a new layout?
+- **What 0034 §6.2 says.** It gives no exception: within a layout, measure widths only grow.
+- **My ruling.** A change in slot count is not a new layout. Every surviving measure or slot keeps its held width, matched by key, and only new slots are planned. That holds if it fits the pivot's 14.5 KB ceiling. If it doesn't fit, PC-FB14 keeps the re-plan and the question goes to Ahmad.
+- **What stays as it was.** Expanding or collapsing a column still re-plans every measure's width. That behaviour is older than this batch, so it is left as it is.
+- **The pivot ceiling.** It rose from 14.1 to 14.5 KB, with 14.38 measured. That is within D-031's limit and under the spec's 15 KB, so it doesn't use D-414's headroom.
+
 ## D-534 — PC-FB13: library budgets and the offline wording (2026-12-16)
 
 - **Library budgets.**
@@ -396,6 +428,10 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
   - PC-F225: the search host has no error view when a chunk fails to load.
   - PC-F226: /admin's and /support's chunk-error views reload the page even when offline.
 - **Question for Ahmad.** The new shared rule reloads the page after a failed module load when online, and keeps the error view when offline. **Should spec 0024 §11 say that, in place of its current offline wording?**
+- **The fix round (fix1).**
+  - **Offline wording.** After a module failure, the offline view now says "Check your connection, then try again.", and Try again while offline announces "You're offline". A request that fails offline keeps 0024 §11's "We'll keep trying". This departs from §11 for chunk failures, so it's part of the question above.
+  - **The picker modal never reloads the page.** It can't tell whether the dialog under it keeps a draft, so after a module failure Try again keeps the error view. **Should it reload when the form underneath has no draft?**
+  - **Two ceilings now sit at their limit.** `corePrimaryFirstFrame` measures 56.60 against its 56.6 ceiling, and `/details` 29.24 against 29.25.
 
 ## D-533 — PC-FB12: leader probe wire fields (question for Ahmad)
 
