@@ -82,20 +82,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         public async Task An_uninitialised_built_in_takes_its_next_due_time_without_firing_and_once_due_fires_as_the_platform()
         {
             // --- The first tick initialises the seeded built-in from the database's clock, in the tenant's zone ---
-            DateTimeOffset before = await DatabaseNowAsync();
-            _ = await TickAsync();
-            DateTimeOffset after = await DatabaseNowAsync();
-
-            // The tick read the database's clock between the two reads, so its next due time is the
-            // expression's next occurrence after one of them: both give the same one unless the
-            // occurrence itself fell between them.
-            Assert.Empty(await JobsOfAsync(FixtureFeature.ProbeScheduleId));
-            Row state = await StateAsync(FixtureFeature.ProbeScheduleId);
-            var builtIn = Cronos.CronExpression.Parse(BuiltInCron);
-            TimeZoneInfo zone = await TenantZoneAsync();
-            DateTimeOffset[] expected = [.. new[] { before, after }.Select(at => builtIn.GetNextOccurrence(at, zone)!.Value.ToUniversalTime()).Distinct()];
-            Assert.Contains(state.Get<DateTimeOffset>("NextDueAt"), expected);
-            Assert.Equal((null, null, null, null), (state["LeaseToken"], state["LastFiredAt"], state["LastScheduledFor"], state["LastSkippedAt"]));
+            await FirstTickInitialisesTheBuiltInAsync();
 
             // --- Once its expression names the last three minutes and its state is behind, the next tick fires it as the platform ---
             (DateTimeOffset minute, string cron, DateTimeOffset next) = await PinnedMinutesAsync();
@@ -109,9 +96,53 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.Equal(
                 (FixtureJobKeys.Probe, nameof(JobStatus.Pending), WellKnownIds.SystemUserId, null, minute),
                 (job.Get<string>("HandlerKey"), job.Get<string>("Status"), job.Get<int>("RunAsUserId"), job["RequestedById"], job.Get<DateTimeOffset>("ScheduledFor")));
-            state = await StateAsync(FixtureFeature.ProbeScheduleId);
+            Row state = await StateAsync(FixtureFeature.ProbeScheduleId);
             Assert.Equal((minute, next, job.Get<int>("Id")), (state.Get<DateTimeOffset>("LastScheduledFor"), state.Get<DateTimeOffset>("NextDueAt"), state.Get<int>("LastJobId")));
             Assert.Null(state["LeaseToken"]);
+        }
+
+        [Fact]
+        public async Task After_a_test_moved_the_tenants_zone_and_the_host_read_it_the_reset_has_the_next_tick_evaluate_in_the_restored_zone()
+        {
+            // --- A test moves the tenant's zone and ticks, so the host reads the moved tag and holds
+            // the zone; a scope begun after it takes the zone from the host ---
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                Sql($"UPDATE [core].[Settings] SET [TimeZone] = N'{RiyadhZone}'; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';"));
+            _ = await TickAsync();
+            await using (AsyncServiceScope scope = await fixture.UserScopeAsync(ActiveUserId))
+            {
+                // Riyadh is three hours ahead of UTC all year, whatever the id the host resolves it by.
+                Assert.Equal(TimeSpan.FromHours(3), scope.ServiceProvider.GetRequiredService<IRequestContextAccessor>().Current.TenantSettings?.TimeZone.BaseUtcOffset);
+            }
+
+            // --- The next test's reset: its first tick evaluates the built-in in the restored zone,
+            // whose 01:00 is not Riyadh's ---
+            await fixture.ResetAsync();
+            await FirstTickInitialisesTheBuiltInAsync();
+        }
+
+        [Fact]
+        public async Task A_tick_on_a_host_that_still_holds_the_tenants_old_zone_fires_in_the_zone_its_batch_commits_under()
+        {
+            // --- The host holds Riyadh: a tick read the moved tag and the zone ---
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                Sql($"UPDATE [core].[Settings] SET [TimeZone] = N'{RiyadhZone}'; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';"));
+            _ = await TickAsync();
+
+            // --- Another instance moves the zone back, and the built-in is uninitialised again; this
+            // host learns of neither until its next batch ---
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                Sql($"UPDATE [core].[ScheduleStates] SET [NextDueAt] = NULL, [LastFiredAt] = NULL, [LastScheduledFor] = NULL, [LastSkippedAt] = NULL, [LeaseToken] = NULL, [LeaseExpiresAt] = NULL WHERE [ScheduleId] = {FixtureFeature.ProbeScheduleId};"),
+                Sql($"UPDATE [core].[JobWorkerState] SET [LastTickAt] = NULL, [LastTickOwner] = NULL;"),
+                Sql($"UPDATE [core].[Settings] SET [TimeZone] = N'{TenantZone}'; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';"));
+
+            // --- The tick's persist finds the settings moved, composes again under the fresh
+            // context, and initialises the built-in in the zone it commits under, whose 01:00 is not
+            // Riyadh's ---
+            await FirstTickInitialisesTheBuiltInAsync();
         }
 
         [Fact]
@@ -916,6 +947,30 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 $"{string.Join(',', pinned.Select(static at => at.Minute).Distinct())} {string.Join(',', pinned.Select(static at => at.Hour).Distinct())} * * *");
             DateTimeOffset next = Cronos.CronExpression.Parse(cron).GetNextOccurrence(minute, TimeZoneInfo.Utc)!.Value;
             return (minute, cron, next);
+        }
+
+        /// <summary>
+        ///     Runs the first tick after a reset and checks that it initialised the seeded built-in
+        ///     without firing it: its next due time is its expression's next occurrence, in the zone the
+        ///     tenant's settings name, after the database's clock.
+        /// </summary>
+        /// <returns>A task that completes when the tick ran and its state was checked.</returns>
+        private async Task FirstTickInitialisesTheBuiltInAsync()
+        {
+            DateTimeOffset before = await DatabaseNowAsync();
+            _ = await TickAsync();
+            DateTimeOffset after = await DatabaseNowAsync();
+
+            // The tick read the database's clock between the two reads, so its next due time is the
+            // expression's next occurrence after one of them: both give the same one unless the
+            // occurrence itself fell between them.
+            Assert.Empty(await JobsOfAsync(FixtureFeature.ProbeScheduleId));
+            Row state = await StateAsync(FixtureFeature.ProbeScheduleId);
+            var builtIn = Cronos.CronExpression.Parse(BuiltInCron);
+            TimeZoneInfo zone = await TenantZoneAsync();
+            DateTimeOffset[] expected = [.. new[] { before, after }.Select(at => builtIn.GetNextOccurrence(at, zone)!.Value.ToUniversalTime()).Distinct()];
+            Assert.Contains(state.Get<DateTimeOffset>("NextDueAt"), expected);
+            Assert.Equal((null, null, null, null), (state["LeaseToken"], state["LastFiredAt"], state["LastScheduledFor"], state["LastSkippedAt"]));
         }
 
         /// <summary>The zone the tenant's settings name, which a schedule without its own follows.</summary>

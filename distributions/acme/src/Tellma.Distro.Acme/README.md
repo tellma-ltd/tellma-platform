@@ -51,7 +51,8 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   step up with a passkey, the two auditors `auditor-en@localhost` and `auditor-ar@localhost`
   (`UserReaders`), whose own preferences the browser suite's flows change, the two expiring
   auditors `expiring-en@localhost` and `expiring-ar@localhost` (`UserReaders`), whose user record
-  only the browser suite's nightly expiry flow edits, in
+  only the browser suite's nightly expiry flow edits, the access tester `access@localhost`
+  (`Sales`), whose memberships only the browser suite's flows over several tabs change, in
   tenant 2 only `sandbox@localhost` (`Sales`), and the service account "Acme Integration"
   (`Sales`, no credentials until a test issues them);
 - two users for the administration pages: `new-user@example.com`, neither invited nor joined, a
@@ -60,7 +61,11 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   `invited-user@example.com`, bound to a subject the identity server does not seed, so it stays
   invited;
 - 20 sales invoices over the invoiced sales centers, the six oldest closed, and the three newest
-  assigned to the administrator the tenant was provisioned with.
+  assigned to the administrator the tenant was provisioned with;
+- one outgoing email, "Your Acme statement" to `accounts@example.com`, queued through the outbox
+  with an HTML body that shows an inline image by `cid:`, so the outgoing emails' pages show a real
+  email's body and attachment; it is due a year after the run, so it waits pending and no host
+  sends it unasked.
 
 Provisioning runs in the migrator, where no identity server is reachable, so the individuals are not
 invited: each is bound to the fixed subject the web host's in-proc identity server seeds for its

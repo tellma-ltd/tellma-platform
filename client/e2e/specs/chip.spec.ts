@@ -190,7 +190,7 @@ test.describe('scroll', () => {
     });
   }
 
-  test('hands focus to the input past the end, and Backspace in the empty input comes back', async ({
+  test('hands focus to the input past the end, Backspace edits its text, and Backspace in the empty input comes back', async ({
     page,
   }) => {
     await page.goto(storyUrl('chip'));
@@ -199,6 +199,15 @@ test.describe('scroll', () => {
     await set.locator('.tm-chip__remove').last().focus();
     await page.keyboard.press('ArrowRight');
     await expect(input).toBeFocused();
+    // --- In text, Backspace deletes a character and the input keeps focus ---
+    await page.keyboard.type('Ad');
+    await page.keyboard.press('Backspace');
+    await expect(input).toHaveValue('A');
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Backspace');
+    await expect(input).toHaveValue('');
+    await expect(input).toBeFocused();
+    // --- Empty, it moves to the last chip ---
     await page.keyboard.press('Backspace');
     expect(await focusedChipText(page)).toBe('Inventory');
     await page.keyboard.press('Backspace');

@@ -190,10 +190,14 @@ namespace Tellma.Testing.Entities
         public int OtherNodeId { get; set; }
     }
 
-    /// <summary>A job entity with a <see cref="long" /> key, whose stack accepts enlisted writes.</summary>
+    /// <summary>
+    ///     A job entity with a <see cref="long" /> key, whose stack accepts enlisted writes and whose rows
+    ///     can be assigned to users, so an enlisted delete deletes their assignments.
+    /// </summary>
     [Table("Shipments", Schema = FixtureSchema.Name)]
     [TableType]
     [Stack(Operations = StackOperations.All | StackOperations.Enlist)]
+    [Assignable]
     public class Shipment : TopLevelEntity<long>, IJobEntity
     {
         /// <summary>The state, <c>varchar(8)</c>.</summary>

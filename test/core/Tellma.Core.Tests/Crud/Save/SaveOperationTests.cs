@@ -363,6 +363,37 @@ namespace Tellma.Core.Tests.Crud.Save
         }
 
         [Fact]
+        public async Task A_null_left_in_a_property_whose_column_admits_none_is_required_at_its_path_and_never_persisted_unless_the_hook_fills_it()
+        {
+            Warm();
+            int before = _rig.Script.Batches.Count;
+            PsDocument nameless = New(-2, "B");
+            nameless.Name = null!;
+
+            // --- Refused at its path, naming the property, and never persisted ---
+            ValidationException refused = await RefusedAsync(New(-1, "A"), nameless);
+
+            Assert.Equal(["[1].Name Required"], Lines(refused));
+            Assert.Equal("Name", Assert.Single(refused.Errors).Arguments["property"]);
+            Assert.DoesNotContain(_rig.Script.Batches.Skip(before), static batch => batch.Purpose == BatchPurpose.Persist);
+
+            // --- A hook that fills it saves it ---
+            _preprocess = static context =>
+            {
+                foreach (PsDocument document in context.Entities)
+                {
+                    document.Name ??= "Filled";
+                }
+
+                return Task.CompletedTask;
+            };
+            PsDocument filled = New(-1, "C");
+            filled.Name = null!;
+            await ValidatedAsync(filled);
+            Assert.Equal("Filled", filled.Name);
+        }
+
+        [Fact]
         public async Task Nesting_sets_the_parent_keys_and_temporary_ids_become_the_final_ones_wherever_referenced()
         {
             Warm();
@@ -531,6 +562,31 @@ namespace Tellma.Core.Tests.Crud.Save
             Assert.Equal(("Prefix", " - "), (prefix.Arguments["property"], prefix.Arguments["separator"]));
             object?[] expected = ["kept", "h1", 3, Modifier, "Old", true];
             Assert.Equal(expected, seen);
+        }
+
+        [Fact]
+        public async Task A_null_write_once_value_whose_column_admits_none_is_required_on_insert_and_on_update_keeps_the_stored_one()
+        {
+            Warm();
+            Store(5, configure: static stored => stored.Source = "import");
+
+            // --- A new row sends no source: required at its path ---
+            PsDocument created = New(-1, "A");
+            created.Source = null!;
+            ValidationException refused = await RefusedAsync(created);
+            Assert.Equal(["[0].Source Required"], Lines(refused));
+
+            // --- An update sends none: it was not sent, and the stored source stands ---
+            PsDocument updated = Update(5, "B");
+            updated.Source = null!;
+            string? seen = null;
+            _validation.Validate = async context =>
+            {
+                await AfterRoundTripAsync(context);
+                seen = context.Entities[0].Source;
+            };
+            await ValidatedAsync(updated);
+            Assert.Equal("import", seen);
         }
 
         [Fact]

@@ -4,15 +4,22 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { TmEntities, TmLocalization, type TmReportDisplay, type TmReportFormat, type TmReportParameter } from '@tellma/core';
+import {
+  TmEntities,
+  TmLocalization,
+  type TmReportDisplay,
+  type TmReportFormat,
+  type TmReportParameter,
+} from '@tellma/core';
 import { TmExpressionEditor } from '@tellma/core/expression-editor';
+import { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS, ɵTM_REPORT_MAX_DECIMALS } from '@tellma/core/reports';
 import { TmFormField } from '@tellma/core-ui/form-field';
 import { TmInput } from '@tellma/core-ui/input';
 import { TmNumber } from '@tellma/core-ui/number';
 import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmSwitch } from '@tellma/core-ui/switch';
 
-import { ɵtmStudioDefaultDisplay, ɵTM_STUDIO_CALENDAR_DISPLAYS, ɵTM_STUDIO_DECIMAL_DISPLAYS, ɵTM_STUDIO_GROUPED_DISPLAYS } from './tm-studio-model';
+import { ɵtmStudioDefaultDisplay, ɵTM_STUDIO_CALENDAR_DISPLAYS } from './tm-studio-model';
 import { type ɵTmStudioCard, ɵTmStudioState } from './tm-studio-state';
 
 // The parameter cards (spec 0034 §12.4): one per name the expressions
@@ -106,7 +113,7 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
         @if (card.parameter.display; as display) {
           @if (decimalDisplays.has(display)) {
             <tm-form-field [label]="text('item.decimals')" size="sm">
-              <input tmNumber [value]="card.parameter.format?.decimals ?? null" (valueChange)="setFormat(card, { decimals: $event ?? undefined })" [min]="0" [max]="6" />
+              <input tmNumber [value]="card.parameter.format?.decimals ?? null" (valueChange)="setFormat(card, { decimals: $event ?? undefined })" [min]="0" [max]="maxDecimals" />
             </tm-form-field>
           }
           @if (groupedDisplays.has(display)) {
@@ -224,10 +231,13 @@ export class TmStudioParameters {
   protected readonly dateStyles = ['numeric', 'medium', 'long'] as const;
 
   /** The displays that take decimals. */
-  protected readonly decimalDisplays = ɵTM_STUDIO_DECIMAL_DISPLAYS;
+  protected readonly decimalDisplays = ɵTM_REPORT_DECIMAL_DISPLAYS;
 
   /** The displays that take digit grouping. */
-  protected readonly groupedDisplays = ɵTM_STUDIO_GROUPED_DISPLAYS;
+  protected readonly groupedDisplays = ɵTM_REPORT_GROUPED_DISPLAYS;
+
+  /** The most decimals a format takes. */
+  protected readonly maxDecimals = ɵTM_REPORT_MAX_DECIMALS;
 
   /** The displays that take a calendar. */
   protected readonly calendarDisplays = ɵTM_STUDIO_CALENDAR_DISPLAYS;

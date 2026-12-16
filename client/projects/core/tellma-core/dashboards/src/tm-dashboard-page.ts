@@ -38,7 +38,9 @@ import {
   TmTelemetry,
   TmTitleStrategy,
   TmUrls,
+  ɵTM_ROUTE_ERROR_VIEWS,
   ɵTmLaunchTimer,
+  ɵTmRouteError,
   type TmDashboardView,
   type TmJson,
   type TmJsonObject,
@@ -63,6 +65,7 @@ import Share2 from 'lucide/dist/esm/icons/share-2.mjs';
 import X from 'lucide/dist/esm/icons/x.mjs';
 
 import { ɵtmWidgetSources } from './tm-bind-widget-arguments';
+import { ɵTmDashboardChunks, type ɵTmDashboardChunkFailure } from './tm-dashboard-chunks';
 import { ɵTM_DASHBOARD_BAR, ɵtmTileBucket, type TmHeldTile } from './tm-dashboard-context';
 import { TmDashboardGrid, type TmTileState } from './tm-dashboard-grid';
 import type { TmDashboardTile } from './tm-dashboard-tile';
@@ -83,7 +86,11 @@ import { tmPrepareDashboards } from './tm-dashboard-setup';
 // a tile's held result only when the tile sends the arguments it ran with.
 // Present mode publishes the page context again in a
 // page scope of its own, which holds its two actions alone. The report
-// codec and the parameter bar load from /reports on demand.
+// codec and the parameter bar load from /reports on demand; a load that
+// fails shows client-outdated or offline in the body's place, with Reload or
+// Try again. The tiles entry the page remembers names the reports and the
+// entities its results show, so a write to either makes a return run the
+// tiles again; a stale mark lasts one return.
 
 /** What the page remembers for a return within the app. */
 interface TmDashboardPageMemory {
@@ -164,6 +171,21 @@ function sameArgs(a: TmReportArgs, b: TmReportArgs): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => key in b && JSON.stringify(a[key]) === JSON.stringify(b[key]));
 }
 
+// Spec 0035 §11.4: a write to a report or to the rows a tile shows marks the remembered tiles stale.
+
+/**
+ * The entities whose writes make the remembered tiles stale: the reports,
+ * whose definitions the tiles ran, and the root of each held result, whose
+ * rows it shows.
+ *
+ * @param held - The held tiles, by key.
+ * @returns The entities' names, each once.
+ */
+function shownBy(held: Readonly<Record<string, TmHeldTile>>): readonly string[] {
+  const roots = Object.values(held).flatMap((tile) => (tile.result.root === undefined ? [] : [tile.result.root]));
+  return [...new Set(['core.Report', ...roots])];
+}
+
 /** What shows a dashboard's tiles, the grid or the editor, as the page reads it. */
 interface TmTileSurface {
   /** Each tile's state, in reading order. */
@@ -179,7 +201,7 @@ interface TmTileSurface {
  */
 @Component({
   selector: 'tm-dashboard-page',
-  imports: [NgComponentOutlet, TmButton, TmDashboardGrid, TmDetailsHeaderBand, TmEmptyState, TmSkeleton],
+  imports: [NgComponentOutlet, TmButton, TmDashboardGrid, TmDetailsHeaderBand, TmEmptyState, TmSkeleton, ɵTmRouteError],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The pointer rule reaches the document's root, which present mode marks.
   encapsulation: ViewEncapsulation.None,
@@ -196,7 +218,12 @@ interface TmTileSurface {
       }
     </ng-template>
 
-    @if (!ready()) {
+    @if (failed(); as failure) {
+      <!-- The report entry point or the bar did not load: client-outdated with Reload, or offline with Try again -->
+      <div class="tm-dashboard-band">
+        <tm-route-error class="tm-dashboard-column" [view]="errorViews[failure.kind]" (retry)="retry()" />
+      </div>
+    } @else if (!ready()) {
       <!-- Until the record and the arguments are read: the body's one block on the grid's band, in the centred
            column, holding no control, drawn with the header's title row so the body is never empty -->
       <div class="tm-dashboard-band">
@@ -320,6 +347,18 @@ export class TmDashboardPage {
   /** The parameter bar's component, once its chunk loads. */
   protected readonly barComponent = signal<Type<unknown> | null>(null);
 
+  /** The code the page loads beyond its own chunk. */
+  readonly #chunks = inject(ɵTmDashboardChunks);
+
+  /** Why the report entry point or the bar did not load; `null` while neither failed. */
+  protected readonly failed = signal<ɵTmDashboardChunkFailure | null>(null);
+
+  /** The inline views of a chunk that did not load. */
+  protected readonly errorViews = ɵTM_ROUTE_ERROR_VIEWS;
+
+  /** Counts the bar's loads asked for, so Try again asks again. */
+  readonly #barAttempts = signal(0);
+
   /** The supplied arguments; `null` until the page has read them. */
   readonly #args = signal<TmReportArgs | null>(null);
 
@@ -411,9 +450,7 @@ export class TmDashboardPage {
     }
 
     // --- The report codec, then the arguments once the record is read ---
-    void import('@tellma/core/reports').then((reports) =>
-      this.#codec.set({ from: reports.tmReportArgsFromUrl, to: reports.tmReportArgsToUrl, bar: reports.ɵtmReportParameterBar }),
-    );
+    this.#loadCodec();
     effect(() => {
       const codec = this.#codec();
       const known = this.details.mode() === 'create' || this.details.entity() !== undefined;
@@ -425,9 +462,17 @@ export class TmDashboardPage {
     let barAsked = false;
     effect(() => {
       const codec = this.#codec();
+      this.#barAttempts();
       if (codec !== null && !barAsked && this.model().parameters.length > 0) {
         barAsked = true;
-        void codec.bar().then((bar) => this.barComponent.set(bar));
+        // A failed load is said in the body's place, and Try again asks again.
+        codec.bar().then(
+          (bar) => this.barComponent.set(bar),
+          (error: unknown) => {
+            barAsked = false;
+            this.#fail(error);
+          },
+        );
       }
     });
 
@@ -478,6 +523,39 @@ export class TmDashboardPage {
     return this.#l10n.ɵtext(`tm.dashboardPage.${key}`)();
   }
 
+  /** Offline's Try again: loads the failed part again, or the document after a module that failed. */
+  protected retry(): void {
+    const failure = this.failed();
+    if (failure === null) {
+      return;
+    }
+    this.#chunks.retry(failure, () => {
+      this.failed.set(null);
+      if (untracked(this.#codec) === null) {
+        this.#loadCodec();
+      } else {
+        this.#barAttempts.update((attempts) => attempts + 1);
+      }
+    });
+  }
+
+  /** Loads the report entry point's codec and bar loader; a failure shows in the body's place. */
+  #loadCodec(): void {
+    this.#chunks.reports().then(
+      (reports) => this.#codec.set({ from: reports.tmReportArgsFromUrl, to: reports.tmReportArgsToUrl, bar: reports.ɵtmReportParameterBar }),
+      (error: unknown) => this.#fail(error),
+    );
+  }
+
+  /**
+   * Shows a failed load once the worker's update check says why.
+   *
+   * @param error - What the load rejected with.
+   */
+  #fail(error: unknown): void {
+    void this.#chunks.failure(error, 'tm-dashboard-page').then((failure) => this.failed.set(failure));
+  }
+
   /**
    * Brings the user to the bar's field of a dashboard parameter, as a
    * waiting tile's "Fill in" does. Internal: the page provides itself to
@@ -516,6 +594,8 @@ export class TmDashboardPage {
     // ran with, which the tile's body decides; a stale entry, or an old result that nothing refreshes, runs once shown ---
     if (memory !== undefined && key !== null) {
       const stale = this.#pageState.isStale(key);
+      // Remembered again, so a stale mark set from here on is this visit's: the mark read above is spent.
+      this.#pageState.remember(key, memory, { shows: shownBy(memory.held) });
       const model = this.model();
       const now = this.#now();
       const held: Record<string, TmHeldTile> = {};
@@ -663,7 +743,8 @@ export class TmDashboardPage {
       }),
     );
     const memory: TmDashboardPageMemory = { args: untracked(this.args), held, scroll: this.#scroller()?.scrollTop ?? 0 };
-    this.#pageState.remember(key, memory, { keepStale: true });
+    // A write that marked the entry stale during this visit keeps it stale; a report's write, or one to the rows a tile shows, marks it too.
+    this.#pageState.remember(key, memory, { keepStale: true, shows: shownBy(held) });
   }
 
   /**

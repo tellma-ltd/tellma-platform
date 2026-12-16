@@ -1743,16 +1743,16 @@
     <value>A dashboard can have at most {max, number} parameters.</value>
   </data>
   <data name="Dashboard_ParameterKeyInvalid" xml:space="preserve">
-    <value>The key of parameter {index, number} must start with a letter and hold at most 64 letters, digits and underscores.</value>
+    <value>The key of parameter {position, number} must start with a letter and hold at most 64 letters, digits and underscores.</value>
   </data>
   <data name="Dashboard_ParameterKeyDuplicate" xml:space="preserve">
-    <value>The key of parameter {index, number} is already used by another parameter.</value>
+    <value>The key of parameter {position, number} is already used by another parameter.</value>
   </data>
   <data name="Dashboard_ParameterEntityInvalid" xml:space="preserve">
-    <value>Parameter {index, number} can only pick from a list that can be searched, and only when its type is Numeric.</value>
+    <value>Parameter {position, number} can only pick from a list that can be searched, and only when its type is Numeric.</value>
   </data>
   <data name="Dashboard_ParameterDisplayInvalid" xml:space="preserve">
-    <value>{rule, select, enum-source {Parameter {index, number} shows labels: give it either a named list or its own choices.} unknown-enum {Parameter {index, number} shows labels from a list that doesn’t exist.} choice {One of the choices of parameter {index, number} isn’t valid.} other {The display of parameter {index, number} doesn’t suit its type.}}</value>
+    <value>{rule, select, enum-source {Parameter {position, number} shows labels: give it either a named list or its own choices.} unknown-enum {Parameter {position, number} shows labels from a list that doesn’t exist.} choice {One of the choices of parameter {position, number} isn’t valid.} other {The display of parameter {position, number} doesn’t suit its type.}}</value>
   </data>
   <data name="Dashboard_WidgetTypeUnknown" xml:space="preserve">
     <value>The widget type “{type}” isn’t available.</value>
@@ -1770,7 +1770,7 @@
     <value>This widget doesn’t fit the dashboard’s grid.</value>
   </data>
   <data name="Dashboard_WidgetsOverlap" xml:space="preserve">
-    <value>This widget overlaps widget {other, number}.</value>
+    <value>This widget overlaps widget {otherPosition, number}.</value>
   </data>
   <data name="Dashboard_SettingsInvalid" xml:space="preserve">
     <value>This widget’s settings aren’t valid.</value>

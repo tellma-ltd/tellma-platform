@@ -17,13 +17,13 @@ import { TmSwitch } from './tm-switch';
 /** A switch bound to a Signal Forms field. */
 @Component({
   imports: [FormField, TmSwitch],
-  // Unit tests load no token sheet: the track's geometry is set inline.
+  // Unit tests load no token sheet: the track's geometry is set inline, with no motion.
   template: `
     <tm-switch
       [formField]="prefs.notify"
       [labelPosition]="position()"
       [disabledReason]="reason()"
-      style="--switch-track-width: 28px; --switch-track-height: 16px; --switch-knob-size: 12px; --switch-gap: 8px; --tooltip-delay: 0ms"
+      style="--switch-track-width: 28px; --switch-track-height: 16px; --switch-knob-size: 12px; --switch-gap: 8px; --tooltip-delay: 0ms; --border-width: 1px"
       >Notify me</tm-switch
     >
   `,
@@ -61,6 +61,18 @@ describe('tm-switch', () => {
     fixture.componentInstance.model.set({ notify: false });
     await fixture.whenStable();
     expect(await switcher.isChecked()).toBe(false);
+  });
+
+  it('carries its knob to the end edge by a transform, which moves no layout', async () => {
+    const { fixture, switcher } = await setup();
+    const knob = fixture.nativeElement.querySelector('.tm-switch__knob') as HTMLElement;
+    const off = { left: knob.offsetLeft, x: knob.getBoundingClientRect().x };
+    fixture.componentInstance.model.set({ notify: true });
+    await fixture.whenStable();
+    expect(await switcher.isChecked()).toBe(true);
+    // Its layout box stays at the start edge; the transform draws it the track's width less its height along.
+    expect(knob.offsetLeft).toBe(off.left);
+    expect(knob.getBoundingClientRect().x - off.x).toBe(12);
   });
 
   it('is a native checkbox with the switch role and its label as the name', async () => {

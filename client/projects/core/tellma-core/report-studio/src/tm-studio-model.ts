@@ -19,6 +19,7 @@ import type {
 } from '@tellma/core';
 import { tmQxLex } from '@tellma/core/entity';
 import type { TmPathNode } from '@tellma/core/path-picker';
+import { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS } from '@tellma/core/reports';
 
 // The studio's document rules, free of Angular (spec 0034 §12.3–§12.6,
 // spec 0033 §3): which block each kind writes, the term lists each kind
@@ -106,12 +107,6 @@ const DISPLAYS: Readonly<Partial<Record<TmReportValueType, readonly TmReportDisp
   Bool: ['bool', 'enum'],
   Guid: ['text'],
 };
-
-/** The displays whose values take decimals. */
-export const ɵTM_STUDIO_DECIMAL_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['number', 'percent']);
-
-/** The displays whose values take digit grouping. */
-export const ɵTM_STUDIO_GROUPED_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['number', 'percent', 'integer']);
 
 /** The displays that take a date style. */
 export const ɵTM_STUDIO_DATED_DISPLAYS: ReadonlySet<TmReportDisplay> = new Set(['date', 'datetime', 'instant']);
@@ -633,8 +628,8 @@ export function ɵtmStudioFit<T extends TmReportTerm>(term: T, displays: readonl
   const labelled = display === 'enum';
   // Each member the display decides, by whether the display in effect takes it; any other member stays.
   const rules: Readonly<Record<string, (value: unknown) => boolean>> = {
-    decimals: () => takes(ɵTM_STUDIO_DECIMAL_DISPLAYS),
-    grouping: () => takes(ɵTM_STUDIO_GROUPED_DISPLAYS),
+    decimals: () => takes(ɵTM_REPORT_DECIMAL_DISPLAYS),
+    grouping: () => takes(ɵTM_REPORT_GROUPED_DISPLAYS),
     dateStyle: () => takes(ɵTM_STUDIO_DATED_DISPLAYS),
     calendar: () => takes(ɵTM_STUDIO_CALENDAR_DISPLAYS),
     choices: () => labelled,

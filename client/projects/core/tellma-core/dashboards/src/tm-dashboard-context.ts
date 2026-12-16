@@ -38,6 +38,8 @@ export interface TmHeldTile {
   readonly result: TmReportResult;
   /** When its last run ended, success or failure, in epoch milliseconds. */
   readonly endedAt: number;
+  /** Whether a run failed over the result, so the tile that shows it again marks its time stale until a run succeeds. */
+  readonly stale?: boolean;
   /** A pivot's expanded members, when the user changed them. */
   readonly expansion?: TmHeldExpansion;
   /** Whether a chart showed as its table. */
@@ -53,7 +55,7 @@ export interface ɵTmReportTileCommands {
   /** The commands the tile's menu adds after Refresh: Open report and Export to Excel, when they apply. */
   readonly menu: Signal<readonly TmMenuEntry[]>;
   /** What the tile shows, to remember; `undefined` before a result. */
-  held(): Omit<TmHeldTile, 'endedAt'> | undefined;
+  held(): Omit<TmHeldTile, 'endedAt' | 'stale'> | undefined;
 }
 
 /** What a report tile gives its body beside the widget context. Internal: the tile provides it under {@link ɵTM_REPORT_TILE}. */

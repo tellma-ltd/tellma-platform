@@ -129,8 +129,8 @@ test.describe('the attention surfaces under axe', () => {
         await page.context().unrouteAll({ behavior: 'ignoreErrors' });
       });
 
-      // My settings' own section waits for the My settings hub (spec 0032 §8); an
-      // administrator reaches the same section in another user's Preferences dialog.
+      // Another user's section, in that user's Preferences dialog; My settings' own section
+      // is scanned with the rest of My settings, in admin-axe.spec.
       test('the Notifications section passes', async ({ page, cast, lang }) => {
         await signInAs(page, cast.admin);
         const userId = await userIdOf(page.context(), ASSIGNMENT_CASTS[lang].assignee);

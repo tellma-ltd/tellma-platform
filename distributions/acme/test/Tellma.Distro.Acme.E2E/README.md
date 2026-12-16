@@ -30,7 +30,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers, background starts
 ├── support/emails.ts        # the outgoing email page's routed email: its body's traps, the held read, the frame's probes
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
-├── support/tabs.ts          # the flows over several tabs: hub watches, the hub lock, syncs, tab controls, real tabs
+├── support/tabs.ts          # the flows over several tabs: hub watches, dropped events, the hub lock, syncs, tab controls, real tabs
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
 ├── smoke/                   # the smoke's flow and the tenant it provisions
@@ -299,8 +299,12 @@ the development host on `ACME_WEB` or with another worktree.
   own requests do not ignore the host's certificate, so such a flow navigates by whole URLs and
   calls the server from the page. A flow that counts the syncs a change sets off signs in as the
   tabs tester, since another flow's write of a shared principal's preferences reaches every
-  connected tab of that principal through the hub. These flows run in the English project alone:
-  no language changes the election, the hub, the bus or the store.
+  connected tab of that principal through the hub; a flow whose steward changes a user's roles
+  or memberships signs in as the access tester, whom no other flow's access depends on, and gives
+  a membership a window shorter than any editor offers with `shortenWindow` in
+  `support/admin.ts`. `dropHubEvents` drops chosen events from the hub's frames before the page
+  hears them, so a flow sees what the leader's polls alone keep current. These flows run in the
+  English project alone: no language changes the election, the hub, the bus or the store.
 - The attention flows (spec 0028) take their parts from `support/attention.ts`: the bell's and the
   tray's buttons, counters and panels, the toasts and the banner row, the texts they match in both
   languages, and a newer version of the app the worker finds (`serveNewerVersion`). A flow that

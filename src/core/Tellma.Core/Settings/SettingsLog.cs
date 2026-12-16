@@ -91,5 +91,18 @@ namespace Tellma.Core.Settings
             Level = LogLevel.Error,
             Message = "The tenant catalog did not mirror the display names of tenant {TenantId} after a committed settings save; the catalog shows the former names until a later save that changes them succeeds in mirroring them.")]
         public static partial void SettingsNamesMirrorFailed(ILogger logger, Exception exception, int tenantId);
+
+        /// <summary>
+        ///     An announcement of a settings save whose commit only the commit probe proved failed; the
+        ///     save stands, and the clients that missed it learn of the change at their next request.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="exception">The failure.</param>
+        /// <param name="tenantId">The tenant.</param>
+        [LoggerMessage(
+            EventName = "SettingsAnnouncementFailed",
+            Level = LogLevel.Error,
+            Message = "An announcement of a committed settings save of tenant {TenantId}, whose response was lost, failed; the clients learn of the change at their next request.")]
+        public static partial void SettingsAnnouncementFailed(ILogger logger, Exception exception, int tenantId);
     }
 }

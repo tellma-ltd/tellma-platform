@@ -74,10 +74,13 @@
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-/* The knob rides the inline axis, so it mirrors in RTL with no transform:
-   off at the start edge, on at the end edge. Centred on the block axis by
+/* The knob sits at the track's start edge, centred on the block axis by
    its auto margins, and as far from the inline edge as from the block
-   edges. It comes after the edge, so it paints above it. */
+   edges; a transform carries it to the end edge when on, mirrored in RTL.
+   A transform moves no layout, so a switch whose state binds after it
+   first paints, as one in a deferred block does, slides into place
+   without shifting the page. It comes after the edge, so it paints above
+   it. */
 .tm-switch__knob {
   position: absolute;
   inset-block: 0;
@@ -88,7 +91,7 @@
   border-radius: var(--radius-full);
   background: var(--surface-card);
   /* The only motion in the form controls: the knob's travel. */
-  transition: inset-inline-start var(--duration-fast) var(--ease-standard);
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 :host(.tm-switch--checked) .tm-switch__track {
@@ -100,10 +103,11 @@
 }
 
 :host(.tm-switch--checked) .tm-switch__knob {
-  inset-inline-start: calc(
-    var(--switch-track-width) - var(--switch-knob-size) -
-      (var(--switch-track-height) - var(--switch-knob-size)) / 2
-  );
+  transform: translateX(calc(var(--switch-track-width) - var(--switch-track-height)));
+}
+
+:host(.tm-switch--checked:dir(rtl)) .tm-switch__knob {
+  transform: translateX(calc(var(--switch-track-height) - var(--switch-track-width)));
 }
 
 /* The fields' soft glow, as the checkbox carries it, with a transparent

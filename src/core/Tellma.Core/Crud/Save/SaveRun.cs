@@ -416,14 +416,28 @@ namespace Tellma.Core.Crud.Save
             }
         }
 
-        /// <summary>Refuses a defaulted property the hook left empty: it is required after all.</summary>
+        // Spec 0015 §6.2 and spec 0019 §9.4: after the hook, a defaulted property it left empty is
+        // required after all, and so is a null in any other client-written property whose column
+        // admits none, which the table would otherwise refuse at the persist with no path. A
+        // write-once property an update leaves null was not sent: it keeps its stored value.
+        /// <summary>Refuses a defaulted property the hook left empty, and a null the column of a client-written property admits none of.</summary>
         private void CheckFilled()
         {
             foreach (SaveRow row in _rows)
             {
+                // --- The defaulted properties: neither null nor empty once the hook ran ---
                 foreach (PropertyMetadata property in row.Rules.Defaulted)
                 {
                     if (property.Getter(row.Row) is null or "")
+                    {
+                        _errors.Add(row.At(property.Name), ValidationCodes.Required, Arguments(("property", property.Name)));
+                    }
+                }
+
+                // --- The columns that admit no null ---
+                foreach (PropertyMetadata property in row.Rules.Required)
+                {
+                    if (property.Getter(row.Row) is null && (row.IsNew || property.Ownership != PropertyOwnership.WriteOnce))
                     {
                         _errors.Add(row.At(property.Name), ValidationCodes.Required, Arguments(("property", property.Name)));
                     }

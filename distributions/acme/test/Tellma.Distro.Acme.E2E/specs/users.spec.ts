@@ -6,7 +6,13 @@
 import { type Page } from '@playwright/test';
 import { expectNoAxeViolations, signInAs } from '@tellma/core-testing/e2e';
 
-import { ADMIN_TEXT, droppedTo, saveSteppingUp, withPasskey } from '../support/admin';
+import {
+  ADMIN_TEXT,
+  droppedTo,
+  saveSteppingUp,
+  shortenWindow,
+  withPasskey,
+} from '../support/admin';
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import { DETAILS, customerId, firstRow, landed, openTenant } from '../support/details';
 import { animationsFinished } from '../support/entity';
@@ -111,31 +117,6 @@ const USERS_TEXT: Readonly<Record<AcmeLanguage, UsersText>> = {
  */
 function isUserSave(url: URL): boolean {
   return url.pathname.endsWith('/users/save');
-}
-
-/**
- * Moves the end of the window a save sends that ends more than half an hour
- * from now, the one the flow just gave an hour, to an earlier instant.
- *
- * @param value - The save's body, or a part of it, changed in place.
- * @param endsAt - The new end, in milliseconds since the epoch.
- */
-function shorten(value: unknown, endsAt: number): void {
-  if (typeof value !== 'object' || value === null) {
-    return;
-  }
-  const record = value as Record<string, unknown>;
-  for (const [key, member] of Object.entries(record)) {
-    if (
-      key.toLowerCase() === 'endsat' &&
-      typeof member === 'string' &&
-      Date.parse(member) > Date.now() + 1_800_000
-    ) {
-      record[key] = new Date(endsAt).toISOString();
-    } else {
-      shorten(member, endsAt);
-    }
-  }
 }
 
 /**
@@ -409,7 +390,7 @@ test.describe('users', () => {
       await page.context().route(isUserSave, async (route) => {
         const body = route.request().postDataJSON() as unknown;
         endsAt = Date.now() + 90_000;
-        shorten(body, endsAt);
+        shortenWindow(body, endsAt);
         await route.continue({ postData: JSON.stringify(body) });
       });
       expect((await saveSteppingUp(page, 'users', lang)).status()).toBe(200);

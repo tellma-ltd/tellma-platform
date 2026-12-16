@@ -386,6 +386,49 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-531 — PC-B12 batch review: deviations (2026-12-15)
+
+PC-B12 reviewed the rest of Tier 3 (PC-206…PC-217). It found 0 blocking, 1 major and 2 minor issues, all fixed. It landed at a5f2f931 with CI 49744299517 green, after re-merging past the PC-F222 line stop. The verdicts are in reviews/PC-B12.md. Its deviations:
+- **New dev principal:** a new development sign-in, `access@localhost`, is added. Acme's sample-data step v9 adds it, plus a sample outgoing email that stays Pending for a year.
+- **Pushback:** the fixer pushed back on finding L1-B12-E2E-1, which expected a Sent badge. The flow asserts Pending, matching the sample email above.
+- **Ledger corrections:** the carry cells for PC-165, PC-171 and PC-179 are corrected. The pin flow now uses the Preferences dialog, and the three multi-tab fixmes are now written.
+
+With PC-B12, every batch review (PC-B01…PC-B12) is done, and so is Tier 3. Remaining work: fix items in batches of five (D-517), and Ahmad's open rulings.
+
+## D-530 — PC-FB10: launcher ranking and the narrow search toolbar (questions for Ahmad)
+
+- **Launcher order (0027 §9.4):** PC-FB10 ranks a match on a page's label or title above a match on its synonyms alone, within each match class. So the Arabic credit-exposure title now lists the report above the credit review page (PC-F184). The reviewer adds one effect: a pin or recent page matched by its title now ranks above an entry found only through a synonym. **Accept, and amend 0027 §9.4?**
+- **Narrow search toolbar (PC-F133, 0030 §3.2):** below sm, Refresh, the pager and the view toggle take 361 of the 370 px row at 390 px wide, and overflow it at 360 px. So the selection bar's Clear sits under Next, and Create and More are cut off even with nothing selected. Every fix changes a 0030 §3.2 rule. Options:
+  - move the pager to its own row below sm;
+  - fold Refresh and the view toggle into More below sm;
+  - show only the page number, without first and last, below sm.
+
+  **Which layout should the search toolbar use below sm?** PC-F133 waits on this.
+
+## D-529 — PC-FB09 deviations (questions for Ahmad)
+
+PC-FB09's implementation, 27d1e48a, records six deviations; Review 1 judges them. The ones that change a spec:
+- **PC-F211 (0032 §4.2):** a region option's sample shows a fixed date, 21 August 2025, instead of today. Day-first and month-first regions then always look different, including on days like 12/12. **Accept, and amend 0032 §4.2?**
+- **PC-F119 (0029 §2, 0030 §2.1):** a new `queryable?: false` column option turns off sorting and filtering, and drops any URL sort or filter on that column. **Accept, and add it to 0029 §2 and 0030 §2.1?** Using it on the Notifications Type column (0028 §10.2) needs about 0.01 KB of core primary. D-527 already raised that ceiling to 58.2, so fix 1 applies it under the same ruling.
+- **PC-F123:** the restricted centers tree hung because of the Angular service worker on localhost, not a product fault, so the fix is in the e2e spec. A restricted reader who can read no root sees an empty tree with "Nothing here yet". **Is an empty tree the intended experience for such a reader, or should the spec say something else?**
+- **Suite-wide follow-up:** Acme specs with tight timing should block the service worker or serve the app on a non-localhost scope. This is noted for a later fix item.
+
+## D-528 — Orchestrator slip: a read-only git stash command (2026-12-15)
+
+While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
+
+Addendum: PC-F222's implementer reported the same slip in slot pc-f4: a read-only `git stash list` tacked onto a prettier command. It too changed nothing and was self-reported.
+
+## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
+
+PC-B11 reviewed Tier 3's dashboards phase (PC-202…PC-205). It found 0 blocking, 5 major and 3 minor issues; all eight are fixed, two of them (FCS-1, FCS-2) only in part, with pushbacks. It landed at 8bc93f08 with CI 49683111688 green. The verdicts are in reviews/PC-B11.md.
+- **Library ceilings raised by the fixer, each with a budgetNotes entry (D-031):** ./reports 20.3, report-studio 11.55, tm-report-widget 3.1, tm-dashboard-settings 6.2, tm-studio-definition 11.15, tm-studio-item-editor 5.05. None of the Acme Release budgets moved.
+- **Wire deviation:** the arguments that move a dashboard tile now carry position and otherPosition.
+- **E2E-4:** the fixer kept platform-core's human-testing skip on the create-page test and dropped the batch's own.
+- **Question for Ahmad (E2E-3):** embedding `core.Report` on `tmDashboards` was left out because the core primary budget is full, at 58.10 of 58.1 KB, and the member needs about 0.01 KB more. Should the core primary ceiling rise, for example to 58.2, so the embed can land?
+
+Ruling (Ahmad, 2026-12-15): "Raise to 58.2". The core primary ceiling rises from 58.1 to 58.2 KB, and the embed of `core.Report` on `tmDashboards` lands as PC-F218, citing this ruling in budgetNotes.
+
 ## D-526 — Human-testing fixes 02 and their spec deviations (Ahmad, 2026-12-15; PC-HT02)
 
 Ahmad ran a second round of human testing and pushed his fixes to branch pc/human-testing-02, head ce1e3032, on top of 1393bf88. The branch holds 14 commits: 85d73e4d, 405b8315, 850f33a3, 7f22c24c, 0e620721, 05902362, cf3e01db, c5d0e3b7, c0618c77, 6181f979, c4ad2b7e, 2dd8dc00, 90b9e24f and ce1e3032. 405b8315 and 850f33a3 merge platform-core in; the rest are his fixes and their CI repairs. His instruction: record the decisions, get the changes reviewed, and merge them into platform-core as PC-HT02, first thing after the item currently integrating. The item is recorded as PC-HT02, in slot pc-b. His change log is the item's intent; this entry records its rulings. The specs are not edited. Each deviation below is a proposed spec update for Ahmad to fold in.
@@ -520,7 +563,7 @@ Addendum (PC-FB05 R1, 0/0/7, Fable): all seven deviations are judged justified, 
 
 Addendum (PC-FB04 R1): spec 0034 §15 has a no-shift rule that the title row's move breaks; it's the same gap as PC-F197 and D-518. PC-F186's `ngsw-bypass` header also isn't in 0024 §10.2's header table. **Question for Ahmad:** amend that table (docs/ is his).
 
-Addendum (PC-FB06 Review 1, 2026-12-15): the report studio has the same title-row shift (PC-F217), so the same ruling should cover both. The studio's Preview and Share actions also arrived late with the checks chunk; PC-FB06 fix 1 registers them early instead. The reviewer also asks whether spec 0035 §11.4's held-tile shape should gain a `stale?` member, as PC-F209 now keeps the mark. Spec 0034 §12.2 doesn't forbid reserving the problems row at md and up, so that is open to Ahmad too.
+Addendum (PC-FB06 Review 1, 2026-12-15): the report studio has the same title-row shift (PC-F217), so the same ruling should cover both. The studio's Preview and Share actions also arrived late with the checks chunk; PC-FB06 fix 1 tried registering them early, but Preview alone took @tellma/core/report-studio to 11.66 KB against its 11.5 KB ceiling, so it reverted that. **Question for Ahmad:** raise that ceiling so both actions register with the studio, or order Preview and Share before Save and Cancel so they arrive without moving them? The reviewer also asks whether spec 0035 §11.4's held-tile shape should gain a `stale?` member, as PC-F209 now keeps the mark. Spec 0034 §12.2 doesn't forbid reserving the problems row at md and up, so that is open to Ahmad too.
 
 ## D-523 — PC-B10 (reports batch review): rulings for Ahmad
 

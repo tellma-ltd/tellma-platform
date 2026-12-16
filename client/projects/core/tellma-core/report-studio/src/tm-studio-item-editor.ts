@@ -18,6 +18,7 @@ import {
   type TmReportValueType,
 } from '@tellma/core';
 import { injectTmQueryexDraft, TmExpressionEditor } from '@tellma/core/expression-editor';
+import { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS, ɵTM_REPORT_MAX_DECIMALS } from '@tellma/core/reports';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmFormField } from '@tellma/core-ui/form-field';
 import { TmIcon } from '@tellma/core-ui/icon';
@@ -41,8 +42,6 @@ import {
   ɵtmStudioWithText,
   ɵTM_STUDIO_CALENDAR_DISPLAYS,
   ɵTM_STUDIO_DATED_DISPLAYS,
-  ɵTM_STUDIO_DECIMAL_DISPLAYS,
-  ɵTM_STUDIO_GROUPED_DISPLAYS,
   type ɵTmStudioList,
 } from './tm-studio-model';
 import { ɵTmStudioState } from './tm-studio-state';
@@ -116,7 +115,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
           [value]="term().format?.decimals ?? null"
           (valueChange)="setFormat({ decimals: $event ?? undefined })"
           [min]="0"
-          [max]="6"
+          [max]="maxDecimals"
           [placeholder]="placeholderDecimals()"
         />
       </tm-form-field>
@@ -380,11 +379,14 @@ export class TmStudioItemEditor {
   /** The display in effect. */
   protected readonly effectiveDisplay = computed(() => this.term().display ?? this.fallbackDisplay());
 
+  /** The most decimals a format takes. */
+  protected readonly maxDecimals = ɵTM_REPORT_MAX_DECIMALS;
+
   /** Whether the format takes decimals. */
-  protected readonly decimals = computed(() => ɵTM_STUDIO_DECIMAL_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
+  protected readonly decimals = computed(() => ɵTM_REPORT_DECIMAL_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
 
   /** Whether the format takes digit grouping. */
-  protected readonly grouped = computed(() => ɵTM_STUDIO_GROUPED_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
+  protected readonly grouped = computed(() => ɵTM_REPORT_GROUPED_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));
 
   /** Whether the format takes a date style. */
   protected readonly dated = computed(() => ɵTM_STUDIO_DATED_DISPLAYS.has(this.effectiveDisplay() as TmReportDisplay));

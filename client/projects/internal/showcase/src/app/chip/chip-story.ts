@@ -110,12 +110,14 @@ const LABELS = ['Service', 'Sale', 'Operation', 'Purchase', 'Payroll', 'Inventor
           <tm-chip [label]="label" [removable]="true" (remove)="removeFrom(scrollLabels, label)" />
         }
       </tm-chip-set>
+      <!-- Backspace in the empty input moves to the last chip; in text it edits the text. The handler never
+           evaluates to false, which would cancel the key. -->
       <input
         #input
         class="field__input"
         aria-label="Add an agent"
         data-testid="scroll-input"
-        (keydown.backspace)="input.value === '' && chips.focusLast()"
+        (keydown.backspace)="input.value === '' ? chips.focusLast() : null"
       />
     </div>
     <div class="row">

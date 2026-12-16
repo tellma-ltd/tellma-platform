@@ -137,6 +137,7 @@ export interface TmHeldTile {
     readonly expansion?: TmHeldExpansion;
     readonly rerun?: boolean;
     readonly result: TmReportResult;
+    readonly stale?: boolean;
 }
 
 // @public

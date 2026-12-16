@@ -15,6 +15,7 @@ using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud;
 using Tellma.Core.Data;
+using Tellma.Core.Data.Batches;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Scripted;
 
@@ -567,6 +568,33 @@ namespace Tellma.Core.Tests.Crud.Writes
             _ = Assert.Single(_hooks.Outcomes);
             FakeLogRecord logged = Assert.Single(_rig.Services.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "ActionMethodFailedAfterCommit");
             Assert.Equal(LogLevel.Error, logged.Level);
+        }
+
+        [Fact]
+        public async Task A_proven_commit_of_a_delete_or_an_action_runs_the_announcements_its_participant_registered_once()
+        {
+            List<string> announced = [];
+            _hooks.Contribute = context =>
+            {
+                string operation = context is DeletePersistContext<PwTicket> ? "delete" : "action";
+                Assert.IsAssignableFrom<IBatchProvenCommit>(context.Batch).OnCommitProven(() => announced.Add(operation));
+                return Task.CompletedTask;
+            };
+            _hooks.Close = async context =>
+            {
+                await context.Loader.LoadAsync();
+                context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
+            };
+            FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Committed));
+
+            // --- A delete, then an action: each batch's announcement once, after the probe proved it ---
+            AffectedResult deleted = await TicketsAsync(tickets => tickets.DeleteByIdsAsync([2, 1], null, Token));
+            Assert.Equal(["delete"], announced);
+            EntitiesResult<PwTicket> closed = await TicketsAsync(tickets => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+
+            Assert.Equal(2, deleted.Count);
+            Assert.Equal([1L], closed.Ids);
+            Assert.Equal(["delete", "action"], announced);
         }
 
         [Fact]

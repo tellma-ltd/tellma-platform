@@ -19,6 +19,7 @@ using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Crud;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Data;
+using Tellma.Core.Data.Batches;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Crud.Query;
 using Tellma.Core.Tests.Crud.Scripted;
@@ -650,6 +651,39 @@ namespace Tellma.Core.Tests.Crud.Save
             ScriptedBatch read = _rig.Script.Batches[^1];
             Assert.Equal((BatchPurpose.Read, ScriptedKind.Query), (read.Purpose, Assert.Single(read.Statements, static statement => statement.Kind != ScriptedKind.Tvp).Kind));
             Assert.Equal([.. new[] { PsPersistence.Service, PsPersistence.First, PsPersistence.Second }.Select(static participant => $"{participant} {Committed:O}")], after);
+        }
+
+        [Fact]
+        public async Task A_commit_the_probe_proved_runs_the_announcements_its_participants_registered_once_and_a_failing_one_is_counted_by_its_component()
+        {
+            Warm();
+            List<string> announced = [];
+            _persistence.Contribute = (participant, context) =>
+            {
+                if (participant == PsPersistence.Second)
+                {
+                    IBatchProvenCommit proven = Assert.IsAssignableFrom<IBatchProvenCommit>(context.Batch);
+                    proven.OnCommitProven(static () => throw new InvalidOperationException("The announcement failed."));
+                    proven.OnCommitProven(() => announced.Add(participant));
+                }
+
+                return Task.CompletedTask;
+            };
+            using MetricCollector<long> failures = Collect(CrudTelemetryNames.EffectFailures);
+
+            // --- A commit with its response runs its commit callbacks, never the announcements ---
+            _ = await SaveAsync(IdsOnly(), New(-1, "A"));
+            Assert.Empty(announced);
+            Assert.Empty(failures.GetMeasurementSnapshot());
+
+            // --- A commit the probe proved: each announcement once, the failing one counted ---
+            _readBack.Add(new PsDocument { Id = 102, Name = "B", Title = "T", ModifiedAt = Committed });
+            FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Committed));
+            EntitiesResult<PsDocument> saved = await SaveAsync(IdsOnly(), New(-1, "B"));
+
+            Assert.Equal([102L], saved.Ids);
+            Assert.Equal([PsPersistence.Second], announced);
+            Assert.Equal(nameof(SaveOperationTests), Assert.Single(failures.GetMeasurementSnapshot()).Tags[CrudTelemetryNames.EffectTag]);
         }
 
         [Theory]

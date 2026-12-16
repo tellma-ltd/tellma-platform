@@ -184,7 +184,9 @@ namespace Tellma.Core.Crud.Delete
             }
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
-                // A participant's inserted row proved the commit: the delete answers what it was asked to delete.
+                // A participant's inserted row proved the commit: the delete answers what it was asked
+                // to delete. What its composers announce without the results is announced first.
+                AnnounceProvenCommit();
                 return await AfterProvenCommitAsync().ConfigureAwait(false);
             }
             catch (DataAccessAmbiguousException ambiguous)
@@ -236,6 +238,7 @@ namespace Tellma.Core.Crud.Delete
         private async ValueTask ComposePersistAsync(ConnectedUser user, IDataBatch batch)
         {
             // --- A re-entry, which the operation's frame counts: the validators re-run in memory under the fresh user ---
+            Persisting(batch);
             bool first = ++_entries == 1;
             if (!first && _hooked)
             {

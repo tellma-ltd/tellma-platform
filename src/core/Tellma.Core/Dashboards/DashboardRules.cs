@@ -236,9 +236,12 @@ namespace Tellma.Core.Dashboards
         private List<DashboardParameter> CheckParameters(ValidationErrors errors, ValidationPath path, string? json)
         {
             Parse(json, out List<(int Index, DashboardParameter Parameter)> parsed, out List<int> invalid);
+
+            // Each item's zero-based index travels with its one-based position, which the messages
+            // print, so a person reads "parameter 1" for the first one.
             foreach (int index in invalid)
             {
-                errors.Add(path, DashboardValidationCodes.ParametersInvalid, index < 0 ? null : Arguments(("index", index)));
+                errors.Add(path, DashboardValidationCodes.ParametersInvalid, index < 0 ? null : Arguments(("index", index), ("position", index + 1)));
             }
 
             if (parsed.Count + invalid.Count(static index => index >= 0) > MaxParameters)
@@ -253,11 +256,11 @@ namespace Tellma.Core.Dashboards
             {
                 if (!ReportValidator.ParameterKey().IsMatch(parameter.Key))
                 {
-                    errors.Add(path, DashboardValidationCodes.ParameterKeyInvalid, Arguments(("index", index)));
+                    errors.Add(path, DashboardValidationCodes.ParameterKeyInvalid, Arguments(("index", index), ("position", index + 1)));
                 }
                 else if (!keys.Add(parameter.Key))
                 {
-                    errors.Add(path, DashboardValidationCodes.ParameterKeyDuplicate, Arguments(("index", index)));
+                    errors.Add(path, DashboardValidationCodes.ParameterKeyDuplicate, Arguments(("index", index), ("position", index + 1)));
                 }
                 else
                 {
@@ -284,7 +287,7 @@ namespace Tellma.Core.Dashboards
                     ReportValidationCodes.ChoiceInvalid => (DashboardValidationCodes.ParameterDisplayInvalid, "choice"),
                     _ => (DashboardValidationCodes.ParametersInvalid, null),
                 };
-                errors.Add(path, code, rule is null ? Arguments(("index", index)) : Arguments(("index", index), ("rule", rule)));
+                errors.Add(path, code, rule is null ? Arguments(("index", index), ("position", index + 1)) : Arguments(("index", index), ("position", index + 1), ("rule", rule)));
             }
 
             return [.. declared.Select(static entry => entry.Parameter)];
@@ -323,7 +326,7 @@ namespace Tellma.Core.Dashboards
                     && widget.Y < other.Y + other.H && other.Y < widget.Y + widget.H;
                 if (overlaps)
                 {
-                    errors.Add(path, DashboardValidationCodes.WidgetsOverlap, Arguments(("other", index)));
+                    errors.Add(path, DashboardValidationCodes.WidgetsOverlap, Arguments(("other", index), ("otherPosition", index + 1)));
                     return;
                 }
             }

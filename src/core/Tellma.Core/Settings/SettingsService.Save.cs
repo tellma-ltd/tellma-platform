@@ -15,6 +15,7 @@ using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Crud;
 using Tellma.Core.Data;
+using Tellma.Core.Data.Batches;
 using Tellma.Core.Data.Conventions;
 using TypedSettings = Tellma.Core.Abstractions.Settings.Settings;
 
@@ -248,6 +249,7 @@ namespace Tellma.Core.Settings
             EditorReads? reads = null;
             HeldCategories? held = null;
             Task? mirror = null;
+            IBatchProvenCommit? sent = null;
             BatchOutcome outcome;
             try
             {
@@ -255,6 +257,9 @@ namespace Tellma.Core.Settings
                     writes ? BatchPurpose.Persist : BatchPurpose.Read,
                     (user, batch) =>
                     {
+                        // The runner sends the batch composed last.
+                        sent = batch as IBatchProvenCommit;
+
                         // --- The typed row, carrying the stamp the emitter compares ---
                         if (merge.Typed is TypedSettings typed)
                         {
@@ -305,8 +310,10 @@ namespace Tellma.Core.Settings
             catch (DataAccessAmbiguousException ambiguous) when (ambiguous.Verdict == CommitVerdict.Committed)
             {
                 // Spec 0015 §8: the probe found an inserted entry, so the save committed and only its
-                // response was lost. Its closing reads run again on their own, and the mirror the
-                // commit would have started starts now.
+                // response was lost. What its composers announce without the results (the version
+                // tags' moves) is announced first; its closing reads run again on their own, and the
+                // mirror the commit would have started starts now.
+                sent?.RunProvenCommitCallbacks((_, failure) => SettingsLog.SettingsAnnouncementFailed(logger, failure, tenantId));
                 (outcome, reads, held) = await ClosingReadsAsync(merge.Changes).ConfigureAwait(false);
                 if (merge.Mirror is TenantDisplayNames names)
                 {

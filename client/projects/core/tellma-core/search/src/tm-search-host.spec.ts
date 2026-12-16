@@ -2216,24 +2216,36 @@ describe('TmSearchHost', () => {
     });
   });
 
-  describe('the segmented controls, whose code loads apart', () => {
-    it('inserts each control out of layout beside a stand-in that alone gives its wrapper its box', async () => {
+  describe('the controls whose code loads apart', () => {
+    /** A control as it entered the page. */
+    interface TmInserted {
+      /** Which control: the tabs, or the view toggle. */
+      readonly control: 'tabs' | 'view';
+      /** Whether it took a box as it entered. */
+      readonly laidOut: boolean;
+      /** Whether its stand-in alone gave its wrapper its box as it entered. */
+      readonly held: boolean;
+    }
+
+    /**
+     * Records each control matching a selector as it enters the page while a
+     * step runs: the block inserts it before its bindings are applied, and in
+     * a browser a frame may paint before the later task that applies them.
+     *
+     * @param selector - The controls' selector.
+     * @param step - The step, which opens the page.
+     * @returns Each control as it entered.
+     */
+    async function insertions(selector: string, step: () => Promise<void>): Promise<TmInserted[]> {
       const box = (element: Element): string => JSON.stringify(element.getBoundingClientRect());
-      // Each control as it enters the page: the block inserts it before its bindings, and its segments, are
-      // applied, and in a browser a frame may paint before the later task that applies them.
-      const inserted: { control: string; laidOut: boolean; held: boolean }[] = [];
+      const inserted: TmInserted[] = [];
       const record = (node: Node): void => {
-        const controls =
-          node instanceof HTMLElement
-            ? node.localName === 'tm-segmented'
-              ? [node]
-              : [...node.querySelectorAll<HTMLElement>('tm-segmented')]
-            : [];
+        const controls = node instanceof HTMLElement ? (node.matches(selector) ? [node] : [...node.querySelectorAll<HTMLElement>(selector)]) : [];
         for (const control of controls.filter((each) => each.isConnected)) {
           const wrapper = control.closest('.tm-search-host__deferred')!;
-          const standIn = wrapper.querySelector('.tm-search-view-standin, .tm-search-host__segmented-placeholder');
+          const standIn = wrapper.querySelector('.tm-search-view-standin, .tm-search-host__segmented-placeholder, .tm-search-tabs-menu-standin');
           inserted.push({
-            control: control.hasAttribute('data-tm-tabs') ? 'tabs' : 'view',
+            control: control.matches('[data-tm-view]') ? 'view' : 'tabs',
             laidOut: control.getClientRects().length > 0,
             held: standIn !== null && box(standIn) === box(wrapper),
           });
@@ -2259,12 +2271,19 @@ describe('TmSearchHost', () => {
         return result;
       });
       try {
-        await open('/17/customers', { customer: DECLARED });
-        await tmSettleUntil(() => host()!.querySelectorAll('tm-segmented[data-labels]').length === 2, 'both controls land');
+        await step();
       } finally {
         inserts.mockRestore();
         appends.mockRestore();
       }
+      return inserted;
+    }
+
+    it('inserts each segmented control out of layout beside a stand-in that alone gives its wrapper its box', async () => {
+      const inserted = await insertions('tm-segmented', async () => {
+        await open('/17/customers', { customer: DECLARED });
+        await tmSettleUntil(() => host()!.querySelectorAll('tm-segmented[data-labels]').length === 2, 'both controls land');
+      });
 
       // Both controls entered out of layout, with their stand-ins holding the place.
       expect([...new Set(inserted.map((each) => each.control))].sort()).toEqual(['tabs', 'view']);
@@ -2276,6 +2295,24 @@ describe('TmSearchHost', () => {
         'sm',
         'sm',
       ]);
+    });
+
+    it("inserts the tabs' menu button out of layout beside a stand-in that alone gives its wrapper its box, the same button", async () => {
+      const inserted = await insertions('tm-search-tabs-menu', async () => {
+        await open('/17/customers', { width: 'md', customer: DECLARED });
+        await tmSettleUntil(() => host()!.querySelector('tm-search-tabs-menu[data-tabs]') !== null, 'the menu lands');
+      });
+
+      // The menu entered out of layout, with its stand-in holding the place.
+      expect(inserted.map((each) => each.control)).toEqual(['tabs']);
+      expect(inserted.filter((each) => each.laidOut || !each.held)).toEqual([]);
+      // Once whole it is laid out. Its stand-in is out of reach and holds every label; its geometry is the
+      // global stylesheet's, which this runner does not load, so the page's warm launch measures it.
+      const menu = host()!.querySelector('tm-search-tabs-menu')!;
+      const standIn = host()!.querySelector<HTMLElement>('.tm-search-tabs-menu-standin')!;
+      expect(menu.getClientRects().length).toBe(1);
+      expect(standIn.inert).toBe(true);
+      expect([...standIn.querySelectorAll('button > span > span')].map((label) => label.textContent!.trim())).toEqual(['All', 'Open', 'Starred']);
     });
   });
 
