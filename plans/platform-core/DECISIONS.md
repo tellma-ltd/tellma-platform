@@ -386,6 +386,24 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-539 — PC-FB17: the search chunk-error view does not fit (question for Ahmad) (2026-12-16)
+
+- **The overrun.** PC-F225 adds the shared chunk-error view to the search host. A working version measured `@tellma/core/search` at 31.87 KB against its 31.5 KB ceiling. The error handling alone, with no visible view, costs 0.29 KB. Acme's searchRoute has 0.19 KB left of 121.
+- **My ruling.** PC-F225 is dropped from PC-FB17 and goes back to todo. I don't raise either ceiling (D-011).
+- **For Ahmad.** Choose one: raise /search to about 32 KB and Acme searchRoute to about 121.5 KB; or run a savings pass on the search host first; or accept that a failed search chunk leaves a blank page until the user reloads.
+- **Also dropped.** PC-F229 builds on PC-FB14 fix1, which is not on platform-core yet, so it goes back to todo for a batch after PC-FB14 lands.
+- **New row.** PC-F232: the coded report page overflows its route host by its header height, the same defect PC-F230 fixes on the stored report page.
+
+## D-538 — The /details ceiling blocks PC-F146 (question for Ahmad) (2026-12-16)
+
+- **The overrun.** After merging PC-FB13, PC-FB14 measured `@tellma/core/details` at 29,964 B against its 29,952 B ceiling (29.25 KB, D-506), 12 B over.
+- **The savings tried.** PC-FB14 tried three. Only one held: async Edit and Refresh invokes save 3 B and behave the same.
+- **The cause.** PC-F146's progress-bar binding, which gives the details New button feedback in the frame you click it, costs 13 B.
+- **My ruling.** Drop the binding from PC-FB14, so PC-F146 goes back to todo. The pin stays as `test.fail`, and the rest of the batch integrates.
+- **The ceiling is now a hard wall.** PC-FB15 also changes /details and has only a few bytes to spare, so every later details change will hit it.
+
+**Question for Ahmad:** raise the /details ceiling, so PC-F146 can land and /details has working room? D-414's rule of 1.25 × the spec's 23 KB gives 28.75; D-506's 29.25 is already above that. A raise to 29.5 would give about 250 B of room.
+
 ## D-537 — PC-FB16: Enter on a search row (question for Ahmad) (2026-12-16)
 
 PC-F135 asks that pressing Enter on a highlighted search row show the details page in the first frame. PC-FB16 dropped it, for two reasons:
@@ -397,6 +415,8 @@ PC-F135 asks that pressing Enter on a highlighted search row show the details pa
 - **Ceiling:** should corePrimaryFirstFrame have room for a synchronous route-host path?
 - **Spec:** may a highlight preload fetch the record, as an amendment to 0024 §9.4?
 - **Otherwise:** if neither, is frame 3 accepted for Enter, so the search-feedback probe can expect it and lose its `@quarantine`?
+
+**A related reading, from PC-FB16 (PC-F154).** PC-FB16 reads 0025 §15's "first frame" after Back as the search page's own first frame. The route host's skeleton comes before it, for at most two frames. In 24 measured returns, the page arrived at the host's frame 2 in 12 runs and at frame 3 in the other 12, so the probe bounds it at 3. **Should §15 read: "Back to a search page shows its rows in the search page's first frame, after the route host's skeleton, which shows for at most two frames"?**
 
 Process note: PC-FB16's implementer also ran a read-only `git stash list`, which D-444 forbids. It's recorded in reviews/PC-FB16.md and under D-528.
 
