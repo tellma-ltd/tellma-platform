@@ -60,6 +60,21 @@ namespace Tellma.Distro.Acme.Development
         /// </summary>
         public const int EndingMembershipSeconds = 90;
 
+        /// <summary>The sample outgoing email's subject, by which a re-run finds it.</summary>
+        public const string SampleEmailSubject = "Your Acme statement";
+
+        /// <summary>The sample outgoing email's one recipient, an address outside the tenant.</summary>
+        public const string SampleEmailRecipient = "accounts@example.com";
+
+        /// <summary>The content id of the sample outgoing email's inline image, which its HTML body shows by <c>cid:</c>.</summary>
+        public const string SampleEmailContentId = "logo@acme.example";
+
+        /// <summary>The file name of the sample outgoing email's inline image.</summary>
+        public const string SampleEmailImageName = "acme-logo.png";
+
+        /// <summary>The days from the step's run to the sample outgoing email's send-after instant: it waits pending until then.</summary>
+        public const int SampleEmailDelayDays = 365;
+
         /// <summary>The number of sample customers.</summary>
         public const int CustomerCount = 60;
 

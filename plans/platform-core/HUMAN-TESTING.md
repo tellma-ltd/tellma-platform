@@ -324,6 +324,7 @@ language on the identity server's account page or in the app's account menu.
 | `sandbox@localhost` | Sandbox Tester | Sales, in tenant 2 only | a user with no live tenant |
 | `pins-en@localhost`, `pins-ar@localhost` | Pins Tester, Arabic Pins Tester | Sales | spare sales users (the automated suites write their pins) |
 | `tabs@localhost` | Tabs Tester | Sales | a spare sales user (the automated multi-tab suites use it) |
+| `access@localhost` | Access Tester | Sales | a spare sales user (the automated multi-tab suites change its memberships) |
 
 Every tenant also holds a service account, "Acme Integration" (a Sales member with no
 credentials), for the integration and API scenarios.
@@ -340,6 +341,9 @@ credentials), for the integration and API scenarios.
   data, but the app cannot show them yet (section 7.1).
   Sales > Sales invoices.
 - **Roles**: Administrator, Sales, Center Readers, Customer Editors, with the members above.
+- **Outgoing emails**: one, "Your Acme statement" to `accounts@example.com`, with an inline logo
+  that is also its one attachment; it is due a year after provisioning, so it shows as Pending
+  (Cancel works on it). Administration > Outgoing emails.
 - **Settings**: the platform's General tab beside Acme's own Invoicing, Sales and Integration tabs
   (Integration holds the secret Marmin API key).
 

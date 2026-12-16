@@ -117,6 +117,76 @@ export async function openTab(
   return { page, hub };
 }
 
+/** The character that ends each message of the realtime connection's JSON protocol. */
+const RECORD_SEPARATOR = String.fromCharCode(0x1e);
+
+/** The events {@link dropHubEvents} kept from a tab, by name. */
+export interface DroppedEvents {
+  /**
+   * How many events of a name the tab never received.
+   *
+   * @param name - The event, such as `job.changed`.
+   * @returns The count so far.
+   */
+  count(name: string): number;
+}
+
+/**
+ * Passes a tab's realtime connections to a tenant's hub through to the
+ * server, except the events of the names given, which the tab never
+ * receives: as a hub whose frames are lost on the way. Every other message,
+ * the handshake and the keep-alives included, passes in both directions.
+ * Install it before the navigation that connects.
+ *
+ * @param page - The tab.
+ * @param names - The events to drop, such as `job.changed`.
+ * @param tenantId - The tenant, 1 when omitted.
+ * @returns The events dropped so far.
+ */
+export async function dropHubEvents(
+  page: Page,
+  names: readonly string[],
+  tenantId = 1,
+): Promise<DroppedEvents> {
+  const dropped = new Map<string, number>();
+  await page.routeWebSocket(
+    (url) => url.pathname.startsWith(`/${tenantId}/hub`),
+    (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (typeof message !== 'string') {
+          socket.send(message);
+          return;
+        }
+        // --- One frame may carry several messages: each event of a dropped name is cut out ---
+        const kept = message
+          .split(RECORD_SEPARATOR)
+          .filter((record) => record !== '')
+          .filter((record) => {
+            const parsed = JSON.parse(record) as {
+              readonly type?: number;
+              readonly target?: string;
+              readonly arguments?: readonly { readonly name?: string }[];
+            };
+            const name = parsed.type === 1 ? parsed.arguments?.[0]?.name : undefined;
+            if (name !== undefined && parsed.target === 'event' && names.includes(name)) {
+              dropped.set(name, (dropped.get(name) ?? 0) + 1);
+              return false;
+            }
+            return true;
+          });
+        if (kept.length > 0) {
+          socket.send(kept.map((record) => `${record}${RECORD_SEPARATOR}`).join(''));
+        }
+      });
+      // A close on either side reaches the other, which a close handler must pass on itself.
+      socket.onClose((code, reason) => server.close({ code, reason }));
+      server.onClose((code, reason) => socket.close({ code, reason }));
+    },
+  );
+  return { count: (name) => dropped.get(name) ?? 0 };
+}
+
 // --- The hub lock ---
 
 /** The hub lock of a tenant, as the origin's lock manager reports it. */

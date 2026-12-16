@@ -236,6 +236,33 @@ async function stepUpAndSave(page: Page, segment: string, lang: AcmeLanguage): P
   return saved;
 }
 
+/**
+ * Moves the end of a membership's window that a user's save sends, the one
+ * that ends more than half an hour from now, as a window the flow just gave
+ * an hour does, to an earlier instant: no window editor offers so short a
+ * window, and the server takes any window that has not ended.
+ *
+ * @param value - The save's body, or a part of it, changed in place.
+ * @param endsAt - The new end, in milliseconds since the epoch.
+ */
+export function shortenWindow(value: unknown, endsAt: number): void {
+  if (typeof value !== 'object' || value === null) {
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  for (const [key, member] of Object.entries(record)) {
+    if (
+      key.toLowerCase() === 'endsat' &&
+      typeof member === 'string' &&
+      Date.parse(member) > Date.now() + 1_800_000
+    ) {
+      record[key] = new Date(endsAt).toISOString();
+    } else {
+      shortenWindow(member, endsAt);
+    }
+  }
+}
+
 /** How long a flow waits for a save's answer before it fails, naming the save. */
 export const SAVE_TIMEOUT_MS = 30_000;
 

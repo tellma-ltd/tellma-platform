@@ -151,9 +151,14 @@ export interface StartedJob {
  *
  * @param page - The page, signed in as a user who reads the customers.
  * @param lang - The project's language.
+ * @param opened - Whether the page already shows the sandbox customers' grid, so the start opens no page of its own.
  * @returns The started job.
  */
-export async function startBackgroundExport(page: Page, lang: AcmeLanguage): Promise<StartedJob> {
+export async function startBackgroundExport(
+  page: Page,
+  lang: AcmeLanguage,
+  opened = false,
+): Promise<StartedJob> {
   // A sample export is far below the row limit, so the refusal is the one answer served here.
   await page.context().route(
     (url) => url.pathname === '/2/api/web/customers/export',
@@ -174,7 +179,9 @@ export async function startBackgroundExport(page: Page, lang: AcmeLanguage): Pro
           })
         : route.fallback(),
   );
-  await settleRead(page, 'customers', () => page.goto('/2/customers?view=grid'));
+  if (!opened) {
+    await settleRead(page, 'customers', () => page.goto('/2/customers?view=grid'));
+  }
   await expect(gridRows(page).first()).toBeVisible();
   const started = page.waitForResponse((response) => isPost(response, 2, 'customers/export/start'));
   await exportButton(page).click();

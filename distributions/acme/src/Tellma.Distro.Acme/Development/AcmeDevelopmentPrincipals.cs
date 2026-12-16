@@ -143,6 +143,15 @@ namespace Tellma.Distro.Acme.Development
             "expiring-ar@localhost", "00000000-0000-0000-0000-000000000025", "Arabic Expiring Auditor", "المدققة المؤقتة");
 
         /// <summary>
+        ///     A member of the <c>Sales</c> role in every development tenant whose memberships only the
+        ///     end-to-end flows of several tabs change: a steward grants it a role, edits that role and
+        ///     ends a membership of it while the principal's tabs are open, so no other flow's tabs see
+        ///     its access move.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal AccessTester = new(
+            "access@localhost", "00000000-0000-0000-0000-000000000026", "Access Tester", "مختبر الصلاحيات");
+
+        /// <summary>
         ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
         ///     English end-to-end flows of the assignments sign in as: the user who hands an invoice on,
         ///     so the toasts and badges those flows read move for their own hand-offs alone.
@@ -176,7 +185,7 @@ namespace Tellma.Distro.Acme.Development
         [
             SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
             StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic,
-            ExpiringEnglish, ExpiringArabic,
+            ExpiringEnglish, ExpiringArabic, AccessTester,
         ];
     }
 

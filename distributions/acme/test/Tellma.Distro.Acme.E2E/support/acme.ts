@@ -48,6 +48,12 @@ export const ACME_PRINCIPALS = {
    * in as, so the syncs they count and the tags they watch move for their own changes alone.
    */
   tabs: 'tabs@localhost',
+  /**
+   * A sales representative in every development tenant whose memberships only the flows over
+   * several tabs change, granting it a role, editing that role and ending a membership while its
+   * tabs are open, so no other flow's tabs see its access move.
+   */
+  access: 'access@localhost',
   /** An administrator of every development tenant whose sessions only the English flows that sign out or step up use. */
   sessionEn: 'session-en@localhost',
   /** An administrator of every development tenant whose sessions only the Arabic flows that sign out or step up use; its account reads Arabic. */
