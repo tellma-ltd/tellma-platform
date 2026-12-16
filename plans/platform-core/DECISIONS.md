@@ -386,6 +386,14 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-540 — PC-FB18: `./reports` raised to 20.5 for the placeholder below sm (2026-12-16)
+
+- **The overrun.** PC-F229 sizes the report host's parameter-band placeholder per breakpoint, so the output no longer moves when the compact bar loads below sm. It takes `./reports` from 20.29 KB to 20.33 KB against its 20.3 ceiling.
+- **Savings tried.** The implementer measured the gzip deltas on the built bundle: +54 B for the full fix and +27 B for the cheapest partial one, against about 10 B of room. Neither fits.
+- **My ruling.** Raise `./reports` to 20.5, with a budgetNotes entry and a reviewer check. D-501 allows raises up to spec 0034's 22 KB on those terms. None of the Acme Release budgets move.
+- **Dropped from the batch.** PC-F203, PC-F158 and PC-F224 go back to todo: none of their mechanisms could be shown on this machine. Their quarantines and the Windows skip stay.
+- **PC-F122.** The cause is an upstream `@vitest/browser` bug, fixed upstream for Vitest 5.2: a wait begun on a failed first WebSocket never ends. It is backported with `pnpm patch`, and a lint:test spec fails against the unpatched client. Why the first connect fails on the Windows runner is still unknown.
+
 ## D-539 — PC-FB17: the search chunk-error view does not fit (question for Ahmad) (2026-12-16)
 
 - **The overrun.** PC-F225 adds the shared chunk-error view to the search host. A working version measured `@tellma/core/search` at 31.87 KB against its 31.5 KB ceiling. The error handling alone, with no visible view, costs 0.29 KB. Acme's searchRoute has 0.19 KB left of 121.
@@ -498,6 +506,8 @@ PC-FB09's implementation, 27d1e48a, records six deviations; Review 1 judges them
 While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
 
 Addendum: PC-F222's implementer reported the same slip in slot pc-f4: a read-only `git stash list` tacked onto a prettier command. It too changed nothing and was self-reported.
+
+- 2026-12-16, PC-FB18 Review 1: the reviewer ran `gh api` twice to read upstream vitest-dev/vitest#12304. The permission check denied both, and the reviewer stopped as briefed. I told it to finish without the upstream comparison and to record that gap. I suggested no other route to upstream.
 
 ## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
 
