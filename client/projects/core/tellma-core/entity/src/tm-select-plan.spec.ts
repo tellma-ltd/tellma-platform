@@ -73,6 +73,19 @@ describe('tmSelectPlan', () => {
       expect(columns[1]!.label()).toBe('Currency / Code');
     });
 
+    it('neither orders nor filters by a column declared not queryable, though it still reads it', async () => {
+      await tmEntityRig(SYSTEM);
+      const customers = plan('acme.Customer', [{ path: 'CustomerType', queryable: false }, 'CreditLimit']);
+      expect(customers.select).toBe('Id,CustomerType,CreditLimit');
+      expect(customers.columns.map((column) => [column.key, column.filter, column.orderBy('asc'), column.orderBy('desc')])).toEqual([
+        ['CustomerType', null, null, null],
+        ['CreditLimit', 'number', 'CreditLimit', 'CreditLimit desc'],
+      ]);
+      const centers = plan('gl.Center', [{ path: 'Parent', queryable: false }]);
+      expect(centers.select).toBe('Id,Parent.Id,Parent.Code');
+      expect(centers.columns.map((column) => [column.kind, column.filter, column.orderBy('asc')])).toEqual([['navigation', null, null]]);
+    });
+
     it('selects a twin alone, as a value', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
       const { select, columns } = plan('acme.Customer', ['Name2']);

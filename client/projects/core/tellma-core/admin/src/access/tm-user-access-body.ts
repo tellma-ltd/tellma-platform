@@ -213,7 +213,7 @@ let nextBody = 0;
       border: var(--border-width) solid var(--border-subtle);
       border-radius: var(--radius-md);
       background: var(--surface-card);
-      color: var(--text-default);
+      color: var(--text-body);
       font: inherit;
       text-align: start;
       cursor: pointer;

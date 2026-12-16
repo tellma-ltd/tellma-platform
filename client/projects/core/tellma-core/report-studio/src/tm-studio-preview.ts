@@ -94,7 +94,7 @@ import { ɵTmStudioState } from './tm-studio-state';
       border: var(--border-width) solid var(--warning-border);
       border-radius: var(--radius-sm);
       background: var(--warning-bg);
-      color: var(--text-primary);
+      color: var(--text-body);
       font-size: var(--text-sm);
     }
 

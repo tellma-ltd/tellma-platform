@@ -376,15 +376,13 @@ export class TmRegionField extends ɵTmLocaleField {
     const languages = this.languages();
     const active = this.activeLanguage();
     const fallbackLanguage = languages[0];
-    const today = new Date();
-    const zone = this.l10n.timeZone();
     const digits = this.l10n.digits();
     const collator = new Intl.Collator(this.l10n.language());
     const options = tmRegionsInScope(this.scope(), active, languages).map((region): TmLocaleOption => {
       // The sample is in the active language when it offers the region, else in the first language that does.
       const owner = active?.regions.includes(region) ? active : languages.find((language) => language.regions.includes(region));
       const label = this.labelIn('core.Region', region);
-      const detail = owner === undefined || fallbackLanguage === undefined ? null : tmRegionSample(ɵtmFormattingLocale(owner, region, digits, fallbackLanguage).locale, today, zone);
+      const detail = owner === undefined || fallbackLanguage === undefined ? null : tmRegionSample(ɵtmFormattingLocale(owner, region, digits, fallbackLanguage).locale);
       return { value: region, label, text: label, detail };
     });
     return [{ key: '', label: null, options: options.sort((a, b) => collator.compare(a.label, b.label)) }];

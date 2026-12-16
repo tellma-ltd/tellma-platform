@@ -257,6 +257,17 @@ describe('search state resolution', () => {
       ]);
     });
 
+    it('drops an order and a column filter on a column its declaration makes not queryable, as invalid values', async () => {
+      const { telemetry } = await tmEntityRig(SYSTEM);
+      const setting = tmSearchTestSetting('acme.Customer', { ...TM_TEST_CUSTOMERS, columns: ['Code', { path: 'CustomerType', queryable: false }] });
+      const resolved = tmSearchResolve(setting, tmSearchTestOpening('/17/customers?f.customertype=in:Retail&f.Code=eq:A1&order=CustomerType:desc'));
+      expect(resolved.state.query).toEqual({ columnFilters: { Code: 'eq:A1' } });
+      expect(drops(telemetry)).toEqual([
+        { reason: 'invalid-value', source: 'url' },
+        { reason: 'invalid-value', source: 'url' },
+      ]);
+    });
+
     it('writes column keys in their canonical case, and one filter per column', async () => {
       await tmEntityRig(SYSTEM);
       const setting = tmSearchTestSetting('gl.Center');

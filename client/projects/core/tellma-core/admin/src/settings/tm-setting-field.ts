@@ -165,7 +165,7 @@ type TmSettingView =
       padding-inline: var(--tm-setting-field-padding-x);
       overflow: hidden;
       border: var(--border-width) solid transparent;
-      color: var(--text-default);
+      color: var(--text-body);
       font-size: var(--tm-setting-field-font-size);
     }
 

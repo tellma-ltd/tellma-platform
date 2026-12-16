@@ -111,9 +111,10 @@ export function tmSearchShownDefaults(setting: TmSearchSetting): readonly TmColu
 }
 
 /**
- * One column key planned against the page's entity: the column it shows,
- * or `null` when it does not resolve or the user may not read it. The plan
- * reports such a key as dropped, under the given source.
+ * One column key planned against the page's entity, read as its declared
+ * column, so it orders and filters as the shown column does: the column it
+ * shows, or `null` when it does not resolve or the user may not read it.
+ * The plan reports such a key as dropped, under the given source.
  *
  * @param setting - The page's setting.
  * @param key - The column key.
@@ -121,7 +122,7 @@ export function tmSearchShownDefaults(setting: TmSearchSetting): readonly TmColu
  * @returns The column, or `null`.
  */
 export function tmSearchColumnPlan(setting: TmSearchSetting, key: string, source: TmColumnSource): TmColumnPlan | null {
-  return tmSelectPlan(setting.descriptor, [key], [], { injector: setting.injector, source }).columns[0] ?? null;
+  return tmSelectPlan(setting.descriptor, [tmSearchColumnInput(setting.declaration, key)], [], { injector: setting.injector, source }).columns[0] ?? null;
 }
 
 /**

@@ -270,7 +270,7 @@ const TWIN = /^(.+?)([23])$/;
       padding-inline: var(--tm-details-field-padding-x);
       overflow: hidden;
       border: var(--border-width) solid transparent;
-      color: var(--text-default);
+      color: var(--text-body);
       font-size: var(--tm-details-field-font-size);
       white-space: nowrap;
     }

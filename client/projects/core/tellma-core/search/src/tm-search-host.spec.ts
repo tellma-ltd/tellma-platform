@@ -650,6 +650,15 @@ describe('TmSearchHost', () => {
       expect(header('Code').textContent).not.toContain('GMT');
     });
 
+    it('offer no sort and no filter on a column declared not queryable', async () => {
+      await open('/17/customers', { customer: { columns: ['Code', { path: 'CustomerType', queryable: false }] } });
+      expect(header('Code').classList).toContain('tm-grid__colhdr--sortable');
+      expect(header('Code').querySelector('[data-tm-filter]')).not.toBeNull();
+      expect(header('CustomerType').classList).not.toContain('tm-grid__colhdr--sortable');
+      expect(header('CustomerType').hasAttribute('aria-sort')).toBe(false);
+      expect(header('CustomerType').querySelector('[data-tm-filter]')).toBeNull();
+    });
+
     it('show no zone while the zones agree', async () => {
       const zone: Provider = { provide: TM_DEVICE_TIME_ZONE, useValue: signal('Asia/Riyadh') };
       await open('/17/customers', { customer: { columns: ['Code', 'CreatedAt'] }, providers: [zone] });

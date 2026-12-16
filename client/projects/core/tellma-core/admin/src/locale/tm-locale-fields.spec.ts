@@ -328,22 +328,28 @@ describe('the locale fields', () => {
       await select.close();
       const detail = (region: string): string | null | undefined => rows.find((row) => row.text === labelOf(rendered.rig, 'core.Region', region))?.detail;
 
-      // ar-SA writes Arabic-Indic digits with the Arabic separators; ar-AE writes Latin digits.
-      expect(detail('SA')).toMatch(/^\u0661\u066c\u0662\u0663\u0664\u066b\u0665 · [\u0660-\u0669]{2}\u200f?\/[\u0660-\u0669]{2}\u200f?\/[\u0660-\u0669]{4}$/);
-      expect(detail('AE')).toMatch(/^1,234\.5 · \d{2}\u200f?\/\d{2}\u200f?\/\d{4}$/);
+      // ar-SA writes Arabic-Indic digits with the Arabic separators; ar-AE writes Latin digits; both write the day first.
+      expect(detail('SA')).toMatch(/^\u0661\u066c\u0662\u0663\u0664\u066b\u0665 · \u0662\u0661\u200f?\/\u0660\u0668\u200f?\/\u0662\u0660\u0662\u0665$/);
+      expect(detail('AE')).toMatch(/^1,234\.5 · 21\u200f?\/08\u200f?\/2025$/);
     });
 
-    it("write the US sample's date month first, in the user's zone", async () => {
-      const rendered = await render(TmTestLocaleLayout);
-      await edit(rendered);
-      const select = await selectIn(rendered.loader, '[data-tm-field="PreferredRegion"]');
-      await select.open();
-      const rows = panelRows();
-      await select.close();
-      // The tenant's zone is Asia/Riyadh, which the user keeps.
-      const today = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Riyadh' }).format(new Date());
+    it("write the samples' date on a day that tells month-first regions from day-first ones, whatever today is", async () => {
+      // 12 December: today's date would read 12/12/2026 under both regions.
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-12T09:00:00Z') });
+      try {
+        const rendered = await render(TmTestLocaleLayout);
+        await edit(rendered);
+        const select = await selectIn(rendered.loader, '[data-tm-field="PreferredRegion"]');
+        await select.open();
+        const rows = panelRows();
+        await select.close();
+        const detail = (region: string): string | null | undefined => rows.find((row) => row.text === labelOf(rendered.rig, 'core.Region', region))?.detail;
 
-      expect(rows.find((row) => row.text === labelOf(rendered.rig, 'core.Region', 'US'))?.detail).toBe(`1,234.5 · ${today}`);
+        // One fixed date, 21 August 2025, in every zone: the US writes its month first, the United Kingdom its day.
+        expect([detail('US'), detail('GB')]).toEqual(['1,234.5 · 08/21/2025', '1,234.5 · 21/08/2025']);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("name the tenant's own region in the default option, even where the active language does not offer it", async () => {

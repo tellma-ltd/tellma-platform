@@ -315,13 +315,18 @@ async function show<T>(host: TmDetailsLinkHost, record: TmDetailsRecordState<T>,
   }
 
   // --- The polite region names the row: its display name, else its line ---
+  // The line's id in the user's digits, digit for digit, as the page writes ids. A row with no name of its own shows
+  // that id as its display name, so comparing the name with it, rather than with the id's Latin text, holds in every
+  // language's digits.
+  const locale = untracked(l10n.locale);
+  const line = String(target.id).replace(/\d/g, (digit) => Number(digit).toLocaleString(locale));
   let name = '';
   try {
     name = untracked(injector.get(TmDisplayNames).of(collection.entity, list[index] as TmJsonObject));
   } catch {
     // An entity whose display name the metadata cannot build is named by its line.
   }
-  host.announce(untracked(name !== '' && name !== String(target.id) ? text('showing', { name }) : text('showingLine', { id: String(target.id) })));
+  host.announce(untracked(name !== '' && name !== line ? text('showing', { name }) : text('showingLine', { id: line })));
   return 'found';
 }
 

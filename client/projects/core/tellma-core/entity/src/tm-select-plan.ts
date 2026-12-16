@@ -148,6 +148,9 @@ function empty(value: unknown): boolean {
   return value === null || value === undefined || value === '';
 }
 
+/** A column input as its `queryable` member reads it: only a path column's can say `false`. */
+type TmQueryableInput = { readonly queryable?: false };
+
 /** The terms a column reads, how it orders, and how its value is read, before it becomes a column. */
 interface TmColumnSpec {
   /** The canonical key. */
@@ -200,9 +203,16 @@ class TmPlanColumn implements TmColumnPlan {
     this.#descriptor = signal(spec.descriptor, {
       equal: (a, b) => a === b || (a !== null && b !== null && a.type === b.type && a.scale === b.scale),
     });
-    // Only a scalar, a group and a navigation filter; an expression never does.
+    // Only a scalar, a group and a navigation filter; an expression never does, nor a column whose input turns
+    // sorting and filtering off.
     this.filter =
-      spec.kind === 'navigation' ? 'navigation' : (spec.kind === 'value' || spec.kind === 'text') && spec.descriptor ? filterOf(spec.descriptor) : null;
+      (input as TmQueryableInput).queryable === false
+        ? null
+        : spec.kind === 'navigation'
+        ? 'navigation'
+        : (spec.kind === 'value' || spec.kind === 'text') && spec.descriptor
+          ? filterOf(spec.descriptor)
+          : null;
   }
 
   /** {@inheritDoc TmColumnPlan.descriptor} */
@@ -217,7 +227,7 @@ class TmPlanColumn implements TmColumnPlan {
 
   /** {@inheritDoc TmColumnPlan.orderBy} */
   orderBy(direction: 'asc' | 'desc'): string | null {
-    const terms = this.#spec.order();
+    const terms = (this.input as TmQueryableInput).queryable === false ? null : this.#spec.order();
     return terms === null ? null : terms.map((term) => (direction === 'desc' ? `${term} desc` : term)).join(', ');
   }
 

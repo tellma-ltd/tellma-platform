@@ -19,9 +19,8 @@ import { tmRegisterAttentionCellsStrings } from './tm-attention-cells-strings';
 // the title and the detail on the row's one line, as the bell renders them
 // (§11.1), bold with a dot while unread. Its column is the notification's
 // type, which the cell renders through the reader's strings. The spec asks
-// that such a column be neither sortable nor filterable; the column's inputs
-// cannot say so yet, so the server still sorts and filters it by the raw
-// type key.
+// that such a column be neither sortable nor filterable; the column does not
+// say so yet, so the server still sorts and filters it by the raw type key.
 
 /**
  * Each severity's icon, as the bell draws it: those the banner draws come
