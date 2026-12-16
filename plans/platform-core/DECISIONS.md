@@ -386,6 +386,19 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-533 — PC-FB12: leader probe wire fields (question for Ahmad)
+
+To fix a hung leader that was never replaced on WebKit (PC-F156), PC-FB12 adds two optional wire fields:
+- `leader.probe` gains an optional `id`;
+- `hub.status` gains an optional `answers`, which echoes the id.
+
+A follower now counts only a status report that echoes its own probe. Reports without an id, from older builds, still count, so tabs running mixed versions keep working. After PC-FB12's fix round, a follower whose probe gets a report that isn't the answer probes once more before taking over. So a healthy new leader keeps the lead, and a hung one is replaced after about 10 s instead of 5 s. **Accept the two fields, and add them to 0025 §6.2 and §7.3?**
+
+## D-532 — PC-FB11: the Vitest port moves into the repo, and a .NET quarantine category (2026-12-16)
+
+- **The Vitest port moves into the repo, reversing D-490's local-only fix.** PC-FB11 moves the shared Vitest browser server's port to 31315, below every OS's dynamic range, with a fallback to the next free port and an override. So the local port wrapper from D-490 is no longer needed, and D-490's "no repo change" is superseded. The CI failure behind PC-F122 is a different defect, which stays open: @vitest/browser strands a file after a failed first connect.
+- **A .NET quarantine category.** PC-FB11 adds `[Trait("Category", "Quarantine")]`, which the PR-tier and nightly filters exclude, with a nightly quarantine run that can't decide the verdict. Three documents should add `&Category!=Quarantine` to their local dotnet filters or tag list: PROCESS.md §11, PLAN.md §7.1 item 4 and PLAN.md §6. These are orchestrator documents, so they're updated alongside the next ledger snapshot once PC-FB11 lands.
+
 ## D-531 — PC-B12 batch review: deviations (2026-12-15)
 
 PC-B12 reviewed the rest of Tier 3 (PC-206…PC-217). It found 0 blocking, 1 major and 2 minor issues, all fixed. It landed at a5f2f931 with CI 49744299517 green, after re-merging past the PC-F222 line stop. The verdicts are in reviews/PC-B12.md. Its deviations:

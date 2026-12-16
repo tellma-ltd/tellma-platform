@@ -133,21 +133,28 @@ describe('tmDiagnosticsText', () => {
     expect(tmDiagnosticsText(ARABIC, 0).split('\n').at(-1)).toBe('No requests');
   });
 
-  // Skipped: on the Windows CI runner the best of ten runs measured about 5 ms, over the 2 ms bound.
-  it.skip('builds the text of 100 requests in under 2 ms', () => {
+  it('builds the text of 100 requests in under 2 ms', async () => {
     const requests = Array.from({ length: 100 }, (_, i) =>
       request(NOW, i * 1_000, { traceId: i.toString(16).padStart(32, '0'), durationMs: i * 37, outcome: i % 7 === 0 ? 'error' : 'ok', status: 200, slow: i % 5 === 0 }),
     );
     const input = { ...ARABIC, requests };
-    // The best of several runs after a warm-up, so a busy machine's pause does not count.
-    for (let i = 0; i < 5; i++) {
+    // The text's own cost is a tenth of a millisecond or so; what a wall clock adds to it is the
+    // machine's. The run shares the machine with the other files' pages, whose bursts can slow every
+    // call for tens of milliseconds, and a page's clock reads in steps of a tenth of a millisecond.
+    // So: a warm-up long enough for the engine to optimize the code, then samples of ten calls each
+    // (a call's share read finer than the clock's step), spread over about half a second by a pause
+    // between them so no one burst covers them all, and the best sample is the cost.
+    for (let i = 0; i < 50; i++) {
       tmDiagnosticsText(input, 100);
     }
     let best = Infinity;
-    for (let i = 0; i < 10; i++) {
+    for (let sample = 0; sample < 30; sample++) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
       const started = performance.now();
-      tmDiagnosticsText(input, 100);
-      best = Math.min(best, performance.now() - started);
+      for (let call = 0; call < 10; call++) {
+        tmDiagnosticsText(input, 100);
+      }
+      best = Math.min(best, (performance.now() - started) / 10);
     }
     expect(best).toBeLessThan(2);
   });

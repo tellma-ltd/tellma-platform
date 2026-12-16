@@ -203,7 +203,7 @@ test.describe('the launcher', () => {
     const bucket = list.getByRole('group', { name: shell.salesInvoices, exact: true });
     await expect(bucket.getByRole('option').first()).toBeVisible();
 
-    // --- The page's synonym finds it, and Enter opens it under its title ---
+    // --- The page's synonym finds it first, as no other page's label or title matches, and Enter opens it under its title ---
     await launcherField(page).fill('');
     await page.keyboard.type(shell.creditSynonym);
     await expect(activeOption(page)).toHaveAttribute('href', '/1/credit-review');

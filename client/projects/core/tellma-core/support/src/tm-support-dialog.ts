@@ -261,7 +261,7 @@ function refusedScreenshot(error: unknown): boolean {
       padding: var(--space-2);
       border: var(--border-width, 1px) solid var(--border-default);
       border-radius: var(--radius-sm, 4px);
-      background: var(--surface-sunken, var(--surface-raised));
+      background: var(--surface-sunken);
       color: var(--text-body);
       font-family: var(--font-mono);
       font-size: var(--field-hint-font-size);

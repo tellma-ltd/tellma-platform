@@ -211,6 +211,13 @@ export type TmColumnInput<N extends string> =
       readonly select?: readonly TmPath<N>[];
       /** A Queryex filter on the picker of an editable navigation cell. */
       readonly filter?: string;
+      /**
+       * `false`: the column neither sorts nor filters the rows, for a column
+       * whose `display` shows something other than its value, such as text
+       * rendered from a key. Its header takes no sort and no filter button,
+       * and an order or a column filter that names it drops.
+       */
+      readonly queryable?: false;
     }
   | {
       /** The Queryex expression the column shows. */

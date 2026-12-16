@@ -319,7 +319,7 @@ export type ɵTmEmailBodyMode = 'html' | 'text';
       margin: 0;
       border: var(--border-width) solid var(--border-subtle);
       border-radius: var(--radius-md);
-      background: var(--surface-default);
+      background: var(--surface-card);
     }
 
     @media (width < 576px) {

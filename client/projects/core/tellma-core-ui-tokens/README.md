@@ -29,8 +29,9 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   (`plainCellPaddingX`, not `cellPaddingXPlain`). A name that misses is not a
   fallback: the unresolvable `var()` invalidates the whole declaration at
   computed-value time. **`tokens:check` gates this** — it scans every library
-  stylesheet and fails on any `var(--…)` no token emits, because nothing else
-  in the stack notices.
+  stylesheet and every component source's inline styles and fails on any
+  `var(--…)` no token emits and no component binds, because nothing else in
+  the stack notices.
 - **Component variables are internal**, except the few a consumer may set:
   `--icon-size` (a container sizing the icons inside it),
   `--icon-stroke-width` (a host that needs a heavier glyph),

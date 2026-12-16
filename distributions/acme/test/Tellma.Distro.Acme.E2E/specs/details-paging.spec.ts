@@ -135,17 +135,11 @@ test.describe('details paging', () => {
       'aria-selected',
       'true',
     );
-    // Known gap (spec 0031 §14): a line with no name of its own is named by its id, which Arabic
-    // writes in Arabic-Indic digits; the page compares that name with the id in Latin digits, so
-    // in Arabic it announces the bare name where it means "Showing line <id>". Fails once fixed.
-    if (lang === 'ar') {
-      await expect(
-        page.locator(DETAILS.live),
-        'known gap: Arabic names a nameless line by its id, not as the line',
-      ).toHaveText(`عرض ${arabicDigits(line)}`);
-    } else {
-      await expect(page.locator(DETAILS.live)).toHaveText(text.showingLine(line));
-    }
+    // A line with no name of its own is announced as the line (spec 0031 §14), its id in the
+    // page's digits: Arabic-Indic in Arabic.
+    await expect(page.locator(DETAILS.live)).toHaveText(
+      text.showingLine(lang === 'ar' ? arabicDigits(line) : line),
+    );
     await expect.poll(() => flashed(page)).toBe(true);
   });
 });

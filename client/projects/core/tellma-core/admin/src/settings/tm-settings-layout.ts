@@ -51,7 +51,7 @@ const NONE: Signal<Type<unknown> | null> = signal(null);
       align-items: flex-start;
       gap: var(--space-2);
       margin: 0;
-      color: var(--text-default);
+      color: var(--text-body);
     }
   `,
   template: `

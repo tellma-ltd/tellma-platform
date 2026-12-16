@@ -92,6 +92,12 @@ interface TmTestRendered {
 }
 
 describe('the settings fields', () => {
+  // The edit side and the keys' own edit controls load once, so a test that waits for the editors does not time
+  // their cold load.
+  beforeAll(async () => {
+    await Promise.all([import('@tellma/core/entity-editing'), import('./tm-setting-field-edit')]);
+  }, 60_000);
+
   /**
    * Starts the app with Read on Sales, and Save when asked.
    *

@@ -51,5 +51,5 @@ user's activity, and a job whose handler runs when read-only (`ProbeJobHandler`)
 in `MigratorTests`, the provisioning record holding the platform's own steps.
 
 ```bash
-dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests --filter "Category=Integration&Category!=Nightly&Live!=true"
+dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true"
 ```

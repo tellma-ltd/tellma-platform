@@ -176,7 +176,7 @@ const TAKE = 50;
       gap: var(--space-2);
       inline-size: 100%;
       padding: var(--space-2);
-      color: var(--text-primary);
+      color: var(--text-body);
       text-align: start;
       background: transparent;
       border: none;

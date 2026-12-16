@@ -81,6 +81,15 @@ a prototype or `URL`, at the end of the test that made it (`onTestFinished(() =>
 or a `finally`). `src/tm-unit-runner.spec.ts` in `@tellma/core`, and its copy in the reference
 distribution's client, fail if the restore stops reaching their project.
 
+The browser server listens first on port 31315 (`TM_VITEST_BROWSER_PORT`), and moves on to the
+next port when another run, in a parallel worktree say, holds it. Vitest's own default, 63315,
+lies in Windows' default range of ephemeral ports, from which Windows reserves blocks for Hyper-V,
+WSL and Docker, and a reserved port fails the run at once with `listen EACCES`: the server moves
+on only from a port in use, not from a reserved one. 31315 lies below the default ephemeral ranges
+of Windows, macOS and Linux. A machine whose range was moved lower, or with an administrator's
+exclusion over it, sets the `TELLMA_VITEST_BROWSER_PORT` environment variable to a free port;
+anything but a port number there fails the run with a message naming the variable.
+
 Vitest's own limits fail a test or a hook that runs too long, inside the browser, and a browser
 session that does not connect within a minute. Nothing bounds the other phases of a browser-mode
 run: the browser server's start, the import of a test file into the tester frame, the clean-up

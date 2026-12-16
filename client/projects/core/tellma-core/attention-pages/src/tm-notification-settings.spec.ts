@@ -10,10 +10,10 @@ import { ɵTM_API_UPDATES, TmApiError, type TmLaunchDocs, TmLocalization, TmPage
 import { tmNotificationToastsKey } from '@tellma/core/attention';
 import { TmNotificationSettingsHarness } from '@tellma/core-testing';
 import { TmErrorDialogHarness } from '@tellma/core-ui-testing';
-import axe from 'axe-core';
 import { page } from 'vitest/browser';
 
 import { TM_T17_DOCS, TM_TEST_SUB } from '../../src/routes/tm-app.testing.util';
+import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import {
   type TmAttentionRig,
   tmAttentionRig,
@@ -42,9 +42,6 @@ const TYPES = [
   ...TM_TEST_NOTIFICATION_TYPES,
   { key: 'gl.center.digest', category: 'centers', mutable: true, severity: 'Info', toast: false, inbox: false },
 ] as const;
-
-/** The accessibility rules the checks run. */
-const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /** Longer than the 600 ms between the last change and the save. */
 const PAST_WAIT_MS = 750;
@@ -721,10 +718,11 @@ describe('tm-notification-settings', () => {
   for (const theme of ['light', 'dark'] as const) {
     for (const language of ['en', 'ar'] as const) {
       it(`meets the accessibility rules in the ${theme} theme, in ${language === 'en' ? 'English' : 'Arabic'}`, async () => {
+        // The design tokens, which colour both themes, for this test alone.
+        onTestFinished(tmUseTokens());
         const { fixture, section } = await setUp({ rows: [{ type: 'gl.center.flagged', channel: 'email', enabled: true }] });
-        if (theme === 'dark') {
-          document.documentElement.setAttribute('data-theme', 'dark');
-        }
+        // The theme once the app has started, which writes the user's own.
+        tmUseTheme(theme);
         if (language === 'ar') {
           const l10n = TestBed.inject(TmLocalization);
           l10n.setLanguage('ar');
@@ -732,8 +730,7 @@ describe('tm-notification-settings', () => {
           // The rig's Arabic carries none of the section's strings, so the English shows right to left.
           expect((await section.getCell('core.job.failed', 'inbox')).description).toBe('Always on');
         }
-        const results = await axe.run(fixture.nativeElement as HTMLElement, { runOnly: { type: 'tag', values: WCAG } });
-        expect(results.violations.map((violation) => violation.id)).toEqual([]);
+        expect(await tmAxeViolations(fixture.nativeElement as HTMLElement, theme)).toEqual([]);
       });
     }
   }

@@ -30,14 +30,13 @@ import {
   TmSupportDialogHarness,
 } from '@tellma/core-testing';
 import type { TmPageContextSnapshot } from '@tellma/core/page-snapshot';
-import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { TmErrorDialogHarness, TmModalHarness } from '@tellma/core-ui-testing';
 import { TM_MODAL_DATA, TmModal } from '@tellma/core-ui/modal';
 import { tmArabic } from '@tellma/locale-ar';
-import axe from 'axe-core';
 import { page } from 'vitest/browser';
 
 import { TM_T17_DOCS, TM_TEST_SUB, tmAppRig, tmNavigate, tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { TM_DISPLAY_MEDIA, type TmDisplayMediaRequest, TmScreenCapture } from './tm-screen-capture';
 import { TmSupportDialog, ɵtmSupportTraceIds } from './tm-support-dialog';
 import { TM_SUPPORT_DUMP_MAX_BYTES } from './tm-support-dump';
@@ -57,9 +56,6 @@ import { TM_SUPPORT_DUMP_MAX_BYTES } from './tm-support-dump';
 // 5xx dialog's Report this problem too; and the accessibility rules on every
 // state, Unavailable's offline line included, in both themes and both
 // directions.
-
-/** The accessibility rules the platform holds every surface to. */
-const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /** The trace id of the error a dialog opens from. */
 const REPORTED = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -251,13 +247,11 @@ function listSnapshot(rows: string, state: TmJson = {}): ɵTmSupportSnapshot<TmP
 }
 
 describe('TmSupportDialog', () => {
-  let tokens: HTMLStyleElement;
+  let removeTokens: () => void;
 
   // The design tokens, which size the dialog and colour both themes.
   beforeEach(() => {
-    tokens = document.createElement('style');
-    tokens.textContent = tmEmitCss(tmTokensDefault);
-    document.head.appendChild(tokens);
+    removeTokens = tmUseTokens();
   });
 
   // The lazy chunks the dialog's first open loads (the support host and the
@@ -272,7 +266,7 @@ describe('TmSupportDialog', () => {
   });
 
   afterEach(async () => {
-    tokens.remove();
+    removeTokens();
     document.documentElement.removeAttribute('data-theme');
     await page.viewport(1440, 900);
   });
@@ -875,40 +869,21 @@ describe('TmSupportDialog', () => {
 
   describe('accessibility', () => {
     /**
-     * Puts the page in a theme. Called once the app has started, since its
-     * start sets the theme the user's record names.
-     *
-     * @param theme - The theme.
-     */
-    function useTheme(theme: 'light' | 'dark'): void {
-      document.documentElement.setAttribute('data-theme', theme);
-    }
-
-    /**
-     * Runs the accessibility rules on the open dialog, at rest: its entrance
-     * animation fades it in, and colours read mid-fade are blends of the
-     * dialog's own with what lies beneath it.
+     * Runs the accessibility rules on the open dialog, at rest, in the theme
+     * the test put the page in once the app had started.
      *
      * @param theme - The theme the page must still be in.
      * @returns The violations, one line each.
      */
-    async function violations(theme: 'light' | 'dark'): Promise<string[]> {
-      await tmSettle();
-      // Every animation that ends (a spinner or a skeleton's shimmer never does).
-      const ending = document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-      await Promise.all(ending.map((animation) => animation.finished));
-      expect(document.documentElement.getAttribute('data-theme')).toBe(theme);
-      const results = await axe.run(dialogElement(), { runOnly: { type: 'tag', values: WCAG } });
-      return results.violations.map(
-        (violation) => `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(' ')} (${node.failureSummary ?? ''})`).join(', ')}`,
-      );
+    function violations(theme: 'light' | 'dark'): Promise<string[]> {
+      return tmAxeViolations(dialogElement(), theme);
     }
 
     for (const language of ['en', 'ar'] as const) {
       for (const theme of ['light', 'dark'] as const) {
         it(`passes the accessibility rules in every state (${language}, ${theme})`, async () => {
           const rig = await setUp({ language });
-          useTheme(theme);
+          tmUseTheme(theme);
           const dialog = await openDialog(rig);
           expect(getComputedStyle(dialogElement()).direction).toBe(language === 'ar' ? 'rtl' : 'ltr');
 
@@ -940,14 +915,14 @@ describe('TmSupportDialog', () => {
 
         it(`passes the accessibility rules in Download only (${language}, ${theme})`, async () => {
           const rig = await setUp({ language, state: 'ReadOnly' });
-          useTheme(theme);
+          tmUseTheme(theme);
           await openDialog(rig);
           expect(await violations(theme)).toEqual([]);
         });
 
         it(`passes the accessibility rules in Unavailable, when the support entry point does not load (${language}, ${theme})`, async () => {
           const rig = await setUp({ language, load: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')) });
-          useTheme(theme);
+          tmUseTheme(theme);
           rig.support.open();
           await tmSettleUntil(() => document.querySelector('tm-support-offline tm-kbd') !== null, 'the offline line shows');
           expect(await violations(theme)).toEqual([]);

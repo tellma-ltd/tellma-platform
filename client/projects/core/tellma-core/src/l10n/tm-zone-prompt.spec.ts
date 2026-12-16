@@ -10,12 +10,12 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { tmFormatZoneName, tmFormatZoneOffset } from '@tellma/core-ui/l10n';
 import { TmButtonHarness, TmCheckboxHarness, TmModalHarness } from '@tellma/core-ui-testing';
 import { tmArabic } from '@tellma/locale-ar';
-import axe from 'axe-core';
 import { page } from 'vitest/browser';
 
 import { tmEnglish } from './tm-english';
 import { TmLocalization } from './tm-localization';
 import { TM_T17_DOCS, tmAppRig, tmNavigate, tmSettle, tmSettleUntil } from '../routes/tm-app.testing.util';
+import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../routes/tm-axe.testing.util';
 import { ɵtmAskZone, type TmZoneAnswer, type TmZoneAsk } from './tm-zone-prompt';
 
 // The device-zone prompt as a user meets it: in English and in Arabic, in
@@ -25,9 +25,6 @@ import { ɵtmAskZone, type TmZoneAnswer, type TmZoneAsk } from './tm-zone-prompt
 
 /** The instant the prompt names the zones at. */
 const AT = Date.parse('2026-11-24T10:00:00Z');
-
-/** The accessibility rules the platform holds every surface to. */
-const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /** Starts the test app in tenant 17, in English or in Arabic, and gives the harness loader of the page. */
 async function setUp(language: 'en' | 'ar'): Promise<HarnessLoader> {
@@ -60,7 +57,15 @@ function dialog(): HTMLElement {
 }
 
 describe('The device-zone prompt', () => {
+  let removeTokens: () => void;
+
+  // The design tokens, which size the dialog and colour both themes.
+  beforeEach(() => {
+    removeTokens = tmUseTokens();
+  });
+
   afterEach(async () => {
+    removeTokens();
     document.documentElement.removeAttribute('data-theme');
     await page.viewport(1440, 900);
   });
@@ -70,8 +75,9 @@ describe('The device-zone prompt', () => {
       for (const width of [390, 1440]) {
         it(`reads, focuses and dismisses as it should, and passes the accessibility rules (${language}, ${theme}, ${width} px)`, async () => {
           await page.viewport(width, 900);
-          document.documentElement.setAttribute('data-theme', theme);
           const loader = await setUp(language);
+          // The theme once the app has started, which writes the user's own.
+          tmUseTheme(theme);
           const prompt = ask();
           await tmSettleUntil(() => document.querySelector('tm-zone-prompt') !== null);
           await tmSettle();
@@ -105,9 +111,8 @@ describe('The device-zone prompt', () => {
           expect(dialog().getBoundingClientRect().width).toBeLessThanOrEqual(width);
           expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 
-          // --- The accessibility rules, on the dialog as it shows ---
-          const results = await axe.run(dialog(), { runOnly: { type: 'tag', values: WCAG } });
-          expect(results.violations.map((violation) => violation.id)).toEqual([]);
+          // --- The accessibility rules, on the dialog at rest ---
+          expect(await tmAxeViolations(dialog(), theme)).toEqual([]);
 
           // --- Escape dismisses ---
           dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));

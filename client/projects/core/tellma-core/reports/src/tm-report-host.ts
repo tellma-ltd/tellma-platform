@@ -698,7 +698,7 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
       gap: var(--space-2);
       padding: var(--space-1) var(--space-2);
       border-radius: var(--radius-md);
-      background: var(--surface);
+      background: var(--surface-card);
       box-shadow: var(--shadow-md);
       transform: translateX(-50%);
     }
@@ -746,7 +746,7 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
       padding-block: var(--space-1);
       overflow: hidden;
       color: var(--text-muted);
-      font-size: var(--font-size-sm);
+      font-size: var(--text-sm);
       white-space: nowrap;
     }
 

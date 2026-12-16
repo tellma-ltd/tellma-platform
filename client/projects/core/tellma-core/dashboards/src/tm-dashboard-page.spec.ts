@@ -55,7 +55,8 @@ import { TmDashboardPage } from './tm-dashboard-page';
 // result without a run unless the arguments that feed it changed, and a
 // stale return, which runs every held tile over what it shows and marks
 // the held numbers stale when that run fails, once per mark, and a write to
-// a report or to a tile's rows, which marks it; the held numbers marked
+// a report or to a tile's rows, which marks it, and a report's write,
+// which reads the dashboard and its tiles' titles again; the held numbers marked
 // stale when a silent run fails over them, a mark that edit mode, the way
 // back from it and a return keep until a run succeeds; a held tile that
 // waits and then runs with the value set meanwhile, after an Edit's Cancel
@@ -612,6 +613,39 @@ describe('the dashboard page', () => {
     pageState.markStale({ tenantId: 17, entity: 'acme.Invoice' });
     await back();
     expect(calls('reports/run')).toHaveLength(6);
+  });
+
+  it("reads the dashboard again on a return after a report's write, so a tile takes its report's new title, and not after another entity's", async () => {
+    await start(TWO);
+    await open('/17/dashboards/3', 2);
+    expect(calls('dashboards/get')).toHaveLength(1);
+    const pageState = TestBed.inject(TmPageState);
+    const away = async (): Promise<void> => {
+      await rig.router.navigateByUrl('/17');
+      await tmSettle();
+    };
+    const back = async (): Promise<void> => {
+      await rig.router.navigateByUrl('/17/dashboards/3');
+      await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-tile').length === 2, 'the tiles return');
+      await tmSettle();
+    };
+
+    // --- A report's write: the remembered `view` extra may name its old title ---
+    await away();
+    rig.api.respond('dashboards/get', () =>
+      read({ ...TWO, views: [TWO.views![0]!, { widgetId: 42, missingAccess: null, report: summary(10, 'Credit exposure by customer') }] }),
+    );
+    pageState.markStale({ tenantId: 17, entity: 'core.Report' });
+    await back();
+    await tmSettleUntil(() => calls('dashboards/get').length === 2, 'the dashboard is read again');
+    await tmSettleUntil(() => tileText('w42').includes('Credit exposure by customer'), 'the tile takes the new title');
+    expect(await (await grid()).getTitles()).toEqual(['Sales by center', 'Credit exposure by customer']);
+
+    // --- Another entity's write leaves the remembered dashboard as it is ---
+    await away();
+    pageState.markStale({ tenantId: 17, entity: 'acme.Invoice' });
+    await back();
+    expect(calls('dashboards/get')).toHaveLength(2);
   });
 
   it("runs a held tile that waited with the value set meanwhile, showing none of its held rows, after an Edit's Cancel and after a return", async () => {

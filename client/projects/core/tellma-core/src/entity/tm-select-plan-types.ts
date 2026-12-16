@@ -58,13 +58,13 @@ export interface TmColumnPlan {
   readonly type: TmDataType | null;
   /** The column's slash label, such as "Parent / Code". */
   readonly label: Signal<string>;
-  /** The filter control the column takes; `null` for none. */
+  /** The filter control the column takes; `null` for none, and for a column whose input sets `queryable: false`. */
   readonly filter: TmFilterKind | null;
   /**
    * The order terms that sort by the column, in the active slot.
    *
    * @param direction - The direction.
-   * @returns The terms, such as `coalesce(Name2, Name) desc`; `null` when the column is not orderable.
+   * @returns The terms, such as `coalesce(Name2, Name) desc`; `null` when the column is not orderable, as one whose input sets `queryable: false` is not.
    */
   orderBy(direction: 'asc' | 'desc'): string | null;
   /**
