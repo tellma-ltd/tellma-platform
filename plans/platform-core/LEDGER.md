@@ -340,6 +340,7 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-F215 | report studio (found by PC-FB04) | in batch PC-FB06 (todo) | | | PC-F181 named the studio among the pages that shift on a warm launch, but no test pins the studio. Add a warm-launch shift test for the studio and fix what it finds |
 | PC-F216 | Acme e2e report-journeys (found by PC-FB04) | done (PC-FB07: impl eb620600, fix1 48bd3f51, landed 04c9ad95; CI 49675177239 green) | | | report-journeys.spec.ts:536 (chromium-ar): the goto is interrupted by the app navigating to / after the cookie swap to the editor; 2 of 8 local runs, 1 of 10 without PC-FB04. Settle the swap before the goto, or find why the app redirects |
 | PC-F217 | Acme e2e report-studio warm launch (found by PC-FB06) | todo | | | Report studio warm launch: the title row and action buttons shift as the record and deferred checks arrive (pinned test.fail by PC-FB06); the problems row appears above the split when the checks find a problem, which conflicts with 0034 §12.2 (top row) and the checks loading when idle. Same family as D-524; needs Ahmad's ruling |
+| PC-F218 | PC-B11 E2E-3 (D-527) | todo | | | Embed `core.Report` on `tmDashboards` (left out by PC-B11 because the core primary budget was full at 58.10/58.1); raise the core primary ceiling to 58.2 per Ahmad's ruling (D-527), with a budgetNotes entry |
 ## Batch reviews (one per phase)
 
 | Batch | Phase | Status | Commit | Findings |

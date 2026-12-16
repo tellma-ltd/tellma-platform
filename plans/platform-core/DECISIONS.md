@@ -386,6 +386,10 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-528 — Orchestrator slip: a read-only git stash command (2026-12-15)
+
+While recording PC-B11, the orchestrator ran `git stash list`, with its output discarded, in the main checkout as part of a ledger command. D-444 forbids every git stash command, read-only ones included. Nothing was changed, since the command only lists entries. This is recorded as drift, like D-467, and the rule stands unchanged.
+
 ## D-527 — PC-B11 batch review: deviations and one budget question (questions for Ahmad)
 
 PC-B11 reviewed Tier 3's dashboards phase (PC-202…PC-205). It found 0 blocking, 5 major and 3 minor issues; all eight are fixed, two of them (FCS-1, FCS-2) only in part, with pushbacks. It landed at 8bc93f08 with CI 49683111688 green. The verdicts are in reviews/PC-B11.md.
@@ -393,6 +397,8 @@ PC-B11 reviewed Tier 3's dashboards phase (PC-202…PC-205). It found 0 blocking
 - **Wire deviation:** the arguments that move a dashboard tile now carry position and otherPosition.
 - **E2E-4:** the fixer kept platform-core's human-testing skip on the create-page test and dropped the batch's own.
 - **Question for Ahmad (E2E-3):** embedding `core.Report` on `tmDashboards` was left out because the core primary budget is full, at 58.10 of 58.1 KB, and the member needs about 0.01 KB more. Should the core primary ceiling rise, for example to 58.2, so the embed can land?
+
+Ruling (Ahmad, 2026-12-15): "Raise to 58.2". The core primary ceiling rises from 58.1 to 58.2 KB, and the embed of `core.Report` on `tmDashboards` lands as PC-F218, citing this ruling in budgetNotes.
 
 ## D-526 — Human-testing fixes 02 and their spec deviations (Ahmad, 2026-12-15; PC-HT02)
 
