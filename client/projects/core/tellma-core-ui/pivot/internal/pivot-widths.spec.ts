@@ -7,6 +7,7 @@ import {
   ɵTM_PIVOT_RESIZE_RANGE,
   ɵtmPivotDefaultRowHeader,
   ɵtmPivotResizeLimits,
+  ɵtmPivotSameLayout,
   ɵtmPivotStickyCount,
   ɵtmPivotWidthOf,
   ɵtmPivotWidthPlan,
@@ -24,6 +25,7 @@ function input(overrides: Partial<ɵTmPivotWidthInput> = {}): ɵTmPivotWidthInpu
     fits: [60, 130],
     user: {},
     frozen: null,
+    held: null,
     ...overrides,
   };
 }
@@ -109,6 +111,40 @@ describe('ɵtmPivotWidthPlan', () => {
     expect(plan.measures).toEqual([124, 200]);
   });
 
+  it('keeps every held width when a later result still fits it, so a swap moves nothing', () => {
+    // The first result shares 224px of slack: [124, 158]. The next one's first
+    // measure is wider, 110px, which its 124px column still holds.
+    const first = ɵtmPivotWidthPlan(input({ available: 1600 }));
+    expect(first.measures).toEqual([124, 158]);
+    const next = ɵtmPivotWidthPlan(input({ available: 1600, fits: [110, 130], held: first.measures }));
+    expect(next.measures).toEqual([124, 158]);
+    expect(next.total).toBe(first.total);
+    expect(next.held).toEqual([124, 158]);
+  });
+
+  it('widens only the measure a later result no longer fits, narrows none, and scrolls sideways', () => {
+    const first = ɵtmPivotWidthPlan(input({ available: 1600 }));
+    // 180px no longer fits the first measure's 124px column.
+    const next = ɵtmPivotWidthPlan(input({ available: 1600, fits: [180, 130], held: first.measures }));
+    expect(next.measures).toEqual([180, 158]);
+    expect(next.total).toBeGreaterThan(1600);
+    // Without the held widths, the slack is shared again and the second measure narrows.
+    const fresh = ɵtmPivotWidthPlan(input({ available: 1600, fits: [180, 130] }));
+    expect(fresh.measures[1]).toBeLessThan(158);
+  });
+
+  it('keeps a held width in a pivot that already scrolls, at 112px or more', () => {
+    const first = ɵtmPivotWidthPlan(input({ available: 0 }));
+    expect(first.measures).toEqual([112, 130]);
+    const next = ɵtmPivotWidthPlan(input({ available: 0, fits: [40, 150], held: first.measures }));
+    expect(next.measures).toEqual([112, 150]);
+  });
+
+  it('never holds against a user width', () => {
+    const plan = ɵtmPivotWidthPlan(input({ available: 1600, user: { measures: [80] }, held: [124, 158] }));
+    expect(plan.measures[0]).toBe(80);
+  });
+
   it('decides the sticky block on default widths, so a resize never toggles it', () => {
     const wide = ɵtmPivotWidthPlan(input({ hostWidth: 1180, user: { rowHeader: 600 } }));
     expect(wide.sticky).toBe(3);
@@ -130,6 +166,27 @@ describe('ɵtmPivotWidthPlan', () => {
     const both = ɵtmPivotWidthPlan(input({ hostWidth: 1000, user: { rowHeader: 600, attributes: [400] } }));
     expect(both.sticky).toBe(1);
     expect(both.stickyWidth).toBe(600);
+  });
+});
+
+describe('ɵtmPivotSameLayout', () => {
+  it('holds while only the fits differ', () => {
+    expect(ɵtmPivotSameLayout(input(), input({ fits: [500, 10] }))).toBe(true);
+    expect(ɵtmPivotSameLayout(input({ user: { measures: [undefined, 90] } }), input({ user: { measures: [undefined, 90] } }))).toBe(
+      true,
+    );
+  });
+
+  it('ends with a change of the host, the columns, the measures, the user widths or a drag', () => {
+    expect(ɵtmPivotSameLayout(input(), input({ hostWidth: 999 }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ available: 999 }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ attributeCount: 1 }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ slotCount: 5 }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ fits: [60] }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ user: { rowHeader: 200 } }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ user: { attributes: [100] } }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ user: { measures: [undefined, 90] } }))).toBe(false);
+    expect(ɵtmPivotSameLayout(input(), input({ frozen: [124, 158] }))).toBe(false);
   });
 });
 

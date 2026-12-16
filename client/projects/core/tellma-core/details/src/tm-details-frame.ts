@@ -340,7 +340,9 @@ function tmDetailsBarHost(): ɵTmPageActionBarHost {
 
     <!-- Row 3: the band, under the progress bar and the status strip, which overlay its top edge. -->
     <div class="tm-details__body">
-      <tm-progress-bar class="tm-details__bar" [active]="controller.holding()" [label]="text('loading')" />
+      <!-- The bar runs over a held record, and from New's click until the create page replaces this one, so New
+           changes the screen in its click's frame however long the router takes to get there. -->
+      <tm-progress-bar class="tm-details__bar" [active]="controller.holding() || running().has(ids().create)" [label]="text('loading')" />
       <div class="tm-details__strip">
         @if (controller.summary(); as summary) {
           <!-- A failed Save's error summary, first in the strip's order. -->

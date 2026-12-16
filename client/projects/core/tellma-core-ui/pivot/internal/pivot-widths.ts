@@ -93,6 +93,12 @@ export interface ɵTmPivotWidthInput {
   readonly user: TmPivotWidths;
   /** While a resize drags, each measure's width as it was at the press, so nothing else moves. */
   readonly frozen: readonly number[] | null;
+  /**
+   * Each measure's width as the pivot showed it before a later result
+   * replaced its model, kept as that measure's least width while the layout
+   * stays the same, so a later result only widens; `null` for none.
+   */
+  readonly held: readonly number[] | null;
 }
 
 /** The resolved widths, in px. */
@@ -117,6 +123,8 @@ export interface ɵTmPivotWidthPlan {
   readonly stickyWidth: number;
   /** The host width the plan was made for. */
   readonly hostWidth: number;
+  /** The held widths the plan kept as least widths, carried to the next plan of the same layout. */
+  readonly held: readonly number[] | null;
 }
 
 /**
@@ -125,7 +133,10 @@ export interface ɵTmPivotWidthPlan {
  * width, else `max(96, fit)`; while the whole table fits, the measures
  * without a user width share the leftover slack equally per column. When
  * it does not fit, those columns are `max(112, fit)` and the pivot scrolls
- * sideways.
+ * sideways. A held width is a measure's least width in both cases, so after
+ * a later result a measure whose values still fit its column keeps it, one
+ * whose values no longer fit widens, and none narrows: when the widened
+ * columns no longer fit, the pivot scrolls sideways.
  */
 export function ɵtmPivotWidthPlan(input: ɵTmPivotWidthInput): ɵTmPivotWidthPlan {
   const ranges = ɵTM_PIVOT_RESIZE_RANGE;
@@ -144,7 +155,9 @@ export function ɵtmPivotWidthPlan(input: ɵTmPivotWidthInput): ɵTmPivotWidthPl
   for (let index = 0; index < measureCount; index++) {
     fixed.push(userWidth(user.measures?.[index], ranges.measure));
   }
-  const fit = (index: number): number => Math.ceil(Math.max(0, input.fits[index] ?? 0));
+  // A measure's fit, at least its held width: a later result never narrows it.
+  const fit = (index: number): number =>
+    Math.ceil(Math.max(0, input.fits[index] ?? 0, input.held?.[index] ?? 0));
   const natural = fixed.map((width, index) => width ?? Math.max(MEASURE_FITTING_MIN, fit(index)));
   const naturalTotal = corner + input.slotCount * natural.reduce((sum, width) => sum + width, 0);
   const slack = new Array<number>(measureCount).fill(0);
@@ -191,7 +204,40 @@ export function ɵtmPivotWidthPlan(input: ɵTmPivotWidthInput): ɵTmPivotWidthPl
     sticky,
     stickyWidth,
     hostWidth: input.hostWidth,
+    held: input.held,
   };
+}
+
+/** Two equal lists of optional widths. */
+function sameWidths(a: readonly (number | undefined)[] | undefined, b: readonly (number | undefined)[] | undefined): boolean {
+  const length = Math.max(a?.length ?? 0, b?.length ?? 0);
+  for (let index = 0; index < length; index++) {
+    if (a?.[index] !== b?.[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether two width inputs share a layout, which held widths stay valid in:
+ * the same host and available width, the same leading, slot and measure
+ * counts, the same user widths and no drag. The fits may differ: a later
+ * result's are measured after its swap.
+ */
+export function ɵtmPivotSameLayout(a: ɵTmPivotWidthInput, b: ɵTmPivotWidthInput): boolean {
+  return (
+    a.hostWidth === b.hostWidth &&
+    a.available === b.available &&
+    a.attributeCount === b.attributeCount &&
+    a.slotCount === b.slotCount &&
+    a.fits.length === b.fits.length &&
+    a.frozen === null &&
+    b.frozen === null &&
+    a.user.rowHeader === b.user.rowHeader &&
+    sameWidths(a.user.attributes, b.user.attributes) &&
+    sameWidths(a.user.measures, b.user.measures)
+  );
 }
 
 /** A column's current width in a plan. */

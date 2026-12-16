@@ -779,6 +779,65 @@ describe('tm-pivot', () => {
       expect(await (await pivot.getValueCell('Row 1', 0)).getWidth()).toBe(width);
     });
 
+    it('keeps every measure’s width when a later result widens one, unless its values no longer fit', async () => {
+      // Two measures over three column groups share the slack of a 1,400px host: 74px a column.
+      const shared = (first: string, second = '1') =>
+        cube({ measures: ['Debit', 'Credit'], widest: (measure) => (measure === 0 ? first : second) }).model;
+      const { fixture, host, pivot, element, scroller } = await setup((h) => {
+        h.width.set(1400);
+        h.model.set(shared('1'));
+      });
+      const widths = async () =>
+        Promise.all([0, 1].map(async (column) => (await pivot.getValueCell('Riyadh', column)).getWidth()));
+      const table = element.querySelector('table')!;
+      const [debit, credit] = await widths();
+      const total = table.getBoundingClientRect().width;
+      expect(debit).toBeGreaterThan(160);
+      // --- A refresh whose Debit is wider, yet still fits its column: nothing moves ---
+      host.model.set(shared('88,888'));
+      await settle(fixture);
+      expect(await widths()).toEqual([debit, credit]);
+      expect(table.getBoundingClientRect().width).toBe(total);
+      // --- One whose Debit no longer fits: Debit widens, Credit keeps its width, and the pivot scrolls ---
+      host.model.set(shared('-1,234,567,890,123,456,789,000,000.45'));
+      await settle(fixture);
+      const [wider, kept] = await widths();
+      expect(wider).toBeGreaterThan(debit!);
+      expect(kept).toBe(credit);
+      expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      // --- A resize plans the widths afresh: the slack is shared again ---
+      host.width.set(2400);
+      await settle(fixture);
+      expect(scroller.scrollWidth).toBe(scroller.clientWidth);
+    });
+
+    it('opens a right-to-left pivot wider than its box at its start', async () => {
+      const { scroller, element } = await setup((h) => {
+        h.dir.set('rtl');
+        h.model.set(wide('-1,234,567,890.45').model);
+      });
+      expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      expect(scroller.scrollLeft).toBe(0);
+      // The row header, at the inline start, meets the scroller's start edge.
+      const header = element.querySelector('tbody th')!.getBoundingClientRect();
+      expect(Math.round(scroller.getBoundingClientRect().right - header.right)).toBe(0);
+    });
+
+    it('leaves a classic scrollbar’s width free at the columns’ end while none shows, so one that comes moves nothing', async () => {
+      const { fixture, host, element, scroller } = await setup((h) => h.model.set(cube({ widest: () => '1' }).model));
+      // The unit browser hides scrollbars: the gutter probe reports a classic one, 15px wide.
+      const gutter = element.querySelector<HTMLElement>('.tm-pivot__gutter')!;
+      Object.defineProperty(gutter, 'offsetWidth', { configurable: true, value: 111 });
+      Object.defineProperty(gutter, 'clientWidth', { configurable: true, value: 96 });
+      host.width.set(999);
+      await settle(fixture);
+      const table = element.querySelector('table')!.getBoundingClientRect().width;
+      // Three short rows: no vertical scrollbar, so the columns stop 15px short of the scroller's end.
+      expect(scroller.scrollHeight).toBe(scroller.clientHeight);
+      expect(scroller.clientWidth - table).toBeGreaterThanOrEqual(15);
+      expect(scroller.clientWidth - table).toBeLessThan(18);
+    });
+
     it('resizes every column of a measure by its handle, writing the user’s widths', async () => {
       const { fixture, host, pivot, element } = await setup((h) =>
         h.model.set(wide('1', ['Debit', 'Credit']).model),

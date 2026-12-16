@@ -210,18 +210,12 @@ test.describe('report geometry', () => {
       .toBe(true);
     await reportSettled(page);
     const switched = blockOf(await measure(page), other === 'ar', width);
-    // The flow ends before the pin below, so a failure to restore the stored language fails the
-    // test rather than passing for the pinned gap.
+    // The flow ends before the comparison, so a failure to restore the stored language fails the
+    // test whatever the boxes.
     await endFlow(page, language);
 
-    // The Arabic text sets the title row and the band 4 px taller than the English, and the
-    // output box 4 px lower: the page's heights follow the language's line height, where the rule
-    // asks that they not. A known gap, pinned as it stands so its fix shows; the steps above fail
-    // as usual.
-    test.fail(
-      true,
-      'The title row and the parameter band are 4 px taller in Arabic than in English.',
-    );
+    // The title's and the labels' lines keep their heights whatever the language's leading, so
+    // the title row, the band and the output box keep theirs too.
     expect(switched, 'in the other language').toEqual(blockOf(loaded, lang === 'ar', width));
   });
 });

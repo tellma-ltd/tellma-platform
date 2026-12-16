@@ -20,6 +20,7 @@ import {
   Injector,
   input,
   isDevMode,
+  linkedSignal,
   model,
   output,
   signal,
@@ -58,10 +59,12 @@ import {
 } from './internal/pivot-nav';
 import {
   ɵtmPivotResizeLimits,
+  ɵtmPivotSameLayout,
   ɵtmPivotWidthOf,
   ɵtmPivotWidthPlan,
   ɵtmPivotWithWidth,
   type ɵTmPivotResizeTarget,
+  type ɵTmPivotWidthInput,
   type ɵTmPivotWidthPlan,
 } from './internal/pivot-widths';
 import { ɵtmPivotHeaderPieces, ɵtmPivotSegments } from './internal/pivot-window';
@@ -272,11 +275,14 @@ function decodeTarget(code: string): ɵTmPivotResizeTarget | null {
  * pivot's width within 120–280 px, an attribute 96 px, and each measure's
  * columns fit its widest value (measured once per result in a hidden
  * probe) at 96 px or more, sharing any slack. A later result only widens
- * a measure. Every column resizes by its header's handle (a measure's
- * width applies to all of its columns), a double-click fits it, and a
- * width the user set is never changed. From a 300 px width, the row header
- * and the attribute columns that still fit in 40% of the width with it
- * stick to the inline start; the headers always stick to the top.
+ * a measure whose values no longer fit its column, and narrows none. The
+ * columns leave a vertical scrollbar's width free whether or not one
+ * shows, so they stay put as it comes and goes. Every column resizes by
+ * its header's handle (a measure's width applies to all of its columns), a
+ * double-click fits it, and a width the user set is never changed. From a
+ * 300 px width, the row header and the attribute columns that still fit
+ * in 40% of the width with it stick to the inline start; the headers
+ * always stick to the top.
  *
  * The caller owns the expansion sets and the widths, which it keeps in page
  * state. Give the pivot a block size: its body scrolls inside it.
@@ -469,6 +475,8 @@ function decodeTarget(code: string): ɵTmPivotResizeTarget | null {
     </div>
     <!-- The probe: styled like a value cell, it measures each measure's widest value. -->
     <span class="tm-pivot__probe" #probe aria-hidden="true"></span>
+    <!-- The gutter probe: a scroller whose vertical scrollbar always shows, so its width is known before the pivot's own shows. -->
+    <div class="tm-pivot__gutter" #gutter aria-hidden="true"></div>
   `,
   styleUrl: './tm-pivot.css',
   host: {
@@ -530,6 +538,8 @@ export class TmPivot {
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
   /** The hidden span styled like a value cell, which measures the widest values. */
   private readonly probe = viewChild.required<ElementRef<HTMLElement>>('probe');
+  /** The hidden scroller whose vertical scrollbar always shows, which measures a scrollbar's width. */
+  private readonly gutter = viewChild.required<ElementRef<HTMLElement>>('gutter');
 
   // ---- glyphs ----
 
@@ -542,8 +552,12 @@ export class TmPivot {
 
   /** The pivot's inline size (W), from its ResizeObserver. */
   private readonly hostWidth = signal(0);
-  /** The scroller's client box. */
-  private readonly viewport = signal({ width: 0, height: 0 });
+  /**
+   * The scroller's client box, and the inline size the columns may fill:
+   * its width less a vertical scrollbar's, whether or not one shows, so the
+   * columns keep their widths as one comes and goes.
+   */
+  private readonly viewport = signal({ width: 0, height: 0, available: 0 });
   /** The scroller's offsets; `left` is the logical inline offset, never negative. */
   private readonly scroll = signal({ top: 0, left: 0 });
   /** The row height in force, from the density's row-height token. */
@@ -633,18 +647,35 @@ export class TmPivot {
     return drag === null ? this.widths() : ɵtmPivotWithWidth(this.widths(), drag.target, drag.width);
   });
 
-  /** Every column's resolved width. */
-  protected readonly plan = computed<ɵTmPivotWidthPlan>(() =>
-    ɵtmPivotWidthPlan({
-      hostWidth: this.hostWidth(),
-      available: this.viewport().width,
-      attributeCount: this.attributeCount(),
-      slotCount: this.columns().slots.length,
-      fits: this.fits(),
-      user: this.effectiveWidths(),
-      frozen: this.drag()?.frozen ?? null,
+  /**
+   * Every column's resolved width. When a later result replaces the model in
+   * the same layout, each measure's width as shown is held as its least
+   * width until the layout changes, so the swap only widens a measure whose
+   * values no longer fit and never narrows another.
+   */
+  protected readonly plan = linkedSignal<{ readonly model: TmPivotModel; readonly input: ɵTmPivotWidthInput }, ɵTmPivotWidthPlan>({
+    source: () => ({
+      model: this.model(),
+      input: {
+        hostWidth: this.hostWidth(),
+        available: this.viewport().available,
+        attributeCount: this.attributeCount(),
+        slotCount: this.columns().slots.length,
+        fits: this.fits(),
+        user: this.effectiveWidths(),
+        frozen: this.drag()?.frozen ?? null,
+        held: null,
+      },
     }),
-  );
+    computation: ({ model, input }, previous) => {
+      // The held widths: the shown ones at a swap, then carried while the layout holds.
+      let held: readonly number[] | null = null;
+      if (previous !== undefined && ɵtmPivotSameLayout(previous.source.input, input)) {
+        held = previous.source.model === model ? previous.value.held : previous.value.measures;
+      }
+      return ɵtmPivotWidthPlan({ ...input, held });
+    },
+  });
 
   /** Each data column's inline offset within its group, by measure. */
   private readonly measureOffsets = computed(() => {
@@ -951,9 +982,6 @@ export class TmPivot {
     this.textCacheModel = model;
     return views;
   });
-
-  /** The header block's height, which the gutter's header band paints. */
-  protected readonly headerHeight = computed(() => this.columns().headerRows * this.rowHeight());
 
   /** Wires the fit measurement, the size observers and the font re-measure. */
   constructor() {
@@ -1603,28 +1631,38 @@ export class TmPivot {
 
   // ---- measuring ----
 
-  /** The host width and the scroller's client box. */
-  private readSizes(): { readonly host: number; readonly width: number; readonly height: number } {
+  /**
+   * The host width, the scroller's client box and the width the columns may
+   * fill. The scroller reserves no gutter: Chromium misplaces a
+   * right-to-left scroller's content by a reserved gutter that holds no
+   * scrollbar. So the columns leave a vertical scrollbar's width free
+   * whether or not one shows, which keeps them in place as it comes and
+   * goes; where scrollbars overlay the content, that width is 0.
+   */
+  private readSizes(): { readonly host: number; readonly width: number; readonly height: number; readonly available: number } {
     const scroller = this.scroller().nativeElement;
+    const gutter = this.gutter().nativeElement;
+    const bar = scroller.scrollHeight > scroller.clientHeight ? 0 : gutter.offsetWidth - gutter.clientWidth;
     return {
       host: this.host.getBoundingClientRect().width,
       width: scroller.clientWidth,
       height: scroller.clientHeight,
+      available: Math.max(0, scroller.clientWidth - bar),
     };
   }
 
   /**
    * Applies measured sizes, keeping identical values so nothing recomputes.
    *
-   * @param sizes - The host width and the scroller's client box.
+   * @param sizes - The host width, the scroller's client box and the width the columns may fill.
    * @returns Whether any size changed.
    */
-  private applySizes(sizes: { readonly host: number; readonly width: number; readonly height: number }): boolean {
+  private applySizes(sizes: { readonly host: number; readonly width: number; readonly height: number; readonly available: number }): boolean {
     const changed = untracked(this.hostWidth) !== sizes.host;
     this.hostWidth.set(sizes.host);
     const viewport = untracked(this.viewport);
-    if (viewport.width !== sizes.width || viewport.height !== sizes.height) {
-      this.viewport.set({ width: sizes.width, height: sizes.height });
+    if (viewport.width !== sizes.width || viewport.height !== sizes.height || viewport.available !== sizes.available) {
+      this.viewport.set({ width: sizes.width, height: sizes.height, available: sizes.available });
       return true;
     }
     return changed;

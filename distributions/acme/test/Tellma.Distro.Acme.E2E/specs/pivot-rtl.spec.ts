@@ -112,16 +112,12 @@ test.describe('pivot rtl', () => {
     await expect(focused(page)).toHaveAttribute('aria-colindex', String(far - 1));
   });
 
-  test('a pivot wider than its box opens scrolled to its start', async ({ page, lang }) => {
+  test('a pivot wider than its box opens scrolled to its start', async ({ page }) => {
     const scroller = await openNarrow(page);
 
-    // In Arabic the scroller opens 15 px from its start, the width of its
-    // stable scrollbar gutter, so the first data column starts under the
-    // sticky block. A known gap, pinned from the offset's read so its fix shows.
-    test.fail(
-      lang === 'ar',
-      'Right to left, the pivot opens scrolled by its scrollbar gutter’s width.',
-    );
+    // Right to left too: no scrollbar's width is left between the scroller's
+    // start and the row headers' block, so the first data column starts
+    // beside the block, not under it.
     expect(await scroller.evaluate((element) => element.scrollLeft)).toBe(0);
   });
 });
