@@ -221,19 +221,20 @@ function sameWidths(a: readonly (number | undefined)[] | undefined, b: readonly 
 
 /**
  * Whether two width inputs share a layout, which held widths stay valid in:
- * the same host and available width, the same leading, slot and measure
- * counts, the same user widths and no drag. The fits may differ: a later
- * result's are measured after its swap.
+ * the same host and available width, the same attribute and measure counts
+ * and the same user widths. The fits may differ, as a later result's are
+ * measured after its swap. So may the column group count: a measure's
+ * width serves each of its columns, so a held width stays the measure's
+ * least width over more groups or fewer. A drag in progress is not
+ * compared: give the user widths without it, so a press that moves nothing
+ * keeps the held widths.
  */
 export function ɵtmPivotSameLayout(a: ɵTmPivotWidthInput, b: ɵTmPivotWidthInput): boolean {
   return (
     a.hostWidth === b.hostWidth &&
     a.available === b.available &&
     a.attributeCount === b.attributeCount &&
-    a.slotCount === b.slotCount &&
     a.fits.length === b.fits.length &&
-    a.frozen === null &&
-    b.frozen === null &&
     a.user.rowHeader === b.user.rowHeader &&
     sameWidths(a.user.attributes, b.user.attributes) &&
     sameWidths(a.user.measures, b.user.measures)

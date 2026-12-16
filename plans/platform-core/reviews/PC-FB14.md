@@ -170,3 +170,225 @@ and a partial fix would leave a pin that fails in only one language.
   whether a scrollbar already takes its room.
 - The label token's reach: every label drawn with `--field-label-font-size` must take it, or boxes
   in one row stop lining up in Arabic.
+
+## Review 1
+
+Scope: commit f115f5a2 only, read against spec 0034 §6.2 and §15, 0031 §5.2, 0026 §9.5, 0024 §4.4,
+0010 §C.7, 0023 tokens, PLAN.md §7.1, D-031/D-414/D-517/D-518/D-524. Per D-424 nothing was built or
+run; claims that need a run say so.
+
+Verdicts on the orchestrator's questions:
+
+- **Emulated gutter (PC-F176).** The logic is right at 100 % zoom in both directions: before a
+  vertical scrollbar shows, `available` is `clientWidth − bar`; once it shows, `clientWidth` already
+  excludes it, so `available` is the same and the RTL free room sits at the inline end, where the
+  scrollbar comes. With overlay scrollbars the probe reads 0, matching the old gutter (which
+  reserved 0 there too). The scroller is observed, so a scrollbar arriving re-reads the sizes.
+  Fractional scrollbar widths (page zoom, some DPI factors) are a risk (R1-3), and no test uses a
+  real scrollbar (R1-4).
+- **PC-F183 as a defect.** The reading holds: §6.2 "A later result only widens a measure, at its
+  swap", and §15 "only widened at a swap". The old `pivot-geometry` comment misread it. Widths now
+  ratchet up across swaps within one layout, as the spec asks, and re-plan on a resize or a user
+  width. They still narrow in two places the spec doesn't excuse: after a press on a resize handle
+  (R1-1), and when a later result changes the column-slot count (R1-2).
+- **New tokens and the required `formField` member.** Not a break for distributions in practice:
+  ARCHITECTURE.md has distributions author token deltas as CSS custom properties, no distribution
+  in the repo types a `TmTokens` object, and `component.pageHeader` is a `Record`, so it gains no
+  typed member. Only a third-party preset typed as a full `TmTokens` would fail, and deviation 3
+  records that. `--leading-body` is not re-pointed per language (only `--leading-ui` is), so the
+  label line really is 1.6 in Arabic.
+- **PC-F146.** `tm-progress-bar` has no show delay (only a 250 ms minimum hold), so binding
+  `active` to `running().has(ids().create)` paints in the click's frame. `tmButton` never shows
+  `pending` on a link, so the bar is the only busy state New's link can show. The unit test fails
+  with the old binding. The flipped e2e would also pass without the fix (it counts the route
+  skeleton), so the bar's frame is guarded only by the unit test. That's acceptable.
+- **Pivot ceiling 14.1 → 14.5.** It's under the spec's 15, so D-414's 1.25 × headroom is not
+  used. Under D-031, the change adds 0.38 KB and the raise is 0.4 KB, within "rounded up to
+  0.5 KB". The budget note records the one saving taken (the dead `headerHeight`). I couldn't
+  re-measure 14.38 under D-424.
+
+### Findings
+
+**R1-1 (major) — A press on any resize handle drops the held widths, so the measures that a refresh
+kept narrow anyway.** `client/projects/core/tellma-core-ui/pivot/tm-pivot.ts:665-673` with
+`client/projects/core/tellma-core-ui/pivot/internal/pivot-widths.ts:235-236`.
+- Mechanism:
+  - `onPointerDown` (tm-pivot.ts:1276) sets `drag` with `frozen`, and `effectiveWidths` writes
+    the press width into `user`. The plan made during the press therefore fails
+    `ɵtmPivotSameLayout` and carries `held: null`. The `frozen` branch hides this while the
+    button is down.
+  - On `pointerup` with no movement (`drag.width === startWidth`), `widths` is left as it was and
+    `drag` goes to `null`. The next computation compares against the press's source (`frozen`
+    non-null, a user width set), which fails the same-layout test again, so `held` stays `null`
+    and the plan is made afresh from the fits.
+  - The same happens on the first press of a double-click and on a drag that returns to its start
+    width.
+- Scenario: the unit test's own flow (tm-pivot.spec.ts:782). After the third result, Debit has
+  widened and Credit kept its 170-odd px slack share, and the pivot scrolls. Press and release
+  Debit's handle without moving. The plan is re-made from the fits in the scrolling branch, so
+  Credit snaps to `max(112, fit)` = 112 px. That's PC-F183's symptom brought back by a click. The
+  implementer notes say "a re-plan inside one result (a drag that ends…) keeps them", which this
+  contradicts.
+- Fix:
+  - Make the drag invisible to the layout key. Build the source's layout input from
+    `this.widths()` rather than `effectiveWidths()`, keeping the drag only in what
+    `ɵtmPivotWidthPlan` receives.
+  - Drop the two `frozen === null` clauses from `ɵtmPivotSameLayout`; the `frozen` branch already
+    overrides the measures during a drag.
+  - Alternatively, store the layout the held widths were captured in, and compare against that
+    rather than against the immediately previous source.
+  - Then a press that changes nothing keeps the floors, and a real resize still re-plans because
+    a user width changed.
+- Tests:
+  - In `tm-pivot.spec.ts`, add a press and release on a handle after the widening refresh, and
+    assert that Credit's width is unchanged.
+  - In `pivot-widths.spec.ts`, assert `ɵtmPivotSameLayout` across a frozen/unfrozen pair with the
+    same user widths.
+
+**R1-2 (minor) — A later result that changes the column-slot count still narrows every measure.**
+`client/projects/core/tellma-core-ui/pivot/internal/pivot-widths.ts:233`.
+- Mechanism: `ɵtmPivotSameLayout` counts `slotCount` as layout. A refresh or parameter change whose
+  column axis gains or loses a member (a new period or cost centre) therefore re-plans from the
+  fits. With slack, the slack is then shared over more columns, so every measure narrows, at a
+  swap.
+- Spec: §6.2 states "A later result only widens a measure, at its swap" with no carve-out, and its
+  Resizing bullet expects measure widths to survive "a parameter change". Held widths are per
+  measure and apply to every slot, so they stay meaningful across a slot-count change. The price
+  is the same one deviation 1 already accepts: the pivot scrolls sideways.
+- Related, and older than this batch: a column expand or collapse inside one result also changes
+  `slotCount` and re-shares the slack. That moves every measure column, against §15's "pivot
+  widths fixed before first paint". `pivot-geometry` only expands a row, so nothing catches it.
+- Fix: drop `slotCount` from `ɵtmPivotSameLayout`, or record a ruling that a slot-count change is a
+  new layout. Add a `pivot-widths.spec` case for a swap with more slots. If the column-expand case
+  is left alone, log it as its own fix item.
+
+**R1-3 (minor) — With fractional scrollbar widths, `available` can change by 1 px when a scrollbar
+comes, which moves the columns and drops the held widths.**
+`client/projects/core/tellma-core-ui/pivot/tm-pivot.ts:1645-1650`.
+- Mechanism: with no vertical scrollbar, `available` is `round(W) − (probe.offsetWidth −
+  round(probe.clientWidth))`; with one, it is `round(W − bar)`. When `bar` isn't a whole CSS pixel
+  (page zoom ≠ 100 %, where Chromium keeps scrollbars at device size), the two can differ by 1.
+  For example, at 110 % a 15 px bar is 13.64 CSS px: W = 1000.3 gives 986 without the bar and 987
+  with it.
+- Consequence:
+  - At slack the columns shift by 1 px, so the stable-gutter promise fails.
+  - `ɵtmPivotSameLayout` compares `available` strictly, so when a refresh brings more rows and a
+    scrollbar, the floors are dropped and the other measures narrow again.
+- Running it would settle this: classic scrollbars at 110 % zoom, a refresh that adds a vertical
+  scrollbar.
+- Fix: derive `available` only from quantities that a scrollbar's arrival doesn't change, for
+  example `Math.floor(scroller.getBoundingClientRect().width − bar)` with the probe's `bar`, which
+  also removes the `scrollHeight > clientHeight` branch. Optionally, let the same-layout test
+  tolerate a 1 px difference in `available`.
+
+**R1-4 (minor) — Nothing tests the emulated gutter with a real scrollbar.**
+`client/projects/core/tellma-core-ui/pivot/tm-pivot.spec.ts:826`, and the e2e flips.
+- The unit browser and the e2e run headless with scrollbars hidden, which is overlay behaviour.
+- The unit test stubs the probe and checks only the no-scrollbar state. Its name says "so one that
+  comes moves nothing", but no scrollbar comes. The `scrollHeight > clientHeight ? 0` branch never
+  runs with a non-zero bar, so always subtracting the bar would still pass. So would an RTL
+  regression that appears only with a classic scrollbar.
+- Deviation 2 rests on "the behaviour is the same" as `scrollbar-gutter`. The repo already has a
+  pattern for this: `client/e2e/specs/grid-gutter.spec.ts` and Acme's `search-geometry.spec.ts`
+  launch with `ignoreDefaultArgs: ['--hide-scrollbars']` (spec 0010 §C.7).
+- Fix: add a classic-scrollbar case to `pivot-geometry` or `pivot-rtl`, in en and ar. Expand rows
+  until a vertical scrollbar shows, assert that every column's width and inline offset is
+  unchanged, and assert that an RTL pivot opens at `scrollLeft` 0 with the scrollbar present.
+
+**R1-5 (minor) — The report host's parameter-band placeholder doesn't follow the new label line, or
+the band's field size.** `client/projects/core/tellma-core/reports/src/tm-report-host.ts:656`.
+- The placeholder sets `block-size: calc(var(--field-height) + var(--field-label-font-size) * 1.5 +
+  var(--field-label-gap) + var(--space-3))`. With the label now at `--field-label-line-height`,
+  that is 13 × 1.5 = 19.5 px for a 20.8 px line.
+- `--field-height` and `--field-label-gap` are the md tokens (38 px and 6 px). The band the
+  implementer measured, 66.8 px = 20.8 + 4 + 30 + 12, is drawn with sm fields. By arithmetic the
+  placeholder is 75.5 px against the bar's 66.8 px, so the output moves when the bar's chunk lands.
+- This predates the batch. But the label token is now the single source the notes call for ("every
+  label drawn with `--field-label-font-size` must take it"), and this calc is the one consumer
+  left.
+- Measuring the placeholder against the bar on the Acme report page would settle it.
+- Fix: use `calc(var(--field-label-font-size) * var(--field-label-line-height))` and the band's
+  real field height and gap (the sm tokens, or the size the bar resolves). If that's out of the
+  batch's scope, log a fix item for it.
+
+**R1-6 (minor) — `docs:build` was not run.** Commit message, "Local checks".
+- PLAN.md §7.1 item 4 lists `docs:build` among the client checks, and the change edits TSDoc that
+  the docs build reads: `TmTokens.semantic.formField.labelLineHeight`, the `TmPivot` class
+  description and the `ɵTmPivotWidthInput`/`ɵTmPivotWidthPlan` members.
+- Fix: run `docs:build` and list it in the fix commit's checks.
+
+### Responses
+
+R1-1: fixed in fix1. The plan's layout key now takes the user widths as written (`widths()`); the drag
+is applied only to what the plan draws, as a separate field of the linked signal's source. Both
+`frozen === null` clauses are gone from `ɵtmPivotSameLayout`, so a press, and a release that moves
+nothing, leave the held widths as they were; a drag that writes a width still re-plans, as before.
+- New tests: `tm-pivot.spec` "keeps every measure's width when a later result widens one…" now
+  presses and releases Debit's handle after the widening refresh (both widths and the user widths
+  unchanged), then drags it 40 px (the user width and Debit's columns take it). With the source
+  back on `effectiveWidths()`, it fails. `pivot-widths.spec`'s same-layout case asserts a
+  frozen/unfrozen pair with equal user widths holds, both ways round.
+
+R1-2: fixed in fix1, under the coordinator's ruling. `slotCount` is out of `ɵtmPivotSameLayout`.
+Held widths are per measure, and every column group draws each measure at that one width, so
+there's no per-slot width to match: each surviving measure (by index, with the measure count
+unchanged) keeps its held width over more groups or fewer, and a new group takes the same widths.
+With more groups the held widths stay and the pivot scrolls sideways; with fewer, the extra slack
+only widens. A change in the measure count is still a new layout, because the fits and the user
+widths are indexed by measure. The pivot entry stays at 14.38 KB against 14.5.
+- New test: `pivot-widths.spec` "keeps every held width when a later result has more column
+  groups or fewer…" (5 groups: [124, 158] kept and scrolling, against [112, 130] without held
+  widths; 3 groups: [171, 205]).
+- Column expand and collapse inside one result: left as it was (it predates this batch), so a
+  first result still re-shares the slack across the new column count. One side effect of dropping
+  `slotCount`: after a swap, the held widths now carry through an expand or collapse, so they act
+  as least widths there too, where before the re-plan started from the fits.
+
+R1-3: fixed in fix1. `available` is now `floor(scroller border-box width − bar)`. The bar is the
+probe's box width less its content's (`getBoundingClientRect` on both; the probe gained an empty
+child), so it keeps the fraction at a page zoom. Neither number changes when the pivot's own
+scrollbar comes, so the `scrollHeight > clientHeight` branch is gone. Rounding down keeps the
+columns inside the room a fractional scrollbar leaves.
+- The unit test "leaves a classic scrollbar's width free…" now stubs a 13.64 px bar (110 % zoom),
+  then lowers the box until the rows overflow, and asserts the table's width doesn't change. With
+  the old branch, the table widens (985 to 997 px).
+
+R1-4: fixed in fix1. `pivot-rtl.spec` now runs with classic scrollbars
+(`ignoreDefaultArgs: ['--hide-scrollbars']`, as in `search-geometry`), in en and ar.
+- The existing "opens scrolled to its start" now runs with a real horizontal scrollbar.
+- New test "in a tile, a vertical scrollbar that comes…", at 600 px (scrolling sideways) and
+  1440 px (with slack). It opens the seeded pivot as the only widget of a full-width dashboard,
+  checks that no vertical scrollbar shows yet, and expands rows until one does. Then each column's
+  offset from the inline start and its width are unchanged, `scrollLeft` is 0, and the slack case
+  still fits its box beside the bar.
+- The test is in a tile, not on the report page, because a probe showed the stored report page
+  grows the pivot with its rows (the details hatch is `flex: 1 0 auto`) and scrolls the band
+  instead, so the pivot's own scroller never shows a vertical scrollbar there.
+
+R1-5: fixed in fix1. The placeholder is now `calc(var(--field-label-font-size) *
+var(--field-label-line-height) + var(--field-label-gap-sm) + var(--field-height-sm) +
+var(--space-3))`, 66.8 px, the bar's height.
+- New `report-geometry` test, "the output keeps its box when the bar's code lands". It opens the
+  stored pivot's studio, whose preview host draws its own bar, with the bar's file held
+  (`holdChunks`, service worker blocked). It measures the room and the output after the run
+  settles, then releases the file. The bar is the room's height, and the output's box is
+  unchanged.
+- Still open: below `sm` the bar is the compact one (an sm button and its summary), shorter than
+  this room. A narrow viewport would still move the output; the room has no breakpoint today.
+
+R1-6: fixed in fix1. `docs:build` passes (96 components).
+
+Local checks on fix1:
+- lint, typecheck and tokens:check pass.
+- Unit suites pass: pivot 96, reports 217, tokens 43.
+- build passes. size:check passes: `@tellma/core-ui/pivot` 14.38 / 14.5, `@tellma/core/reports`
+  20.29 / 20.3, details 29.24 / 29.25.
+- api:check passes with no report change, and docs:build passes.
+- Acme Release build has no warnings: initialJs 245.30, searchRoute 120.84, detailsRoute 92.54,
+  corePrimaryFirstFrame 56.54.
+- E2E, `pivot-rtl`, `pivot-geometry` and `report-geometry` on chromium and chromium-ar with
+  `--repeat-each 3 --retries 0`:
+  - Parallel: 58 of 60. The two failures were existing `report-geometry` tests (the first-load
+    skeleton in chromium, the reload flow in chromium-ar). In both the report page never drew its
+    host, the service-worker stall family again; one shows an unanswered worker fetch.
+  - Serial (`--workers 1`): 60 of 60.

@@ -805,7 +805,26 @@ describe('tm-pivot', () => {
       expect(wider).toBeGreaterThan(debit!);
       expect(kept).toBe(credit);
       expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      // --- A press on Debit's handle and its release with no movement: nothing moves ---
+      const handle = element.querySelector<HTMLElement>('[data-tm-resize="m0"]')!;
+      const pointer = (type: string, clientX: number) =>
+        handle.dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, clientX }));
+      pointer('pointerdown', 500);
+      await fixture.whenStable();
+      expect(await widths()).toEqual([wider, kept]);
+      pointer('pointerup', 500);
+      await settle(fixture);
+      expect(await widths()).toEqual([wider, kept]);
+      expect(host.widths()).toEqual({});
+      // --- A drag of it applies, writing the user's width ---
+      pointer('pointerdown', 500);
+      pointer('pointermove', 540);
+      pointer('pointerup', 540);
+      await settle(fixture);
+      expect(host.widths()).toEqual({ measures: [Math.round(wider!) + 40] });
+      expect(Math.round((await widths())[0]!)).toBe(Math.round(wider!) + 40);
       // --- A resize plans the widths afresh: the slack is shared again ---
+      host.widths.set({});
       host.width.set(2400);
       await settle(fixture);
       expect(scroller.scrollWidth).toBe(scroller.clientWidth);
@@ -825,17 +844,25 @@ describe('tm-pivot', () => {
 
     it('leaves a classic scrollbar’s width free at the columns’ end while none shows, so one that comes moves nothing', async () => {
       const { fixture, host, element, scroller } = await setup((h) => h.model.set(cube({ widest: () => '1' }).model));
-      // The unit browser hides scrollbars: the gutter probe reports a classic one, 15px wide.
+      // The unit browser hides scrollbars: the gutter probe reports a classic one, 13.64px wide as at
+      // a 110% page zoom, from its box and its content's.
       const gutter = element.querySelector<HTMLElement>('.tm-pivot__gutter')!;
-      Object.defineProperty(gutter, 'offsetWidth', { configurable: true, value: 111 });
-      Object.defineProperty(gutter, 'clientWidth', { configurable: true, value: 96 });
+      const box = (width: number) => () => new DOMRect(0, 0, width, 96);
+      gutter.getBoundingClientRect = box(96);
+      gutter.firstElementChild!.getBoundingClientRect = box(82.36);
       host.width.set(999);
       await settle(fixture);
-      const table = element.querySelector('table')!.getBoundingClientRect().width;
-      // Three short rows: no vertical scrollbar, so the columns stop 15px short of the scroller's end.
+      const table = () => element.querySelector('table')!.getBoundingClientRect().width;
+      const before = table();
+      // Few rows: no vertical scrollbar, so the columns stop the scrollbar's width short of the scroller's end.
       expect(scroller.scrollHeight).toBe(scroller.clientHeight);
-      expect(scroller.clientWidth - table).toBeGreaterThanOrEqual(15);
-      expect(scroller.clientWidth - table).toBeLessThan(18);
+      expect(scroller.clientWidth - before).toBeGreaterThanOrEqual(13.64);
+      expect(scroller.clientWidth - before).toBeLessThan(18);
+      // --- A lower box: the rows overflow it, a vertical scrollbar would show, and the columns stay ---
+      host.height.set(60);
+      await settle(fixture);
+      expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+      expect(table()).toBe(before);
     });
 
     it('resizes every column of a measure by its handle, writing the user’s widths', async () => {

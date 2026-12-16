@@ -140,6 +140,19 @@ describe('ɵtmPivotWidthPlan', () => {
     expect(next.measures).toEqual([112, 150]);
   });
 
+  it('keeps every held width when a later result has more column groups or fewer, and narrows none', () => {
+    const first = ɵtmPivotWidthPlan(input({ available: 1600 }));
+    // A fifth group no longer fits the held widths: they stay, and the pivot scrolls sideways.
+    const more = ɵtmPivotWidthPlan(input({ available: 1600, slotCount: 5, held: first.measures }));
+    expect(more.measures).toEqual([124, 158]);
+    expect(more.total).toBeGreaterThan(1600);
+    // Without them, the fifth group's room comes out of every measure.
+    expect(ɵtmPivotWidthPlan(input({ available: 1600, slotCount: 5 })).measures).toEqual([112, 130]);
+    // Three groups leave more slack, which only widens them.
+    const fewer = ɵtmPivotWidthPlan(input({ available: 1600, slotCount: 3, held: first.measures }));
+    expect(fewer.measures).toEqual([171, 205]);
+  });
+
   it('never holds against a user width', () => {
     const plan = ɵtmPivotWidthPlan(input({ available: 1600, user: { measures: [80] }, held: [124, 158] }));
     expect(plan.measures[0]).toBe(80);
@@ -170,23 +183,25 @@ describe('ɵtmPivotWidthPlan', () => {
 });
 
 describe('ɵtmPivotSameLayout', () => {
-  it('holds while only the fits differ', () => {
+  it('holds while only the fits, the column group count or a drag differ', () => {
     expect(ɵtmPivotSameLayout(input(), input({ fits: [500, 10] }))).toBe(true);
     expect(ɵtmPivotSameLayout(input({ user: { measures: [undefined, 90] } }), input({ user: { measures: [undefined, 90] } }))).toBe(
       true,
     );
+    expect(ɵtmPivotSameLayout(input(), input({ slotCount: 5 }))).toBe(true);
+    // A press, and its release with no movement: the user widths are the same.
+    expect(ɵtmPivotSameLayout(input(), input({ frozen: [124, 158] }))).toBe(true);
+    expect(ɵtmPivotSameLayout(input({ frozen: [124, 158] }), input())).toBe(true);
   });
 
-  it('ends with a change of the host, the columns, the measures, the user widths or a drag', () => {
+  it('ends with a change of the host, the leading columns, the measures or the user widths', () => {
     expect(ɵtmPivotSameLayout(input(), input({ hostWidth: 999 }))).toBe(false);
     expect(ɵtmPivotSameLayout(input(), input({ available: 999 }))).toBe(false);
     expect(ɵtmPivotSameLayout(input(), input({ attributeCount: 1 }))).toBe(false);
-    expect(ɵtmPivotSameLayout(input(), input({ slotCount: 5 }))).toBe(false);
     expect(ɵtmPivotSameLayout(input(), input({ fits: [60] }))).toBe(false);
     expect(ɵtmPivotSameLayout(input(), input({ user: { rowHeader: 200 } }))).toBe(false);
     expect(ɵtmPivotSameLayout(input(), input({ user: { attributes: [100] } }))).toBe(false);
     expect(ɵtmPivotSameLayout(input(), input({ user: { measures: [undefined, 90] } }))).toBe(false);
-    expect(ɵtmPivotSameLayout(input(), input({ frozen: [124, 158] }))).toBe(false);
   });
 });
 

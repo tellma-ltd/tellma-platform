@@ -651,9 +651,10 @@ function pageSize(kind: TmReportKind | undefined): number | undefined {
       block-size: 100%;
     }
 
-    /* The bar's room while its code loads: one line of fields. */
+    /* The bar's room while its code loads: one line of sm fields, each a label line over its control,
+       and the bar's end padding. */
     .tm-report-host__parameters {
-      block-size: calc(var(--field-height) + var(--field-label-font-size) * 1.5 + var(--field-label-gap) + var(--space-3));
+      block-size: calc(var(--field-label-font-size) * var(--field-label-line-height) + var(--field-label-gap-sm) + var(--field-height-sm) + var(--space-3));
     }
 
     .tm-report-host__output {

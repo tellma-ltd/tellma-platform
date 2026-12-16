@@ -475,8 +475,9 @@ function decodeTarget(code: string): ɵTmPivotResizeTarget | null {
     </div>
     <!-- The probe: styled like a value cell, it measures each measure's widest value. -->
     <span class="tm-pivot__probe" #probe aria-hidden="true"></span>
-    <!-- The gutter probe: a scroller whose vertical scrollbar always shows, so its width is known before the pivot's own shows. -->
-    <div class="tm-pivot__gutter" #gutter aria-hidden="true"></div>
+    <!-- The gutter probe: a scroller whose vertical scrollbar always shows, so its width is known before the pivot's own
+         shows; its content's box is the probe's less the scrollbar, to the fraction of a pixel. -->
+    <div class="tm-pivot__gutter" #gutter aria-hidden="true"><div></div></div>
   `,
   styleUrl: './tm-pivot.css',
   host: {
@@ -651,29 +652,36 @@ export class TmPivot {
    * Every column's resolved width. When a later result replaces the model in
    * the same layout, each measure's width as shown is held as its least
    * width until the layout changes, so the swap only widens a measure whose
-   * values no longer fit and never narrows another.
+   * values no longer fit and never narrows another. A drag is not a change
+   * of layout: only the user widths it writes are.
    */
-  protected readonly plan = linkedSignal<{ readonly model: TmPivotModel; readonly input: ɵTmPivotWidthInput }, ɵTmPivotWidthPlan>({
+  protected readonly plan = linkedSignal<
+    { readonly model: TmPivotModel; readonly input: ɵTmPivotWidthInput; readonly user: TmPivotWidths },
+    ɵTmPivotWidthPlan
+  >({
     source: () => ({
       model: this.model(),
+      // The layout, with the user widths as written: a press that moves nothing leaves it as it was.
       input: {
         hostWidth: this.hostWidth(),
         available: this.viewport().available,
         attributeCount: this.attributeCount(),
         slotCount: this.columns().slots.length,
         fits: this.fits(),
-        user: this.effectiveWidths(),
+        user: this.widths(),
         frozen: this.drag()?.frozen ?? null,
         held: null,
       },
+      // What the plan draws: the user widths with the drag in progress.
+      user: this.effectiveWidths(),
     }),
-    computation: ({ model, input }, previous) => {
+    computation: ({ model, input, user }, previous) => {
       // The held widths: the shown ones at a swap, then carried while the layout holds.
       let held: readonly number[] | null = null;
       if (previous !== undefined && ɵtmPivotSameLayout(previous.source.input, input)) {
         held = previous.source.model === model ? previous.value.held : previous.value.measures;
       }
-      return ɵtmPivotWidthPlan({ ...input, held });
+      return ɵtmPivotWidthPlan({ ...input, user, held });
     },
   });
 
@@ -1642,12 +1650,15 @@ export class TmPivot {
   private readSizes(): { readonly host: number; readonly width: number; readonly height: number; readonly available: number } {
     const scroller = this.scroller().nativeElement;
     const gutter = this.gutter().nativeElement;
-    const bar = scroller.scrollHeight > scroller.clientHeight ? 0 : gutter.offsetWidth - gutter.clientWidth;
+    // The scrollbar's width, fractional at a page zoom: the probe's box less its content's.
+    const bar = gutter.getBoundingClientRect().width - (gutter.firstElementChild?.getBoundingClientRect().width ?? gutter.clientWidth);
     return {
       host: this.host.getBoundingClientRect().width,
       width: scroller.clientWidth,
       height: scroller.clientHeight,
-      available: Math.max(0, scroller.clientWidth - bar),
+      // From the scroller's border box, which a scrollbar's arrival leaves as it is, rounded down so
+      // the columns never overrun the room a fractional scrollbar leaves.
+      available: Math.max(0, Math.floor(scroller.getBoundingClientRect().width - bar)),
     };
   }
 
