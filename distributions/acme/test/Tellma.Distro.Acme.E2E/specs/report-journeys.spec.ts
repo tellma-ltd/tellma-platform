@@ -129,11 +129,18 @@ interface PickerProbeWindow {
  * that is active when the click arrives, and only when the click lands on an
  * enabled option inside the listbox. So each press records, at the
  * pointerdown and as the click starts (both before the page's own handlers),
- * the option under the pointer, whether it is active and enabled, which
- * option is active, and whether the press is inside the listbox; then, once
- * the click has passed every handler, whether it got there at all, and the
- * grant rows and the picker's popup state the handlers left, and the grant
- * rows again a frame later.
+ * the option under the pointer, whether it is enabled, which option the
+ * page renders as active, and whether the press is inside the listbox; then,
+ * once the click has passed every handler, whether it got there at all, and
+ * the grant rows and the picker's popup state the handlers left, and the
+ * grant rows again a frame later.
+ *
+ * The active option is read from the rendered `data-active`, which follows
+ * the handler's own active state only after the next render. So each line
+ * also carries the frame it ran in (a count of animation frames since the
+ * probe started) and the event's time: a click in the same frame as its
+ * pointerdown read a render that may predate the press, so its rendered
+ * active option is not the one the handler saw.
  *
  * @param page - The page, with the share dialog open.
  */
@@ -142,15 +149,24 @@ async function recordPickerPresses(page: Page): Promise<void> {
     const probe: string[] = [];
     const record = window as PickerProbeWindow;
     record.tmPickerProbe = probe;
-    // --- The parts a line names: an option by its id and text, the active one, the grant rows ---
+    // --- The frame count: one more each animation frame, so a line says which render it read ---
+    let frame = 0;
+    let downFrame: number | null = null;
+    const tick = (): void => {
+      frame++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    const when = (event: Event): string => `frame ${frame} at ${event.timeStamp.toFixed(1)} ms`;
+    // --- The parts a line names: an option by its id and text, the rendered active one, the grant rows ---
     const optionOf = (target: EventTarget | null): Element | null =>
       target instanceof Element ? target.closest('[ngOption], [role="option"]') : null;
     const describe = (option: Element | null): string =>
       option === null
         ? 'none'
         : `${option.id || '?'} "${(option.textContent ?? '').trim().slice(0, 24)}" ` +
-          `active=${option.getAttribute('data-active')} disabled=${option.getAttribute('aria-disabled')}`;
-    const active = (): string => {
+          `rendered-active=${option.getAttribute('data-active')} disabled=${option.getAttribute('aria-disabled')}`;
+    const renderedActive = (): string => {
       const options = [...document.querySelectorAll('tm-share-dialog [role="option"]')];
       const on = options.filter((option) => option.getAttribute('data-active') === 'true');
       return `${on.map((option) => option.id || '?').join(',') || 'none'} of ${options.length}`;
@@ -173,9 +189,11 @@ async function recordPickerPresses(page: Page): Promise<void> {
     window.addEventListener(
       'pointerdown',
       (event) => {
+        downFrame = frame;
         const listbox = inListbox(event);
         probe.push(
-          `down on ${describe(optionOf(event.target))}; active ${active()}; in listbox ${listbox}`,
+          `down ${when(event)} on ${describe(optionOf(event.target))}; ` +
+            `rendered active ${renderedActive()}; in listbox ${listbox}`,
         );
       },
       { capture: true },
@@ -185,20 +203,27 @@ async function recordPickerPresses(page: Page): Promise<void> {
       (event) => {
         const option = optionOf(event.target);
         // The listbox's handler commits only a click inside it on an enabled option, and then
-        // the option active at that moment.
+        // the option active at that moment. In the pointerdown's own frame, the rendered
+        // active option may not show that yet.
         const commits =
           inListbox(event) && option !== null && option.getAttribute('aria-disabled') !== 'true';
+        const frames = downFrame === null ? 'no down' : `${frame - downFrame} frames after down`;
         record.tmPickerVerdict =
-          `handler ${commits ? 'commits' : 'skips'} the active option ${active()}, ` +
-          `on ${option?.id || 'no option'} (active=${option?.getAttribute('data-active') ?? '-'})`;
-        probe.push(`click on ${describe(option)}; active ${active()}; grants ${grants()}`);
+          `handler ${commits ? 'commits' : 'skips'}; ${frames}; rendered active ${renderedActive()}, ` +
+          `on ${option?.id || 'no option'} (${option?.getAttribute('data-active') ?? '-'})`;
+        probe.push(
+          `click ${when(event)} on ${describe(option)}; ` +
+            `rendered active ${renderedActive()}; grants ${grants()}`,
+        );
       },
       { capture: true },
     );
     // --- After them: the click got through, and what it left ---
     window.addEventListener('click', () => {
       record.tmPickerVerdict += `; through, grants ${grants()}`;
-      probe.push(`click done; grants ${grants()}; expanded ${expanded()}; active ${active()}`);
+      probe.push(
+        `click done; grants ${grants()}; expanded ${expanded()}; rendered active ${renderedActive()}`,
+      );
       // The grant row renders after the handlers, so read the list again a frame later.
       requestAnimationFrame(() =>
         setTimeout(() => {
@@ -551,10 +576,11 @@ test.describe('report journeys', () => {
     await pageAction(page, 'report.share').click();
     const dialog = page.locator('tm-share-dialog');
     await expect(dialog.locator('[data-tm-people]')).toBeVisible();
+    // A pick that adds no row is seen only on a CI runner: a failure says what the press met.
+    // The probe goes in before the fill, so it adds no wait between the fill and the click.
+    await recordPickerPresses(page);
     const picker = dialog.locator('tm-sharing-picker input').first();
     await picker.fill('sales');
-    // A pick that adds no row is seen only on a CI runner: a failure says what the press met.
-    await recordPickerPresses(page);
     await page.getByRole('option').filter({ hasText: /sales/i }).first().click();
     try {
       await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
