@@ -31,7 +31,8 @@ preset, a tokens→CSS emitter, and a shipped validation gate.
   computed-value time. **`tokens:check` gates this** — it scans every library
   stylesheet and every component source's inline styles and fails on any
   `var(--…)` no token emits and no component binds, because nothing else in
-  the stack notices.
+  the stack notices. A read with a fallback is checked too: a name nothing
+  declares makes its fallback the only value that ever applies.
 - **Component variables are internal**, except the few a consumer may set:
   `--icon-size` (a container sizing the icons inside it),
   `--icon-stroke-width` (a host that needs a heavier glyph),

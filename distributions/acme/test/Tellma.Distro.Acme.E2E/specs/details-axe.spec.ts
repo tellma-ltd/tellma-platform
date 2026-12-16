@@ -350,26 +350,37 @@ test.describe('the details page under axe', () => {
         await scanDialog(page, page.getByRole('dialog'), text.cancel);
       });
 
-      test('a customer whose user may not edit it, its actions disabled with their reasons', async ({
-        page,
-        lang,
-      }) => {
-        await page.setViewportSize({ width: 1440, height: 900 });
-        // A sales representative reads the customers but saves none: in Arabic the one whose
-        // account reads Arabic, in English the sandbox tester, a sales representative of the
-        // sandbox whose account reads English, so the scan runs in each direction.
-        const [user, tenant] =
-          lang === 'ar' ? [ACME_PRINCIPALS.sales, 1] : [ACME_PRINCIPALS.sandbox, 2];
-        await signInAs(page, user);
-        await page.goto(`/${tenant}/customers`);
-        await page
-          .locator('tm-search-host [role="row"][data-tm-row], tm-search-host .tm-grid [role="row"]')
-          .nth(1)
-          .click();
-        await landed(page);
-        await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-        await expect(page.locator(DETAILS.edit)).toHaveAttribute('aria-disabled', 'true');
-        await scan(page);
+      test.describe('with no service worker', () => {
+        // The sign-in lands on the search page's first load, which installs the worker, and the
+        // row's click follows at once. On a localhost scope the Angular worker prefetches its
+        // whole shell group before it answers any fetch, so the details page's chunks waited
+        // behind that prefetch past landed's wait, which a production scope runs at idle instead.
+        // The scan is not about the worker.
+        test.use({ serviceWorkers: 'block' });
+
+        test('a customer whose user may not edit it, its actions disabled with their reasons', async ({
+          page,
+          lang,
+        }) => {
+          await page.setViewportSize({ width: 1440, height: 900 });
+          // A sales representative reads the customers but saves none: in Arabic the one whose
+          // account reads Arabic, in English the sandbox tester, a sales representative of the
+          // sandbox whose account reads English, so the scan runs in each direction.
+          const [user, tenant] =
+            lang === 'ar' ? [ACME_PRINCIPALS.sales, 1] : [ACME_PRINCIPALS.sandbox, 2];
+          await signInAs(page, user);
+          await page.goto(`/${tenant}/customers`);
+          await page
+            .locator(
+              'tm-search-host [role="row"][data-tm-row], tm-search-host .tm-grid [role="row"]',
+            )
+            .nth(1)
+            .click();
+          await landed(page);
+          await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+          await expect(page.locator(DETAILS.edit)).toHaveAttribute('aria-disabled', 'true');
+          await scan(page);
+        });
       });
     });
   }

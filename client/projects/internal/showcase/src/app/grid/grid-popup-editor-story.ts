@@ -302,7 +302,7 @@ export class DemoFilterEditor implements TmCellEditor<string | null> {
       max-block-size: 160px;
       overflow: auto;
       font-size: 11px;
-      background: var(--surface-raised, transparent);
+      background: var(--surface-subtle);
       padding: 8px;
     }
   `,

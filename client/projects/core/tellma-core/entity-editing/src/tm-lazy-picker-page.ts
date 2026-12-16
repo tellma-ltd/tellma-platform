@@ -5,7 +5,7 @@
 
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, Injector, signal, type Type } from '@angular/core';
-import { TmLocalization, TmTelemetry } from '@tellma/core';
+import { TmLocalization, TmTelemetry, ɵtmRetryInPlace } from '@tellma/core';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
@@ -24,7 +24,12 @@ import { ɵTM_PICKER_STRINGS_EN } from './tm-entity-editing-strings';
 // provides its own half of (the search pages Advanced search, the details
 // pages Create and Edit); both halves are built in, and a provided half
 // replaces the built-in one. Each page learns how deep in nested picker
-// modals it sits.
+// modals it sits. A page that fails to load offers Try again, which follows
+// the route host's rule: after a module that failed to load it loads the
+// document again, since the module stays failed for the life of its
+// document, and the edit form under the modal keeps its draft (spec 0025
+// §11); while the browser is offline it does nothing; after any other
+// failure it loads the page again in place.
 
 /** The search entry point, as far as the picker page reads it. */
 interface TmSearchPickerModule {
@@ -124,7 +129,7 @@ export function ɵtmRegisterPickerStrings(localization: TmLocalization): void {
         <tm-empty-state size="panel" tone="error" live="polite" [heading]="failedText()" />
         <div tmModalFooter>
           <button tmButton type="button" variant="ghost" (click)="close()">{{ closeText() }}</button>
-          <button tmButton type="button" variant="primary" (click)="load()">{{ retryText() }}</button>
+          <button tmButton type="button" variant="primary" (click)="retry()">{{ retryText() }}</button>
         </div>
       }
     }
@@ -134,7 +139,11 @@ export class TmLazyPickerPage {
   readonly #ref: TmModalRef<unknown> = inject(TmModalRef);
   readonly #pages: readonly ɵTmPickerPages[] = inject(ɵTM_PICKER_PAGES, { optional: true }) ?? [];
   readonly #telemetry = inject(TmTelemetry);
+  readonly #injector = inject(Injector);
   readonly #context = (inject(TM_MODAL_DATA) as TmEntityPickerPageData).context as TmEntityPickerContext;
+
+  /** What the page's failed load rejected with, which decides what Try again does. */
+  #error: unknown = null;
 
   /** Whether the shim is torn down, so a late load renders nothing. */
   #destroyed = false;
@@ -167,7 +176,7 @@ export class TmLazyPickerPage {
     this.retryText = localization.ɵtext('tm.errors.retry');
     // --- The page's depth: one more than the picker pages open beneath it ---
     openPages.add(this);
-    this.pageInjector = Injector.create({ providers: [{ provide: ɵTM_PICKER_DEPTH, useValue: openPages.size }], parent: inject(Injector) });
+    this.pageInjector = Injector.create({ providers: [{ provide: ɵTM_PICKER_DEPTH, useValue: openPages.size }], parent: this.#injector });
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
       openPages.delete(this);
@@ -182,11 +191,11 @@ export class TmLazyPickerPage {
       const picked = result.via === 'api' && result.value !== null && result.value !== undefined;
       this.#telemetry.event('tm.entity.picker-page', { page: this.#context.kind, outcome: picked ? 'picked' : 'dismissed' });
     });
-    void this.load();
+    void this.#load();
   }
 
   /** Loads the page the context names and shows it, or offers a retry when it fails to load. */
-  protected async load(): Promise<void> {
+  async #load(): Promise<void> {
     this.state.set('loading');
     // Advanced search is the search family's; Create and Edit the details family's: the last provider's, else the built-in one.
     const family = this.#context.kind === 'search' ? 'search' : 'details';
@@ -194,8 +203,9 @@ export class TmLazyPickerPage {
     let page: Type<unknown>;
     try {
       page = await loader();
-    } catch {
+    } catch (error: unknown) {
       if (!this.#destroyed) {
+        this.#error = error;
         this.state.set('failed');
       }
       return;
@@ -206,6 +216,13 @@ export class TmLazyPickerPage {
     this.#shown = true;
     this.page.set(page);
     this.state.set('ready');
+  }
+
+  /** Try again: the document again after a module that failed to load, else the page again in place. */
+  protected retry(): void {
+    if (ɵtmRetryInPlace(this.#injector, this.#error)) {
+      void this.#load();
+    }
   }
 
   /** Closes the modal with no pick. */

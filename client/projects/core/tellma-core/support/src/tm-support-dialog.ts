@@ -241,7 +241,7 @@ function refusedScreenshot(error: unknown): boolean {
     }
     .tm-support-dialog__title {
       margin: 0;
-      font-size: var(--text-md-font-size, 14px);
+      font-size: var(--text-sm);
       font-weight: 600;
     }
     .tm-support-dialog__row {
@@ -313,7 +313,7 @@ function refusedScreenshot(error: unknown): boolean {
       font-size: var(--field-hint-font-size);
     }
     .tm-support-dialog__note--error {
-      color: var(--text-danger, var(--text-body));
+      color: var(--error);
     }
     .tm-support-dialog__file {
       display: none;

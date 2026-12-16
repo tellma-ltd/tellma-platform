@@ -63,6 +63,10 @@ describe('tmBoundVars', () => {
       prefixes: new Set(['--tm-brand-']),
     });
   });
+
+  it('collects a name bound with a unit', () => {
+    expect(tmBoundVars('<div [style.--tm-cap.px]="cap()"></div>').names).toEqual(new Set(['--tm-cap']));
+  });
 });
 
 describe('tmCheckCssRefs', () => {
@@ -81,9 +85,22 @@ describe('tmCheckCssRefs', () => {
     ]);
   });
 
-  it('allows a read that carries a fallback — a miss there is survivable', () => {
-    const file = sheet('.tm-x { block-size: var(--not-a-token, 10px); }');
-    expect(tmCheckCssRefs(EMITTED, [file])).toEqual([]);
+  it('flags a read whose name nothing declares even when it carries a fallback, which then always applies', () => {
+    // A borrowed name behind a fallback never errors: the fallback is all that
+    // ever renders, as error text read from `--text-danger` with the body
+    // colour as its fallback rendered in the body colour.
+    const file = sheet('.tm-x { color: var(--text-danger, var(--field-height)); block-size: var(--field-height, 10px); }');
+    expect(tmCheckCssRefs(EMITTED, [file])).toEqual([
+      'component.css reads --text-danger, which no token emits, so only its fallback ever applies',
+    ]);
+  });
+
+  it('allows a --tm- local behind a fallback that a component binds, and flags one that none declares or binds', () => {
+    const binding = sheet('<div [style.--tm-x-cap.px]="cap()"></div>', 'tm-x.ts');
+    const reading = sheet('.tm-x { max-inline-size: var(--tm-x-cap, 100%); inline-size: var(--tm-x-width, 100%); }');
+    expect(tmCheckCssRefs(EMITTED, [binding, reading])).toEqual([
+      'component.css reads --tm-x-width, which no scanned stylesheet declares and no component binds, so only its fallback ever applies',
+    ]);
   });
 
   it('allows a --tm- private local and a sheet reading its own declaration', () => {

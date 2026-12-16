@@ -21,7 +21,8 @@ import type { TmQueryexDiscoverResult, TmQueryexWireDiagnostic } from './tm-quer
 
 // The expression editor over the fake discover route, through its harness:
 // the status line and the problems list, no stale answer, F8, an insertion
-// as one undo step, a drop re-spaced by its selection, Mod+Enter, the
+// as one undo step, a drop from outside placed as one undo step, a move
+// within the text re-spaced by its selection, Mod+Enter, the
 // parameter chips, an offline check and its retry, the editor as a grid's
 // popup cell editor and its cancel, a shared draft, a geometry that never
 // moves with the problems or the parameters, and the editor's own strings
@@ -325,13 +326,39 @@ describe('TmExpressionEditor', () => {
       expect(await harness.getValue()).toBe('Code = 1 and IsActive');
     });
 
-    it('re-spaces a native drop as an insertion would have placed it', async () => {
+    it('places a drop from outside as an insertion would, in place of the browser, as one undo step', async () => {
       await rig();
       const { fixture, harness } = await editor();
       await harness.setValue('Amount>');
 
-      // The browser drops "x" inside "Amount", as a drag of the text payload does.
+      // The browser is about to drop "x" inside "Amount", its caret there.
       const textarea = textareaOf(fixture);
+      textarea.setSelectionRange(3, 3);
+      const drop = new InputEvent('beforeinput', { inputType: 'insertFromDrop', data: 'x', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(drop);
+      await fixture.whenStable();
+      expect(drop.defaultPrevented).toBe(true);
+      expect(await harness.getValue()).toBe('Amount x>');
+      expect(fixture.componentInstance.value()).toBe('Amount x>');
+      expect(await harness.getSelection()).toEqual([7, 8]);
+      expect(TestBed.inject(TmFakeTelemetry).recent().filter((item) => item.name === 'tm.queryex.insert').map((item) => item.props)).toEqual([{ via: 'drop' }]);
+
+      document.execCommand('undo');
+      await fixture.whenStable();
+      expect(await harness.getValue()).toBe('Amount>');
+    });
+
+    it('leaves a move within the text to the browser, then re-spaces it as an insertion would have placed it', async () => {
+      await rig();
+      const { fixture, harness } = await editor();
+      await harness.setValue('Amount>');
+
+      // The browser cuts the dragged text first, then drops "x" inside "Amount".
+      const textarea = textareaOf(fixture);
+      textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteByDrag', bubbles: true, cancelable: true }));
+      const drop = new InputEvent('beforeinput', { inputType: 'insertFromDrop', data: 'x', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(drop);
+      expect(drop.defaultPrevented).toBe(false);
       textarea.value = 'Amoxunt>';
       textarea.dispatchEvent(new InputEvent('input', { inputType: 'insertFromDrop', data: 'x', bubbles: true }));
       await fixture.whenStable();

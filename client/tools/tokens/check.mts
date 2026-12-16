@@ -51,7 +51,9 @@ if (issues.length > 0) {
 }
 
 // 3. Dangling-var gate: a name that misses is not a fallback — CSS drops the
-//    whole declaration, so the rule silently stops applying. Component
+//    whole declaration, so the rule silently stops applying, and behind a
+//    fallback the fallback is all that ever applies, so reads with one are
+//    checked too. Component
 //    sources count as stylesheets: their inline `styles` and style bindings
 //    read tokens too. Specs, built output and installed packages are left out.
 const scanned = (file: string): boolean =>

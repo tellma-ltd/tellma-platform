@@ -114,12 +114,12 @@ interface TmEnumChoice {
     .tm-column-filter__form {
       display: flex;
       flex-direction: column;
-      gap: var(--tm-space-3, 0.75rem);
+      gap: var(--space-3);
     }
     .tm-column-filter__pair {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: var(--tm-space-2, 0.5rem);
+      gap: var(--space-2);
     }
     .tm-column-filter__end {
       min-inline-size: 0;
@@ -127,12 +127,12 @@ interface TmEnumChoice {
     .tm-column-filter__list {
       display: flex;
       flex-direction: column;
-      gap: var(--tm-space-2, 0.5rem);
+      gap: var(--space-2);
     }
     .tm-column-filter__actions {
       display: flex;
       justify-content: flex-end;
-      gap: var(--tm-space-2, 0.5rem);
+      gap: var(--space-2);
     }
   `,
   template: `

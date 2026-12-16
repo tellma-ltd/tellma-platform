@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, inject, signal, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, type Provider, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
@@ -16,13 +16,15 @@ import { ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type TmEntityPickerContext, type 
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmEntityField } from './tm-entity-field';
 
 // The page an entity picker opens: the built-in search page while no page
 // family provides one, a loaded page rendered in the modal with the picker's data,
 // the family each kind loads, each family providing its own half, the
-// page's depth in nested picker modals, a retry after a failed load, and
-// one report per page shown.
+// page's depth in nested picker modals, a retry after a failed load (in
+// place, or the document again after a module that failed to load, unless
+// the browser is offline), and one report per page shown.
 
 /** A page family's search page, as the test provides it: it shows its context and picks a customer. */
 @Component({
@@ -89,10 +91,11 @@ interface TmPageTest {
  * opens the field's advanced search.
  *
  * @param families - Each family's half, provided in order.
+ * @param more - Providers beside the families', such as a test's own browser.
  * @returns The test.
  */
-async function openSearch(families: readonly ɵTmPickerPages[] = []): Promise<TmPageTest> {
-  const providers = families.map((pages) => ({ provide: ɵTM_PICKER_PAGES, multi: true, useValue: pages }));
+async function openSearch(families: readonly ɵTmPickerPages[] = [], more: readonly Provider[] = []): Promise<TmPageTest> {
+  const providers = [...families.map((pages) => ({ provide: ɵTM_PICKER_PAGES, multi: true, useValue: pages })), ...more];
   const rig = await tmEntityRig({ access: { isSystem: true }, providers });
   rig.api.respond('customers/query', { rows: { columns: [], rows: [] } });
   const fixture = TestBed.createComponent(TmPageHost);
@@ -274,5 +277,54 @@ describe('TmLazyPickerPage', () => {
     await settle(fixture);
     expect(fixture.componentInstance.customerId()).toBeNull();
     expect(pageEvents(rig)).toEqual([{ page: 'search', outcome: 'dismissed' }]);
+  });
+
+  it("loads the document again on Try again after the page's module failed to load, importing nothing more in place", async () => {
+    const page = new TmFakeSessionHost();
+    let attempts = 0;
+    const { root, fixture } = await openSearch(
+      [
+        {
+          search: () => {
+            attempts++;
+            return Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+          },
+        },
+      ],
+      [tmFakeSessionHostProvider(page)],
+    );
+    await root.getHarness(TmEmptyStateHarness);
+
+    await (await button(root, 'Try again')).click();
+    await settle(fixture);
+    expect(page.reloads).toBe(1);
+    expect(attempts).toBe(1);
+  });
+
+  it("keeps the failure on Try again after the page's module failed to load while the browser is offline", async () => {
+    const page = new TmFakeSessionHost();
+    let attempts = 0;
+    const { root, fixture } = await openSearch(
+      [
+        {
+          search: () => {
+            attempts++;
+            return Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+          },
+        },
+      ],
+      [tmFakeSessionHostProvider(page)],
+    );
+    await root.getHarness(TmEmptyStateHarness);
+
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      await (await button(root, 'Try again')).click();
+      await settle(fixture);
+    } finally {
+      offline.mockRestore();
+    }
+    expect([page.reloads, attempts]).toEqual([0, 1]);
+    expect(await (await root.getHarness(TmEmptyStateHarness)).getHeading()).toBe("This page couldn't be loaded.");
   });
 });

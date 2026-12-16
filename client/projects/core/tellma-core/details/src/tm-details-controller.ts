@@ -47,6 +47,7 @@ import {
   TmServerText,
   TmTelemetry,
   TmUrls,
+  ɵtmRetryInPlace,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
@@ -463,6 +464,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   /** The layout's load failure, if any. */
   readonly #layoutFailure = signal<TmApiError | null>(null);
+
+  /** What the layout's or the rules' failed load rejected with, which decides what a refresh does. */
+  #layoutError: unknown = null;
 
   /** Counts the layout's loads, so a superseded one is dropped. */
   #layoutRun = 0;
@@ -1150,12 +1154,19 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Reads the record again: in view mode the whole record, in edit mode its
    * related rows and extras only; a new record has nothing to read again.
-   * After a failed layout load, loads the layout again too.
+   * After a failed layout load, loads the layout again too; after a module
+   * of the layout's that failed to load, a refresh the user asked for loads
+   * the document again instead, since the module stays failed for the life
+   * of its document, and any other refresh, or one while the browser is
+   * offline, does nothing.
    *
    * @param options - `quiet` shows no progress bar and no busy state; `background` marks the read as background work, which renews no session.
    */
   refresh(options?: TmDetailsRefreshOptions): void {
     if (this.#layoutFailure() !== null) {
+      if (!ɵtmRetryInPlace(this.#injector, this.#layoutError, !options?.quiet && !options?.background)) {
+        return;
+      }
       this.#layoutFailure.set(null);
       void this.#loadLayout(untracked(this.#setupOf().layout));
     }
@@ -1618,8 +1629,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         }
         this.#layout.set(typeof loaded === 'function' ? loaded : loaded.default);
       }
-    } catch {
+    } catch (error: unknown) {
       if (run === this.#layoutRun) {
+        this.#layoutError = error;
         this.#layoutFailure.set(LAYOUT_FAILED());
       }
     }

@@ -201,7 +201,7 @@ function makeSeedLine(i: number): InvoiceLine {
       max-block-size: 160px;
       overflow: auto;
       font-size: 11px;
-      background: var(--surface-raised, transparent);
+      background: var(--surface-subtle);
       padding: 8px;
     }
   `,

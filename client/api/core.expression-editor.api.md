@@ -40,6 +40,7 @@ export class TmExpressionEditor implements TmFormFieldControl, TmCellEditor<stri
     insertAtCaret(text: string): void;
     readonly invalid: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly localizedErrors: () => readonly TmFieldError[];
+    protected onBeforeInput(event: InputEvent): void;
     onContainerClick(): void;
     protected onInput(event: Event): void;
     protected onKeydown(event: KeyboardEvent): void;

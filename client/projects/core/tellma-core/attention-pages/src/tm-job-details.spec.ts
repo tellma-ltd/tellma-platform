@@ -13,13 +13,15 @@ import type { MockInstance } from 'vitest';
 
 import { TM_T17_DOCS } from '../../src/routes/tm-app.testing.util';
 import { type TmAttentionRig, tmAttentionRig, tmSettle, tmSettleUntil } from '../../src/attention/tm-attention.testing.util';
-import { TmJobDetails } from './tm-job-details';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
+import { TM_JOB_DETAILS_LOAD, TmJobDetails } from './tm-job-details';
 
 // The job details layout in a whole test app entered into tenant 17, over a
 // fake details context: the progress block by status, the owning record's
 // link, following the job (job.changed, the poll at 5 s or 30 s, at most
-// one read in flight and one queued), the polite announcements, and the
-// confirmation block with Confirm for the initiator alone.
+// one read in flight and one queued), the polite announcements, the
+// confirmation block with Confirm for the initiator alone, and Try again
+// after the body's module failed to load, which loads the document again.
 
 /** The signed-in user of the rig's launch documents. */
 const ME = 42;
@@ -147,6 +149,25 @@ describe('tm-job-details', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("loads the document again on Try again after the body's module failed to load, importing nothing more in place", async () => {
+    const page = new TmFakeSessionHost();
+    const load = vi.fn(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await tmAttentionRig({}, { jobHandlers: HANDLERS }, [
+      { provide: TM_JOB_DETAILS_LOAD, useValue: load },
+      tmFakeSessionHostProvider(page),
+    ]);
+    await TestBed.inject(TmEntities).load();
+    const details = TestBed.runInInjectionContext(() => tmFakeDetails<TmJsonObject>({ entity: 'core.Job', record: { entity: job(), related: {}, extras: {} } }));
+    const fixture = TestBed.createComponent(TmTestJobHost);
+    fixture.componentRef.setInput('layout', TmJobDetails);
+    fixture.componentRef.setInput('injector', Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) }));
+    await tmSettleUntil(() => element(fixture).querySelector('tm-route-error button') !== null, 'the offline view shows');
+
+    element(fixture).querySelector<HTMLButtonElement>('tm-route-error button')!.click();
+    await tmSettle();
+    expect([page.reloads, load.mock.calls.length]).toEqual([1, 1]);
   });
 
   it('shows the status, the bar and the percent while running, and "Waiting to start" with no bar before', async () => {

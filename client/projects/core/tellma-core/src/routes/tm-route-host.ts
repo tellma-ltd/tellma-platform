@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DOCUMENT, NgComponentOutlet } from '@angular/common';
+import { NgComponentOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -26,7 +26,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, type ActivatedRouteSnapshot, NavigationEnd, Router } from '@angular/router';
 
 import { TM_API_UPDATES } from '../api/tm-api-seams';
-import { tmIsChunkError } from '../app/tm-chunk-error';
+import { tmRetryInPlace } from '../app/tm-chunk-error';
 import type { TmRouteData, TmRouteSkeleton } from '../app/tm-route-data';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmContextError } from '../context/tm-page-context';
@@ -39,7 +39,6 @@ import { TmLocalization } from '../l10n/tm-localization';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmLaunchRedirect } from '../launch/tm-launch-redirect';
 import { tmTenantSegment } from '../launch/tm-routed-tenant';
-import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import { TmLeaveChecks } from './tm-leave-checks';
 import { TmPageFocus } from './tm-page-focus';
@@ -71,7 +70,7 @@ import type { TmRouteDataInternal } from './tm-routes';
 type TmHostState =
   | { readonly view: 'loading' }
   | { readonly view: 'page'; readonly component: Type<unknown> }
-  | { readonly view: 'error'; readonly error: TmRouteErrorKind; readonly chunk: boolean };
+  | { readonly view: 'error'; readonly error: TmRouteErrorKind; readonly cause: unknown };
 
 // A stored report and a dashboard route as details pages, yet draw the
 // compact header's skeletons (spec 0024 §4.4).
@@ -397,14 +396,14 @@ export class TmRouteHost {
     try {
       [component] = await Promise.all([resolveComponent(this.#loader()), this.#entity() === undefined ? null : this.#entities.load()]);
     } catch (error: unknown) {
-      // A chunk that fails to load: a newer version is the likely cause. Whether it was a
-      // module decides what Try again does.
+      // A chunk that fails to load: a newer version is the likely cause. What it rejected
+      // with decides what Try again does.
       const update = await this.#updates.check();
       if (current()) {
         this.#state.set({
           view: 'error',
           error: update === 'ready' || update === 'failed' ? 'client-outdated' : 'offline',
-          chunk: tmIsChunkError(error),
+          cause: error,
         });
       }
       this.#rendered(release, painted);
@@ -481,10 +480,8 @@ export class TmRouteHost {
     if (state.view !== 'error') {
       return;
     }
-    if (!state.chunk) {
+    if (tmRetryInPlace(this.#injector, state.cause)) {
       void this.load();
-    } else if (this.#injector.get(DOCUMENT).defaultView?.navigator.onLine !== false) {
-      this.#injector.get(TM_SESSION_HOST).location.reload();
     }
   }
 

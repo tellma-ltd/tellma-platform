@@ -114,7 +114,7 @@ function objectOf(value: unknown): TmJsonObject | null {
     :host {
       display: inline-flex;
       align-items: center;
-      gap: var(--tm-space-2, 0.5rem);
+      gap: var(--space-2);
       flex-wrap: wrap;
       min-inline-size: 0;
       /* Centred on the line, not stood on its baseline: in a grid cell, whose line is the row's height, a thumbnail
@@ -122,10 +122,10 @@ function objectOf(value: unknown): TmJsonObject | null {
       vertical-align: middle;
     }
     .tm-value__mono {
-      font-family: var(--tm-font-mono, monospace);
+      font-family: var(--font-mono);
     }
     .tm-value__none {
-      color: var(--tm-color-text-subtle, inherit);
+      color: var(--text-secondary);
     }
     .tm-value__hidden {
       position: absolute;
@@ -138,7 +138,7 @@ function objectOf(value: unknown): TmJsonObject | null {
     .tm-value__row {
       display: inline-flex;
       align-items: center;
-      gap: var(--tm-space-1, 0.25rem);
+      gap: var(--space-1);
     }
     /* The boxes that hold a deferred avatar's or thumbnail's place. */
     .tm-value__avatar-slot {
