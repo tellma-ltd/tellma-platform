@@ -82,3 +82,13 @@ allowBuilds:
   esbuild: true
   lmdb: true
   msgpackr-extract: true
+
+# Fixes applied to installed packages, each a diff under patches/. pnpm refuses an install whose
+# patch matches no installed version, so an upgrade has to drop or redo the patch.
+# - @vitest/browser 4.1.9: the browser client's connection wait, backported from vitest-dev/vitest
+#   #12304 (in Vitest 5.2). Before it, a tester whose first WebSocket failed and reconnected kept
+#   waiting on the failed socket's promise, which only rejects ("Cannot connect to the server in
+#   60 seconds"), so its test file never ran and the unit step hung until the watchdog ended it.
+#   Drop the patch when Vitest is upgraded past it.
+patchedDependencies:
+  '@vitest/browser@4.1.9': patches/@vitest__browser@4.1.9.patch

@@ -29,8 +29,8 @@ import { type Box, boxes, restoreLanguage, storedLanguage } from '../support/she
 // and every state draws inside the output box. In the other language the
 // header's and the band's edges mirror, so their block offsets and heights
 // are compared there, and the output box whole. Where the host draws its own
-// bar, the room it holds while the bar's code loads is the bar's height, so
-// the output stays when the bar lands.
+// bar, the room it holds while the bar's code loads is the bar's height, the
+// compact bar's below sm, so the output stays when the bar lands.
 
 /** The parts measured: the title row's heading, the band's bar and the output box. */
 const PARTS = {
@@ -233,32 +233,51 @@ test.describe('report geometry', () => {
     });
 
     // Where the page does not draw the bar in its header, as in the studio's preview, the host
-    // draws its own once the bar's code lands, holding its room meanwhile.
-    test('the output keeps its box when the bar’s code lands', async ({ page }) => {
-      const client = await clientHeader(page);
-      const id = await reportId(page, client, SALES_BY_CENTER);
+    // draws its own once the bar's code lands, holding its room meanwhile: from sm a line of
+    // fields, and below it the compact bar, whose room is shorter. Below md the studio shows the
+    // definition or the preview, one at a time, and the preview is a toggle away.
+    for (const width of [1280, 390] as const) {
+      test(`the output keeps its box when the bar’s code lands (${width})`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        const client = await clientHeader(page);
+        const id = await reportId(page, client, SALES_BY_CENTER);
 
-      // --- The studio's preview, the bar's code held: its room shows, and the run settles ---
-      const bar = await holdChunks(page, 'tm-report-parameter-bar__fields');
-      await page.goto(`/1/reports/${id}/studio`);
-      const preview = page.locator('tm-studio-preview');
-      const room = preview.locator('.tm-report-host__parameters');
-      await expect(room).toBeVisible({ timeout: 15_000 });
-      const host = preview.locator('tm-report-host');
-      await expect(host).toHaveAttribute('data-status', /^(?:ready|waiting|error)$/, {
-        timeout: 15_000,
+        // --- The studio's preview, the bar's code held: its room shows, and the run settles ---
+        const bar = await holdChunks(page, 'tm-report-parameter-bar__fields');
+        await page.goto(`/1/reports/${id}/studio`);
+        if (width < 768) {
+          // The toggle once the report's definition has loaded into the studio, which shows it first.
+          await expect(
+            page.locator('tm-studio-definition [data-section="general"] input').first(),
+          ).not.toHaveValue('', { timeout: 15_000 });
+          const toPreview = page
+            .locator('tm-report-studio .tm-report-studio__top tm-segmented')
+            .getByRole('radio')
+            .nth(1);
+          await toPreview.check();
+          await expect(toPreview).toBeChecked();
+        }
+        const preview = page.locator('tm-studio-preview');
+        const room = preview.locator('.tm-report-host__parameters');
+        await expect(room).toBeVisible({ timeout: 15_000 });
+        const host = preview.locator('tm-report-host');
+        await expect(host).toHaveAttribute('data-status', /^(?:ready|waiting|error)$/, {
+          timeout: 15_000,
+        });
+        const output = preview.locator('.tm-report-host__output');
+        const before = { room: (await room.boundingBox())!, output: (await output.boundingBox())! };
+
+        // --- The code lands: the bar takes the room's place, in its form for the width, and the output stays ---
+        await bar.release();
+        const form = width < 576 ? '__compact' : '__fields';
+        await expect(
+          preview.locator(`tm-report-parameter-bar .tm-report-parameter-bar${form}`),
+        ).toBeVisible();
+        await expect(room).toHaveCount(0);
+        const drawn = (await preview.locator('tm-report-parameter-bar').boundingBox())!;
+        expect(drawn.height, 'the bar against its room').toBeCloseTo(before.room.height, 1);
+        expect(await output.boundingBox(), 'the output').toEqual(before.output);
       });
-      const output = preview.locator('.tm-report-host__output');
-      const before = { room: (await room.boundingBox())!, output: (await output.boundingBox())! };
-
-      // --- The code lands: the bar takes the room's place, and the output stays ---
-      await bar.release();
-      const fields = preview.locator('tm-report-parameter-bar .tm-report-parameter-bar__fields');
-      await expect(fields).toBeVisible();
-      await expect(room).toHaveCount(0);
-      const drawn = (await preview.locator('tm-report-parameter-bar').boundingBox())!;
-      expect(drawn.height, 'the bar against its room').toBeCloseTo(before.room.height, 1);
-      expect(await output.boundingBox(), 'the output').toEqual(before.output);
-    });
+    }
   });
 });

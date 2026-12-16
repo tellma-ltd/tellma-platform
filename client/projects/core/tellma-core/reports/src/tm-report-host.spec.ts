@@ -6,7 +6,7 @@
 import { Location } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, signal, viewChild, type Provider } from '@angular/core';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed, type ComponentFixture } from '@angular/core/testing';
 import {
   TmApiError,
   tmCodedReport,
@@ -26,6 +26,7 @@ import {
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import { TmReportHostHarness, tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
+import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -40,7 +41,8 @@ import { TmReportHost } from './tm-report-host';
 // report's own run and component, told a background run; the output's states, the
 // still-running strip centred in either direction, the refresh
 // modes, the reloading bar's hold, the calculation error's reasons, the
-// footer by mode and its fixed height, and each run's timing. The waits for
+// footer by mode and its fixed height, the room the parameter bar holds
+// while its code loads, and each run's timing. The waits for
 // Cancel and for the bar's hold run on a fake clock.
 
 /** A list's document. */
@@ -1044,6 +1046,61 @@ describe('TmReportHost', () => {
       await tmSettle();
       expect(await (await harnessOf()).getState()).toBe('needs-fixing');
       expect((fixture.nativeElement as HTMLElement).querySelector('[data-tm-edit]')).toBeNull();
+    });
+
+    // The room the host holds while the bar's code loads is the bar's height at each width, so the output does not
+    // move when the bar lands: below sm the compact bar, its sm button or a line of text when that is taller, from
+    // sm a line of sm fields with a label line over each, and in an assistant's answer a line of sm fields with
+    // their labels inside. The bar's own heights need the app's stylesheets, which a unit run does not load, so
+    // the app's browser suite compares the two.
+    it('holds the room of the bar that replaces it while its code loads, below sm, from sm, and in an assistant', async () => {
+      const initial = [window.innerWidth, window.innerHeight] as const;
+      onTestFinished(() => browser.viewport(...initial));
+      const cases = [
+        { width: 390, mode: 'page', room: 'line' },
+        { width: 1280, mode: 'page', room: 'label' },
+        { width: 390, mode: 'assistant', room: 'line' },
+        { width: 1280, mode: 'assistant', room: 'control' },
+      ] as const;
+      for (const { width, mode, room: expected } of cases) {
+        TestBed.resetTestingModule();
+        await browser.viewport(width, 900);
+        tokens();
+        const { fixture } = await mount(
+          (page, rig) => {
+            rig.api.respond('reports/run', LIST);
+            page.mode.set(mode);
+            page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+          },
+          [],
+          { rig: { deferBlocks: DeferBlockBehavior.Manual } },
+        );
+        const root = fixture.nativeElement as HTMLElement;
+        // A line of text taller than the sm control, as a script with a tall leading sets.
+        root.style.fontSize = '16px';
+        root.style.lineHeight = '2';
+        await tmSettle();
+
+        // --- The bar's code still loading: its room, from the tokens the bar's parts take ---
+        const token = (name: string): number => Number.parseFloat(getComputedStyle(root).getPropertyValue(name));
+        const control = token('--field-height-sm') + token('--space-3');
+        const heights = {
+          line: 32 + token('--space-3'),
+          label: token('--field-label-font-size') * token('--field-label-line-height') + token('--field-label-gap-sm') + control,
+          control,
+        };
+        const room = root.querySelector('.tm-report-host__parameters');
+        const shown = `${mode} at ${width}`;
+        expect(room, shown).not.toBeNull();
+        expect(room!.getBoundingClientRect().height, shown).toBeCloseTo(heights[expected], 1);
+
+        // --- The bar lands in its place ---
+        const [bar] = await fixture.getDeferBlocks();
+        await bar!.render(DeferBlockState.Complete);
+        await tmSettle();
+        expect(root.querySelector('.tm-report-host__parameters'), shown).toBeNull();
+        expect(root.querySelector('tm-report-parameter-bar'), shown).not.toBeNull();
+      }
     });
 
     it("offers Fill in that reaches a bar the page placed elsewhere, while the host shows none of its own", async () => {
