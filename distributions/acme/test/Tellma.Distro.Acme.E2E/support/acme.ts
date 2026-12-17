@@ -19,6 +19,8 @@ import {
   type TmPageWatch,
 } from '@tellma/core-testing/e2e';
 
+import { probeRoute, probeSettled, probeStart, probeStop, probeWatch } from './zz-probe';
+
 // The suite's shared fixture and its Acme facts: every test's context runs
 // under a watch of the production content security policy, which fails the
 // test on any violation; every test's page runs under a page watch, whose
@@ -358,10 +360,32 @@ export async function reportIfFailed(
 }
 
 /** The suite's `test`: Playwright's, with every context under the policy watch and every page under a page watch. */
-export const test = base.extend<AcmeFixtures>({
+export const test = base.extend<
+  AcmeFixtures & { readonly probeTest: void },
+  { readonly probeWorker: void }
+>({
+  // TEMPORARY CI PROBE, removed before review: each worker's browser records a trace in a ring,
+  // and each test waits for what the probe still writes.
+  probeWorker: [
+    async ({ browser }, use, workerInfo) => {
+      await probeStart(browser, workerInfo.workerIndex);
+      await use();
+      await probeStop();
+    },
+    { scope: 'worker', auto: true, timeout: 600_000 },
+  ],
+  probeTest: [
+    async ({}, use) => {
+      await use();
+      await probeSettled();
+    },
+    { auto: true, timeout: 600_000 },
+  ],
   // A failed test prints what its page and the context's service worker did
   // and held: on a CI runner the log is often all a rare failure leaves.
   page: async ({ page }, use, testInfo) => {
+    // TEMPORARY CI PROBE, removed before review.
+    probeWatch(page, testInfo);
     const watched: WatchedPage = { watch: tmWatchPage(page), report: null };
     WATCHED.set(page, watched);
     await use(page);
@@ -386,6 +410,8 @@ export const test = base.extend<AcmeFixtures>({
   },
   csp: [
     async ({ context }, use) => {
+      // TEMPORARY CI PROBE, removed before review.
+      await probeRoute(context);
       const watch = await tmCspWatch(context);
       await use(watch);
       expect(watch.violations(), 'no page violated the content security policy').toEqual([]);
@@ -403,6 +429,8 @@ export const test = base.extend<AcmeFixtures>({
         locale,
         ignoreHTTPSErrors: true,
       });
+      // TEMPORARY CI PROBE, removed before review.
+      await probeRoute(context);
       opened.push({ context, watch: await tmCspWatch(context) });
       return context;
     });

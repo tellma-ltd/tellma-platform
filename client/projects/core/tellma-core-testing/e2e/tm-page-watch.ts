@@ -107,6 +107,11 @@ export function tmWatchPage(page: Page): TmPageWatch {
   const telemetryWaiters: (() => void)[] = [];
   const record = (text: string, commit = false): void => {
     events.push(commit ? { at: since(), text, commit } : { at: since(), text });
+    // TEMPORARY CI PROBE, removed before review: the Acme suite's probe hears each line.
+    (globalThis as { __tmProbeRecord?: (page: Page, text: string) => void }).__tmProbeRecord?.(
+      page,
+      text,
+    );
   };
   // The page's document: 0 for the one the watch started on, one more each
   // time a navigation request of the main frame commits. A request is counted
