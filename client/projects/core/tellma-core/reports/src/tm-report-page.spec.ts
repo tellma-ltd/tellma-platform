@@ -38,8 +38,9 @@ import { TmReportHost } from './tm-report-host';
 // Share and Edit disabled in a read-only or frozen tenant; a chart's Show as
 // table; a pivot's Expand all and Collapse all; Copy link's announcement),
 // and a coded report's page under its own header (its title, About with or
-// without "Who has this", its parameter band, and the forbidden view for a
-// user without its securable).
+// without "Who has this", its parameter band, the header and the output
+// held inside the route's box, and the forbidden view for a user without
+// its securable).
 
 /** A stored summary's document: one dimension, no parameters. */
 const DOCUMENT = { formatVersion: 1, parameters: [], summary: { rows: [{ path: 'Name' }], measures: [] } } as unknown as TmReportDocument;
@@ -618,6 +619,26 @@ describe('the report pages', () => {
         });
       }
     }
+
+    it("keeps its header and its output inside the route's box, the output taking the height the header leaves", async () => {
+      await start();
+      await open('/17/reports/acme-credit-exposure', 'acme-reports/credit-exposure');
+      // The route's box at a fixed height, as the shell's main gives it on a page; without the app's
+      // stylesheets the header is far taller than on a page, so the box is too.
+      document.querySelector<HTMLElement>('tm-route-host')!.style.blockSize = '1000px';
+      await tmSettle();
+      const box = (selector: string): DOMRect => document.querySelector(selector)!.getBoundingClientRect();
+      const route = box('tm-route-host');
+      const header = box('tm-report-page-body tm-page-header');
+      const output = box('tm-report-page-body tm-report-host');
+      expect(route.height).toBe(1000);
+      // The header keeps its own height at the top, and the output fills the rest of the route's box to its end.
+      expect(header.top).toBeCloseTo(route.top, 1);
+      expect(header.height).toBeGreaterThan(0);
+      expect(output.top).toBeCloseTo(header.bottom, 1);
+      expect(output.height).toBeGreaterThan(0);
+      expect(output.bottom).toBeCloseTo(route.bottom, 1);
+    });
 
     it("shows the forbidden view, and runs nothing, for a user without the report's permission", async () => {
       const access: Partial<TmAccessSummary> = { securables: [] };

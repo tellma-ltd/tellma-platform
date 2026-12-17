@@ -297,8 +297,9 @@ export async function salesCardSettled(page: Page): Promise<boolean> {
  * Signs in and opens tenant 1, capturing the `Tellma-Client` header the app
  * sends, which a direct call to the API needs, then warms the app up, so
  * the details page's lazy chunks come from the service worker's cache: a
- * cold load's chunk fetches can abort and leave the page loading. An engine
- * that refuses the worker waits for the app to run instead. The page opens
+ * cold load's chunk fetches can abort and leave the page loading. Firefox
+ * and WebKit, whose flows here are about the engine's own behaviour, wait
+ * for the app to run instead, without the warm-up. The page opens
  * the tenant once: a second navigation that starts while the worker installs
  * gives a document the worker never claims.
  *
@@ -315,8 +316,9 @@ export async function openTenant(page: Page, user: string): Promise<string> {
     // The warm-up's own navigation is the one that sends the header.
     await warmUp(page, '/1');
   } else {
-    // Firefox and WebKit may refuse the worker behind the host's development certificate, which
-    // they take no switch to accept: the app boots without it.
+    // Firefox and WebKit boot the app without the warm-up. Both register the worker behind the
+    // host's development certificate, but WebKit's caches the shell's files several times slower
+    // than Chromium's (most of a minute), which a flow about the engine's own behaviour need not wait for.
     await page.goto('/1');
     await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
   }

@@ -80,8 +80,9 @@ test.describe('type-to-search', () => {
       // The worker caches the shell first, so the page's chunks come from it, never a cold fetch.
       await warmUp(page, '/1');
     } else {
-      // Firefox and WebKit may refuse the worker behind the host's development certificate, which
-      // they take no switch to accept: the app boots without it.
+      // Firefox and WebKit boot the app without the warm-up. Both register the worker behind the
+      // host's development certificate, but WebKit's caches the shell's files several times slower
+      // than Chromium's (most of a minute), which a flow about the engine's own editing need not wait for.
       await page.goto('/1');
       await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
     }

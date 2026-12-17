@@ -457,10 +457,16 @@ test.describe('warm launch', () => {
 
 // The report pages, as an administrator, who reads the credit exposure report.
 test.describe('warm launch, report pages', () => {
-  test.beforeEach(async ({ page, cast }) => {
+  test.beforeEach(async ({ page, cast, browserName }) => {
+    // WebKit's service worker fetches the shell's files one by one (271 of them) several times
+    // slower than Chromium's and Firefox's, about 45 s against 4 and 7 on a developer's machine, and
+    // over a minute on a busy one: the test and the warm-up's steps get the time it takes there.
+    const webkit = browserName === 'webkit';
+    test.slow(webkit, "WebKit's worker caches the shell slowly");
+    const timeout = webkit ? 150_000 : undefined;
     await signInAs(page, cast.admin);
-    await warmUp(page, '/tenants');
-    await warmUp(page, '/1');
+    await warmUp(page, '/tenants', timeout);
+    await warmUp(page, '/1', timeout);
   });
 
   // The stored pivot's page, the coded credit exposure report's and the reports page: each
@@ -475,10 +481,14 @@ test.describe('warm launch, report pages', () => {
       // the fresh service worker sometimes fails to load (a ChunkLoadError), and every request of the
       // page then stalls unanswered until the test times out.
       const quarantine = report.kind === 'list' && step === 'shift' ? ' @quarantine' : '';
+      // The coded page's no-shift test also runs in Firefox and WebKit: its action bar's swap from
+      // stand-in to buttons rests on each engine's own style invalidation. The skeleton's one-second
+      // budget is Chromium's alone.
+      const engines = report.kind === 'coded' && step === 'shift' ? ' @cross-engine' : '';
       const title =
         step === 'skeleton'
           ? `${report.name} shows its chrome and skeleton within a second with every server request held`
-          : `${report.name} draws its output in place of its skeleton with no shift${quarantine}`;
+          : `${report.name} draws its output in place of its skeleton with no shift${quarantine}${engines}`;
       test(title, async ({ page }) => {
         await warmReportPage(page, report.kind, step);
         if (step === 'skeleton') {

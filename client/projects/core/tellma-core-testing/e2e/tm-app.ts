@@ -83,7 +83,7 @@ interface TmE2eWindow {
 /** The name of the client store's database and of its one object store. */
 const STORE = { database: 'tm-app', docs: 'docs' } as const;
 
-/** How long the worker may take to install and cache the shell. */
+/** How long each step of the warm-up may take by default, the worker's install and its shell cache included. */
 const WARM_UP_TIMEOUT_MS = 60_000;
 
 /**
@@ -176,17 +176,17 @@ export function tmStoredDocs(
  *
  * @param page - A page of a signed-in context.
  * @param url - Where the app opens; the tenant home of the user's landing when omitted.
+ * @param timeout - How long each step may take, in ms; a minute when omitted. An engine whose
+ *   worker caches the shell slowly, such as WebKit's, may need longer.
  * @returns A promise that settles once the app is warm.
  */
-export async function warmUp(page: Page, url = '/'): Promise<void> {
+export async function warmUp(page: Page, url = '/', timeout = WARM_UP_TIMEOUT_MS): Promise<void> {
   await page.goto(url);
-  await expect
-    .poll(async () => (await tmBootFacts(page)).state, { timeout: WARM_UP_TIMEOUT_MS })
-    .toBe('run');
+  await expect.poll(async () => (await tmBootFacts(page)).state, { timeout }).toBe('run');
 
   // --- The worker: it controls the page and has cached its whole shell group ---
   await page.waitForFunction(() => navigator.serviceWorker?.controller != null, null, {
-    timeout: WARM_UP_TIMEOUT_MS,
+    timeout,
   });
   await expect
     .poll(
@@ -210,7 +210,7 @@ export async function warmUp(page: Page, url = '/'): Promise<void> {
           }
           return false;
         }),
-      { timeout: WARM_UP_TIMEOUT_MS, message: 'the service worker cached its shell group' },
+      { timeout, message: 'the service worker cached its shell group' },
     )
     .toBe(true);
 
@@ -230,7 +230,7 @@ export async function warmUp(page: Page, url = '/'): Promise<void> {
           .map(([, name]) => name.replace(/@\d+$/, ''));
         return record?.sub === sub && wanted.every((name) => names.includes(name));
       },
-      { timeout: WARM_UP_TIMEOUT_MS, message: 'the client store holds the launch documents' },
+      { timeout, message: 'the client store holds the launch documents' },
     )
     .toBe(true);
 }

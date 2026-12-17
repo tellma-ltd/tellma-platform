@@ -180,6 +180,6 @@ export function tmStoredDocs(page: Page, prefix?: string): Promise<readonly (rea
 export function tmWatchPage(page: Page): TmPageWatch;
 
 // @public
-export function warmUp(page: Page, url?: string): Promise<void>;
+export function warmUp(page: Page, url?: string, timeout?: number): Promise<void>;
 
 ```

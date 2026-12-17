@@ -3,13 +3,15 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { blockServiceWorker, expect, test } from '../support/acme';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import {
   clientHeader,
+  CREDIT_EXPOSURE_PATH,
+  CREDIT_EXPOSURE_RUN,
   deleteReports,
   expandAllRows,
   expectedSticky,
@@ -35,7 +37,11 @@ import {
 // header and the attributes keep their boxes. Last, the header rows stick
 // on a saved report's page: in a window too short for the seeded pivot's
 // rows, the rows scroll inside the pivot under its header rows, and the
-// page around it does not scroll. The chromium-ar project runs the same
+// page around it does not scroll. A coded report's page, which draws its
+// own header over the output, holds the same way: the credit exposure
+// report, its run answered with more customers than the window shows,
+// scrolls its rows inside its table under its header row, and neither the
+// page's header nor the page moves. The chromium-ar project runs the same
 // tests right to left, where the block sticks to the right edge.
 
 /** The viewport widths of the matrix, in px: a phone below the threshold, a phone, a tablet and three desktops. */
@@ -50,8 +56,52 @@ const ATTRIBUTES = [[], ['Center.Code'], ['Center.Code', 'Center.Name']] as cons
  */
 const HOST_WIDTHS = [1240, 1040, 820] as const;
 
-/** A desktop window too short for the seeded pivot's rows once every row is open. */
+/** A desktop window too short for the seeded pivot's rows once every row is open, and for a long table's. */
 const SHORT = { width: 1280, height: 480 } as const;
+
+/** How many customers the credit exposure report's served run lists: far more than {@link SHORT} shows. */
+const EXPOSED = 40;
+
+/** A wire cell of a row set's column, as the server sends one. */
+type WireCell = string | number | boolean | null;
+
+/**
+ * Answers the credit exposure report's runs with the server's own answer,
+ * its rows replaced by made-up customers of the same columns. The seed may
+ * leave no customer with posted, open invoices, so the server's own run can
+ * be empty; the made-up rows give the table more rows than its box shows.
+ *
+ * @param page - The page, before it opens the report.
+ * @param count - How many rows.
+ */
+async function serveExposure(page: Page, count: number): Promise<void> {
+  await page.route(CREDIT_EXPOSURE_RUN, async (route: Route) => {
+    const response = await route.fetch();
+    const result = (await response.json()) as {
+      table: {
+        rows: { columns: { type: string; scale?: number }[]; rows: WireCell[][] };
+        count: number;
+      };
+    };
+    const { columns } = result.table.rows;
+    // Each cell as its column's type reads on the wire: a whole number as a number, a decimal as its text.
+    const cell = (column: { type: string; scale?: number }, row: number): WireCell =>
+      column.type === 'Bool'
+        ? false
+        : column.type === 'Numeric'
+          ? (column.scale ?? 0) === 0
+            ? 1_000_000 + row
+            : `${(row + 1) * 100}.0000`
+          : column.type === 'String'
+            ? `Customer ${row + 1}`
+            : null;
+    result.table.rows.rows = Array.from({ length: count }, (_, row) =>
+      columns.map((column) => cell(column, row)),
+    );
+    result.table.count = count;
+    await route.fulfill({ response, json: result });
+  });
+}
 
 /**
  * Saves a pivot of the invoice lines by center, with attributes beside its
@@ -348,5 +398,58 @@ test.describe('pivot sticky', () => {
     await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
     expect(await header.boundingBox(), 'a header cell').toEqual(before);
     expect(await band.evaluate((box) => box.scrollTop), "the page's scroll").toBe(0);
+  });
+
+  test('a coded report taller than its page scrolls in its own box, under a header and a header row that stay put', async ({
+    page,
+  }) => {
+    // --- The credit exposure report, its run answered with many customers, in a window too short for them ---
+    await serveExposure(page, EXPOSED);
+    await page.setViewportSize(SHORT);
+    await page.goto(CREDIT_EXPOSURE_PATH);
+    await reportSettled(page);
+
+    // --- The output is as tall as the page leaves it under its header: its table overflows, the page does not ---
+    // Spec 0034 §3.3 and §10.1 keep the header, its parameter band and the footer in place: the
+    // rows scroll inside the table, so the shell's main, which scrolls the page, has nothing to scroll.
+    const scroller = reportHost(page).locator('tm-report-table .tm-grid__scroller');
+    const main = page.locator('main');
+    await expect
+      .poll(() => scroller.evaluate((box) => box.scrollHeight - box.clientHeight), {
+        message: 'the rows overflow the table',
+      })
+      .toBeGreaterThan(0);
+    expect(
+      await main.evaluate((box) => box.scrollHeight - box.clientHeight),
+      'the page overflows',
+    ).toBeLessThanOrEqual(0);
+
+    // --- Scrolled with the wheel over the page's header: nothing moves ---
+    const title = page.locator('main h1');
+    const titleBefore = await title.boundingBox();
+    const heading = (await page.locator('main tm-page-header').boundingBox())!;
+    await page.mouse.move(heading.x + heading.width / 2, heading.y + 4);
+    await page.mouse.wheel(0, 2000);
+    // A wheel scroll lands in a later frame: two frames on, a page that could scroll has.
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    expect(await title.boundingBox(), "the page's title, the wheel over the header").toEqual(
+      titleBefore,
+    );
+    expect(await main.evaluate((box) => box.scrollTop), "the page's scroll").toBe(0);
+
+    // --- Scrolled with the wheel over the rows: the rows move, the header row, the title and the page do not ---
+    const header = scroller.locator('[role="columnheader"]').first();
+    const before = await header.boundingBox();
+    const area = (await scroller.boundingBox())!;
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height - 20);
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
+    expect(await header.boundingBox(), 'a header cell').toEqual(before);
+    expect(await title.boundingBox(), "the page's title, the wheel over the rows").toEqual(
+      titleBefore,
+    );
+    expect(await main.evaluate((box) => box.scrollTop), "the page's scroll").toBe(0);
   });
 });

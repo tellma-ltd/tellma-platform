@@ -293,6 +293,14 @@ the development host on `ACME_WEB` or with another worktree.
   weighed and not taken: the development certificate, the host's public origin and the identity
   engine's addresses all name `localhost`, and each engine would have to resolve the new name and
   register a worker on it.
+- Firefox and WebKit register the worker behind the development certificate too: each ignores the
+  certificate's errors per context, with no browser switch, and `warmUp` completes in both. WebKit's
+  worker is the slow one. It fetches the shell's files one by one, as every engine's does, but
+  several times slower: about 45 s for the shell's 271 files on a Windows machine, against 4 s in
+  Chromium and 7 s in Firefox, and over a minute on a busy machine. So a `@cross-engine` flow that
+  warms the app up calls `test.slow()` in WebKit and passes `warmUp` a longer timeout for its steps,
+  as `warm-launch.spec.ts`'s report pages do. A cross-engine flow that is not about the worker boots
+  the app without the warm-up off Chromium.
 - A flow that moves the browser's time zone does it per tab, with the DevTools protocol's
   `Emulation.setTimezoneOverride`, and brings the tab into view, as the device-zone flows do. A
   flow that changes a user's stored preferences runs its tests serially, and starts and ends with

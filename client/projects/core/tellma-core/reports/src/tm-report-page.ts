@@ -60,13 +60,13 @@ export class TmReportPage {
   selector: 'tm-coded-report-page',
   imports: [ɵTmPageSkeleton, ɵTmReportPageBody],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'tm-coded-report-page' },
   styles: `
-    .tm-coded-report-page {
-      display: flex;
-      flex-direction: column;
-      flex: 1 1 auto;
-      min-block-size: 0;
+    /* The route host fills the shell's main; a coded report's page fills the route host, so its body splits that
+       height into the header and the output, which scrolls in its own box while the header and its band stay put
+       (spec 0034 §3.3, §10.1). */
+    :host {
+      display: block;
+      block-size: 100%;
     }
   `,
   template: `
