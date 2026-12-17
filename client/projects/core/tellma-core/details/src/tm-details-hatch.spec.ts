@@ -29,6 +29,7 @@ import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmPageRegistry, tmSettle, tmSettleUntil, TmTestPage, tmUnhandled } from '../../src/routes/tm-app.testing.util';
+import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { injectTmDetails } from './tm-details-context';
 import { ɵtmDetailsContextLoader } from './tm-details-controller';
 import { TmDetailsKit } from './tm-details-kit';
@@ -464,19 +465,6 @@ describe("the details page's hatch", () => {
     return found[0]!;
   }
 
-  /**
-   * Supplies the theme's gap between a header slot's items for the rest of
-   * the test. The test app has no global theme, so the gap is otherwise
-   * none, and an extra item in the slot would move none of its neighbours.
-   */
-  function headerGap(): void {
-    const root = document.documentElement.style;
-    root.setProperty('--page-header-gap', '8px');
-    onTestFinished(() => {
-      root.removeProperty('--page-header-gap');
-    });
-  }
-
   beforeEach(async () => {
     TmTestReportHatch.latest = null;
     TmTestStudioLayout.latest = null;
@@ -754,7 +742,9 @@ describe("the details page's hatch", () => {
       [500, 2],
     ])("holds the bar's places before its code lands, in the geometry it then draws, %i px wide", async (width, shown) => {
       setup.extra = true;
-      headerGap();
+      // The theme's tokens, so the header slot has its gap and the buttons their sizes: without them
+      // the gap is none, and an extra item in the slot would move none of its neighbours.
+      onTestFinished(tmUseTokens());
       await browser.viewport(width, 900);
       // Every deferred block holds its placeholder until the test renders it.
       await start({ header: 'compact' }, DeferBlockBehavior.Manual);
@@ -794,7 +784,9 @@ describe("the details page's hatch", () => {
 
     it("shows the live buttons alone, in the stand-in's place, when the bar's code fails before it ever drew", async () => {
       setup.extra = true;
-      headerGap();
+      // The theme's tokens, so the header slot has its gap and the buttons their sizes: without them
+      // the gap is none, and an extra item in the slot would move none of its neighbours.
+      onTestFinished(tmUseTokens());
       await browser.viewport(1280, 900);
       // Every deferred block holds its placeholder until the test renders it, so the view never draws.
       await start({ header: 'compact' }, DeferBlockBehavior.Manual);

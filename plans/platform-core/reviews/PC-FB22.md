@@ -164,3 +164,176 @@ with an Acme Release build as `TELLMA_E2E_WEBROOT`, `--retries 0`.
   - The final test with the move assertion commented out (uncommitted), 4 projects once: 4 of 4
     fail on the inset alone (8 px in each; 8.00003 in Firefox).
 - .NET: nothing touched, so no build, format or test was run.
+
+## Review 1
+
+### Findings
+
+Reviewed by reading only, under D-424: I ran no builds, tests, e2e or size builds. I read
+`git diff 6eccc970 5bbd97fe`, the bar, its view, core-ui's `tm-menu` (component, CSS) and
+`tmCreateAnchoredOverlay`, the page header's CSS, the tokens preset, the touched specs in full
+around the changes, 0031 §5.4, PLAN.md §6-§7, LEDGER rows PC-F236/F237, D-517, D-543, D-544,
+and PC-FB18's S1-S4.
+
+Checked and found sound (no finding):
+
+- **PC-F237 root cause and fix.** The view's `<tm-menu>` is a direct child of the view host (not
+  inside an `@if`), so `tm-page-action-bar-view > .tm-menu` matches it. The bar's styles are
+  unencapsulated, and (0,1,1) beats core-ui's `.tm-menu` (0,1,0) in any order. While the view is
+  `display: none` (not yet drawn) its children draw nothing anyway.
+- **What `display: contents` on the host could touch.** Nothing that depends on the host's box:
+  - *Anchoring.* `TmMenuTrigger` opens the menu with the More button as origin and
+    `restoreFocus`. `tmCreateAnchoredOverlay` defaults to `usePopover: 'inline'`, so the pane is
+    inserted after the origin (More), not inside the host. A rect or point origin goes to the
+    overlay container. `tm-menu.ts` holds no `ElementRef` and measures nothing on its host.
+  - *Outside press and Escape.* These use the overlay element, the registered triggers and the
+    shared Escape stack. None reads the host.
+  - *Focus return.* It goes to `invoker`, the More button.
+  - *Semantics.* The host has no role, and its `aria-label` is bound to `null`. `role="menu"` is
+    on the list inside the pane. The known engine bugs where `display: contents` drops semantics
+    hit elements with roles or content, and this host has neither.
+  - *RTL.* `display: contents` is direction-neutral.
+- **Other rules on `.tm-menu`'s own box.** Core-ui's `.tm-menu { display: block }` and this new
+  rule are the only unscoped ones. `tm-search-bulk-bar.ts:170` (`display: none`) and
+  `tm-search-transfer.ts:119` (`display: contents`) are emulated-encapsulation rules scoped to
+  their own templates. No e2e or harness locates a `tm-menu` element (it is never asserted
+  visible), and the only screenshot spec (`report-visual.spec.ts`) shoots charts and pivots.
+- **The unit test's 8 px.** It matches the real token: the only preset,
+  `tellma-core-ui-tokens/presets/tellma-default.ts:542` (`pageHeader.gap: '8px'`), emits
+  `--page-header-gap`, and no component overrides it. Any non-zero gap exposes the bug, so the
+  exact value is not load-bearing. `onTestFinished` removes the property (see R1-2 for a sturdier
+  source).
+- **The new hatch checks.** At 1280 px the slot is `flex: 1 0 auto` with `justify-content:
+  flex-end`, so the slot's own box cannot see the move, but the first button's `left` and More's
+  `left` can. At 700 and 500 px the slot itself also widens. The checks compare exact floats from
+  one layout engine on identical markup. The failed-load check compares the stand-in with the
+  live fallback. Neither of those holds a `tm-menu`, so it guards the fallback's geometry, not
+  this fix (harmless, and the ledger's ask is met by the swap test).
+- **E2E allowance removal and `moreInset`.** Without the fix, the zero-width host is the slot's
+  last flex item, so More ends one gap short: `box.right - more.right` is 8 in LTR and
+  `more.left - box.left` is 8 in RTL, and `toBeCloseTo(0, 1)` fails. With the fix, More is the
+  last item of an end-packed flex box with no padding, so the inset is 0. `rectOf` is still used
+  (lines 625, 633, 875). The extra check is a justified deviation, since a view-first draw shows
+  no move. I could not confirm the reported must-fail runs (4 of 4) without running them.
+- **Bytes.** The rule is in the bar's element (`/details` entry point), not in the view's chunk.
+  The `/details` 29.38 of 29.5 and view 1.99 of 2 figures are plausible, but only the size gate
+  can confirm them.
+- **PC-F236.**
+  - *S1:* the dev case asserts exactly one `console.warn` with the dropped-entry text. The
+    production case re-rigs with `TM_DEV_MODE` false, the same pattern as `tm-urls.spec.ts:161`,
+    and asserts no call.
+  - *S2:* the GET test asserts URL, method, `init.body` undefined, no `Content-Type`, and that the
+    answer is read. The confirmations test asserts both headers as sent (17 joined, and `A,B`).
+    Both are what the review asked.
+  - *S3:* `TmApiHost.devMode` is read only by `tm-http-api.ts`, and every read (395, 495, 502,
+    515, 651, 789) is behind `ngDevMode`. Of `TM_DEV_MODE`'s readers, only
+    `tm-telemetry-pipeline.ts:477` (the debug log) and `:585` (`TmTelemetryError`) skip the
+    `ngDevMode` test, through its host's `devMode` (`:781`). Every other reader (banners, page
+    contexts and registry, entities, localization and translations, shortcuts, leader documents,
+    support, urls) tests `ngDevMode` first. The exception clause is accurate.
+  - *S4:* both antecedents are fixed. The primary files change only in comments and TSDoc, so the
+    primary stays byte-identical (the implementer measured 57.74 before and after).
+- **AGENTS.md / PLAN §7.1.** New helpers carry TSDoc, with no spec, PC or `docs/` references in
+  TSDoc or test names. The tests-run list covers the touched suites, the client gates, and the
+  Chromium e2e of the touched code (§7.1 item 4).
+
+R1-1 (minor). `distributions/acme/test/Tellma.Distro.Acme.E2E/specs/warm-launch.spec.ts:519-525`
+(`moreInset`, 659-669): neither coded-page check proves that the view drew.
+- `moreInset` measures the first `.tm-page-action-bar__more` with a width, and
+  `settledBoxMoves` samples whatever buttons the slot holds.
+- If the bar's deferred chunk fails to load, the `@error` branch draws the live fallback. Both of
+  its geometries match the stand-in's, and it holds no `tm-menu`. Lazy chunks aborted on the live
+  document are a known flake shape in this suite (PC-F223/PC-F141).
+- *Failure scenario:* the bar's chunk fails, both checks see the fallback, and both pass, even on a
+  build that brings the 8 px gap back. The same blind pass happens if the report settles before
+  the view's first update pass.
+- *Fix:* before measuring, assert the view drew. For example, `await expect(page.locator('main
+  tm-page-action-bar-view.tm-page-action-bar-view--drawn')).toBeAttached()` and
+  `toHaveCount(0)` on `main .tm-page-action-bar__standin`. Alternatively, scope `moreInset`'s
+  query to `tm-page-action-bar-view .tm-page-action-bar__more`, so a missing view fails instead of
+  measuring the fallback.
+
+R1-2 (minor). `client/projects/core/tellma-core/details/src/tm-details-hatch.spec.ts:472-478`
+(`headerGap()`): the test copies the token's value by hand. The suite already has the helper that
+installs the real theme: `tmUseTokens()` (`src/routes/tm-axe.testing.util.ts:36`, which emits
+`tmTokensDefault`), used as `onTestFinished(tmUseTokens())` in `tm-attention-panels.spec.ts:829`
+and others.
+- *Failure scenario:* the open risk the notes name. If the slot's gap moves to another token or
+  name, the hand-set `--page-header-gap` sets nothing, the gap returns to none, and the three
+  checks pass on a broken bar again. With the real tokens, the test follows the theme. It also
+  draws the buttons at their themed sizes, which is the geometry the page actually swaps.
+- *Fix:* replace `headerGap()` with `onTestFinished(tmUseTokens())` in both tests, and keep the
+  must-fail run, since themed sizes may move the 700 and 500 px container-query outcomes.
+
+R1-3 (minor; a follow-up item, not this batch). The implementer's lead, checked by reading CSS and
+templates. Core-ui's `.tm-menu { display: block }` (`tellma-core-ui/menu/tm-menu.css:12`,
+under the comment "The host renders nothing in-flow") makes every `<tm-menu>` that is an item of a
+gapped flex box add one gap. Where this matters:
+- **The named example is refuted in effect.** The details toolbar's Actions menu
+  (`tm-details-actions.ts:202`, in a `display: contents` host and group) is the last item of
+  `.tm-page-header__toolbar-start`. That slot is start-packed, so the trailing zero-width item moves
+  nothing visible, before or after the placeholder swap, in LTR or RTL. It only adds 8 px of
+  intrinsic width to a clipped slot. The studio checks badge (`tm-studio-checks.ts:169`, last in
+  the studio's top row) is the same.
+- **Confirmed, visible:**
+  - *Search page, rows selected* (`tm-search-host.ts:663-669`): once the More block has loaded,
+    its `<tm-menu #more>` stays outside the `@if`, while `menuActions()` is `[]` during selection
+    (`:1902`). It is then the first item of the toolbar's start slot, so the selection bar's count
+    starts one gap (8 px) in from the slot's start. This is the one dynamic case: it appears as
+    rows are selected.
+  - *Bell panel header* (`tm-bell-panel.ts:198`): More ends 4 px (`--space-1`) short of the header's
+    padding.
+  - *Dashboard tile* (`tm-dashboard-tile.ts:152`, in `.tm-card__actions`, gap `--space-1`): the
+    options button sits 4 px from the end, where a tile's "View all" sits flush.
+  - *Tenantless shell bar* (`tm-tenantless-shell.ts:75, 86`): the gap between the language and
+    account buttons is doubled, and the account button ends 8 px (6 px below sm) short.
+  - *Search filters form* (`tm-search-filters-form.ts:163`, in `.tm-search-filters__sections`, gap
+    `--space-4`): an extra 16 px before Advanced.
+  - *Manage pins dialog* (`tm-manage-pins-dialog.ts:322`, host column gap `--space-3`): the list's
+    flex body loses 12 px.
+  - *Report studio* (`tm-report-studio.ts:240`, a trailing item of the host's column, gap
+    `--space-2`): 8 px below the split.
+- **Not affected** (block or absolute contexts, no gap): the me hub's bar
+  (`tm-me-hub.ts:348`), the dashboard editor's cell (`:399`), the reorder list and pin overlays.
+  I did not trace where the grid view mounts `tm-grid-context-menu`. Its own host, not the
+  `tm-menu` inside it, is the box there, so a core-ui change would not reach it either way.
+- **Already worked around locally:** the bulk bar (`display: none`), the transfer controls
+  (`display: contents`) and now this bar. So the pattern has been patched three times.
+- *Failure scenario:* each case above draws a stray gap. None is caught, because unit tests run
+  without a theme (gap none).
+- *Fix:* open a LEDGER item to make core-ui's host `display: contents`, or `display: none`, since
+  the panel is never inside the host. Then drop the three local rules and check the geometry
+  suites. That is outside this batch, which correctly stays local (its deviation 3).
+
+### Responses
+
+**R1-1: fixed in fix1.** Both coded-page checks now measure only a drawn view.
+- Before either check, the test waits for
+  `main tm-page-action-bar-view.tm-page-action-bar-view--drawn` to be attached, and for
+  `main .tm-page-action-bar__standin` to have count 0. A failed chunk (live fallback, stand-in
+  kept) or a report that settles before the view's first update pass now fails there instead of
+  measuring the fallback.
+- `moreInset` reads only `tm-page-action-bar-view .tm-page-action-bar__more`. If the view draws
+  no More, it throws a named error instead of measuring another trigger.
+
+**R1-2: fixed in fix1.** `headerGap()` is gone. Both hatch tests call
+`onTestFinished(tmUseTokens())` (from `src/routes/tm-axe.testing.util`), so the slot's gap and the
+buttons' sizes come from the real theme.
+- With the fix, the hatch suite passes 30 of 30.
+- Must-fail (the bar's file reverted to 6eccc970, uncommitted, then restored): 3 failed, 27
+  passed. All three widths now fail at the button/More boxes (line 782), for example
+  `1017.36 -> 1009.36` and `1234 -> 1226`, 8 px each. With the themed sizes, the slot's own box no
+  longer changes at 700 and 500 px, so the new box check is the one that catches the bug at every
+  width.
+
+**R1-3: acknowledged, no change in this batch.** It stays the orchestrator's new fix row. The
+review's correction stands: the details toolbar's Actions menu, which my notes named as a likely
+case, moves nothing visible, because its slot is start-packed.
+
+**Reruns for fix1:**
+- Client `lint`, `typecheck` and `lint:test` (54 files, 609 tests): pass.
+- Hatch unit suite: 30 of 30 pass. On the unfixed bar it fails 3 and passes 27 (R1-2).
+- Acme E2E `lint` (prettier) and `typecheck`: pass.
+- Coded no-shift test on chromium, chromium-ar, firefox and webkit, `--repeat-each 3 --retries 0`:
+  12 of 12 pass, against the fixed Acme Release build of commit 1. fix1 changes only tests, so
+  the product code is the same.

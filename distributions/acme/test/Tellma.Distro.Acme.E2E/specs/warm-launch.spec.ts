@@ -514,8 +514,14 @@ test.describe('warm launch, report pages', () => {
         // the view's buttons land exactly where the stand-in's were drawn, so any move fails. An
         // engine may draw the view before the stand-in is ever drawn (WebKit often does, its chunk
         // already in hand), and then no move can be seen: so the view's More must also end flush
-        // with the slot's end, as the stand-in's does, with no item after it adding a gap.
+        // with the slot's end, as the stand-in's does, with no item after it adding a gap. Both
+        // checks first wait for the deferred view to have drawn and dropped the stand-in: the live
+        // fallback a failed chunk draws has the stand-in's geometry, and would pass them both.
         if (report.kind === 'coded') {
+          await expect(
+            page.locator('main tm-page-action-bar-view.tm-page-action-bar-view--drawn'),
+          ).toBeAttached();
+          await expect(page.locator('main .tm-page-action-bar__standin')).toHaveCount(0);
           const moves = await settledBoxMoves(page);
           expect(moves, `${page.url()}: ${describeBoxMoves(moves)}`).toEqual([]);
           expect(
@@ -649,20 +655,25 @@ const CODED_HEADER_BOXES = [
 ] as const;
 
 /**
- * How far the coded report page's drawn More actions trigger ends from its
- * header slot's end, along the row and in the page's direction: none when
- * the trigger is the slot's last item.
+ * How far the More actions trigger of the coded report page's action bar
+ * view ends from its header slot's end, along the row and in the page's
+ * direction: none when the trigger is the slot's last item. Only the view's
+ * own trigger counts, never the stand-in's or a failed load's fallback.
  *
- * @param page - The page, its action bar drawn.
+ * @param page - The page, its action bar's view drawn.
  * @returns The inset, in CSS pixels.
  */
 function moreInset(page: Page): Promise<number> {
   return page.evaluate((selector) => {
     const slot = document.querySelector(selector)!;
     const box = slot.getBoundingClientRect();
-    const more = Array.from(slot.querySelectorAll('.tm-page-action-bar__more'), (element) =>
-      element.getBoundingClientRect(),
-    ).find((candidate) => candidate.width > 0)!;
+    const more = Array.from(
+      slot.querySelectorAll('tm-page-action-bar-view .tm-page-action-bar__more'),
+      (element) => element.getBoundingClientRect(),
+    ).find((candidate) => candidate.width > 0);
+    if (more === undefined) {
+      throw new Error("The action bar's view draws no More actions trigger.");
+    }
     return getComputedStyle(slot).direction === 'rtl'
       ? more.left - box.left
       : box.right - more.right;
