@@ -6,16 +6,19 @@
 import type { Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
 import {
   clientHeader,
   deleteReports,
+  expandAllRows,
   expectedSticky,
   freshTitle,
   pivotGrid,
   reportHost,
+  reportId,
   reportSettled,
+  SALES_BY_CENTER,
   saveReport,
   stickyCount,
 } from '../support/reports';
@@ -29,8 +32,11 @@ import {
 // every row of the rule's table, three sticky columns included. One pivot
 // is then resized across the thresholds: at each width its sticky block
 // follows the rule, and nothing shifts but the sticky change, so the row
-// header and the attributes keep their boxes. The chromium-ar project runs
-// the same tests right to left, where the block sticks to the right edge.
+// header and the attributes keep their boxes. Last, the header rows stick
+// on a saved report's page: in a window too short for the seeded pivot's
+// rows, the rows scroll inside the pivot under its header rows, and the
+// page around it does not scroll. The chromium-ar project runs the same
+// tests right to left, where the block sticks to the right edge.
 
 /** The viewport widths of the matrix, in px: a phone below the threshold, a phone, a tablet and three desktops. */
 const WIDTHS = [280, 375, 768, 1024, 1280, 1440] as const;
@@ -43,6 +49,9 @@ const ATTRIBUTES = [[], ['Center.Code'], ['Center.Code', 'Center.Name']] as cons
  * the two-attribute table, widest first.
  */
 const HOST_WIDTHS = [1240, 1040, 820] as const;
+
+/** A desktop window too short for the seeded pivot's rows once every row is open. */
+const SHORT = { width: 1280, height: 480 } as const;
 
 /**
  * Saves a pivot of the invoice lines by center, with attributes beside its
@@ -188,6 +197,10 @@ async function recordedFrames(page: Page): Promise<PaintedFrame[]> {
 }
 
 test.describe('pivot sticky', () => {
+  // The pivot's chunk and the frames the resize records, which the worker's install on the first
+  // page would hold back: the sticky block is not about the worker.
+  blockServiceWorker();
+
   let client = '';
   let saved: number[] = [];
 
@@ -296,5 +309,44 @@ test.describe('pivot sticky', () => {
       shifts.map((shift) => shift.value),
       describeShifts(shifts),
     ).toEqual([]);
+  });
+
+  test('a saved pivot taller than its page scrolls in its own box, under header rows that stay put', async ({
+    page,
+  }) => {
+    // --- The seeded pivot, every row open, in a window too short for its rows ---
+    await page.setViewportSize(SHORT);
+    const id = await reportId(page, client, SALES_BY_CENTER);
+    await page.goto(`/1/reports/${id}`);
+    await reportSettled(page);
+    await expandAllRows(page);
+
+    // --- The pivot is as tall as the page leaves it: its own box overflows, the page's does not ---
+    // Spec 0034 §3.3 keeps the header, the bar and the footer in place, and §6.2 the pivot's header
+    // rows at the top: the rows scroll inside the pivot, so the page around it has nothing to scroll.
+    const scroller = reportHost(page).locator('.tm-pivot__scroller');
+    const band = page.locator('main .tm-details__band');
+    await expect
+      .poll(() => scroller.evaluate((box) => box.scrollHeight - box.clientHeight), {
+        message: 'the rows overflow the pivot',
+      })
+      .toBeGreaterThan(0);
+    expect(
+      await band.evaluate((box) => box.scrollHeight - box.clientHeight),
+      'the page overflows',
+    ).toBeLessThanOrEqual(0);
+
+    // --- Scrolled with the wheel over the rows: the rows move, the header rows and the page do not ---
+    // Opening the rows scrolled the pivot to each one clicked: back to the top first. The header
+    // cells are what sticks, not their row, so a cell of the last header row is measured.
+    await scroller.evaluate((box) => box.scrollTo({ top: 0 }));
+    const header = pivotGrid(page).locator('thead th').last();
+    const before = await header.boundingBox();
+    const area = (await scroller.boundingBox())!;
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height - 20);
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(() => scroller.evaluate((box) => box.scrollTop)).toBeGreaterThan(0);
+    expect(await header.boundingBox(), 'a header cell').toEqual(before);
+    expect(await band.evaluate((box) => box.scrollTop), "the page's scroll").toBe(0);
   });
 });

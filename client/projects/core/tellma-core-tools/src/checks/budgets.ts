@@ -197,7 +197,13 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // label on the selection bar and the active row's tint on hover. The
   // fixture's build measured the route at 119.55 (119.12 before). The level
   // is that measure rounded up to the next 0.5 KB.
-  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 120 },
+  // Raised to 120.5 KB by the product owner on 2026-12-17 for the search
+  // page's chunk-error view (a chunk of the page's own that does not load
+  // shows client-outdated or offline in the rows' place, with Try again on
+  // the shared rule): the search entry point went from 31.45 to 31.99 KB,
+  // and the fixture's build measured the route at 120.11. The level is that
+  // measure rounded up to the next 0.5 KB.
+  { name: 'searchRoute', label: 'The search route beyond the initial set', warn: null, error: 120.5 },
   // Raised from 80 KB to 80.5 KB for the chunk-split cost of the search page's
   // lazy entry points (filters, tiles, the tabs menu and the segmented
   // control): measured 78.66 before and 80.12 after (+1.46 KB). The details

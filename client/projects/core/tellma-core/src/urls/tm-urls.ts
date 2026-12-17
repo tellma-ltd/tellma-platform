@@ -33,7 +33,12 @@ import {
 // recents, notification targets and server-built links. Every builder of
 // `TmUrls` uses the routed tenant; `forTenant` builds links into any tenant.
 // `describe` classifies a stored URL exactly as the route table routes it,
-// and `preload` loads a route's chunks at idle, running no guard.
+// and `preload` loads a route's chunks at idle, running no guard. Its
+// development checks test `ngDevMode` before the app's mode, so a production
+// build drops them and their messages.
+
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
 
 /** The builders of one tenant's URLs. */
 export interface TmTenantUrls {
@@ -163,7 +168,7 @@ class TmUrlResolver {
     if (summary?.segment != null) {
       return summary as TmEntitySummary & { readonly segment: string };
     }
-    if (this.#devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#devMode()) {
       throw new Error(`The entity '${entity}' has no route: the server registers no entity of that name with an API segment.`);
     }
     return null;
@@ -214,7 +219,7 @@ class TmUrlResolver {
    * @returns The picker's URL.
    */
   noTenant(): string {
-    if (this.#devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#devMode()) {
       throw new Error('A TmUrls builder ran outside a tenant route. Build links into a tenant with forTenant(tenantId).');
     }
     this.#telemetry.event('tm.urls.no-tenant');
@@ -502,7 +507,7 @@ export class TmUrls implements TmTenantUrls {
 
   /** Reports a dropped query entry in development. */
   readonly #report: TmQueryProblemSink = (problem) => {
-    if (this.#devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#devMode()) {
       console.warn(problem);
     }
   };

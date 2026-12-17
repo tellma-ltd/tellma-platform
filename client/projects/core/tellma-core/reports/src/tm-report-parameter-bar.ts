@@ -130,10 +130,13 @@ export interface ɵTmReportBarSource {
       gap: var(--space-3);
     }
 
+    /* At least a line of text tall, so an empty summary leaves the row as tall as a filled one: the bar's
+       height is the same whatever the summary says, and matches the room the host holds for it. */
     .tm-report-parameter-bar__compact {
       display: flex;
       align-items: center;
       gap: var(--space-2);
+      min-block-size: 1lh;
       min-inline-size: 0;
     }
 

@@ -180,10 +180,11 @@ describe('tmErrorClass', () => {
     expect(tmErrorClass(new TmApiError({ kind: 'server', status: 500 }))).toBe('TmApiError');
   });
 
-  it("names a failed dynamic import ChunkLoadError, in each engine's wording", () => {
+  it("names a failed dynamic import ChunkLoadError, in each engine's wording and a deferred block's", () => {
     expect(tmErrorClass(new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-X.js'))).toBe('ChunkLoadError');
     expect(tmErrorClass(new TypeError('error loading dynamically imported module: https://acme.example/chunk-X.js'))).toBe('ChunkLoadError');
     expect(tmErrorClass(new TypeError('Importing a module script failed.'))).toBe('ChunkLoadError');
+    expect(tmErrorClass(new Error('Loading chunk failed: a deferred block did not load.'))).toBe('ChunkLoadError');
   });
 
   it('names a value that is not an object by its type', () => {
