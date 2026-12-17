@@ -316,3 +316,49 @@ Fix1 tests, all local on Windows, with the rule as committed:
 - Acme E2E `lint` (prettier) and `typecheck`: pass.
 - `search-geometry.spec.ts`, chromium and chromium-ar, `--repeat-each 2 --retries 0`, against
   the fixed Acme Release build from commit 1: 52 passed. Fix1 changes no product code.
+
+## Integration
+
+### CI fixes (CI 50124890905, acme-client ubuntu shard 3)
+
+**Failure.** On chromium-ar, the 390 px case of "the selection bar's Clear takes a tap, and the page
+stays" failed at `search-geometry.spec.ts:262`. The check "known gap: the pager's Next lies over
+Clear" expected `{ next: true, clear: false }` and got `{ next: false, clear: false }`. It failed
+on the retry too. It passed locally on Windows.
+
+**Root cause: the fix moved Clear, and the old pin had almost no margin.** The pin sampled one
+point, Clear's centre, and required Next at that point.
+- Measured locally on chromium-ar at 390 px, with uncommitted probes:
+  - Next is at x 123.6-169.6 and Previous at 173.6-219.6. The pager spans 123.6-300 and is drawn
+    over the bar.
+  - Before the fix, Clear was at 131-191, centre 161, 8.6 px inside Next.
+  - The fix removed the stray menu item before the count, so in RTL the bar starts 8 px further
+    right. Clear is now at 139-199, centre 169, 0.6 px inside Next.
+- On Linux, the Arabic font metrics give the count and Actions slightly different widths.
+  Clear's centre then lands in the 4 px between Next and Previous.
+- A probe at that point (x 171.6) returns `tm-pager` itself: the pager's box, with
+  `pointer-events: auto`. That matches CI's result: neither Next nor Clear.
+- So Clear is still covered by the pager, as before. Nothing else lies over it, and the fix
+  exposed no new overlap.
+- In LTR, Clear's centre stays deep inside Next (238.5, with Next at 220.4-266.4).
+
+**Which row, and how much is closed.** The known gap is **PC-F133**, still open (needs Ahmad):
+below sm, the pager overlays the bar's Clear and takes its clicks. The menu fix closes none of
+it. Clear moved 8 px, still entirely under the pager, so the gap is unchanged. Only the pin was
+too narrow: it named the pager's button under one point rather than the pager.
+
+**Fix (test only; no product code).** `search-geometry.spec.ts` now checks what is drawn at
+Clear's centre against the whole pager (`closest('tm-pager')`): `{ pager: true, clear: false }`
+below sm, and `{ pager: false, clear: true }` from sm. Clear's centre is about 45 px from either
+end of the pager, so a font's few pixels cannot flip it, and the pin still fails once the gap is
+fixed and Clear is drawn at its centre. The two comments that said "Next lies over Clear" now
+say the pager does.
+
+**Tests.** I could not reproduce the Linux fonts on Windows. The Acme Release build used is the
+one built for the integration, from the same product code as HEAD (the merge brought plans
+only).
+- Local, before the change, on chromium-ar at 390: the probe shows the 0.6 px margin, and that
+  `tm-pager` is what lies in the space between its buttons.
+- After the change, `search-geometry.spec.ts` on chromium and chromium-ar, `--repeat-each 3
+  --retries 0`: 78 passed, including the 390 case 3 times on each project.
+- Acme E2E lint (prettier) and typecheck, client lint and typecheck: pass.

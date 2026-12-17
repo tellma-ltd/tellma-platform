@@ -155,7 +155,7 @@ test.describe('search geometry', () => {
         start: 0,
         spaces: [place.gap, place.gap],
       });
-      // The row's checkbox clears it: below sm the pager's Next lies over the bar's Clear (its own flow, below).
+      // The row's checkbox clears it: below sm the pager lies over the bar's Clear (its own flow, below).
       await gridRows(page).first().locator('[data-tm-checkcell] [role="checkbox"]').click();
       await expect(page.locator('tm-search-host [data-tm-selection-count]')).toHaveCount(0);
 
@@ -230,9 +230,10 @@ test.describe('search geometry', () => {
 
   // The selection bar swaps the leading group alone (spec 0030 §3.2), so its
   // Clear takes a tap and the page stays. Below sm it is a known gap, pinned
-  // as it stands so that its fix shows: the pager's Next lies over the bar's
-  // Clear, so what is drawn at Clear's centre is Next. From sm the flow taps
-  // there, as a user would, and the selection clears.
+  // as it stands so that its fix shows: the pager lies over the bar's Clear,
+  // so what is drawn at Clear's centre is the pager: its Next, or the space
+  // between its buttons, as the fonts' widths place the bar. From sm the flow
+  // taps there, as a user would, and the selection clears.
   for (const width of [1440, 390] as const) {
     test(`the selection bar's Clear takes a tap, and the page stays (${width})`, async ({
       page,
@@ -250,22 +251,22 @@ test.describe('search geometry', () => {
       const box = (await clear.boundingBox())!;
       const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 
-      // --- What is drawn at Clear's centre: Next below sm (the known gap), Clear from sm ---
+      // --- What is drawn at Clear's centre: the pager below sm (the known gap), Clear from sm ---
       const drawn = await page.evaluate(({ x, y }) => {
         const element = document.elementFromPoint(x, y);
         return {
-          next: Boolean(element?.closest('.tm-pager__next')),
+          pager: Boolean(element?.closest('tm-pager')),
           clear: Boolean(element?.closest('[data-tm-selection-clear]')),
         };
       }, centre);
       if (width < 576) {
-        expect(drawn, "known gap: the pager's Next lies over Clear").toEqual({
-          next: true,
+        expect(drawn, 'known gap: the pager lies over Clear').toEqual({
+          pager: true,
           clear: false,
         });
         return;
       }
-      expect(drawn, 'Clear is drawn at its centre').toEqual({ next: false, clear: true });
+      expect(drawn, 'Clear is drawn at its centre').toEqual({ pager: false, clear: true });
 
       // --- The tap clears the selection, and the page stays ---
       await page.mouse.click(centre.x, centre.y);
