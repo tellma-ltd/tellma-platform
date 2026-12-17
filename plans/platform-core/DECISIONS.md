@@ -386,6 +386,40 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-544 — Socket hang-ups in harness fetches: retry ECONNRESET once now (2026-12-17)
+
+PC-F234's third sighting is PC-FB18 CI 50015918163 on 378a3686: layout-shift.spec:177 (chromium-ar) failed with `route.fetch: socket hang up` on a static `GET chunk-….js` in support/acme.ts:501's chunk-holding route.
+- The first two sightings were an APIRequestContext POST and a route.fetch GET.
+- All three go from Playwright's own Node HTTP client to Kestrel, not from the browser. The product never takes this path.
+- PC-FB19's Kestrel connection logging, which would prove the idle-close theory, is queued behind PC-FB18. That is the batch this flake keeps red.
+
+Ruling (orchestrator): don't quarantine test by test.
+- **Fix now:** pass Playwright's `maxRetries: 1` on the harness's route.fetch calls. Playwright retries only ECONNRESET network errors, which is the exact failure, and a socket that never answered can't have side effects.
+- **Scope:** idempotent GETs only. Leave non-GET APIRequestContext calls as they are, because a POST that reached the server must not be repeated. The quarantined tenant-shell:168 stays quarantined until PC-FB19's log names the cause.
+- **PC-F234 stays open:** its job is the root cause. Once the connection log shows the cause, keep, widen or remove the retry, and un-quarantine.
+
+## D-543 — corePrimaryFirstFrame sits on its line, and lazy-chunk hashes tip it over (2026-12-16)
+
+PC-FB18's integrate (a16f055e) failed CI 49993753632 in all four acme-client jobs on `corePrimaryFirstFrame` at 56.60 over 56.6 (57,958.4 B). PC-FB18 measured byte for byte:
+- **Base 31abc228:** 57,956 B locally.
+- **The branch:** 57,958 B locally; CI's figure must be 57,959–57,963 B.
+- **The primary's code is byte-identical** (174,336 B raw) on both. The only differences are 60 hashed lazy-chunk names that the primary imports. PC-FB18 changed two lazy chunks, so their hashes changed, and different hash characters compress differently by a few bytes.
+- PC-FB21 measured the unchanged base at 57,959 B on its machine, already over.
+
+So the line no longer has room for hash noise. Every batch that changes any lazy chunk the primary names can go red on it by chance.
+
+Ruling (orchestrator):
+- Don't raise the line: D-537 asks Ahmad whether this budget gets room, and hash slack is not a spec'd addition under D-031.
+- Don't land "when the hashes happen to come in under". That gates by luck.
+- Take real savings in the primary instead, with no behaviour change: dead code, duplicated literals, an import that pulls more than it uses, or a primary string that belongs in a lazy table.
+  - Target at least 100 B gzip of headroom, so hash churn of ±10 B can't tip it.
+  - It lands in PC-FB18's next CI-fix commit, and a reviewer checks it like any other change.
+- If under 20 B can be found without a behaviour change, PC-FB18 stops. I then put the line to Ahmad with D-537.
+
+Addendum (PC-FB18 CI fixes, 32c24fbb): nine development-only checks in tm-http-api.ts and tm-urls.ts now test `ngDevMode` first, so production builds drop them. The primary went from 57,957 B to 57,531 B, 427 B under the line; Acme corePrimaryFirstFrame is 56.18 and core '.' 57.74 of 58.2. A separate reviewer checks that none of the nine was a real production guard.
+
+Process note: the brief's prettier-compare command (`npx prettier`, from D-528's stash alternative) made npx fetch prettier 3.10.3 from the npm registry into the npm cache, because prettier isn't installed at the slot root. No repo file changed. Briefs now say `cd <slot>/client && git show HEAD:<path> | pnpm exec prettier --stdin-filepath <path>` and forbid npx.
+
 ## D-542 — A third Linux shard for the Acme browser suite (2026-12-16)
 
 - **The red run.** PC-FB15's CI 49937546010 (9b156415) lost acme-client shard 2 to the 22-minute global timeout: 369 passed, 2 interrupted, 10 did not run. Nothing failed an assertion.
