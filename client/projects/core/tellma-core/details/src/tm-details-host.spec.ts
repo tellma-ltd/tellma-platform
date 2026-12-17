@@ -589,6 +589,25 @@ describe('the details host', () => {
     expect(TestBed.inject(Router).url).toBe('/17/customers');
   });
 
+  it('shows the bar in New’s click, before the router reaches the create page', async () => {
+    await widen();
+    await start();
+    const page = await openCustomer(5);
+    await tmSettleUntil(() => document.querySelector('a.tm-details__create') !== null, 'New is on the toolbar');
+
+    await manualChangeDetection(async () => {
+      // The click and its own change detection, in one turn: the router has not moved yet.
+      document.querySelector<HTMLElement>('a.tm-details__create')!.click();
+      router.fixture.detectChanges();
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+      expect(await page.isProgressShown()).toBe(true);
+      expect(await page.getTitle()).toBe(nameOf(5));
+    });
+
+    await tmSettleUntil(() => latest()?.details.mode() === 'create', 'the create page renders');
+    expect(TestBed.inject(Router).url).toBe('/17/customers/new');
+  });
+
   it('starts a new record from its defaults with no request, and leaves it on Cancel', async () => {
     await start();
     const page = await open('/17/customers/new');

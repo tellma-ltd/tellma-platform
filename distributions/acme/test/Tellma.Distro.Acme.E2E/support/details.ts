@@ -294,8 +294,9 @@ export async function salesCardSettled(page: Page): Promise<boolean> {
 // --- The tenant's API ---
 
 /**
- * Signs in and opens tenant 1, capturing the `Tellma-Client` header the app
- * sends, which a direct call to the API needs, then warms the app up, so
+ * Signs in and opens a tenant, tenant 1 unless another is given, capturing
+ * the `Tellma-Client` header the app sends, which a direct call to the API
+ * needs, then warms the app up, so
  * the details page's lazy chunks come from the service worker's cache: a
  * cold load's chunk fetches can abort and leave the page loading. An engine
  * that refuses the worker waits for the app to run instead. The page opens
@@ -304,20 +305,21 @@ export async function salesCardSettled(page: Page): Promise<boolean> {
  *
  * @param page - A fresh page.
  * @param user - The principal.
+ * @param tenant - The tenant to open, one of the principal's; tenant 1 when omitted.
  * @returns The header's value.
  */
-export async function openTenant(page: Page, user: string): Promise<string> {
+export async function openTenant(page: Page, user: string, tenant = 1): Promise<string> {
   await signInAs(page, user);
-  const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+  const call = page.waitForRequest((request) => request.url().includes(`/${tenant}/api/web/`));
   // A failed open reports its own error; the wait's later rejection is then no one's.
   call.catch(() => undefined);
   if (page.context().browser()?.browserType().name() === 'chromium') {
     // The warm-up's own navigation is the one that sends the header.
-    await warmUp(page, '/1');
+    await warmUp(page, `/${tenant}`);
   } else {
     // Firefox and WebKit may refuse the worker behind the host's development certificate, which
     // they take no switch to accept: the app boots without it.
-    await page.goto('/1');
+    await page.goto(`/${tenant}`);
     await expect.poll(async () => (await tmBootFacts(page)).state).toBe('run');
   }
   return (await call).headers()['tellma-client']!;

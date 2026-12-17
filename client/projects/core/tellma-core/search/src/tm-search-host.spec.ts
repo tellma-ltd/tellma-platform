@@ -9,7 +9,7 @@ import type { SpyLocation } from '@angular/common/testing';
 import { Component, computed, signal, type Provider, type WritableSignal } from '@angular/core';
 import { TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { NavigationStart, Router } from '@angular/router';
 import {
@@ -20,6 +20,7 @@ import {
   type TmJson,
   type TmJsonObject,
   type TmQueryRowSet,
+  ɵTM_API_UPDATES,
 } from '@tellma/core';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { TmFakeApi, TmFakeDiscover, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
@@ -31,6 +32,7 @@ import { TM_SEARCH_STRINGS_AR } from '@tellma/locale-ar/search-strings';
 
 import { tmEntityDocs, tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil, tmWaitUntil } from '../../src/routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmSearchCell } from './tm-search-cell';
 import { ɵTM_SEARCH_ERROR_VIEWS } from './tm-search-state';
 import { ɵTM_SEARCH_BULK_STRINGS_EN } from './tm-search-bulk-strings';
@@ -52,9 +54,10 @@ import { TM_TEST_CUSTOMERS, tmSearchTestHash, tmSearchTestReturnLoads } from './
 // search, the undo anchor and the paused announcements), the row menu,
 // Create, Refresh, the page's context and its page actions, the tiles and
 // the view toggle, the page state a return restores from, the tabs in their
-// three forms, the column filters, the Filters popup, and the strings'
-// Arabic. The page opens at `xl` unless a
-// spec names a width, which it can change as a resize would.
+// three forms, the column filters, the Filters popup, the error view of a
+// control whose code did not load, and the strings' Arabic. The page opens
+// at `xl` unless a spec names a width, which it can change as a resize
+// would.
 
 /** One customer as the fake server holds it, by select term. */
 type TmCustomerRow = Readonly<Record<string, TmJson>>;
@@ -891,6 +894,36 @@ describe('TmSearchHost', () => {
       line.querySelector<HTMLElement>('button')!.click();
       await tmSettleUntil(() => rowTexts().length === 2, 'Try again reads the rows');
       expect(reads(api)).toHaveLength(2);
+    });
+
+    it("load the document again from their line's Try again once the error views' module failed to load, or keep the line while the browser is offline", async () => {
+      const browser = new TmFakeSessionHost();
+      const failed = new TypeError('Failed to fetch dynamically imported module: /chunk-errors.js');
+      const { api } = await open('/17/customers', {
+        providers: [{ provide: ɵTM_SEARCH_ERROR_VIEWS, useValue: () => Promise.reject(failed) }, tmFakeSessionHostProvider(browser)],
+        respond: () => {
+          throw new TmApiError({ kind: 'server', status: 500, code: 'server', traceId: 'trace-9' });
+        },
+      });
+      await tmSettleUntil(() => host()?.querySelector('.tm-search-state__failed') != null, 'the fallback line shows');
+      const said = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+      const button = (): HTMLElement => host()!.querySelector<HTMLElement>('.tm-search-state__failed button')!;
+
+      // --- Offline: the line stays, nothing is read, and the app says it is offline ---
+      const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        button().click();
+        await tmSettle();
+      } finally {
+        offline.mockRestore();
+      }
+      expect([browser.reloads, reads(api).length]).toEqual([0, 1]);
+      expect(said).toHaveBeenCalledWith("You're offline");
+
+      // --- Online: the document loads again, with no read in this one ---
+      button().click();
+      await tmSettle();
+      expect([browser.reloads, reads(api).length]).toEqual([1, 1]);
     });
 
     it("show that a drill-through list's link has no valid filter, say so once, and read nothing", async () => {
@@ -2313,6 +2346,43 @@ describe('TmSearchHost', () => {
       expect(menu.getClientRects().length).toBe(1);
       expect(standIn.inert).toBe(true);
       expect([...standIn.querySelectorAll('button > span > span')].map((label) => label.textContent!.trim())).toEqual(['All', 'Open', 'Starred']);
+    });
+
+    it("shows the chunk's error view in the rows' place once a control's chunk does not load, asking the worker once however many fail", async () => {
+      let checks = 0;
+      const rig = await tmEntityRig({
+        access: { isSystem: true },
+        customer: DECLARED,
+        deferBlocks: DeferBlockBehavior.Manual,
+        // The worker has an update, so the view is client-outdated.
+        providers: [...WIDE, { provide: ɵTM_API_UPDATES, useValue: { check: () => (checks++, Promise.resolve('ready')) } }],
+      });
+      rig.api.respond('customers/query', answer(customers(3)));
+      await rig.router.navigateByUrl('/17/customers');
+      await tmSettleUntil(() => rowTexts().length === 3, 'the rows show');
+      const reported = (): number => rig.telemetry.recent().filter((item) => item.name === 'tm.error.captured' && item.props['area'] === 'tm.search').length;
+      const before = reported();
+
+      // --- The tabs' segmented control, the page's first deferred block, does not load ---
+      const blocks = await rig.router.fixture.getDeferBlocks();
+      await blocks[0]!.render(DeferBlockState.Error);
+      await tmSettleUntil(() => host()!.querySelector('.tm-search-host__region tm-route-error') !== null, 'the error view shows');
+      const region = host()!.querySelector('.tm-search-host__region')!;
+      expect(region.textContent).toContain('was updated');
+      expect(rowTexts()).toEqual([]);
+      // Its stand-in keeps the tabs' place in the header, and the control never came.
+      expect(host()!.querySelector('[data-tm-tabs]')).toBeNull();
+      expect(host()!.querySelector('.tm-search-host__segmented-placeholder')).not.toBeNull();
+
+      // --- Every other block with an error view of its own fails too: each is reported, and the worker is asked once ---
+      // A block Angular holds no @error block for cannot be put in that state, so it is passed over.
+      for (const block of blocks.slice(1)) {
+        await block.render(DeferBlockState.Error).catch(() => undefined);
+      }
+      await tmSettle();
+      expect(checks).toBe(1);
+      expect(reported() - before).toBeGreaterThanOrEqual(2);
+      expect(host()!.querySelectorAll('.tm-search-host__region tm-route-error')).toHaveLength(1);
     });
   });
 

@@ -10,6 +10,7 @@ import {
   untracked,
   inject,
   InjectionToken,
+  Injector,
   input,
   output,
   signal,
@@ -19,7 +20,7 @@ import {
   type OutputEmitterRef,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TmLocalization, TmTelemetry, type TmApiError } from '@tellma/core';
+import { TmLocalization, TmTelemetry, type TmApiError, ɵtmRetryInPlace } from '@tellma/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
 
@@ -36,7 +37,12 @@ import type { TmSearchKeys } from './tm-search-keys';
 // pause wins here.)
 // The error views load with the first error they present (`/errors` is
 // lazy), so a failed read renders them into a slot once their chunk lands,
-// and a line with Try again of its own while the chunk cannot load. The host
+// and a line with Try again of its own while the chunk cannot load. That Try
+// again follows the shared rule for a chunk that failed to load: after a
+// module's failure it loads the document again, since the module stays
+// failed for the life of its document, or keeps the line and says the app
+// is offline while the browser is; after any other failure it reads again.
+// The host
 // renders the state inside the grid's empty template, so the
 // header and its Columns button stay reachable; the copy is
 // entity-neutral.
@@ -119,7 +125,7 @@ export type TmSearchRegionState =
         @if (errorViewsMissing()) {
           <p class="tm-search-state__failed">
             {{ text.failed() }}
-            <button tmButton size="sm" type="button" (click)="retry.emit()">{{ text.retry() }}</button>
+            <button tmButton size="sm" type="button" (click)="retryMissing()">{{ text.retry() }}</button>
           </p>
         }
       }
@@ -210,10 +216,13 @@ export type TmSearchRegionState =
 })
 export class TmSearchState {
   readonly #l10n = inject(TmLocalization);
+  readonly #injector = inject(Injector);
   /** Where the error view renders, while an error shows. */
   private readonly errorSlot = viewChild('errorSlot', { read: ViewContainerRef });
   // Whether the error views failed to load, so the state shows its own line.
   readonly #errorViewsMissing = signal(false);
+  /** What the error views' load rejected with, which decides what the line's Try again does. */
+  #missing: unknown = null;
 
   /** The state. */
   readonly state: InputSignal<TmSearchRegionState> = input.required<TmSearchRegionState>();
@@ -271,6 +280,18 @@ export class TmSearchState {
     return this.#l10n.ɵtext(key)();
   }
 
+  /**
+   * The line's Try again, while the error views cannot load: after their
+   * module failed to load, loads the document again, or keeps the line and
+   * says the app is offline while the browser is; after any other failure,
+   * asks the page to read again.
+   */
+  protected retryMissing(): void {
+    if (ɵtmRetryInPlace(this.#injector, this.#missing)) {
+      this.retry.emit();
+    }
+  }
+
   /** Renders the error view of a failed read once the error views load, and says it. */
   constructor() {
     // --- The error view, from the lazily loaded error views; a line of its own when they fail to load ---
@@ -308,6 +329,7 @@ export class TmSearchState {
           // Offline, or after a deploy removed the chunk: say so, and offer Try again.
           telemetry.error(error, { area: 'tm.search' });
           if (live) {
+            this.#missing = error;
             this.#errorViewsMissing.set(true);
           }
         },

@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { blockServiceWorker, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 import {
   ENTITY_TEXT,
   type ExpressionEditorParts,
@@ -33,7 +33,8 @@ import { shownFrame, watchFrame } from '../support/shell';
 // WebKit on Linux, whose drag runs through its own platform layer and has
 // not been checked. The column editor is the page that hosts the tree beside
 // an editor, the expression form's; its column changes are held from the
-// user's stored preferences.
+// user's stored preferences. The problems flow, quarantined, records what
+// could close the Filters popup's editor, which a failure reports first.
 
 /** The token the mirror draws for a number. */
 const NUMBER_TOKEN =
@@ -52,6 +53,220 @@ async function filtersEditor(page: Page): Promise<ExpressionEditorParts> {
   return parts;
 }
 
+/** The page's record of what happened to the Filters popup's editor, from the document's start. */
+interface FiltersProbeWindow {
+  /** One line an event, oldest first. */
+  tmFiltersProbe?: string[];
+  /** Each line's frame and time, for the verdict. */
+  tmFiltersEvents?: { readonly frame: number; readonly at: number; readonly line: string }[];
+}
+
+/**
+ * Starts recording, in every document the page loads from now on, what
+ * could close or re-render the Filters popup's editor, for a failure to
+ * report: an editor that shows and then leaves the page before its click is
+ * rare and only seen on a CI runner, in Arabic, on a cold boot. Each line
+ * carries the frame it ran in (a count of animation frames since the
+ * document started) and its time. It records: the editor, its form, the
+ * popover's panel and the search host entering and leaving the page; the
+ * Filters button's and Advanced's expanded state; the document's language
+ * and direction; the address's changes; every API answer, by path and end
+ * time; and Escape, presses, and focus leaving the panel, each before the
+ * page's own handlers.
+ *
+ * @param page - The page, before it opens the search page.
+ */
+async function recordFiltersEditor(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const record = window as FiltersProbeWindow;
+    const probe: string[] = [];
+    const events: { frame: number; at: number; line: string }[] = [];
+    record.tmFiltersProbe = probe;
+    record.tmFiltersEvents = events;
+    // --- The frame count: one more each animation frame, so a line says which render it saw ---
+    let frame = 0;
+    const tick = (): void => {
+      frame++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    const push = (line: string): void => {
+      const at = performance.now();
+      events.push({ frame, at, line });
+      probe.push(`f${frame} ${at.toFixed(0)}ms ${line}`);
+      // The record keeps its last 300 lines; the first failure is seldom earlier.
+      if (probe.length > 300) {
+        probe.shift();
+        events.shift();
+      }
+    };
+    const name = (node: EventTarget | null): string => {
+      if (!(node instanceof Element)) {
+        return node === null ? 'none' : String(node);
+      }
+      const id = node.id ? `#${node.id}` : '';
+      const kind = node.getAttribute('data-tm-filters') !== null ? '[data-tm-filters]' : '';
+      const classes = [...node.classList]
+        .slice(0, 2)
+        .map((each) => `.${each}`)
+        .join('');
+      return `${node.tagName.toLowerCase()}${id}${kind}${classes}`;
+    };
+    const inPanel = (node: EventTarget | null): boolean =>
+      node instanceof Element && node.closest('.tm-popover__panel') !== null;
+    // The script runs before the document has its root element.
+    push(`document ${location.pathname}`);
+
+    // --- The parts entering and leaving the page, and the expanded states and the language ---
+    const WATCHED: readonly [string, string][] = [
+      ['textarea.tm-expression-editor__input', 'editor'],
+      ['tm-search-filters-form', 'form'],
+      ['.tm-popover__panel', 'panel'],
+      ['tm-search-host', 'search host'],
+    ];
+    const moved = (nodes: NodeList, verb: string): void => {
+      for (const node of nodes) {
+        if (!(node instanceof Element)) {
+          continue;
+        }
+        for (const [selector, part] of WATCHED) {
+          if (node.matches(selector) || node.querySelector(selector) !== null) {
+            push(`${part} ${verb} (with ${name(node)})`);
+          }
+        }
+      }
+    };
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        moved(mutation.removedNodes, 'left');
+        moved(mutation.addedNodes, 'entered');
+      }
+    }).observe(document, { childList: true, subtree: true });
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        const target = mutation.target as Element;
+        const watched =
+          target === document.documentElement ||
+          target.matches('[data-tm-filters], [data-tm-filters-advanced]');
+        if (watched) {
+          push(
+            `${name(target)} ${mutation.attributeName}=${target.getAttribute(mutation.attributeName!)}`,
+          );
+        }
+      }
+    }).observe(document, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ['lang', 'dir', 'aria-expanded'],
+    });
+
+    // --- The address and the API's answers ---
+    for (const method of ['pushState', 'replaceState'] as const) {
+      const original = history[method].bind(history);
+      history[method] = (data: unknown, unused: string, url?: string | URL | null): void => {
+        push(`${method} ${url === undefined || url === null ? '-' : String(url).slice(0, 80)}`);
+        original(data, unused, url);
+      };
+    }
+    addEventListener('popstate', () => push(`popstate ${location.pathname}`));
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (entry.name.includes('/api/')) {
+          push(
+            `answered ${new URL(entry.name).pathname} at ${(entry.startTime + entry.duration).toFixed(0)}ms`,
+          );
+        }
+      }
+    }).observe({ type: 'resource', buffered: true });
+
+    // --- What the user or the page did, before the page's own handlers ---
+    addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape') {
+          push(`Escape on ${name(event.target)}`);
+        }
+      },
+      { capture: true },
+    );
+    addEventListener(
+      'pointerdown',
+      (event) =>
+        push(
+          `press on ${name(event.target)}, ${inPanel(event.target) ? 'inside' : 'outside'} the panel`,
+        ),
+      { capture: true },
+    );
+    addEventListener(
+      'focusout',
+      (event) => {
+        if (inPanel(event.target) && !inPanel(event.relatedTarget)) {
+          push(`focus left the panel from ${name(event.target)} for ${name(event.relatedTarget)}`);
+        }
+      },
+      { capture: true },
+    );
+  });
+}
+
+/**
+ * The record {@link recordFiltersEditor} kept: a verdict on the first line
+ * (what left the page, and what came just before it), then one line an
+ * event, then the editor's state now.
+ *
+ * @param page - The page.
+ * @returns The record, or what stopped the read.
+ */
+async function filtersEditorRecord(page: Page): Promise<string> {
+  return page
+    .evaluate(() => {
+      const record = window as FiltersProbeWindow;
+      const events = record.tmFiltersEvents ?? [];
+      const editor = document.querySelector<HTMLElement>(
+        'tm-search-filters-form textarea.tm-expression-editor__input',
+      );
+      // --- Now: the editor in the page, and what its centre shows if it is ---
+      let now = 'now: no editor in the page';
+      if (editor !== null) {
+        const box = editor.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const covered =
+          top === editor || editor.contains(top)
+            ? 'on top'
+            : `under ${top?.tagName.toLowerCase() ?? 'nothing'}`;
+        now = `now: the editor is in the page, ${box.width}x${box.height}, ${covered}`;
+      }
+      // --- The verdict: the last time the editor left, and what came in the frames before it ---
+      const left = events.findLastIndex((event) => event.line.startsWith('editor left'));
+      let verdict: string;
+      if (record.tmFiltersEvents === undefined) {
+        verdict = 'The probe did not run in this document';
+      } else if (!events.some((event) => event.line.startsWith('editor entered'))) {
+        verdict = 'The editor never entered this document';
+      } else if (left < 0 || editor !== null) {
+        verdict = `The editor did not leave this document (${now.slice(5)})`;
+      } else {
+        const at = events[left]!;
+        const answer = events.findLast(
+          (event, index) => index < left && event.line.includes('/query'),
+        );
+        const before = events
+          .slice(0, left)
+          .filter((event) => event.frame >= at.frame - 3 && !event.line.startsWith('editor'))
+          .map((event) => event.line);
+        verdict =
+          `The editor left at f${at.frame}, ${answer === undefined ? 'with no query answered' : `${(at.at - answer.at).toFixed(0)} ms after the query answered`}` +
+          `; just before: ${before.length === 0 ? 'nothing recorded' : before.slice(-4).join(' | ')}`;
+      }
+      return [
+        verdict,
+        ...(record.tmFiltersProbe ?? ['no record: the probe did not run']),
+        now,
+      ].join('\n');
+    })
+    .catch((error: unknown) => `unreadable: ${String(error)}`);
+}
+
 /**
  * The textarea's selected text.
  *
@@ -62,6 +277,41 @@ function selected(textarea: Locator): Promise<string> {
   return textarea.evaluate((element: HTMLTextAreaElement) =>
     element.value.slice(element.selectionStart, element.selectionEnd),
   );
+}
+
+/**
+ * The problems flow: the status line names the first problem and counts
+ * the rest, the list selects each one's span, F8 and Shift+F8 move between
+ * them, and a valid filter clears them.
+ *
+ * @param page - The signed-in page.
+ * @param lang - The project's language.
+ */
+async function problemsFlow(page: Page, lang: AcmeLanguage): Promise<void> {
+  const parts = await filtersEditor(page);
+  await fillChecked(page, parts, 'Foo = 1 and Bar = 2', lang);
+  await expect(parts.status).toContainText('Foo');
+  await expect(parts.more).toHaveText(/\+\s*[1١]/u);
+  await expect(parts.textarea).toHaveAttribute('aria-invalid', 'true');
+
+  // --- The list of every problem; the second selects its span ---
+  await parts.more.click();
+  const items = page.locator('.tm-expression-editor__problem-item');
+  await expect(items).toHaveCount(2);
+  await items.nth(1).click();
+  await expect(parts.textarea).toBeFocused();
+  expect(await selected(parts.textarea)).toBe('Bar');
+
+  // --- F8 from there wraps to the first; Shift+F8 goes back ---
+  await page.keyboard.press('F8');
+  expect(await selected(parts.textarea)).toBe('Foo');
+  await page.keyboard.press('Shift+F8');
+  expect(await selected(parts.textarea)).toBe('Bar');
+
+  // --- A valid filter clears them ---
+  await fillChecked(page, parts, "Code = 'C-001'", lang);
+  await expect(parts.status).toHaveText(ENTITY_TEXT[lang].noProblems);
+  await expect(parts.more).toHaveCount(0);
 }
 
 test.describe('expression editor', () => {
@@ -90,34 +340,21 @@ test.describe('expression editor', () => {
   });
 
   // Quarantined: the Filters editor's textarea, once shown, was gone for the click, in chromium-ar.
+  // Its cause is unproven, so a failure reports what the page recorded around the editor.
   test('names the first problem, counts the rest, and selects each from the list and with F8 @quarantine', async ({
     page,
     lang,
   }) => {
-    const parts = await filtersEditor(page);
-    await fillChecked(page, parts, 'Foo = 1 and Bar = 2', lang);
-    await expect(parts.status).toContainText('Foo');
-    await expect(parts.more).toHaveText(/\+\s*[1١]/u);
-    await expect(parts.textarea).toHaveAttribute('aria-invalid', 'true');
-
-    // --- The list of every problem; the second selects its span ---
-    await parts.more.click();
-    const items = page.locator('.tm-expression-editor__problem-item');
-    await expect(items).toHaveCount(2);
-    await items.nth(1).click();
-    await expect(parts.textarea).toBeFocused();
-    expect(await selected(parts.textarea)).toBe('Bar');
-
-    // --- F8 from there wraps to the first; Shift+F8 goes back ---
-    await page.keyboard.press('F8');
-    expect(await selected(parts.textarea)).toBe('Foo');
-    await page.keyboard.press('Shift+F8');
-    expect(await selected(parts.textarea)).toBe('Bar');
-
-    // --- A valid filter clears them ---
-    await fillChecked(page, parts, "Code = 'C-001'", lang);
-    await expect(parts.status).toHaveText(ENTITY_TEXT[lang].noProblems);
-    await expect(parts.more).toHaveCount(0);
+    await recordFiltersEditor(page);
+    try {
+      await problemsFlow(page, lang);
+    } catch (error) {
+      const record = await filtersEditorRecord(page);
+      await test.info().attach('filters-editor', { body: record, contentType: 'text/plain' });
+      // The verdict leads, so the nightly quarantine summary's one-line excerpt holds it.
+      const failure = error instanceof Error ? error.message : String(error);
+      throw new Error(`${record}\n${failure}`, { cause: error });
+    }
   });
 
   test('a field dragged from the path tree drops at the caret, and one undo takes it back @cross-engine', async ({

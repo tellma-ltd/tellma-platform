@@ -24,7 +24,8 @@ import { tmBootFacts, tmCspWatch, type TmCspWatch } from '@tellma/core-testing/e
 // the syncs a context sends, controls that hide a tab or stop it answering
 // the others, the calls a flow makes through a context's session, and a
 // browser whose tabs are real tabs of one window, which hide, show and
-// throttle as a user's do.
+// throttle as a user's do, with the record of each one's window and
+// visibility that a failed wait on a tab's visibility reports.
 
 // --- The hub connections of a tab ---
 
@@ -588,7 +589,8 @@ const LAUNCH_TIMEOUT_MS = 30_000;
  * Chromium throttles them, intensively after five minutes. The context has no
  * base URL and its API requests do not ignore the host's certificate (the
  * browser itself does), so a flow navigates by whole URLs and makes its
- * calls from the page.
+ * calls from the page. Each document records its visibility changes, which
+ * {@link tabsShape} reports.
  *
  * @returns The browser, which the flow closes when it ends.
  */
@@ -655,6 +657,7 @@ export async function launchRealTabs(): Promise<RealTabs> {
     const browser = await chromium.connectOverCDP(endpoint, { noDefaults: true });
     const context = browser.contexts()[0]!;
     const csp = await tmCspWatch(context);
+    await recordVisibility(context);
     return {
       browser,
       context,
@@ -678,4 +681,130 @@ export async function launchRealTabs(): Promise<RealTabs> {
  */
 export function visibility(page: Page): Promise<DocumentVisibilityState> {
   return page.evaluate(() => document.visibilityState);
+}
+
+// --- The tabs' shape, for a failed wait on a tab's visibility ---
+
+/** The window member each document of a browser of real tabs records its visibility in. */
+interface VisibilityWindow {
+  /** One line a change, oldest first: the time, the event, the state and whether the document has focus. */
+  __acmeVisibility?: string[];
+}
+
+/**
+ * Has every document of a context record its visibility as it starts and at
+ * each change, with whether it has focus, for {@link tabsShape}.
+ *
+ * @param context - The context, before its pages navigate.
+ */
+async function recordVisibility(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const record: string[] = [];
+    (window as VisibilityWindow).__acmeVisibility = record;
+    const line = (event: string): void => {
+      const at = new Date().toISOString().slice(11, 23);
+      record.push(`${at} ${event} ${document.visibilityState} focus=${document.hasFocus()}`);
+    };
+    line('start');
+    addEventListener('visibilitychange', () => line('visibilitychange'), { capture: true });
+    addEventListener('focus', () => line('focus'), { capture: true });
+    addEventListener('blur', () => line('blur'), { capture: true });
+  });
+}
+
+/**
+ * The browser window a tab is in, by the DevTools protocol's window id, and
+ * that window's state.
+ *
+ * @param browser - The tab's browser.
+ * @param page - The tab.
+ * @returns The window, as `window 3 (normal)`, or why it could not be read.
+ */
+async function windowOf(browser: Browser, page: Page): Promise<string> {
+  try {
+    const tab = await page.context().newCDPSession(page);
+    const { targetInfo } = await tab.send('Target.getTargetInfo').finally(() => tab.detach());
+    const root = await browser.newBrowserCDPSession();
+    const { windowId, bounds } = await root
+      .send('Browser.getWindowForTarget', { targetId: targetInfo.targetId })
+      .finally(() => root.detach());
+    return `window ${windowId} (${bounds.windowState ?? 'unknown'})`;
+  } catch (error) {
+    return `window unknown (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`;
+  }
+}
+
+/**
+ * What a browser of real tabs looks like now, for a failed wait on a tab's
+ * visibility: a verdict on the first line (the tabs in more than one window,
+ * more than one tab visible in one, or one window with one visible tab),
+ * then a line a tab with its window, its visibility and focus, and its
+ * visibility record. On the Windows runner a tab brought to the front has
+ * sometimes left another visible, as if each tab had a window of its own;
+ * the verdict says which shape a failure had.
+ *
+ * @param tabs - The browser of real tabs.
+ * @param named - The flow's tabs, by the names the report gives them.
+ * @returns The report.
+ */
+export async function tabsShape(
+  tabs: RealTabs,
+  named: Readonly<Record<string, Page>>,
+): Promise<string> {
+  const lines = await Promise.all(
+    Object.entries(named).map(async ([name, page]) => {
+      const place = await windowOf(tabs.browser, page);
+      const state = await page
+        .evaluate(() => ({
+          visibility: document.visibilityState,
+          focus: document.hasFocus(),
+          record: (window as VisibilityWindow).__acmeVisibility ?? [],
+        }))
+        .catch((error: unknown) => ({
+          visibility: `unreadable (${String(error).split('\n')[0]})`,
+          focus: false,
+          record: [] as string[],
+        }));
+      return { name, place, ...state };
+    }),
+  );
+  const windows = new Set(lines.map((line) => line.place.replace(/ \(.*\)$/u, '')));
+  const visible = lines.filter((line) => line.visibility === 'visible').map((line) => line.name);
+  const verdict =
+    windows.size > 1
+      ? `The tabs are in ${windows.size} windows; visible: ${visible.join(', ') || 'none'}`
+      : visible.length > 1
+        ? `The tabs share one window, but ${visible.length} are visible: ${visible.join(', ')}`
+        : `The tabs share one window, and ${visible[0] ?? 'none'} alone is visible`;
+  return [
+    verdict,
+    ...lines.map(
+      (line) =>
+        `${line.name}: ${line.place}, ${line.visibility}, focus=${line.focus}; ${line.record.join(' | ') || 'no record'}`,
+    ),
+  ].join('\n');
+}
+
+/**
+ * Waits until a real tab reports a visibility; when it does not, fails with
+ * the tabs' shape from {@link tabsShape} first, then the wait's own error.
+ *
+ * @param tabs - The browser of real tabs.
+ * @param page - The tab.
+ * @param state - The visibility to wait for.
+ * @param named - The flow's tabs, by the names the report gives them.
+ */
+export async function expectVisibility(
+  tabs: RealTabs,
+  page: Page,
+  state: DocumentVisibilityState,
+  named: Readonly<Record<string, Page>>,
+): Promise<void> {
+  try {
+    await expect.poll(() => visibility(page)).toBe(state);
+  } catch (error) {
+    const shape = await tabsShape(tabs, named);
+    const failure = error instanceof Error ? error.message : String(error);
+    throw new Error(`${shape}\n${failure}`, { cause: error });
+  }
 }
