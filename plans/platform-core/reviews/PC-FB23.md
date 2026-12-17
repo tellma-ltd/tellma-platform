@@ -392,3 +392,50 @@ shift step already was.
     use up the margin. No failure involved the quarantined test or the change.
   - With `--workers 1`: 14 passed. The two expected-failure tests (the stored pivot's title row
     and the studio's title row) failed as expected.
+
+### CI fixes 3 (CI 50144965612 on 996f5244)
+
+The quarantine held. Shard 1 had one flaky test, which the batch did not cause:
+[chromium] `home-transfer.spec.ts:100` "a sign-in that lands on the home loads no code of the
+details, entity, reports, sharing or chart entries". It failed on `bodyOf`'s
+`page.request.get` of `/chunk-2ZBAWBMF.js` with `apiRequestContext.get: socket hang up`, and
+passed on the retry. This is the PC-F234 family: a reset in Playwright's own HTTP client. D-544
+gave the GET `route.fetch` calls `maxRetries: 1`, but not the direct `request.get` calls.
+
+**Sites** (line numbers as of 996f5244). These are all the `request.get` / `request.fetch` calls in the Acme E2E `specs/` and
+`support/`. Each is a GET, and no test asserts a connection failure on any of them, so each gets
+`maxRetries: 1` with the same comment as D-544's sites:
+- `specs/home-transfer.spec.ts:68`, `bodyOf`: a GET of a static script. This is the one that
+  failed.
+- `specs/outgoing-emails.spec.ts:335`: a GET of the attachment's file link. The test asserts its
+  status and content type.
+- `specs/service-worker.spec.ts:47`: the server's own answer to a navigation, a GET of `/1`. The
+  test asserts its status and its policy header.
+
+Left as they are:
+- `request.post` calls in `keyboard-only.spec.ts:198`, `support/shell.ts:327/449/554` and
+  `support/tabs.ts:334`. These are POSTs, so a retry is not idempotent, the same rule as D-544.
+- The `route.fetch` calls, which D-544 already covered: `chunk-retry`, `launch`, `support`,
+  `tenant-shell` (GET only), and `support/acme.ts` and `support/attention.ts`.
+
+**Kestrel connection log** (`host/host.log` in the shard-1 artifact; host times are UTC).
+- At 20:12:18.745-18.753 the request context opened 28 new connections at once, for `bodyOf`'s
+  parallel GETs (0HNQSF5A22U44 to U4V).
+- 27 of them each served one GET with a 200. The client closed them with a FIN at 20:12:19.033,
+  after the test failed.
+- One connection, **0HNQSF5A22U44**, never got past TLS. Kestrel logged "Connection id … reset",
+  then "Failed to authenticate HTTPS connection" with `ConnectionResetException: Connection
+  reset by peer` (SocketException 104), at 20:12:18.780, 35 ms after it was accepted. This was
+  inside `SslStream` reading the handshake, and no request was read.
+- No GET of `/chunk-2ZBAWBMF.js` reached the server in that window. The connection that would
+  have carried it is U44.
+- So the **server saw the reset, from the peer, during the TLS handshake. It did not close the
+  connection.** On this runner the reset came from the client side of a loopback connection, while
+  the Playwright client opened about 28 connections at once.
+- The same log shows 26 "Failed to authenticate HTTPS connection" entries over the whole shard,
+  so handshake resets on this runner are not rare.
+
+**Tests.**
+- Acme E2E lint (prettier) and typecheck: pass.
+- `home-transfer.spec.ts` on chromium and chromium-ar, `--retries 0`: 2 passed (the spec has one
+  test).

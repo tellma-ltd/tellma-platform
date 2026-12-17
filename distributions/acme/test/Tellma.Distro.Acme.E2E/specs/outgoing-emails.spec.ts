@@ -332,7 +332,8 @@ test.describe("the real server's outgoing emails", () => {
     const attachment = files.getByRole('link', { name: SAMPLE_IMAGE });
     await expect(attachment).toBeVisible();
     const href = await attachment.getAttribute('href');
-    const file = await page.request.get(new URL(href!, page.url()).href);
+    // Playwright's own HTTP client can see a reset before any answer; a GET has no side effects, so retry it once.
+    const file = await page.request.get(new URL(href!, page.url()).href, { maxRetries: 1 });
     expect(file.status()).toBe(200);
     expect(file.headers()['content-type']).toContain('image/png');
   });
