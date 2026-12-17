@@ -386,6 +386,34 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-546 — PC-F141 gets a second root-cause attempt (Ahmad, 2026-12-17)
+
+Ahmad's decision in chat, recorded in full:
+
+> PC-F141 gets another attempt to prove the root cause of the Acme ubuntu boot stall. D-477 question (2) (recovery reload / harness retry / both / neither) stays open and is not part of this attempt.
+>
+> - Run the implementer on Fable at xhigh effort
+> - Its starting evidence is plans/platform-core/reviews/PC-F141.md on that branch, together with D-465, D-474, D-477 (and its addenda), D-479's addendum and D-481. Brief it to read them, not to redo them.
+>
+> Allowed:
+> - CI probes: it may change nightly-tier.yml on pc/PC-F141 only and dispatch it with workflow_dispatch. Each probe commit is labelled "PC-F141: CI probe (temporary)", and all of them are reverted with one normal revert before review, as before.
+> - Relaxed timeouts in those probe runs: the Playwright --global-timeout, step timeout-minutes and job timeout-minutes may be raised as far as needed, but no job may exceed 150 minutes. It may also use up to 16 matrix jobs per dispatch. The PR leg's own timeouts in ci.yml do not change.
+> - Chromium source: it may read Chromium/Blink's public source again through WebFetch, as D-477's addendum already allows.
+>
+> Goal and stop conditions
+> - Proof means trace events, or Chromium source tied to trace events, that show what ends the client's first worker-routed script loads with ERR_ABORTED. Name the Chromium code path, and say what on our side triggers it, if anything does.
+> - If the proof shows a trigger in our own code or config that can be avoided without a retry or a reload (for example the timing of registration, claim or preloads), PC-F141 may build that fix and verify it on CI, then lift the quarantines it covers, following the normal review and integrate path.
+> - Otherwise it reverts the probe, updates reviews/PC-F141.md with the new evidence (what it proved, what it ruled out, and the draft text of a Chromium bug report), and returns blocked on D-477 (2).
+> - Either way, no harness retry, recovery reload or added wait is built (D-011), and no quarantine is lifted without a fix that holds on CI.
+>
+> Notify me when the agent returns with a summary of what it did and the outcome of its investigation.
+
+How I apply it:
+- PC-F141 resumes in pc-f2 on pc/PC-F141 (a53bf134) with a fresh implementer: Fable, effort xhigh.
+- It first merges origin/platform-core, so the probes run against today's code. Since D-481, five warm-launch tests have been quarantined on this signature (PC-F223's sightings), and those are extra evidence.
+- D-544's harness GET retry (`maxRetries: 1` on route.fetch) is a separate cause, a socket reset in Playwright's own HTTP client. It is not a retry of this stall, and it stays.
+- When it returns, Ahmad is notified (PushNotification and email) with what it did and what it found. That is outside PROCESS §9's list, at his request.
+
 ## D-545 — The platform's default searchRoute rises to 120.5 for PC-F225 (2026-12-17)
 
 PC-FB20's integrate (merged on 5b69a795) passes every Acme and entry-point budget, but lint:test fails 5 of 609. The core-tools fixture app's build reports `searchRoute` at 120.11 KB, over the default error level of 120 in tellma-core-tools' budgets.ts.
