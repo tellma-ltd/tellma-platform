@@ -294,6 +294,53 @@ namespace Tellma.Core.IntegrationTests.Migrator
         }
 
         [Fact]
+        public async Task Migrate_refuses_a_tenant_whose_migration_history_has_diverged_and_applies_nothing_to_it()
+        {
+            // A database migrated before its last migration was rewritten: the history names the old
+            // migration and lacks the new one, whose objects it already holds under the old name.
+            MigratorHarness migrator = new(sql, "mig_diverged");
+            migrator.Seed(1);
+            _ = await migrator.RunConvergedAsync("migrate");
+            string tenant = migrator.TenantConnectionString(1);
+            string last = (await SqlServerFixture.ScalarAsync<string>(tenant, "SELECT MAX([MigrationId]) FROM [dbo].[__EFMigrationsHistory];"))!;
+            await SqlServerFixture.ExecuteAsync(
+                tenant,
+                $"DELETE FROM [dbo].[__EFMigrationsHistory] WHERE [MigrationId] = N'{last}'; "
+                + "INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20000101000000_Rewritten', N'10.0.11');");
+
+            MigratorResult result = await migrator.RunAsync("migrate");
+
+            // --- The tenant fails with a reason naming its database and both sides; the history is as it was ---
+            Assert.True(result.ExitCode == MigratorExitCodes.PartialFailure, result.ToString());
+            string line = Assert.Single(result.Lines, line => line.StartsWith("tenant 1: failed", StringComparison.Ordinal));
+            Assert.Contains(MigrationHistory.DivergedPhrase, line, StringComparison.Ordinal);
+            Assert.Contains($"'{migrator.TenantDatabaseName(1)}'", line, StringComparison.Ordinal);
+            Assert.Contains("20000101000000_Rewritten", line, StringComparison.Ordinal);
+            Assert.Contains(last, line, StringComparison.Ordinal);
+            Assert.Equal(0, await SqlServerFixture.ScalarAsync<int>(tenant, $"SELECT COUNT(*) FROM [dbo].[__EFMigrationsHistory] WHERE [MigrationId] = N'{last}';"));
+        }
+
+        [Fact]
+        public async Task Migrate_refuses_a_catalog_whose_migration_history_has_diverged()
+        {
+            MigratorHarness migrator = new(sql, "mig_catdiverged");
+            _ = await migrator.RunConvergedAsync("migrate", "--catalog-only");
+            string history = $"[{CatalogDbContext.Schema}].[{CatalogDbContext.HistoryTable}]";
+            string last = (await SqlServerFixture.ScalarAsync<string>(migrator.CatalogConnectionString, $"SELECT MAX([MigrationId]) FROM {history};"))!;
+            await SqlServerFixture.ExecuteAsync(
+                migrator.CatalogConnectionString,
+                $"DELETE FROM {history} WHERE [MigrationId] = N'{last}'; "
+                + $"INSERT INTO {history} ([MigrationId], [ProductVersion]) VALUES (N'20000101000000_Rewritten', N'10.0.11');");
+
+            MigratorResult result = await migrator.RunAsync("migrate", "--catalog-only");
+
+            Assert.True(result.ExitCode == MigratorExitCodes.PartialFailure, result.ToString());
+            string line = Assert.Single(result.Lines, line => line.StartsWith("catalog: failed", StringComparison.Ordinal));
+            Assert.Contains(MigrationHistory.DivergedPhrase, line, StringComparison.Ordinal);
+            Assert.Contains($"'{migrator.CatalogName}'", line, StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task Migrate_migrates_a_suspended_tenant_and_defers_its_steps_until_reactivation()
         {
             MigratorHarness migrator = Steps(new(sql, "mig_suspended"));

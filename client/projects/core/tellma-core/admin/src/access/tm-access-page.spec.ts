@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Location } from '@angular/common';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
@@ -13,6 +14,7 @@ import { TM_NOW } from '@tellma/core-ui';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../../src/session/tm-session.testing.util';
 
 // The access page on its route, over the fake server: who holds
 // acme.SalesInvoice · Save (the holders' grid with its links, ends, roles
@@ -20,8 +22,8 @@ import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util
 // the Everyone banner, a failed read and Try again; the picker, which finds
 // a pair by label or raw names, replaces the URL and aborts the read a new
 // pick replaces; By user over the Access tab's component, whose user pick
-// replaces the URL; the page's and the picker's chunks that do not load;
-// and the page's `access` context.
+// replaces the URL; the page's and the picker's chunks that do not load,
+// and Try again after one; and the page's `access` context.
 
 /** 09:00 on 20 Nov 2026, three hours ahead of UTC. */
 const NOW = Date.parse('2026-11-20T09:00:00+03:00');
@@ -306,6 +308,34 @@ describe('the access page', () => {
     await tmSettleUntil(() => document.querySelector('tm-access-page tm-route-error')?.textContent?.includes("You're offline") === true, 'the error view shows');
     expect(document.querySelector('tm-access-page tm-skeleton')).toBeNull();
     expect(document.querySelector('tm-access-page-body')).toBeNull();
+  });
+
+  it("loads the document again on Try again after the page's chunk did not load, and keeps the view while the browser is offline", async () => {
+    const browser = new TmFakeSessionHost();
+    await start({ deferBlocks: DeferBlockBehavior.Manual, providers: [{ provide: TM_NOW, useValue: () => NOW }, tmFakeSessionHostProvider(browser)] });
+    await rig.router.navigateByUrl('/17/access');
+    await tmSettleUntil(() => document.querySelector('tm-access-page') !== null, 'the shell shows');
+    const [block] = await rig.router.fixture.getDeferBlocks();
+    await block!.render(DeferBlockState.Error);
+    await tmSettleUntil(() => document.querySelector('tm-access-page tm-route-error button') !== null, 'the error view shows');
+    const said = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+
+    // --- Offline: the view stays, and the app says it is offline ---
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      document.querySelector<HTMLButtonElement>('tm-access-page tm-route-error button')!.click();
+      await tmSettle();
+    } finally {
+      offline.mockRestore();
+    }
+    expect(browser.reloads).toBe(0);
+    expect(document.querySelector('tm-access-page tm-route-error')!.textContent).toContain("You're offline");
+    expect(said).toHaveBeenCalledWith("You're offline");
+
+    // --- Online: the document loads again ---
+    document.querySelector<HTMLButtonElement>('tm-access-page tm-route-error button')!.click();
+    await tmSettle();
+    expect(browser.reloads).toBe(1);
   });
 
   it("says why when By user's picker does not load", async () => {

@@ -19,7 +19,8 @@ namespace Tellma.Identity.IntegrationTests
     ///     The store check the engine runs at every start, against a real SQL Server: a missing
     ///     store is created in the platform collation when the host may migrate; a store in another
     ///     collation is refused whether or not it may; a store the host may not migrate must already
-    ///     hold the engine's last migration; and the migrator's entry brings an empty store current.
+    ///     hold the engine's last migration; a store whose history has diverged from the engine's is
+    ///     refused before it is migrated; and the migrator's entry brings an empty store current.
     /// </summary>
     [Collection(SqlServerCollectionDefinition.Name)]
     [Trait("Category", "Integration")]
@@ -112,6 +113,28 @@ namespace Tellma.Identity.IntegrationTests
 
             // Nothing was seeded into the store the check refused.
             Assert.Equal(0, await ScalarAsync(connectionString, "SELECT COUNT(*) FROM [idsvr].[OpenIddictScopes]"));
+        }
+
+        [Fact]
+        public async Task A_host_that_migrates_refuses_a_store_whose_history_has_diverged_and_leaves_it_as_it_was()
+        {
+            // The store records a migration this engine does not carry and lacks the engine's last:
+            // another build migrated it. The host's own migration refuses it, as the migrator does.
+            string connectionString = await fixture.CreateDatabaseAsync("idstorediverged");
+            await TellmaIdentityStore.MigrateAsync(connectionString, TestContext.Current.CancellationToken);
+            await ExecuteAsync(
+                connectionString,
+                $"DELETE FROM [dbo].[__EFMigrationsHistory] WHERE [MigrationId] = N'{TellmaIdentityConstants.LatestMigration}'; "
+                + "INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20000101000000_OtherBranch', N'10.0.11')");
+            object? before = await ScalarAsync(connectionString, "SELECT COUNT(*) FROM [dbo].[__EFMigrationsHistory]");
+            using StandaloneFactory factory = Factory(connectionString, applyMigrations: true);
+
+            IdentityStoreCheckException failure = StartupFailure(factory);
+
+            Assert.Contains(IdentityMigrationHistory.DivergedPhrase, failure.Message, StringComparison.Ordinal);
+            Assert.Contains("20000101000000_OtherBranch", failure.Message, StringComparison.Ordinal);
+            Assert.Contains(TellmaIdentityConstants.LatestMigration, failure.Message, StringComparison.Ordinal);
+            Assert.Equal(before, await ScalarAsync(connectionString, "SELECT COUNT(*) FROM [dbo].[__EFMigrationsHistory]"));
         }
 
         [Fact]

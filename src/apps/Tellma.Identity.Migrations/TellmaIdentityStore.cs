@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tellma.Identity.Data;
+using Tellma.Identity.Services.Seeding;
 
 namespace Tellma.Identity.Migrations
 {
@@ -42,6 +43,20 @@ namespace Tellma.Identity.Migrations
 
             await using ServiceProvider modelServices = CreateModelServices();
             await using TellmaIdentityDbContext context = CreateContext(connectionString, modelServices);
+
+            // A missing database has no history to check: the migration creates it.
+            if (await context.Database.CanConnectAsync(cancellationToken))
+            {
+                string? divergence = IdentityMigrationHistory.Divergence(
+                    [.. await context.Database.GetAppliedMigrationsAsync(cancellationToken)],
+                    [.. context.Database.GetMigrations()],
+                    context.Database.GetDbConnection().Database);
+                if (divergence is not null)
+                {
+                    throw new InvalidOperationException(divergence);
+                }
+            }
+
             await context.Database.MigrateAsync(cancellationToken);
         }
 

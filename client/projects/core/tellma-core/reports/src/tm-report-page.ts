@@ -26,13 +26,13 @@ import { ɵTmReportPageBody } from './tm-report-page-body';
   selector: 'tm-report-page',
   imports: [TmSkeleton, ɵTmReportPageBody],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'tm-report-page' },
   styles: `
-    .tm-report-page {
-      display: flex;
-      flex-direction: column;
-      flex: 1 1 auto;
-      min-block-size: 0;
+    /* The details band grows a hatch with its content and scrolls it; a report's page is as tall as the band's
+       visible height instead (the band is a size container), so the output, as tall as the page, scrolls in its
+       own box under its header rows while the bar above it stays put (spec 0034 §3.3, §6.2). */
+    :host {
+      display: block;
+      block-size: 100cqb;
     }
   `,
   template: `

@@ -6,7 +6,7 @@
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, ViewEncapsulation } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signal, ViewEncapsulation } from '@angular/core';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import { TmLocalization, type TmPageAction, TmPageActions, TmPageContexts } from '@tellma/core';
@@ -24,7 +24,17 @@ import { TmPageActionBarView } from './tm-page-action-bar-view';
 // if their code cannot load (offline, or a deploy replaced it) the primary
 // actions stay usable as plain buttons while the menu's trigger says why it
 // is disabled. The header's width labels the buttons through a container
-// query, so nothing moves when the deferred view replaces the placeholder.
+// query, so nothing moves when the deferred view replaces the stand-in.
+// The block inserts the view before its first update pass, and a frame may
+// paint before that pass runs: the view's static More button alone, at the
+// default size, without the classes that pass binds. So the stand-in sits
+// beside the block, not in it, and the view stays hidden until that pass
+// binds its drawn class, when the stand-in gives way in the same frame (as
+// the search page's deferred controls do); once the view has drawn, the bar
+// drops the stand-in, so the page holds one set of buttons. After a failed
+// load the view never draws: the stand-in stays in the DOM for the page's
+// life, natively disabled and hidden by CSS behind the live fallback, so a
+// selector for the bar's buttons must skip it (the live ones come first).
 
 /**
  * A view over the page's actions, for the end of a `tm-page-header`'s title
@@ -49,15 +59,17 @@ import { TmPageActionBarView } from './tm-page-action-bar-view';
   imports: [NgTemplateOutlet, TmButton, TmIcon, TmPageActionBarView],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  providers: [{ provide: ɵTM_PAGE_ACTION_BAR_ELEMENT, useFactory: () => inject(ElementRef) }],
+  providers: [{ provide: ɵTM_PAGE_ACTION_BAR_ELEMENT, useFactory: () => ({ nativeElement: inject(ElementRef).nativeElement, standin: signal(true) }) }],
   template: `
     <!-- The live buttons and the menu load just after the first frame, so the route carries none of their code. -->
     @defer (on immediate) {
       <tm-page-action-bar-view />
-    } @placeholder {
-      <ng-container [ngTemplateOutlet]="fallback" [ngTemplateOutletContext]="{ $implicit: false }" />
     } @error {
       <ng-container [ngTemplateOutlet]="fallback" [ngTemplateOutletContext]="{ $implicit: true }" />
+    }
+    <!-- The stand-in, until the view has drawn; hidden behind the live fallback when the view cannot load. -->
+    @if (standin()) {
+      <span class="tm-page-action-bar__standin"><ng-container [ngTemplateOutlet]="fallback" [ngTemplateOutletContext]="{ $implicit: false }" /></span>
     }
 
     <!-- The bar before its code lands (disabled), or when it cannot load (live): the primary actions in the geometry
@@ -94,8 +106,16 @@ import { TmPageActionBarView } from './tm-page-action-bar-view';
   styles: `
     /* The buttons are items of the header's end slot. */
     tm-page-action-bar,
-    tm-page-action-bar-view {
+    tm-page-action-bar-view,
+    .tm-page-action-bar__standin {
       display: contents;
+    }
+
+    /* The view shows once its first update pass has bound its drawn class, and the stand-in gives way to it, or
+       to the live fallback's buttons, in the same frame. */
+    tm-page-action-bar-view:not(.tm-page-action-bar-view--drawn),
+    :is(.tm-page-action-bar-view--drawn, .tm-page-action-bar__more) ~ .tm-page-action-bar__standin {
+      display: none;
     }
 
     /* Below md, a button with an icon shows its icon alone; its name stays its accessible name. */
@@ -124,6 +144,9 @@ export class TmPageActionBar {
     const hidden = this.#host?.hidden();
     return (this.#contexts.current()?.actions() ?? []).filter((action) => action.group === 'primary' && hidden?.has(action.id) !== true);
   });
+
+  /** Whether the stand-in is on the page: until the deferred view has drawn. */
+  protected readonly standin = inject(ɵTM_PAGE_ACTION_BAR_ELEMENT).standin.asReadonly();
 
   /** The More actions trigger's name. */
   protected readonly more = this.#l10n.ɵtext('tm.details.moreActions');

@@ -457,3 +457,40 @@ reason. The Flaky row's `:429` → `:421` nit belongs to the same ledger update.
 - Acme Release build: budgets hold (initialJs 245.36, corePrimaryFirstFrame 56.60, detailsRoute
   92.51, searchRoute 120.81).
 - report-geometry, whole file, chromium + chromium-ar, `--repeat-each 3 --retries 0`: 30 passed.
+
+## Integration
+
+Merged origin/platform-core at 31abc228 (PC-FB14, PC-FB15, PC-FB16, PC-FB17) with no conflicts.
+- `./details` (29.5) and `./reports` (20.5) are separate budget lines, and both budgetNotes stand.
+- `pnpm install --frozen-lockfile` passes with the @vitest/browser patch applied.
+
+Budgets on the merged tree:
+- size:check, all entries ok:
+  - core 58.16 of 58.2;
+  - `./details` 29.37 of 29.5;
+  - `./reports` 20.34 of 20.5;
+  - tm-report-parameter-bar chunk 2.35 of 2.5.
+- Acme Release:
+  - initialJs 245.37 (warn 245.5);
+  - corePrimaryFirstFrame 56.60 of 56.6;
+  - detailsRoute 92.29 of 93;
+  - searchRoute 120.48 of 121.
+
+Checks on the merged tree:
+- lint, typecheck, typecheck:emitted, tokens:check: pass.
+- lint:test: 609 passed.
+- api:check, run alone after the build: pass. An earlier run in the same chain read the pre-merge
+  dist and reported drift in core.details.
+- Unit suites: report host (55); report host page and report page (57).
+- build: pass.
+
+e2e, report-geometry and pivot-rtl, chromium + chromium-ar, `--repeat-each 2 --retries 0`:
+- Parallel runs (6 and 2 workers) each failed one report-geometry flow outside the host's-own-bar
+  describe: 'the first load…' and then 'a language switch…'.
+- Both failures have the same shape, the localhost service-worker stall that the e2e README
+  describes:
+  - right after the worker activated during the navigation to `/1/reports/1000`, the page made no
+    request for 15 s;
+  - `main` stayed empty;
+  - a chunk sat unanswered behind the worker.
+- Run serially (`--workers 1`), as the README advises for this stall: 36 of 36 passed.

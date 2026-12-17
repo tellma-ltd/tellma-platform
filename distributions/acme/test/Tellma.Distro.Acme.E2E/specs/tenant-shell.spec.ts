@@ -165,7 +165,11 @@ test.describe('the tenant shell', () => {
     await online();
   });
 
-  test('About with a newer server offers Reload, says when the update is blocked, then offers Reload anyway', async ({
+  // Quarantined: on the Linux runner, the route's route.fetch() of /api/distribution-info failed
+  // with "socket hang up" before any answer, as a Node-side request from attention-assignments'
+  // flow did. Both go through Playwright's keep-alive connection pool; which side ended the
+  // connection is not yet known, and the host does not yet log its connections.
+  test('About with a newer server offers Reload, says when the update is blocked, then offers Reload anyway @quarantine', async ({
     page,
     lang,
   }) => {

@@ -512,7 +512,7 @@ namespace Tellma.Distro.Acme.Development
         ///     on every run.
         /// </summary>
         /// <param name="services">The scope's services.</param>
-        /// <param name="tenantId">The tenant, whose id decides whether the sandbox's own user belongs.</param>
+        /// <param name="tenantId">The tenant, whose id decides whether the sandbox's own user belongs, and whether the state tests' tenant holds its own administrator alone.</param>
         /// <param name="languages">The tenant's content languages.</param>
         /// <param name="roles">The roles' ids by code.</param>
         /// <returns>How many users were inserted.</returns>
@@ -551,6 +551,12 @@ namespace Tellma.Distro.Acme.Development
             if (tenantId == AcmeDevelopmentPrincipals.SandboxTenantId)
             {
                 individuals.Add((AcmeDevelopmentPrincipals.SandboxOnly, sales));
+            }
+
+            // The state tests' tenant holds its own administrator alone, so no other principal lists it.
+            if (tenantId == AcmeDevelopmentPrincipals.StateTenantId)
+            {
+                individuals = [(AcmeDevelopmentPrincipals.StateTester, WellKnownIds.AdministratorRoleId)];
             }
 
             Dictionary<string, int> stored = await FindAsync(service, nameof(User.Email), [.. individuals.Select(static individual => individual.Principal.Email)]).ConfigureAwait(false);

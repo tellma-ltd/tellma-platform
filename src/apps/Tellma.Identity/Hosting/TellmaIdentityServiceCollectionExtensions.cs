@@ -263,15 +263,19 @@ namespace Tellma.Identity.Hosting
             services.AddRazorPages();
 
             // Every page of the engine's area runs the filter that keeps the carried query on its
-            // redirects. Registered after AddRazorPages on purpose: the framework's own options
-            // setup, which that call registers, replaces the conventions collection, so a
-            // convention added by an earlier registration would be discarded with the old one.
+            // redirects, and the one that answers a form posted after its session ended.
+            // Registered after AddRazorPages on purpose: the framework's own options setup, which
+            // that call registers, replaces the conventions collection, so a convention added by
+            // an earlier registration would be discarded with the old one.
             services.Configure<Microsoft.AspNetCore.Mvc.RazorPages.RazorPagesOptions>(static pages =>
                 pages.Conventions.AddAreaFolderApplicationModelConvention(
                     TellmaIdentityConstants.AreaName,
                     "/",
-                    static model => model.Filters.Add(
-                        new Microsoft.AspNetCore.Mvc.ServiceFilterAttribute(typeof(CarriedQueryRedirectFilter)))));
+                    static model =>
+                    {
+                        model.Filters.Add(new Microsoft.AspNetCore.Mvc.ServiceFilterAttribute(typeof(CarriedQueryRedirectFilter)));
+                        model.Filters.Add(new EndedSessionFormFilter());
+                    }));
 
             // The operator (control-plane) surface exists only in standalone mode; remove it from
             // the application model in-proc so its routes do not exist there at all.

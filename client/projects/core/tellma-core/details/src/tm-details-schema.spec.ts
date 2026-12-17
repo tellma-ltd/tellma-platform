@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { signal, type WritableSignal } from '@angular/core';
+import { ApplicationRef, signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type FieldTree, form, required } from '@angular/forms/signals';
 import type { TmEntityDescriptor, TmJsonObject, TmPropertyDescriptor } from '@tellma/core';
@@ -61,6 +61,18 @@ function nodes(root: FieldTree<unknown>): TmTestForm {
  */
 function rewriting(descriptor: TmEntityDescriptor, rewrite: (property: TmPropertyDescriptor) => TmPropertyDescriptor): TmEntityDescriptor {
   return Object.create(descriptor, { properties: { value: descriptor.properties.map(rewrite) } }) as TmEntityDescriptor;
+}
+
+/**
+ * Whether the application settles within a time: a stability that never
+ * comes fails the test instead of hanging it.
+ *
+ * @param application - The application.
+ * @param ms - How long to wait.
+ * @returns `true` once the application is stable, `false` when the time ran out first.
+ */
+function settledWithin(application: ApplicationRef, ms: number): Promise<boolean> {
+  return Promise.race([application.whenStable().then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))]);
 }
 
 /** The error kinds a node shows. */
@@ -193,6 +205,24 @@ describe("the details page's platform schema", () => {
       running.set(new Set());
       TestBed.tick();
       expect(image().pending()).toBe(false);
+    });
+
+    it('lets the application settle once an upload that spanned a render leaves the running set', async () => {
+      const running = signal<ReadonlySet<string>>(new Set());
+      const { tree } = customerForm({ code: 'C-1', name: 'Al Noor', customerType: 'Retail', creditLimit: '1' }, { uploads: { running } });
+      const image = tree.at('imageId');
+      const application = TestBed.inject(ApplicationRef);
+
+      // --- The upload starts, and a render passes while it runs ---
+      running.set(new Set(['imageId']));
+      TestBed.tick();
+      expect(image().pending()).toBe(true);
+
+      // --- It ends: the field idles, and nothing the check started keeps the application busy ---
+      running.set(new Set());
+      TestBed.tick();
+      expect(image().pending()).toBe(false);
+      await expect(settledWithin(application, 2_000)).resolves.toBe(true);
     });
   });
 
